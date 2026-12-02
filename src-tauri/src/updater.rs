@@ -13,6 +13,9 @@ static WANTED: AtomicBool = AtomicBool::new(false);
 const REPO: &str = "https://github.com/iamejaaz/alter.git";
 
 fn installed_app() -> Option<PathBuf> {
+    if cfg!(not(target_os = "macos")) {
+        return None;
+    }
     let exe = std::env::current_exe().ok()?;
     exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).map(|p| p.to_path_buf())
 }
