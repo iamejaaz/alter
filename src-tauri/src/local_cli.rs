@@ -351,6 +351,34 @@ fn update_command(name: &str) -> Result<String, String> {
     install_command(name)
 }
 
+pub fn open_terminal(script: &std::path::Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let osa = format!(
+            "tell application \"Terminal\"\nactivate\ndo script \"sh '{}'\"\nend tell",
+            script.display().to_string().replace('"', "\\\"")
+        );
+        Command::new("osascript").arg("-e").arg(osa).output().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let run = "sh \"$0\"; printf 'Press Enter to close. '; read x";
+        for (term, flag) in [("x-terminal-emulator", "-e"), ("gnome-terminal", "--"), ("konsole", "-e"), ("xfce4-terminal", "-x"), ("xterm", "-e")] {
+            if let Some(t) = find(term) {
+                Command::new(t).arg(flag).args(["sh", "-c", run]).arg(script).spawn().map_err(|e| e.to_string())?;
+                return Ok(());
+            }
+        }
+        Err("No terminal app was found. Run the command shown in a terminal.".into())
+    }
+    #[cfg(windows)]
+    {
+        let _ = script;
+        Err("Opening a terminal from Alter is not available on Windows yet. Run the command shown in PowerShell.".into())
+    }
+}
+
 #[tauri::command]
 pub fn cli_install_terminal(kind: String, update: Option<bool>) -> Result<String, String> {
     let name = if kind == "codex" { "codex" } else { "claude" };
@@ -364,11 +392,7 @@ pub fn cli_install_terminal(kind: String, update: Option<bool>) -> Result<String
     );
     let path = std::env::temp_dir().join(format!("alter-{name}-install.sh"));
     std::fs::write(&path, script).map_err(|e| e.to_string())?;
-    let osa = format!(
-        "tell application \"Terminal\"\nactivate\ndo script \"sh '{}'\"\nend tell",
-        path.display().to_string().replace('"', "\\\"")
-    );
-    Command::new("osascript").arg("-e").arg(osa).output().map_err(|e| e.to_string())?;
+    open_terminal(&path)?;
     Ok(cmd)
 }
 
@@ -380,11 +404,7 @@ pub fn cli_login_terminal(kind: String) -> Result<(), String> {
     let script = format!("#!/bin/sh\nclear\necho 'Signing {name} in for Alter. Follow the prompts, then come back to Alter.'\n'{}' {sub}\n", bin.display());
     let path = std::env::temp_dir().join(format!("alter-{name}-login.sh"));
     std::fs::write(&path, script).map_err(|e| e.to_string())?;
-    let osa = format!(
-        "tell application \"Terminal\"\nactivate\ndo script \"sh '{}'\"\nend tell",
-        path.display().to_string().replace('"', "\\\"")
-    );
-    Command::new("osascript").arg("-e").arg(osa).output().map_err(|e| e.to_string())?;
+    open_terminal(&path)?;
     Ok(())
 }
 

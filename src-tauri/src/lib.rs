@@ -1071,9 +1071,7 @@ fn fr_login_terminal(site: String, name: String) -> Result<(), String> {
     );
     let path = std::env::temp_dir().join("alter-fr-login.sh");
     std::fs::write(&path, script).map_err(|e| e.to_string())?;
-    let osa = format!("tell application \"Terminal\"\nactivate\ndo script \"sh '{}'\"\nend tell", path.display().to_string().replace('"', "\\\""));
-    std::process::Command::new("osascript").arg("-e").arg(osa).output().map_err(|e| e.to_string())?;
-    Ok(())
+    local_cli::open_terminal(&path)
 }
 
 // Generate a short chat title via a cheap Claude Code (haiku) call.
