@@ -15,6 +15,11 @@ pub fn own_group(mut cmd: std::process::Command) -> std::process::Command {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0200);
+    }
     cmd
 }
 
@@ -73,6 +78,10 @@ mod agent_browser;
 mod browser_pane;
 mod peers;
 mod updater;
+#[cfg(unix)]
+mod children;
+#[cfg(windows)]
+#[path = "children_windows.rs"]
 mod children;
 
 pub(crate) fn html_to_text(html: &str) -> String {
