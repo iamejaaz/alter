@@ -2201,8 +2201,17 @@ fn walk(dir: &std::path::Path, prefix: &str, depth: usize, out: &mut Vec<String>
 async fn run_command(command: String, cwd: Option<String>) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
         use std::io::Read;
+        #[cfg(target_os = "macos")]
         let mut cmd = own_group(agent_cmd("/bin/zsh"));
-        cmd.arg("-lc").arg(&command).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        #[cfg(target_os = "linux")]
+        let mut cmd = own_group(agent_cmd("/bin/bash"));
+        #[cfg(unix)]
+        cmd.arg("-lc").arg(&command);
+        #[cfg(windows)]
+        let mut cmd = own_group(agent_cmd("powershell"));
+        #[cfg(windows)]
+        cmd.args(["-NoProfile", "-Command", &command]);
+        cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
         if let Some(d) = cwd.filter(|d| std::path::Path::new(d).is_dir()) {
             cmd.current_dir(d);
         }
@@ -2230,7 +2239,10 @@ async fn run_command(command: String, cwd: Option<String>) -> Result<String, Str
                 break Some(st);
             }
             if started.elapsed() > std::time::Duration::from_secs(300) {
+                #[cfg(unix)]
                 let _ = std::process::Command::new("kill").args(["-KILL", "--", &format!("-{}", child.id())]).status();
+                #[cfg(windows)]
+                let _ = std::process::Command::new("taskkill").args(["/PID", &child.id().to_string(), "/T", "/F"]).status();
                 let _ = child.kill();
                 break None;
             }
