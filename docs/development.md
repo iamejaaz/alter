@@ -98,7 +98,7 @@ Sending a message on an API connection talks to a scripted model in `mock.js`. T
 | `demo error` | A provider outage (HTTP 502) |
 | `demo empty` | An empty model reply |
 
-Claude Code and Codex connections don't go through the scripted model. Editing code while a question or permission card is open hot reloads the page and drops the pending answer, so the turn hangs; reload and start again. When a screen calls a command the stand-in doesn't know, it gets `null`; add an answer to `answers` in `mock.js` if the screen needs one. It runs in Chromium, so check WebKit-only behaviour (text selection painting, for example) in the real app.
+Claude Code and Codex connections don't go through the scripted model. To play real output instead, point `ALTER_HARNESS_DIR` at a folder with `chats.json`, `storage.json` and a `replay.json`. In `replay.json`, `claude_code`, `codex_chat` and `stream_chat` each hold a list of turns, and each turn is a list of `[delayMs, line]` pairs recorded from the real CLI or API; `static` maps any command to a fixed answer. Editing code while a question or permission card is open hot reloads the page and drops the pending answer, so the turn hangs; reload and start again. When a screen calls a command the stand-in doesn't know, it gets `null`; add an answer to `answers` in `mock.js` if the screen needs one. It runs in Chromium, so check WebKit-only behaviour (text selection painting, for example) in the real app.
 
 Testing the `claude` CLI from a shell inside the Claude desktop app is misleading: that shell carries the desktop app's own auth variables. Use a clean environment, the way Alter launches it:
 
