@@ -2248,8 +2248,7 @@ fn kill_group(pid: u32) {
 
 
 fn alter_support_dir() -> std::path::PathBuf {
-    let home = std::env::var("HOME").unwrap_or_default();
-    std::path::Path::new(&home).join("Library/Application Support/com.ejaaz.alter")
+    crate::data_dir()
 }
 
 fn feedback_path(area: &str) -> Option<std::path::PathBuf> {

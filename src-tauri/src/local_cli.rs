@@ -75,7 +75,7 @@ pub fn fix_path() {
 }
 
 fn overrides_file() -> PathBuf {
-    home().join("Library/Application Support/com.ejaaz.alter/cli-paths.json")
+    crate::data_dir().join("cli-paths.json")
 }
 
 fn override_for(name: &str) -> Option<PathBuf> {

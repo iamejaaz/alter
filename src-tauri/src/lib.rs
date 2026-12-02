@@ -18,6 +18,17 @@ pub fn own_group(mut cmd: std::process::Command) -> std::process::Command {
     cmd
 }
 
+pub fn data_dir() -> std::path::PathBuf {
+    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    #[cfg(target_os = "macos")]
+    let base = home.join("Library/Application Support");
+    #[cfg(target_os = "linux")]
+    let base = std::env::var("XDG_DATA_HOME").ok().filter(|d| !d.is_empty()).map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".local/share"));
+    #[cfg(windows)]
+    let base = std::env::var("APPDATA").map(std::path::PathBuf::from).unwrap_or_else(|_| home.join("AppData/Roaming"));
+    base.join("com.ejaaz.alter")
+}
+
 pub fn agent_cmd(bin: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
     #[cfg(target_os = "macos")]
     if let Ok(exe) = std::env::current_exe() {
