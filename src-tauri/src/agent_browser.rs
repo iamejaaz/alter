@@ -272,13 +272,16 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
     }
     let chrome = chrome_app().ok_or("No Chromium based browser found (Brave, Chrome, Edge, Chromium, Vivaldi, Opera or Arc). Safari and Firefox can't be driven. Install one of those to use the agent browser.")?;
     let profile = profile_dir(app)?;
-    let args = [
+    let args: Vec<String> = [
         format!("--user-data-dir={}", profile.display()),
         format!("--remote-debugging-port={CDP_PORT}"),
         "--no-first-run".into(),
         "--no-default-browser-check".into(),
         "--use-mock-keychain".into(),
-    ];
+    ]
+    .into_iter()
+    .chain(cfg!(target_os = "linux").then(|| "--no-sandbox".to_string()))
+    .collect();
     #[cfg(target_os = "macos")]
     let exe = chrome.join("Contents/MacOS").join(chrome.file_stem().unwrap_or_default());
     #[cfg(not(target_os = "macos"))]
