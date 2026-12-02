@@ -2435,6 +2435,12 @@ pub fn install_bundled_skills() {
 }
 
 pub fn run() {
+    #[cfg(windows)]
+    if std::env::var_os("HOME").is_none() {
+        if let Some(p) = std::env::var_os("USERPROFILE") {
+            std::env::set_var("HOME", p);
+        }
+    }
     local_cli::fix_path();
     install_bundled_skills();
     tauri::Builder::default()
