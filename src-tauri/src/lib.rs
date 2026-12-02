@@ -2277,10 +2277,8 @@ fn which_command(name: String) -> Result<String, String> {
         return Err("Pass a plain command name (no slashes or spaces).".into());
     }
     let mut dirs: Vec<std::path::PathBuf> = Vec::new();
-    if let Ok(path) = std::env::var("PATH") {
-        for d in path.split(':').filter(|d| !d.is_empty()) {
-            dirs.push(std::path::PathBuf::from(d));
-        }
+    if let Some(path) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&path).filter(|d| !d.as_os_str().is_empty()));
     }
     for common in [
         "/usr/local/bin",
@@ -2302,8 +2300,7 @@ fn which_command(name: String) -> Result<String, String> {
         if !seen.insert(dir.clone()) {
             continue;
         }
-        let candidate = dir.join(&name);
-        if candidate.is_file() {
+        if let Some(candidate) = local_cli::exe_names(&name).into_iter().map(|n| dir.join(n)).find(|c| c.is_file()) {
             return Ok(format!("{} is installed at {}", name, candidate.display()));
         }
     }
