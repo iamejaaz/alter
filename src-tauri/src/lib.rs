@@ -76,6 +76,10 @@ mod local_cli;
 mod browser;
 mod agent_browser;
 mod browser_pane;
+#[cfg(unix)]
+mod peers;
+#[cfg(windows)]
+#[path = "peers_windows.rs"]
 mod peers;
 mod updater;
 #[cfg(unix)]
