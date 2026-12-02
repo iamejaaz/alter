@@ -1024,13 +1024,16 @@ fn keep_awake(on: bool) {
         if slot.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None))) {
             return;
         }
-        *slot = std::process::Command::new("/usr/bin/caffeinate")
-            .args(["-i", "-w", &std::process::id().to_string()])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .ok();
+        #[cfg(target_os = "macos")]
+        {
+            *slot = std::process::Command::new("/usr/bin/caffeinate")
+                .args(["-i", "-w", &std::process::id().to_string()])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .ok();
+        }
     } else if let Some(mut c) = slot.take() {
         let _ = c.kill();
         let _ = c.wait();
