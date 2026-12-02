@@ -5,8 +5,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const source = process.env.ALTER_HARNESS === "mine" ? "data" : "sample";
-const read = (name) => fs.readFileSync(path.join(here, source, name), "utf8");
+const source = process.env.ALTER_HARNESS_DIR ?? path.join(here, process.env.ALTER_HARNESS === "mine" ? "data" : "sample");
+const read = (name) => fs.readFileSync(path.join(source, name), "utf8");
+const replay = () => (fs.existsSync(path.join(source, "replay.json")) ? read("replay.json") : "null");
 
 export default defineConfig({
   root: path.resolve(here, "../.."),
@@ -18,7 +19,7 @@ export default defineConfig({
         server.middlewares.use("/@harness/boot.js", (_req, res) => {
           res.setHeader("Content-Type", "text/javascript");
           res.end(
-            `window.__HARNESS_CHATS__=${read("chats.json")};window.__HARNESS_LS__=${read("storage.json")};\n` +
+            `window.__HARNESS_CHATS__=${read("chats.json")};window.__HARNESS_LS__=${read("storage.json")};window.__HARNESS_REPLAY__=${replay()};\n` +
               fs.readFileSync(path.join(here, "mock.js"), "utf8"),
           );
         });

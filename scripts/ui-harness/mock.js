@@ -38,7 +38,9 @@
     pane_snapshot: () => {
       throw "not_running";
     },
-    stream_chat: (a) => fakeModel(a),
+    stream_chat: (a) => replay("stream_chat", a) ?? fakeModel(a),
+    claude_code: (a) => replay("claude_code", a),
+    codex_chat: (a) => replay("codex_chat", a),
     cancel_chat: (a) => {
       cancelled.add(a.id);
       return null;
@@ -90,6 +92,25 @@
     error: "error",
     empty: [{ text: [] }],
   };
+  // Recorded CLI or API output, played back turn by turn as [delayMs, line] pairs.
+  const REPLAY = window.__HARNESS_REPLAY__ || {};
+  const played = {};
+  function replay(cmd, a) {
+    const turn = (REPLAY[cmd] || [])[played[cmd] ?? 0];
+    if (!turn) return null;
+    played[cmd] = (played[cmd] ?? 0) + 1;
+    const ch = callbacks.get(a.onChunk?.id);
+    let index = 0;
+    return (async () => {
+      for (const [delay, line] of turn) {
+        if (cancelled.has(a.id)) break;
+        await sleep(delay);
+        ch && ch({ message: line, index: index++ });
+      }
+      cancelled.delete(a.id);
+      return null;
+    })();
+  }
   async function fakeModel(a) {
     const body = JSON.parse(a.body || "{}");
     const msgs = body.messages || [];
@@ -141,6 +162,8 @@
       log.push(cmd);
       if (cmd.startsWith("plugin:event|listen")) return nextId++;
       if (cmd.startsWith("plugin:")) return null;
+      const fixed = (window.__HARNESS_REPLAY__ || {}).static;
+      if (fixed && cmd in fixed) return fixed[cmd];
       const f = answers[cmd];
       if (!f) return null;
       return f(args || {});
