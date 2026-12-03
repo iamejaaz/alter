@@ -53,9 +53,31 @@ A clickable walkthrough of the whole app, built with frappe-ui: [sketch.netchamp
 
 ![Prototype settings](docs/prototype-settings.png)
 
+## Install
+
+Download the installer for your system from [Releases](https://github.com/iamejaaz/alter/releases/latest):
+
+- macOS (Apple Silicon): the `.dmg`
+- Windows: the `.msi` or the `-setup.exe`
+- Linux: the `.AppImage` or the `.deb`
+
+The installers aren't signed yet, so your system warns you the first time.
+
+**macOS.** Open the `.dmg` and drag Alter to Applications. Open Alter, and when macOS says it can't verify the app, click **Done**. Then open **System Settings > Privacy & Security**, scroll down to the message about Alter, click **Open Anyway** and confirm. If macOS says the app is damaged, run this once and open it again:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Alter.app
+```
+
+**Windows.** Run the installer. If SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**.
+
+**Linux.** Install the `.deb` with `sudo apt install ./Alter_*.deb`, or make the AppImage runnable with `chmod +x Alter_*.AppImage` and open it.
+
+**Mac only for now.** Auto update, dictation and keeping the computer awake during a chat work on macOS only. On Windows, messaging Claude Code sessions and opening a terminal to sign in a CLI aren't available yet, so run the command Alter shows in PowerShell. A downloaded install doesn't update itself yet: download the next release to update.
+
 ## Quick start
 
-Prerequisites: [Rust](https://rustup.rs) (stable), [Node](https://nodejs.org) 18+, and on macOS the Xcode Command Line Tools (`xcode-select --install`).
+To run from source. Prerequisites: [Rust](https://rustup.rs) (stable), [Node](https://nodejs.org) 18+, and on macOS the Xcode Command Line Tools (`xcode-select --install`). See [CONTRIBUTING.md](CONTRIBUTING.md) for Linux packages.
 
 ```sh
 npm install
