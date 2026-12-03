@@ -2428,12 +2428,16 @@ pub fn install_bundled_skills() {
             }
         }
     };
+    let frappe = frappe_tools_on();
+    let wanted = |skill: &str| frappe || !(skill.starts_with("frappe") || skill == "frappectl");
     for (skill, rel, body, exec) in managed {
-        write(skill, rel, body, *exec);
+        if wanted(skill) {
+            write(skill, rel, body, *exec);
+        }
     }
     let mut fresh: Vec<&str> = Vec::new();
     for (skill, _, _, _) in starter {
-        if !fresh.contains(skill) && !root.join(skill).join("SKILL.md").exists() {
+        if wanted(skill) && !fresh.contains(skill) && !root.join(skill).join("SKILL.md").exists() {
             fresh.push(skill);
         }
     }
@@ -2441,6 +2445,32 @@ pub fn install_bundled_skills() {
         if fresh.contains(skill) {
             write(skill, rel, body, *exec);
         }
+    }
+}
+
+fn frappe_tools_flag() -> std::path::PathBuf {
+    bridge::alter_skills_dir().with_file_name("frappe-tools")
+}
+
+fn frappe_tools_on() -> bool {
+    frappe_tools_flag().exists()
+}
+
+#[tauri::command]
+fn set_frappe_tools(on: bool) {
+    if on == frappe_tools_on() {
+        return;
+    }
+    let flag = frappe_tools_flag();
+    if on {
+        if let Some(dir) = flag.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if std::fs::write(&flag, "").is_ok() {
+            install_bundled_skills();
+        }
+    } else {
+        let _ = std::fs::remove_file(&flag);
     }
 }
 
@@ -2491,6 +2521,7 @@ pub fn run() {
             save_attachment,
             load_attachment,
             list_claude_skills,
+            set_frappe_tools,
             claude_models,
             read_claude_skill,
             delete_attachments,

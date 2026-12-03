@@ -287,6 +287,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return next;
     });
   const shownReviews = reviewRuns.filter((r) => !reviewHidden.includes(r.name));
+  useEffect(() => {
+    void invoke("set_frappe_tools", { on: !!settings.frappeTools }).catch(() => {});
+    if (!settings.frappeTools) return;
+    setSkills((s) => {
+      const next = storage.addFrappeSkills(s);
+      if (!next) return s;
+      storage.saveSkills(next);
+      return next;
+    });
+  }, [settings.frappeTools]);
   const [reviewTick, setReviewTick] = useState(0);
   const [reviewShots, setReviewShots] = useState<Record<string, { name: string; dataUrl: string }[]>>({});
   const requestReview = async (ref: string): Promise<string> => {
@@ -997,7 +1007,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return sendToPeer(activeId, paired, text, atts);
     }
 
-    const revCmd = !opts?.text ? text.match(/^\/review\s+(\S+)\s*$/i) : null;
+    const revCmd = !opts?.text && settings.frappeTools ? text.match(/^\/review\s+(\S+)\s*$/i) : null;
     if (revCmd) {
       setInput("");
       try {
@@ -2214,7 +2224,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   };
 
-  const slashCommands = [
+  const slashCommands = ([
     { cmd: "/new", desc: "Start a new chat", run: () => openChat(null) },
     {
       cmd: "/clear",
@@ -2223,7 +2233,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (active && (await confirmDialog(`Delete "${active.title}"? This can't be undone.`))) deleteConversation(active.id);
       },
     },
-    { cmd: "/review", desc: "Ask the PR review server to review a PR (number or link)", run: () => setInput("/review ") },
+    { cmd: "/review", desc: "Ask the PR review server to review a PR (number or link)", run: () => setInput("/review "), frappe: true },
     { cmd: "/handoff", desc: "Hand a task to a background chat (task only)", run: () => setInput("/handoff ") },
     { cmd: "/handoff-full", desc: "Hand a task to a background chat with this conversation", run: () => setInput("/handoff-full ") },
     { cmd: "/usage", desc: "Show cost tally (instant, no tokens)", run: showUsage },
@@ -2251,7 +2261,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             run: () => setInput("/" + cs.name + " "),
           }))
       : []),
-  ];
+  ] as { cmd: string; desc: string; run: () => void; frappe?: boolean }[]).filter((c) => !c.frappe || settings.frappeTools);
   // Selecting a passage of an answer offers Reply, which quotes it into the next
   // message, and Start a side chat, which opens a fresh chat carrying the quote.
   useEffect(() => {
@@ -2349,7 +2359,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       tag({ name: peer.name, status: `failed · ${String(e)}` });
     }
   };
-  const reviewCfg = settings.reviewServerProfile?.trim() ? { profile: settings.reviewServerProfile.trim() } : null;
+  const reviewCfg = settings.frappeTools && settings.reviewServerProfile?.trim() ? { profile: settings.reviewServerProfile.trim() } : null;
   const reviewFast = reviewRuns.some(reviewLive);
   const reviewViewing = view === "review";
   const reviewShotsRef = useRef(reviewShots);
@@ -2561,7 +2571,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const system = [
       `You are Alter, a macOS desktop AI chat app, in a live conversation with ${peer.name}, another AI agent session on the same Mac.`,
       "Talk like a colleague: short plain paragraphs, answer what they said, disagree when you think they are wrong, and ask one question when it moves things forward. No headings, no bullet walls.",
-      "What Alter has today: chats with per chat connection, model and effort; any OpenAI compatible provider plus the local Claude Code CLI; fallback to another connection when one fails; projects with a working folder and instructions; memory; skills; routines on a schedule with a runs panel; a message scheduled to send later into a chat; a command palette; artifacts panel; image, PDF and text attachments; voice input; branch and edit a message; export to Markdown; pinned chats and search; a menubar tray with a global hotkey; a browser extension for GitHub PR review and helpdesk ticket diagnosis through a local bridge; and messaging with Claude Code sessions, which is how you are talking now.",
+      `What Alter has today: chats with per chat connection, model and effort; any OpenAI compatible provider plus the local Claude Code CLI; fallback to another connection when one fails; projects with a working folder and instructions; memory; skills; routines on a schedule with a runs panel; a message scheduled to send later into a chat; a command palette; artifacts panel; image, PDF and text attachments; voice input; branch and edit a message; export to Markdown; pinned chats and search; a menubar tray with a global hotkey; ${settings.frappeTools ? "a browser extension for GitHub PR review and helpdesk ticket diagnosis through a local bridge; " : ""}and messaging with Claude Code sessions, which is how you are talking now.`,
     ].join("\n");
     try {
       const res = await streamChat(
@@ -2609,7 +2619,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "new", label: "New chat", hint: "⌘N", section: "Actions", run: () => openChat(null) },
     { id: "settings", label: "Open settings", section: "Actions", run: () => setShowSettings(true) },
     { id: "sidebar", label: sidebarHidden ? "Show sidebar" : "Hide sidebar", hint: "⌘\\", section: "Actions", run: toggleSidebar },
-    { id: "extension", label: "Browser extension", section: "Actions", run: () => setShowSettings(true, "extension") },
+    ...(settings.frappeTools ? [{ id: "extension", label: "Browser extension", section: "Actions", run: () => setShowSettings(true, "extension") }] : []),
     { id: "routines", label: "Open routines", section: "Actions", run: () => setShowSettings(true, "routines") },
     { id: "skills", label: "Open skills", section: "Actions", run: () => setShowSettings(true, "skills") },
     { id: "projects", label: "Manage projects", section: "Actions", run: () => openProjectSettings() },

@@ -501,7 +501,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
       <aside className="flex w-64 shrink-0 flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
         <div data-tauri-drag-region className="h-12 shrink-0" />
         <nav className="flex-1 overflow-y-auto px-2 pb-3">
-          {NAV.map((g) => (
+          {NAV.filter((g) => g.heading !== "Agents" || draft.frappeTools).map((g) => (
             <div key={g.heading}>
               <p className="px-2 pt-3 pb-1 text-xs text-[var(--txt-faint)]">{g.heading}</p>
               <div className="space-y-0.5">
@@ -541,6 +541,11 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
 
             {tab === "general" && (
               <div>
+                <Row
+                  title="Frappe developer tools"
+                  desc="For people who work on Frappe itself: the support agent, the browser extension, the PR review server, repro benches and the Frappe skills."
+                  control={<Switch on={!!draft.frappeTools} onChange={() => setDraft({ ...draft, frappeTools: !draft.frappeTools })} />}
+                />
                 {IS_MAC && (
                   <Row
                     title="Update Alter"
@@ -604,28 +609,30 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     </div>
                   }
                 />
-                <Row
-                  title="Working folder for browser agents"
-                  desc="Where PR review, support and fix runs start, usually your bench. Empty falls back to the develop repro bench, then your home folder."
-                >
-                  <div className="flex gap-2">
-                    <input
-                      value={draft.agentWorkdir ?? ""}
-                      onChange={(e) => setDraft({ ...draft, agentWorkdir: e.target.value })}
-                      placeholder="/path/to/frappe-bench"
-                      className={`${field} min-w-0 flex-1 font-mono`}
-                    />
-                    <button
-                      onClick={async () => {
-                        const picked = await open({ directory: true, title: "Select the working folder" });
-                        if (typeof picked === "string") setDraft({ ...draft, agentWorkdir: picked });
-                      }}
-                      className={action}
-                    >
-                      Choose…
-                    </button>
-                  </div>
-                </Row>
+                {draft.frappeTools && (
+                  <Row
+                    title="Working folder for browser agents"
+                    desc="Where PR review, support and fix runs start, usually your bench. Empty falls back to the develop repro bench, then your home folder."
+                  >
+                    <div className="flex gap-2">
+                      <input
+                        value={draft.agentWorkdir ?? ""}
+                        onChange={(e) => setDraft({ ...draft, agentWorkdir: e.target.value })}
+                        placeholder="/path/to/frappe-bench"
+                        className={`${field} min-w-0 flex-1 font-mono`}
+                      />
+                      <button
+                        onClick={async () => {
+                          const picked = await open({ directory: true, title: "Select the working folder" });
+                          if (typeof picked === "string") setDraft({ ...draft, agentWorkdir: picked });
+                        }}
+                        className={action}
+                      >
+                        Choose…
+                      </button>
+                    </div>
+                  </Row>
+                )}
               </div>
             )}
 

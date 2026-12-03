@@ -167,6 +167,7 @@ export interface Settings {
   reviewServerProfile?: string;
   reviewServerSite?: string;
   prRepos?: string; // comma-separated owner/repo to watch for replies; empty = every repo the bot reviewed
+  frappeTools?: boolean;
 }
 
 export interface Connector {
@@ -377,6 +378,8 @@ export const storage = {
           ? { ...c, name: "Codex", model: c.model || "codex" }
           : c
     );
+    if (s.frappeTools === undefined)
+      s.frappeTools = !!(s.frappeSite?.trim() || s.reviewServerProfile?.trim() || Object.values(s.reproBenches ?? {}).some((v) => v?.trim()));
     return s;
   },
   saveSettings: (s: Settings) => save("alter.settings", s),
@@ -408,12 +411,17 @@ export const storage = {
   saveScheduled: (s: Scheduled[]) => save("alter.scheduled", s),
   loadSkills: () => {
     const s = load<Skill[]>("alter.skills", []);
-    // One-time seed of starter skills built from Ejaaz's working preferences.
     if (s.length === 0 && !localStorage.getItem("alter.skillsSeeded")) {
       localStorage.setItem("alter.skillsSeeded", "1");
       return STARTER_SKILLS.map((k) => ({ ...k, id: newId() }));
     }
     return s;
+  },
+  addFrappeSkills: (s: Skill[]): Skill[] | null => {
+    if (localStorage.getItem("alter.frappeSkillsSeeded")) return null;
+    localStorage.setItem("alter.frappeSkillsSeeded", "1");
+    const missing = FRAPPE_SKILLS.filter((k) => !s.some((x) => x.name === k.name));
+    return missing.length ? [...s, ...missing.map((k) => ({ ...k, id: newId() }))] : null;
   },
   saveSkills: (s: Skill[]) => save("alter.skills", s),
   loadProjects: () => load<Project[]>("alter.projects", []),
@@ -445,6 +453,9 @@ const STARTER_SKILLS: Omit<Skill, "id">[] = [
       "No AI/Claude attribution, no Co-Authored-By.",
     ].join("\n"),
   },
+];
+
+const FRAPPE_SKILLS: Omit<Skill, "id">[] = [
   {
     name: "PR review",
     description: "Review a PR with a maintainer's lens",
