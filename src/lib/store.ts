@@ -468,3 +468,5 @@ const STARTER_SKILLS: Omit<Skill, "id">[] = [
     ].join("\n"),
   },
 ];
+
+export const IS_MAC = navigator.userAgent.includes("Mac");

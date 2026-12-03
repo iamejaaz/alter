@@ -17,6 +17,7 @@ fn home() -> PathBuf {
     std::env::var("HOME").map(PathBuf::from).unwrap_or_default()
 }
 
+#[cfg(target_os = "macos")]
 const CHROMIUM: [(&str, &str); 7] = [
     ("com.brave.browser", "Brave Browser.app"),
     ("com.google.chrome", "Google Chrome.app"),
@@ -27,6 +28,7 @@ const CHROMIUM: [(&str, &str); 7] = [
     ("company.thebrowser.browser", "Arc.app"),
 ];
 
+#[cfg(target_os = "macos")]
 fn default_browser_id() -> Option<String> {
     let out = std::process::Command::new("defaults")
         .args(["read", "com.apple.LaunchServices/com.apple.launchservices.secure", "LSHandlers"])
@@ -49,12 +51,34 @@ fn default_browser_id() -> Option<String> {
     None
 }
 
+#[cfg(target_os = "macos")]
 fn app_path(name: &str) -> Option<PathBuf> {
     [PathBuf::from("/Applications").join(name), home().join("Applications").join(name)].into_iter().find(|p| p.is_dir())
 }
 
+#[cfg(target_os = "macos")]
+const PW_CACHE: &str = "Library/Caches/ms-playwright";
+#[cfg(target_os = "linux")]
+const PW_CACHE: &str = ".cache/ms-playwright";
+#[cfg(windows)]
+const PW_CACHE: &str = "AppData/Local/ms-playwright";
+
+#[cfg(unix)]
+const NPX: &str = "npx";
+#[cfg(windows)]
+const NPX: &str = "npx.cmd";
+
+fn node_path(bin: &std::path::Path) -> String {
+    #[cfg(unix)]
+    return format!("{}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", bin.display());
+    #[cfg(windows)]
+    return std::env::join_paths(std::iter::once(bin.to_path_buf()).chain(std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default()))
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default();
+}
+
 fn playwright_chromium() -> Option<PathBuf> {
-    let root = home().join("Library/Caches/ms-playwright");
+    let root = home().join(PW_CACHE);
     let mut dirs: Vec<(u32, PathBuf)> = std::fs::read_dir(&root)
         .ok()?
         .flatten()
@@ -66,13 +90,21 @@ fn playwright_chromium() -> Option<PathBuf> {
         .collect();
     dirs.sort();
     let (_, dir) = dirs.pop()?;
-    std::fs::read_dir(&dir)
+    #[cfg(target_os = "macos")]
+    return std::fs::read_dir(&dir)
         .ok()?
         .flatten()
         .filter(|e| e.file_name().to_string_lossy().starts_with("chrome-mac"))
         .find_map(|e| {
             std::fs::read_dir(e.path()).ok()?.flatten().map(|a| a.path()).find(|p| p.extension().map(|x| x == "app").unwrap_or(false))
-        })
+        });
+    #[cfg(not(target_os = "macos"))]
+    return std::fs::read_dir(&dir)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("chrome-"))
+        .map(|e| e.path().join(if cfg!(windows) { "chrome.exe" } else { "chrome" }))
+        .find(|p| p.is_file());
 }
 
 static INSTALLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -82,9 +114,9 @@ fn install_chromium() {
         return;
     }
     let Some(bin) = node_bin() else { return };
-    let path = format!("{}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", bin.display());
+    let path = node_path(&bin);
     std::thread::spawn(move || {
-        let _ = std::process::Command::new(bin.join("npx"))
+        let _ = std::process::Command::new(bin.join(NPX))
             .args(["-y", "playwright", "install", "chromium"])
             .env("PATH", path)
             .stdin(std::process::Stdio::null())
@@ -100,8 +132,18 @@ fn chrome_app() -> Option<PathBuf> {
         return Some(p);
     }
     install_chromium();
+    system_chrome()
+}
+
+#[cfg(target_os = "macos")]
+fn system_chrome() -> Option<PathBuf> {
     let preferred = default_browser_id().and_then(|id| CHROMIUM.iter().find(|(b, _)| *b == id).map(|(_, n)| *n));
     preferred.and_then(app_path).or_else(|| CHROMIUM.iter().find_map(|(_, n)| app_path(n)))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn system_chrome() -> Option<PathBuf> {
+    ["google-chrome", "chromium", "chromium-browser", "brave-browser", "microsoft-edge", "chrome", "msedge"].iter().find_map(|n| crate::local_cli::find(n))
 }
 
 pub fn browser_name() -> Option<String> {
@@ -168,7 +210,12 @@ fn headless() -> bool {
 }
 
 fn stop_running() {
+    #[cfg(unix)]
     let _ = std::process::Command::new("pkill").args(["-f", &format!("--remote-debugging-port={CDP_PORT}")]).status();
+    #[cfg(windows)]
+    let _ = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", &format!("Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*--remote-debugging-port={CDP_PORT}*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}")])
+        .status();
     for _ in 0..40 {
         if !is_up() {
             return;
@@ -215,6 +262,7 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
                     let _ = cdp_get(&format!("/json/activate/{id}"));
                 }
             }
+            #[cfg(target_os = "macos")]
             if let Some(a) = chrome_app() {
                 let _ = std::process::Command::new("open").arg(&a).spawn();
             }
@@ -224,14 +272,31 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
     }
     let chrome = chrome_app().ok_or("No Chromium based browser found (Brave, Chrome, Edge, Chromium, Vivaldi, Opera or Arc). Safari and Firefox can't be driven. Install one of those to use the agent browser.")?;
     let profile = profile_dir(app)?;
-    let args = [
+    let args: Vec<String> = [
         format!("--user-data-dir={}", profile.display()),
         format!("--remote-debugging-port={CDP_PORT}"),
         "--no-first-run".into(),
         "--no-default-browser-check".into(),
         "--use-mock-keychain".into(),
-    ];
-    if front {
+    ]
+    .into_iter()
+    .chain(cfg!(target_os = "linux").then(|| "--no-sandbox".to_string()))
+    .collect();
+    #[cfg(target_os = "macos")]
+    let exe = chrome.join("Contents/MacOS").join(chrome.file_stem().unwrap_or_default());
+    #[cfg(not(target_os = "macos"))]
+    let exe = chrome.clone();
+    if front && cfg!(not(target_os = "macos")) {
+        let child = crate::own_group(std::process::Command::new(&exe))
+            .args(&args)
+            .arg("about:blank")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| format!("Couldn't start the agent browser ({e})"))?;
+        crate::children::track(child.id());
+    } else if front {
         std::process::Command::new("open")
             .arg("-n")
             .arg("-a")
@@ -242,8 +307,7 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
             .spawn()
             .map_err(|e| format!("Couldn't start the agent browser ({e})"))?;
     } else {
-        let name = chrome.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-        let child = crate::own_group(std::process::Command::new(chrome.join("Contents/MacOS").join(name)))
+        let child = crate::own_group(std::process::Command::new(&exe))
             .args(&args)
             .arg("--headless=new")
             .arg("--window-size=1280,900")
@@ -278,9 +342,9 @@ fn node_bin() -> Option<PathBuf> {
 
 pub fn mcp_entry(app: &tauri::AppHandle) -> Result<serde_json::Value, String> {
     let bin = node_bin().ok_or("Node is not installed, so the browser connector can't start. Install Node 18 or newer.")?;
-    let path = format!("{}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", bin.display());
+    let path = node_path(&bin);
     Ok(serde_json::json!({
-        "command": bin.join("npx").display().to_string(),
+        "command": bin.join(NPX).display().to_string(),
         "args": ["-y", PLAYWRIGHT_MCP, "--cdp-endpoint", format!("http://127.0.0.1:{CDP_PORT}"), "--output-dir", media_dir(app)?.display().to_string()],
         "env": { "PATH": path },
     }))
@@ -384,6 +448,11 @@ pub fn media_allow(app: tauri::AppHandle, path: String, base: Option<String>) ->
 
 #[tauri::command]
 pub fn media_reveal(path: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
     std::process::Command::new("open").arg("-R").arg(&path).spawn().map_err(|e| e.to_string())?;
+    #[cfg(target_os = "linux")]
+    std::process::Command::new("xdg-open").arg(std::path::Path::new(&path).parent().unwrap_or(std::path::Path::new("/"))).spawn().map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    std::process::Command::new("explorer").arg(format!("/select,{path}")).spawn().map_err(|e| e.to_string())?;
     Ok(())
 }

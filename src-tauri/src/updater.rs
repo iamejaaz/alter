@@ -13,6 +13,9 @@ static WANTED: AtomicBool = AtomicBool::new(false);
 const REPO: &str = "https://github.com/iamejaaz/alter.git";
 
 fn installed_app() -> Option<PathBuf> {
+    if cfg!(not(target_os = "macos")) {
+        return None;
+    }
     let exe = std::env::current_exe().ok()?;
     exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).map(|p| p.to_path_buf())
 }
@@ -23,8 +26,7 @@ fn git(root: &std::path::Path, args: &[&str]) -> Option<String> {
 }
 
 fn installed_path() -> Option<PathBuf> {
-    let home = std::env::var("HOME").ok()?;
-    Some(PathBuf::from(home).join("Library/Application Support/com.ejaaz.alter/installed-commit"))
+    Some(crate::data_dir().join("installed-commit"))
 }
 
 fn installed_commit() -> String {

@@ -2,8 +2,8 @@
 
 ## Requirements
 
-- macOS. The background service, tray and sign in flows are macOS only.
-- Rust stable, Node 18 or newer, Xcode Command Line Tools (`xcode-select --install`).
+- macOS, Linux or Windows. The background service is macOS only.
+- Rust stable, Node 18 or newer. On macOS, Xcode Command Line Tools (`xcode-select --install`). On Linux, `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`.
 - For Claude Code connections: the `claude` CLI on your PATH and signed in. See [connections.md](connections.md).
 - For browser agents: `gh` signed in, `fr` (frappectl) installed, a bench checkout. See [agents.md](agents.md).
 

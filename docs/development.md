@@ -106,6 +106,23 @@ Testing the `claude` CLI from a shell inside the Claude desktop app is misleadin
 env -i HOME=$HOME PATH=$PATH USER=$USER claude -p "say hi" --output-format json
 ```
 
+## Linux and Windows
+
+The same code builds for Linux and Windows. These are off there, on purpose:
+
+| Off | Where |
+| --- | --- |
+| Auto update (Settings, Update is hidden) | Linux, Windows |
+| Dictation (the mic button is hidden) | Linux, Windows |
+| Keep awake while a chat runs (`caffeinate`) | Linux, Windows |
+| Messaging Claude Code sessions (`peers.rs`) | Windows |
+| Opening a terminal to install or sign in a CLI | Windows |
+| `fr assistant` handoff | Linux, Windows |
+
+The app data folder is `~/.local/share/com.ejaaz.alter` on Linux and `%APPDATA%\com.ejaaz.alter` on Windows (`data_dir` in `lib.rs`). On Windows, every tracked process is put in a job object that dies with Alter (`children_windows.rs`). `run_command` uses `bash` on Linux and PowerShell on Windows.
+
+`.github/workflows/release.yml` builds the macOS `.dmg`, the Linux `.AppImage` and `.deb`, and the Windows `.msi` and `.exe` on every pull request, and on a `v*` tag or a manual run it also creates a draft release. Windows builds are unsigned, so SmartScreen warns on first start.
+
 ## Shipping
 
 Commit to `master` and push right away. That is the release.

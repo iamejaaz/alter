@@ -172,6 +172,7 @@ import {
   Scheduled,
   Settings,
   Skill,
+  IS_MAC,
   isClaudeCodeUrl,
   isCodexUrl,
   isLocalAgentUrl,
@@ -3639,15 +3640,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 >
                   <IconPaperclip />
                 </button>
-                <MicButton
-                  stopRef={micStopRef}
-                  onStart={() => composerRef.current?.focus()}
-                  onInterim={setDictating}
-                  onText={(t) => {
-                    setInput((cur) => (cur.trim() ? `${cur.replace(/\s+$/, "")} ${t}` : t));
-                    composerRef.current?.focus();
-                  }}
-                />
+                {IS_MAC && (
+                  <MicButton
+                    stopRef={micStopRef}
+                    onStart={() => composerRef.current?.focus()}
+                    onInterim={setDictating}
+                    onText={(t) => {
+                      setInput((cur) => (cur.trim() ? `${cur.replace(/\s+$/, "")} ${t}` : t));
+                      composerRef.current?.focus();
+                    }}
+                  />
+                )}
                 <ComposerSelect
                   value={settings.mode ?? "auto"}
                   onChange={(v) => {

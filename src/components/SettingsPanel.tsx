@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
-import { isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId } from "../lib/store";
+import { IS_MAC, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
 import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, codexCheck, testConnection } from "../lib/api";
 import { IconBlocks, IconBookmark, IconClock, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconPullRequest, IconSettings, IconSparkles } from "./Icons";
@@ -541,21 +541,23 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
 
             {tab === "general" && (
               <div>
-                <Row
-                  title="Update Alter"
-                  desc={
-                    <>
-                      Pulls the latest code with git into {version ? <code className="text-[12px]">{version.root}</code> : "Alter's folder"}
-                      {version?.head ? `, now at ${version.head}` : ""}.
-                      {updateNote && <span className={`mt-1 block ${updateNote.ok ? "text-[var(--txt-dim)]" : "text-red-400"}`}>{updateNote.text}</span>}
-                    </>
-                  }
-                  control={
-                    <button onClick={() => void runUpdate()} disabled={updateBusy} className={`${action} disabled:opacity-60`}>
-                      {updateBusy ? updateLabel : "Update"}
-                    </button>
-                  }
-                />
+                {IS_MAC && (
+                  <Row
+                    title="Update Alter"
+                    desc={
+                      <>
+                        Pulls the latest code with git into {version ? <code className="text-[12px]">{version.root}</code> : "Alter's folder"}
+                        {version?.head ? `, now at ${version.head}` : ""}.
+                        {updateNote && <span className={`mt-1 block ${updateNote.ok ? "text-[var(--txt-dim)]" : "text-red-400"}`}>{updateNote.text}</span>}
+                      </>
+                    }
+                    control={
+                      <button onClick={() => void runUpdate()} disabled={updateBusy} className={`${action} disabled:opacity-60`}>
+                        {updateBusy ? updateLabel : "Update"}
+                      </button>
+                    }
+                  />
+                )}
                 <Row title="Light theme" control={<Switch on={light} onChange={toggleTheme} />} />
                 {autostart !== null && (
                   <Row

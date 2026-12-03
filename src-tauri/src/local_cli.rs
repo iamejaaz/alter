@@ -54,10 +54,28 @@ fn extra_dirs() -> Vec<PathBuf> {
     dirs.extend(versioned_bins(h.join(".local/share/fnm/node-versions"), "installation/bin"));
     dirs.push(PathBuf::from("/usr/bin"));
     dirs.push(PathBuf::from("/bin"));
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        dirs.push(PathBuf::from(appdata).join("npm"));
+    }
     dirs
 }
 
+fn path_dirs() -> Vec<PathBuf> {
+    std::env::var_os("PATH").map(|p| std::env::split_paths(&p).filter(|d| !d.as_os_str().is_empty()).collect()).unwrap_or_default()
+}
+
+pub fn exe_names(name: &str) -> Vec<String> {
+    if cfg!(windows) {
+        ["exe", "cmd", "bat"].iter().map(|e| format!("{name}.{e}")).collect()
+    } else {
+        vec![name.to_string()]
+    }
+}
+
 pub fn fix_path() {
+    if cfg!(windows) {
+        return;
+    }
     let mut parts: Vec<String> = Vec::new();
     let mut add = |p: &str| {
         if !p.is_empty() && !parts.iter().any(|x| x == p) {
@@ -75,7 +93,7 @@ pub fn fix_path() {
 }
 
 fn overrides_file() -> PathBuf {
-    home().join("Library/Application Support/com.ejaaz.alter/cli-paths.json")
+    crate::data_dir().join("cli-paths.json")
 }
 
 fn override_for(name: &str) -> Option<PathBuf> {
@@ -84,9 +102,15 @@ fn override_for(name: &str) -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
+#[cfg(unix)]
 fn is_exec(p: &std::path::Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
+}
+
+#[cfg(windows)]
+fn is_exec(p: &std::path::Path) -> bool {
+    p.is_file()
 }
 
 fn search_bundle(dir: &std::path::Path, name: &str, depth: u8) -> Option<PathBuf> {
@@ -135,13 +159,10 @@ fn version_of(p: &std::path::Path) -> Option<Vec<u32>> {
 }
 
 fn claude_candidates() -> Vec<PathBuf> {
-    let mut c: Vec<PathBuf> = std::env::var("PATH")
-        .unwrap_or_default()
-        .split(':')
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
+    let mut c: Vec<PathBuf> = path_dirs()
+        .into_iter()
         .chain(extra_dirs())
-        .map(|d| d.join("claude"))
+        .flat_map(|d| exe_names("claude").into_iter().map(move |n| d.join(n)))
         .filter(|p| is_exec(p))
         .collect();
     if let Some(home) = std::env::var_os("HOME") {
@@ -185,14 +206,8 @@ pub fn find(name: &str) -> Option<PathBuf> {
     if let Some(p) = override_for(name) {
         return Some(p);
     }
-    let dirs: Vec<PathBuf> = std::env::var("PATH")
-        .unwrap_or_default()
-        .split(':')
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
-        .chain(extra_dirs())
-        .collect();
-    if let Some(p) = dirs.iter().map(|d| d.join(name)).find(|p| p.is_file()) {
+    let dirs: Vec<PathBuf> = path_dirs().into_iter().chain(extra_dirs()).collect();
+    if let Some(p) = dirs.iter().flat_map(|d| exe_names(name).into_iter().map(move |n| d.join(n))).find(|p| p.is_file()) {
         return Some(p);
     }
     match name {
@@ -299,6 +314,9 @@ pub fn cli_status(kind: String) -> CliStatus {
 
 fn install_command(name: &str) -> Result<String, String> {
     if name == "claude" {
+        if cfg!(windows) {
+            return Ok("irm https://claude.ai/install.ps1 | iex".into());
+        }
         return Ok("curl -fsSL https://claude.ai/install.sh | bash".into());
     }
     if let Some(npm) = find("npm") {
@@ -333,6 +351,34 @@ fn update_command(name: &str) -> Result<String, String> {
     install_command(name)
 }
 
+pub fn open_terminal(script: &std::path::Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let osa = format!(
+            "tell application \"Terminal\"\nactivate\ndo script \"sh '{}'\"\nend tell",
+            script.display().to_string().replace('"', "\\\"")
+        );
+        Command::new("osascript").arg("-e").arg(osa).output().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let run = "sh \"$0\"; printf 'Press Enter to close. '; read x";
+        for (term, flag) in [("x-terminal-emulator", "-e"), ("gnome-terminal", "--"), ("konsole", "-e"), ("xfce4-terminal", "-x"), ("xterm", "-e")] {
+            if let Some(t) = find(term) {
+                Command::new(t).arg(flag).args(["sh", "-c", run]).arg(script).spawn().map_err(|e| e.to_string())?;
+                return Ok(());
+            }
+        }
+        Err("No terminal app was found. Run the command shown in a terminal.".into())
+    }
+    #[cfg(windows)]
+    {
+        let _ = script;
+        Err("Opening a terminal from Alter is not available on Windows yet. Run the command shown in PowerShell.".into())
+    }
+}
+
 #[tauri::command]
 pub fn cli_install_terminal(kind: String, update: Option<bool>) -> Result<String, String> {
     let name = if kind == "codex" { "codex" } else { "claude" };
@@ -346,11 +392,7 @@ pub fn cli_install_terminal(kind: String, update: Option<bool>) -> Result<String
     );
     let path = std::env::temp_dir().join(format!("alter-{name}-install.sh"));
     std::fs::write(&path, script).map_err(|e| e.to_string())?;
-    let osa = format!(
-        "tell application \"Terminal\"\nactivate\ndo script \"sh '{}'\"\nend tell",
-        path.display().to_string().replace('"', "\\\"")
-    );
-    Command::new("osascript").arg("-e").arg(osa).output().map_err(|e| e.to_string())?;
+    open_terminal(&path)?;
     Ok(cmd)
 }
 
@@ -362,11 +404,7 @@ pub fn cli_login_terminal(kind: String) -> Result<(), String> {
     let script = format!("#!/bin/sh\nclear\necho 'Signing {name} in for Alter. Follow the prompts, then come back to Alter.'\n'{}' {sub}\n", bin.display());
     let path = std::env::temp_dir().join(format!("alter-{name}-login.sh"));
     std::fs::write(&path, script).map_err(|e| e.to_string())?;
-    let osa = format!(
-        "tell application \"Terminal\"\nactivate\ndo script \"sh '{}'\"\nend tell",
-        path.display().to_string().replace('"', "\\\"")
-    );
-    Command::new("osascript").arg("-e").arg(osa).output().map_err(|e| e.to_string())?;
+    open_terminal(&path)?;
     Ok(())
 }
 

@@ -15,7 +15,23 @@ pub fn own_group(mut cmd: std::process::Command) -> std::process::Command {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0200);
+    }
     cmd
+}
+
+pub fn data_dir() -> std::path::PathBuf {
+    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    #[cfg(target_os = "macos")]
+    let base = home.join("Library/Application Support");
+    #[cfg(target_os = "linux")]
+    let base = std::env::var("XDG_DATA_HOME").ok().filter(|d| !d.is_empty()).map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".local/share"));
+    #[cfg(windows)]
+    let base = std::env::var("APPDATA").map(std::path::PathBuf::from).unwrap_or_else(|_| home.join("AppData/Roaming"));
+    base.join("com.ejaaz.alter")
 }
 
 pub fn agent_cmd(bin: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
@@ -60,8 +76,16 @@ mod local_cli;
 mod browser;
 mod agent_browser;
 mod browser_pane;
+#[cfg(unix)]
+mod peers;
+#[cfg(windows)]
+#[path = "peers_windows.rs"]
 mod peers;
 mod updater;
+#[cfg(unix)]
+mod children;
+#[cfg(windows)]
+#[path = "children_windows.rs"]
 mod children;
 
 pub(crate) fn html_to_text(html: &str) -> String {
@@ -1000,13 +1024,16 @@ fn keep_awake(on: bool) {
         if slot.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None))) {
             return;
         }
-        *slot = std::process::Command::new("/usr/bin/caffeinate")
-            .args(["-i", "-w", &std::process::id().to_string()])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .ok();
+        #[cfg(target_os = "macos")]
+        {
+            *slot = std::process::Command::new("/usr/bin/caffeinate")
+                .args(["-i", "-w", &std::process::id().to_string()])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .ok();
+        }
     } else if let Some(mut c) = slot.take() {
         let _ = c.kill();
         let _ = c.wait();
@@ -1044,9 +1071,7 @@ fn fr_login_terminal(site: String, name: String) -> Result<(), String> {
     );
     let path = std::env::temp_dir().join("alter-fr-login.sh");
     std::fs::write(&path, script).map_err(|e| e.to_string())?;
-    let osa = format!("tell application \"Terminal\"\nactivate\ndo script \"sh '{}'\"\nend tell", path.display().to_string().replace('"', "\\\""));
-    std::process::Command::new("osascript").arg("-e").arg(osa).output().map_err(|e| e.to_string())?;
-    Ok(())
+    local_cli::open_terminal(&path)
 }
 
 // Generate a short chat title via a cheap Claude Code (haiku) call.
@@ -2177,8 +2202,17 @@ fn walk(dir: &std::path::Path, prefix: &str, depth: usize, out: &mut Vec<String>
 async fn run_command(command: String, cwd: Option<String>) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
         use std::io::Read;
+        #[cfg(target_os = "macos")]
         let mut cmd = own_group(agent_cmd("/bin/zsh"));
-        cmd.arg("-lc").arg(&command).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        #[cfg(target_os = "linux")]
+        let mut cmd = own_group(agent_cmd("/bin/bash"));
+        #[cfg(unix)]
+        cmd.arg("-lc").arg(&command);
+        #[cfg(windows)]
+        let mut cmd = own_group(agent_cmd("powershell"));
+        #[cfg(windows)]
+        cmd.args(["-NoProfile", "-Command", &command]);
+        cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
         if let Some(d) = cwd.filter(|d| std::path::Path::new(d).is_dir()) {
             cmd.current_dir(d);
         }
@@ -2206,7 +2240,10 @@ async fn run_command(command: String, cwd: Option<String>) -> Result<String, Str
                 break Some(st);
             }
             if started.elapsed() > std::time::Duration::from_secs(300) {
+                #[cfg(unix)]
                 let _ = std::process::Command::new("kill").args(["-KILL", "--", &format!("-{}", child.id())]).status();
+                #[cfg(windows)]
+                let _ = std::process::Command::new("taskkill").args(["/PID", &child.id().to_string(), "/T", "/F"]).status();
                 let _ = child.kill();
                 break None;
             }
@@ -2238,10 +2275,8 @@ fn which_command(name: String) -> Result<String, String> {
         return Err("Pass a plain command name (no slashes or spaces).".into());
     }
     let mut dirs: Vec<std::path::PathBuf> = Vec::new();
-    if let Ok(path) = std::env::var("PATH") {
-        for d in path.split(':').filter(|d| !d.is_empty()) {
-            dirs.push(std::path::PathBuf::from(d));
-        }
+    if let Some(path) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&path).filter(|d| !d.as_os_str().is_empty()));
     }
     for common in [
         "/usr/local/bin",
@@ -2263,8 +2298,7 @@ fn which_command(name: String) -> Result<String, String> {
         if !seen.insert(dir.clone()) {
             continue;
         }
-        let candidate = dir.join(&name);
-        if candidate.is_file() {
+        if let Some(candidate) = local_cli::exe_names(&name).into_iter().map(|n| dir.join(n)).find(|c| c.is_file()) {
             return Ok(format!("{} is installed at {}", name, candidate.display()));
         }
     }
@@ -2411,6 +2445,12 @@ pub fn install_bundled_skills() {
 }
 
 pub fn run() {
+    #[cfg(windows)]
+    if std::env::var_os("HOME").is_none() {
+        if let Some(p) = std::env::var_os("USERPROFILE") {
+            std::env::set_var("HOME", p);
+        }
+    }
     local_cli::fix_path();
     install_bundled_skills();
     tauri::Builder::default()
@@ -2586,7 +2626,7 @@ pub fn run() {
             // Global hotkey (⌘⇧Space) toggles Alter from anywhere.
             use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
             let toggle = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Space);
-            app.global_shortcut().on_shortcut(toggle, |app, _shortcut, event| {
+            let registered = app.global_shortcut().on_shortcut(toggle, |app, _shortcut, event| {
                 if event.state == ShortcutState::Pressed {
                     if let Some(w) = app.get_webview_window("main") {
                         let up = w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false);
@@ -2598,7 +2638,11 @@ pub fn run() {
                         }
                     }
                 }
-            })?;
+            });
+            #[cfg(target_os = "macos")]
+            let () = registered?;
+            #[cfg(not(target_os = "macos"))]
+            let _ = registered;
             Ok(())
         })
         .on_window_event(|window, event| {
