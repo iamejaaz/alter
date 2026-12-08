@@ -34,10 +34,14 @@ function check(provider, name, lines, expected, { painted, offline, cancelled, u
     let lastText = "";
     let calls = 0;
     const paint = (text) => { lastText = text; };
-    const invoke = async (cmd, { onChunk, body }) => {
+    const invoke = async (cmd, { onChunk, body, mcp, identity }) => {
       calls++;
       assert.equal(cmd, { http: "stream_chat", codex: "codex_chat", claude: "claude_code" }[provider]);
       if (provider === "http") assert.equal("tools" in JSON.parse(body), useTools && mode !== "chat" && mode !== "plan");
+      if (provider !== "http" && mode) {
+        assert.equal(Boolean(mcp?.browser), mode !== "chat");
+        assert.equal(identity.includes("real Chrome window"), mode !== "chat");
+      }
       for (const line of lines) onChunk.onmessage(typeof line === "string" ? line : JSON.stringify(line));
       if (offline) throw new Error("offline");
     };
@@ -49,7 +53,8 @@ function check(provider, name, lines, expected, { painted, offline, cancelled, u
     const pausedFrameClock = () => 1;
     loadApi(api, (id) => modules[id], pausedFrameClock);
     const signal = cancelled ? AbortSignal.abort() : new AbortController().signal;
-    const local = [null, null, null, null, paint, () => {}, signal];
+    api.setChatMcp({ browser: { command: "fixture" } });
+    const local = [null, null, null, mode ?? null, paint, () => {}, signal];
     const run = {
       http: () => api.streamChat({ baseUrl: "https://example.invalid", model: "sample", mode }, [], paint, signal, useTools),
       codex: () => api.codexChat("", [], null, "chat", "run", ...local),
@@ -67,6 +72,8 @@ function check(provider, name, lines, expected, { painted, offline, cancelled, u
   });
 }
 
+for (const mode of ["chat", "bypassPermissions"]) check("claude", "browser access in " + mode, [claude, result], "Hello", { mode });
+for (const mode of ["chat", "auto"]) check("codex", "browser access in " + mode, [codex, turn("completed")], "Hello", { mode });
 const partial = { painted: "Hello" };
 check("http", "premature EOF", [delta], /closed the stream/, partial);
 check("http", "in-band error after text", [delta, { error: { message: "rate limit" } }, done], /rate limit/, partial);

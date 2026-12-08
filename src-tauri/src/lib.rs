@@ -1540,6 +1540,7 @@ async fn codex_chat(
     let dir = cwd
         .filter(|d| std::path::Path::new(d).is_dir())
         .unwrap_or_else(|| std::env::var("HOME").unwrap_or_else(|_| "/".into()));
+    let mcp = if permission_mode.as_deref() == Some("chat") { None } else { mcp };
     let (policy, sandbox) = match permission_mode.as_deref() {
         Some("auto") => ("never", "danger-full-access"),
         Some("ask") => ("untrusted", "workspace-write"),
@@ -1934,9 +1935,11 @@ async fn claude_code(
     let cwd = cwd.unwrap_or_default();
     let effort = effort.unwrap_or_default();
     let perm = match permission_mode.as_deref() {
-        Some(m @ ("default" | "acceptEdits" | "bypassPermissions" | "plan")) => m.to_string(),
-        _ => "bypassPermissions".to_string(), // default: act freely on the user's own machine
+        Some(m @ ("default" | "acceptEdits" | "bypassPermissions" | "plan" | "chat")) => m.to_string(),
+        None => "bypassPermissions".to_string(),
+        Some(_) => return Err("Unknown Claude permission mode.".into()),
     };
+    let mcp = if perm == "chat" { None } else { mcp };
     let mcp_key = mcp.as_ref().map(|m| m.to_string()).unwrap_or_default();
     let api_key = api_key.map(|k| k.trim().to_string()).unwrap_or_default();
     let slot = procs.slot(&conv_id).await;
@@ -1963,8 +1966,12 @@ async fn claude_code(
             .arg("--output-format").arg("stream-json")
             .arg("--verbose")
             .arg("--include-partial-messages") // stream tokens as they arrive
-            .arg("--permission-mode").arg(&perm)
             .arg("--permission-prompt-tool").arg("stdio");
+        if perm == "chat" {
+            cmd.args(["--permission-mode", "default", "--tools", "", "--strict-mcp-config"]);
+        } else {
+            cmd.arg("--permission-mode").arg(&perm);
+        }
         if let Some(id) = identity.as_deref().filter(|i| !i.is_empty()) {
             cmd.arg("--append-system-prompt").arg(id);
         }

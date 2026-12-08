@@ -1429,7 +1429,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           settings.model,
           settings.effort ?? null,
           // Map Alter's mode to Claude Code's permission mode.
-          { auto: "bypassPermissions", ask: "default", plan: "plan", chat: "default" }[
+          { auto: "bypassPermissions", ask: "default", plan: "plan", chat: "chat" }[
             settings.mode ?? "auto"
           ],
           writeDelta,

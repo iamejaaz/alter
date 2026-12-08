@@ -32,7 +32,7 @@ In Ask first mode a Claude Code or Codex turn pauses and shows a card above the 
 
 HTTP models (OpenRouter, DeepSeek and the rest) use the same inline cards above the composer for file writes, and in Ask first for every tool. **Always allow in this chat** stops asking for that tool until Alter restarts. A chat waiting on a card shows as unread and sends a notification when you are looking elsewhere.
 
-Cards appear in any mode when the model asks a question. In Chat only mode permission requests are denied automatically.
+Cards appear in any mode when the model asks a question. In Chat only mode Alter omits its browser and connector servers for both local agents. Claude Code starts with built-in tools disabled. Codex retains its read-only sandbox.
 
 If you are on another chat when a card appears, that chat is marked unread and Alter sends a notification.
 
@@ -145,7 +145,7 @@ Settings, Routines. A routine is a name, a prompt, a schedule and the connection
 ## Handoff and sessions
 
 - `/handoff <task>` starts a background chat that does the task and reports back into the current chat with a card. `/handoff-full` includes the recent conversation.
-- `@` lists running Claude Code sessions on this Mac. Picking one pairs the chat with it: what you type goes to that session and its replies land here. **Auto reply** lets this chat's model answer the session on its own, capped at 20 turns. Auto reply uses the chat’s selected connection without tools. Unpairing stops pending replies from going to that session. Direct exchanges stay out of ordinary HTTP model requests and summaries.
+- `@` lists running Claude Code sessions on this Mac. Picking one pairs the chat with it: what you type goes to that session and its replies land here. **Auto reply** lets this chat's model answer the session on its own, capped at 20 turns. Auto reply uses the chat’s selected connection in Chat only mode. Local agents keep their existing session context, so enable it only for a session you trust. Unpairing stops pending replies from going to that session. Direct exchanges stay out of ordinary HTTP model requests and summaries.
 
 ## Agent browser
 

@@ -29,7 +29,9 @@ const chatIdentity = () => {
   const media = mediaDir();
   return ALTER_IDENTITY + BROWSER_NOTE + (media ? ` Save screenshots, images, videos and downloads with absolute paths inside ${media}, and mention each saved file's full path in your reply so Alter can show it.` : "");
 };
-const chatServers = () => (Object.keys(chatMcp).length ? chatMcp : null);
+const localContext = (mode: string | null) => mode === "chat"
+  ? { identity: ALTER_IDENTITY, mcp: null }
+  : { identity: chatIdentity(), mcp: Object.keys(chatMcp).length ? chatMcp : null };
 
 const BASE_PROMPT = `${ALTER_IDENTITY} You are the user's second self — sharp, warm, concise. Answer directly, skip filler, use markdown when it helps.
 
@@ -645,7 +647,7 @@ export async function codexChat(
   if (signal.aborted) throw new DOMException("Stopped", "AbortError");
   signal.addEventListener("abort", onAbort);
   try {
-    await invoke("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, permissionMode, identity: chatIdentity(), mcp: chatServers(), onChunk: channel });
+    await invoke("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, permissionMode, ...localContext(permissionMode), onChunk: channel });
   } finally {
     signal.removeEventListener("abort", onAbort);
     smoother.finish();
@@ -971,7 +973,7 @@ export async function claudeCodeChat(
   if (signal.aborted) throw new DOMException("Stopped", "AbortError");
   signal.addEventListener("abort", onAbort);
   try {
-    await invoke("claude_code", { prompt, images, cwd, convId, sessionId, model, effort, permissionMode, identity: chatIdentity(), mcp: chatServers(), apiKey: apiKey || null, onChunk: channel });
+    await invoke("claude_code", { prompt, images, cwd, convId, sessionId, model, effort, permissionMode, ...localContext(permissionMode), apiKey: apiKey || null, onChunk: channel });
   } finally {
     signal.removeEventListener("abort", onAbort);
     smoother.finish();
