@@ -915,7 +915,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const conn = conns.find((c) => c.id === settings.activeConnectionId);
     const baseUrl = conn?.baseUrl ?? settings.baseUrl;
     const apiKey = conn?.apiKey ?? settings.apiKey;
-    const model = conn?.model ?? settings.model;
+    if (isCodexUrl(baseUrl)) return null;
+    const model = settings.model || conn?.model;
     const system = [
       "You convert a natural-language routine request into JSON for a scheduler. Output ONLY a JSON object — no prose, no code fences.",
       'Shape: {"name": string, "prompt": string, "schedule": Schedule} where Schedule is one of:',
@@ -935,7 +936,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!m) return null;
     try {
       const obj = JSON.parse(m[0]);
-      if (obj.notRoutine || !obj.name || !obj.prompt || !obj.schedule) return null;
+      if (obj.notRoutine || typeof obj.name !== "string" || !obj.name.trim() || typeof obj.prompt !== "string" || !obj.prompt.trim()) return null;
+      const schedule = obj.schedule;
+      if (schedule?.kind === "interval") {
+        if (!Number.isSafeInteger(schedule.everyMinutes) || schedule.everyMinutes < 1) return null;
+      } else {
+        if (!["daily", "weekly"].includes(schedule?.kind) || typeof schedule.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.time)) return null;
+        if (schedule.kind === "weekly" && (!Array.isArray(schedule.days) || !schedule.days.length ||
+            !schedule.days.every((d: number) => Number.isInteger(d) && d >= 0 && d <= 6))) return null;
+      }
       return { name: obj.name, prompt: obj.prompt, schedule: obj.schedule as Schedule };
     } catch {
       return null;
@@ -952,7 +961,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       everyMinutes: schedule.kind === "interval" ? schedule.everyMinutes : 60,
       schedule,
       connectionId: settings.activeConnectionId,
-      model: conn?.model,
+      model: settings.model || conn?.model,
       lastRun: null,
       enabled: true,
     };
@@ -989,7 +998,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     background?: boolean;
     parentId?: string;
   }) => {
-    const settings = settingsFor(opts?.targetConvId);
+    const routine = opts?.routineId ? routines.find((r) => r.id === opts.routineId) : undefined;
+    const current = settingsFor(opts?.targetConvId);
+    const saved = current.connections?.find((c) => c.id === routine?.connectionId);
+    if (routine?.connectionId && !saved) {
+      setError("This routine’s connection was removed. Choose another connection in Routines.");
+      return;
+    }
+    const settings = saved
+      ? { ...current, activeConnectionId: saved.id, baseUrl: saved.baseUrl, apiKey: saved.apiKey, model: routine?.model || saved.model }
+      : current;
     if (opts?.text === undefined && readingFiles) return;
     const typed = (opts?.text ?? input).trim();
     const q = opts?.text === undefined && quote ? quote : null;
@@ -1076,6 +1094,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (slash && !desc) {
           setInput("");
           setShowSettings(true, "routines");
+          return;
+        }
+        if (slash && isCodexUrl(settings.baseUrl)) {
+          setError("Scheduled routines need Claude Code or an API connection. Switch connections and try again.");
           return;
         }
         const parsed = await parseRoutine(desc);
@@ -1444,7 +1466,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       ...(settings.connections ?? [])
         // Skip Claude Code — it isn't an HTTP endpoint; calling it via streamChat
         // builds an invalid `claude-code://local/chat/completions` URL.
-        .filter((c) => c.id !== settings.activeConnectionId && !isLocalAgentUrl(c.baseUrl))
+        .filter((c) => !routine && c.id !== settings.activeConnectionId && !isLocalAgentUrl(c.baseUrl))
         .map((c) => ({ ...settings, baseUrl: c.baseUrl, apiKey: c.apiKey, model: c.model, activeConnectionId: c.id })),
     ];
     let activeSettings = settings;
@@ -2092,18 +2114,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const timer = setInterval(async () => {
       try {
         const raw = await invoke<string>("take_routine_results");
-        const results: { name: string; prompt: string; content: string; at: number }[] = JSON.parse(raw);
+        const results: { routineId?: string; name: string; prompt: string; content: string; at: number }[] = JSON.parse(raw);
         if (!results.length) return;
         setConversations((prev) => [
           ...results.map((r) => {
-            const rt = routinesRef.current.find((x) => x.name === r.name);
+            const rt = routinesRef.current.find((x) => r.routineId ? x.id === r.routineId : x.name === r.name);
             return {
               id: newId(),
               title: `⏱ ${r.name}`,
               createdAt: r.at,
               connectionId: rt?.connectionId,
               model: rt?.model,
-              routineId: rt?.id,
+              routineId: r.routineId ?? rt?.id,
               messages: [
                 { role: "user", content: r.prompt } as Message,
                 { role: "assistant", content: r.content } as Message,

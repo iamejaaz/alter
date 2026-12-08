@@ -1229,12 +1229,23 @@ async fn complete_once(
 ) -> Result<String, String> {
     if base_url.starts_with("claude-code") {
         let full = if system.is_empty() { prompt } else { format!("{system}\n\n{prompt}") };
-        let mut cmd = tokio::process::Command::from(agent_cmd(crate::local_cli::claude_bin()));
+        let mut cmd = tokio::process::Command::from(own_group(agent_cmd(crate::local_cli::claude_bin())));
+        cmd.kill_on_drop(true).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        if !api_key.is_empty() {
+            cmd.env("ANTHROPIC_API_KEY", &api_key);
+        }
         cmd.arg("-p").arg(&full);
         if !model.is_empty() && model != "claude-code" {
             cmd.arg("--model").arg(&model);
         }
-        let out = cmd.output().await.map_err(|e| e.to_string())?;
+        let child = cmd.spawn().map_err(|e| e.to_string())?;
+        if let Some(pid) = child.id() {
+            children::track(pid);
+        }
+        let out = tokio::time::timeout(std::time::Duration::from_secs(300), child.wait_with_output())
+            .await
+            .map_err(|_| "Claude Code timed out after five minutes.")?
+            .map_err(|e| e.to_string())?;
         if out.status.success() {
             Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
         } else {
@@ -1249,7 +1260,11 @@ async fn complete_once(
             "stream": false
         });
         let resp = client.post(&url).bearer_auth(&api_key).json(&body).timeout(std::time::Duration::from_secs(120)).send().await.map_err(|e| e.to_string())?;
-        let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+        let status = resp.status();
+        let v: serde_json::Value = resp.json().await.map_err(|e| format!("HTTP {status}: {e}"))?;
+        if !status.is_success() {
+            return Err(format!("HTTP {status}: {}", v["error"]["message"].as_str().unwrap_or("Request failed.")));
+        }
         v["choices"][0]["message"]["content"]
             .as_str()
             .map(|s| s.to_string())
@@ -2196,9 +2211,12 @@ fn save_routine_state(app: tauri::AppHandle, state: String) -> Result<(), String
     std::fs::write(dir.join("state.json"), state).map_err(|e| e.to_string())
 }
 
+static ROUTINE_RESULTS: Mutex<()> = Mutex::new(());
+
 #[tauri::command]
 fn take_routine_results(app: tauri::AppHandle) -> Result<String, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let _lock = ROUTINE_RESULTS.lock().unwrap_or_else(|e| e.into_inner());
     let path = dir.join("results.json");
     let content = std::fs::read_to_string(&path).unwrap_or_else(|_| "[]".into());
     let _ = std::fs::write(&path, "[]");
@@ -2216,10 +2234,6 @@ async fn run_due_routines(dir: &std::path::Path) {
     };
     let settings = &state["settings"];
     let connections = settings["connections"].as_array().cloned().unwrap_or_default();
-    let default_base = settings["baseUrl"].as_str().unwrap_or("").to_string();
-    let default_key = settings["apiKey"].as_str().unwrap_or("").to_string();
-    let default_model = settings["model"].as_str().unwrap_or("").to_string();
-
     let memory_facts: Vec<String> = state["memories"]
         .as_array()
         .map(|a| a.iter().filter_map(|m| m["text"].as_str().map(|s| format!("- {}", s))).collect())
@@ -2241,11 +2255,6 @@ async fn run_due_routines(dir: &std::path::Path) {
         Some(r) => r.clone(),
         None => return,
     };
-    let client = match http_client() {
-        Ok(c) => c,
-        Err(_) => return,
-    };
-
     for r in routines {
         if !r["enabled"].as_bool().unwrap_or(false) {
             continue;
@@ -2254,28 +2263,17 @@ async fn run_due_routines(dir: &std::path::Path) {
         let name = r["name"].as_str().unwrap_or("Routine");
         let prompt = r["prompt"].as_str().unwrap_or("");
 
-        // Resolve the connection this routine runs on (falls back to the default).
-        let (base_url, api_key, mut model) = match r["connectionId"].as_str() {
-            Some(cid) if !cid.is_empty() => connections
-                .iter()
-                .find(|c| c["id"].as_str() == Some(cid))
-                .map(|c| {
-                    (
-                        c["baseUrl"].as_str().unwrap_or("").to_string(),
-                        c["apiKey"].as_str().unwrap_or("").to_string(),
-                        c["model"].as_str().unwrap_or("").to_string(),
-                    )
-                })
-                .unwrap_or((default_base.clone(), default_key.clone(), default_model.clone())),
-            _ => (default_base.clone(), default_key.clone(), default_model.clone()),
-        };
-        if let Some(m) = r["model"].as_str() {
-            if !m.is_empty() {
-                model = m.to_string();
+        let connection = match r["connectionId"].as_str().filter(|id| !id.is_empty()) {
+            Some(cid) => {
+                let Some(conn) = connections.iter().find(|c| c["id"].as_str() == Some(cid)) else { continue };
+                conn
             }
-        }
-        let is_cc = base_url.starts_with("claude-code");
-        if base_url.is_empty() || (!is_cc && api_key.is_empty()) {
+            None => settings,
+        };
+        let base_url = connection["baseUrl"].as_str().unwrap_or("");
+        let api_key = connection["apiKey"].as_str().unwrap_or("");
+        let model = r["model"].as_str().filter(|m| !m.is_empty()).or_else(|| connection["model"].as_str()).unwrap_or("");
+        if base_url.is_empty() || base_url.starts_with("codex://") || (!base_url.starts_with("claude-code") && api_key.is_empty()) {
             continue;
         }
 
@@ -2284,40 +2282,19 @@ async fn run_due_routines(dir: &std::path::Path) {
             continue;
         }
 
-        let content = if is_cc {
-            let full = format!("{system}\n\n{prompt}");
-            let mut cmd = tokio::process::Command::from(agent_cmd(crate::local_cli::claude_bin()));
-            cmd.arg("-p").arg(&full);
-            if !model.is_empty() && model != "claude-code" {
-                cmd.arg("--model").arg(&model);
-            }
-            match cmd.output().await {
-                Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
-                Ok(o) => format!("(routine error: {})", String::from_utf8_lossy(&o.stderr).trim()),
-                Err(e) => format!("(routine error running claude: {})", e),
-            }
-        } else {
-            let body = serde_json::json!({
-                "model": model,
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-                "stream": false
-            });
-            let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
-            match client.post(&url).bearer_auth(&api_key).json(&body).send().await {
-                Ok(rp) => match rp.json::<serde_json::Value>().await {
-                    Ok(j) => j["choices"][0]["message"]["content"].as_str().unwrap_or("").to_string(),
-                    Err(e) => format!("(routine error parsing response: {})", e),
-                },
-                Err(e) => format!("(routine error: {})", e),
-            }
+        let content = match complete_once(base_url.into(), api_key.into(), model.into(), system.clone(), prompt.into()).await {
+            Ok(text) if !text.trim().is_empty() => text,
+            Ok(_) => "(routine error: the model returned an empty response)".to_string(),
+            Err(e) => format!("(routine error: {e})"),
         };
+        let _lock = ROUTINE_RESULTS.lock().unwrap_or_else(|e| e.into_inner());
         runs[id] = serde_json::json!(now);
 
         let results_raw = std::fs::read_to_string(dir.join("results.json")).unwrap_or_else(|_| "[]".into());
         let mut results: serde_json::Value = serde_json::from_str(&results_raw).unwrap_or(serde_json::json!([]));
         if let Some(arr) = results.as_array_mut() {
             arr.push(serde_json::json!({
-                "name": name, "prompt": prompt, "content": content, "at": now
+                "routineId": id, "name": name, "prompt": prompt, "content": content, "at": now
             }));
         }
         let _ = std::fs::write(dir.join("results.json"), results.to_string());
@@ -2331,11 +2308,8 @@ fn routine_due(sched: &serde_json::Value, every_minutes: u64, last: u64, now: u6
     use chrono::{Datelike, Local, TimeZone};
     let kind = sched.get("kind").and_then(|k| k.as_str()).unwrap_or("");
     if kind == "daily" || kind == "weekly" {
-        let time = sched.get("time").and_then(|t| t.as_str()).unwrap_or("09:00");
-        let (hh, mm) = match time.split_once(':') {
-            Some((h, m)) => (h.trim().parse::<u32>().unwrap_or(9), m.trim().parse::<u32>().unwrap_or(0)),
-            None => (9, 0),
-        };
+        let Some((h, m)) = sched["time"].as_str().and_then(|time| time.split_once(':')) else { return false };
+        let (Ok(hh), Ok(mm)) = (h.parse::<u32>(), m.parse::<u32>()) else { return false };
         let now_dt = match Local.timestamp_millis_opt(now as i64).single() {
             Some(d) => d,
             None => return false,
@@ -2366,7 +2340,7 @@ fn routine_due(sched: &serde_json::Value, every_minutes: u64, last: u64, now: u6
             every_minutes
         }
         .max(1);
-        now.saturating_sub(last) >= every * 60_000
+        now.saturating_sub(last) >= every.saturating_mul(60_000)
     }
 }
 

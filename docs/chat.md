@@ -123,10 +123,11 @@ Each chat row has a ⋮ menu: Pin, Rename, Mute notifications, Move to project, 
 
 Settings, Routines. A routine is a name, a prompt, a schedule and the connection it runs on.
 
-- Schedules: every N minutes, daily at a time, weekly on chosen days at a time.
+- Schedule a run every N minutes, daily at a time, or weekly on selected days at a time. Weekly schedules require at least one day.
+- Scheduled runs use Claude Code or a configured API. Codex is available for manual runs only. If a saved connection is removed, the routine waits until you choose a replacement. It cannot send its prompt to a different connection automatically.
 - Runs happen in the Rust backend once a minute while Alter is open, including in the menu bar. Results are written to `results.json` in the app data folder and picked up by the window within 20 seconds as a new chat titled `⏱ <name>`, listed under the routine in the sidebar.
 - **Run now** starts one immediately in a new chat. **Fill in** turns a plain sentence into name, prompt and schedule.
-- A daily or weekly run that was missed while Alter was closed does not catch up.
+- A daily or weekly run can still start later on its scheduled day when Alter opens. Earlier days are skipped.
 - To run with Alter quit, install the background service, see [setup.md](setup.md#background-service).
 
 ## Handoff and sessions
