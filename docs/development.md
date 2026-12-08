@@ -38,6 +38,8 @@ Every connection is one of three backends. `isClaudeCodeUrl` and `isCodexUrl` in
 2. **Claude Code.** Rust starts `claude -p --input-format stream-json --output-format stream-json` per chat and keeps it warm between messages (`ClaudeState` in `lib.rs`). It is restarted only when the model, folder, effort, permission mode, MCP config or API key changes. Two connections can point at it: **Claude Code** (your subscription sign in) and **Claude Code (API)** (has an `apiKey`, passed as `ANTHROPIC_API_KEY`). Background jobs (routines, extension handoffs) must pick the one without a key.
 3. **Codex.** Rust runs `codex app-server` and speaks its JSON protocol.
 
+Reject the entire response before dispatch if any tool is missing from the advertised list or the mode disables tools. Media previews resolve paths inside the attached folder or Alter media directory. Scheduled state includes only enabled jobs and the provider fields they use.
+
 HTTP streams must end with `[DONE]`, a finish reason, or a complete chat message. A broken stream, provider error, or incomplete tool call fails the step before any tools run. HTTP comments and keepalives do not reset the three-minute wait for data. An unsupported reasoning effort is omitted for the rest of that turn. Claude Code tracks background tasks and approval requests by ID. Codex matches turn completions and interrupts to the active turn. Claude Code and Codex must report the turn result unless the user stopped it. Keep streamed text on errors and flush pending text when the command returns, since hidden windows can suspend animation frames indefinitely.
 
 The agent browser is started only when a chat's MCP config includes it (`needs_browser`).
@@ -70,7 +72,7 @@ npm run dev
 
 ```sh
 npx tsc --noEmit -p .              # front end types
-node --test scripts/*.test.mjs # provider responses and interrupted turns
+node --test scripts/*.test.mjs extension/tests/access.test.mjs # streams, peers, routines and extension access
 (cd src-tauri && cargo check)      # Rust
 npx vite build                     # when you touched Tailwind classes or imports
 ```

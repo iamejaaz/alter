@@ -57,9 +57,11 @@ A connection with base URL `codex://local`. Alter runs `codex app-server` over s
 
 Click the model name beside Send, then choose **Connection**. The same menu shows the available models, reasoning effort and context usage. It changes that chat only and is remembered on it. A message scheduled or queued into a chat you are not looking at uses that chat's own connection.
 
+Retries, summaries and suggested replies stay on the selected connection. Codex compaction uses a local transcript excerpt. No backup provider receives the chat automatically.
+
 ## Deleting a connection
 
-Settings, Connections, Delete connection. Chats that used it keep their history and fall back to the selected connection when you continue them. The last connection cannot be deleted.
+Settings, Connections, Delete connection. Chats that used it keep their history. Queued messages wait until you explicitly choose a replacement. The last connection cannot be deleted.
 
 ## Related
 

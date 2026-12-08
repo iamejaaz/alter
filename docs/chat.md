@@ -4,6 +4,12 @@ Select the chat title to change its folder or project. **Browser** opens the age
 
 The model name opens connection, model, reasoning and context details. The **+** menu contains attachments and scheduling. Type `/` for commands or `@` for a Claude Code session.
 
+## Navigate chats
+
+Use **Cmd P** to switch chats. Chats waiting for your input appear first. Type to filter, then use the arrow keys and Enter. Returning to a chat restores your reading position while Alter is open.
+
+Use **Cmd F** to find text in the current chat. Enter moves forward, Shift Enter moves back and Escape closes search. **Cmd K** opens commands, including Export. On Windows and Linux, use Ctrl in place of Cmd.
+
 ## Modes
 
 The composer has a mode menu. It is a global setting and applies to the next turn of any chat.
@@ -97,8 +103,8 @@ Settings, Agents, **PR review server**: the site that keeps the `PR Review Run` 
 
 ## Memory
 
-- The system prompt asks the model to wrap a lasting fact in `<memory>…</memory>` at the end of a reply. Alter strips it, saves it, and appends it to `~/.claude/CLAUDE.md`.
-- `~/.claude/CLAUDE.md` is also read at start and given to every model as standing preferences.
+- Alter shows suggested memories for review. Select **Save** to include a fact in future chats and routines, or **Dismiss** to discard it.
+- Alter no longer reads or edits `~/.claude/CLAUDE.md` for memory sharing. Claude Code can still load its own instructions. Existing files stay untouched.
 - Settings, Memory lists everything, with edit in place and Forget.
 - **Import memory** from another assistant: copy the prompt, paste the answer, review the list, add. Imported lines stay in Alter and are not written to CLAUDE.md. Duplicates are skipped.
 
@@ -139,7 +145,7 @@ Settings, Routines. A routine is a name, a prompt, a schedule and the connection
 ## Handoff and sessions
 
 - `/handoff <task>` starts a background chat that does the task and reports back into the current chat with a card. `/handoff-full` includes the recent conversation.
-- `@` lists running Claude Code sessions on this Mac. Picking one pairs the chat with it: what you type goes to that session and its replies land here. **Auto reply** lets this chat's model answer the session on its own, capped at 20 turns.
+- `@` lists running Claude Code sessions on this Mac. Picking one pairs the chat with it: what you type goes to that session and its replies land here. **Auto reply** lets this chat's model answer the session on its own, capped at 20 turns. Auto reply uses the chat’s selected connection without tools. Unpairing stops pending replies from going to that session. Direct exchanges stay out of ordinary HTTP model requests and summaries.
 
 ## Agent browser
 

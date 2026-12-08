@@ -97,7 +97,7 @@ export function sinceSummary(messages: Message[]): { summary?: string; rest: Mes
 
 export function transcriptOf(messages: Message[], limit = 60000, includeTools = true): string {
   const { summary, rest } = sinceSummary(messages);
-  const visible = rest.filter((m) => !m.hidden);
+  const visible = rest.filter((m) => !m.hidden && !m.peer && !m.sentTo);
   const dialogue = visible
     .filter((m) => (m.role === "user" || m.role === "assistant") && m.content)
     .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content.slice(0, 4000)}`);
@@ -138,6 +138,7 @@ export function buildHistory(all: Message[], withTools: boolean): Message[] {
   const { summary, rest: messages } = sinceSummary(all);
   const out: Message[] = summary ? [{ role: "system", content: `Summary of the conversation before this point:\n${summary}` }] : [];
   for (const m of messages) {
+    if (m.peer || m.sentTo || m.peerPrompt) continue;
     if (m.role === "user") {
       if (m.content) out.push({ role: "user", content: m.content });
       continue;
@@ -175,13 +176,14 @@ export async function streamChat(
   cancelId = "default"
 ): Promise<ChatResult> {
   const url = settings.baseUrl.replace(/\/$/, "") + "/chat/completions";
+  const toolsEnabled = useTools && (settings.mode === undefined || settings.mode === "auto" || settings.mode === "ask");
   const bodyFor = (effort: string | undefined) =>
     JSON.stringify({
       model: settings.model,
       messages,
       stream: true,
       ...(effort ? { reasoning_effort: effort } : {}),
-      ...(useTools ? { tools: TOOL_DEFINITIONS } : {}),
+      ...(toolsEnabled ? { tools: TOOL_DEFINITIONS } : {}),
     });
 
   let full = "";
@@ -246,6 +248,7 @@ export async function streamChat(
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
     if (failure) throw new Error(failure);
     if (!complete && !finishReason) throw new Error("The provider closed the stream before finishing. Try again.");
+    if (toolCalls.length && !toolsEnabled) throw new Error("The provider requested tools while tools were disabled. No tools were run.");
     for (const call of toolCalls) {
       try {
         const args = JSON.parse(call.function.arguments);
@@ -254,6 +257,9 @@ export async function streamChat(
         }
       } catch {
         throw new Error("The provider sent an incomplete tool call. No tools were run for this step.");
+      }
+      if (!TOOL_DEFINITIONS.some((tool) => tool.function.name === call.function.name)) {
+        throw new Error("The provider requested an unknown tool. No tools were run for this step.");
       }
     }
   };
@@ -469,11 +475,12 @@ export async function codexChat(
   onPlan?: (items: PlanItem[]) => void,
   onAsk?: (ask: ToolAsk | null, cancelledId?: string) => void,
   onAgents?: (agents: AgentRun[]) => void
-): Promise<{ content: string; threadId: string | null; tokens: number | null }> {
+): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null }> {
   let streamed = "";
   let base = "";
   let current = "";
   let thread = threadId;
+  let interrupted = false;
   let failure = "Codex stopped before finishing the turn.";
   let tokens: number | null = null;
   const shown = new Set<string>();
@@ -568,6 +575,7 @@ export async function codexChat(
         return;
       }
       if (ev.type === "alter_interrupted") {
+        interrupted = true;
         failure = "";
         return;
       }
@@ -581,6 +589,7 @@ export async function codexChat(
       switch (ev.method) {
         case "turn/completed": {
           const turn = p.turn as { status?: string; error?: { message?: string } } | undefined;
+          if (turn?.status === "interrupted") interrupted = true;
           if (turn?.status === "completed" || turn?.status === "interrupted") failure = "";
           else failure = turn?.error?.message || "Codex failed to complete the turn.";
           return;
@@ -642,7 +651,7 @@ export async function codexChat(
     smoother.finish();
   }
   if (failure && !signal.aborted) throw new Error(failure);
-  return { content: streamed, threadId: thread, tokens };
+  return { content: streamed, threadId: thread, tokens, interrupted };
 }
 
 export interface AgentRun {
@@ -766,7 +775,7 @@ export async function claudeCodeChat(
   onAgents?: (agents: AgentRun[]) => void,
   onAsk?: (ask: ToolAsk | null, cancelledId?: string) => void,
   apiKey?: string
-): Promise<{ content: string; sessionId: string | null; costUsd: number | null; tokens: number | null }> {
+): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null }> {
   let streamed = ""; // text of the current segment (reset at each tool boundary)
   let result = ""; // authoritative final answer from the result event
   let sid: string | null = sessionId;
@@ -968,5 +977,5 @@ export async function claudeCodeChat(
     smoother.finish();
   }
   if (failure && !signal.aborted && !interrupted) throw new Error(failure);
-  return { content: streamed || result, sessionId: sid, costUsd, tokens };
+  return { content: streamed || result, sessionId: sid, costUsd, tokens, interrupted };
 }

@@ -21,8 +21,9 @@ export interface Message {
   tool_call_id?: string;
   toolResults?: { id: string; name: string; output: string }[];
   attachments?: Attachment[];
-  peer?: { name: string; dir: "in" | "out"; status?: string; msgId?: string }; // exchanged with a Claude Code session, not the model
-  sentTo?: { name: string; status?: string; msgId?: string };
+  peer?: { pid?: number; name: string; dir: "in" | "out"; status?: string; msgId?: string }; // exchanged with a Claude Code session, not the model
+  peerPrompt?: boolean;
+  sentTo?: { pid?: number; name: string; status?: string; msgId?: string };
   hidden?: boolean;
   failed?: string;
   summary?: string;

@@ -228,3 +228,18 @@ input {
     width: 45%;
   }
 }
+
+.chat-match {
+  border-radius: 12px;
+  outline: 2px solid #8585ee;
+  outline-offset: 5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up, .animate-pulse, .animate-spin {
+    animation: none;
+  }
+  .alter-shell * {
+    transition-duration: 0s !important;
+  }
+}

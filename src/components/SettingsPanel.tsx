@@ -1087,7 +1087,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
             {tab === "memory" && (
               <div>
                 <p className="pb-1 text-[13px] text-[var(--txt-faint)]">
-                  Facts Alter carries into every new conversation. What it picks up from chats is also appended to <code className="rounded bg-[var(--input)] px-1 text-xs">~/.claude/CLAUDE.md</code>, so Claude Code learns it too.
+                  Saved facts are included in future chats and scheduled runs. Review suggestions before saving. Alter keeps this list separate from Claude Code’s instructions.
                 </p>
                 <Row
                   title="Import memory from other AI providers"

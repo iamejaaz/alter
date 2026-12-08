@@ -7,7 +7,7 @@ Download the [latest release](https://github.com/iamejaaz/alter/releases/latest)
 ## Requirements for building from source
 
 - macOS, Linux or Windows. The background service is macOS only.
-- Rust stable, Node 18 or newer. On macOS, Xcode Command Line Tools (`xcode-select --install`). On Linux, `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`.
+- Rust stable, Node 20.19 or 22.12+. On macOS, Xcode Command Line Tools (`xcode-select --install`). On Linux, `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`.
 - For Claude Code connections: the `claude` CLI on your PATH and signed in. See [connections.md](connections.md).
 - For browser agents: `gh` signed in, `fr` (frappectl) installed, a bench checkout. See [agents.md](agents.md).
 
@@ -43,7 +43,7 @@ For Mac builds installed from source, **Settings → General → Update** checks
 | Bridge pairing token | `~/Library/Application Support/com.ejaaz.alter/bridge.token` (dev builds use the `alter` identifier) |
 | Image attachments, snapshots, routine state and results | `~/Library/Application Support/com.ejaaz.alter/attachments`, `snapshots`, `results.json` |
 | Bundled skills | Installed into `~/.claude/skills/frappe-support-diagnosis`, `~/.claude/skills/frappe-pr-review`, `~/.claude/skills/plain-writing` on every start, refreshed when the bundled copy changed |
-| Facts Alter learned from chats | Appended to `~/.claude/CLAUDE.md` so Claude Code sees them too |
+| Approved memories | Saved locally in Alter and included in future chats and scheduled runs |
 | Extension settings | The extension's own storage: `token`, `models`, `claudeModel`, `helpdeskSite`, `grammarEverywhere`, `autoReview`, `autoReviewPost` |
 | Panel size and position | The page's local storage on github.com and the helpdesk site: `alter_panel_box`, `alter_sup_box` |
 

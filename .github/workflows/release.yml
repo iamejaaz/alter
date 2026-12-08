@@ -45,9 +45,13 @@ jobs:
           workspaces: src-tauri -> target
 
       - run: npm ci
-      - run: node --test scripts/stream.test.mjs scripts/continuation.test.mjs
+      - run: node --test scripts/stream.test.mjs scripts/continuation.test.mjs scripts/routine-state.test.mjs scripts/peer-messages.test.mjs extension/tests/access.test.mjs
 
       - run: npm run tauri build -- --bundles ${{ matrix.bundles }}
+
+      - name: Check two-way session messaging
+        if: matrix.os == 'macos-latest'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --lib peers::peer_tests
 
       - name: Start and close the app
         if: runner.os == 'Windows'

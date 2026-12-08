@@ -8,10 +8,13 @@ Alter is a native desktop chat app built on Tauri, so it is a few MB and light o
 
 ## Highlights
 
+**Navigation**
+- Switch chats with Cmd P, find messages with Cmd F and open commands with Cmd K. Use Ctrl on Windows and Linux. Alter keeps your reading position when you switch chats.
+
 **Models**
 - Any OpenAI-compatible endpoint. Presets for DeepSeek, Moonshot/Kimi, Gemini and OpenRouter are quick-fills, not an allowlist. Requests go through the Rust backend, so any host works.
 - **Claude Code** as a backend: add one connection and use your `claude` subscription with no key. Each chat keeps a warm `claude` process, so follow-ups are instant and chats never interrupt each other. Pick Opus, Sonnet or Haiku and an effort level per chat.
-- Per-chat connection, model and effort. Automatic fallback to another saved connection when the active one is down.
+- Per-chat connection, model and effort. Retries stay on the selected connection. Change it from the model menu.
 - Context meter in the composer: tokens used against the model's window, plus session cost.
 
 **Chat**
@@ -30,8 +33,8 @@ Alter is a native desktop chat app built on Tauri, so it is a few MB and light o
 ![Slash menu](docs/slash.png)
 
 **Memory**
-- Alter asks the model to tag durable facts as it replies, extracts them, and carries them into every future conversation. Review or forget any of them in Settings.
-- The same facts are appended to `~/.claude/CLAUDE.md`, so Claude Code learns them too, and a new Claude Code chat is seeded with what you told Alter.
+- Review suggested facts before saving them for future chats. Edit or forget saved facts in Settings.
+- New Claude Code and Codex sessions receive saved facts. Alter keeps them separate from your Claude instructions.
 
 **Automation**
 - **Routines**: a prompt plus a schedule (interval, daily, weekly). Each run lands in its own chat. Runs execute in the Rust backend, so they fire with the window closed, and optionally as a login service.
@@ -79,7 +82,7 @@ xattr -dr com.apple.quarantine /Applications/Alter.app
 
 ## Quick start
 
-To run from source. Prerequisites: [Rust](https://rustup.rs) (stable), [Node](https://nodejs.org) 18+, and on macOS the Xcode Command Line Tools (`xcode-select --install`). See [CONTRIBUTING.md](CONTRIBUTING.md) for Linux packages.
+To run from source. Prerequisites: [Rust](https://rustup.rs) (stable), [Node](https://nodejs.org) 20.19 or 22.12+, and on macOS the Xcode Command Line Tools (`xcode-select --install`). See [CONTRIBUTING.md](CONTRIBUTING.md) for Linux packages.
 
 ```sh
 npm install

@@ -274,6 +274,10 @@ export function riskyCommand(cmd: string): boolean {
   return RISKY.some((r) => r.test(cmd));
 }
 
+const executableTools = new Set(
+  TOOL_DEFINITIONS.map((tool) => tool.function.name).filter((name) => !["ask_user", "update_plan", "use_skill"].includes(name))
+);
+
 export async function executeTool(
   name: string,
   args: Record<string, unknown>,
@@ -281,6 +285,8 @@ export async function executeTool(
   approve?: (tool: string, input: Record<string, unknown>, description: string) => Promise<boolean>,
   commandRun?: { signal: AbortSignal; onProgress: (bytes: number) => void }
 ): Promise<string> {
+  if (mode !== "auto" && mode !== "ask") return "Error: Tools are disabled in this mode.";
+  if (!executableTools.has(name)) return "Error: Unknown tool.";
   const ask = approve ?? ((tool: string, input: Record<string, unknown>, description: string) => confirmDialog(`Alter wants to use ${tool}:\n${description || JSON.stringify(input, null, 2)}\n\nAllow?`, { confirmLabel: "Allow", destructive: false }));
   if (name === "run_command" && !(mode === "auto" && !riskyCommand(String(args.command ?? "")))) {
     const ok = await ask("Bash", { command: String(args.command ?? "") }, args.cwd ? `in ${String(args.cwd)}` : "");

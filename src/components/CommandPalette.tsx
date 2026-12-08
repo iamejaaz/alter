@@ -10,10 +10,11 @@ export interface Command {
 
 interface Props {
   commands: Command[];
+  chatsOnly?: boolean;
   onClose: () => void;
 }
 
-export default function CommandPalette({ commands, onClose }: Props) {
+export default function CommandPalette({ commands, onClose, chatsOnly }: Props) {
   const [query, setQuery] = useState("");
   const [idx, setIdx] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -48,9 +49,10 @@ export default function CommandPalette({ commands, onClose }: Props) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
             if (e.key === "ArrowDown") {
               e.preventDefault();
-              setIdx((i) => Math.min(i + 1, filtered.length - 1));
+              setIdx((i) => Math.max(0, Math.min(i + 1, filtered.length - 1)));
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
               setIdx((i) => Math.max(i - 1, 0));
@@ -62,7 +64,8 @@ export default function CommandPalette({ commands, onClose }: Props) {
               onClose();
             }
           }}
-          placeholder="Search chats, models, actions…"
+          aria-label={chatsOnly ? "Switch chat" : "Command palette"}
+          placeholder={chatsOnly ? "Switch chat…" : "Search chats, models, actions…"}
           className="w-full border-b border-[var(--bd-soft)] bg-transparent px-4 py-3 text-[15px] text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none"
         />
         <div ref={listRef} className="max-h-80 overflow-y-auto py-1">
@@ -88,11 +91,14 @@ export default function CommandPalette({ commands, onClose }: Props) {
                   }`}
                 >
                   <span className="truncate">{c.label}</span>
-                  {c.hint && <span className="shrink-0 text-xs text-[var(--txt-faint)]">{c.hint}</span>}
+                  {c.hint && <span className="ml-3 max-w-[45%] shrink-0 truncate text-xs text-[var(--txt-faint)]">{c.hint}</span>}
                 </button>
               </div>
             );
           })}
+        </div>
+        <div className="flex items-center justify-end gap-4 border-t border-[var(--bd-soft)] px-4 py-2 text-[11px] text-[var(--txt-dim)]">
+          <span>↑ ↓ Navigate</span><span>↵ Open</span><span>Esc Close</span>
         </div>
       </div>
     </div>

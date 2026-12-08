@@ -8,45 +8,59 @@ const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
 });
 const loadApi = new Function("exports", "require", "requestAnimationFrame", outputText);
+const tools = {};
+const toolSource = readFileSync(new URL("../src/lib/tools.ts", import.meta.url), "utf8");
+const loadTools = new Function("exports", "require", ts.transpileModule(toolSource, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
+}).outputText);
+const nativeCalls = [];
+loadTools(tools, (id) => id === "@tauri-apps/api/core" ? {
+  invoke: async (name) => { nativeCalls.push(name); return "ok"; },
+} : {});
 const done = "data: [DONE]";
 const delta = { choices: [{ delta: { content: "Hello" } }] };
 const finish = (finish_reason) => ({ choices: [{ finish_reason }] });
-const tool = (args) => ({
-  choices: [{ delta: { tool_calls: [{ index: 0, id: "call", function: { name: "read_file", arguments: args } }] } }],
+const tool = (args, name = "read_file", index = 0) => ({
+  choices: [{ delta: { tool_calls: [{ index, id: index ? "second" : "call", function: { name, arguments: args } }] } }],
 });
 const codex = { method: "item/agentMessage/delta", params: { itemId: "m", delta: "Hello" } };
 const turn = (status, error) => ({ method: "turn/completed", params: { turn: { status, error } } });
 const claude = { type: "assistant", message: { content: [{ type: "text", text: "Hello" }] } };
 const result = { type: "result", result: "Hello" };
 
-function check(provider, name, lines, expected, { painted, offline, cancelled } = {}) {
+function check(provider, name, lines, expected, { painted, offline, cancelled, useTools = true, mode } = {}) {
   test(`${provider} · ${name}`, { timeout: 2000 }, async () => {
     const api = {};
     let lastText = "";
     let calls = 0;
     const paint = (text) => { lastText = text; };
-    const invoke = async (cmd, { onChunk }) => {
+    const invoke = async (cmd, { onChunk, body }) => {
       calls++;
       assert.equal(cmd, { http: "stream_chat", codex: "codex_chat", claude: "claude_code" }[provider]);
+      if (provider === "http") assert.equal("tools" in JSON.parse(body), useTools && mode !== "chat" && mode !== "plan");
       for (const line of lines) onChunk.onmessage(typeof line === "string" ? line : JSON.stringify(line));
       if (offline) throw new Error("offline");
     };
     const modules = {
       "@tauri-apps/api/core": { Channel: class {}, invoke },
       "./store": {},
-      "./tools": { TOOL_DEFINITIONS: [] },
+      "./tools": tools,
     };
     const pausedFrameClock = () => 1;
     loadApi(api, (id) => modules[id], pausedFrameClock);
     const signal = cancelled ? AbortSignal.abort() : new AbortController().signal;
     const local = [null, null, null, null, paint, () => {}, signal];
     const run = {
-      http: () => api.streamChat({ baseUrl: "https://example.invalid", model: "sample" }, [], paint, signal),
+      http: () => api.streamChat({ baseUrl: "https://example.invalid", model: "sample", mode }, [], paint, signal, useTools),
       codex: () => api.codexChat("", [], null, "chat", "run", ...local),
       claude: () => api.claudeCodeChat("", [], null, "chat", ...local),
     };
     if (expected instanceof RegExp) await assert.rejects(run[provider](), expected);
-    else if (typeof expected === "string") assert.equal((await run[provider]()).content, expected);
+    else if (typeof expected === "string") {
+      const result = await run[provider]();
+      assert.equal(result.content, expected);
+      if (provider !== "http") assert.equal(result.interrupted, lines.some((line) => line.type === "alter_interrupted" || line.params?.turn?.status === "interrupted"));
+    }
     else assert.deepEqual((await run[provider]()).toolCalls, expected);
     assert.equal(calls, cancelled ? 0 : 1);
     if (painted !== undefined) assert.equal(lastText, painted);
@@ -65,9 +79,33 @@ check("http", "text at output limit", [delta, finish("length")], "Hello");
 check("http", "missing arguments", [tool(""), done], /incomplete tool call/);
 check("http", "truncated arguments", [tool('{"a":'), done], /incomplete tool call/);
 check("http", "tool at output limit", [tool("{}"), finish("length"), done], /incomplete tool call/);
+check("http", "unlisted native command", [tool("{}", "import_frappe_credentials"), done], /unknown tool/);
+check("http", "reject entire mixed batch", [tool("{}"), tool("{}", "load_conversations", 1), done], /unknown tool/);
+check("http", "tools disabled by provider configuration", [tool("{}"), done], /tools were disabled/, { useTools: false });
+for (const mode of ["chat", "plan"]) {
+  check("http", `unsolicited ${mode} tool`, [tool("{}", "use_skill"), done], /tools were disabled/, { mode });
+  check("http", `ordinary ${mode} text`, [delta, done], "Hello", { mode });
+}
 check("http", "complete tool", [tool('{"a":1}'), done], [
   { id: "call", type: "function", function: { name: "read_file", arguments: '{"a":1}' } },
 ]);
+
+test("tool dispatch rejects disabled modes and non-native tools before approvals or IPC", async () => {
+  const approve = () => assert.fail("An invalid tool must never prompt");
+  for (const mode of ["chat", "plan"]) {
+    assert.match(await tools.executeTool("read_file", {}, mode, approve), /disabled/);
+    assert.match(await tools.executeTool("write_file", {}, mode, approve), /disabled/);
+  }
+  for (const name of ["load_conversations", "import_frappe_credentials", "use_skill", "ask_user", "update_plan", "constructor"]) {
+    assert.match(await tools.executeTool(name, {}, "ask", approve), /Unknown tool/);
+    assert.match(await tools.executeTool(name, {}, "auto", approve), /Unknown tool/);
+  }
+  assert.deepEqual(nativeCalls, []);
+  assert.match(await tools.executeTool("read_file", {}, "ask", async () => false), /denied/);
+  assert.deepEqual(nativeCalls, []);
+  assert.equal(await tools.executeTool("read_file", {}, "auto"), "ok");
+  assert.deepEqual(nativeCalls, ["read_file"]);
+});
 
 check("codex", "paused animation frames", [codex, turn("completed")], "Hello", partial);
 check("codex", "failed turn", [codex, turn("failed", { message: "Mock failed" })], /Mock failed/, partial);
@@ -85,3 +123,19 @@ for (const [provider, first] of Object.entries({ codex, claude })) {
 for (const provider of ["codex", "claude", "http"]) {
   check(provider, "cancelled before launch", [], /AbortError/, { cancelled: true });
 }
+
+
+test("direct peer exchanges are excluded from ordinary provider history and compaction", () => {
+  const api = {};
+  loadApi(api, (id) => id === "./tools" ? tools : {}, () => 1);
+  const user = { role: "user", content: "Ordinary question" };
+  const messages = [
+    user,
+    { role: "assistant", peer: { dir: "in" }, content: "From peer" },
+    { role: "user", peer: { dir: "out" }, content: "To peer" },
+    { role: "user", hidden: true, peerPrompt: true, content: "Private auto reply request" },
+    { role: "assistant", sentTo: { name: "Catalog" }, content: "Private auto reply" },
+  ];
+  assert.deepEqual(api.buildHistory(messages, true), [user]);
+  assert.equal(api.transcriptOf(messages), "User: Ordinary question");
+});
