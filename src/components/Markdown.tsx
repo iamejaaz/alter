@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
@@ -7,13 +7,18 @@ import "katex/dist/katex.min.css";
 
 marked.setOptions({ breaks: true, gfm: true });
 
-export default function Markdown({ text }: { text: string }) {
+function Markdown({ text }: { text: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const expanded = useRef<Set<number>>(new Set());
 
   const html = useMemo(() => {
     const raw = marked.parse(text, { async: false }) as string;
-    return DOMPurify.sanitize(raw);
+    return DOMPurify.sanitize(raw, {
+      USE_PROFILES: { html: true },
+      FORBID_TAGS: ["style", "form", "button", "input", "select", "textarea", "dialog", "base", "link", "meta"],
+      FORBID_ATTR: ["style", "autofocus", "contenteditable", "popover", "tabindex"],
+      ALLOW_DATA_ATTR: false,
+    });
   }, [text]);
 
   useEffect(() => {
@@ -48,9 +53,13 @@ export default function Markdown({ text }: { text: string }) {
       const btn = document.createElement("button");
       btn.textContent = "Copy";
       btn.className = "copy-code rounded px-1.5 py-0.5 hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
-      btn.onclick = () => {
-        navigator.clipboard.writeText(el.innerText);
-        btn.textContent = "Copied";
+      btn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(el.innerText);
+          btn.textContent = "Copied";
+        } catch {
+          btn.textContent = "Copy failed";
+        }
         setTimeout(() => (btn.textContent = "Copy"), 1200);
       };
       head.append(lang, btn);
@@ -80,3 +89,5 @@ export default function Markdown({ text }: { text: string }) {
     />
   );
 }
+
+export default memo(Markdown);

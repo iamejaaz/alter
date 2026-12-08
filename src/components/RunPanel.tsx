@@ -1,3 +1,4 @@
+import CopyButton from "./CopyButton";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Markdown from "./Markdown";
@@ -58,7 +59,6 @@ export default function RunPanel({ runId, onClose, onStop }: { runId: string; on
   const [stopping, setStopping] = useState(false);
   const [gone, setGone] = useState(false);
   const [stepsOpen, setStepsOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
@@ -131,18 +131,7 @@ export default function RunPanel({ runId, onClose, onStop }: { runId: string; on
                 {stopping ? "Stopping…" : "Stop"}
               </button>
             )}
-            {result && (
-              <button
-                onClick={() => {
-                  void navigator.clipboard.writeText(result);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 1500);
-                }}
-                className={btn}
-              >
-                {copied ? "Copied" : "Copy"}
-              </button>
-            )}
+            {result && <CopyButton text={result} label="Copy" className={btn} />}
             {run.url && (
               <button onClick={() => void invoke("open_external", { url: run.url })} className={btn}>
                 {linkLabel(run.url)}
