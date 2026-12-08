@@ -28,27 +28,31 @@ If you are on another chat when a card appears, that chat is marked unread and A
 
 ## Interrupt and queue
 
-- **Esc** interrupts the running turn at its next boundary. Work done so far stays in the chat.
-- Typing and sending while a turn runs **queues** the message. It shows as a dashed bubble "Sending at the next step". Alter interrupts the active provider turn at its next boundary, then sends the queued message using that chat's own connection. Remove the bubble with ×.
+- **Enter** or **Queue** during a turn saves the follow-up and its attachments with the chat. The current task keeps running. The queued message goes next, including after a reload.
+- **Send now** interrupts the current task and delivers the first queued message. Remove a queued message with ×.
+- **Stop** or **Esc** in the composer stops the turn, dismisses pending questions and clears that chat's queue.
 
 ## Long jobs
 
 A chat keeps running when you switch to another chat or hide the window.
 
-- While the active chat runs, the composer shows the current action and elapsed time. It updates as tools start and every five seconds while a model is thinking.
+- The composer shows the current action, step count and elapsed time. It flags a minute without a visible update and distinguishes questions and approvals from active work.
+- Claude Code and Codex report agent activity above the composer. Expand the list to see each task, step or result. Codex updates come from collaboration events. The last reported results remain until the next task.
 - Once it has run for 10 seconds, its sidebar row shows the current step and how long it has been running, for example `Browser: open labs.google/flow · 3m`. Quick replies keep a one line row. The time refreshes every 5 seconds.
 - Steps from connectors read as `<connector>: <tool>`. Browser steps read as plain actions: open, click, type, screenshot, read the page.
 - When it finishes and you are not looking at that chat, the chat is marked unread, and if it ran for 20 seconds or more Alter sends a notification with how long it took. Mute a chat from its row menu to stop the notification.
 
 ## Image attachments
 
-An attached image is sent to the model with the current message. Earlier images remain visible in the chat, but follow-up requests send the earlier message text without resending its image. Attach the image again when you want the model to inspect it in a later turn.
+Send becomes available when the file finishes loading. An attached image travels with its caption, including on a queued send, edit or retry. If Alter cannot load a saved image, it asks you to reattach it. Earlier images remain visible in the chat, but follow-up requests send the earlier message text without resending its image. Attach the image again when you want the model to inspect it in a later turn.
 
 ## Long runs
 
 A turn has no step or time limit, for Claude Code, Codex and HTTP models alike. It runs until the model is done or you press Stop. Long HTTP model runs may take many tool steps, but they are supported; the UI does not require switching to Claude Code. For HTTP models Alter also:
 
-- trims the output of older tool steps (keeps the last 8 in full) when the turn's context passes about 60% of the model's window, so a run that lasts hours does not overflow
+- shortens older tool outputs and removes older call/result groups when needed, keeping at least the latest eight outputs
+- runs repeated status checks again so changes on a remote server are visible. Periodic checkpoints ask for progress and a next action
+- continues a response cut off at the output limit up to three times
 - retries a request that hits a rate limit or a provider hiccup up to 4 times (2s, 5s, 15s, 30s) before giving up
 - sends "Continue" when the model only narrates a next step (a short note while its plan has open steps, a line ending in a colon, or "checking", "verifying", "let me" and the like) without calling a tool, up to 3 times in a row; if it still stops with plan steps open, a note says so and how to resume
 
@@ -69,7 +73,7 @@ The clock beside Send schedules the typed message:
 
 ## Compact
 
-`/compact` asks a model to summarize the chat (goal, decisions, facts with paths, what changed, what is open), adds the summary to the chat, and starts a fresh Claude Code or Codex session. The next turn starts from that summary. The summary is written by the chat's own connection, or by Claude Code (Sonnet) when the chat runs on Codex.
+`/compact` asks a model to summarize the chat (goal, decisions, facts with paths, what changed, what is open), adds the summary to the chat, and starts a fresh Claude Code or Codex session. The next turn starts from that summary. Summaries on the same connection include recent tool evidence, such as test failures and plan updates. When a different connection writes the summary, Alter leaves out tool excerpts. The summary is written by the chat's own connection, or by Claude Code (Sonnet) when the chat runs on Codex.
 
 HTTP chats compact on their own: when the history passes 70% of the model's context window, Alter summarizes the earlier part before sending, and only the summary and the newer messages go to the model.
 

@@ -337,21 +337,36 @@ async fn stream_chat(
     use futures_util::StreamExt;
     state.clear(&id);
     let client = http_client()?;
-    let resp = client
-        .post(&url)
-        .bearer_auth(&api_key)
-        .header("content-type", "application/json")
-        .body(body)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let status = resp.status();
-    if !status.is_success() {
-        let text = resp.text().await.unwrap_or_default();
-        return Err(format!("HTTP {} — {}", status.as_u16(), text.chars().take(400).collect::<String>()));
-    }
+    let request = async {
+        let resp = client
+            .post(&url)
+            .bearer_auth(&api_key)
+            .header("content-type", "application/json")
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = resp.status();
+        if !status.is_success() {
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("HTTP {} — {}", status.as_u16(), text.chars().take(400).collect::<String>()));
+        }
+        Ok(resp)
+    };
+    let response = tokio::time::timeout(std::time::Duration::from_secs(120), request);
+    tokio::pin!(response);
+    let resp = loop {
+        tokio::select! {
+            result = &mut response => break result.map_err(|_| "Timed out waiting for the model to respond.")??,
+            _ = tokio::time::sleep(std::time::Duration::from_millis(100)) => {
+                if state.is_cancelled(&id) {
+                    return Ok(());
+                }
+            }
+        }
+    };
     let mut stream = resp.bytes_stream();
-    let mut buffer = String::new();
+    let mut buffer = Vec::<u8>::new();
     let mut idle: u32 = 0; // 100ms ticks with no data
     loop {
         if state.is_cancelled(&id) {
@@ -381,14 +396,23 @@ async fn stream_chat(
             None => break,
         };
         let bytes = chunk.map_err(|e| e.to_string())?;
-        buffer.push_str(&String::from_utf8_lossy(&bytes));
-        while let Some(idx) = buffer.find('\n') {
-            let line: String = buffer.drain(..=idx).collect();
-            let _ = on_chunk.send(line);
+        buffer.extend_from_slice(&bytes);
+        let mut start = 0;
+        for (i, byte) in buffer.iter().enumerate() {
+            if *byte == b'\n' {
+                let line = String::from_utf8_lossy(&buffer[start..=i]).into_owned();
+                let done = line.trim().strip_prefix("data:").is_some_and(|data| data.trim() == "[DONE]");
+                let _ = on_chunk.send(line);
+                if done {
+                    return Ok(());
+                }
+                start = i + 1;
+            }
         }
+        buffer.drain(..start);
     }
     if !buffer.is_empty() {
-        let _ = on_chunk.send(buffer);
+        let _ = on_chunk.send(String::from_utf8_lossy(&buffer).into_owned());
     }
     Ok(())
 }
@@ -1152,7 +1176,7 @@ async fn complete_once(
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
             "stream": false
         });
-        let resp = client.post(&url).bearer_auth(&api_key).json(&body).send().await.map_err(|e| e.to_string())?;
+        let resp = client.post(&url).bearer_auth(&api_key).json(&body).timeout(std::time::Duration::from_secs(120)).send().await.map_err(|e| e.to_string())?;
         let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
         v["choices"][0]["message"]["content"]
             .as_str()
@@ -1302,7 +1326,8 @@ async fn codex_chat(
     let effort = effort.filter(|e| !e.is_empty()).map(|e| match e.as_str() {
         "low" => "low",
         "medium" => "medium",
-        "xhigh" | "max" => "xhigh",
+        "xhigh" => "xhigh",
+        "max" => "max",
         _ => "high",
     });
 
@@ -1310,12 +1335,11 @@ async fn codex_chat(
     let mut temp_images = Vec::new();
     for (i, img) in images.unwrap_or_default().iter().enumerate() {
         let ext = img.media_type.rsplit('/').next().unwrap_or("png");
-        let Some(bytes) = bridge::base64_decode(&img.data) else { continue };
+        let bytes = bridge::base64_decode(&img.data).ok_or("Could not decode the attached image. Please attach it again.")?;
         let path = std::env::temp_dir().join(format!("alter-codex-{conv_id}-{i}.{ext}"));
-        if std::fs::write(&path, bytes).is_ok() {
-            input.push(serde_json::json!({ "type": "localImage", "path": path.display().to_string() }));
-            temp_images.push(path);
-        }
+        std::fs::write(&path, bytes).map_err(|e| format!("Could not prepare the attached image: {e}"))?;
+        input.push(serde_json::json!({ "type": "localImage", "path": path.display().to_string() }));
+        temp_images.push(path);
     }
 
     if agent_browser::needs_browser(&mcp) {
@@ -1373,8 +1397,7 @@ async fn codex_chat(
             codex_send(&mut stdin, serde_json::json!({ "id": 2, "method": "thread/resume", "params": params })).await?;
             match codex_result(&mut lines, 2, &cancel, &conv_id).await {
                 Ok(r) => opened = Some(r),
-                Err(e) if e == "cancelled" => return Err(e),
-                Err(_) => {}
+                Err(e) => return Err(format!("Could not resume this Codex chat. Retry, or use /compact to start from a summary. {e}")),
             }
         }
         let opened = match opened {
@@ -1397,19 +1420,22 @@ async fn codex_chat(
         codex_send(&mut stdin, serde_json::json!({ "id": 4, "method": "turn/start", "params": turn })).await?;
 
         let mut turn_id: Option<String> = None;
-        let mut interrupt_sent = false;
+        let mut interrupt_sent: Option<std::time::Instant> = None;
         loop {
             if cancel.is_cancelled(&conv_id) {
                 return Ok(false);
             }
-            if !interrupt_sent && interrupt.requested(&conv_id, &run_id) {
+            if interrupt_sent.is_some_and(|t| t.elapsed().as_secs() >= 10) {
+                return Ok(false);
+            }
+            if interrupt_sent.is_none() && interrupt.requested(&conv_id, &run_id) {
                 if let Some(id) = turn_id.as_ref() {
                     codex_send(
                         &mut stdin,
                         serde_json::json!({ "id": 5, "method": "turn/interrupt", "params": { "threadId": thread_id, "turnId": id } }),
                     )
                     .await?;
-                    interrupt_sent = true;
+                    interrupt_sent = Some(std::time::Instant::now());
                 }
             }
             for reply in replies.take(&conv_id) {
@@ -1425,6 +1451,11 @@ async fn codex_chat(
             };
             let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
             let method = v.get("method").and_then(|m| m.as_str()).unwrap_or("");
+            if matches!(method, "turn/started" | "turn/completed")
+                && v["params"]["threadId"].as_str().is_some_and(|id| id != thread_id)
+            {
+                continue;
+            }
             if method == "turn/started" {
                 turn_id = v["params"]["turn"]["id"].as_str().map(str::to_string);
                 continue;
@@ -1432,7 +1463,9 @@ async fn codex_chat(
             if method.is_empty() {
                 let reply_id = v.get("id").and_then(|x| x.as_u64());
                 if reply_id == Some(5) {
-                    interrupt_sent = true;
+                    if v.get("error").is_some() {
+                        return Ok(false);
+                    }
                     continue;
                 }
                 if reply_id == Some(4) {

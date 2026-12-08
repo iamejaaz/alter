@@ -263,7 +263,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [planOpen, setPlanOpen] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [agents, setAgents] = useState<Record<string, AgentRun[]>>({});
-  const [agentsOpen, setAgentsOpen] = useState(false);
+  const [agentsOpen, setAgentsOpen] = useState(true);
   const [asks, setAsks] = useState<Record<string, ToolAsk[]>>({});
   const [streamingIds, setStreamingIds] = useState<string[]>([]); // conversations currently generating
   const [nextHints, setNextHints] = useState<Record<string, string>>({});
@@ -316,7 +316,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setReviewTick((t) => t + 1);
     return r.existing ? `${repo}#${m[2]} is already ${r.status} on the server.` : `Queued ${repo}#${m[2]}. The server picks it up within a minute.`;
   }; // routine whose Runs panel is open
-  const [queued, setQueued] = useState<Record<string, string[]>>({}); // messages typed while a turn runs
   const [scheduled, setScheduled] = useState<Scheduled[]>(() => storage.loadScheduled());
   const [quote, setQuote] = useState<string | null>(null); // selected passage the next message replies to
   const [selMenu, setSelMenu] = useState<{ x: number; y: number; text: string } | null>(null);
@@ -362,12 +361,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [sharedMemory, setSharedMemory] = useState(""); // ~/.claude/CLAUDE.md — shared with Claude Code
   const [pr, setPr] = useState<{ number: number; title: string; url: string } | null>(null);
   const [folder, setFolder] = useState<string | null>(() => localStorage.getItem("alter.folder"));
+  const [readingFiles, setReadingFiles] = useState(0);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dropping, setDropping] = useState(false);
   const [browserPane, setBrowserPane] = useState(false);
   const [openRun, setOpenRun] = useState<string | null>(null);
   const paneDismissed = useRef(false);
-  const [jobs, setJobs] = useState<Record<string, { since: number; step?: string }>>({});
+  const [jobs, setJobs] = useState<Record<string, { since: number; step?: string; steps?: number }>>({});
+  const lastActivity = useRef<Record<string, number>>({});
   const [now, setNow] = useState(Date.now());
   const dragDepth = useRef(0);
   const [preview, setPreview] = useState<string | null>(null);
@@ -517,15 +518,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (!resumable.includes(c.id)) return c;
         const msgs = c.messages.filter((m) => !(m.role === "assistant" && !m.content && !m.peer && !m.handoff));
         if (msgs.length && msgs[msgs.length - 1].role === "user" && msgs[msgs.length - 1].content === RESUME_TEXT) msgs.pop();
-        return msgs.length === c.messages.length ? c : { ...c, messages: msgs };
+        return { ...c, messages: msgs, queue: c.queue?.length ? c.queue : [{ text: RESUME_TEXT }] };
       })
     );
-    setQueued((q) => ({
-      ...q,
-      ...Object.fromEntries(
-        resumable.filter((id) => !(q[id] || []).includes(RESUME_TEXT)).map((id) => [id, [...(q[id] || []), RESUME_TEXT]])
-      ),
-    }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => setError(null), [activeId, settings.activeConnectionId, settings.model]);
@@ -995,8 +990,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     parentId?: string;
   }) => {
     const settings = settingsFor(opts?.targetConvId);
+    if (opts?.text === undefined && readingFiles) return;
     const typed = (opts?.text ?? input).trim();
-    const q = !opts?.text && quote ? quote : null;
+    const q = opts?.text === undefined && quote ? quote : null;
     const text = q ? `> ${q.replace(/\n/g, "\n> ")}\n\n${typed}` : typed;
     const shown = opts?.display ?? typed;
     const atts = opts?.attachments ?? (opts?.text ? [] : attachments);
@@ -1004,7 +1000,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (q) setQuote(null);
 
     // A paired chat delivers what was typed to its session and skips the model.
-    const paired = !opts?.text && activeId ? conversations.find((c) => c.id === activeId)?.peer : undefined;
+    const paired = opts?.text === undefined && activeId ? conversations.find((c) => c.id === activeId)?.peer : undefined;
     if (paired && activeId) {
       setInput("");
       setAttachments([]);
@@ -1040,6 +1036,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           `This task was handed off from the chat "${active.title}". Do it fully on your own, then end with a short summary of what you found or did.\n\nTask: ${task}` +
           (transcript ? `\n\nContext from that chat, condensed:\n\n${transcript}` : ""),
         display: task,
+        attachments: atts,
         forceNew: true,
         title: `↳ ${task.slice(0, 38)}`,
         background: true,
@@ -1049,7 +1046,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
     // "/skill args" runs one of Alter's saved skills: its instructions ride along,
     // the bubble shows what was typed. Claude Code's own skills pass through as-is.
-    if (!opts?.text) {
+    if (opts?.text === undefined) {
       const m = text.match(/^\/([\w-]+)\s*([\s\S]*)$/);
       const skill = m && skills.find((s) => slugify(s.name) === m[1].toLowerCase());
       if (skill) {
@@ -1061,6 +1058,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             `Use the "${skill.name}" skill. Follow these instructions exactly:\n\n${skill.instructions}` +
             `\n\nRequest: ${request || "(no details given — ask if you need them)"}`,
           display: text,
+          attachments: atts,
           forceNew: opts?.forceNew,
         });
       }
@@ -1100,14 +1098,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const targetId = opts?.targetConvId ?? (opts?.forceNew ? null : activeId);
     // If that conversation is mid-generation, queue this message to auto-send when it finishes.
     if (!opts?.targetConvId && targetId && streamingIds.includes(targetId)) {
-      setQueued((q) => ({ ...q, [targetId]: [...(q[targetId] || []), text] }));
-      if (!opts?.text) {
+      updateConversation(targetId, (c) => ({ ...c, queue: [...(c.queue ?? []), { text, display: opts?.display, attachments: atts }] }));
+      if (opts?.text === undefined) {
         setInput("");
         setAttachments([]);
       }
-      // Steer: end the running turn at its next step so this message is read now,
-      // with everything done so far kept in the chat.
-      interrupt(targetId, false);
       return;
     }
     if (!settings.apiKey && !isLocalAgentUrl(settings.baseUrl)) {
@@ -1123,7 +1118,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setError(null);
     setInfo(null);
     atBottomRef.current = true;
-    if (!opts?.text) {
+    if (opts?.text === undefined) {
       setInput("");
       setAttachments([]);
     }
@@ -1150,7 +1145,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     const workDir = freshConv ? folder : opts?.folder ?? (conversations.find((c) => c.id === convId)?.folder || null);
 
-    const cut = !opts?.text && editAt && editAt.convId === convId ? editAt.idx : null;
+    const cut = opts?.text === undefined && editAt && editAt.convId === convId ? editAt.idx : null;
     if (cut !== null) setEditAt(null);
     const userMsg: Message = { role: "user", content: shown, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden };
     let priorMessages = opts?.historyOverride ?? (conversations.find((c) => c.id === convId)?.messages ?? []).slice(0, cut ?? undefined);
@@ -1192,8 +1187,58 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       .filter((a) => a.kind === "text")
       .map((a) => `\n\n--- Attached file: ${a.name} ---\n${a.text}`)
       .join("");
-    const images = atts.filter((a) => a.kind === "image" && a.dataUrl);
+    const images = atts.filter((a) => a.kind === "image");
     const apiText = text + textFiles;
+    // One AbortController per conversation so multiple chats can generate at once.
+    const controller = new AbortController();
+    abortsRef.current[convId] = controller;
+    setStreamingIds((ids) => (ids.includes(convId!) ? ids : [...ids, convId!]));
+    setInflight(convId, true);
+    const startedAt = Date.now();
+    lastActivity.current[convId] = startedAt;
+    const progress = (step: string, count = false) => {
+      lastActivity.current[convId!] = Date.now();
+      setJobs((all) => {
+        const job = all[convId!];
+        if (!job || (!count && job.step === step)) return all;
+        return { ...all, [convId!]: { ...job, step, steps: (job.steps ?? 0) + Number(count) } };
+      });
+    };
+    setJobs((j) => ({ ...j, [convId!]: { since: j[convId!]?.since ?? startedAt } }));
+    const endStream = () => {
+      setJobs((j) => {
+        const next = { ...j };
+        delete next[convId!];
+        return next;
+      });
+      setAgents((all) => all[convId!]?.some((x) => x.status === "running")
+        ? { ...all, [convId!]: all[convId!].map((x) => x.status === "running" ? { ...x, status: "stopped" } : x) }
+        : all);
+      finishedTurn(convId!, Date.now() - startedAt);
+      setInflight(convId!, false);
+      setStreamingIds((ids) => ids.filter((x) => x !== convId));
+      delete abortsRef.current[convId!];
+      delete lastActivity.current[convId!];
+      delete codexRunsRef.current[convId!];
+      delete streamCtlsRef.current[convId!];
+    };
+
+    if (images.some((a) => !a.dataUrl)) {
+      try {
+        for (const [i, image] of images.entries()) {
+          if (image.dataUrl) continue;
+          const dataUrl = image.stored && await invoke<string>("load_attachment", { id: image.id });
+          if (!dataUrl) throw new Error();
+          images[i] = { ...image, dataUrl };
+        }
+      } catch {
+        const reason = "Couldn’t load the saved image. Edit this message and attach it again.";
+        setConvError(convId, reason);
+        markFailed(convId, reason);
+        endStream();
+        return;
+      }
+    }
     const apiUserMsg = images.length
       ? {
           role: "user",
@@ -1206,6 +1251,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
     const priorConv = conversations.find((c) => c.id === convId);
     if (!opts?.historyOverride && priorConv && !isLocalAgentUrl(settings.baseUrl) && estimateTokens(priorMessages) > 0.7 * (contextWindowFor(settings.model, false) ?? 128_000)) {
+      setJobs((j) => ({ ...j, [convId!]: { since: startedAt, step: "Summarizing earlier messages" } }));
       setConvInfo(convId, "This chat is long, so Alter is summarizing the earlier part…");
       try {
         const sm = summaryMessage(await summarizeChat({ ...priorConv, messages: priorMessages }));
@@ -1216,33 +1262,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         setConvInfo(convId, "");
       }
     }
+    if (controller.signal.aborted || interruptsRef.current[convId]) {
+      updateConversation(convId, (c) => ({ ...c, messages: c.messages.slice(0, -1) }));
+      endStream();
+      return;
+    }
     const history = buildHistory(priorMessages, useTools);
     const payload = [
       { role: "system", content: systemContent },
       ...history,
       apiUserMsg,
     ] as unknown as Message[];
-
-    // One AbortController per conversation so multiple chats can generate at once.
-    const controller = new AbortController();
-    abortsRef.current[convId] = controller;
-    setStreamingIds((ids) => (ids.includes(convId!) ? ids : [...ids, convId!]));
-    setInflight(convId, true);
-    const startedAt = Date.now();
-    setJobs((j) => ({ ...j, [convId!]: { since: j[convId!]?.since ?? startedAt } }));
-    const endStream = () => {
-      setJobs((j) => {
-        const next = { ...j };
-        delete next[convId!];
-        return next;
-      });
-      finishedTurn(convId!, Date.now() - startedAt);
-      setInflight(convId!, false);
-      setStreamingIds((ids) => ids.filter((x) => x !== convId));
-      delete abortsRef.current[convId!];
-      delete codexRunsRef.current[convId!];
-      delete streamCtlsRef.current[convId!];
-    };
 
     // Claude Code (local): drive the `claude` CLI instead of an HTTP provider.
     // Claude Code is its own agent (own tools + folder access), so Alter just
@@ -1252,7 +1282,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const onCodex = isCodexUrl(settings.baseUrl);
         const runId = onCodex ? newId() : "";
         if (onCodex) codexRunsRef.current[convId!] = runId;
-        setJobs((j) => ({ ...j, [convId!]: { ...j[convId!], step: "Thinking" } }));
+        progress("Thinking");
         const here = conversations.find((c) => c.id === convId);
         const prior = (onCodex ? here?.codexThreadId : here?.claudeSessionId) ?? null;
         // Teach-once: inject Alter's remembered facts into a new Claude Code session,
@@ -1296,13 +1326,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             if (!conv?.muted)
               void invoke("notify", { title: conv?.title || "Alter", body: ask.questions ? "Has a question for you." : "Needs your permission to continue." }).catch(() => {});
         };
-        const writeDelta = (partial: string) =>
+        const writeDelta = (partial: string) => {
+            progress("Writing response");
             updateConversation(convId!, (c) => ({
               ...c,
               messages: [...c.messages.slice(0, -1), { role: "assistant", content: partial }],
             }));
+        };
         const writeStep = (label: string) => {
-            setJobs((j) => (j[convId!] ? { ...j, [convId!]: { ...j[convId!], step: label } } : j));
+            progress(label, true);
             if (label.startsWith("Browser:") && convId === activeIdRef.current && !paneDismissed.current) {
               setArtifact(null);
               setBrowserPane(true);
@@ -1337,7 +1369,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             controller.signal,
             (tid) => updateConversation(convId!, (c) => ({ ...c, codexThreadId: tid })),
             (plan) => updateConversation(convId!, (c) => ({ ...c, plan: plan.length ? plan : undefined })),
-            onAsk
+            onAsk,
+            (list) => setAgents((a) => ({ ...a, [convId!]: list }))
           );
           updateConversation(convId, (c) => ({
             ...c,
@@ -1411,33 +1444,28 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     let activeSettings = settings;
     let roundPartial = "";
     const writePartial = (partial: string) => {
+      progress("Writing response");
       roundPartial = partial;
       updateConversation(convId!, (c) => ({
         ...c,
         messages: [...c.messages.slice(0, -1), { role: "assistant", content: partial }],
       }));
     };
-    // Each HTTP request gets its own controller chained to the turn's, so an
-    // interrupt can cut just the current stream while the turn wraps up cleanly.
-    const streamSignal = () => {
-      const c = new AbortController();
-      streamCtlsRef.current[convId!] = c;
-      controller.signal.addEventListener("abort", () => c.abort(), { once: true });
-      return c.signal;
-    };
+    const streamController = new AbortController();
+    streamCtlsRef.current[convId] = streamController;
     try {
       let full = "";
       let finished = false;
       let nudges = 0;
-      let sinceChange = 0;
       let stepCount = 0;
-      const seen = new Map<string, { step: number; output: string }>();
+      let previousCall = "";
+      let repeats = 0;
       let lastFinish: string | undefined;
       let lastRaw = "";
       let interrupted = false;
       for (let round = 0; ; round++) {
         if (controller.signal.aborted) break;
-        setJobs((j) => ({ ...j, [convId!]: { ...j[convId!], step: "Thinking" } }));
+        progress("Thinking");
         roundPartial = "";
         let result: ChatResult;
         try {
@@ -1455,7 +1483,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     gotContent = true;
                     writePartial(partial);
                   },
-                  streamSignal(),
+                  streamController.signal,
                   useTools,
                   convId
                 );
@@ -1482,31 +1510,50 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           } else {
             const budget = 0.6 * (contextWindowFor(activeSettings.model, false) ?? 128_000) * 4;
             const toolIdx = payload.map((m, i) => (m.role === "tool" ? i : -1)).filter((i) => i >= 0);
-            let size = payload.reduce((n, m) => n + (typeof m.content === "string" ? m.content.length : 2000), 0);
+            let size = payload.reduce((n, m) => n + (typeof m.content === "string" ? m.content.length : 2000) + (m.tool_calls ?? []).reduce((total, t) => total + t.function.arguments.length, 0), 0);
             for (const i of toolIdx.slice(0, -8)) {
               if (size <= budget) break;
               const c = payload[i].content;
               if (typeof c !== "string" || c.length <= 600) continue;
               size -= c.length - 600;
-              payload[i] = { ...payload[i], content: c.slice(0, 500) + "\n[older output trimmed to keep the context small; run the command again if you need it]" };
+              payload[i] = { ...payload[i], content: c.slice(0, 150) + "\n[older output trimmed]\n" + c.slice(-400) };
+            }
+            if (size > budget) {
+              let keepFrom = toolIdx[toolIdx.length - 8] ?? 0;
+              for (let i = 0; i < keepFrom && size > budget; i++) {
+                const calls = payload[i].tool_calls;
+                if (!calls?.length || i + calls.length >= keepFrom) continue;
+                const group = payload.slice(i + 1, i + 1 + calls.length);
+                if (!group.every((m) => m.role === "tool")) continue;
+                size -= calls.reduce((n, t) => n + t.function.arguments.length, 0) + group.reduce((n, m) => n + m.content.length, 0);
+                const content = payload[i].content;
+                payload.splice(i, calls.length + 1, ...(content ? [{ role: "assistant" as const, content }] : []));
+                if (!content) i--;
+                keepFrom -= calls.length + Number(!content);
+              }
             }
             for (let attempt = 0; ; attempt++) {
               try {
-                result = await streamChat(activeSettings, payload, writePartial, streamSignal(), useTools, convId);
+                result = await streamChat(activeSettings, payload, writePartial, streamController.signal, useTools, convId);
                 break;
               } catch (e) {
                 const m = e instanceof Error ? e.message : String(e);
-                if (controller.signal.aborted || roundPartial || !isRetryable(m) || attempt >= 4) throw e;
+                if (interruptsRef.current[convId] || controller.signal.aborted || roundPartial || !isRetryable(m) || attempt >= 4) throw e;
+                progress("Waiting to retry");
                 setConvInfo(convId, `${connLabel(activeSettings)} didn't answer${m.match(/\b[45]\d\d\b/) ? ` (${m.match(/\b[45]\d\d\b/)![0]})` : ""}. Trying again in ${[2, 5, 15, 30][attempt]}s, attempt ${attempt + 2} of 5…`);
                 await new Promise<void>((r) => {
-                  const t = setTimeout(r, [2000, 5000, 15000, 30000][attempt]);
-                  controller.signal.addEventListener("abort", () => {
+                  const signal = streamController.signal;
+                  const finish = () => {
                     clearTimeout(t);
+                    signal.removeEventListener("abort", finish);
                     r();
-                  }, { once: true });
+                  };
+                  const t = setTimeout(finish, [2000, 5000, 15000, 30000][attempt]);
+                  if (signal.aborted) finish();
+                  else signal.addEventListener("abort", finish, { once: true });
                 });
                 setConvInfo(convId, "");
-                if (controller.signal.aborted) throw new DOMException("Stopped", "AbortError");
+                if (interruptsRef.current[convId] || controller.signal.aborted) throw new DOMException("Stopped", "AbortError");
               }
             }
             lastFinish = result.finishReason;
@@ -1531,14 +1578,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const plan = convsRef.current.find((c) => c.id === convId)?.plan ?? [];
           const open = plan.some((p) => p.status === "pending" || p.status === "in_progress");
           const text = result.content.trim();
+          const truncated = result.finishReason === "length" && !!text;
           const promises =
             /:\s*$/.test(text) ||
             /\b(let me|i'?ll|i will|next,? i|now i|going to|pushing through|picking up|continuing|checking|verifying|moving (on|to))\b/i.test(text.slice(-400)) ||
             (open && text.length < 600);
-          if (!controller.signal.aborted && (open || /:\s*$/.test(text)) && promises && nudges < 3 && !text.includes("?")) {
+          if (!controller.signal.aborted && nudges < 3 && (truncated || (useTools && (open || /:\s*$/.test(text)) && promises && !text.includes("?")))) {
             nudges++;
             payload.push({ role: "assistant", content: result.content });
-            payload.push({ role: "user", content: "Continue: do it now with your tools. Only stop when every plan step is done, or when you need me to decide something." });
+            payload.push({ role: "user", content: truncated ? "Your response reached the output limit. Continue from the last sentence without repeating earlier text." : "Continue: do it now with your tools. Only stop when every plan step is done, or when you need me to decide something." });
             updateConversation(convId, (c) => ({
               ...c,
               messages: [...c.messages.slice(0, -1), ...(result.content ? [{ role: "assistant", content: result.content } as Message] : []), { role: "assistant", content: "" } as Message],
@@ -1547,7 +1595,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }
           full = result.content;
           finished = true;
-          if (open && !controller.signal.aborted)
+          if (truncated) setConvInfo(convId, "The model reached its output limit again. Send Continue to resume.");
+          else if (open && !controller.signal.aborted)
             setConvInfo(convId, `Stopped with ${plan.filter((p) => p.status === "pending" || p.status === "in_progress").length} plan step(s) still open. Send "continue" to keep going.`);
           break;
         }
@@ -1581,17 +1630,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           try {
             args = JSON.parse(tc.function.arguments);
           } catch {
-            args = {};
+            const output = "The tool arguments were incomplete. Retry with valid JSON in a smaller request.";
+            payload.push({ role: "tool", content: output, tool_call_id: tc.id });
+            toolResults.push({ id: tc.id, name: tc.function.name, output });
+            continue;
           }
-          if (controller.signal.aborted) break;
+          if (controller.signal.aborted || interruptsRef.current[convId]) break;
           stepCount++;
-          setJobs((j) => ({ ...j, [convId!]: { ...j[convId!], step: describeToolCall(tc.function.name, tc.function.arguments) } }));
+          progress(describeToolCall(tc.function.name, tc.function.arguments), true);
           let output: string;
           const sig = `${tc.function.name}:${JSON.stringify(args)}`;
-          const before = seen.get(sig);
-          if (before && tc.function.name !== "ask_user" && tc.function.name !== "update_plan") {
-            output = `Not run: you already ran this exact call at step ${before.step} and nothing has changed since. Its output was:\n${before.output.slice(0, 1500)}\nAct on that result instead of repeating it.`;
-          } else if (tc.function.name === "ask_user") {
+          if (tc.function.name === "ask_user") {
             const opts = Array.isArray(args.options) ? (args.options as unknown[]).map(String).filter(Boolean) : [];
             output = await localQuestion(String(args.question ?? ""), opts, (ask) => {
               setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
@@ -1628,11 +1677,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             output = await executeTool(tc.function.name, args, mode, approveHere);
           }
           payload.push({ role: "tool", content: output, tool_call_id: tc.id });
-          toolResults.push({ id: tc.id, name: tc.function.name, output: output.slice(0, 6000) });
-          const changed = (tc.function.name === "edit_file" || tc.function.name === "write_file") && !/^\/(private\/)?tmp\/|scratch/i.test(String(args.path ?? ""));
-          sinceChange = changed ? 0 : sinceChange + 1;
-          if (changed) seen.clear();
-          else if (!before) seen.set(sig, { step: stepCount, output });
+          toolResults.push({ id: tc.id, name: tc.function.name, output: output.length <= 6000 ? output : output.slice(0, 1000) + "\n…\n" + output.slice(-5000) });
+          const observation = sig + output.slice(-1200);
+          repeats = observation === previousCall ? repeats + 1 : 0;
+          previousCall = observation;
         }
         // Keep the real calls + outputs on the step message so later turns (and a
         // turn after an interrupt) know what the tools returned, not just their labels.
@@ -1649,12 +1697,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             return { ...c, messages: msgs };
           });
         }
-        if (sinceChange >= 40) {
-          sinceChange = 0;
+        if (repeats >= 3 || stepCount % 40 === 0) {
+          repeats = 0;
           payload.push({
             role: "user",
             content:
-              "Checkpoint: 40 steps without changing a file. Stop re-checking what you already confirmed. Either make the change now, or stop and tell me in a few lines what you know, what is blocking you, and what you need from me.",
+              "Give a short progress update with evidence and the next action. Continue the requested work. If repeated checks produce the same result, change approach or wait between polls. Ask only if a real blocker needs user input.",
           });
         }
         if (interruptsRef.current[convId]) {
@@ -1709,7 +1757,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     } catch (e: unknown) {
       const msg = typeof e === "string" ? e : (e as Error)?.message ?? String(e);
       if (!controller.signal.aborted && !/abort/i.test(msg) && (e as Error)?.name !== "AbortError") {
-        setError(humanizeError(msg));
+        setConvError(convId, humanizeError(msg));
         markFailed(convId, humanizeError(msg));
       }
     } finally {
@@ -1721,39 +1769,34 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const stop = () => {
     if (!activeId) return;
+    streamCtlsRef.current[activeId]?.abort();
     abortsRef.current[activeId]?.abort();
-    setQueued((q) => ({ ...q, [activeId]: [] }));
+    updateConversation(activeId, (c) => ({ ...c, queue: undefined }));
     for (const ask of asks[activeId] ?? []) void answerAsk(activeId, ask, { behavior: "deny", message: "The user stopped the turn." });
     setAsks((a) => ({ ...a, [activeId]: [] }));
   };
 
-  // Soft interrupt (Esc / a message typed mid-turn): the turn ends at its next
-  // step but everything done so far stays in the chat, so the next message
-  // continues from there. `immediate` also cuts text that is mid-stream.
-  const interrupt = (cid: string, immediate: boolean) => {
+  const interrupt = (cid: string) => {
     if (!abortsRef.current[cid]) return;
     interruptsRef.current[cid] = true;
-    const connection = settingsFor(cid);
-    if (isClaudeCodeUrl(connection.baseUrl)) claudeInterrupt(cid);
-    else if (isCodexUrl(connection.baseUrl)) {
-      if (immediate) abortsRef.current[cid]?.abort();
-      else {
-        const runId = codexRunsRef.current[cid];
-        if (runId) void codexInterrupt(cid, runId).catch(() => {});
-      }
-    } else streamCtlsRef.current[cid]?.abort();
+    for (const ask of asks[cid] ?? []) void answerAsk(cid, ask, { behavior: "deny", message: "The user interrupted the turn." });
+    setAsks((a) => ({ ...a, [cid]: [] }));
+    const runId = codexRunsRef.current[cid];
+    const controller = abortsRef.current[cid];
+    if (runId) void codexInterrupt(cid, runId).catch(() => controller.abort());
+    else if (streamCtlsRef.current[cid]) streamCtlsRef.current[cid].abort();
+    else if (isClaudeCodeUrl(settingsFor(cid).baseUrl)) claudeInterrupt(cid);
+    else controller.abort();
   };
 
   // Auto-send queued messages once their conversation finishes generating.
   useEffect(() => {
-    const entry = Object.entries(queued).find(([cid, msgs]) => msgs.length && !streamingIds.includes(cid));
-    if (!entry) return;
-    const [cid, msgs] = entry;
-    const [next, ...rest] = msgs;
-    setQueued((q) => ({ ...q, [cid]: rest }));
-    void send({ text: next, targetConvId: cid });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [streamingIds, queued]);
+    const ready = conversations.find((c) => c.queue?.length && !streamingIds.includes(c.id) && !abortsRef.current[c.id]);
+    if (!ready?.queue?.length) return;
+    const [next, ...rest] = ready.queue;
+    updateConversation(ready.id, (c) => ({ ...c, queue: rest.length ? rest : undefined }));
+    void send({ ...next, targetConvId: ready.id });
+  }, [streamingIds, conversations]);
 
   const resumeAt = (convId: string, at: number) => {
     setScheduled((prev) => [...prev, { id: newId(), convId, text: "Continue from where you stopped.", at }].sort((a, b) => a.at - b.at));
@@ -1805,8 +1848,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const peer = item.peer ?? conversations.find((c) => c.id === item.convId)?.peer;
     if (peer) return void sendToPeer(item.convId, peer, item.text);
     if (streamingIds.includes(item.convId)) {
-      setQueued((q) => ({ ...q, [item.convId]: [...(q[item.convId] || []), item.text] }));
-      interrupt(item.convId, false);
+      updateConversation(item.convId, (c) => ({ ...c, queue: [...(c.queue ?? []), { text: item.text }] }));
       return;
     }
     void send({ text: item.text, targetConvId: item.convId });
@@ -1872,7 +1914,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setEditAt({ convId: active.id, idx });
     setInput(m.content);
     setTimeout(() => composerRef.current?.focus(), 0);
-    if (m.attachments) setAttachments(m.attachments);
+    setAttachments(m.attachments ?? []);
   };
 
   // Fork a new chat from this turn, leaving the original untouched.
@@ -1953,8 +1995,25 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const onFiles = async (files: FileList | null) => {
     if (!files) return;
+    const destination = activeId ?? "new";
+    setReadingFiles((n) => n + 1);
+    try {
+      const next = await readFiles(Array.from(files));
+      if ((activeIdRef.current ?? "new") === destination) setAttachments((prev) => [...prev, ...next]);
+      else {
+        const draft = draftsRef.current[destination] ?? { input: "", attachments: [], quote: null };
+        draftsRef.current[destination] = { ...draft, attachments: [...draft.attachments, ...next] };
+      }
+    } catch {
+      setError("Couldn’t read the attachment. Attach it again before sending.");
+    } finally {
+      setReadingFiles((n) => n - 1);
+    }
+  };
+
+  const readFiles = async (files: File[]) => {
     const next: Attachment[] = [];
-    for (const f of Array.from(files)) {
+    for (const f of files) {
       if (f.type.startsWith("image/")) {
         if (f.size > 8_000_000) {
           setError(`${f.name} is too large (max 8 MB).`);
@@ -1983,7 +2042,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         next.push({ id: newId(), kind: "text", name: f.name, text });
       }
     }
-    setAttachments((prev) => [...prev, ...next]);
+    return next;
   };
 
   const removeAttachment = (id: string) => setAttachments((prev) => prev.filter((a) => a.id !== id));
@@ -2047,6 +2106,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const deleteConversation = (id: string) => {
     // If it's mid-generation, stop that stream so it doesn't orphan.
+    streamCtlsRef.current[id]?.abort();
     abortsRef.current[id]?.abort();
     delete abortsRef.current[id];
     claudeClose(id);
@@ -2056,11 +2116,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       .map((a) => a.id);
     if (imageIds.length) void invoke("delete_attachments", { ids: imageIds }).catch(() => {});
     setStreamingIds((ids) => ids.filter((x) => x !== id));
-    setQueued((q) => {
-      const next = { ...q };
-      delete next[id];
-      return next;
-    });
     setScheduled((prev) => prev.filter((x) => x.convId !== id));
     setConversations((prev) => prev.filter((c) => c.id !== id));
     if (activeId === id) setActiveId(null);
@@ -2108,6 +2163,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (activeId) updateConversation(activeId, (c) => ({ ...c, model }));
   };
   const [seenClaudeModels, setSeenClaudeModels] = useState<string[]>([]);
+  const [catalogAttempt, retryCatalog] = useState(0);
+  const [catalogStatus, setCatalogStatus] = useState<"loading" | "empty" | "failed" | "ready">("loading");
   const [codexCatalog, setCodexCatalog] = useState<{ id: string; displayName?: string; isDefault?: boolean }[]>([]);
   useEffect(() => {
     if (!streamingIds.length) return;
@@ -2120,13 +2177,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return;
     }
     let current = true;
+    setCatalogStatus("loading");
     void codexModels().then((models) => {
-      if (current) setCodexCatalog(models.filter((m) => m.id));
+      if (!current) return;
+      const available = models.filter((m) => m.id);
+      setCodexCatalog(available);
+      setCatalogStatus(available.length ? "ready" : "empty");
     }).catch(() => {
-      if (current) setCodexCatalog([]);
+      if (current) setCatalogStatus("failed");
     });
     return () => { current = false; };
-  }, [settings.baseUrl]);
+  }, [settings.baseUrl, catalogAttempt]);
   useEffect(() => {
     void invoke<string[]>("claude_models").then(setSeenClaudeModels).catch(() => {});
   }, [settings.model]);
@@ -2216,12 +2277,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const own = conns.find((k) => k.id === (conv.connectionId ?? settings.activeConnectionId));
     const conn = own && !isCodexUrl(own.baseUrl) ? own : conns.find((k) => isClaudeCodeUrl(k.baseUrl)) ?? conns.find((k) => !isLocalAgentUrl(k.baseUrl));
     if (!conn) throw new Error("No connection can write the summary.");
-    const transcript = transcriptOf(conv.messages);
+    const transcript = transcriptOf(conv.messages, 60000, conn === own);
     if (!transcript.trim()) throw new Error("Nothing to compact yet.");
     const out = await invoke<string>("complete_once", {
       baseUrl: conn.baseUrl,
       apiKey: conn.apiKey,
-      model: isClaudeCodeUrl(conn.baseUrl) ? "sonnet" : conv.model ?? conn.model,
+      model: isClaudeCodeUrl(conn.baseUrl) ? "sonnet" : conn === own ? conv.model ?? conn.model : conn.model,
       system: SUMMARY_PROMPT,
       prompt: transcript,
     });
@@ -3163,24 +3224,27 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 ))(item.m, item.i)
               )}
               {activeId &&
-                (queued[activeId] || []).map((q, k) => (
+                (active?.queue ?? []).map((q, k) => (
                   <div key={`q${k}`} className="flex justify-end animate-fade-up">
                     <div className="max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap text-[var(--txt-dim)] [transform:translateZ(0)]">
                       <span className="mb-0.5 flex items-center justify-between gap-3 text-[11px] text-[var(--txt-faint)]">
-                        Sending at the next step
+                        Queued until this turn finishes
+                        {k === 0 && (
+                          <button type="button" className="text-[var(--txt)] underline" onClick={() => interrupt(activeId)} title="Interrupt the current turn and send this message">Send now</button>
+                        )}
                         <button
                           type="button"
                           aria-label="Remove queued message"
                           title="Remove"
                           onClick={() =>
-                            setQueued((qs) => ({ ...qs, [activeId]: (qs[activeId] || []).filter((_, i) => i !== k) }))
+                            updateConversation(activeId, (c) => ({ ...c, queue: c.queue?.filter((_, i) => i !== k) }))
                           }
                           className="normal-case tracking-normal hover:text-[var(--txt)] transition-colors"
                         >
                           ×
                         </button>
                       </span>
-                      {q}
+                      {[q.text, ...(q.attachments ?? []).map((a) => a.name)].filter(Boolean).join("\n")}
                     </div>
                   </div>
                 ))}
@@ -3352,7 +3416,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   }}
                 />
               ))}
-            {!!active && agents[active.id]?.some((x) => x.status === "running") && (() => {
+            {!!active && !!agents[active.id]?.length && (() => {
               const list = agents[active.id];
               const live = list.filter((x) => x.status === "running");
               const detail = (x: AgentRun) => {
@@ -3362,24 +3426,27 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               return (
                 <div className="mb-1.5 px-1 text-[12px]">
                   <button
+                    aria-expanded={agentsOpen}
                     onClick={() => setAgentsOpen((v) => !v)}
                     className="flex max-w-full items-center gap-2 text-left text-[var(--txt-dim)] hover:text-[var(--txt)]"
                   >
-                    <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--txt-dim)]" />
+                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt-dim)] ${live.length ? "animate-pulse" : ""}`} />
                     <span className="shrink-0">
-                      {live.length} background {live.length === 1 ? "task" : "tasks"}
+                      Agents · {live.length} running · {list.filter((x) => x.status === "completed").length} completed
+                      {list.some((x) => x.status === "stopped") && " · " + list.filter((x) => x.status === "stopped").length + " stopped"}
+                      {list.some((x) => x.status === "failed") && " · " + list.filter((x) => x.status === "failed").length + " failed"}
                     </span>
                     {!agentsOpen && <span className="truncate text-[var(--txt-faint)]">{live.map((x) => x.desc || x.type || "Agent").join(" · ")}</span>}
                   </button>
                   {agentsOpen && (
-                    <ul className="mt-1 pl-3.5">
+                    <ul className="mt-1 max-h-32 overflow-y-auto pl-3.5">
                       {list.map((x) => (
                         <li key={x.id} className="flex items-baseline gap-2 py-0.5">
-                          <span className={`shrink-0 ${x.status === "running" ? "text-[var(--txt)]" : "text-[var(--txt-faint)]"}`}>
+                          <span title={x.desc} className={`max-w-[55%] truncate ${x.status === "running" ? "text-[var(--txt)]" : "text-[var(--txt-faint)]"}`}>
                             {x.status === "completed" ? "✓ " : x.status === "failed" ? "✕ " : ""}
                             {x.desc || x.type || "Agent"}
                           </span>
-                          <span className="min-w-0 truncate text-[var(--txt-faint)]">{detail(x)}</span>
+                          <span title={detail(x)} className="min-w-0 truncate text-[var(--txt-faint)]">{detail(x)}</span>
                         </li>
                       ))}
                     </ul>
@@ -3475,7 +3542,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 const cid = activeId;
                 if (!cid) return;
                 if (streamingIds.includes(cid)) {
-                  setQueued((q) => ({ ...q, [cid]: [...(q[cid] || []), fixCommentsPrompt(pr)] }));
+                  updateConversation(cid, (c) => ({ ...c, queue: [...(c.queue ?? []), { text: fixCommentsPrompt(pr) }] }));
                   return;
                 }
                 void send({ targetConvId: cid, display: `Fix the review comments on ${pr.repo}#${pr.number}`, text: fixCommentsPrompt(pr) });
@@ -3488,13 +3555,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             />
             {activeStreaming && active && (() => {
               const job = jobs[active.id];
+              const ask = asks[active.id]?.[0];
+              const status = ask ? (ask.questions ? "Waiting for your answer" : "Waiting for approval") : `Working · ${job?.step || "Thinking"}`;
+              const quiet = Math.floor((now - (lastActivity.current[active.id] ?? now)) / 1000);
               const elapsed = Math.max(0, Math.floor((now - (job?.since ?? now)) / 1000));
               const duration = elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${String(elapsed % 60).padStart(2, "0")}s`;
               return (
                 <div className="mb-2 flex min-w-0 items-center gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-3 py-1.5 text-xs text-[var(--txt-dim)]">
                   <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--txt-faint)]" />
-                  <span role="status" aria-live="polite" className="min-w-0 flex-1 truncate" title={job?.step || "Thinking"}>Working · {job?.step || "Thinking"}</span>
-                  <span aria-hidden="true" className="shrink-0 tabular-nums">{duration}</span>
+                  <span role="status" aria-live="polite" className="min-w-0 flex-1 truncate" title={status}>{status}</span>
+                  {!ask && quiet >= 60 && <span className="shrink-0 text-amber-500">No update for {Math.floor(quiet / 60)}m</span>}
+                  <span aria-hidden="true" className="shrink-0 tabular-nums">{job?.steps ? `${job.steps} ${job.steps === 1 ? "step" : "steps"} · ` : ""}{duration}</span>
                 </div>
               );
             })()}
@@ -3504,10 +3575,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   {attachments.map((a) => (
                     <div key={a.id} className="relative group">
                       {a.kind === "image" ? (
-                        <img
-                          src={a.dataUrl}
-                          alt={a.name}
-                          onClick={() => setPreview(a.dataUrl ?? null)}
+                        <AttachmentImage
+                          a={a}
+                          onPreview={setPreview}
                           className="h-14 w-14 rounded-lg object-cover border border-[var(--bd)] cursor-zoom-in hover:opacity-90 transition-opacity"
                         />
                       ) : (
@@ -3659,7 +3729,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   }
                   if (e.key === "Escape" && activeStreaming && activeId) {
                     e.preventDefault();
-                    interrupt(activeId, true);
+                    stop();
                     return;
                   }
                   if (e.key === "Enter" && !e.shiftKey) {
@@ -3752,10 +3822,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       value={settings.model || "codex"}
                       onChange={setClaudeModel}
                       options={options}
-                      title={codexCatalog.length ? "Codex model" : "Codex model · loading available models"}
+                      title="Codex model"
                     />
                   );
                 })()}
+                {isCodexUrl(settings.baseUrl) && catalogStatus !== "ready" && (
+                  <span role="status" className="px-1 text-xs text-[var(--txt-dim)]">
+                    {catalogStatus === "loading" ? "Loading models…" : <>
+                      {catalogStatus === "empty" ? "No models returned." : "Couldn’t load models."}{" "}
+                      <button className="underline" onClick={() => retryCatalog((n) => n + 1)}>Retry</button>
+                    </>}
+                  </span>
+                )}
                 {!claudeCodeActive && !isCodexUrl(settings.baseUrl) && presetModels.length > 1 && (
                   <ComposerSelect
                     value={settings.model}
@@ -3805,11 +3883,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   title={attachments.length ? "Attachments cannot be scheduled" : !input.trim() ? "Type a message, then pick when to send it" : "Send later"}
                   onPick={scheduleSend}
                 />
+                {readingFiles > 0 && <span role="status" className="text-xs text-[var(--txt-dim)]">Reading attachment…</span>}
+                {activeStreaming && !readingFiles && (input.trim() || attachments.length > 0) && (
+                  <button onClick={() => send()} className="rounded-md px-2 py-1 hover:bg-[var(--panel-2)]" title="Send after this turn finishes">Queue</button>
+                )}
                 {activeStreaming ? (
                   <button
                     onClick={stop}
                     className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--bd)] hover:bg-[var(--panel-2)] text-[var(--txt)] transition-colors ml-0.5"
-                    title="Stop (esc)"
+                    title="Stop and clear queue (Esc)"
                     aria-label="Stop generating"
                   >
                     <span className="h-2.5 w-2.5 rounded-[2px] bg-current" />
@@ -3817,7 +3899,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 ) : (
                   <button
                     onClick={() => send()}
-                    disabled={!input.trim() && attachments.length === 0}
+                    disabled={!!readingFiles || (!input.trim() && attachments.length === 0)}
                     className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--bd)] hover:bg-[var(--panel-2)] disabled:opacity-25 disabled:hover:bg-transparent text-[var(--txt)] transition-colors ml-0.5"
                     title="Send"
                     aria-label="Send message"

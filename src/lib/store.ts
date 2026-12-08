@@ -62,6 +62,7 @@ export interface ReviewRun {
 }
 
 export interface Conversation {
+  queue?: { text: string; display?: string; attachments?: Attachment[] }[];
   id: string;
   title: string;
   messages: Message[];
@@ -395,9 +396,13 @@ export const storage = {
     saveChatsFile(
       c.map((conv) => ({
         ...conv,
+        queue: conv.queue?.map((q) => ({
+          ...q,
+          attachments: q.attachments?.map((a) => a.kind === "image" && a.stored ? { ...a, dataUrl: undefined } : a),
+        })),
         messages: conv.messages.map((m) =>
           m.attachments
-            ? { ...m, attachments: m.attachments.map((a) => (a.kind === "image" ? { ...a, dataUrl: undefined } : a)) }
+            ? { ...m, attachments: m.attachments.map((a) => (a.kind === "image" && a.stored ? { ...a, dataUrl: undefined } : a)) }
             : m
         ),
       })),
