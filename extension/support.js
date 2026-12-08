@@ -5,6 +5,7 @@
 // Wrapped in an IIFE so its top-level declarations don't collide with the other
 // content scripts sharing this page's isolated world.
 (() => {
+const { onAction } = window.ALTER;
 // The helpdesk this panel is on — the script only runs on helpdesk pages.
 document.getElementById("sup-actions")?.remove();
 const SITE = location.host;
@@ -78,7 +79,7 @@ function renderSimilar(data) {
   const sim = (data && data.similar) || [];
   if (!body || !sim.length) return;
   const links = sim
-    .map((s) => `<a href="/helpdesk/tickets/${s.name}" target="_blank" title="${escapeHtml(s.subject || "")}">#${s.name}</a>`)
+    .map((s) => `<a href="/helpdesk/tickets/${encodeURIComponent(s.name)}" target="_blank" title="${escapeHtml(s.subject || "")}">#${escapeHtml(String(s.name))}</a>`)
     .join(" ");
   const el = document.createElement("div");
   el.className = "sup-msg sup-ctx";
@@ -573,7 +574,7 @@ function buildWriteCard(w) {
   btn.textContent = "Approve & run";
   const note = document.createElement("div");
   note.className = "sup-write-note";
-  btn.addEventListener("click", async () => {
+  onAction(btn, "click", async () => {
     btn.disabled = true;
     btn.textContent = "Running…";
     const r = await send({ type: "fr-write", write: w });
@@ -613,7 +614,7 @@ function ensureButtons() {
     const b = document.createElement("button");
     b.className = "sup-btn";
     b.textContent = label;
-    b.addEventListener("click", () => runVerb(verb));
+    onAction(b, "click", () => runVerb(verb));
     wrap.appendChild(b);
   });
   document.body.appendChild(wrap);
@@ -639,25 +640,25 @@ function openPanel(verb) {
       <div id="sup-foot"></div>`;
     document.body.appendChild(el);
     const float = floating(el, el.querySelector("#sup-head"), "alter_sup_box");
-    el.querySelector("#sup-min").addEventListener("click", () => {
+    onAction(el.querySelector("#sup-min"), "click", () => {
       const min = el.classList.toggle("sup-collapsed");
       float.collapse(min);
       el.querySelector("#sup-min").textContent = min ? "▢" : "–";
       el.querySelector("#sup-min").title = min ? "Expand" : "Minimize";
     });
-    el.querySelector("#sup-stop").addEventListener("click", () => {
+    onAction(el.querySelector("#sup-stop"), "click", () => {
       if (activeRun) activeRun.stop();
     });
-    el.querySelector("#sup-close").addEventListener("click", () => {
+    onAction(el.querySelector("#sup-close"), "click", () => {
       queue.clear();
       if (activeRun) activeRun.stop();
       el.remove();
       supSession = null;
     });
-    el.querySelector("#sup-wrong").addEventListener("click", () => {
+    onAction(el.querySelector("#sup-wrong"), "click", () => {
       window.ALTER.feedbackBox(el, el.querySelector("#sup-foot"), "support", () => `ticket ${ticketId()}`);
     });
-    el.querySelector("#sup-copy").addEventListener("click", () => {
+    onAction(el.querySelector("#sup-copy"), "click", () => {
       const copy = el.querySelector("#sup-copy");
       navigator.clipboard.writeText(supSession && supSession.last ? supSession.last : "");
       window.ALTER.copiedFlash(copy);
@@ -700,12 +701,12 @@ function renderFooter() {
     <div id="sup-queue"></div>
     <div id="sup-foot-ask"><div id="sup-ask-wrap"><div id="sup-ask-images"></div><textarea id="sup-ask" rows="1" placeholder="Ask a follow-up…" title="Enter to send · Shift+Enter for a new line · paste a screenshot to attach it"></textarea></div><button id="sup-ask-send">Send</button></div>`;
   const menu = foot.querySelector("#sup-menu");
-  foot.querySelector("#sup-continue").addEventListener("click", (e) => {
+  onAction(foot.querySelector("#sup-continue"), "click", (e) => {
     e.stopPropagation();
     menu.hidden = !menu.hidden;
   });
   menu.querySelectorAll("button[data-act]").forEach((b) =>
-    b.addEventListener("click", () => {
+    onAction(b, "click", () => {
       menu.hidden = true;
       const act = b.dataset.act;
       if (act === "alter") openInAlter();
@@ -714,9 +715,9 @@ function renderFooter() {
     })
   );
   const pushBtn = foot.querySelector("#sup-pr-push");
-  if (pushBtn) pushBtn.addEventListener("click", () => exclusive(runPrPush));
+  if (pushBtn) onAction(pushBtn, "click", () => exclusive(runPrPush));
   const replyBtn = foot.querySelector("#sup-pr-reply");
-  if (replyBtn) replyBtn.addEventListener("click", (e) => { e.target.disabled = true; exclusive(runPrReply).finally(() => { if (e.target.isConnected) e.target.disabled = false; }); });
+  if (replyBtn) onAction(replyBtn, "click", (e) => { e.target.disabled = true; exclusive(runPrReply).finally(() => { if (e.target.isConnected) e.target.disabled = false; }); });
   const input = foot.querySelector("#sup-ask");
   const imagesEl = foot.querySelector("#sup-ask-images");
   const grow = () => {
@@ -733,7 +734,7 @@ function renderFooter() {
       const x = document.createElement("button");
       x.type = "button";
       x.textContent = "×";
-      x.addEventListener("click", () => { askImages.splice(i, 1); renderImages(); });
+      onAction(x, "click", () => { askImages.splice(i, 1); renderImages(); });
       chip.append(img, x);
       imagesEl.appendChild(chip);
     });
@@ -754,9 +755,9 @@ function renderFooter() {
     grow();
     queue.ask(q || "See the attached screenshot.", sent);
   };
-  foot.querySelector("#sup-ask-send").addEventListener("click", go);
+  onAction(foot.querySelector("#sup-ask-send"), "click", go);
   input.addEventListener("input", grow);
-  input.addEventListener("keydown", (e) => {
+  onAction(input, "keydown", (e) => {
     if (e.key !== "Enter") return;
     if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) {
       if (e.metaKey || e.ctrlKey) {
@@ -771,7 +772,7 @@ function renderFooter() {
     e.preventDefault();
     go();
   });
-  input.addEventListener("paste", (e) => {
+  onAction(input, "paste", (e) => {
     const files = Array.from((e.clipboardData && e.clipboardData.files) || []).filter((f) => f.type.startsWith("image/"));
     if (!files.length) return;
     e.preventDefault();
@@ -784,7 +785,7 @@ function renderFooter() {
 }
 
 // Close the Continue menu on any outside click.
-document.addEventListener("click", (e) => {
+onAction(document, "click", (e) => {
   const menu = document.getElementById("sup-menu");
   if (menu && !menu.hidden && !e.target.closest(".sup-menu-wrap")) menu.hidden = true;
 });

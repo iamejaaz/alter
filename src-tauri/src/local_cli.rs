@@ -304,12 +304,16 @@ pub fn cli_status(kind: String) -> CliStatus {
     CliStatus {
         kind,
         installed: true,
-        login_command: format!("'{}' {}", bin.display(), login),
+        login_command: format!("{} {}", shell_path_arg(&bin), login),
         path: bin.display().to_string(),
         version,
         signed_in,
         account,
     }
+}
+
+pub fn shell_path_arg(path: &std::path::Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\'', "'\\''"))
 }
 
 fn install_command(name: &str) -> Result<String, String> {
@@ -320,10 +324,10 @@ fn install_command(name: &str) -> Result<String, String> {
         return Ok("curl -fsSL https://claude.ai/install.sh | bash".into());
     }
     if let Some(npm) = find("npm") {
-        return Ok(format!("'{}' install -g @openai/codex", npm.display()));
+        return Ok(format!("{} install -g @openai/codex", shell_path_arg(&npm)));
     }
     if let Some(brew) = find("brew") {
-        return Ok(format!("'{}' install codex", brew.display()));
+        return Ok(format!("{} install codex", shell_path_arg(&brew)));
     }
     Err("Installing the Codex CLI needs Node (npm) or Homebrew, and neither was found. Install Node from nodejs.org, or the Codex app from openai.com/codex, then come back.".into())
 }
@@ -334,31 +338,51 @@ fn update_command(name: &str) -> Result<String, String> {
         let on_path = find("claude");
         if let (Some(b), Some(p)) = (&brew, &on_path) {
             if std::fs::canonicalize(p).map(|r| r.to_string_lossy().contains("/Caskroom/")).unwrap_or(false) {
-                return Ok(format!("'{}' upgrade --cask claude-code", b.display()));
+                return Ok(format!("{} upgrade --cask claude-code", shell_path_arg(&b)));
             }
         }
         return match on_path {
-            Some(p) => Ok(format!("'{}' update", p.display())),
+            Some(p) => Ok(format!("{} update", shell_path_arg(&p))),
             None => install_command(name),
         };
     }
     if let Some(npm) = find("npm") {
-        return Ok(format!("'{}' install -g @openai/codex@latest", npm.display()));
+        return Ok(format!("{} install -g @openai/codex@latest", shell_path_arg(&npm)));
     }
     if let Some(b) = brew {
-        return Ok(format!("'{}' upgrade codex", b.display()));
+        return Ok(format!("{} upgrade codex", shell_path_arg(&b)));
     }
     install_command(name)
 }
 
-pub fn open_terminal(script: &std::path::Path) -> Result<(), String> {
+fn terminal_script(body: &str) -> Result<tempfile::NamedTempFile, String> {
+    use std::io::Write;
+    let mut file = tempfile::Builder::new().prefix("alter-terminal-").suffix(".sh").tempfile().map_err(|e| e.to_string())?;
+    writeln!(file, "#!/bin/sh\nrm -f -- \"$0\"\n{body}").map_err(|e| e.to_string())?;
+    Ok(file)
+}
+
+pub fn run_in_terminal(body: &str) -> Result<(), String> {
+    let file = terminal_script(body)?;
+    open_terminal(file.path())?;
+    file.keep().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn open_terminal(script: &std::path::Path) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        let osa = format!(
-            "tell application \"Terminal\"\nactivate\ndo script \"sh '{}'\"\nend tell",
-            script.display().to_string().replace('"', "\\\"")
-        );
-        Command::new("osascript").arg("-e").arg(osa).output().map_err(|e| e.to_string())?;
+        let osa = r#"on run argv
+            set cmd to "sh " & quoted form of (item 1 of argv)
+            tell application "Terminal"
+                activate
+                do script cmd
+            end tell
+        end run"#;
+        let out = Command::new("osascript").arg("-e").arg(osa).arg(script).output().map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        }
         Ok(())
     }
     #[cfg(target_os = "linux")]
@@ -387,12 +411,10 @@ pub fn cli_install_terminal(kind: String, update: Option<bool>) -> Result<String
     let label = if name == "claude" { "Claude Code" } else { "Codex" };
     let verb = if updating { "Updating" } else { "Installing" };
     let script = format!(
-        "#!/bin/sh\nclear\necho '{verb} the {label} CLI for Alter:'\necho '  {}'\necho\n{cmd}\necho\necho 'Done. Go back to Alter and run it again.'\n",
+        "clear\necho '{verb} the {label} CLI for Alter:'\necho '  {}'\necho\n{cmd}\necho\necho 'Done. Go back to Alter and run it again.'\n",
         cmd.replace('\'', "")
     );
-    let path = std::env::temp_dir().join(format!("alter-{name}-install.sh"));
-    std::fs::write(&path, script).map_err(|e| e.to_string())?;
-    open_terminal(&path)?;
+    run_in_terminal(&script)?;
     Ok(cmd)
 }
 
@@ -401,11 +423,8 @@ pub fn cli_login_terminal(kind: String) -> Result<(), String> {
     let name = if kind == "codex" { "codex" } else { "claude" };
     let bin = find(name).ok_or_else(|| format!("The {name} CLI isn't installed."))?;
     let sub = if name == "claude" { "auth login" } else { "login" };
-    let script = format!("#!/bin/sh\nclear\necho 'Signing {name} in for Alter. Follow the prompts, then come back to Alter.'\n'{}' {sub}\n", bin.display());
-    let path = std::env::temp_dir().join(format!("alter-{name}-login.sh"));
-    std::fs::write(&path, script).map_err(|e| e.to_string())?;
-    open_terminal(&path)?;
-    Ok(())
+    let script = format!("clear\necho 'Signing {name} in for Alter. Follow the prompts, then come back to Alter.'\n{} {sub}\n", shell_path_arg(&bin));
+    run_in_terminal(&script)
 }
 
 #[tauri::command]
@@ -511,4 +530,23 @@ pub async fn codex_check() -> Result<String, String> {
     }
     let err = String::from_utf8_lossy(&out.stderr).to_string();
     Err(signin_hint(&err).unwrap_or_else(|| err.lines().last().unwrap_or("Codex gave no answer.").to_string()))
+}
+
+#[cfg(all(test, unix))]
+mod terminal_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn terminal_scripts_are_private_unique_and_remove_themselves() {
+        let path = std::path::Path::new("/tmp/Alter's \"test\" $HOME");
+        let a = terminal_script(&format!("printf '%s' {}", shell_path_arg(path))).unwrap();
+        let b = terminal_script("exit 0").unwrap();
+        assert_ne!(a.path(), b.path());
+        assert_eq!(a.as_file().metadata().unwrap().permissions().mode() & 0o077, 0);
+        let output = Command::new("sh").arg(a.path()).output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), path.to_string_lossy());
+        assert!(!a.path().exists());
+    }
 }

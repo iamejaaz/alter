@@ -2,7 +2,13 @@
 
 ## The bridge
 
-The desktop app runs a small HTTP server on `127.0.0.1:8765` (`src-tauri/src/bridge.rs`). The browser extension, and only it, talks to it. Every request carries a bearer token.
+The desktop app runs a small HTTP server on `127.0.0.1:8765` (`src-tauri/src/bridge.rs`). Any local client holding the pairing token can use the bridge. The extension worker checks the sending page before making authenticated requests and rejects redirects.
+
+Ordinary web pages have the grammar action. GitHub and the configured helpdesk have their respective panel actions. Panel buttons and keyboard shortcuts ignore synthetic events dispatched by page scripts. Page summaries and grammar checks keep page text literal, with no expansion of local paths or review feedback. Claude Code runs those actions without tools or configured MCP servers.
+
+On Unix, Alter creates the token, pasted screenshots and Terminal handoff scripts with owner-only permissions. Existing token permissions are repaired on startup. The Terminal script removes itself before it exports the repro environment. Alter removes a failed handoff or a script that has not started after one minute.
+
+Run `node --test extension/tests/access.test.mjs` and `cargo test --offline --manifest-path src-tauri/Cargo.toml --lib bridge_file_tests` for the offline access and file checks.
 
 - **Token:** minted on first start and stored in `bridge.token` in the app data folder (`~/Library/Application Support/com.ejaaz.alter/`). Settings, Browser extension shows it with a Copy button.
 - **Port:** fixed at 8765. If another process holds it the bridge does not start and the app log shows `bridge: failed to bind 127.0.0.1:8765`.

@@ -420,17 +420,53 @@ pub fn codex_overrides(mcp: &Option<serde_json::Value>) -> Vec<String> {
 const IMAGE_EXT: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
 const VIDEO_EXT: [&str; 4] = ["mp4", "mov", "webm", "m4v"];
 
-#[tauri::command]
-pub fn media_allow(app: tauri::AppHandle, path: String, base: Option<String>) -> Option<serde_json::Value> {
-    let raw = path.trim();
-    let p = if let Some(rest) = raw.strip_prefix("~/") {
+fn local_media_path(raw: &str, base: Option<&str>, media: Option<PathBuf>) -> Option<PathBuf> {
+    let base = base.filter(|b| !b.is_empty()).and_then(|b| PathBuf::from(b).canonicalize().ok());
+    let path = if let Some(rest) = raw.strip_prefix("~/") {
         home().join(rest)
-    } else if raw.starts_with('/') {
+    } else if std::path::Path::new(raw).is_absolute() {
         PathBuf::from(raw)
     } else {
-        PathBuf::from(base.filter(|b| !b.is_empty())?).join(raw.trim_start_matches("./"))
+        base.as_ref()?.join(raw)
     };
-    let p = p.canonicalize().ok()?;
+    let path = path.canonicalize().ok()?;
+    let media = media.and_then(|m| m.canonicalize().ok());
+    let allowed = [base, media].into_iter().flatten().any(|root| path.starts_with(root));
+    (allowed && path.is_file()).then_some(path)
+}
+
+#[cfg(test)]
+mod media_tests {
+    use super::*;
+
+    #[test]
+    fn local_previews_stay_in_the_chat_or_media_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path().join("chat");
+        let media = tmp.path().join("media");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::create_dir(&media).unwrap();
+        let base = folder.to_str();
+        let outside = tmp.path().join("outside.png");
+        let shot = media.join("shot.png");
+        for path in [folder.join("inside.png"), outside.clone(), shot.clone()] {
+            std::fs::write(path, b"fixture").unwrap();
+        }
+        assert!(local_media_path("./inside.png", base, None).is_some());
+        assert!(local_media_path(shot.to_str().unwrap(), None, Some(media)).is_some());
+        assert!(local_media_path("../outside.png", base, None).is_none());
+        assert!(local_media_path(outside.to_str().unwrap(), base, None).is_none());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(outside, folder.join("link.png")).unwrap();
+            assert!(local_media_path("link.png", base, None).is_none());
+        }
+    }
+}
+
+#[tauri::command]
+pub fn media_allow(app: tauri::AppHandle, path: String, base: Option<String>) -> Option<serde_json::Value> {
+    let p = local_media_path(path.trim(), base.as_deref(), media_dir(&app).ok())?;
     let ext = p.extension()?.to_string_lossy().to_lowercase();
     let kind = if IMAGE_EXT.contains(&ext.as_str()) {
         "image"
@@ -439,9 +475,6 @@ pub fn media_allow(app: tauri::AppHandle, path: String, base: Option<String>) ->
     } else {
         return None;
     };
-    if !p.is_file() {
-        return None;
-    }
     app.asset_protocol_scope().allow_file(&p).ok()?;
     Some(serde_json::json!({ "kind": kind, "path": p.display().to_string() }))
 }

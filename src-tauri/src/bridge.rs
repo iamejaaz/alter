@@ -562,17 +562,32 @@ pub fn base64_decode(input: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn save_pasted_images(ticket: &str, images: &[String]) -> Vec<String> {
-    let dir = std::env::temp_dir().join("alter-tickets").join(ticket);
-    let _ = std::fs::create_dir_all(&dir);
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+fn write_private(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    if let Err(e) = file.write_all(data) {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(e);
+    }
+    Ok(())
+}
+
+fn save_pasted_images(images: &[String]) -> Vec<String> {
     let mut paths = Vec::new();
-    for (i, data_url) in images.iter().enumerate().take(6) {
+    for data_url in images.iter().take(6) {
         let Some((head, body)) = data_url.split_once(",") else { continue };
         let ext = if head.contains("image/jpeg") { "jpg" } else if head.contains("image/webp") { "webp" } else if head.contains("image/gif") { "gif" } else { "png" };
         let Some(bytes) = base64_decode(body) else { continue };
-        let path = dir.join(format!("paste-{stamp}-{i}.{ext}"));
-        if std::fs::write(&path, bytes).is_ok() {
+        let path = std::env::temp_dir().join(format!("alter-paste-{}.{ext}", gen_token()));
+        if write_private(&path, &bytes).is_ok() {
             paths.push(path.to_string_lossy().to_string());
         }
     }
@@ -615,6 +630,19 @@ fn build_system(include_memory: bool, system: Option<&str>) -> String {
     } else {
         format!("User's standing preferences (from ~/.claude/CLAUDE.md — authoritative):\n{mem}\n\n{base}")
     }
+}
+
+fn completion_text(req: &RunReq) -> (String, String) {
+    let system = build_system(req.include_memory, req.system.as_deref());
+    if !req.agent {
+        return (system, req.prompt.clone());
+    }
+    let skill = skill_dir().map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
+    let benches = repro_benches_block();
+    let system = system.replace("{skill}", &skill).replace("{benches}", &benches);
+    let prompt = req.prompt.replace("{skill}", &skill).replace("{benches}", &benches);
+    let system = if req.resume.is_some() { system } else { with_lessons(system, &prompt) };
+    (system, prompt)
 }
 
 fn wrap_up(session_id: &str, model: Option<&str>) -> Result<String, String> {
@@ -998,6 +1026,9 @@ pub fn bridge_set_repro_root(
     };
     set("ALTER_REPRO_ROOT", &root);
     for (ver, path) in &benches {
+        if !ver.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
+            continue;
+        }
         let key = format!("ALTER_REPRO_{}", ver.to_uppercase().replace('-', "_"));
         set(&key, path);
     }
@@ -1091,6 +1122,8 @@ async fn run_completion(
             cmd.arg("--allowedTools").arg(agent_allowed_tools());
             cmd.arg("--disallowedTools").arg(agent_disallowed_tools());
             cmd.arg("--permission-mode").arg("default");
+        } else {
+            cmd.args(["--tools", "", "--strict-mcp-config"]);
         }
         // Spawn in its own process group so Stop can signal the whole tree
         // (claude + any tool subprocess), and register the pid for /cancel.
@@ -1164,21 +1197,85 @@ fn json_response(status: u16, body: String) -> tiny_http::Response<std::io::Curs
     r
 }
 
+fn pairing_token(path: &std::path::Path) -> std::io::Result<String> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let mut file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    let mut token = String::new();
+    file.read_to_string(&mut token)?;
+    if !token.trim().is_empty() {
+        return Ok(token.trim().to_string());
+    }
+    let token = gen_token();
+    file.write_all(token.as_bytes())?;
+    Ok(token)
+}
+
+#[cfg(all(test, unix))]
+mod bridge_file_tests {
+    use super::*;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    #[test]
+    fn ordinary_page_text_is_not_an_agent_template() {
+        let req: RunReq = serde_json::from_value(serde_json::json!({
+            "connectionId": "sample",
+            "system": "Fix grammar",
+            "prompt": "Check {skill} and {benches}."
+        })).unwrap();
+        let (system, prompt) = completion_text(&req);
+        assert_eq!(system, "Fix grammar");
+        assert_eq!(prompt, req.prompt);
+    }
+
+    #[test]
+    fn token_permissions_are_repaired_without_changing_pairing() {
+        let path = std::env::temp_dir().join(format!("alter-token-test-{}", gen_token()));
+        let token = pairing_token(&path).unwrap();
+        assert_eq!(token.len(), 32);
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(pairing_token(&path).unwrap(), token);
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn private_files_never_overwrite_existing_files_or_follow_symlinks() {
+        let path = std::env::temp_dir().join(format!("alter-private-test-{}", gen_token()));
+        let link = path.with_extension("link");
+        write_private(&path, b"fixture").unwrap();
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        symlink(&path, &link).unwrap();
+        assert!(pairing_token(&link).is_err());
+        assert!(write_private(&link, b"replaced").is_err());
+        assert!(write_private(&path, b"replaced").is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "fixture");
+        std::fs::remove_file(link).unwrap();
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
 pub fn start(app: AppHandle) {
     // Load or mint the pairing token, persisted in the app data dir.
     let token = (|| {
         let dir = app.path().app_data_dir().ok()?;
         let _ = std::fs::create_dir_all(&dir);
-        let path = dir.join("bridge.token");
-        if let Ok(t) = std::fs::read_to_string(&path) {
-            let t = t.trim().to_string();
-            if !t.is_empty() {
-                return Some(t);
-            }
-        }
-        let t = gen_token();
-        let _ = std::fs::write(&path, &t);
-        Some(t)
+        pairing_token(&dir.join("bridge.token")).ok()
     })()
     .unwrap_or_else(gen_token);
 
@@ -1552,7 +1649,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 return (500, "{\"error\":\"prompt missing in prompts.json\"}".into());
             }
             // Attach the context bundle to the read verbs (deepen/pr carry the transcript instead).
-            let pasted = save_pasted_images(&ticket, &req.images);
+            let pasted = save_pasted_images(&req.images);
             if !pasted.is_empty() {
                 prompt.push_str("\n\nATTACHED SCREENSHOTS (pasted by the user just now — Read each path to see it before answering):");
                 for path in &pasted {
@@ -1622,11 +1719,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                     }
                 }
             }
-            let skill = skill_dir().map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
-            let benches = repro_benches_block();
-            let system = build_system(req.include_memory, req.system.as_deref()).replace("{skill}", &skill).replace("{benches}", &benches);
-            let prompt = req.prompt.replace("{skill}", &skill).replace("{benches}", &benches);
-            let system = if req.resume.is_some() { system } else { with_lessons(system, &prompt) };
+            let (system, prompt) = completion_text(&req);
             let reg = req.run_id.as_deref().map(|id| (&*state.running, id));
             let result = tauri::async_runtime::block_on(run_completion(&conn, Some(&system), &prompt, req.agent, reg));
             match result {
@@ -2189,20 +2282,27 @@ fn launch_fr_assistant(task: &str, repro_env: &str) -> Result<(), String> {
     let dir = agent_workdir();
     let esc_sh = |s: &str| s.replace('\'', "'\\''");
     let script = format!(
-        "#!/bin/sh\n{}cd '{}' 2>/dev/null\nexec fr assistant claude -- '{}'\n",
+        "#!/bin/sh\n/bin/rm -f -- \"$0\" || exit 1\n{}cd '{}' 2>/dev/null || exit 1\nexec fr assistant claude -- '{}'\n",
         repro_env,
         esc_sh(&dir),
         esc_sh(task)
     );
     let path = std::env::temp_dir().join(format!("alter-handoff-{}.sh", gen_token()));
-    std::fs::write(&path, script).map_err(|e| e.to_string())?;
-    let p = path.to_string_lossy().replace('"', "\\\"");
-    let osa = format!("tell application \"Terminal\"\nactivate\ndo script \"sh {p}\"\nend tell");
-    std::process::Command::new("osascript")
+    write_private(&path, script.as_bytes()).map_err(|e| e.to_string())?;
+    let osa = "on run argv\ntell application \"Terminal\"\nactivate\ndo script \"/bin/sh \" & quoted form of (item 1 of argv)\nend tell\nend run";
+    let launch = std::process::Command::new("osascript")
         .arg("-e")
         .arg(osa)
-        .output()
-        .map_err(|e| e.to_string())?;
+        .arg(&path)
+        .output();
+    if !matches!(launch, Ok(ref out) if out.status.success()) {
+        let _ = std::fs::remove_file(path);
+        return Err("Could not open Terminal for the assistant.".into());
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        let _ = std::fs::remove_file(path);
+    });
     Ok(())
 }
 

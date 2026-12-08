@@ -232,13 +232,14 @@ function onPillEvent(e) {
 document.addEventListener(
   "click",
   (e) => {
-    if (onPillEvent(e) && target) fix(target);
+    if (e.isTrusted && onPillEvent(e) && target) fix(target);
   },
   true
 );
 
 // ⌘⇧L / Ctrl+⇧L fixes the whole focused field even without a selection.
 document.addEventListener("keydown", (e) => {
+  if (!e.isTrusted) return;
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "l") {
     const active = deepActive();
     let t = currentTarget();

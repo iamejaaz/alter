@@ -6,7 +6,13 @@
 // page scripts again.
 globalThis.ALTER = globalThis.ALTER || (() => {
   function escapeHtml(s) {
-    return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function onAction(element, type, handle) {
+    element.addEventListener(type, (event) => {
+      if (event.isTrusted) handle(event);
+    });
   }
 
   function humanizeErr(raw) {
@@ -57,7 +63,7 @@ globalThis.ALTER = globalThis.ALTER || (() => {
       b.type = "button";
       b.textContent = label;
       b.title = title;
-      b.addEventListener("click", onClick);
+      onAction(b, "click", onClick);
       return b;
     };
     const render = () => {
@@ -395,16 +401,16 @@ globalThis.ALTER = globalThis.ALTER || (() => {
     const ta = box.querySelector("textarea");
     const note = box.querySelector(".alter-fb-note");
     ta.focus();
-    box.querySelector(".alter-fb-cancel").addEventListener("click", () => box.remove());
-    box.querySelector(".alter-fb-save").addEventListener("click", async () => {
+    onAction(box.querySelector(".alter-fb-cancel"), "click", () => box.remove());
+    onAction(box.querySelector(".alter-fb-save"), "click", async () => {
       const text = ta.value.trim();
       if (!text) return ta.focus();
       const r = await send({ type: "feedback", area, ref: ref(), text });
       if (!r || !r.ok) return (note.textContent = humanizeErr((r && r.error) || "Could not save."));
       const id = r.data && r.data.id;
       box.innerHTML = `<div class="alter-fb-row"><span class="alter-fb-note">Saved. Future runs will use this.</span><button class="alter-fb-undo">Undo</button><button class="alter-fb-cancel">Close</button></div>`;
-      box.querySelector(".alter-fb-cancel").addEventListener("click", () => box.remove());
-      box.querySelector(".alter-fb-undo").addEventListener("click", async () => {
+      onAction(box.querySelector(".alter-fb-cancel"), "click", () => box.remove());
+      onAction(box.querySelector(".alter-fb-undo"), "click", async () => {
         await send({ type: "feedback-remove", area, id });
         box.remove();
       });
@@ -418,5 +424,5 @@ globalThis.ALTER = globalThis.ALTER || (() => {
 
   const botEvent = (j) => (j && j.event === "REQUEST_CHANGES" ? "REQUEST_CHANGES" : "COMMENT");
 
-  return { botEvent, ICON_COPY, ICON_WRONG, feedbackBox, copiedFlash, escapeHtml, humanizeErr, mini, REVIEW_SYSTEM, COMMENT_VOICE, NO_DASH, reviewJson, resolveIds, REPLY_VOICE, FOLLOWUP_SYSTEM, REPLY_INTENT, followupParams, nearBottom, stickBottom, pinToBottom, send, askQueue, floating, foldSteps };
+  return { onAction, botEvent, ICON_COPY, ICON_WRONG, feedbackBox, copiedFlash, escapeHtml, humanizeErr, mini, REVIEW_SYSTEM, COMMENT_VOICE, NO_DASH, reviewJson, resolveIds, REPLY_VOICE, FOLLOWUP_SYSTEM, REPLY_INTENT, followupParams, nearBottom, stickBottom, pinToBottom, send, askQueue, floating, foldSteps };
 })();

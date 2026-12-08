@@ -2,6 +2,7 @@
 // PR diff and runs it through the model you picked for PR review in the extension settings.
 // IIFE-wrapped so its top-level names don't collide with sibling content scripts.
 (() => {
+const { onAction } = window.ALTER;
 
 // Shared helpers + reply voice live in shared.js (window.ALTER) — loaded first.
 const { escapeHtml, humanizeErr, mini, REVIEW_SYSTEM, COMMENT_VOICE, reviewJson, followupParams, FOLLOWUP_SYSTEM, REPLY_INTENT, nearBottom, stickBottom, pinToBottom, send, askQueue, floating, foldSteps } = window.ALTER;
@@ -84,7 +85,7 @@ function updateRow(kind) {
   const row = document.createElement("div");
   row.className = "alter-switch";
   row.innerHTML = `<button class="alter-link">Update ${kind === "codex" ? "Codex" : "Claude Code"}</button>`;
-  row.querySelector("button").addEventListener("click", async () => {
+  onAction(row.querySelector("button"), "click", async () => {
     row.textContent = "Opening Terminal…";
     const r = await send({ type: "cli-update", kind });
     row.textContent = r && r.ok ? "Updating in Terminal. Run this again when it finishes." : (r && r.error) || "Couldn't start the update. Is Alter running?";
@@ -112,7 +113,7 @@ function modelSwitch(label) {
   const row = document.createElement("div");
   row.className = "alter-switch";
   row.innerHTML = `<span>Use another Claude model:</span><select>${CLAUDE_CHOICES.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select><button class="alter-link">${label === "review" ? "Retry review" : "Save"}</button>`;
-  row.querySelector("button").addEventListener("click", async () => {
+  onAction(row.querySelector("button"), "click", async () => {
     const model = row.querySelector("select").value;
     await chrome.storage.local.set({ claudeModel: model });
     if (session) session.model = model;
@@ -204,7 +205,7 @@ async function showSaved(parts, saved) {
   const note = document.createElement("div");
   note.className = "alter-step alter-step-say";
   note.innerHTML = `Reviewed ${escapeHtml(ago(saved.at))}. <button class="alter-link">Run again</button>`;
-  note.querySelector("button").addEventListener("click", () => run(true));
+  onAction(note.querySelector("button"), "click", () => run(true));
   document.querySelector("#alter-panel-body").appendChild(note);
   const ans = appendBlock("assistant");
   ans.innerHTML = renderReview(saved.review);
@@ -437,7 +438,7 @@ function showPostResult(r, okHtml) {
   if (r && r.ok) note.innerHTML = `<span class="alter-ok">${okHtml}</span>`;
   else if (r && r.stale) {
     note.innerHTML = `<span class="alter-err">${escapeHtml(r.error)}</span> <button id="alter-rerun" class="alter-link">Re-run review</button>`;
-    note.querySelector("#alter-rerun").addEventListener("click", () => run());
+    onAction(note.querySelector("#alter-rerun"), "click", () => run());
   } else note.innerHTML = `<span class="alter-err">${escapeHtml((r && r.error) || "Failed to post.")}</span>`;
   note.scrollIntoView({ block: "nearest" });
 }
@@ -671,7 +672,7 @@ function pollRun(el, runId, opts) {
           const row = document.createElement("div");
           row.className = "alter-switch";
           row.innerHTML = '<button class="alter-link">Retry</button>';
-          row.querySelector("button").addEventListener("click", () => {
+          onAction(row.querySelector("button"), "click", () => {
             row.remove();
             again();
           });
@@ -837,7 +838,7 @@ function ensureButton() {
   const b = document.createElement("button");
   b.className = "alter-action-btn";
   b.textContent = isIssue ? "Fix with Alter" : "Review with Alter";
-  b.addEventListener("click", () => (isIssue ? runIssueFix() : run()));
+  onAction(b, "click", () => (isIssue ? runIssueFix() : run()));
   wrap.appendChild(b);
   document.body.appendChild(wrap);
   loadBot();
@@ -918,7 +919,7 @@ function openPanel() {
   document.body.appendChild(el);
   const float = floating(el, el.querySelector("#alter-panel-head"), "alter_panel_box");
 
-  el.querySelector("#alter-copy").addEventListener("click", () => {
+  onAction(el.querySelector("#alter-copy"), "click", () => {
     const b = el.querySelector("#alter-copy");
     const previewing = !!document.getElementById("alter-cards");
     const text = !session ? "" : previewing && session.draft ? session.draft : withoutJsonFence(session.review || "");
@@ -926,20 +927,20 @@ function openPanel() {
     navigator.clipboard.writeText(text);
     window.ALTER.copiedFlash(b);
   });
-  el.querySelector("#alter-wrong").addEventListener("click", () => {
+  onAction(el.querySelector("#alter-wrong"), "click", () => {
     const parts = pageParts();
     window.ALTER.feedbackBox(el, el.querySelector("#alter-panel-foot"), "pr", () => (parts ? `${parts.owner}/${parts.repo}#${parts.num}` : location.href));
   });
-  el.querySelector("#alter-min").addEventListener("click", () => {
+  onAction(el.querySelector("#alter-min"), "click", () => {
     const min = el.classList.toggle("alter-collapsed");
     float.collapse(min);
     el.querySelector("#alter-min").textContent = min ? "▢" : "–";
     el.querySelector("#alter-min").title = min ? "Expand" : "Minimize";
   });
-  el.querySelector("#alter-stop").addEventListener("click", () => {
+  onAction(el.querySelector("#alter-stop"), "click", () => {
     stopAllRuns();
   });
-  el.querySelector("#alter-close").addEventListener("click", () => {
+  onAction(el.querySelector("#alter-close"), "click", () => {
     queue.clear();
     stopAllRuns();
     el.remove();
@@ -969,8 +970,8 @@ function panelConfirm(summary, yes = "Post") {
       note.innerHTML = "";
       resolve(v);
     };
-    note.querySelector("#alter-confirm-yes").addEventListener("click", () => done(true));
-    note.querySelector("#alter-confirm-no").addEventListener("click", () => done(false));
+    onAction(note.querySelector("#alter-confirm-yes"), "click", () => done(true));
+    onAction(note.querySelector("#alter-confirm-no"), "click", () => done(false));
   });
 }
 
@@ -978,7 +979,7 @@ function panelConfirm(summary, yes = "Post") {
 function needModel() {
   const body = document.querySelector("#alter-panel-body");
   body.innerHTML = `<span class="alter-err">No model picked for PR review yet.</span> <button id="alter-open-options" class="alter-link">Open extension settings</button>`;
-  body.querySelector("#alter-open-options").addEventListener("click", () => send({ type: "open-options" }));
+  onAction(body.querySelector("#alter-open-options"), "click", () => send({ type: "open-options" }));
 }
 function appendBlock(cls) {
   const b = document.createElement("div");
@@ -1013,7 +1014,7 @@ function renderFooter() {
   const busyRun = (id, fn) => {
     const b = foot.querySelector(id);
     if (b)
-      b.addEventListener("click", () => {
+      onAction(b, "click", () => {
         b.disabled = true;
         queue.exclusive(fn).finally(() => b.isConnected && (b.disabled = false));
       });
@@ -1021,12 +1022,12 @@ function renderFooter() {
   busyRun("#alter-pr-fix", fixPr);
   busyRun("#alter-pr-push", pushPrFix);
   const contBtn = foot.querySelector("#alter-continue");
-  if (contBtn) contBtn.addEventListener("click", continueInAlter);
+  if (contBtn) onAction(contBtn, "click", continueInAlter);
   const pushBtn = foot.querySelector("#alter-push");
-  if (pushBtn) pushBtn.addEventListener("click", (e) => { e.target.disabled = true; pushIssueFix(); });
+  if (pushBtn) onAction(pushBtn, "click", (e) => { e.target.disabled = true; pushIssueFix(); });
   const verifyBtn = foot.querySelector("#alter-verify");
   if (verifyBtn) {
-    verifyBtn.addEventListener("click", async (e) => {
+    onAction(verifyBtn, "click", async (e) => {
       const btn = e.target;
       btn.disabled = true;
       const info = await send({ type: "repro-info" });
@@ -1045,7 +1046,7 @@ function renderFooter() {
   }
   const postBtn = foot.querySelector("#alter-post-review");
   if (postBtn)
-    postBtn.addEventListener("click", (e) => {
+    onAction(postBtn, "click", (e) => {
       const ready = session.draft || extractDraft(session.review);
       if (ready) return renderPostPreview(ready, extractEvent(session.review));
       e.target.disabled = true;
@@ -1063,8 +1064,8 @@ function renderFooter() {
     input.value = "";
     queue.ask(q);
   };
-  foot.querySelector("#alter-ask-send").addEventListener("click", go);
-  input.addEventListener("keydown", (e) => {
+  onAction(foot.querySelector("#alter-ask-send"), "click", go);
+  onAction(input, "keydown", (e) => {
     if (e.key === "Enter") go();
   });
 }
@@ -1139,7 +1140,7 @@ function renderPostPreview(text, suggested) {
         fit(ta);
         syncEvents();
       });
-      card.querySelector(".alter-card-x").addEventListener("click", () => {
+      onAction(card.querySelector(".alter-card-x"), "click", () => {
         d.comments.splice(i, 1);
         draw();
       });
@@ -1149,7 +1150,7 @@ function renderPostPreview(text, suggested) {
       const add = document.createElement("button");
       add.className = "alter-link alter-add-body";
       add.textContent = "+ Add a review body";
-      add.addEventListener("click", () => {
+      onAction(add, "click", () => {
         d.showBody = true;
         draw();
         cards.querySelector(".alter-card:last-child textarea").focus();
@@ -1172,12 +1173,12 @@ function renderPostPreview(text, suggested) {
     syncEvents();
   };
   draw();
-  foot.querySelector("#alter-back").addEventListener("click", renderFooter);
+  onAction(foot.querySelector("#alter-back"), "click", renderFooter);
   foot.querySelectorAll("#alter-foot-btns button[data-ev]").forEach((b) =>
-    b.addEventListener("click", () => postToGh(b.dataset.ev, current(), b))
+    onAction(b, "click", () => postToGh(b.dataset.ev, current(), b))
   );
   const bot = foot.querySelector("#alter-post-bot");
-  if (bot) bot.addEventListener("click", () => postAsBot(current(), bot));
+  if (bot) onAction(bot, "click", () => postAsBot(current(), bot));
 }
 
 // Same text, posted by the bot: the bridge dispatches the repo's post-review

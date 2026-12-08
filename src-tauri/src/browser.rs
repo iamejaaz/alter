@@ -23,7 +23,7 @@ fn tab(state: &BrowserState) -> Result<Arc<Tab>, String> {
         let shared = crate::agent_browser::ws_url();
         let browser = match &shared {
             Some(ws) => Browser::connect(ws.clone()).map_err(|e| format!("Could not attach to the agent browser: {e}"))?,
-            None => Browser::default().map_err(|e| format!("Could not start a browser (Chrome not found and download failed): {e}"))?,
+            None => Browser::default().map_err(|e| format!("Could not start a browser. Install Chrome or start Alter’s agent browser and try again: {e}"))?,
         };
         let tab = browser.new_tab().map_err(|e| e.to_string())?;
         *guard = Some(Session { browser, tab, shared: shared.is_some() });

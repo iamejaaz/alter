@@ -1,11 +1,25 @@
 #[tauri::command]
 fn read_file(path: String) -> Result<String, String> {
-    let content = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    if content.len() > 100_000 {
-        let end = content.char_indices().take_while(|(i, _)| *i <= 100_000).last().map_or(0, |(i, _)| i);
-        return Ok(format!("{}\n[truncated]", &content[..end]));
+    use std::io::Read;
+    if !std::fs::metadata(&path).map_err(|e| e.to_string())?.is_file() {
+        return Err("Choose a regular file.".into());
     }
-    Ok(content)
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    file.take(100_001).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() <= 100_000 {
+        return String::from_utf8(bytes).map_err(|e| e.to_string());
+    }
+    bytes.truncate(100_000);
+    if let Err(e) = std::str::from_utf8(&bytes) {
+        if e.error_len().is_some() {
+            return Err(e.to_string());
+        }
+        bytes.truncate(e.valid_up_to());
+    }
+    let mut text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
+    text.push_str("\n[truncated]");
+    Ok(text)
 }
 
 pub const DISCLAIM_FLAG: &str = "--alter-run-disclaimed";
@@ -417,18 +431,6 @@ async fn stream_chat(
 // the user's Claude Code subscription as a backend. Only ever runs the `claude`
 // binary with fixed flags — never an arbitrary shell command.
 
-// The user-level memory Claude Code loads for every session. Alter reads it so
-// non-Claude models (Gemini/OpenRouter) share the same facts — train once.
-#[tauri::command]
-fn read_user_memory() -> Result<String, String> {
-    let home = std::env::var("HOME").map_err(|_| "no HOME".to_string())?;
-    let path = std::path::Path::new(&home).join(".claude/CLAUDE.md");
-    match std::fs::read_to_string(&path) {
-        Ok(s) => Ok(s.chars().take(8000).collect()),
-        Err(_) => Ok(String::new()),
-    }
-}
-
 #[tauri::command]
 async fn app_update() -> serde_json::Value {
     tokio::task::spawn_blocking(bridge::self_update).await.unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e.to_string() }))
@@ -480,23 +482,6 @@ fn claude_mcp_servers() -> Vec<serde_json::Value> {
         .unwrap_or_default()
 }
 
-#[tauri::command]
-fn append_user_memory(fact: String) -> Result<(), String> {
-    use std::io::Write;
-    let home = std::env::var("HOME").map_err(|_| "no HOME".to_string())?;
-    let dir = std::path::Path::new(&home).join(".claude");
-    let _ = std::fs::create_dir_all(&dir);
-    let path = dir.join("CLAUDE.md");
-    let mut f = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-        .map_err(|e| e.to_string())?;
-    writeln!(f, "\n- {}", fact.trim()).map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-// Open an http(s) link in the user's default browser (never inside the app webview).
 #[cfg(target_os = "macos")]
 #[link(name = "Speech", kind = "framework")]
 extern "C" {}
@@ -657,30 +642,38 @@ fn open_privacy_settings(pane: String) -> Result<(), String> {
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
+fn external_url(raw: &str) -> Result<reqwest::Url, String> {
+    let invalid = "Only valid HTTP or HTTPS links can be opened.";
+    if raw.chars().any(char::is_control) || raw.contains('\\') {
+        return Err(invalid.into());
+    }
+    let url = reqwest::Url::parse(raw).map_err(|_| invalid)?;
+    if !matches!(url.scheme(), "http" | "https") || !url.has_host() || !raw.contains("://")
+        || !url.username().is_empty() || url.password().is_some()
+    {
+        return Err(invalid.into());
+    }
+    Ok(url)
+}
+
 #[tauri::command]
 fn open_external(url: String) -> Result<(), String> {
-    if !(url.starts_with("http://") || url.starts_with("https://")) {
-        return Err("Only http(s) links can be opened.".into());
+    let url = external_url(&url)?;
+    #[cfg(unix)]
+    std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" })
+        .arg(url.as_str())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    {
+        use std::ptr::{null, null_mut};
+        use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        let wide: Vec<u16> = url.as_str().encode_utf16().chain([0]).collect();
+        let result = unsafe { ShellExecuteW(null_mut(), null(), wide.as_ptr(), null(), null(), SW_SHOWNORMAL) };
+        if result as isize <= 32 {
+            return Err("Could not open the link in your default browser.".into());
+        }
     }
-    #[cfg(target_os = "macos")]
-    let mut cmd = {
-        let mut c = std::process::Command::new("open");
-        c.arg(&url);
-        c
-    };
-    #[cfg(target_os = "linux")]
-    let mut cmd = {
-        let mut c = std::process::Command::new("xdg-open");
-        c.arg(&url);
-        c
-    };
-    #[cfg(target_os = "windows")]
-    let mut cmd = {
-        let mut c = std::process::Command::new("cmd");
-        c.args(["/C", "start", "", &url]);
-        c
-    };
-    cmd.spawn().map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -909,6 +902,9 @@ async fn run_fr(profile: &str, args: &[&str]) -> Result<serde_json::Value, Strin
             .unwrap_or("frappectl failed.");
         return Err(line.trim_start_matches("error:").trim().to_string());
     }
+    if args.starts_with(&["file", "download"]) {
+        return Ok(serde_json::Value::Null);
+    }
     let stdout = String::from_utf8_lossy(&out.stdout);
     serde_json::from_str(stdout.trim()).map_err(|e| format!("frappectl returned something unexpected ({e})"))
 }
@@ -943,12 +939,16 @@ async fn review_runs(profile: String, name: Option<String>) -> Result<serde_json
 
 #[tauri::command]
 async fn review_shots(app: tauri::AppHandle, profile: String, name: String) -> Result<serde_json::Value, String> {
-    let run: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+    use sha2::{Digest, Sha256};
+    if !storage_id(&name) {
+        return Err("Invalid review name.".into());
+    }
+    let run = name;
     let dt = "attached_to_doctype=PR Review Run".to_string();
     let an = format!("attached_to_name={run}");
     let files = run_fr(&profile, &["doc", "list", "File", "-f", &dt, "-f", &an, "--fields", "name,file_name", "--limit", "10", "--json"]).await?;
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("review-shots").join(&run);
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let root = storage_dir(app.path().app_data_dir().map_err(|e| e.to_string())?.join("review-shots"))?;
+    let dir = storage_dir(root.join(&run))?;
     let mut out = Vec::new();
     for f in files.as_array().cloned().unwrap_or_default() {
         let (Some(id), Some(file_name)) = (f["name"].as_str(), f["file_name"].as_str()) else { continue };
@@ -960,11 +960,19 @@ async fn review_shots(app: tauri::AppHandle, profile: String, name: String) -> R
         } else {
             continue;
         };
-        let safe: String = file_name.chars().map(|c| if c.is_ascii_alphanumeric() || ".-_".contains(c) { c } else { '_' }).collect();
-        let path = dir.join(&safe);
+        if !storage_id(id) || id.starts_with('-') {
+            continue;
+        }
+        let key = Sha256::digest(format!("{profile}\0{id}"));
+        let path = storage_file(dir.join(format!("{key:x}")))?;
         if !path.is_file() {
-            let target = path.to_string_lossy().to_string();
-            if run_fr(&profile, &["file", "download", id, "-o", &target]).await.is_err() {
+            let tmp = tempfile::tempdir_in(&dir).map_err(|e| e.to_string())?;
+            let download = tmp.path().join("image");
+            let target = download.to_string_lossy().to_string();
+            if run_fr(&profile, &["file", "download", id, "-o", &target]).await.is_err()
+                || !download.symlink_metadata().is_ok_and(|m| m.is_file())
+                || std::fs::rename(download, &path).is_err()
+            {
                 continue;
             }
         }
@@ -1011,17 +1019,49 @@ async fn review_request(profile: String, repo: String, pr: u64) -> Result<serde_
     Ok(serde_json::json!({ "name": created["name"], "existing": false, "status": "queued" }))
 }
 
-fn chats_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("chats");
+fn storage_dir(dir: std::path::PathBuf) -> Result<std::path::PathBuf, String> {
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    if !dir.symlink_metadata().map_err(|e| e.to_string())?.is_dir() {
+        return Err("Invalid storage directory.".into());
+    }
     Ok(dir)
 }
 
+fn chats_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    storage_dir(app.path().app_data_dir().map_err(|e| e.to_string())?.join("chats"))
+}
+
+fn storage_file(path: std::path::PathBuf) -> Result<std::path::PathBuf, String> {
+    match path.symlink_metadata() {
+        Ok(meta) if !meta.is_file() => Err("Expected a regular storage file.".into()),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(path),
+    }
+}
+
+fn replace_storage_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or("Missing storage directory")?)
+        .map_err(|e| e.to_string())?;
+    tmp.write_all(bytes).map_err(|e| e.to_string())?;
+    tmp.persist(path).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn storage_id(id: &str) -> bool {
+    if id.is_empty() || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') {
+        return false;
+    }
+    let upper = id.to_ascii_uppercase();
+    !matches!(upper.as_str(), "AUX" | "CON" | "NUL" | "PRN")
+        && !matches!(upper.as_bytes(), [b'C', b'O', b'M', b'0'..=b'9'] | [b'L', b'P', b'T', b'0'..=b'9'])
+}
+
 fn chat_file(dir: &std::path::Path, id: &str) -> Result<std::path::PathBuf, String> {
-    if id == "_order" || id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    if id.eq_ignore_ascii_case("_order") || !storage_id(id) {
         return Err("bad chat id".into());
     }
-    Ok(dir.join(format!("{id}.json")))
+    storage_file(dir.join(format!("{id}.json")))
 }
 
 #[tauri::command]
@@ -1031,11 +1071,11 @@ fn load_conversations(app: tauri::AppHandle) -> Result<Option<String>, String> {
 }
 
 fn read_chats(dir: &std::path::Path) -> Result<Option<String>, String> {
-    let order = match std::fs::read_to_string(dir.join("_order.json")) {
+    let order = match std::fs::read_to_string(storage_file(dir.join("_order.json"))?) {
         Ok(data) => data,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let legacy = dir.parent().ok_or("Missing app data directory")?.join("conversations.json");
-            return match std::fs::read_to_string(legacy) {
+            return match std::fs::read_to_string(storage_file(legacy)?) {
                 Ok(data) => Ok(Some(data)),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
                 Err(e) => Err(format!("Cannot read conversations.json: {e}")),
@@ -1074,15 +1114,14 @@ fn write_chats(
     changed: Vec<(String, String)>,
     removed: Vec<String>,
 ) -> Result<(), String> {
+    if order.iter().any(|id| id.eq_ignore_ascii_case("_order") || !storage_id(id)) {
+        return Err("bad chat id".into());
+    }
     for (id, json) in changed {
         let p = chat_file(dir, &id)?;
-        let tmp = p.with_extension("json.tmp");
-        std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &p).map_err(|e| e.to_string())?;
+        replace_storage_file(&p, json.as_bytes())?;
     }
-    let tmp = dir.join("_order.json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec(&order).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, dir.join("_order.json")).map_err(|e| e.to_string())?;
+    replace_storage_file(&dir.join("_order.json"), &serde_json::to_vec(&order).map_err(|e| e.to_string())?)?;
     for id in removed {
         if !order.contains(&id) {
             let path = chat_file(dir, &id)?;
@@ -1094,6 +1133,87 @@ fn write_chats(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod local_boundary_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn external_links_only_accept_web_urls_without_credentials() {
+        for raw in ["file:///tmp/example", "javascript:alert(1)", "https://", "https://a@b.example", "https://a.example/\na", "https://a.example\\b"] {
+            assert!(external_url(raw).is_err(), "{raw}");
+        }
+        let link = "https://example.com/search?q=two%20words&lang=en#results";
+        assert_eq!(external_url(link).unwrap().as_str(), link);
+    }
+
+    #[test]
+    fn invalid_ids_cannot_replace_the_chat_index() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("_order.json"), "[]").unwrap();
+        for id in ["_ORDER", "../chat", "..\\chat", "/tmp/chat", "NUL", "com1", "x:y", ""] {
+            assert!(chat_file(dir.path(), id).is_err());
+            assert!(write_chats(dir.path(), vec![id.into()], vec![], vec![]).is_err());
+        }
+        assert_eq!(fs::read_to_string(dir.path().join("_order.json")).unwrap(), "[]");
+        assert!(storage_id("chat-12_A"));
+    }
+
+    #[test]
+    fn temporary_images_are_unique_and_removed_on_drop() {
+        let image = |mime: &str| ImageAttachment { media_type: mime.into(), data: "YWJj".into() };
+        assert!(codex_image(&image("image/..\\test")).is_err());
+        let a = codex_image(&image("image/png")).unwrap();
+        let b = codex_image(&image("image/png")).unwrap();
+        let path = a.path().to_owned();
+        assert_ne!(path, b.path());
+        assert_eq!(fs::read(&path).unwrap(), b"abc");
+        drop(a);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn routine_state_replaces_existing_files_privately() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("state.json");
+        fs::write(&file, b"old").unwrap();
+        replace_storage_file(&file, br#"{"routines":[]}"#).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), r#"{"routines":[]}"#);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(file.metadata().unwrap().permissions().mode() & 0o077, 0);
+        }
+    }
+
+    #[test]
+    fn text_reads_end_at_a_complete_character() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sample.txt");
+        let prefix = "a".repeat(99_999);
+        fs::write(&file, format!("{prefix}💻more")).unwrap();
+        assert_eq!(read_file(file.display().to_string()).unwrap(), format!("{prefix}\n[truncated]"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn local_storage_and_recursive_search_skip_symlinks() {
+        use std::os::unix::fs::symlink;
+        let base = tempfile::tempdir().unwrap();
+        let inside = storage_dir(base.path().join("inside")).unwrap();
+        let outside = base.path().join("outside.txt");
+        fs::write(&outside, "marker").unwrap();
+        symlink(&outside, inside.join("chat.json")).unwrap();
+        symlink(base.path(), inside.join("loop")).unwrap();
+        symlink(&outside, inside.join("_order.json.tmp")).unwrap();
+        assert!(chat_file(&inside, "chat").is_err());
+        assert!(storage_dir(inside.join("loop")).is_err());
+        assert!(search_files(inside.display().to_string(), "marker".into()).unwrap().starts_with("No matches"));
+        write_chats(&inside, vec![], vec![], vec![]).unwrap();
+        assert_eq!(fs::read_to_string(outside).unwrap(), "marker");
+    }
 }
 
 #[cfg(test)]
@@ -1173,19 +1293,17 @@ async fn fr_profiles() -> Result<serde_json::Value, String> {
 #[tauri::command]
 fn fr_login_terminal(site: String, name: String) -> Result<(), String> {
     let site = site.trim().trim_end_matches('/').to_string();
-    if !site.starts_with("https://") || site.contains(['\'', '"', ' ', '\\']) {
+    if !site.starts_with("https://") || site.contains(['\'', '"', ' ', '\\']) || external_url(&site).is_err() {
         return Err("The site URL must start with https://".into());
     }
     if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
         return Err("Use letters, numbers, dots, dashes or underscores for the profile name.".into());
     }
     let script = format!(
-        "#!/bin/sh\nclear\necho 'Connecting Alter to {site}. Your browser opens to log in; come back to Alter when it says Login complete.'\necho\n'{}' auth login '{site}' --oauth --read-only --name '{name}' --description 'PR review server for Alter'\n",
-        fr_bin()?.display()
+        "clear\necho 'Connecting Alter to {site}. Your browser opens to log in; come back to Alter when it says Login complete.'\necho\n{} auth login '{site}' --oauth --read-only --name '{name}' --description 'PR review server for Alter'\n",
+        local_cli::shell_path_arg(&fr_bin()?)
     );
-    let path = std::env::temp_dir().join("alter-fr-login.sh");
-    std::fs::write(&path, script).map_err(|e| e.to_string())?;
-    local_cli::open_terminal(&path)
+    local_cli::run_in_terminal(&script)
 }
 
 // Generate a short chat title via a cheap Claude Code (haiku) call.
@@ -1380,6 +1498,21 @@ fn codex_turn_matches(event: &serde_json::Value, thread: &str, turn: Option<&str
     !matches!((turn, id), (Some(expected), Some(actual)) if expected != actual)
 }
 
+fn codex_image(img: &ImageAttachment) -> Result<tempfile::NamedTempFile, String> {
+    use std::io::Write;
+    let ext = match img.media_type.as_str() {
+        "image/png" => ".png",
+        "image/jpeg" | "image/jpg" => ".jpg",
+        "image/webp" => ".webp",
+        "image/gif" => ".gif",
+        _ => return Err("Attach a PNG, JPEG, WebP or GIF image to Codex.".into()),
+    };
+    let bytes = bridge::base64_decode(&img.data).filter(|b| !b.is_empty()).ok_or("Could not decode the attached image. Please attach it again.")?;
+    let mut file = tempfile::Builder::new().prefix("alter-codex-").suffix(ext).tempfile().map_err(|e| e.to_string())?;
+    file.write_all(&bytes).map_err(|e| format!("Could not prepare the attached image: {e}"))?;
+    Ok(file)
+}
+
 #[tauri::command]
 async fn codex_chat(
     app: tauri::AppHandle,
@@ -1423,13 +1556,10 @@ async fn codex_chat(
 
     let mut input = vec![serde_json::json!({ "type": "text", "text": prompt })];
     let mut temp_images = Vec::new();
-    for (i, img) in images.unwrap_or_default().iter().enumerate() {
-        let ext = img.media_type.rsplit('/').next().unwrap_or("png");
-        let bytes = bridge::base64_decode(&img.data).ok_or("Could not decode the attached image. Please attach it again.")?;
-        let path = std::env::temp_dir().join(format!("alter-codex-{conv_id}-{i}.{ext}"));
-        std::fs::write(&path, bytes).map_err(|e| format!("Could not prepare the attached image: {e}"))?;
-        input.push(serde_json::json!({ "type": "localImage", "path": path.display().to_string() }));
-        temp_images.push(path);
+    for img in images.unwrap_or_default() {
+        let file = codex_image(&img)?;
+        input.push(serde_json::json!({ "type": "localImage", "path": file.path().display().to_string() }));
+        temp_images.push(file);
     }
 
     if agent_browser::needs_browser(&mcp) {
@@ -1590,9 +1720,7 @@ async fn codex_chat(
     .await;
 
     let _ = child.kill().await;
-    for p in temp_images {
-        let _ = std::fs::remove_file(p);
-    }
+    drop(temp_images);
     match outcome {
         Ok(false) => {
             let _ = on_chunk.send(r#"{"type":"alter_interrupted"}"#.to_string());
@@ -2223,7 +2351,7 @@ fn read_frontmatter(path: &std::path::Path) -> (Option<String>, String) {
 
 #[tauri::command]
 fn read_claude_skill(name: String) -> Result<String, String> {
-    if name.is_empty() || name.contains('/') || name.contains("..") {
+    if name.is_empty() || name == "." || name.contains(['/', '\\', ':']) || name.contains("..") {
         return Err("bad skill name".into());
     }
     let home = std::env::var("HOME").map_err(|e| e.to_string())?;
@@ -2308,17 +2436,16 @@ fn list_claude_skills(cwd: Option<String>) -> Vec<SkillEntry> {
 
 // Attached images live on disk (localStorage can't hold them), keyed by attachment id.
 fn attachment_path(app: &tauri::AppHandle, id: &str) -> Result<std::path::PathBuf, String> {
-    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    if !storage_id(id) {
         return Err("bad attachment id".into());
     }
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("attachments");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(dir.join(id))
+    let dir = storage_dir(app.path().app_data_dir().map_err(|e| e.to_string())?.join("attachments"))?;
+    storage_file(dir.join(id))
 }
 
 #[tauri::command]
 fn save_attachment(app: tauri::AppHandle, id: String, data_url: String) -> Result<(), String> {
-    std::fs::write(attachment_path(&app, &id)?, data_url).map_err(|e| e.to_string())
+    replace_storage_file(&attachment_path(&app, &id)?, data_url.as_bytes())
 }
 
 #[tauri::command]
@@ -2340,7 +2467,7 @@ fn delete_attachments(app: tauri::AppHandle, ids: Vec<String>) -> Result<(), Str
 fn save_routine_state(app: tauri::AppHandle, state: String) -> Result<(), String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("state.json"), state).map_err(|e| e.to_string())
+    replace_storage_file(&dir.join("state.json"), state.as_bytes())
 }
 
 static ROUTINE_RESULTS: Mutex<()> = Mutex::new(());
@@ -2349,14 +2476,22 @@ static ROUTINE_RESULTS: Mutex<()> = Mutex::new(());
 fn take_routine_results(app: tauri::AppHandle) -> Result<String, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let _lock = ROUTINE_RESULTS.lock().unwrap_or_else(|e| e.into_inner());
-    let path = dir.join("results.json");
-    let content = std::fs::read_to_string(&path).unwrap_or_else(|_| "[]".into());
-    let _ = std::fs::write(&path, "[]");
+    let path = storage_file(dir.join("results.json"))?;
+    let content = match std::fs::read_to_string(&path) {
+        Ok(content) => content,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok("[]".into()),
+        Err(e) => return Err(e.to_string()),
+    };
+    if content != "[]" {
+        replace_storage_file(&path, b"[]")?;
+    }
     Ok(content)
 }
 
 async fn run_due_routines(dir: &std::path::Path) {
-    let state_raw = match std::fs::read_to_string(dir.join("state.json")) {
+    let Ok(state_path) = storage_file(dir.join("state.json")) else { return };
+    let Ok(runs_path) = storage_file(dir.join("runs.json")) else { return };
+    let state_raw = match std::fs::read_to_string(state_path) {
         Ok(s) => s,
         Err(_) => return,
     };
@@ -2379,7 +2514,7 @@ async fn run_due_routines(dir: &std::path::Path) {
         )
     };
 
-    let runs_raw = std::fs::read_to_string(dir.join("runs.json")).unwrap_or_else(|_| "{}".into());
+    let runs_raw = std::fs::read_to_string(&runs_path).unwrap_or_else(|_| "{}".into());
     let mut runs: serde_json::Value = serde_json::from_str(&runs_raw).unwrap_or(serde_json::json!({}));
     let now = now_millis();
 
@@ -2422,15 +2557,16 @@ async fn run_due_routines(dir: &std::path::Path) {
         let _lock = ROUTINE_RESULTS.lock().unwrap_or_else(|e| e.into_inner());
         runs[id] = serde_json::json!(now);
 
-        let results_raw = std::fs::read_to_string(dir.join("results.json")).unwrap_or_else(|_| "[]".into());
+        let Ok(results_path) = storage_file(dir.join("results.json")) else { return };
+        let results_raw = std::fs::read_to_string(&results_path).unwrap_or_else(|_| "[]".into());
         let mut results: serde_json::Value = serde_json::from_str(&results_raw).unwrap_or(serde_json::json!([]));
         if let Some(arr) = results.as_array_mut() {
             arr.push(serde_json::json!({
                 "routineId": id, "name": name, "prompt": prompt, "content": content, "at": now
             }));
         }
-        let _ = std::fs::write(dir.join("results.json"), results.to_string());
-        let _ = std::fs::write(dir.join("runs.json"), runs.to_string());
+        let _ = replace_storage_file(&results_path, results.to_string().as_bytes());
+        let _ = replace_storage_file(&runs_path, runs.to_string().as_bytes());
     }
 }
 
@@ -2490,7 +2626,10 @@ fn walk(dir: &std::path::Path, prefix: &str, depth: usize, out: &mut Vec<String>
         if name.starts_with('.') || name == "node_modules" || name == "target" {
             continue;
         }
-        let is_dir = e.path().is_dir();
+        if out.len() >= 2000 {
+            break;
+        }
+        let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
         out.push(format!("{}{}{}", prefix, name, if is_dir { "/" } else { "" }));
         if is_dir {
             walk(&e.path(), &format!("{}  ", prefix), depth - 1, out);
@@ -2719,7 +2858,7 @@ fn list_tree(path: String, depth: Option<usize>) -> Result<String, String> {
         return Err(format!("{} is not a directory", path));
     }
     let mut out = Vec::new();
-    walk(root, "", depth.unwrap_or(3), &mut out);
+    walk(root, "", depth.unwrap_or(3).min(64), &mut out);
     Ok(out.join("\n"))
 }
 
@@ -2727,11 +2866,9 @@ fn list_tree(path: String, depth: Option<usize>) -> Result<String, String> {
 fn search_files(path: String, query: String) -> Result<String, String> {
     let root = std::path::Path::new(&path);
     let mut hits = Vec::new();
+    let needle = query.to_lowercase();
     let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        if hits.len() > 200 {
-            break;
-        }
+    'search: while let Some(dir) = stack.pop() {
         let entries = match std::fs::read_dir(&dir) {
             Ok(e) => e,
             Err(_) => continue,
@@ -2741,15 +2878,18 @@ fn search_files(path: String, query: String) -> Result<String, String> {
             if name.starts_with('.') || name == "node_modules" || name == "target" {
                 continue;
             }
+            let Ok(kind) = entry.file_type() else { continue };
             let p = entry.path();
-            if p.is_dir() {
+            if kind.is_dir() {
                 stack.push(p);
-            } else if let Ok(content) = std::fs::read_to_string(&p) {
+            } else if kind.is_file() {
+                let Ok(content) = std::fs::read_to_string(&p) else { continue };
                 for (i, line) in content.lines().enumerate() {
-                    if line.to_lowercase().contains(&query.to_lowercase()) {
-                        hits.push(format!("{}:{}: {}", p.display(), i + 1, line.trim()));
-                        if hits.len() > 200 {
-                            break;
+                    if line.to_lowercase().contains(&needle) {
+                        let excerpt: String = line.trim().chars().take(1000).collect();
+                        hits.push(format!("{}:{}: {}", p.display(), i + 1, excerpt));
+                        if hits.len() >= 200 {
+                            break 'search;
                         }
                     }
                 }
@@ -2949,8 +3089,6 @@ pub fn run() {
             claude_interrupt,
             agent_reply,
             import_frappe_credentials,
-            read_user_memory,
-            append_user_memory,
             open_external,
             dictation_start,
             dictation_feed,

@@ -10,6 +10,7 @@ async function bridge(path, opts = {}) {
   const { token } = await chrome.storage.local.get("token");
   const res = await fetch(BRIDGE + path, {
     ...opts,
+    redirect: "error",
     signal: opts.signal || AbortSignal.timeout(180_000),
     headers: { ...(opts.headers || {}), Authorization: "Bearer " + (token || "") },
   });
@@ -160,26 +161,37 @@ chrome.runtime.onInstalled.addListener(() => {
   }
 });
 
+async function permitted(msg, sender) {
+  if (sender.id !== chrome.runtime.id || !sender.url || !msg) return false;
+  if (sender.url === chrome.runtime.getURL("options.html") || sender.url === chrome.runtime.getURL("popup.html")) return true;
+  if (sender.frameId !== 0) return false;
+  const { origin, protocol } = new URL(sender.url);
+  if (!["https:", "http:"].includes(protocol) || (sender.origin && sender.origin !== origin)) return false;
+  if (msg.type === "run") return !msg.agent && !msg.includeMemory && !msg.model && !msg.runId;
+  const common = ["agent-start", "agent-poll", "cancel", "support-start", "open-chat", "feedback", "feedback-remove"];
+  if (origin === "https://github.com") {
+    return common.includes(msg.type) || ["gh", "gh-bot", "gh-checks", "pr-reviewed", "open-options", "cli-update", "repro-info"].includes(msg.type);
+  }
+  if (!common.includes(msg.type) && !["ticket-context", "support-prompt", "assistant", "fr-write"].includes(msg.type)) return false;
+  if (origin === "https://support.frappe.io") return true;
+  const { helpdeskSite } = await chrome.storage.local.get("helpdeskSite");
+  return protocol === "https:" && origin === helpdeskSite;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo(() => {}), 20000);
     try {
+      if (!(await permitted(msg, sender))) {
+        sendResponse({ ok: false, error: "This page cannot use that Alter action." });
+        return;
+      }
       if (!["update", "agent-poll", "cancel"].includes(msg.type) && (await stale())) {
         sendResponse({ ok: false, error: "Alter's extension just got new code and is reloading. Refresh this page, then try again." });
         setTimeout(() => chrome.runtime.reload(), 300);
         return;
       }
-      if (msg.type === "diff") {
-        // GitHub's .diff 302-redirects to patch-diff.githubusercontent.com (a
-        // different origin), so a page-context fetch is CORS-blocked. The worker
-        // has host permissions and can follow it, with the user's session.
-        const res = await fetch(msg.url, { credentials: "include" });
-        if (!res.ok) {
-          sendResponse({ ok: false, error: "GitHub returned " + res.status });
-          return;
-        }
-        sendResponse({ ok: true, text: await res.text() });
-      } else if (msg.type === "support-start" || msg.type === "support-prompt") {
+      if (msg.type === "support-start" || msg.type === "support-prompt") {
         const r = await bridge("/support", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
