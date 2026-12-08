@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { confirmDialog } from "./confirm";
 
@@ -170,12 +170,13 @@ export const TOOL_DEFINITIONS = [
     function: {
       name: "run_command",
       description:
-        "Run a shell command on the user's Mac (zsh, in the chat's working folder unless cwd is given) and get its output and exit code. The user approves each command. Use it for builds, scripts, git, bench, and anything a terminal would do. Runs up to 5 minutes; start long-running servers in the background and stop them when done.",
+        "Run a command in the chat folder or cwd and return its output and exit code. Default timeout is 5 minutes, or 1 hour for --watch and gh run watch. Set timeout_seconds for long builds or tests. For CI, prefer periodic status checks so you can report changes. A timeout does not indicate a failed check.",
       parameters: {
         type: "object",
         properties: {
           command: { type: "string", description: "The command line to run" },
           cwd: { type: "string", description: "Absolute folder to run in (optional)" },
+          timeout_seconds: { type: "integer", minimum: 1, maximum: 3600 },
         },
         required: ["command"],
       },
@@ -277,7 +278,8 @@ export async function executeTool(
   name: string,
   args: Record<string, unknown>,
   mode: "auto" | "ask" | "plan" | "chat" = "auto",
-  approve?: (tool: string, input: Record<string, unknown>, description: string) => Promise<boolean>
+  approve?: (tool: string, input: Record<string, unknown>, description: string) => Promise<boolean>,
+  commandRun?: { signal: AbortSignal; onProgress: (bytes: number) => void }
 ): Promise<string> {
   const ask = approve ?? ((tool: string, input: Record<string, unknown>, description: string) => confirmDialog(`Alter wants to use ${tool}:\n${description || JSON.stringify(input, null, 2)}\n\nAllow?`, { confirmLabel: "Allow", destructive: false }));
   if (name === "run_command" && !(mode === "auto" && !riskyCommand(String(args.command ?? "")))) {
@@ -329,6 +331,23 @@ export async function executeTool(
   }
   try {
     if (name === "browser_open") args.shared = sharedBrowser;
+    if (name === "run_command" && commandRun) {
+      const { signal, onProgress } = commandRun;
+      if (signal.aborted) return "Stopped by user.";
+      const commandId = crypto.randomUUID();
+      const channel = new Channel<number>();
+      channel.onmessage = (bytes) => { if (!signal.aborted) onProgress(bytes); };
+      const stop = () => void invoke("cancel_chat", { id: commandId }).catch(() => {});
+      signal.addEventListener("abort", stop, { once: true });
+      try {
+        return await invoke<string>(name, {
+          command: args.command, cwd: args.cwd, commandId, timeoutSeconds: args.timeout_seconds, onProgress: channel,
+        });
+      } finally {
+        signal.removeEventListener("abort", stop);
+        channel.onmessage = () => {};
+      }
+    }
     const result = await invoke(name, args);
     return typeof result === "string" ? result : JSON.stringify(result);
   } catch (e) {

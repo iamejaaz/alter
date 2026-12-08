@@ -2,7 +2,8 @@
 fn read_file(path: String) -> Result<String, String> {
     let content = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
     if content.len() > 100_000 {
-        return Ok(format!("{}\n[truncated]", &content[..100_000]));
+        let end = content.char_indices().take_while(|(i, _)| *i <= 100_000).last().map_or(0, |(i, _)| i);
+        return Ok(format!("{}\n[truncated]", &content[..end]));
     }
     Ok(content)
 }
@@ -2391,75 +2392,179 @@ fn walk(dir: &std::path::Path, prefix: &str, depth: usize, out: &mut Vec<String>
     }
 }
 
-#[tauri::command]
-async fn run_command(command: String, cwd: Option<String>) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || {
-        use std::io::Read;
-        #[cfg(target_os = "macos")]
-        let mut cmd = own_group(agent_cmd("/bin/zsh"));
-        #[cfg(target_os = "linux")]
-        let mut cmd = own_group(agent_cmd("/bin/bash"));
-        #[cfg(unix)]
-        cmd.arg("-lc").arg(&command);
-        #[cfg(windows)]
-        let mut cmd = own_group(agent_cmd("powershell"));
-        #[cfg(windows)]
-        cmd.args(["-NoProfile", "-Command", &command]);
-        cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-        if let Some(d) = cwd.filter(|d| std::path::Path::new(d).is_dir()) {
-            cmd.current_dir(d);
+#[derive(Default)]
+struct CommandTail {
+    bytes: Vec<u8>,
+    total: usize,
+}
+
+impl CommandTail {
+    fn push(&mut self, data: &[u8]) {
+        self.total += data.len();
+        self.bytes.extend_from_slice(data);
+        if self.bytes.len() > 65536 {
+            self.bytes.drain(..self.bytes.len() - 48000);
         }
-        let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-        children::track(child.id());
-        let mut out = child.stdout.take();
-        let mut err = child.stderr.take();
-        let t_out = std::thread::spawn(move || {
-            let mut s = String::new();
-            if let Some(o) = out.as_mut() {
-                let _ = o.read_to_string(&mut s);
+    }
+
+    fn text(&self) -> String {
+        let output = String::from_utf8_lossy(&self.bytes);
+        let text = output.trim_end();
+        if let Some((i, _)) = text.char_indices().rev().nth(11999) {
+            if i > 0 || self.total > self.bytes.len() {
+                return format!("…(earlier output cut)\n{}", &text[i..]);
             }
-            s
-        });
-        let t_err = std::thread::spawn(move || {
-            let mut s = String::new();
-            if let Some(e) = err.as_mut() {
-                let _ = e.read_to_string(&mut s);
+        }
+        text.to_string()
+    }
+}
+
+async fn collect_command(
+    mut child: tokio::process::Child,
+    limit: std::time::Duration,
+    cancelled: impl Fn() -> bool,
+    progress: impl Fn(usize),
+) -> Result<String, String> {
+    use tokio::io::AsyncReadExt;
+    let mut out = child.stdout.take().ok_or("No command stdout")?;
+    let mut err = child.stderr.take().ok_or("No command stderr")?;
+    let mut stdout = CommandTail::default();
+    let mut stderr = CommandTail::default();
+    let (mut a, mut b) = ([0; 8192], [0; 8192]);
+    let (mut out_open, mut err_open) = (true, true);
+    let started = tokio::time::Instant::now();
+    let mut tick = tokio::time::interval(std::time::Duration::from_millis(150));
+    let mut reported = started;
+    let mut last_bytes = 0;
+    let mut finished = None;
+    let mut head = String::new();
+    loop {
+        tokio::select! {
+            count = out.read(&mut a), if out_open => {
+                let n = count.map_err(|e| e.to_string())?;
+                out_open = n != 0;
+                stdout.push(&a[..n]);
             }
-            s
-        });
-        let started = std::time::Instant::now();
-        let status = loop {
-            if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
-                break Some(st);
+            count = err.read(&mut b), if err_open => {
+                let n = count.map_err(|e| e.to_string())?;
+                err_open = n != 0;
+                stderr.push(&b[..n]);
             }
-            if started.elapsed() > std::time::Duration::from_secs(300) {
-                #[cfg(unix)]
-                let _ = std::process::Command::new("kill").args(["-KILL", "--", &format!("-{}", child.id())]).status();
-                #[cfg(windows)]
-                let _ = std::process::Command::new("taskkill").args(["/PID", &child.id().to_string(), "/T", "/F"]).status();
-                let _ = child.kill();
-                break None;
+            status = child.wait(), if finished.is_none() => {
+                let status = status.map_err(|e| e.to_string())?;
+                head = format!("exit code {}", status.code().unwrap_or(-1));
+                finished = Some(tokio::time::Instant::now());
             }
-            std::thread::sleep(std::time::Duration::from_millis(150));
-        };
-        let stdout = t_out.join().unwrap_or_default();
-        let stderr = t_err.join().unwrap_or_default();
-        let clip = |s: &str| -> String {
-            if s.chars().count() > 12000 {
-                let tail: String = s.chars().rev().take(12000).collect::<Vec<_>>().into_iter().rev().collect();
-                format!("…(earlier output cut)\n{tail}")
-            } else {
-                s.to_string()
+            _ = tick.tick() => {
+                if let Some(at) = finished {
+                    if at.elapsed().as_secs() >= 1 {
+                        break;
+                    }
+                    continue;
+                }
+                let stop = cancelled();
+                if stop || started.elapsed() >= limit {
+                    if let Some(pid) = child.id() {
+                        #[cfg(unix)]
+                        unsafe { libc::kill(-(pid as i32), libc::SIGKILL); }
+                        #[cfg(windows)]
+                        let _ = tokio::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).status().await;
+                    }
+                    let _ = child.kill().await;
+                    head = if stop { "stopped by user".into() } else { format!("timed out after {} seconds", limit.as_secs()) };
+                    break;
+                }
+                let bytes = stdout.total + stderr.total;
+                if bytes != last_bytes && reported.elapsed().as_secs() >= 2 {
+                    progress(bytes);
+                    last_bytes = bytes;
+                    reported = tokio::time::Instant::now();
+                }
             }
-        };
-        let head = match status {
-            Some(st) => format!("exit code {}", st.code().unwrap_or(-1)),
-            None => "stopped after 5 minutes".to_string(),
-        };
-        Ok(format!("{head}\n{}{}", clip(stdout.trim_end()), if stderr.trim().is_empty() { String::new() } else { format!("\n[stderr]\n{}", clip(stderr.trim_end())) }))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+        }
+        if finished.is_some() && !out_open && !err_open {
+            break;
+        }
+    }
+    let err = stderr.text();
+    Ok(format!("{head}\n{}{}", stdout.text(), if err.is_empty() { String::new() } else { format!("\n[stderr]\n{err}") }))
+}
+
+#[tauri::command]
+async fn run_command(
+    state: tauri::State<'_, ChatCancel>,
+    command: String,
+    cwd: Option<String>,
+    command_id: Option<String>,
+    timeout_seconds: Option<u64>,
+    on_progress: tauri::ipc::Channel<usize>,
+) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    let mut cmd = own_group(agent_cmd("/bin/zsh"));
+    #[cfg(target_os = "linux")]
+    let mut cmd = own_group(agent_cmd("/bin/bash"));
+    #[cfg(unix)]
+    cmd.arg("-lc").arg(&command);
+    #[cfg(windows)]
+    let mut cmd = own_group(agent_cmd("powershell"));
+    #[cfg(windows)]
+    cmd.args(["-NoProfile", "-Command", &command]);
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    if let Some(d) = cwd.filter(|d| !d.is_empty()) {
+        cmd.current_dir(d);
+    }
+    let watch = command.split_whitespace().any(|part| part == "--watch")
+        || command.contains("gh run watch ");
+    let seconds = timeout_seconds.unwrap_or(if watch { 3600 } else { 300 }).clamp(1, 3600);
+    let child = tokio::process::Command::from(cmd).kill_on_drop(true).spawn().map_err(|e| e.to_string())?;
+    if let Some(pid) = child.id() {
+        children::track(pid);
+    }
+    let result = collect_command(child, std::time::Duration::from_secs(seconds),
+        || command_id.as_ref().is_some_and(|id| state.is_cancelled(id)),
+        |bytes| {
+            let _ = on_progress.send(bytes);
+        },
+    ).await;
+    if let Some(id) = command_id {
+        state.clear(&id);
+    }
+    result
+}
+
+#[cfg(all(test, unix))]
+mod command_tests {
+    use super::*;
+    use std::time::Duration;
+    fn shell(script: &str) -> tokio::process::Child {
+        let mut cmd = own_group(std::process::Command::new("/bin/sh"));
+        cmd.args(["-c", script]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        tokio::process::Command::from(cmd).kill_on_drop(true).spawn().unwrap()
+    }
+
+    #[tokio::test]
+    async fn cancels_and_reaps_an_active_command() {
+        let result = collect_command(shell("sleep 10"), Duration::from_secs(30), || true, |_| {}).await.unwrap();
+        assert!(result.starts_with("stopped by user"));
+    }
+
+    #[tokio::test]
+    async fn returns_when_a_descendant_holds_a_pipe() {
+        let run = collect_command(shell("sleep 3 & echo ready; echo error >&2"), Duration::from_secs(30), || false, |_| {});
+        let result = tokio::time::timeout(Duration::from_secs(2), run).await.unwrap().unwrap();
+        assert_eq!(result, "exit code 0\nready\n[stderr]\nerror");
+    }
+
+    #[test]
+    fn bounds_large_command_output() {
+        let mut tail = CommandTail::default();
+        for _ in 0..200 {
+            tail.push(&[b'x'; 8192]);
+        }
+        tail.push("finished ✓".as_bytes());
+        assert!(tail.bytes.len() <= 65536);
+        assert!(tail.text().ends_with("finished ✓"));
+    }
 }
 
 #[tauri::command]
