@@ -40,7 +40,13 @@ export default function ConnectorsPage({ connectors, onChange, browserOn, onBrow
     const set = (patch: Partial<Connector>) => setEditing({ ...e, ...patch });
     const exists = connectors.some((x) => x.id === e.id);
     const clash = !!e.name.trim() && taken(e.name, e.id);
-    const ready = !!e.name.trim() && !clash && (e.kind === "url" ? !!e.url?.trim() && e.url.trim() !== "https://" : !!e.command?.trim());
+    let validUrl = false;
+    if (e.kind === "url" && e.url?.trim()) {
+      try {
+        validUrl = ["http:", "https:"].includes(new URL(e.url.trim()).protocol);
+      } catch {}
+    }
+    const ready = !!e.name.trim() && !clash && (e.kind === "url" ? validUrl : !!e.command?.trim());
     const save = () => {
       if (!ready) return;
       onChange(exists ? connectors.map((x) => (x.id === e.id ? e : x)) : [...connectors, e]);
@@ -79,6 +85,7 @@ export default function ConnectorsPage({ connectors, onChange, browserOn, onBrow
         {e.kind === "url" ? (
           <Row
             title="URL"
+            desc={!validUrl ? "Enter a complete HTTP or HTTPS address." : undefined}
             control={<input value={e.url ?? ""} onChange={(ev) => set({ url: ev.target.value })} placeholder="https://example.com/mcp" className={`${field} w-72 font-mono`} />}
           />
         ) : (
@@ -134,7 +141,7 @@ export default function ConnectorsPage({ connectors, onChange, browserOn, onBrow
       <Row
         title="Browser"
         desc="Built in. Drives the agent browser window, so chats can open sites you are signed in to."
-        control={<Switch on={browserOn} onChange={() => onBrowser(!browserOn)} />}
+        control={<Switch title="Agent browser" on={browserOn} onChange={() => onBrowser(!browserOn)} />}
       />
       {connectors.map((c) => (
         <div key={c.id} className="flex items-center gap-4 border-b border-[var(--bd-soft)] py-3.5">
@@ -142,7 +149,7 @@ export default function ConnectorsPage({ connectors, onChange, browserOn, onBrow
             <span className={`block truncate text-[14px] ${c.enabled ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}>{c.name}</span>
             <span className="mt-0.5 block truncate font-mono text-[12px] text-[var(--txt-faint)]" title={what(c)}>{what(c)}</span>
           </button>
-          <Switch on={c.enabled} onChange={() => onChange(connectors.map((x) => (x.id === c.id ? { ...x, enabled: !x.enabled } : x)))} />
+          <Switch title={c.name} on={c.enabled} onChange={() => onChange(connectors.map((x) => (x.id === c.id ? { ...x, enabled: !x.enabled } : x)))} />
         </div>
       ))}
       <Row title="Add a connector" desc="Start from one of these, then fill in the details.">

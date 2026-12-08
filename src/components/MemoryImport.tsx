@@ -1,3 +1,4 @@
+import CopyButton from "./CopyButton";
 import { useEffect, useMemo, useState } from "react";
 
 const PROMPT = `I am moving to another assistant and want to take my context with me. List everything you have stored or learned about me from our past conversations.
@@ -26,7 +27,7 @@ export function parseMemories(raw: string, existing: string[]): string[] {
       .replace(/^\[[^\]]*\]\s*[-:]?\s*/, "")
       .trim();
     if (t.length < 4 || /^#+\s|^[A-Za-z ]{1,40}:$/.test(t)) continue;
-    const key = t.toLowerCase();
+    const key = t.slice(0, MAX_LEN).toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(t.slice(0, MAX_LEN));
@@ -53,7 +54,6 @@ export default function MemoryImport({ existing, onImport, onClose }: Props) {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
-  const [copied, setCopied] = useState(false);
   const [dropped, setDropped] = useState<string[]>([]);
   const found = useMemo(() => parseMemories(raw, existing), [raw, existing]);
   const items = found.filter((t) => !dropped.includes(t));
@@ -75,16 +75,7 @@ export default function MemoryImport({ existing, onImport, onClose }: Props) {
           <div>
             <div className="flex items-center justify-between">
               <p className="text-[13px] text-[var(--txt)]">1. Paste this prompt into the other assistant</p>
-              <button
-                onClick={() => {
-                  void navigator.clipboard.writeText(PROMPT);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 1500);
-                }}
-                className={btn}
-              >
-                {copied ? "Copied" : "Copy prompt"}
-              </button>
+              <CopyButton text={PROMPT} label="Copy prompt" className={btn} />
             </div>
             <pre className="mt-2 max-h-28 overflow-y-auto whitespace-pre-wrap rounded-lg bg-[var(--input)] px-3 py-2 text-[12px] leading-snug text-[var(--txt-dim)]">{PROMPT}</pre>
           </div>

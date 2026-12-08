@@ -1,3 +1,4 @@
+import CopyButton from "./CopyButton";
 import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
@@ -262,7 +263,6 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
   const [firstSaved, setFirstSaved] = useState(false);
   useEscapeHold(form !== null && tab === "connections");
   const [bridge, setBridge] = useState<{ port: number; token: string } | null>(null);
-  const [copied, setCopied] = useState(false);
   const [frProfiles, setFrProfiles] = useState<FrProfile[]>([]);
   const [reviewWaiting, setReviewWaiting] = useState(false);
   const [reviewNote, setReviewNote] = useState<string | null>(null);
@@ -293,6 +293,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
   }, [reviewMatch?.profile]);
   const [importing, setImporting] = useState(false);
   const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const duplicateMemory = memories.some((m) => m.text.trim().toLowerCase() === newMemory.trim().toLowerCase());
   const [memoryImport, setMemoryImport] = useState(false);
   const [browserNote, setBrowserNote] = useState<string | null>(null);
   const [openingBrowser, setOpeningBrowser] = useState(false);
@@ -581,7 +582,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                 <Row
                   title="Frappe developer tools"
                   desc="For people who work on Frappe itself: the support agent, the browser extension, the PR review server, repro benches and the Frappe skills."
-                  control={<Switch on={!!draft.frappeTools} onChange={() => setDraft({ ...draft, frappeTools: !draft.frappeTools })} />}
+                  control={<Switch title="Frappe developer tools" on={!!draft.frappeTools} onChange={() => setDraft({ ...draft, frappeTools: !draft.frappeTools })} />}
                 />
                 {version && (
                   <Row
@@ -603,7 +604,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     }
                   />
                 )}
-                <Row title="Light theme" control={<Switch on={light} onChange={toggleTheme} />} />
+                <Row title="Light theme" control={<Switch title="Light theme" on={light} onChange={toggleTheme} />} />
                 {autostart !== null && (
                   <Row
                     title="Launch at login"
@@ -613,7 +614,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                         {autostartError && <span className="mt-1 block text-red-400">{autostartError}</span>}
                       </>
                     }
-                    control={<Switch on={!!autostart} onChange={() => void toggleAutostart()} />}
+                    control={<Switch title="Launch at login" on={!!autostart} onChange={() => void toggleAutostart()} />}
                   />
                 )}
                 <Row
@@ -645,7 +646,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                           {openingBrowser ? "Opening…" : "Open browser"}
                         </button>
                       )}
-                      <Switch on={draft.agentBrowser !== false} onChange={() => setDraft({ ...draft, agentBrowser: draft.agentBrowser === false })} />
+                      <Switch title="Agent browser" on={draft.agentBrowser !== false} onChange={() => setDraft({ ...draft, agentBrowser: draft.agentBrowser === false })} />
                     </div>
                   }
                 />
@@ -1004,17 +1005,8 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     desc={`Load the extension folder in Chrome at chrome://extensions with Developer mode on, open its settings from the toolbar icon, then paste this token and save. Bridge on localhost:${bridge.port}.`}
                   >
                     <div className="flex items-center gap-2">
-                      <code className="flex-1 truncate rounded-lg bg-[var(--input)] px-2.5 py-1.5 font-mono text-[12px] text-[var(--txt-dim)]">{bridge.token}</code>
-                      <button
-                        onClick={() => {
-                          void navigator.clipboard.writeText(bridge.token);
-                          setCopied(true);
-                          setTimeout(() => setCopied(false), 1500);
-                        }}
-                        className={action}
-                      >
-                        {copied ? "Copied" : "Copy"}
-                      </button>
+                      <code className="min-w-0 flex-1 select-all truncate rounded-lg bg-[var(--input)] px-2.5 py-1.5 font-mono text-[12px] text-[var(--txt-dim)]">{bridge.token}</code>
+                      <CopyButton text={bridge.token} label="Copy" className={action} />
                     </div>
                   </Row>
                 ) : (
@@ -1106,13 +1098,13 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     </button>
                   }
                 />
-                <Row title="Add a memory" desc="Something Alter should always know.">
+                <Row title="Add a memory" desc={duplicateMemory ? "Already remembered." : "Something Alter should always know."}>
                   <div className="flex gap-2">
                     <input
                       value={newMemory}
                       onChange={(e) => setNewMemory(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter" && newMemory.trim()) {
+                        if (e.key === "Enter" && !e.nativeEvent.isComposing && !duplicateMemory && newMemory.trim()) {
                           onAddMemory(newMemory.trim());
                           setNewMemory("");
                         }
@@ -1122,11 +1114,11 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     />
                     <button
                       onClick={() => {
-                        if (!newMemory.trim()) return;
+                        if (!newMemory.trim() || duplicateMemory) return;
                         onAddMemory(newMemory.trim());
                         setNewMemory("");
                       }}
-                      disabled={!newMemory.trim()}
+                      disabled={!newMemory.trim() || duplicateMemory}
                       className={action}
                     >
                       Remember
@@ -1154,7 +1146,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                       }}
                       onBlur={(e) => {
                         const t = e.target.value.trim();
-                        if (t && t !== m.text) onEditMemory(m.id, t);
+                        if (t && t !== m.text && !memories.some((x) => x.id !== m.id && x.text.trim().toLowerCase() === t.toLowerCase())) onEditMemory(m.id, t);
                         else e.target.value = m.text;
                       }}
                       onKeyDown={(e) => {

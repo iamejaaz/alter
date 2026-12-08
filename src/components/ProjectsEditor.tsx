@@ -45,7 +45,7 @@ export default function ProjectsEditor({ projects, onChange, initialSelectedId }
             className="group flex w-full items-center gap-6 border-b border-[var(--bd-soft)] py-3.5 text-left last:border-b-0"
           >
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[14px] text-[var(--txt)]">{p.name}</span>
+              <span className="block truncate text-[14px] text-[var(--txt)]">{p.name.trim() || "New project"}</span>
               <span className="mt-0.5 block truncate font-mono text-[12px] text-[var(--txt-faint)]" title={p.folder}>
                 {p.folder ?? "No folder"}
               </span>
@@ -69,10 +69,16 @@ export default function ProjectsEditor({ projects, onChange, initialSelectedId }
         title="Name"
         control={
           <input
-            value={editing.name}
+            key={editing.id}
+            aria-label="Project name"
+            defaultValue={editing.name}
             autoFocus
             onFocus={(e) => editing.name === "New project" && e.target.select()}
-            onChange={(e) => upsert({ ...editing, name: e.target.value })}
+            onChange={(e) => {
+              const name = e.target.value.trim();
+              if (name) upsert({ ...editing, name });
+            }}
+            onBlur={(e) => { e.target.value = editing.name || "New project"; }}
             className={`${field} w-72`}
           />
         }

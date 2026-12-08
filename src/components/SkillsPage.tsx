@@ -20,6 +20,7 @@ interface Found {
 }
 
 export function parseSkillFile(raw: string, fallbackName: string): Found {
+  raw = raw.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
   const m = raw.match(/^---\n([\s\S]*?)\n---\n?/);
   const meta = (key: string) => {
     const line = m?.[1].match(new RegExp(`^${key}:\\s*(.*(?:\\n[ \\t]+.*)*)`, "m"))?.[1] ?? "";
@@ -59,7 +60,13 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
 
   const has = (n: string) => skills.some((s) => s.name.toLowerCase() === n.toLowerCase());
   const add = (list: Found[]) => {
-    const fresh = list.filter((f) => f.instructions && !has(f.name));
+    const names = new Set(skills.map((s) => s.name.trim().toLowerCase()));
+    const fresh = list.filter((f) => {
+      const key = f.name.trim().toLowerCase();
+      if (!key || !f.instructions || names.has(key)) return false;
+      names.add(key);
+      return true;
+    });
     if (fresh.length) onChange([...skills, ...fresh.map((f) => ({ id: newId(), ...f }))]);
     return fresh.length;
   };
@@ -92,7 +99,7 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
     if (typeof path !== "string") return;
     try {
       const raw = await invoke<string>("read_file", { path });
-      const parts = path.split("/");
+      const parts = path.split(/[\\/]/);
       const base = parts[parts.length - 1].replace(/\.[^.]+$/, "");
       const skill = parseSkillFile(raw, /^skill$/i.test(base) ? parts[parts.length - 2] ?? base : base);
       if (!skill.instructions) return setNote("That file is empty.");
@@ -117,8 +124,9 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
     setInstructions(s.instructions);
   };
 
+  const duplicate = skills.some((s) => s.id !== editing && s.name.trim().toLowerCase() === name.trim().toLowerCase());
   const save = () => {
-    if (!name.trim() || !instructions.trim()) return;
+    if (duplicate || !name.trim() || !instructions.trim()) return;
     const id = editing && editing !== "new" ? editing : newId();
     const skill: Skill = { id, name: name.trim(), description: description.trim(), instructions: instructions.trim() };
     onChange(skills.some((s) => s.id === id) ? skills.map((s) => (s.id === id ? skill : s)) : [...skills, skill]);
@@ -171,10 +179,10 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
             <p className="truncate text-[14px] text-[var(--txt)]">{s.name}</p>
             {s.description && <p className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-[var(--txt-faint)]">{s.description}</p>}
           </button>
-          <button onClick={() => openEdit(s)} className="shrink-0 rounded-md px-2 py-0.5 text-[12px] text-[var(--txt-faint)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100">
+          <button onClick={() => openEdit(s)} className="shrink-0 rounded-md px-2 py-0.5 text-[12px] text-[var(--txt-faint)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100">
             Edit
           </button>
-          <button onClick={() => void remove(s)} className="shrink-0 rounded-md px-2 py-0.5 text-[12px] text-[var(--txt-faint)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100">
+          <button onClick={() => void remove(s)} className="shrink-0 rounded-md px-2 py-0.5 text-[12px] text-[var(--txt-faint)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100">
             Delete
           </button>
         </div>
@@ -191,6 +199,7 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
       <div>
         <label className="text-xs text-[var(--txt-dim)]">Name</label>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Commit messages" className={`${input} mt-1`} />
+        {duplicate && <p role="alert" className="mt-1 text-xs text-red-400">A skill with this name already exists. Choose a different name.</p>}
       </div>
       <div>
         <label className="text-xs text-[var(--txt-dim)]">
@@ -206,7 +215,7 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
         <button onClick={() => setEditing(null)} className="rounded-lg px-3 py-1.5 text-[13px] text-[var(--txt-dim)] hover:text-[var(--txt)]">
           Cancel
         </button>
-        <button onClick={save} disabled={!name.trim() || !instructions.trim()} className={`${action} bg-[var(--panel-2)]`}>
+        <button onClick={save} disabled={duplicate || !name.trim() || !instructions.trim()} className={`${action} bg-[var(--panel-2)]`}>
           {editing === "new" ? "Add skill" : "Save changes"}
         </button>
       </div>
