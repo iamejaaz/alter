@@ -361,7 +361,12 @@ export function describeToolCall(name: string, argsJson: string): string {
     const where = a.path && a.path !== "." ? a.path : "the folder";
     const cut = (t = "", n = 80) => (t.length > n ? t.slice(0, n) + "…" : t);
     switch (name) {
-      case "update_plan": return "Updating the plan";
+      case "update_plan": {
+        const items = Array.isArray(a.items) ? a.items : [];
+        const current = items.find((item) => item?.status === "in_progress") ?? items.find((item) => item?.status === "pending");
+        if (typeof current?.text === "string") return cut(current.text.replace(/\s+/g, " "), 160);
+        return items.length && items.every((item) => item?.status === "done") ? "Completed the plan" : "Updated the plan";
+      }
       case "ask_user": return "Asking you a question";
       case "use_skill": return `Using the ${a.name ?? ""} skill`;
       case "list_dir": return `Listing ${where}`;

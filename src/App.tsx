@@ -4,6 +4,7 @@ import Sidebar, { BackgroundRun } from "./components/Sidebar";
 import AskCard from "./components/AskCard";
 import SettingsPanel, { SettingsTab } from "./components/SettingsPanel";
 import Markdown from "./components/Markdown";
+import ChatPopover from "./components/ChatPopover";
 import ComposerSelect from "./components/ComposerSelect";
 import SendLater from "./components/SendLater";
 import MediaStrip from "./components/MediaStrip";
@@ -17,7 +18,7 @@ import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPa
 import RunsPanel from "./components/RunsPanel";
 import ReviewPanel, { live as reviewLive } from "./components/ReviewPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
-import { Chevron, IconArrowUp, IconChevronRight, IconFolder, IconPaperclip, IconGlobe, IconSidebar } from "./components/Icons";
+import { Chevron, IconArrowUp, IconChevronRight, IconFolder, IconPaperclip, IconPlus, IconSidebar } from "./components/Icons";
 
 function extractArtifacts(content: string): ArtifactType[] {
   const arts: ArtifactType[] = [];
@@ -27,56 +28,45 @@ function extractArtifacts(content: string): ArtifactType[] {
   return arts;
 }
 
-// Collapse a run of tool-step lines into one expandable block: open while the turn is running, collapsed once it finishes.
 function ToolSteps({ lines, live }: { lines: string[]; live: boolean }) {
-  const [open, setOpen] = useState<boolean | null>(null);
-  if (lines.length === 0) return null;
-  if (live)
-    return (
-      <div className="animate-fade-up flex min-w-0 items-center gap-2 font-mono text-xs text-[var(--txt-faint)]">
-        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt-dim)] animate-pulse" />
-        <span className="shrink-0">Step {lines.length}</span>
-        <span className="min-w-0 truncate">{lines[lines.length - 1]}</span>
-      </div>
-    );
-  const expanded = open ?? live;
+  const [expanded, setExpanded] = useState(false);
+  const [limit, setLimit] = useState(50);
+  const count = lines.length;
+  if (!count) return null;
   return (
-    <div className="animate-fade-up font-mono text-xs leading-[1.15] text-[var(--txt-faint)]">
+    <div className="text-[13px] leading-5 text-[var(--txt-dim)]">
       <button
-        onClick={() => setOpen(!expanded)}
-        className="flex w-full min-w-0 items-center gap-2 text-left hover:text-[var(--txt-dim)] transition-colors"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+        className="flex w-full min-w-0 items-center gap-2 rounded-md py-1 text-left hover:text-[var(--txt)]"
       >
-        <span className={`shrink-0 transition-transform ${expanded ? "rotate-90" : ""}`}>
-          <IconChevronRight />
-        </span>
-        <span className="shrink-0">
-          {live ? "Working" : "Ran"} {lines.length} step{lines.length > 1 ? "s" : ""}
-        </span>
-        {!expanded && <span className="truncate text-[var(--txt-faint)]/70">· {lines[lines.length - 1]}</span>}
+        {live && <Logo size={15} busy />}
+        <span className="shrink-0 font-medium">{count} {count === 1 ? "step" : "steps"}</span>
+        <span className={`shrink-0 transition-transform ${expanded ? "rotate-90" : ""}`}><IconChevronRight /></span>
+        {!expanded && <span title={lines[count - 1]} className="truncate">{lines[count - 1]}</span>}
       </button>
       {expanded && (
-        <div className="mt-1 space-y-1 pl-5">
-          {lines.map((l, j) => (
-            <div key={j} className="truncate">
-              {l}
-            </div>
-          ))}
+        <div className="ml-2 mt-1 max-h-56 overflow-y-auto overscroll-contain border-l border-[var(--bd)] pl-4">
+          <ol reversed start={count} className="list-inside list-decimal space-y-1 marker:text-[var(--txt-faint)]">
+            {lines.slice(-limit).reverse().map((line, i) => (
+              <li key={count - i} className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{line}</li>
+            ))}
+          </ol>
+          {count > limit && <button className="mt-2 hover:underline" onClick={() => setLimit(limit + 50)}>Show earlier steps</button>}
         </div>
       )}
     </div>
   );
 }
 
-type RenderItem = { kind: "tools"; lines: string[]; key: string } | { kind: "msg"; m: Message; i: number } | { kind: "stopped"; key: string };
+type RenderItem = { kind: "tools"; lines: string[]; key: string; live: boolean } | { kind: "msg"; m: Message; i: number } | { kind: "stopped"; key: string };
 
 const plainReply = (m: Message) => m.role === "assistant" && !m.peer && !m.handoff && !m.summary && !m.needsClaudeCode && !m.sentTo;
 
-// One turn reads as one reply: the text of every round is joined, and tool steps
-// only show while the turn is still running.
 function groupMessages(messages: Message[], streaming = false): RenderItem[] {
   const items: RenderItem[] = [];
   let steps: string[] = [];
-  let stepsKey = "";
+  let activity: Extract<RenderItem, { kind: "tools" }> | undefined;
   let waiting: number | null = null;
   let worked = false;
   const closeTurn = () => {
@@ -93,14 +83,17 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
     } else if (m.role === "tool" || m.role === "assistant") {
       worked = true;
     }
+    if (m.role === "user") { steps = []; activity = undefined; }
     if (m.hidden) return;
     if (m.role === "tool" && !m.handoff) {
-      if (!steps.length) stepsKey = `t${i}`;
+      if (!steps.length) {
+        activity = { kind: "tools", lines: steps, key: `t${i}`, live: false };
+        items.push(activity);
+      }
       steps.push(...m.content.split("\n").filter(Boolean).map((l) => l.replace(/^▸\s*/, "")));
       return;
     }
-    if (m.role === "user") steps = [];
-    if (m.role === "assistant" && !m.content && !m.peer && !m.handoff && i < messages.length - 1) return;
+    if (m.role === "assistant" && !m.content && !m.peer && !m.handoff) return;
     const last = items[items.length - 1];
     if (plainReply(m) && last && last.kind === "msg" && plainReply(last.m)) {
       last.m = { ...last.m, content: [last.m.content, m.content].filter(Boolean).join("\n\n") };
@@ -110,7 +103,7 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
     items.push({ kind: "msg", m, i });
   });
   if (!streaming) closeTurn();
-  if (streaming && steps.length) items.push({ kind: "tools", lines: steps, key: stepsKey });
+  if (streaming && activity) activity.live = true;
   return items;
 }
 
@@ -257,11 +250,23 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const [input, setInput] = useState("");
   const [sidebarHidden, setSidebarHidden] = useState(() => localStorage.getItem("alter.sidebarHidden") === "1");
-  const toggleSidebar = () =>
-    setSidebarHidden((v) => {
-      localStorage.setItem("alter.sidebarHidden", v ? "0" : "1");
-      return !v;
-    });
+  const [narrowSplit, setNarrowSplit] = useState(() => window.innerWidth < 1200);
+  useEffect(() => {
+    const resize = () => setNarrowSplit(window.innerWidth < 1200);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+  const toggleSidebar = () => {
+    if (compactSplit) {
+      setOpenRun(null);
+      setArtifact(null);
+      setBrowserPane(false);
+      paneDismissed.current = true;
+    }
+    const hide = !hideSidebar;
+    localStorage.setItem("alter.sidebarHidden", hide ? "1" : "0");
+    setSidebarHidden(hide);
+  };
   const [planOpen, setPlanOpen] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [agents, setAgents] = useState<Record<string, AgentRun[]>>({});
@@ -368,13 +373,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [dropping, setDropping] = useState(false);
   const [browserPane, setBrowserPane] = useState(false);
   const [openRun, setOpenRun] = useState<string | null>(null);
+  const [artifact, setArtifact] = useState<ArtifactType | null>(null);
+  const compactSplit = narrowSplit && !!(openRun || artifact || browserPane);
+  const hideSidebar = sidebarHidden || compactSplit;
   const paneDismissed = useRef(false);
   const [jobs, setJobs] = useState<Record<string, { since: number; step?: string; steps?: number }>>({});
   const lastActivity = useRef<Record<string, number>>({});
   const [now, setNow] = useState(Date.now());
   const dragDepth = useRef(0);
   const [preview, setPreview] = useState<string | null>(null);
-  const [artifact, setArtifact] = useState<ArtifactType | null>(null);
   const [slashIdx, setSlashIdx] = useState(0);
   const [peers, setPeers] = useState<Peer[]>([]);
   const [peerIdx, setPeerIdx] = useState(0);
@@ -397,16 +404,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const active = conversations.find((c) => c.id === activeId) ?? null;
   const cwd = active ? active.folder || null : folder;
   const activeStreaming = !!activeId && streamingIds.includes(activeId);
-  const renderItems = active ? groupMessages(active.messages, activeStreaming) : [];
-  let liveSteps: string[] | null = null;
-  {
-    const tail = renderItems[renderItems.length - 1];
-    const before = renderItems[renderItems.length - 2];
-    if (tail?.kind === "tools" && before?.kind === "msg" && before.m.role === "assistant" && !before.m.content && before.i === (active?.messages.length ?? 0) - 1) {
-      liveSteps = tail.lines;
-      renderItems.pop();
-    }
-  }
+  const renderItems = useMemo(() => active ? groupMessages(active.messages, activeStreaming) : [], [active?.messages, activeStreaming]);
   // The bar above the composer: PRs this chat opened, plus the working folder's
   // own open PR, minus the ones dismissed here. Oldest first, newest by the input.
   const prKeys = (() => {
@@ -740,7 +738,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [hideSidebar, compactSplit]);
   const draftsRef = useRef<Record<string, { input: string; attachments: Attachment[]; quote: string | null }>>({});
   const liveDraftRef = useRef({ input, attachments, quote });
   liveDraftRef.current = { input, attachments, quote };
@@ -2233,7 +2231,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [codexCatalog, setCodexCatalog] = useState<{ id: string; displayName?: string; isDefault?: boolean }[]>([]);
   useEffect(() => {
     if (!streamingIds.length) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 5000);
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [streamingIds.length > 0]);
   useEffect(() => {
@@ -2757,7 +2755,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setSlashIdx(0);
     c.run();
   };
-  const suggestions = [
+  const composerModel = missingConnection ? "Choose connection"
+    : settings.model === "claude-code" ? "Claude Code"
+    : settings.model === "codex" ? "Codex"
+    : codexCatalog.find((m) => m.id === settings.model)?.displayName || modelLabel(settings.model?.split("/").pop() || "Choose model");
+  const suggestions = cwd ? [
+    "Explain this project",
+    "Review my changes",
+    "Find failing tests",
+  ] : [
     "What can you do?",
     "Summarize the folder I attach",
     "Search the web for today's news",
@@ -2766,7 +2772,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const paletteCommands: Command[] = [
     { id: "new", label: "New chat", hint: "⌘N", section: "Actions", run: () => openChat(null) },
     { id: "settings", label: "Open settings", section: "Actions", run: () => setShowSettings(true) },
-    { id: "sidebar", label: sidebarHidden ? "Show sidebar" : "Hide sidebar", hint: "⌘\\", section: "Actions", run: toggleSidebar },
+    { id: "sidebar", label: hideSidebar ? "Show sidebar" : "Hide sidebar", hint: "⌘\\", section: "Actions", run: toggleSidebar },
     ...(settings.frappeTools ? [{ id: "extension", label: "Browser extension", section: "Actions", run: () => setShowSettings(true, "extension") }] : []),
     { id: "routines", label: "Open routines", section: "Actions", run: () => setShowSettings(true, "routines") },
     { id: "skills", label: "Open skills", section: "Actions", run: () => setShowSettings(true, "skills") },
@@ -2824,7 +2830,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   ];
 
   return (
-    <div className="flex h-full bg-[var(--bg)] text-[var(--txt)]">
+    <div className="alter-shell flex h-full bg-[var(--bg)] text-[var(--txt)]">
       {saveError && (
         <div role="alert" className="fixed inset-x-4 top-10 z-[100] mx-auto max-w-xl rounded-xl border border-[var(--bd)] bg-[var(--modal)] p-3 text-sm shadow-lg">
           <strong>Chat changes aren’t saved yet.</strong> Keep Alter open while it retries.
@@ -2832,7 +2838,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           <button className="mt-2 underline" onClick={() => void storage.retryChatSave()}>Retry save</button>
         </div>
       )}
-      {!sidebarHidden && <Sidebar
+      {!hideSidebar && <Sidebar
         conversations={conversations}
         activeId={view === "review" ? null : activeId}
         routines={routines}
@@ -2979,68 +2985,43 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         )}
         <header
           data-tauri-drag-region
-          className={`flex items-center gap-2 h-12 pr-5 shrink-0 overflow-hidden border-b border-[var(--bd-soft)] ${sidebarHidden ? "pl-20" : "pl-3"}`}
+          className={`flex items-center gap-2 h-12 pr-3 shrink-0 ${hideSidebar ? "pl-20" : "pl-3"}`}
         >
           <button
             onClick={toggleSidebar}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
-            title={`${sidebarHidden ? "Show" : "Hide"} sidebar (⌘\\)`}
-            aria-label={sidebarHidden ? "Show sidebar" : "Hide sidebar"}
+            title={`${hideSidebar ? "Show" : "Hide"} sidebar (⌘\\)`}
+            aria-label={hideSidebar ? "Show sidebar" : "Hide sidebar"}
           >
             <IconSidebar />
           </button>
-          <span className="min-w-0 truncate text-sm font-medium text-[var(--txt)] pointer-events-none">
-            {active && active.messages.length > 0 ? active.title : ""}
-          </span>
-          {/* Working folder lives here (like Claude Code shows the cwd after the title). */}
-          {cwd ? (
-            <div className="flex h-[22px] min-w-0 max-w-[160px] shrink-0 items-center gap-1.5 rounded-lg bg-[var(--panel)] pl-2 pr-1 text-xs text-[var(--txt-dim)]">
-              <IconFolder />
-              <span className="font-mono truncate" title={cwd}>{cwd.split("/").pop()}</span>
-              <button onClick={clearFolder} className="text-[var(--txt-faint)] hover:text-[var(--txt)] px-0.5" title="Detach folder">
-                ×
+          <ChatPopover key={activeId} label="Chat folder and project" position="below" trigger={
+            <span className="truncate pr-4 text-sm font-medium text-[var(--txt)]">{active?.title || "New chat"}<Chevron /></span>
+          }>
+            {(close) => <>
+              <button onClick={() => { close(); void chooseFolder(); }} title={cwd ?? "Attach a working folder"} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
+                <IconFolder /><span className="truncate">{cwd ? "Change folder" : "Attach folder"}</span>
               </button>
-            </div>
-          ) : (
-            <button
-              onClick={chooseFolder}
-              className="flex h-[22px] items-center gap-1.5 rounded-lg hover:bg-[var(--panel-2)] px-2 text-xs text-[var(--txt-faint)] hover:text-[var(--txt)] transition-colors"
-              title="Attach a working folder"
-            >
-              <IconFolder />
-              <span>Add folder</span>
-            </button>
-          )}
-          {/* The chat's own project, so it can be filed without hunting for the
-              row menu or switching the sidebar first. */}
-          {active && (
-            <div className="relative min-w-0 shrink-0">
-              <span className="invisible block h-[22px] truncate whitespace-nowrap pl-2 pr-5 text-xs leading-[22px]">
-                {projects.find((p) => p.id === active.projectId)?.name ?? "Add to project"}
-              </span>
-              <select
-                value={active.projectId ?? ""}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  if (v === "__new__") return newProject(active.id);
-                  updateConversation(active.id, (c) => ({ ...c, projectId: v || undefined }));
-                }}
-                className="absolute inset-0 h-[22px] w-full cursor-pointer appearance-none truncate rounded-lg bg-transparent hover:bg-[var(--panel-2)] pl-2 pr-5 text-xs text-[var(--txt-faint)] hover:text-[var(--txt)] focus:outline-none transition-colors"
-                title="Project for this chat"
-              >
-                <option value="" className="bg-[var(--modal)]">
-                  {active.projectId ? "No project" : "Add to project"}
-                </option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id} className="bg-[var(--modal)]">
-                    {p.name}
-                  </option>
-                ))}
-                <option value="__new__" className="bg-[var(--modal)]">＋ New project…</option>
-              </select>
-              <Chevron />
-            </div>
-          )}
+              {cwd && <button onClick={() => { clearFolder(); close(); }} title={cwd} className="block w-full truncate rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">Detach {cwd.split("/").pop()}</button>}
+              {active && <label className="flex items-center justify-between gap-1 border-t border-[var(--bd-soft)] px-2 py-2">
+                Project
+                <select value={active.projectId ?? ""} title="Project for this chat" className="max-w-[65%] truncate rounded-md bg-[var(--panel)] px-1 py-1"
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    close();
+                    if (v === "__new__") return newProject(active.id);
+                    updateConversation(active.id, (c) => ({ ...c, projectId: v || undefined }));
+                  }}>
+                  <option value="">No project</option>
+                  {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+                  <option value="__new__">New project…</option>
+                </select>
+              </label>}
+            </>}
+          </ChatPopover>
+          {cwd && !compactSplit && <span className="flex min-w-0 max-w-[30%] items-center gap-1.5 text-xs text-[var(--txt-faint)] pointer-events-none">
+            <IconFolder /><span className="truncate">{cwd.split("/").pop()}</span>
+          </span>}
           <div className="flex-1" />
           {settings.agentBrowser !== false && (
             <button
@@ -3052,23 +3033,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 }
                 setBrowserPane(open);
               }}
-              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${browserPane ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"}`}
-              title="Show the agent browser next to the chat"
+              className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors ${browserPane ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"}`}
+              title={browserPane ? "Close the agent browser" : "Open the agent browser beside this chat"}
+              aria-pressed={browserPane}
               aria-label="Browser"
             >
-              <IconGlobe />
+              <span className="rotate-180"><IconSidebar /></span> Browser
             </button>
-          )}
-          {active && active.messages.length > 0 && (
-            <>
-              <button
-                onClick={exportConversation}
-                className="shrink-0 rounded-lg hover:bg-[var(--panel-2)] px-2.5 py-1.5 text-xs text-[var(--txt-dim)] transition-colors"
-                title="Export as markdown"
-              >
-                Export
-              </button>
-            </>
           )}
         </header>
 
@@ -3093,10 +3064,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         >
           {!active || (active.messages.length === 0 && !scheduled.some((x) => x.convId === active.id)) ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-8">
-              <Logo size={48} />
-              <h1 className="mt-5 text-[28px] font-semibold tracking-tight text-[var(--txt)]">Alter</h1>
-              <p className="mt-2 text-[15px] text-[var(--txt-faint)] max-w-md leading-relaxed">
-                Your second self. It remembers what matters, reads your files, browses the web, and keeps working while you're away.
+              <Logo size={32} />
+              <h1 className="mt-5 text-[28px] font-semibold tracking-tight text-[var(--txt)]">{cwd ? `Work in ${cwd.split("/").pop()}` : "What would you like to work on?"}</h1>
+              <p className="mt-2 text-[15px] text-[var(--txt-faint)] max-w-md break-all leading-relaxed">
+                {setupNeeded ? "Connect a model to start your first chat." : cwd ? cwd : "Attach a folder to work with local files, or start a chat below."}
               </p>
               {!setupNeeded ? (
                 <div className="mt-7 flex flex-wrap justify-center gap-2 max-w-lg">
@@ -3113,7 +3084,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               ) : (
                 <button
                   onClick={() => setShowSettings(true, "connections")}
-                  className="mt-7 rounded-xl bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 text-sm font-medium shadow-lg shadow-indigo-950/40 transition-colors"
+                  className="mt-7 rounded-xl text-white bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 text-sm font-medium shadow-lg shadow-indigo-950/40 transition-colors"
                 >
                   {setupNeeded}
                 </button>
@@ -3136,10 +3107,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </button>
                 </div>
               )}
-            <div className="max-w-3xl mx-auto px-6 py-6 space-y-4">
+            <div className="max-w-3xl mx-auto px-5 py-6 space-y-5">
               {renderItems.map((item) =>
                 item.kind === "tools" ? (
-                  <ToolSteps key={item.key} lines={item.lines} live />
+                  <ToolSteps key={item.key} lines={item.lines} live={item.live} />
                 ) : item.kind === "stopped" ? (
                   <p key={item.key} className="text-xs text-[var(--txt-faint)]">No reply</p>
                 ) : ((m, i) =>
@@ -3242,18 +3213,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             </p>
                           )}
                         </>
-                      ) : activeStreaming && i === active.messages.length - 1 ? (
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <Logo size={16} busy />
-                          {liveSteps && (
-                            <span className="min-w-0 truncate text-xs text-[var(--txt-faint)]">
-                              Step {liveSteps.length} · {liveSteps[liveSteps.length - 1]}
-                            </span>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="block py-1" />
-                      )}
+                      ) : null}
                       {m.content && (
                         <>
                         {m.needsClaudeCode && ccConn && (
@@ -3536,7 +3496,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               const blocked = plan.filter((p) => p.status === "blocked").length;
               const mark = { done: "✓", in_progress: "●", pending: "○", blocked: "!" } as const;
               return (
-                <div className="mb-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] text-[12px]">
+                <div className="mb-1 rounded-lg bg-[var(--panel)] text-[12px]">
                   <div className="flex items-center gap-2 px-2.5 py-1.5">
                     <button onClick={() => setPlanOpen((v) => !v)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
                       <span className="shrink-0 text-[var(--txt)]">
@@ -3631,20 +3591,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             {activeStreaming && active && (() => {
               const job = jobs[active.id];
               const ask = asks[active.id]?.[0];
-              const status = ask ? (ask.questions ? "Waiting for your answer" : "Waiting for approval") : `Working · ${job?.step || "Thinking"}`;
+              const status = ask ? (ask.questions ? "Waiting for your answer" : "Waiting for approval") : job?.step || "Thinking";
               const quiet = Math.floor((now - (lastActivity.current[active.id] ?? now)) / 1000);
               const elapsed = Math.max(0, Math.floor((now - (job?.since ?? now)) / 1000));
               const duration = elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${String(elapsed % 60).padStart(2, "0")}s`;
               return (
-                <div className="mb-2 flex min-w-0 items-center gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-3 py-1.5 text-xs text-[var(--txt-dim)]">
-                  <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--txt-faint)]" />
+                <div className="mb-1 flex min-w-0 items-center gap-2 px-2 py-1.5 text-xs text-[var(--txt-dim)]">
+                  <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-indigo-500" />
                   <span role="status" aria-live="polite" className="min-w-0 flex-1 truncate" title={status}>{status}</span>
                   {!ask && quiet >= 60 && <span className="shrink-0 text-amber-500">No update for {Math.floor(quiet / 60)}m</span>}
                   <span aria-hidden="true" className="shrink-0 tabular-nums">{job?.steps ? `${job.steps} ${job.steps === 1 ? "step" : "steps"} · ` : ""}{duration}</span>
                 </div>
               );
             })()}
-            <div className="rounded-2xl border border-[var(--bd)] bg-[var(--composer)] shadow-sm transition-colors focus-within:border-[var(--txt-faint)]">
+            <div className="chat-composer rounded-[20px] border border-[var(--bd)] bg-[var(--composer)] transition-colors">
+              {readingFiles > 0 && <p role="status" className="px-4 pt-2 text-xs text-[var(--txt-dim)]">Reading attachment…</p>}
               {attachments.length > 0 && (
                 <div className="flex flex-wrap gap-2 px-3 pt-3">
                   {attachments.map((a) => (
@@ -3731,7 +3692,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <div
                     ref={overlayRef}
                     aria-hidden
-                    className="pointer-events-none absolute inset-0 px-4 pt-3 pb-1 text-[13px] leading-[1.5] whitespace-pre-wrap break-words"
+                    className="pointer-events-none absolute inset-0 px-4 pt-3.5 pb-1 text-[14px] leading-[1.5] whitespace-pre-wrap break-words"
                   >
                     <span className="invisible">{input}</span>
                     {dictating ? (
@@ -3815,31 +3776,26 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 rows={1}
                 autoCorrect="off"
                 autoCapitalize="off"
-                placeholder={dictating || nextHint ? "" : active?.peer ? `Message ${active.peer.name}` : "Type / for commands, @ for a Claude Code session"}
-                className="relative w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[13px] leading-[1.5] focus:outline-none placeholder:text-[var(--txt-faint)]"
+                placeholder={dictating || nextHint ? "" : active?.peer ? `Message ${active.peer.name}` : activeStreaming ? "Add a follow-up…" : "Ask Alter anything…"}
+                aria-label="Message Alter"
+                title="Type / for commands or @ for a Claude Code session"
+                className="relative w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[14px] leading-[1.5] focus:outline-none placeholder:text-[var(--txt-faint)]"
               />
               </div>
-              <div className="flex min-w-0 flex-wrap items-center gap-1 px-2.5 pb-2.5 text-[13px]">
-                {/* Left: what you put in — attach, dictate, how tools are used */}
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--panel-2)] text-[var(--txt-faint)] hover:text-[var(--txt)] transition-colors"
-                  title="Attach images or files"
-                  aria-label="Attach images or files"
-                >
-                  <IconPaperclip />
-                </button>
-                {IS_MAC && (
-                  <MicButton
-                    stopRef={micStopRef}
-                    onStart={() => composerRef.current?.focus()}
-                    onInterim={setDictating}
-                    onText={(t) => {
-                      setInput((cur) => (cur.trim() ? `${cur.replace(/\s+$/, "")} ${t}` : t));
-                      composerRef.current?.focus();
-                    }}
-                  />
-                )}
+              <div className="flex min-w-0 items-center gap-1 px-2.5 pb-2.5 text-[13px]">
+                <ChatPopover trigger={<IconPlus />} position="left" label="Attach or schedule">
+                  {(close) => <>
+                    <button onClick={() => { close(); fileInputRef.current?.click(); }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--panel)]">
+                      <IconPaperclip /> Attach images or files
+                    </button>
+                    <SendLater
+                      disabled={!input.trim() || attachments.length > 0 || !!readingFiles}
+                      title={attachments.length || readingFiles ? "Attachments cannot be scheduled" : !input.trim() ? "Type a message first" : "Send later"}
+                      onPick={(at) => { close(); scheduleSend(at); }}
+                    />
+                  </>}
+                </ChatPopover>
                 <ComposerSelect
                   value={settings.mode ?? "auto"}
                   onChange={(v) => {
@@ -3858,23 +3814,24 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
                 <div className="flex-1" />
 
-                {/* Right: who answers — connection, model, effort, then send */}
+                <ChatPopover label="Model and reasoning" position="right" trigger={
+                  <span className="max-w-[190px] truncate pr-4 font-medium">{composerModel}<Chevron /></span>
+                }>
+                  {() => <div className="model-options">
+                    <div className="model-option"><span>Connection</span>
                 <ComposerSelect
                   value={missingConnection ? "" : settings.activeConnectionId ?? ""}
                   onChange={switchConnection}
-                  title={missingConnection ? "This chat’s connection was removed. Choose another." : settings.model}
+                  title={missingConnection ? "This chat’s connection was removed. Choose another." : "Connection"}
                   options={[...(missingConnection ? [{ value: "", label: "Choose connection" }] : []), ...connections.map((c) => {
-                    const short = c.model ? (c.model.includes("/") ? c.model.split("/").pop() : c.model) : "(no model)";
-                    const label = isClaudeCodeUrl(c.baseUrl)
-                      ? c.apiKey ? "Claude Code · API" : "Claude Code"
-                      : isCodexUrl(c.baseUrl)
-                        ? c.model && c.model !== "codex" ? `Codex · ${c.model}` : "Codex"
-                        : c.name === "Default" || c.name === c.model || c.name.endsWith(`/${short}`)
-                          ? short
-                          : `${c.name} · ${short}`;
-                    return { value: c.id, label: label ?? "" };
+                    const label = isClaudeCodeUrl(c.baseUrl) ? c.apiKey ? "Claude Code · API" : "Claude Code"
+                      : isCodexUrl(c.baseUrl) ? "Codex" : c.name;
+                    return { value: c.id, label };
                   })]}
                 />
+                </div>
+                {!missingConnection && <>
+                <div className="model-option"><span>Model</span>
                 {claudeCodeActive && (
                   <ComposerSelect
                     value={CLAUDE_MODELS.some((m) => m.id === settings.model) ? settings.model : "claude-code"}
@@ -3901,14 +3858,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     />
                   );
                 })()}
-                {isCodexUrl(settings.baseUrl) && catalogStatus !== "ready" && (
-                  <span role="status" className="px-1 text-xs text-[var(--txt-dim)]">
-                    {catalogStatus === "loading" ? "Loading models…" : <>
-                      {catalogStatus === "empty" ? "No models returned." : "Couldn’t load models."}{" "}
-                      <button className="underline" onClick={() => retryCatalog((n) => n + 1)}>Retry</button>
-                    </>}
-                  </span>
-                )}
                 {!claudeCodeActive && !isCodexUrl(settings.baseUrl) && presetModels.length > 1 && (
                   <ComposerSelect
                     value={settings.model}
@@ -3917,11 +3866,23 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     title="Model"
                   />
                 )}
+                {!claudeCodeActive && !isCodexUrl(settings.baseUrl) && presetModels.length <= 1 &&
+                  <button title={settings.model} onClick={() => setShowSettings(true, "connections")} className="min-w-0 truncate rounded-lg px-2 py-1 font-medium hover:bg-[var(--panel)]">{settings.model || "Configure…"}</button>}
+                </div>
+                {isCodexUrl(settings.baseUrl) && catalogStatus !== "ready" && (
+                  <span role="status" className="px-1 text-xs text-[var(--txt-dim)]">
+                    {catalogStatus === "loading" ? "Loading models…" : <>
+                      {catalogStatus === "empty" ? "No models returned." : "Couldn’t load models."}{" "}
+                      <button className="underline" onClick={() => retryCatalog((n) => n + 1)}>Retry</button>
+                    </>}
+                  </span>
+                )}
+                <div className="model-option"><span>Reasoning</span>
                 <ComposerSelect
                   value={settings.effort ?? ""}
                   onChange={setEffort}
                   options={[
-                    { value: "", label: "Effort" },
+                    { value: "", label: "Default" },
                     { value: "low", label: "Low" },
                     { value: "medium", label: "Medium" },
                     { value: "high", label: "High" },
@@ -3930,42 +3891,45 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   ]}
                   title="Reasoning effort"
                 />
+                </div>
+                </>}
                 {active && active.messages.length > 0 && (() => {
                   const used = active.lastTokens || tokenEstimate;
                   const window = contextWindowFor(active.model ?? settings.model, claudeCodeActive);
                   const pct = window ? Math.min(100, Math.round((used / window) * 100)) : null;
                   const hot = pct != null && pct >= 80;
                   return (
-                    <span
-                      className={`ml-1 shrink-0 text-[11px] tabular-nums ${hot ? "text-amber-500" : "text-[var(--txt-faint)]"}`}
+                    <div className="model-option border-t border-[var(--bd-soft)]"><span>Context</span><span
+                      className={`ml-1 shrink-0 text-[12px] tabular-nums ${hot ? "text-amber-500" : "text-[var(--txt-faint)]"}`}
                       title={window ? `${used.toLocaleString()} of ${window.toLocaleString()} context tokens` : "Context tokens"}
                     >
                       {active.lastTokens ? "" : "~"}
                       {fmtTokens(used)}
                       {window && ` / ${fmtTokens(window)}`}
-                      {pct != null && pct >= 50 && ` (${pct}%)`}
-                    </span>
+                      {pct != null && ` (${pct}%)`}
+                    </span></div>
                   );
                 })()}
-                {activeStreaming && (
-                  <span
-                    className="mx-1 h-3.5 w-3.5 shrink-0 rounded-full border-2 border-[var(--txt-faint)] border-t-transparent animate-spin"
-                    title="Working…"
+                  </div>}
+                </ChatPopover>
+                {IS_MAC && (
+                  <MicButton
+                    stopRef={micStopRef}
+                    onStart={() => composerRef.current?.focus()}
+                    onInterim={setDictating}
+                    onText={(t) => {
+                      setInput((cur) => (cur.trim() ? `${cur.replace(/\s+$/, "")} ${t}` : t));
+                      composerRef.current?.focus();
+                    }}
                   />
                 )}
-                <SendLater
-                  disabled={!input.trim() || attachments.length > 0}
-                  title={attachments.length ? "Attachments cannot be scheduled" : !input.trim() ? "Type a message, then pick when to send it" : "Send later"}
-                  onPick={scheduleSend}
-                />
-                {readingFiles > 0 && <span role="status" className="text-xs text-[var(--txt-dim)]">Reading attachment…</span>}
                 {activeStreaming && !readingFiles && (input.trim() || attachments.length > 0) && (
                   <button onClick={() => send()} className="rounded-md px-2 py-1 hover:bg-[var(--panel-2)]" title="Send after this turn finishes">Queue</button>
                 )}
                 {activeStreaming ? (
                   <button
                     onClick={stop}
-                    className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--bd)] hover:bg-[var(--panel-2)] text-[var(--txt)] transition-colors ml-0.5"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--txt)] text-[var(--bg)] hover:opacity-80 transition-opacity ml-0.5"
                     title="Stop and clear queue (Esc)"
                     aria-label="Stop generating"
                   >
@@ -3975,7 +3939,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <button
                     onClick={() => send()}
                     disabled={!!readingFiles || (!input.trim() && attachments.length === 0)}
-                    className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--bd)] hover:bg-[var(--panel-2)] disabled:opacity-25 disabled:hover:bg-transparent text-[var(--txt)] transition-colors ml-0.5"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--txt)] text-[var(--bg)] hover:opacity-80 disabled:opacity-25 transition-opacity ml-0.5"
                     title="Send"
                     aria-label="Send message"
                   >
@@ -3984,13 +3948,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 )}
               </div>
             </div>
-            {/* Usage sits inside the composer row; only an empty chat gets a line
-                under the box. */}
-            {(!active || active.messages.length === 0) && (
-              <p className="mt-2 text-center text-[11px] text-[var(--txt-faint)]">
-                Alter can read files, browse the web, and remember what matters.
-              </p>
-            )}
           </div>
         </div>
       </main>

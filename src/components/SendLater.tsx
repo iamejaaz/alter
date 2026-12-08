@@ -69,16 +69,16 @@ export default function SendLater({ disabled, title, onPick }: Props) {
           setOpen((v) => !v);
         }}
         disabled={disabled}
-        className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--panel-2)] disabled:opacity-25 disabled:hover:bg-transparent text-[var(--txt-faint)] hover:text-[var(--txt)] transition-colors"
+        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--panel)] disabled:opacity-50 disabled:hover:bg-transparent"
         title={title ?? "Send later"}
         aria-label="Send later"
         aria-expanded={open}
       >
-        <IconClock />
+        <IconClock /> Send later
       </button>
       {open && (
-        <div className="absolute bottom-9 right-0 z-30 w-72 overflow-hidden rounded-xl border border-[var(--bd)] bg-[var(--modal)] text-[13px] shadow-xl">
-          <p className="px-3 pt-2.5 pb-1 text-[11px] text-[var(--txt-faint)]">Send later</p>
+        <div className="border-t border-[var(--bd-soft)] text-[13px]">
+
           {presets.map((p) => (
             <button
               key={p.label}

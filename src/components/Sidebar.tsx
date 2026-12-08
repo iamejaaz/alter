@@ -1,9 +1,9 @@
 import { live as reviewLive, verdictLabel } from "./ReviewPanel";
-import { useEffect, useState } from "react";
-import { Conversation, Project, ReviewRun, Routine } from "../lib/store";
+import { useEffect, useRef, useState } from "react";
+import { Conversation, IS_MAC, Project, ReviewRun, Routine } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
 import Logo from "./Logo";
-import { Chevron, IconChevronRight, IconClock, IconPlus, IconSearch, IconSettings } from "./Icons";
+import { Chevron, IconChevronRight, IconClock, IconFolder, IconPlus, IconSearch, IconSettings } from "./Icons";
 
 export interface BackgroundRun {
   runId: string;
@@ -69,7 +69,7 @@ function GroupHeader({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="group flex items-center gap-1.5 px-2 pt-3 pb-1 text-xs leading-[1.15] text-[var(--txt-faint)]">
+    <div className="group flex items-center gap-1.5 px-2 pt-3 pb-1 text-[12px] font-medium leading-4 text-[var(--txt-dim)]">
       <button onClick={onToggle} className="flex min-w-0 flex-1 items-center gap-1 text-left hover:text-[var(--txt)]" title={title || label} aria-expanded={!folded}>
         <span className="truncate">{label}</span>
         <span className={`shrink-0 transition-transform [&_svg]:h-3 [&_svg]:w-3 ${folded ? "" : "rotate-90 opacity-0 group-hover:opacity-100"}`} aria-hidden>
@@ -114,9 +114,12 @@ export default function Sidebar({
   reviewStatus = null,
   onHideReview,
 }: Props) {
+  const searchRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
   const [query, setQuery] = useState("");
   const [, setTick] = useState(0);
-  const running = Object.keys(jobs).length > 0;
+  const running = Object.keys(jobs).length > 0 || backgroundRuns.some((run) => !run.done);
   useEffect(() => {
     if (!running) return;
     const t = setInterval(() => setTick((n) => n + 1), 5000);
@@ -127,11 +130,13 @@ export default function Sidebar({
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; up: boolean; moving: boolean } | null>(null);
   useEffect(() => {
     if (!menu) return;
+    menuRef.current?.querySelector("button")?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopImmediatePropagation();
       setMenu(null);
+      trigger.current?.focus();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -231,29 +236,36 @@ export default function Sidebar({
       return next;
     });
   const renderSection = (s: Section) => {
-          const folded = collapsed.includes(s.key);
-          return (
-            <div key={s.key}>
-              <GroupHeader label={s.label} title={s.folder || s.label} folded={folded} onToggle={() => toggleGroup(s.key)}>
-                {s.folder !== undefined && onNewIn && (
-                  <button
-                    onClick={() => onNewIn(s.projectId ?? null, s.folder || undefined)}
-                    className="shrink-0 opacity-0 hover:text-[var(--txt)] group-hover:opacity-100 transition-opacity"
-                    title={`New chat in ${s.label}`}
-                    aria-label={`New chat in ${s.label}`}
-                  >
-                    <IconPlus />
-                  </button>
-                )}
-              </GroupHeader>
-              {!folded && <div className="space-y-0.5">{s.items.map(renderChat)}</div>}
-            </div>
-          );
+    const folded = !q && collapsed.includes(s.key);
+    return (
+      <div key={s.key}>
+        {q ? (
+          <p role="status" className="px-2 pb-1 pt-3 text-xs font-medium text-[var(--txt-dim)]">{s.label}</p>
+        ) : (
+          <GroupHeader label={s.label} title={s.folder || s.label} folded={folded} onToggle={() => toggleGroup(s.key)}>
+            {s.folder !== undefined && onNewIn && (
+              <button
+                onClick={() => onNewIn(s.projectId ?? null, s.folder || undefined)}
+                className="shrink-0 opacity-0 focus-visible:opacity-100 hover:text-[var(--txt)] group-hover:opacity-100 transition-opacity"
+                title={`New chat in ${s.label}`}
+                aria-label={`New chat in ${s.label}`}
+              >
+                <IconPlus />
+              </button>
+            )}
+          </GroupHeader>
+        )}
+        {!folded && <div className="space-y-0.5">{s.items.map(renderChat)}</div>}
+      </div>
+    );
   };
   // Every routine shows, even with no run yet, so the sidebar is the routine list.
   const routineRows = routines.map((r) => ({ routine: r, runs: runsByRoutine.get(r.id) ?? [] }));
 
-  const longJob = (id: string) => !!jobs[id] && Date.now() - jobs[id].since >= 10000;
+  const openChat = (id: string) => {
+    setQuery("");
+    onSelect(id);
+  };
   const renderChat = (c: Conversation) => (
     <div
       key={c.id}
@@ -262,32 +274,41 @@ export default function Sidebar({
           ? "bg-[var(--panel-2)] text-[var(--txt)]"
           : "text-[var(--txt-dim)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
       }`}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && editingId !== c.id && e.target === e.currentTarget) onSelect(c.id);
-      }}
-      onClick={() => editingId !== c.id && onSelect(c.id)}
-      onDoubleClick={() => startRename(c)}
     >
       {editingId === c.id ? (
         <input
           autoFocus
+          aria-label="Chat title"
           value={draftTitle}
           onChange={(e) => setDraftTitle(e.target.value)}
           onClick={(e) => e.stopPropagation()}
           onBlur={commitRename}
           onKeyDown={(e) => {
             if (e.key === "Enter") commitRename();
-            if (e.key === "Escape") setEditingId(null);
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              setEditingId(null);
+            }
           }}
           className="flex-1 min-w-0 bg-transparent border-b border-[var(--bd)] focus:border-zinc-500 text-[var(--txt)] focus:outline-none"
         />
       ) : (
-        <>
+        <button
+          className="flex min-h-6 min-w-0 flex-1 items-center rounded-md text-left"
+          aria-current={activeId === c.id ? "page" : undefined}
+          onClick={() => openChat(c.id)}
+          onDoubleClick={() => startRename(c)}
+          onKeyDown={(e) => {
+            if (e.key === "F2") {
+              e.preventDefault();
+              startRename(c);
+            }
+          }}
+        >
           {streamingIds.includes(c.id) && (
             <span
-              className={`mr-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt-dim)] animate-pulse ${longJob(c.id) ? "self-start mt-[7px]" : ""}`}
+              className="mr-2 h-2 w-2 shrink-0 rounded-full bg-indigo-500 motion-safe:animate-pulse"
               title="Running"
             />
           )}
@@ -299,9 +320,10 @@ export default function Sidebar({
             {q && !c.title.toLowerCase().includes(q) && (
               <span className="block truncate pb-0.5 text-[11px] leading-tight text-[var(--txt-faint)]">{snippet(c)}</span>
             )}
-            {longJob(c.id) && (
-              <span className="block truncate pb-0.5 text-[11px] leading-tight text-[var(--txt-faint)]" title={jobs[c.id].step}>
-                {jobs[c.id].step || "Thinking"} · {since(jobs[c.id].since)}
+            {streamingIds.includes(c.id) && jobs[c.id] && (
+              <span className="flex gap-2 pb-1 text-[11px] leading-4 text-[var(--txt-dim)]" title={jobs[c.id].step}>
+                <span className="min-w-0 flex-1 truncate">{jobs[c.id].step || "Thinking"}</span>
+                <span className="shrink-0 tabular-nums">{since(jobs[c.id].since)}</span>
               </span>
             )}
           </span>
@@ -313,31 +335,48 @@ export default function Sidebar({
           {c.unread && c.id !== activeId && !streamingIds.includes(c.id) && (
             <span className="ml-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt)]" title="New reply" />
           )}
-        </>
+        </button>
       )}
       <button
         onClick={(e) => {
           e.stopPropagation();
+          trigger.current = e.currentTarget;
           const r = e.currentTarget.getBoundingClientRect();
-          const up = r.bottom + 240 > window.innerHeight;
+          const up = r.top > window.innerHeight - r.bottom;
           setMenu((cur) =>
             cur?.id === c.id ? null : { id: c.id, x: r.right, y: up ? window.innerHeight - r.top + 4 : r.bottom + 4, up, moving: false }
           );
         }}
-        className={`ml-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] transition-opacity ${
-          menu?.id === c.id ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+        className={`ml-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] transition-opacity ${
+          menu?.id === c.id || activeId === c.id ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
         }`}
         title="More"
+        aria-expanded={menu?.id === c.id}
         aria-label={`More actions for ${c.title}`}
       >
-        ⋮
+        <span aria-hidden="true" className="pb-1 font-semibold tracking-wider">…</span>
       </button>
       {menu?.id === c.id && (
         <>
           <div className="fixed inset-0 z-30" onClick={(e) => { e.stopPropagation(); setMenu(null); }} />
           <div
-            className="fixed z-40 w-48 -translate-x-full rounded-lg border border-[var(--bd)] bg-[var(--modal)] py-1 shadow-2xl"
-            style={menu.up ? { left: menu.x, bottom: menu.y } : { left: menu.x, top: menu.y }}
+            ref={menuRef}
+            role="group"
+            aria-label={menu.moving ? "Move to project" : "Chat actions"}
+            onKeyDown={(e) => {
+              if (e.key === "Tab") {
+                setMenu(null);
+                trigger.current?.focus();
+                return;
+              }
+              if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+              e.preventDefault();
+              const buttons = Array.from(e.currentTarget.querySelectorAll("button"));
+              const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+              buttons[(index + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+            }}
+            className="fixed z-40 w-48 overflow-y-auto -translate-x-full rounded-lg border border-[var(--bd)] bg-[var(--modal)] py-1 shadow-2xl"
+            style={{ left: menu.x, [menu.up ? "bottom" : "top"]: menu.y, maxHeight: `calc(100vh - ${menu.y + 8}px)` }}
             onClick={(e) => e.stopPropagation()}
           >
             {menu.moving ? (
@@ -377,7 +416,7 @@ export default function Sidebar({
                 <button
                   onClick={async () => {
                     setMenu(null);
-                    if (await confirmDialog(`Delete "${c.title}"? This can't be undone.`)) onDelete(c.id);
+                    if (await confirmDialog(`Delete "${c.title}"? This can't be undone.`, { destructive: true, confirmLabel: "Delete" })) onDelete(c.id);
                   }}
                   className={`${menuItem} text-red-400`}
                 >
@@ -392,7 +431,7 @@ export default function Sidebar({
   );
 
   return (
-    <aside className="w-64 shrink-0 flex flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
+    <aside aria-label="Chat sidebar" className="w-64 max-[800px]:w-56 shrink-0 flex flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
       <div data-tauri-drag-region className="h-12 flex items-end px-4 pb-1 pl-20">
         <div className="flex items-center gap-2 pointer-events-none">
           <Logo size={18} />
@@ -400,16 +439,61 @@ export default function Sidebar({
         </div>
       </div>
 
-      <div className="space-y-2 px-3 pt-2 pb-2">
-        <div className="flex items-center gap-1">
-          <div className="relative flex-1">
+      <div className="flex flex-col gap-1.5 px-3 pt-2">
+        <button
+          onClick={() => { setQuery(""); onNew(); }}
+          className="flex h-8 w-full items-center gap-2 rounded-lg bg-[var(--panel-2)] px-2 text-[13px] font-medium text-[var(--txt)] transition-colors hover:bg-[var(--bd)]"
+        >
+          <IconPlus />
+          New chat
+          <kbd aria-hidden="true" className="ml-auto font-sans text-xs font-normal text-[var(--txt-dim)]">{IS_MAC ? "⌘N" : "Ctrl+N"}</kbd>
+        </button>
+        <div className="relative">
+          <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--txt-faint)]">
+            <IconSearch />
+          </span>
+          <input
+            ref={searchRef}
+            aria-label="Search chats"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === "Enter" && q && filtered.length) {
+                e.preventDefault();
+                openChat(filtered[0].id);
+              }
+              if (e.key === "Escape" && query) {
+                e.preventDefault();
+                e.stopPropagation();
+                setQuery("");
+              }
+            }}
+            placeholder="Search chats…"
+            className="h-7 w-full rounded-lg bg-[var(--panel)] border border-[var(--bd)] pl-8 pr-7 text-[13px] text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none focus:border-[var(--txt-faint)]"
+          />
+          {query && (
+            <button
+              onClick={() => { setQuery(""); searchRef.current?.focus(); }}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 px-1 text-[var(--txt-faint)] hover:text-[var(--txt)]"
+              title="Clear search"
+              aria-label="Clear search"
+            >
+              ×
+            </button>
+          )}
+        </div>
+        <div className="relative mt-1 border-b border-[var(--bd-soft)] pb-1.5">
+          <div className="relative">
+            <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--txt-dim)] [&_svg]:h-4 [&_svg]:w-4"><IconFolder /></span>
             <select
               value={activeProjectId ?? ""}
               onChange={(e) => {
+                setQuery("");
                 if (e.target.value === "__new__") onNewProject();
                 else onSelectProject(e.target.value || null);
               }}
-              className="h-7 w-full appearance-none rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-2 pr-6 text-[13px] text-[var(--txt)] focus:outline-none cursor-pointer"
+              className="h-7 w-full cursor-pointer appearance-none truncate rounded-md pl-8 pr-6 text-[13px] font-medium text-[var(--txt)] bg-transparent hover:bg-[var(--panel-2)]"
               title="Project"
             >
               <option value="">All chats</option>
@@ -423,47 +507,12 @@ export default function Sidebar({
             <Chevron />
           </div>
         </div>
-        <button
-          onClick={onNew}
-          className="flex h-7 w-full items-center justify-center gap-2 rounded-lg bg-[var(--panel)] hover:bg-[var(--panel-2)] border border-[var(--bd)] px-3 text-[13px] text-[var(--txt)] transition-colors"
-        >
-          <IconPlus />
-          New chat
-        </button>
-        <div className="relative">
-          <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--txt-faint)]">
-            <IconSearch />
-          </span>
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && query) {
-                e.preventDefault();
-                e.stopPropagation();
-                setQuery("");
-              }
-            }}
-            placeholder="Search chats…"
-            className="h-7 w-full rounded-lg bg-[var(--panel)] border border-[var(--bd)] pl-8 pr-7 text-[13px] text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none focus:border-[var(--txt-faint)]"
-          />
-          {query && (
-            <button
-              onClick={() => setQuery("")}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 px-1 text-[var(--txt-faint)] hover:text-[var(--txt)]"
-              title="Clear search"
-              aria-label="Clear search"
-            >
-              ×
-            </button>
-          )}
-        </div>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-2 pb-4">
+      <nav aria-label="Chats" className="flex-1 overflow-y-auto px-2 pb-4">
         {!q && backgroundRuns.length > 0 && (
           <div>
-            <div className="group flex items-center px-2 pt-3 pb-1 text-xs leading-[1.15] text-[var(--txt-faint)]">
+            <div className="group flex items-center px-2 pt-3 pb-1 text-[12px] font-medium leading-4 text-[var(--txt-dim)]">
               <span className="flex-1">
                 {backgroundRuns.some((r) => !r.done) ? `Running now · ${backgroundRuns.filter((r) => !r.done).length}` : "Recent runs"}
               </span>
@@ -478,21 +527,22 @@ export default function Sidebar({
                 <div
                   key={r.runId}
                   className="group flex min-h-7 items-center gap-2 rounded-lg px-2 py-1 text-[13px] cursor-pointer text-[var(--txt-dim)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
-                  onClick={() => onOpenRun?.(r.runId)}
                   title={r.error || r.step || r.label}
                 >
-                  <span className="flex w-2 shrink-0 justify-center">
-                    {!r.done ? (
-                      <span className="h-1.5 w-1.5 rounded-full bg-[var(--txt-dim)] animate-pulse" />
-                    ) : (
-                      <span className={`text-[10px] ${r.error ? "text-red-400" : "text-[var(--txt-faint)]"}`}>{r.error ? "✕" : "✓"}</span>
-                    )}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className={`block truncate ${r.done ? "" : "text-[var(--txt)]"}`}>{r.label}</span>
-                    {!r.done && <span className="block truncate text-[11px] text-[var(--txt-faint)]">{r.step || "Starting"}</span>}
-                  </span>
-                  <span className="shrink-0 text-[11px] tabular-nums text-[var(--txt-faint)] group-hover:hidden">{since(r.startedAt)}</span>
+                  <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => onOpenRun?.(r.runId)}>
+                    <span className="flex w-2 shrink-0 justify-center">
+                      {!r.done ? (
+                        <span className="h-1.5 w-1.5 rounded-full bg-[var(--txt-dim)] animate-pulse" />
+                      ) : (
+                        <span className={`text-[10px] ${r.error ? "text-red-400" : "text-[var(--txt-faint)]"}`}>{r.error ? "✕" : "✓"}</span>
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className={`block truncate ${r.done ? "" : "text-[var(--txt)]"}`}>{r.label}</span>
+                      {!r.done && <span className="block truncate text-[11px] text-[var(--txt-faint)]">{r.step || "Starting"}</span>}
+                    </span>
+                    <span className="shrink-0 text-[11px] tabular-nums text-[var(--txt-faint)] group-hover:hidden">{since(r.startedAt)}</span>
+                  </button>
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -517,9 +567,9 @@ export default function Sidebar({
                 const activeHere = runs.some((x) => x.id === activeId);
                 const running = runs.some((x) => streamingIds.includes(x.id));
                 return (
-                  <div
+                  <button
                     key={routine.id}
-                    className={`group flex h-7 items-center rounded-lg px-2 text-[13px] cursor-pointer transition-colors ${
+                    className={`group flex h-7 w-full items-center rounded-lg px-2 text-left text-[13px] cursor-pointer transition-colors ${
                       activeHere
                         ? "bg-[var(--panel-2)] text-[var(--txt)]"
                         : "text-[var(--txt-dim)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
@@ -534,7 +584,7 @@ export default function Sidebar({
                     {runs.length > 0 && (
                       <span className="ml-1.5 text-[10px] text-[var(--txt-faint)]">{runs.length}</span>
                     )}
-                  </div>
+                  </button>
                 );
               })}
             </div>}
@@ -545,7 +595,7 @@ export default function Sidebar({
             <GroupHeader label="PR reviews" folded={collapsed.includes("reviews")} onToggle={() => toggleGroup("reviews")}>
               <button
                 onClick={() => onOpenReviews?.(null)}
-                className="shrink-0 opacity-0 hover:text-[var(--txt)] group-hover:opacity-100 transition-opacity"
+                className="shrink-0 opacity-0 focus-visible:opacity-100 hover:text-[var(--txt)] group-hover:opacity-100 transition-opacity"
                 title="All server reviews"
               >
                 All
@@ -553,33 +603,34 @@ export default function Sidebar({
             </GroupHeader>
             {!collapsed.includes("reviews") && <div className="space-y-0.5">
               {!reviewRuns.length && (
-                <p onClick={() => onOpenReviews?.(null)} className="cursor-pointer truncate px-2 text-[12px] text-[var(--txt-faint)]">
+                <button onClick={() => onOpenReviews?.(null)} className="cursor-pointer truncate px-2 text-[12px] text-[var(--txt-faint)]">
                   {reviewStatus}
-                </p>
+                </button>
               )}
               {reviewRuns.slice(0, 5).map((r) => (
                 <div
                   key={r.name}
-                  onClick={() => onOpenReviews?.(r.name)}
                   title={r.title}
-                  className={`group flex h-7 items-center rounded-lg px-2 text-[13px] cursor-pointer transition-colors ${
+                  className={`group flex h-7 w-full items-center rounded-lg px-2 text-left text-[13px] cursor-pointer transition-colors ${
                     reviewSelected === r.name
                       ? "bg-[var(--panel-2)] text-[var(--txt)]"
                       : "text-[var(--txt-dim)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
                   }`}
                 >
-                  {reviewLive(r) && <span className="mr-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt-dim)] animate-pulse" />}
-                  <span className="flex-1 truncate">
-                    #{r.pr} {r.title}
-                  </span>
-                  <span className="ml-1.5 shrink-0 text-[10px] text-[var(--txt-faint)] group-hover:hidden">{reviewLive(r) ? r.status : verdictLabel(r.verdict) || r.status}</span>
+                  <button className="flex min-w-0 flex-1 items-center text-left" onClick={() => onOpenReviews?.(r.name)}>
+                    {reviewLive(r) && <span className="mr-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt-dim)] animate-pulse" />}
+                    <span className="flex-1 truncate">
+                      #{r.pr} {r.title}
+                    </span>
+                    <span className={`ml-1.5 shrink-0 text-[11px] text-[var(--txt-dim)] ${!reviewLive(r) && onHideReview ? "group-hover:hidden group-focus-within:hidden" : ""}`}>{reviewLive(r) ? r.status : verdictLabel(r.verdict) || r.status}</span>
+                  </button>
                   {!reviewLive(r) && onHideReview && (
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         onHideReview(r.name);
                       }}
-                      className="ml-1.5 shrink-0 text-[11px] text-[var(--txt-faint)] opacity-0 hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100"
+                      className="ml-1.5 hidden shrink-0 text-[11px] text-[var(--txt-dim)] hover:text-[var(--txt)] group-hover:block group-focus-within:block"
                       title="Remove from the list"
                     >
                       Remove
@@ -619,7 +670,7 @@ export default function Sidebar({
             className="mt-1 flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] transition-colors"
           >
             <span>Command palette</span>
-            <kbd className="rounded border border-[var(--bd)] px-1 font-sans text-[10px]">⌘K</kbd>
+            <kbd className="rounded border border-[var(--bd)] px-1 font-sans text-[10px]">{IS_MAC ? "⌘K" : "Ctrl+K"}</kbd>
           </button>
         )}
       </div>

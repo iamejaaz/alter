@@ -1,5 +1,9 @@
 # Chat
 
+Select the chat title to change its folder or project. **Browser** opens the agent browser alongside the conversation. A narrow split view folds away the sidebar until you close the panel. Export is in the command palette (⌘K on Mac).
+
+The model name opens connection, model, reasoning and context details. The **+** menu contains attachments and scheduling. Type `/` for commands or `@` for a Claude Code session.
+
 ## Modes
 
 The composer has a mode menu. It is a global setting and applies to the next turn of any chat.
@@ -38,7 +42,8 @@ A chat keeps running when you switch to another chat or hide the window.
 
 - The composer shows the current action, step count and elapsed time. It flags a minute without a visible update and distinguishes questions and approvals from active work.
 - Claude Code and Codex report agent activity above the composer. Expand the list to see each task, step or result. Codex updates come from collaboration events. The last reported results remain until the next task.
-- Once it has run for 10 seconds, its sidebar row shows the current step and how long it has been running, for example `Browser: open labs.google/flow · 3m`. Quick replies keep a one line row. The time refreshes every 5 seconds.
+- The sidebar shows the current step and elapsed time as soon as a chat starts. Press Enter in search to open the first match. Press F2 on a chat to rename it. Use arrow keys in the chat menu and Escape to close it.
+- Expand the step count in a reply to inspect activity, newest first. The list remains available after completion. Select **Show earlier steps** for another 50 entries.
 - Steps from connectors read as `<connector>: <tool>`. Browser steps read as plain actions: open, click, type, screenshot, read the page.
 - When it finishes and you are not looking at that chat, the chat is marked unread, and if it ran for 20 seconds or more Alter sends a notification with how long it took. Mute a chat from its row menu to stop the notification.
 
@@ -61,7 +66,7 @@ While any chat is running, Alter keeps the Mac from idle sleeping (`caffeinate -
 
 ## Send later
 
-The clock beside Send schedules the typed message:
+Choose **+** and **Send later** to schedule the typed message.
 
 - Presets: In 30 minutes, In 1 hour, Tomorrow morning (9:00). Or pick a day and a time and press the button, which reads "Send today at 3:10 PM".
 - The message waits in the chat as a dashed bubble with **Send now**, **Edit** and ×. The sidebar shows a clock on that chat.
@@ -172,7 +177,7 @@ Settings, Connectors. MCP servers that give Claude Code and Codex chats extra to
 
 ## Attachments and artifacts
 
-Attach with the paperclip, paste, or drag files from Finder or another app onto the chat. A dashed "Drop to attach" frame shows while you drag. The window setting `dragDropEnabled: false` in `src-tauri/tauri.conf.json` is what lets the page receive those drops; turning it back on breaks drag and drop.
+Choose **+** and **Attach images or files**, paste, or drag files from Finder or another app onto the chat. A dashed "Drop to attach" frame shows while you drag. The window setting `dragDropEnabled: false` in `src-tauri/tauri.conf.json` is what lets the page receive those drops; turning it back on breaks drag and drop.
 
 Images are saved to disk under the app data folder, PDFs and text files are read in. HTML and SVG the model produces open in the artifact side panel.
 

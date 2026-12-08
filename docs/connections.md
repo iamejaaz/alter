@@ -55,7 +55,7 @@ A connection with base URL `codex://local`. Alter runs `codex app-server` over s
 
 ## Switching connection for a chat
 
-Use the connection menu in the composer. It changes that chat only and is remembered on it. A message scheduled or queued into a chat you are not looking at uses that chat's own connection.
+Click the model name beside Send, then choose **Connection**. The same menu shows the available models, reasoning effort and context usage. It changes that chat only and is remembered on it. A message scheduled or queued into a chat you are not looking at uses that chat's own connection.
 
 ## Deleting a connection
 

@@ -41,8 +41,8 @@
   --hl-title: #8250df;
   --hl-attr: #953800;
   --hl-type: #116329;
-  --bg: #f7f7f8;
-  --sidebar: rgba(0, 0, 0, 0.03);
+  --bg: #ffffff;
+  --sidebar: #f5f5f6;
   --panel: rgba(0, 0, 0, 0.04);
   --panel-2: rgba(0, 0, 0, 0.08);
   --bd: rgba(0, 0, 0, 0.12);
@@ -50,7 +50,7 @@
   --txt: #18181b;
   --txt-dim: #52525b;
   --txt-faint: #71717a;
-  --user-bubble: #e4e4e7;
+  --user-bubble: #f0f0f2;
   --composer: #ffffff;
   --modal: #ffffff;
   --input: #f1f1f3;
@@ -196,5 +196,35 @@ input {
   .alter-lobe-a,
   .alter-lobe-b {
     animation: none;
+  }
+}
+
+.chat-composer {
+  box-shadow: 0 2px 5px rgb(0 0 0 / 4%), 0 8px 22px rgb(0 0 0 / 4%);
+}
+.chat-composer:focus-within {
+  border-color: color-mix(in srgb, var(--txt) 28%, transparent);
+}
+
+.model-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 38px;
+  padding: 0 6px 0 10px;
+}
+.model-option > span:first-child {
+  flex-shrink: 0;
+  color: var(--txt-dim);
+}
+.model-option select {
+  color: var(--txt);
+}
+
+@media (max-width: 850px) {
+  .alter-shell main + aside {
+    min-width: 0;
+    width: 45%;
   }
 }
