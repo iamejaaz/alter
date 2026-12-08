@@ -47,6 +47,8 @@ A connection with base URL `codex://local`. Alter runs `codex app-server` over s
 
 **Modes:** Auto maps to `approvalPolicy: never` with full access, Ask first to `untrusted` with workspace write, Plan and Chat only to read only. Questions and approvals show as cards.
 
+**Models:** the composer loads the available model list from Codex app-server. Pick **Default** to let Codex choose, or select an available model for this chat.
+
 ## Switching connection for a chat
 
 Use the connection menu in the composer. It changes that chat only and is remembered on it. A message scheduled or queued into a chat you are not looking at uses that chat's own connection.

@@ -129,6 +129,8 @@ import {
   claudeInterrupt,
   cliLogin,
   codexChat,
+  codexInterrupt,
+  codexModels,
   extractMemories,
   streamChat,
   SUMMARY_PROMPT,
@@ -366,6 +368,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [openRun, setOpenRun] = useState<string | null>(null);
   const paneDismissed = useRef(false);
   const [jobs, setJobs] = useState<Record<string, { since: number; step?: string }>>({});
+  const [now, setNow] = useState(Date.now());
   const dragDepth = useRef(0);
   const [preview, setPreview] = useState<string | null>(null);
   const [artifact, setArtifact] = useState<ArtifactType | null>(null);
@@ -377,6 +380,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     () => (localStorage.getItem("alter.theme") as "system" | "light" | "dark") || "system"
   );
   const abortsRef = useRef<Record<string, AbortController>>({}); // one per streaming conversation
+  const codexRunsRef = useRef<Record<string, string>>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -1236,6 +1240,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setInflight(convId!, false);
       setStreamingIds((ids) => ids.filter((x) => x !== convId));
       delete abortsRef.current[convId!];
+      delete codexRunsRef.current[convId!];
       delete streamCtlsRef.current[convId!];
     };
 
@@ -1245,6 +1250,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (isLocalAgentUrl(settings.baseUrl)) {
       try {
         const onCodex = isCodexUrl(settings.baseUrl);
+        const runId = onCodex ? newId() : "";
+        if (onCodex) codexRunsRef.current[convId!] = runId;
+        setJobs((j) => ({ ...j, [convId!]: { ...j[convId!], step: "Thinking" } }));
         const here = conversations.find((c) => c.id === convId);
         const prior = (onCodex ? here?.codexThreadId : here?.claudeSessionId) ?? null;
         // Teach-once: inject Alter's remembered facts into a new Claude Code session,
@@ -1319,6 +1327,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             ccImages,
             workDir,
             convId,
+            runId,
             prior,
             settings.model,
             settings.effort ?? null,
@@ -1428,6 +1437,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       let interrupted = false;
       for (let round = 0; ; round++) {
         if (controller.signal.aborted) break;
+        setJobs((j) => ({ ...j, [convId!]: { ...j[convId!], step: "Thinking" } }));
         roundPartial = "";
         let result: ChatResult;
         try {
@@ -1575,6 +1585,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }
           if (controller.signal.aborted) break;
           stepCount++;
+          setJobs((j) => ({ ...j, [convId!]: { ...j[convId!], step: describeToolCall(tc.function.name, tc.function.arguments) } }));
           let output: string;
           const sig = `${tc.function.name}:${JSON.stringify(args)}`;
           const before = seen.get(sig);
@@ -1722,10 +1733,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const interrupt = (cid: string, immediate: boolean) => {
     if (!abortsRef.current[cid]) return;
     interruptsRef.current[cid] = true;
-    if (isClaudeCodeUrl(settings.baseUrl)) claudeInterrupt(cid);
-    else if (isCodexUrl(settings.baseUrl)) {
+    const connection = settingsFor(cid);
+    if (isClaudeCodeUrl(connection.baseUrl)) claudeInterrupt(cid);
+    else if (isCodexUrl(connection.baseUrl)) {
       if (immediate) abortsRef.current[cid]?.abort();
-    } else if (immediate) streamCtlsRef.current[cid]?.abort();
+      else {
+        const runId = codexRunsRef.current[cid];
+        if (runId) void codexInterrupt(cid, runId).catch(() => {});
+      }
+    } else streamCtlsRef.current[cid]?.abort();
   };
 
   // Auto-send queued messages once their conversation finishes generating.
@@ -2092,6 +2108,25 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (activeId) updateConversation(activeId, (c) => ({ ...c, model }));
   };
   const [seenClaudeModels, setSeenClaudeModels] = useState<string[]>([]);
+  const [codexCatalog, setCodexCatalog] = useState<{ id: string; displayName?: string; isDefault?: boolean }[]>([]);
+  useEffect(() => {
+    if (!streamingIds.length) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 5000);
+    return () => window.clearInterval(timer);
+  }, [streamingIds.length > 0]);
+  useEffect(() => {
+    if (!isCodexUrl(settings.baseUrl)) {
+      setCodexCatalog([]);
+      return;
+    }
+    let current = true;
+    void codexModels().then((models) => {
+      if (current) setCodexCatalog(models.filter((m) => m.id));
+    }).catch(() => {
+      if (current) setCodexCatalog([]);
+    });
+    return () => { current = false; };
+  }, [settings.baseUrl]);
   useEffect(() => {
     void invoke<string[]>("claude_models").then(setSeenClaudeModels).catch(() => {});
   }, [settings.model]);
@@ -3451,6 +3486,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 updateConversation(activeId, (c) => ({ ...c, prsHidden: [...(c.prsHidden ?? []), key] }))
               }
             />
+            {activeStreaming && active && (() => {
+              const job = jobs[active.id];
+              const elapsed = Math.max(0, Math.floor((now - (job?.since ?? now)) / 1000));
+              const duration = elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${String(elapsed % 60).padStart(2, "0")}s`;
+              return (
+                <div className="mb-2 flex min-w-0 items-center gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-3 py-1.5 text-xs text-[var(--txt-dim)]">
+                  <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--txt-faint)]" />
+                  <span role="status" aria-live="polite" className="min-w-0 flex-1 truncate" title={job?.step || "Thinking"}>Working · {job?.step || "Thinking"}</span>
+                  <span aria-hidden="true" className="shrink-0 tabular-nums">{duration}</span>
+                </div>
+              );
+            })()}
             <div className="rounded-2xl border border-[var(--bd)] bg-[var(--composer)] shadow-sm transition-colors focus-within:border-[var(--txt-faint)]">
               {attachments.length > 0 && (
                 <div className="flex flex-wrap gap-2 px-3 pt-3">
@@ -3691,7 +3738,25 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     title="Claude Code model"
                   />
                 )}
-                {!claudeCodeActive && presetModels.length > 1 && (
+                {isCodexUrl(settings.baseUrl) && (() => {
+                  const models = [...codexCatalog].sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault));
+                  const options = [
+                    { value: "codex", label: "Default" },
+                    ...models.map((m) => ({ value: m.id, label: m.displayName || m.id })),
+                    ...(settings.model && settings.model !== "codex" && !models.some((m) => m.id === settings.model)
+                      ? [{ value: settings.model, label: settings.model }]
+                      : []),
+                  ];
+                  return (
+                    <ComposerSelect
+                      value={settings.model || "codex"}
+                      onChange={setClaudeModel}
+                      options={options}
+                      title={codexCatalog.length ? "Codex model" : "Codex model · loading available models"}
+                    />
+                  );
+                })()}
+                {!claudeCodeActive && !isCodexUrl(settings.baseUrl) && presetModels.length > 1 && (
                   <ComposerSelect
                     value={settings.model}
                     onChange={setClaudeModel}

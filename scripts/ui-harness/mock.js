@@ -8,6 +8,8 @@
   }
   const CHATS = JSON.stringify(window.__HARNESS_CHATS__ || []);
   const callbacks = new Map();
+  const codexChannels = new Map();
+  const codexInterrupted = new Set();
   let nextId = 1;
   const log = [];
   window.__HARNESS_LOG__ = log;
@@ -19,6 +21,10 @@
     update_now: () => "Checking for a new version.",
     list_claude_skills: () => [],
     claude_models: () => ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+    codex_models: () => [
+      { id: "gpt-6.1-sol", displayName: "GPT-6.1 Sol", isDefault: true },
+      { id: "gpt-6.1-astra", displayName: "GPT-6.1 Astra", isDefault: false },
+    ],
     claude_mcp_servers: () => [],
     peers_list: () => [],
     review_runs: (a) => {
@@ -40,7 +46,16 @@
     },
     stream_chat: (a) => replay("stream_chat", a) ?? fakeModel(a),
     claude_code: (a) => replay("claude_code", a),
-    codex_chat: (a) => replay("codex_chat", a),
+    codex_chat: (a) => {
+      codexInterrupted.delete(a.convId);
+      codexChannels.set(a.convId, callbacks.get(a.onChunk?.id));
+      return replay("codex_chat", a);
+    },
+    codex_interrupt: (a) => {
+      codexInterrupted.add(a.convId);
+      codexChannels.get(a.convId)?.(JSON.stringify({ method: "turn/completed", params: { turn: { status: "interrupted" } } }));
+      return null;
+    },
     cancel_chat: (a) => {
       cancelled.add(a.id);
       return null;
@@ -105,6 +120,7 @@
       for (const [delay, line] of turn) {
         if (cancelled.has(a.id)) break;
         await sleep(delay);
+        if (cmd === "codex_chat" && codexInterrupted.has(a.convId)) break;
         ch && ch({ message: line, index: index++ });
       }
       cancelled.delete(a.id);

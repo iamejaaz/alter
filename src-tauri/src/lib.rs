@@ -166,6 +166,25 @@ impl ChatCancel {
     }
 }
 
+#[derive(Default)]
+pub struct ChatInterrupt(pub Mutex<std::collections::HashMap<String, String>>);
+
+impl ChatInterrupt {
+    fn request(&self, id: &str, run_id: &str) {
+        if let Ok(mut s) = self.0.lock() {
+            s.insert(id.to_string(), run_id.to_string());
+        }
+    }
+    fn clear(&self, id: &str) {
+        if let Ok(mut s) = self.0.lock() {
+            s.remove(id);
+        }
+    }
+    fn requested(&self, id: &str, run_id: &str) -> bool {
+        self.0.lock().map(|s| s.get(id).is_some_and(|active| active == run_id)).unwrap_or(false)
+    }
+}
+
 // One warm, long-lived Claude Code process per conversation, keyed by conv id.
 // Kept alive between messages so follow-up turns skip the cold start + cache rebuild.
 // Each conversation has its own slot lock, so two chats can stream at the same time
@@ -299,6 +318,11 @@ async fn claude_close(
 #[tauri::command]
 fn cancel_chat(state: tauri::State<ChatCancel>, id: String) {
     state.request(&id);
+}
+
+#[tauri::command]
+fn codex_interrupt(state: tauri::State<ChatInterrupt>, conv_id: String, run_id: String) {
+    state.request(&conv_id, &run_id);
 }
 
 #[tauri::command]
@@ -1246,10 +1270,12 @@ async fn codex_result(lines: &mut CodexLines, id: u64, cancel: &ChatCancel, conv
 async fn codex_chat(
     app: tauri::AppHandle,
     cancel: tauri::State<'_, ChatCancel>,
+    interrupt: tauri::State<'_, ChatInterrupt>,
     replies: tauri::State<'_, AskReplies>,
     prompt: String,
     cwd: Option<String>,
     conv_id: String,
+    run_id: String,
     session_id: Option<String>,
     model: Option<String>,
     effort: Option<String>,
@@ -1261,6 +1287,7 @@ async fn codex_chat(
 ) -> Result<(), String> {
     use tokio::io::{AsyncBufReadExt, BufReader};
     cancel.clear(&conv_id);
+    interrupt.clear(&conv_id);
     replies.take(&conv_id);
     let bin = local_cli::find("codex").ok_or("Codex isn't installed. Settings, Connections, Codex has an Install button.")?;
     let dir = cwd
@@ -1369,9 +1396,21 @@ async fn codex_chat(
         }
         codex_send(&mut stdin, serde_json::json!({ "id": 4, "method": "turn/start", "params": turn })).await?;
 
+        let mut turn_id: Option<String> = None;
+        let mut interrupt_sent = false;
         loop {
             if cancel.is_cancelled(&conv_id) {
                 return Ok(false);
+            }
+            if !interrupt_sent && interrupt.requested(&conv_id, &run_id) {
+                if let Some(id) = turn_id.as_ref() {
+                    codex_send(
+                        &mut stdin,
+                        serde_json::json!({ "id": 5, "method": "turn/interrupt", "params": { "threadId": thread_id, "turnId": id } }),
+                    )
+                    .await?;
+                    interrupt_sent = true;
+                }
             }
             for reply in replies.take(&conv_id) {
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(&reply) {
@@ -1386,8 +1425,17 @@ async fn codex_chat(
             };
             let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
             let method = v.get("method").and_then(|m| m.as_str()).unwrap_or("");
+            if method == "turn/started" {
+                turn_id = v["params"]["turn"]["id"].as_str().map(str::to_string);
+                continue;
+            }
             if method.is_empty() {
-                if v.get("id").and_then(|x| x.as_u64()) == Some(4) {
+                let reply_id = v.get("id").and_then(|x| x.as_u64());
+                if reply_id == Some(5) {
+                    interrupt_sent = true;
+                    continue;
+                }
+                if reply_id == Some(4) {
                     if let Some(e) = v.get("error") {
                         return Err(e.get("message").and_then(|m| m.as_str()).unwrap_or("Codex refused the request.").to_string());
                     }
@@ -1420,6 +1468,47 @@ async fn codex_chat(
     }
 }
 
+
+#[tauri::command]
+async fn codex_models() -> Result<Vec<serde_json::Value>, String> {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let bin = local_cli::find("codex").ok_or("Codex isn't installed.")?;
+    let mut child = tokio::process::Command::from(own_group(agent_cmd(&bin)))
+        .args(["app-server"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| format!("Couldn't start Codex ({e})"))?;
+    if let Some(pid) = child.id() {
+        children::track(pid);
+    }
+    let outcome = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        let mut stdin = child.stdin.take().ok_or("Codex gave no input stream")?;
+        let stdout = child.stdout.take().ok_or("Codex gave no output stream")?;
+        let mut lines = BufReader::new(stdout).lines();
+        let cancel = ChatCancel::default();
+        codex_send(
+            &mut stdin,
+            serde_json::json!({ "id": 1, "method": "initialize", "params": { "clientInfo": { "name": "alter", "title": "Alter", "version": env!("CARGO_PKG_VERSION") } } }),
+        )
+        .await?;
+        codex_result(&mut lines, 1, &cancel, "models").await?;
+        codex_send(&mut stdin, serde_json::json!({ "method": "initialized" })).await?;
+        codex_send(
+            &mut stdin,
+            serde_json::json!({ "id": 2, "method": "model/list", "params": { "limit": 100, "includeHidden": false } }),
+        )
+        .await?;
+        let result = codex_result(&mut lines, 2, &cancel, "models").await?;
+        Ok(result["data"].as_array().cloned().unwrap_or_default())
+    })
+    .await
+    .unwrap_or_else(|_| Err("Codex model list timed out.".to_string()));
+    let _ = child.kill().await;
+    outcome
+}
 
 #[tauri::command]
 async fn claude_code(
@@ -2490,6 +2579,7 @@ pub fn run() {
         })
         .manage(browser::BrowserState::default())
         .manage(ChatCancel::default())
+        .manage(ChatInterrupt::default())
         .manage(ClaudeState::default())
         .manage(AskReplies::default())
         .manage(browser_pane::PaneState::default())
@@ -2508,6 +2598,8 @@ pub fn run() {
             write_file,
             notify,
             codex_chat,
+            codex_models,
+            codex_interrupt,
             local_cli::cli_status,
             local_cli::cli_login,
             local_cli::cli_login_terminal,

@@ -231,6 +231,8 @@ export const cliSetPath = (kind: "claude" | "codex", path: string | null) => inv
 export const cliLogin = (kind: "claude" | "codex") => invoke<string>("cli_login", { kind });
 export const cliLoginTerminal = (kind: "claude" | "codex") => invoke<void>("cli_login_terminal", { kind });
 export const codexCheck = () => invoke<string>("codex_check");
+export const codexModels = () => invoke<{ id: string; displayName?: string; isDefault?: boolean }[]>("codex_models");
+export const codexInterrupt = (convId: string, runId: string) => invoke("codex_interrupt", { convId, runId });
 
 export async function testConnection(settings: Settings): Promise<string> {
   if (isClaudeCodeUrl(settings.baseUrl)) {
@@ -398,6 +400,7 @@ export async function codexChat(
   images: { mediaType: string; data: string }[],
   cwd: string | null,
   convId: string,
+  runId: string,
   threadId: string | null,
   model: string | null,
   effort: string | null,
@@ -533,7 +536,7 @@ export async function codexChat(
   const onAbort = () => void invoke("cancel_chat", { id: convId }).catch(() => {});
   signal.addEventListener("abort", onAbort);
   try {
-    await invoke("codex_chat", { prompt, images, cwd, convId, sessionId: threadId, model, effort, permissionMode, identity: chatIdentity(), mcp: chatServers(), onChunk: channel });
+    await invoke("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, permissionMode, identity: chatIdentity(), mcp: chatServers(), onChunk: channel });
   } finally {
     signal.removeEventListener("abort", onAbort);
   }
