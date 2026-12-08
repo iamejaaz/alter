@@ -57,9 +57,9 @@ A clickable walkthrough of the whole app, built with frappe-ui: [sketch.netchamp
 
 Download the installer for your system from [Releases](https://github.com/iamejaaz/alter/releases/latest):
 
-- macOS (Apple Silicon): the `.dmg`
-- Windows: the `.msi` or the `-setup.exe`
-- Linux: the `.AppImage` or the `.deb`
+- macOS: choose `aarch64.dmg` for Apple Silicon or `x64.dmg` for Intel. Releases through v0.2.0 only include Apple Silicon.
+- Windows (x64): the `.msi` or the `-setup.exe`
+- Linux (amd64): the `.AppImage` or the `.deb`
 
 The installers aren't signed yet, so your system warns you the first time.
 
@@ -73,7 +73,9 @@ xattr -dr com.apple.quarantine /Applications/Alter.app
 
 **Linux.** Install the `.deb` with `sudo apt install ./Alter_*.deb`, or make the AppImage runnable with `chmod +x Alter_*.AppImage` and open it.
 
-**Mac only for now.** Auto update, dictation and keeping the computer awake during a chat work on macOS only. On Windows, messaging Claude Code sessions and opening a terminal to sign in a CLI aren't available yet, so run the command Alter shows in PowerShell. A downloaded install doesn't update itself yet: download the next release to update.
+**Updates.** Downloaded copies use [GitHub Releases](https://github.com/iamejaaz/alter/releases/latest). From v0.2.1, **Settings → General → View releases** opens that page. Download the installer for your system, quit Alter after your chats finish, and replace the previous version. New commits on `master` reach downloads only when a release is published. Mac builds installed from a local source checkout can rebuild automatically.
+
+**Platform support.** Dictation and keeping the computer awake during a chat work on macOS only. On Windows, messaging Claude Code sessions and opening a terminal to sign in a CLI aren't available yet, so run the command Alter shows in PowerShell.
 
 ## Quick start
 

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
-import { IS_MAC, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId } from "../lib/store";
+import { Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
 import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, codexCheck, testConnection } from "../lib/api";
 import { IconBlocks, IconBookmark, IconClock, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconPullRequest, IconSettings, IconSparkles } from "./Icons";
@@ -16,8 +16,9 @@ import Switch from "./Switch";
 import { confirmDialog } from "../lib/confirm";
 import { useEscapeHold } from "../lib/escape";
 
-function LocalAgentCard({ kind }: { kind: "claude" | "codex" }) {
+function LocalAgentCard({ kind, claudeApi }: { kind: "claude" | "codex"; claudeApi: boolean }) {
   const [status, setStatus] = useState<CliStatus | null>(null);
+  const [checkFailed, setCheckFailed] = useState(false);
   const [live, setLive] = useState<{ ok: boolean; msg: string } | "checking" | null>(null);
   const [signing, setSigning] = useState(false);
   const [loginUrl, setLoginUrl] = useState<string | null>(null);
@@ -25,8 +26,10 @@ function LocalAgentCard({ kind }: { kind: "claude" | "codex" }) {
   const name = kind === "claude" ? "Claude Code" : "Codex";
   const signingRef = useRef(false);
   const load = async () => {
+    setCheckFailed(false);
     const s = await cliStatus(kind).catch(() => null);
     setStatus(s);
+    setCheckFailed(!s);
     if (kind === "codex" && s?.installed) {
       setLive("checking");
       await codexCheck()
@@ -112,7 +115,7 @@ function LocalAgentCard({ kind }: { kind: "claude" | "codex" }) {
             </button>
           </>
         )}
-        {status?.installed && (
+        {status?.installed && !claudeApi && (
           <button
             onClick={signIn}
             disabled={signing}
@@ -122,7 +125,11 @@ function LocalAgentCard({ kind }: { kind: "claude" | "codex" }) {
           </button>
         )}
       </div>
-      {!status ? (
+      {checkFailed ? (
+        <p className="text-[13px] text-red-400">
+          Couldn’t check {name}. <button className="underline" onClick={() => void load()}>Retry</button>
+        </p>
+      ) : !status ? (
         <p className="text-[13px] text-[var(--txt-faint)]">Checking…</p>
       ) : !status.installed ? (
         <p className="text-[13px] text-red-400">
@@ -131,6 +138,8 @@ function LocalAgentCard({ kind }: { kind: "claude" | "codex" }) {
             Install opens Terminal on {kind === "claude" ? "Anthropic's installer" : "npm install -g @openai/codex"}. If it is installed somewhere else, use Locate and pick the {kind} file or the app.
           </span>
         </p>
+      ) : claudeApi ? (
+        <p className="text-[13px] text-[var(--txt-dim)]">Installed · {status.version}</p>
       ) : (
         <p className="text-[13px] text-[var(--txt-dim)]">
           <span className={signedIn ? (live === "checking" ? "text-[var(--txt-dim)]" : "text-green-400") : "text-red-400"}>
@@ -176,9 +185,9 @@ function LocalAgentCard({ kind }: { kind: "claude" | "codex" }) {
           </button>
         </p>
       )}
-      <p className="text-[13px] text-[var(--txt-faint)]">
+      {!claudeApi && <p className="text-[13px] text-[var(--txt-faint)]">
         Runs the <span className="font-mono">{kind}</span> CLI with your {kind === "claude" ? "Claude" : "ChatGPT"} plan, so there is no key or URL here.
-      </p>
+      </p>}
     </div>
   );
 }
@@ -249,7 +258,8 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
   const [light, setLight] = useState(() => document.documentElement.dataset.theme === "light");
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string; fixUrl?: string } | null>(null);
-  const [form, setForm] = useState<{ id: string; name: string; baseUrl: string; apiKey: string; model: string; isNew: boolean } | null>(null);
+  const [form, setForm] = useState<(Connection & { isNew: boolean; claudeApi: boolean; local: boolean }) | null>(null);
+  const [firstSaved, setFirstSaved] = useState(false);
   useEscapeHold(form !== null && tab === "connections");
   const [bridge, setBridge] = useState<{ port: number; token: string } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -287,12 +297,13 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
   const [browserNote, setBrowserNote] = useState<string | null>(null);
   const [openingBrowser, setOpeningBrowser] = useState(false);
   const [browserApp, setBrowserApp] = useState<string | null>(null);
-  const [version, setVersion] = useState<{ root: string; head: string } | null>(null);
+  type VersionInfo = { root: string; head: string; version: string; releases: boolean };
+  const [version, setVersion] = useState<VersionInfo | null>(null);
   const [updating, setUpdating] = useState(false);
   const [updateNote, setUpdateNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [updatePhase, setUpdatePhase] = useState("idle");
   useEffect(() => {
-    void invoke<{ root: string; head: string }>("app_version_info").then(setVersion).catch(() => {});
+    void invoke<VersionInfo>("app_version_info").then(setVersion).catch(() => {});
     const apply = (u: { phase?: string; text: string }) => {
       if (!u.phase) return;
       setUpdatePhase(u.phase);
@@ -313,6 +324,10 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
     setUpdating(true);
     setUpdateNote(null);
     try {
+      if (version?.releases) {
+        await invoke("open_external", { url: "https://github.com/iamejaaz/alter/releases/latest" });
+        return;
+      }
       const installed = await invoke<string>("update_now");
       if (!installed.startsWith("Auto update works")) return;
       const u = await invoke<{ ok: boolean; error?: string; updated?: boolean; head?: string; commits?: string[]; backend?: boolean; extension?: boolean; skills?: boolean; switchedFrom?: string }>("app_update");
@@ -328,7 +343,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
         ].filter(Boolean);
         setUpdateNote({ ok: true, text: `Updated to ${u.head}, ${n} new commit${n === 1 ? "" : "s"}.${moved}${after.length ? ` Next: ${after.join(", ")}.` : ""}` });
       }
-      void invoke<{ root: string; head: string }>("app_version_info").then(setVersion).catch(() => {});
+      void invoke<VersionInfo>("app_version_info").then(setVersion).catch(() => {});
     } catch (e) {
       setUpdateNote({ ok: false, text: String(e) });
     } finally {
@@ -374,8 +389,10 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
     setTestResult(null);
     setForm(next);
   };
-  const connectionError = ({ baseUrl, model, apiKey }: { baseUrl: string; model: string; apiKey: string }) => {
-    if (isLocalAgentUrl(baseUrl.trim())) return "";
+  const connectionError = ({ baseUrl, model, apiKey, name, claudeApi, local }: Connection & { claudeApi?: boolean; local?: boolean }) => {
+    if (local ?? isLocalAgentUrl(baseUrl)) {
+      return isClaudeCodeUrl(baseUrl) && (claudeApi ?? name === "Claude Code (API)") && !apiKey.trim() ? "Enter a Claude API key." : "";
+    }
     try {
       if (!["http:", "https:"].includes(new URL(baseUrl.trim()).protocol)) throw new Error();
     } catch {
@@ -450,6 +467,8 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
 
   const conns = draft.connections ?? [];
   const activeId = draft.activeConnectionId ?? conns[0]?.id;
+  const firstSetup = conns.length === 0 || (conns.length === 1 && conns[0].name === "Default" && !conns[0].apiKey &&
+    conns[0].baseUrl === DEFAULT_SETTINGS.baseUrl && conns[0].model === DEFAULT_SETTINGS.model);
   const syncedConnections = () =>
     conns.map((c) =>
       c.id === activeId ? { ...c, baseUrl: draft.baseUrl, apiKey: draft.apiKey, model: draft.model } : c
@@ -462,17 +481,17 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
     setDraft({ ...draft, connections: synced, activeConnectionId: id, baseUrl: target.baseUrl, apiKey: target.apiKey, model: target.model });
     setTestResult(null);
   };
-  const openForm = (f: { id: string; name: string; baseUrl: string; apiKey: string; model: string }, isNew: boolean) => {
-    editConnection({ id: f.id, name: f.name, baseUrl: f.baseUrl, apiKey: f.apiKey, model: f.model, isNew });
-    setTestResult(null);
+  const openForm = (f: Connection, isNew: boolean) => {
+    editConnection({ ...f, isNew, local: isLocalAgentUrl(f.baseUrl), claudeApi: isClaudeCodeUrl(f.baseUrl) && (!!f.apiKey || f.name === "Claude Code (API)") });
   };
   const addConnection = () => openForm({ id: newId(), name: "", baseUrl: "", apiKey: "", model: "" }, true);
   const saveForm = (makeDefault = false) => {
     if (!form) return;
     const conn = { id: form.id, name: form.name.trim() || form.model || "Connection", baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: form.model.trim() };
     const synced = syncedConnections();
-    const next = form.isNew ? [...synced, conn] : synced.map((c) => (c.id === conn.id ? { ...c, ...conn } : c));
-    const top = makeDefault || conn.id === activeId ? conn : null;
+    const next = firstSetup ? [conn] : form.isNew ? [...synced, conn] : synced.map((c) => (c.id === conn.id ? { ...c, ...conn } : c));
+    const top = firstSetup || makeDefault || conn.id === activeId ? conn : null;
+    if (firstSetup) setFirstSaved(true);
     setDraft({
       ...draft,
       connections: next,
@@ -564,19 +583,22 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                   desc="For people who work on Frappe itself: the support agent, the browser extension, the PR review server, repro benches and the Frappe skills."
                   control={<Switch on={!!draft.frappeTools} onChange={() => setDraft({ ...draft, frappeTools: !draft.frappeTools })} />}
                 />
-                {IS_MAC && (
+                {version && (
                   <Row
                     title="Update Alter"
                     desc={
                       <>
-                        Pulls the latest code with git into {version ? <code className="text-[12px]">{version.root}</code> : "Alter's folder"}
-                        {version?.head ? `, now at ${version.head}` : ""}.
+                        {version.releases ? (
+                          <>Installed version {version.version}. Download the latest installer for your system from GitHub.</>
+                        ) : (
+                          <>Updates from <code className="text-[12px]">{version.root}</code>{version.head ? ` (checkout ${version.head})` : ""}.</>
+                        )}
                         {updateNote && <span className={`mt-1 block ${updateNote.ok ? "text-[var(--txt-dim)]" : "text-red-400"}`}>{updateNote.text}</span>}
                       </>
                     }
                     control={
                       <button onClick={() => void runUpdate()} disabled={updateBusy} className={`${action} disabled:opacity-60`}>
-                        {updateBusy ? updateLabel : "Update"}
+                        {updateBusy ? updateLabel : version.releases ? "View releases" : "Update"}
                       </button>
                     }
                   />
@@ -666,9 +688,12 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                 return (
                   <div>
                     <p className="pb-2 text-[13px] text-[var(--txt-faint)]">
-                      Where Alter sends your messages. New chats use the default, and each chat remembers its own.
+                      {firstSetup
+                        ? "Choose a connection to start chatting. Your first connection becomes the default."
+                        : "Where Alter sends your messages. New chats use the default, and each chat remembers its own."}
                     </p>
-                    {conns.map((c) => {
+                    {firstSaved && <button className={action} onClick={onClose}>Go to chat</button>}
+                    {!firstSetup && conns.map((c) => {
                       const on = c.id === activeId;
                       return (
                         <div key={c.id} className="group flex items-center gap-3 border-b border-[var(--bd-soft)] last:border-b-0">
@@ -700,7 +725,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     <Row title="Add a connection" desc="Start from a provider, or add your own OpenAI compatible endpoint.">
                       <div className="flex flex-wrap gap-2">
                         {Object.keys(PROVIDER_PRESETS)
-                          .filter((name) => !QUICK_ADD_HIDDEN.includes(name))
+                          .filter((name) => !QUICK_ADD_HIDDEN.includes(name) || (firstSetup && name === "DeepSeek"))
                           .filter((name) => {
                             const have = (c: { baseUrl: string; apiKey: string }) =>
                               name === "Claude Code (local)" ? isClaudeCodeUrl(c.baseUrl) && !c.apiKey
@@ -722,7 +747,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                   </div>
                 );
               const problem = connectionError(editing);
-              const isDefault = editing.id === activeId;
+              const isDefault = firstSetup || editing.id === activeId;
               const saved = syncedConnections().find((c) => c.id === editing.id);
               const dirty =
                 editing.isNew || !saved || saved.name !== editing.name || saved.baseUrl !== editing.baseUrl || saved.apiKey !== editing.apiKey || saved.model !== editing.model;
@@ -738,10 +763,10 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     title="Name"
                     control={<input value={editing.name} placeholder={editing.model || "My connection"} onChange={(e) => editConnection({ ...editing, name: e.target.value })} className={`${field} w-[26rem] max-w-[50vw]`} />}
                   />
-                  {isLocalAgentUrl(editing.baseUrl) ? (
+                  {editing.local ? (
                     <>
-                      <LocalAgentCard kind={isCodexUrl(editing.baseUrl) ? "codex" : "claude"} />
-                      {!isCodexUrl(editing.baseUrl) && (editing.apiKey || editing.name === "Claude Code (API)") && (
+                      <LocalAgentCard kind={isCodexUrl(editing.baseUrl) ? "codex" : "claude"} claudeApi={editing.claudeApi} />
+                      {editing.claudeApi && (
                         <Row
                           title="API key"
                           desc="Runs Claude Code on your Claude API credits. Your Claude Code connection keeps using your sign in."

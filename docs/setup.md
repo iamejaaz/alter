@@ -1,6 +1,10 @@
 # Setup
 
-## Requirements
+## Install a release
+
+Download the [latest release](https://github.com/iamejaaz/alter/releases/latest) for your system. Choose a Mac disk image for Apple Silicon (`aarch64`) or Intel (`x64`, when available), a Windows x64 installer, or a Linux amd64 AppImage or Debian package. See [installation instructions](../README.md#install) for first launch. Downloaded copies do not need a Git checkout, Node, or Rust to open the app.
+
+## Requirements for building from source
 
 - macOS, Linux or Windows. The background service is macOS only.
 - Rust stable, Node 18 or newer. On macOS, Xcode Command Line Tools (`xcode-select --install`). On Linux, `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`.
@@ -22,11 +26,13 @@ npm run dev
 npm run tauri build
 ```
 
-The `.app` and `.dmg` land in `src-tauri/target/release/bundle/`. The installed app updates itself, see Daily use below.
+The `.app` and `.dmg` land in `src-tauri/target/release/bundle/`. A Mac app installed from a local Git checkout can update itself. See Daily use below.
 
 ## Updating
 
-Settings, General, **Update Alter**, or **Update** in the extension popup. Both run `git pull --ff-only` in the repo the app was built from. In `npm run dev` the app then rebuilds and restarts itself when Rust files changed, and the front end reloads on its own. A built `.app` needs `npm run tauri build` again for app changes. The extension reloads itself when its own files changed.
+For downloaded copies, **Settings → General → View releases** opens the installer page on GitHub starting in v0.2.1. Earlier downloads may report a connection error when checking for an update. Go directly to [Releases](https://github.com/iamejaaz/alter/releases/latest). Compare the published version with the one installed, then quit Alter once your chats finish and install the new version.
+
+For Mac builds installed from source, **Settings → General → Update** checks the Git checkout and builds the replacement. In development the button updates the checkout and Vite or Tauri reloads changes. The extension's **Update** button updates its own source checkout.
 
 ## Where state lives
 
@@ -64,7 +70,7 @@ Settings, General, Launch at login uses the Tauri autostart plugin. Closing the 
 - [connections.md](connections.md) for the first connection
 - [troubleshooting.md](troubleshooting.md) for build and start errors
 
-## Daily use: the installed app with auto update
+## Daily use: Mac app installed from a source checkout
 
 Build once and install, then use `/Applications/Alter.app` day to day instead of `npm run dev`:
 
@@ -75,6 +81,6 @@ cd ~/projects/frappe/alter && npm run tauri build -- --bundles app && ditto src-
 The installed app keeps itself current:
 
 - Every 10 minutes (first check a minute after start) it fetches `master` from iamejaaz/alter. When there is a new commit, it fast forwards this checkout and rebuilds the app in the background. The build log is `update.log` in the app data folder.
-- When the build is ready, it installs when you quit Alter, or while the window is closed and no chat or extension run is going. Then it comes back hidden in the menu bar. It never restarts under an open window.
-- **Update** in Settings checks right away, or restarts at once into a build that is already ready.
+- When the build is ready, it installs when you quit Alter, or while the window is closed and no chat or extension run is going. Then it comes back hidden in the menu bar. Automatic updates wait while the window is open.
+- **Update** in Settings checks right away and restarts into the new build when there are no active chats or extension runs.
 - Run only one Alter at a time: the installed app and `npm run dev` share the bridge port, the peer socket and the data folder.

@@ -2,13 +2,15 @@
 
 A connection is where Alter sends a chat. Settings, Connections lists them. The selected one is used for new chats, and each chat remembers its own connection, model and effort.
 
+On first launch, Alter opens **Connections**. Choose a provider or **Custom**, enter the required details, then select **Add connection**. The first connection becomes the default. Choose **Go to chat** to send your first message. If you closed setup early, **Connect a model** brings you back here.
+
 There are three kinds.
 
 ## 1. OpenAI compatible endpoint
 
 Fields: Name, Base URL, Model, API key. Requests go through the Rust backend to `<Base URL>/chat/completions` with streaming on, so any host that speaks the OpenAI format works.
 
-Presets fill the URL and a model: DeepSeek (`https://api.deepseek.com`), Gemini (`https://generativelanguage.googleapis.com/v1beta/openai`), OpenRouter (`https://openrouter.ai/api/v1`). **Custom** opens a form. Enter an HTTP or HTTPS URL, model and API key to save it. Editing connection details clears the previous test result.
+The first-run DeepSeek preset fills the URL and model. **Custom** opens a form for any compatible endpoint. Enter an HTTP or HTTPS URL, model and API key to save it. Editing connection details clears the previous test result.
 
 - Keys are stored only on this device, in the app's web storage.
 - **Test** sends one small request and lists the models the endpoint returns. `Connected. (No model list returned.)` means the endpoint answered but has no models route, which is fine.
@@ -18,6 +20,8 @@ Presets fill the URL and a model: DeepSeek (`https://api.deepseek.com`), Gemini 
 ## 2. Claude Code
 
 A connection with base URL `claude-code://local`. Alter runs the `claude` CLI with your Claude subscription. No key or URL.
+
+Choose **Claude Code (API)** to use API credits instead. This option requires a Claude API key even if the CLI is signed in to your subscription. If checking the installed CLI fails, select **Retry**.
 
 **How Alter finds the CLI:** an app opened from Finder or the Dock only gets the bare system PATH. So at startup Alter asks your login shell (`$SHELL -ilc`, 5 second limit) for the PATH Terminal uses and adds the usual install folders: Homebrew, `~/.local/bin`, `~/.claude/local`, `~/.npm-global/bin`, every Node version under `~/.nvm` and fnm, Volta, Bun, pnpm, Yarn, asdf and mise shims, `~/.cargo/bin`. Every program Alter starts (`claude`, `codex`, `gh`, `fr`, `git`, `npx`) is found through that PATH (`fix_path` and `find` in `src-tauri/src/local_cli.rs`).
 
