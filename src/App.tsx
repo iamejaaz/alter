@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { continuation } from "./lib/continuation";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Sidebar, { BackgroundRun } from "./components/Sidebar";
 import AskCard from "./components/AskCard";
 import SettingsPanel, { SettingsTab } from "./components/SettingsPanel";
@@ -864,9 +865,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   // Errors that mean "this provider is busy/down — try another connection"
   const isRetryable = (msg: string) =>
-    /\b(402|429|500|502|503|529)\b/.test(msg) ||
+    /\b(402|408|429|500|502|503|504|529)\b/.test(msg) ||
     /payment|insufficient.?(balance|credit|fund)|out of credits|quota/i.test(msg) ||
-    /rate.?limit|temporarily|unavailable|overloaded|provider returned error|upstream|capacity|try again|no instances|timed out|timeout|no response/i.test(
+    /rate.?limit|temporarily|unavailable|overloaded|provider returned error|upstream|capacity|try again|no instances|timed out|timeout|no response|error sending request|connection reset/i.test(
       msg
     );
   const connLabel = (s: Settings) => {
@@ -1181,7 +1182,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       ...c,
       title: c.messages.length === 0 ? opts?.title ?? shown.slice(0, 40) : c.title,
       plan: opts?.hidden ? c.plan : undefined,
-      messages: [...(cut !== null ? c.messages.slice(0, cut) : c.messages), userMsg, { role: "assistant", content: "" }],
+      messages: [...(opts?.historyOverride ?? (cut !== null ? c.messages.slice(0, cut) : c.messages)), userMsg, { role: "assistant", content: "" }],
     }));
 
     setConvError(convId, null);
@@ -1200,7 +1201,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     );
     const projectInstructions = proj?.instructions?.trim();
     const systemContent =
-      buildSystemPrompt(memories, mode, skills, claudeSkills) +
+      buildSystemPrompt(memories, mode, skills, claudeSkills, settings.frappeTools) +
       (projectInstructions
         ? `\n\nProject "${proj!.name}" instructions (treat as authoritative):\n${projectInstructions}`
         : "") +
@@ -1485,6 +1486,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       let full = "";
       let finished = false;
       let nudges = 0;
+      let plan: PlanItem[] = opts?.hidden ? priorConv?.plan ?? [] : [];
+      let recoveries = 0;
       let stepCount = 0;
       let previousCall = "";
       let repeats = 0;
@@ -1593,7 +1596,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             full = roundPartial;
             break;
           }
-          throw e;
+          const message = e instanceof Error ? e.message : String(e);
+          if (controller.signal.aborted || streamController.signal.aborted || recoveries >= 2 || (!roundPartial && /timed out after/i.test(message)) ||
+              !/closed the stream|incomplete tool call|error decoding response body|connection reset|timed out after|unexpected eof/i.test(message)) throw e;
+          recoveries++;
+          progress("Recovering interrupted response");
+          if (roundPartial) {
+            const partial = roundPartial;
+            payload.push({ role: "assistant", content: partial });
+            updateConversation(convId, (c) => ({
+              ...c,
+              messages: [...c.messages.slice(0, -1), { role: "assistant", content: partial }, { role: "assistant", content: "" }],
+            }));
+          }
+          payload.push({ role: "user", content: "The response stream broke before completion. No tools from that response ran. Resume at the interruption, using smaller calls. Do not repeat earlier completed work or bypass any required approval." });
+          continue;
         }
 
         if (interruptsRef.current[convId]) {
@@ -1601,20 +1618,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           interrupted = true;
           break;
         }
-
+        if (result.effortRejected) activeSettings = { ...activeSettings, effort: undefined };
         if (result.toolCalls.length === 0 || controller.signal.aborted) {
-          const plan = convsRef.current.find((c) => c.id === convId)?.plan ?? [];
           const open = plan.some((p) => p.status === "pending" || p.status === "in_progress");
-          const text = result.content.trim();
-          const truncated = result.finishReason === "length" && !!text;
-          const promises =
-            /:\s*$/.test(text) ||
-            /\b(let me|i'?ll|i will|next,? i|now i|going to|pushing through|picking up|continuing|checking|verifying|moving (on|to))\b/i.test(text.slice(-400)) ||
-            (open && text.length < 600);
-          if (!controller.signal.aborted && nudges < 3 && (truncated || (useTools && (open || /:\s*$/.test(text)) && promises && !text.includes("?")))) {
+          const reason = continuation(result.content, result.finishReason, useTools, open);
+          if (!controller.signal.aborted && reason && nudges < (reason === "empty" ? 1 : 3)) {
             nudges++;
-            payload.push({ role: "assistant", content: result.content });
-            payload.push({ role: "user", content: truncated ? "Your response reached the output limit. Continue from the last sentence without repeating earlier text." : "Continue: do it now with your tools. Only stop when every plan step is done, or when you need me to decide something." });
+            if (result.content) payload.push({ role: "assistant", content: result.content });
+            payload.push({ role: "user", content: reason === "length"
+              ? "Your response reached the output limit. Continue from the last sentence without repeating earlier text."
+              : "Resume the original task from the latest results. Take the next authorized step if work remains. If finished, give the verified outcome. Stop for missing permissions, decisions or blockers. Do not repeat completed actions." });
             updateConversation(convId, (c) => ({
               ...c,
               messages: [...c.messages.slice(0, -1), ...(result.content ? [{ role: "assistant", content: result.content } as Message] : []), { role: "assistant", content: "" } as Message],
@@ -1623,12 +1636,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }
           full = result.content;
           finished = true;
-          if (truncated) setConvInfo(convId, "The model reached its output limit again. Send Continue to resume.");
-          else if (open && !controller.signal.aborted)
-            setConvInfo(convId, `Stopped with ${plan.filter((p) => p.status === "pending" || p.status === "in_progress").length} plan step(s) still open. Send "continue" to keep going.`);
+          if (reason && !controller.signal.aborted)
+            setConvInfo(convId, reason === "length" ? "Paused at the model’s output limit." : "Paused because the model stopped making progress.");
           break;
         }
         nudges = 0;
+        recoveries = 0;
 
         payload.push({ role: "assistant", content: result.content, tool_calls: result.toolCalls });
         const activity = result.toolCalls
@@ -1703,6 +1716,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 status: (statuses.includes(x.status) ? x.status : "pending") as PlanItem["status"],
               }))
               .slice(0, 20);
+            plan = items;
             updateConversation(convId!, (c) => ({ ...c, plan: items.length ? items : undefined }));
             output = items.length ? "Plan shown to the user." : "Plan cleared.";
           } else {
@@ -1940,8 +1954,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const retryFailed = (idx: number) => {
     if (!active || activeStreaming) return;
     const m = active.messages[idx];
+    if (active.messages.slice(idx + 1).some((step) => step.role === "tool" || step.content)) {
+      const historyOverride = active.messages.map((step, i) => i === idx ? { ...step, failed: undefined } : step);
+      void send({
+        text: "Resume the interrupted task from the latest results. Check the current state before retrying any action. Do not repeat completed work.",
+        display: "Resume interrupted task",
+        attachments: m.attachments,
+        targetConvId: active.id,
+        historyOverride,
+      });
+      return;
+    }
     const before = active.messages.slice(0, idx);
-    updateConversation(active.id, (c) => ({ ...c, messages: c.messages.slice(0, idx) }));
     void send({ text: m.content, attachments: m.attachments, targetConvId: active.id, historyOverride: before });
   };
   const editMessage = (idx: number) => {
@@ -2163,9 +2187,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (activeId === id) setActiveId(null);
   };
 
-  const tokenEstimate = active
-    ? Math.round(active.messages.reduce((n, m) => n + (m.content?.length ?? 0), 0) / 4)
-    : 0;
+  const tokenEstimate = useMemo(() => active ? estimateTokens(active.messages) : 0, [active?.messages]);
   const connections = settings.connections ?? [];
   const missingConnection = !!active?.connectionId && !connections.some((c) => c.id === active.connectionId);
   const setupNeeded = isLocalAgentUrl(settings.baseUrl)
@@ -3174,7 +3196,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           <span className="min-w-0">Failed · {m.failed}</span>
                           {!activeStreaming && i === active.messages.map((x) => x.role === "user" && !x.hidden).lastIndexOf(true) && (
                             <button onClick={() => retryFailed(i)} className="shrink-0 underline hover:text-red-300">
-                              Retry
+                              {active.messages.length > i + 1 ? "Resume" : "Retry"}
                             </button>
                           )}
                         </p>
@@ -3419,6 +3441,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             {((activeId && convInfos[activeId]) || info) && (
               <div className="mb-2 flex items-center gap-2 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-2 text-xs text-[var(--txt-dim)]">
                 <span className="min-w-0 flex-1">{(activeId && convInfos[activeId]) || info}</span>
+                {activeId && !activeStreaming && convInfos[activeId]?.startsWith("Paused ") && (
+                  <button className="font-medium text-[var(--txt)] hover:underline" onClick={() => void send({ text: "Continue from the latest results without repeating completed work." })}>Resume</button>
+                )}
                 <button
                   onClick={() => {
                     if (activeId) setConvInfo(activeId, null);

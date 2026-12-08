@@ -45,7 +45,7 @@ jobs:
           workspaces: src-tauri -> target
 
       - run: npm ci
-      - run: node --test scripts/stream.test.mjs
+      - run: node --test scripts/stream.test.mjs scripts/continuation.test.mjs
 
       - run: npm run tauri build -- --bundles ${{ matrix.bundles }}
 

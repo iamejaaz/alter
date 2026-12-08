@@ -72,6 +72,7 @@ check("http", "complete tool", [tool('{"a":1}'), done], [
 check("codex", "paused animation frames", [codex, turn("completed")], "Hello", partial);
 check("codex", "failed turn", [codex, turn("failed", { message: "Mock failed" })], /Mock failed/, partial);
 check("codex", "interrupted turn", [codex, turn("interrupted")], "Hello", partial);
+check("codex", "interrupt fallback", [codex, { type: "alter_interrupted" }], "Hello", partial);
 check("claude", "paused animation frames", [claude, result], "Hello", partial);
 check("claude", "failed result", [claude, { ...result, is_error: true, result: "Max turns" }], /Max turns/, partial);
 check("claude", "error list", [{ type: "result", subtype: "error_during_execution", errors: ["limit reached"] }], /limit reached/);

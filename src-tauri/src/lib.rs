@@ -368,41 +368,35 @@ async fn stream_chat(
     };
     let mut stream = resp.bytes_stream();
     let mut buffer = Vec::<u8>::new();
-    let mut idle: u32 = 0; // 100ms ticks with no data
+    let mut last_event = std::time::Instant::now();
     loop {
         if state.is_cancelled(&id) {
             break;
         }
-        // Wait for the next chunk, but wake every 100ms to re-check the cancel
-        // flag — otherwise Stop does nothing while the provider is "thinking".
+        if last_event.elapsed() > std::time::Duration::from_secs(180) {
+            return Err("No response from the model (timed out after 180s without a data event).".into());
+        }
         let next = match tokio::time::timeout(std::time::Duration::from_millis(100), stream.next()).await {
-            Ok(c) => {
-                idle = 0;
-                c
-            }
-            Err(_) => {
-                idle += 1;
-                // 60s with no bytes at all → the provider is hung/overloaded.
-                if idle > 600 {
-                    return Err(
-                        "No response from the model (timed out after 60s). It may be overloaded — try again or switch models."
-                            .to_string(),
-                    );
-                }
-                continue;
-            }
+            Ok(c) => c,
+            Err(_) => continue,
         };
         let chunk = match next {
             Some(c) => c,
             None => break,
         };
         let bytes = chunk.map_err(|e| e.to_string())?;
+        let previous_len = buffer.len();
         buffer.extend_from_slice(&bytes);
         let mut start = 0;
-        for (i, byte) in buffer.iter().enumerate() {
+        for (i, byte) in buffer.iter().enumerate().skip(previous_len) {
             if *byte == b'\n' {
                 let line = String::from_utf8_lossy(&buffer[start..=i]).into_owned();
-                let done = line.trim().strip_prefix("data:").is_some_and(|data| data.trim() == "[DONE]");
+                let event = line.trim();
+                let data = event.strip_prefix("data:").map(str::trim);
+                if data.is_some_and(|d| !d.is_empty()) || event.starts_with('{') {
+                    last_event = std::time::Instant::now();
+                }
+                let done = data == Some("[DONE]");
                 let _ = on_chunk.send(line);
                 if done {
                     return Ok(());
@@ -1377,6 +1371,15 @@ async fn codex_result(lines: &mut CodexLines, id: u64, cancel: &ChatCancel, conv
     }
 }
 
+fn codex_turn_matches(event: &serde_json::Value, thread: &str, turn: Option<&str>) -> bool {
+    let params = &event["params"];
+    if params["threadId"].as_str().is_some_and(|id| id != thread) {
+        return false;
+    }
+    let id = params["turn"]["id"].as_str().or_else(|| params["turnId"].as_str());
+    !matches!((turn, id), (Some(expected), Some(actual)) if expected != actual)
+}
+
 #[tauri::command]
 async fn codex_chat(
     app: tauri::AppHandle,
@@ -1508,12 +1511,16 @@ async fn codex_chat(
 
         let mut turn_id: Option<String> = None;
         let mut interrupt_sent: Option<std::time::Instant> = None;
+        let requested_at = std::time::Instant::now();
         loop {
             if cancel.is_cancelled(&conv_id) {
                 return Ok(false);
             }
             if interrupt_sent.is_some_and(|t| t.elapsed().as_secs() >= 10) {
                 return Ok(false);
+            }
+            if turn_id.is_none() && requested_at.elapsed().as_secs() >= 60 {
+                return Err("Codex did not acknowledge the turn within a minute.".into());
             }
             if interrupt_sent.is_none() && interrupt.requested(&conv_id, &run_id) {
                 if let Some(id) = turn_id.as_ref() {
@@ -1539,12 +1546,14 @@ async fn codex_chat(
             let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
             let method = v.get("method").and_then(|m| m.as_str()).unwrap_or("");
             if matches!(method, "turn/started" | "turn/completed")
-                && v["params"]["threadId"].as_str().is_some_and(|id| id != thread_id)
+                && !codex_turn_matches(&v, &thread_id, turn_id.as_deref())
             {
                 continue;
             }
             if method == "turn/started" {
-                turn_id = v["params"]["turn"]["id"].as_str().map(str::to_string);
+                if let Some(id) = v["params"]["turn"]["id"].as_str() {
+                    turn_id = Some(id.to_string());
+                }
                 continue;
             }
             if method.is_empty() {
@@ -1558,6 +1567,9 @@ async fn codex_chat(
                 if reply_id == Some(4) {
                     if let Some(e) = v.get("error") {
                         return Err(e.get("message").and_then(|m| m.as_str()).unwrap_or("Codex refused the request.").to_string());
+                    }
+                    if let Some(id) = v["result"]["turn"]["id"].as_str() {
+                        turn_id = Some(id.to_string());
                     }
                 }
                 continue;
@@ -1582,7 +1594,11 @@ async fn codex_chat(
         let _ = std::fs::remove_file(p);
     }
     match outcome {
-        Ok(_) => Ok(()),
+        Ok(false) => {
+            let _ = on_chunk.send(r#"{"type":"alter_interrupted"}"#.to_string());
+            Ok(())
+        }
+        Ok(true) => Ok(()),
         Err(_) if cancel.is_cancelled(&conv_id) => Ok(()),
         Err(msg) => Err(local_cli::signin_hint(&msg).unwrap_or(msg)),
     }
@@ -1628,6 +1644,137 @@ async fn codex_models() -> Result<Vec<serde_json::Value>, String> {
     .unwrap_or_else(|_| Err("Codex model list timed out.".to_string()));
     let _ = child.kill().await;
     outcome
+}
+
+#[derive(Default)]
+struct ClaudeTurn {
+    background: HashSet<String>,
+    unnamed: usize,
+    result_seen: bool,
+    awaiting: HashSet<String>,
+}
+
+impl ClaudeTurn {
+    fn settled(&self) -> bool {
+        self.result_seen && self.background.is_empty() && self.unnamed == 0 && self.awaiting.is_empty()
+    }
+
+    fn event(&mut self, line: &str) -> bool {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { return false };
+        let kind = v["type"].as_str().unwrap_or_default();
+        let subtype = v["subtype"].as_str().unwrap_or_default();
+        let task_id = v["task_id"].as_str();
+        match (kind, subtype) {
+            ("result", _) => {
+                self.result_seen = true;
+                self.awaiting.clear();
+                return self.settled() || v["is_error"] == true || subtype.starts_with("error");
+            }
+            ("system", "background_tasks_changed") => {
+                if let Some(tasks) = v["tasks"].as_array() {
+                    self.background.clear();
+                    self.unnamed = 0;
+                    for task in tasks {
+                        if let Some(id) = task.as_str().or_else(|| task["id"].as_str()).or_else(|| task["task_id"].as_str()) {
+                            self.background.insert(id.to_string());
+                        } else {
+                            self.unnamed += 1;
+                        }
+                    }
+                }
+            }
+            ("system", "task_notification") => {
+                if let Some(id) = task_id {
+                    self.background.remove(id);
+                }
+            }
+            ("control_request", _) if v["request"]["subtype"] == "can_use_tool" => {
+                self.result_seen = false;
+                if let Some(id) = v["request_id"].as_str() {
+                    self.awaiting.insert(id.to_string());
+                }
+            }
+            ("control_cancel_request", _) => {
+                if let Some(id) = v["request_id"].as_str() {
+                    self.awaiting.remove(id);
+                }
+            }
+            ("assistant" | "user" | "stream_event", _) if v["parent_tool_use_id"].is_null() => {
+                self.result_seen = false;
+            }
+            _ => {}
+        }
+        false
+    }
+}
+
+#[cfg(test)]
+mod local_turn_tests {
+    use super::*;
+
+    const ACTIVE: &str = r#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"id":"a"},{"id":"b"}]}"#;
+    const FIRST: &str = r#"{"type":"system","subtype":"task_notification","task_id":"a"}"#;
+    const SECOND: &str = r#"{"type":"system","subtype":"task_notification","task_id":"b"}"#;
+    const RESULT: &str = r#"{"type": "result", "subtype": "success"}"#;
+
+    #[test]
+    fn claude_waits_for_both_agents_but_accepts_a_single_final_answer() {
+        let mut turn = ClaudeTurn::default();
+        for line in [ACTIVE, FIRST, FIRST, RESULT] {
+            assert!(!turn.event(line));
+        }
+        assert!(!turn.settled());
+        assert!(!turn.event(SECOND));
+        assert!(turn.event(RESULT));
+    }
+
+    #[test]
+    fn claude_does_not_end_during_a_quiet_followup() {
+        let mut turn = ClaudeTurn::default();
+        for line in [ACTIVE, RESULT, FIRST, SECOND] {
+            assert!(!turn.event(line));
+        }
+        assert!(turn.settled());
+        assert!(!turn.event(r#"{"type":"stream_event","event":{"type":"message_start"}}"#));
+        assert!(!turn.settled());
+        assert!(turn.event(RESULT));
+    }
+
+    #[test]
+    fn claude_only_counts_top_level_events() {
+        let mut turn = ClaudeTurn::default();
+        assert!(!turn.event(r#"{"type":"assistant","input":{"type":"result"}}"#));
+        assert!(!turn.settled());
+        assert!(!turn.event(r#"{"type":"control_request","request_id":"a","request":{"subtype":"can_use_tool"}}"#));
+        assert!(!turn.event(r#"{"type":"control_cancel_request","request_id":"b"}"#));
+        assert!(turn.awaiting.contains("a"));
+        assert!(!turn.event(r#"{"type":"control_cancel_request","request_id":"a"}"#));
+        assert!(turn.awaiting.is_empty());
+        assert!(turn.event(RESULT));
+    }
+
+    #[test]
+    fn claude_result_releases_a_prompt_even_if_cancel_was_lost() {
+        let mut turn = ClaudeTurn::default();
+        assert!(!turn.event(r#"{"type":"control_request","request_id":"a","request":{"subtype":"can_use_tool"}}"#));
+        assert!(turn.event(RESULT));
+        assert!(turn.awaiting.is_empty());
+    }
+
+    #[test]
+    fn claude_terminal_error_does_not_wait_for_jobs() {
+        let mut turn = ClaudeTurn::default();
+        assert!(!turn.event(ACTIVE));
+        assert!(turn.event(r#"{"type":"result","is_error":true}"#));
+    }
+
+    #[test]
+    fn codex_ignores_other_thread_and_previous_turn_completions() {
+        let event = serde_json::json!({"params":{"threadId":"main","turn":{"id":"active"}}});
+        assert!(!codex_turn_matches(&event, "child", Some("active")));
+        assert!(!codex_turn_matches(&event, "main", Some("previous")));
+        assert!(codex_turn_matches(&event, "main", Some("active")));
+    }
 }
 
 #[tauri::command]
@@ -1787,10 +1934,7 @@ async fn claude_code(
     let mut last_output = std::time::Instant::now();
     let mut warned_at: u64 = 0;
     let mut interrupted_at: Option<std::time::Instant> = None;
-    let mut pending_bg: usize = 0;
-    let mut notified: u32 = 0;
-    let mut results: u32 = 0;
-    let mut awaiting: usize = 0;
+    let mut turn = ClaudeTurn::default();
     loop {
         if cancel.is_cancelled(&conv_id) {
             if let Some(mut old) = guard.take() {
@@ -1823,34 +1967,22 @@ async fn claude_code(
         let p = guard.as_mut().unwrap();
         for mut reply in replies.take(&conv_id) {
             reply.push('\n');
-            let _ = p.stdin.write_all(reply.as_bytes()).await;
-            let _ = p.stdin.flush().await;
-            awaiting = awaiting.saturating_sub(1);
+            if p.stdin.write_all(reply.as_bytes()).await.is_err() || p.stdin.flush().await.is_err() {
+                let _ = guard.take();
+                return Err("Claude Code closed before receiving your answer. Please retry.".into());
+            }
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&reply) {
+                if let Some(id) = v["response"]["request_id"].as_str() {
+                    turn.awaiting.remove(id);
+                }
+            }
             last_output = std::time::Instant::now();
         }
         match tokio::time::timeout(std::time::Duration::from_millis(100), p.rx.recv()).await {
             Ok(Some(line)) => {
                 last_output = std::time::Instant::now();
                 warned_at = 0;
-                if line.contains("\"subtype\":\"can_use_tool\"") && line.contains("\"type\":\"control_request\"") {
-                    awaiting += 1;
-                }
-                if line.contains("\"type\":\"control_cancel_request\"") {
-                    awaiting = awaiting.saturating_sub(1);
-                }
-                if line.contains("\"subtype\":\"background_tasks_changed\"") {
-                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
-                        pending_bg = v.get("tasks").and_then(|t| t.as_array()).map_or(0, |a| a.len());
-                    }
-                }
-                if line.contains("\"subtype\":\"task_notification\"") {
-                    notified += 1;
-                }
-                let is_result = line.contains("\"type\":\"result\"");
-                if is_result {
-                    results += 1;
-                }
-                let done = is_result && pending_bg == 0 && results > notified;
+                let done = turn.event(&line);
                 if !line.trim().is_empty() {
                     let _ = on_chunk.send(line);
                 }
@@ -1868,12 +2000,12 @@ async fn claude_code(
             }
             Err(_) => {
                 // 100ms tick — re-check cancel, and surface (never kill) a long silence.
-                if awaiting > 0 {
+                if !turn.awaiting.is_empty() {
                     last_output = std::time::Instant::now();
                     continue;
                 }
                 let idle = last_output.elapsed().as_secs();
-                if results > 0 && pending_bg == 0 && idle >= 20 {
+                if turn.settled() && idle >= 20 {
                     p.last_used = std::time::Instant::now();
                     break;
                 }

@@ -49,7 +49,7 @@ For pages that need a real browser — JavaScript-rendered content, or clicking 
 
 When the user shares a lasting fact, preference, or instruction about themselves or how you should behave, append it at the very end of your reply on its own line wrapped exactly like: <memory>the fact, stated briefly</memory>. Only save genuinely lasting things, never small talk. Do not mention that you saved a memory.`;
 
-export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", skills: Skill[] = [], installed: { name: string; description: string }[] = []): string {
+export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", skills: Skill[] = [], installed: { name: string; description: string }[] = [], frappeTools = false): string {
   let prompt = BASE_PROMPT;
   if (memories.length > 0) {
     const facts = memories.map((m) => `- ${m.text}`).join("\n");
@@ -60,7 +60,7 @@ export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", s
     const list = all.map((s) => `- ${s.name}: ${s.description}`).join("\n");
     prompt += `\n\nThe user has these skills. When a request matches one, call use_skill with its exact name to load its full instructions, then follow them:\n${list}`;
   }
-  prompt +=
+  if (frappeTools) prompt +=
     "\n\nThe user is a developer on the Frappe framework (frappe, erpnext, hrms and other Frappe apps) and works on local benches. For anything on a local bench or site (logging in, reproducing, testing, recording), load the frappe-debugging skill first. Never ask the user for a site password: on a local bench, log in with `bench --site <site> browse --user Administrator --sid` and open `/app?sid=<id>`. Read site names, ports and config from the bench yourself instead of asking." +
     " Reuse verified facts while they remain current. Recheck changing state such as running tests or CI after an appropriate wait. Never change a site's database or app fixtures by hand to reproduce something; use a throwaway record and delete it.";
   if (mode === "auto" || mode === "ask")
@@ -163,6 +163,7 @@ export interface ChatResult {
   toolCalls: ToolCall[];
   finishReason?: string;
   rawTail?: string;
+  effortRejected?: boolean;
 }
 
 export async function streamChat(
@@ -234,6 +235,7 @@ export async function streamChat(
     }
   };
 
+  let effortRejected = false;
   const run = async (effort: string | undefined) => {
     failure = rawTail = "";
     complete = false;
@@ -268,13 +270,14 @@ export async function streamChat(
     } catch (e) {
       const rejectsEffort = !signal.aborted && !full && !toolCalls.length && settings.effort && /reasoning[ _-]effort/i.test(String(e));
       if (!rejectsEffort) throw e;
+      effortRejected = true;
       await run(undefined);
     }
   } finally {
     signal.removeEventListener("abort", onAbort);
   }
 
-  return { content: full, toolCalls: toolCalls.filter(Boolean), finishReason, rawTail };
+  return { content: full, toolCalls: toolCalls.filter(Boolean), finishReason, rawTail, effortRejected };
 }
 
 export interface CliStatus {
@@ -562,6 +565,10 @@ export async function codexChat(
       if (ev.type === "alter_thread" && ev.thread_id) {
         thread = String(ev.thread_id);
         onThread?.(thread);
+        return;
+      }
+      if (ev.type === "alter_interrupted") {
+        failure = "";
         return;
       }
       const p = (ev.params ?? {}) as Record<string, unknown>;
