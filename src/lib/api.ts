@@ -187,14 +187,27 @@ export async function streamChat(
   let finishReason: string | undefined;
   let rawTail = "";
   const toolCalls: ToolCall[] = [];
+  let complete = false;
+  let failure = "";
 
   const handleLine = (line: string) => {
-    const data = line.replace(/^data:\s*/, "").trim();
-    if (!data || data === "[DONE]") return;
+    if (failure || /^\s*(?:event:|id:|retry:|:)/.test(line)) return;
+    const data = line.replace(/^\s*data:\s*/, "").trim();
+    if (!data) return;
+    if (data === "[DONE]") {
+      complete = true;
+      return;
+    }
     rawTail = (rawTail + data).slice(-600);
     try {
       const json = JSON.parse(data);
       const choice = json.choices?.[0] ?? {};
+      const error = json.error ?? choice.error;
+      if (error || json.type === "error" || choice.finish_reason === "error") {
+        failure = String(error?.message || (typeof error === "string" && error) || json.message || "The provider returned an error.");
+        return;
+      }
+      if (choice.message) complete = true;
       if (choice.finish_reason) finishReason = choice.finish_reason;
       const delta = choice.delta ?? choice.message ?? {};
       const text = delta.content ?? delta.refusal;
@@ -203,8 +216,12 @@ export async function streamChat(
         full += piece;
         onDelta(full);
       }
-      for (const tc of delta.tool_calls ?? []) {
-        const idx = tc.index ?? 0;
+      for (const [position, tc] of (delta.tool_calls ?? []).entries()) {
+        const idx = tc.index ?? position;
+        if (!Number.isSafeInteger(idx) || idx < 0 || idx > toolCalls.length) {
+          failure = "The provider sent an invalid tool call index.";
+          return;
+        }
         if (!toolCalls[idx]) {
           toolCalls[idx] = { id: tc.id ?? "", type: "function", function: { name: "", arguments: "" } };
         }
@@ -213,19 +230,36 @@ export async function streamChat(
         if (tc.function?.arguments) toolCalls[idx].function.arguments += tc.function.arguments;
       }
     } catch {
-      /* ignore non-JSON keepalive lines */
+      if (/^\s*(?:data:|[\[{])/.test(line)) failure = "The provider sent an unreadable response. Try again.";
     }
   };
 
-  const run = (effort: string | undefined) => {
+  const run = async (effort: string | undefined) => {
+    failure = rawTail = "";
+    complete = false;
+    finishReason = undefined;
     const channel = new Channel<string>();
     channel.onmessage = handleLine;
-    return invoke("stream_chat", { id: cancelId, url, apiKey: settings.apiKey, body: bodyFor(effort), onChunk: channel });
+    await invoke("stream_chat", { id: cancelId, url, apiKey: settings.apiKey, body: bodyFor(effort), onChunk: channel });
+    if (signal.aborted) throw new DOMException("Stopped", "AbortError");
+    if (failure) throw new Error(failure);
+    if (!complete && !finishReason) throw new Error("The provider closed the stream before finishing. Try again.");
+    for (const call of toolCalls) {
+      try {
+        const args = JSON.parse(call.function.arguments);
+        if (!call.id || !call.function.name || !args || typeof args !== "object" || Array.isArray(args) || finishReason === "length") {
+          throw new Error();
+        }
+      } catch {
+        throw new Error("The provider sent an incomplete tool call. No tools were run for this step.");
+      }
+    }
   };
 
   const onAbort = () => {
     void invoke("cancel_chat", { id: cancelId }).catch(() => {});
   };
+  if (signal.aborted) throw new DOMException("Stopped", "AbortError");
   signal.addEventListener("abort", onAbort);
 
   try {
@@ -289,8 +323,6 @@ function makeSmoother(render: (text: string) => void) {
   let target = "";
   let shown = 0;
   let running = false;
-  let ended = false;
-  let resolveEnd: (() => void) | null = null;
 
   const tick = () => {
     const gap = target.length - shown;
@@ -301,10 +333,6 @@ function makeSmoother(render: (text: string) => void) {
     }
     if (shown >= target.length) {
       running = false;
-      if (ended && resolveEnd) {
-        resolveEnd();
-        resolveEnd = null;
-      }
       return; // idle until next push (or done)
     }
     requestAnimationFrame(tick);
@@ -324,11 +352,9 @@ function makeSmoother(render: (text: string) => void) {
       target = "";
       shown = 0;
     },
-    finish(): Promise<void> {
-      ended = true;
-      if (shown >= target.length) return Promise.resolve();
-      ensure();
-      return new Promise((res) => (resolveEnd = res));
+    finish() {
+      if (target && shown < target.length) render(target);
+      shown = target.length;
     },
   };
 }
@@ -445,6 +471,7 @@ export async function codexChat(
   let base = "";
   let current = "";
   let thread = threadId;
+  let failure = "Codex stopped before finishing the turn.";
   let tokens: number | null = null;
   const shown = new Set<string>();
   const items = new Map<string, Record<string, unknown>>();
@@ -545,6 +572,12 @@ export async function codexChat(
       }
       if (thread && p.threadId && p.threadId !== thread && ev.method !== "serverRequest/resolved") return;
       switch (ev.method) {
+        case "turn/completed": {
+          const turn = p.turn as { status?: string; error?: { message?: string } } | undefined;
+          if (turn?.status === "completed" || turn?.status === "interrupted") failure = "";
+          else failure = turn?.error?.message || "Codex failed to complete the turn.";
+          return;
+        }
         case "serverRequest/resolved":
           onAsk?.(null, String(p.requestId));
           return;
@@ -593,13 +626,15 @@ export async function codexChat(
   };
 
   const onAbort = () => void invoke("cancel_chat", { id: convId }).catch(() => {});
+  if (signal.aborted) throw new DOMException("Stopped", "AbortError");
   signal.addEventListener("abort", onAbort);
   try {
     await invoke("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, permissionMode, identity: chatIdentity(), mcp: chatServers(), onChunk: channel });
   } finally {
     signal.removeEventListener("abort", onAbort);
+    smoother.finish();
   }
-  await smoother.finish();
+  if (failure && !signal.aborted) throw new Error(failure);
   return { content: streamed, threadId: thread, tokens };
 }
 
@@ -735,6 +770,7 @@ export async function claudeCodeChat(
   // `gh pr create` counts, so reviewing twenty PRs never fills the bar.
   let sawCreate = false;
   let interrupted = false;
+  let failure = "Claude Code stopped before finishing the turn.";
   const smoother = makeSmoother(onDelta);
   const agents = new Map<string, AgentRun>();
 
@@ -881,9 +917,14 @@ export async function claudeCodeChat(
         }
       }
 
-      // Final answer — only paint it if nothing streamed (else keep what the user watched).
-      if (ev.type === "result" && typeof ev.result === "string") {
-        result = ev.result;
+      if (ev.type === "result" && !interrupted) {
+        if (ev.is_error || String(ev.subtype ?? "").startsWith("error")) {
+          const details = Array.isArray(ev.errors) ? ev.errors.join("\n") : "";
+          failure = String(ev.result || details || ev.error?.message || ev.subtype || "Claude Code failed.");
+          return;
+        }
+        failure = "";
+        result = typeof ev.result === "string" ? ev.result : "";
         if (typeof ev.total_cost_usd === "number") costUsd = ev.total_cost_usd;
         const u = ev.usage as { input_tokens?: number; output_tokens?: number } | undefined;
         if (u) tokens = (u.input_tokens ?? 0) + (u.output_tokens ?? 0);
@@ -911,12 +952,14 @@ export async function claudeCodeChat(
   };
 
   const onAbort = () => void invoke("cancel_chat", { id: convId }).catch(() => {});
+  if (signal.aborted) throw new DOMException("Stopped", "AbortError");
   signal.addEventListener("abort", onAbort);
   try {
     await invoke("claude_code", { prompt, images, cwd, convId, sessionId, model, effort, permissionMode, identity: chatIdentity(), mcp: chatServers(), apiKey: apiKey || null, onChunk: channel });
   } finally {
     signal.removeEventListener("abort", onAbort);
+    smoother.finish();
   }
-  await smoother.finish(); // let the last burst finish typing out
+  if (failure && !signal.aborted && !interrupted) throw new Error(failure);
   return { content: streamed || result, sessionId: sid, costUsd, tokens };
 }

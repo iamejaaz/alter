@@ -38,6 +38,8 @@ Every connection is one of three backends. `isClaudeCodeUrl` and `isCodexUrl` in
 2. **Claude Code.** Rust starts `claude -p --input-format stream-json --output-format stream-json` per chat and keeps it warm between messages (`ClaudeState` in `lib.rs`). It is restarted only when the model, folder, effort, permission mode, MCP config or API key changes. Two connections can point at it: **Claude Code** (your subscription sign in) and **Claude Code (API)** (has an `apiKey`, passed as `ANTHROPIC_API_KEY`). Background jobs (routines, extension handoffs) must pick the one without a key.
 3. **Codex.** Rust runs `codex app-server` and speaks its JSON protocol.
 
+HTTP streams must end with `[DONE]`, a finish reason, or a complete chat message. A broken stream, provider error, or incomplete tool call fails the step before any tools run. Claude Code and Codex must report the turn result unless the user stopped it. Keep streamed text on errors and flush pending text when the command returns, since hidden windows can suspend animation frames indefinitely.
+
 The agent browser is started only when a chat's MCP config includes it (`needs_browser`).
 
 ## Where state lives
@@ -68,9 +70,12 @@ npm run dev
 
 ```sh
 npx tsc --noEmit -p .              # front end types
+node --test scripts/stream.test.mjs # provider responses and interrupted turns
 (cd src-tauri && cargo check)      # Rust
 npx vite build                     # when you touched Tailwind classes or imports
 ```
+
+The stream checks run the TypeScript provider code against simulated Tauri channels with animation frames paused. They need no API keys or local CLI sessions.
 
 Then check the change itself in the running app when it is something a user sees or a regression someone reported. Say plainly what you did not check.
 
@@ -121,7 +126,7 @@ The same code builds for Linux and Windows. These are off there, on purpose:
 
 The app data folder is `~/.local/share/com.ejaaz.alter` on Linux and `%APPDATA%\com.ejaaz.alter` on Windows (`data_dir` in `lib.rs`). On Windows, every tracked process is put in a job object that dies with Alter (`children_windows.rs`). `run_command` uses `bash` on Linux and PowerShell on Windows.
 
-`.github/workflows/release.yml` builds the macOS `.dmg`, the Linux `.AppImage` and `.deb`, and the Windows `.msi` and `.exe` on every pull request, and on a `v*` tag or a manual run it also creates a draft release. Windows builds are unsigned, so SmartScreen warns on first start.
+`.github/workflows/release.yml` builds separate Apple Silicon and Intel macOS `.dmg` files, the Linux `.AppImage` and `.deb`, and the Windows `.msi` and `.exe` on every pull request, and on a `v*` tag or a manual run it creates a draft only after all four builds pass and all six versioned installers have been verified. Windows builds are unsigned, so SmartScreen warns on first start.
 
 ## Shipping
 
