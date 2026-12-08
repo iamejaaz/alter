@@ -8,7 +8,7 @@ There are three kinds.
 
 Fields: Name, Base URL, Model, API key. Requests go through the Rust backend to `<Base URL>/chat/completions` with streaming on, so any host that speaks the OpenAI format works.
 
-Presets fill the URL and a model: DeepSeek (`https://api.deepseek.com`), Gemini (`https://generativelanguage.googleapis.com/v1beta/openai`), OpenRouter (`https://openrouter.ai/api/v1`). **Custom** adds an empty one.
+Presets fill the URL and a model: DeepSeek (`https://api.deepseek.com`), Gemini (`https://generativelanguage.googleapis.com/v1beta/openai`), OpenRouter (`https://openrouter.ai/api/v1`). **Custom** opens a form. Enter an HTTP or HTTPS URL, model and API key to save it. Editing connection details clears the previous test result.
 
 - Keys are stored only on this device, in the app's web storage.
 - **Test** sends one small request and lists the models the endpoint returns. `Connected. (No model list returned.)` means the endpoint answered but has no models route, which is fine.
@@ -47,7 +47,7 @@ A connection with base URL `codex://local`. Alter runs `codex app-server` over s
 
 **Modes:** Auto maps to `approvalPolicy: never` with full access, Ask first to `untrusted` with workspace write, Plan and Chat only to read only. Questions and approvals show as cards.
 
-**Models:** the composer loads the available model list from Codex app-server. Pick **Default** to let Codex choose, or select an available model for this chat.
+**Models:** the composer loads the available model list from Codex app-server. Pick **Default** to let Codex choose, or select an available model for this chat. A failed or empty lookup offers **Retry**.
 
 ## Switching connection for a chat
 

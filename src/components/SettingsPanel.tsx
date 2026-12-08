@@ -367,12 +367,30 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
     void invoke<{ port: number; token: string }>("bridge_info").then(setBridge).catch(() => {});
   }, []);
 
+  const testVersion = useRef(0);
+  const editConnection = (next: typeof form) => {
+    testVersion.current++;
+    setTesting(false);
+    setTestResult(null);
+    setForm(next);
+  };
+  const connectionError = ({ baseUrl, model, apiKey }: { baseUrl: string; model: string; apiKey: string }) => {
+    if (isLocalAgentUrl(baseUrl.trim())) return "";
+    try {
+      if (!["http:", "https:"].includes(new URL(baseUrl.trim()).protocol)) throw new Error();
+    } catch {
+      return "Enter a valid HTTP or HTTPS base URL.";
+    }
+    if (!model.trim()) return "Enter a model name.";
+    return apiKey.trim() ? "" : "Enter an API key.";
+  };
   const runTest = async () => {
+    const version = ++testVersion.current;
     setTesting(true);
     setTestResult(null);
     try {
-      const msg = await testConnection(form ? { ...draft, baseUrl: form.baseUrl, apiKey: form.apiKey, model: form.model } : draft);
-      setTestResult({ ok: true, msg });
+      const msg = await testConnection(form ? { ...draft, baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: form.model.trim() } : draft);
+      if (version === testVersion.current) setTestResult({ ok: true, msg });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       const hinted = msg.match(/use\s+(\/[\w./-]*?)\/chat\/completions/i)?.[1];
@@ -382,9 +400,9 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
         if (hinted) fixUrl = new URL(cur).origin + hinted;
         if (fixUrl === cur.replace(/\/+$/, "")) fixUrl = undefined;
       } catch {}
-      setTestResult({ ok: false, msg, fixUrl });
+      if (version === testVersion.current) setTestResult({ ok: false, msg, fixUrl });
     } finally {
-      setTesting(false);
+      if (version === testVersion.current) setTesting(false);
     }
   };
 
@@ -445,7 +463,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
     setTestResult(null);
   };
   const openForm = (f: { id: string; name: string; baseUrl: string; apiKey: string; model: string }, isNew: boolean) => {
-    setForm({ id: f.id, name: f.name, baseUrl: f.baseUrl, apiKey: f.apiKey, model: f.model, isNew });
+    editConnection({ id: f.id, name: f.name, baseUrl: f.baseUrl, apiKey: f.apiKey, model: f.model, isNew });
     setTestResult(null);
   };
   const addConnection = () => openForm({ id: newId(), name: "", baseUrl: "", apiKey: "", model: "" }, true);
@@ -460,13 +478,13 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
       connections: next,
       ...(top ? { activeConnectionId: top.id, baseUrl: top.baseUrl, apiKey: top.apiKey, model: top.model } : {}),
     });
-    setForm(null);
+    editConnection(null);
   };
   const deleteConnection = async (id: string) => {
     const remaining = syncedConnections().filter((c) => c.id !== id);
     if (remaining.length === 0) return;
     if (!(await confirmDialog(`Delete the connection "${conns.find((c) => c.id === id)?.name ?? ""}"? Chats that used it keep their history.`))) return;
-    setForm(null);
+    editConnection(null);
     if (id !== activeId) {
       setDraft({ ...draft, connections: remaining });
       return;
@@ -669,7 +687,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                           </button>
                           {!on && (
                             <button
-                              onClick={() => selectConnection(c.id)}
+                              onClick={() => connectionError(c) ? openForm(c, false) : selectConnection(c.id)}
                               className="shrink-0 rounded-md px-2 py-0.5 text-[12px] text-[var(--txt-faint)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] focus:opacity-100 group-hover:opacity-100"
                             >
                               Make default
@@ -703,6 +721,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     </Row>
                   </div>
                 );
+              const problem = connectionError(editing);
               const isDefault = editing.id === activeId;
               const saved = syncedConnections().find((c) => c.id === editing.id);
               const dirty =
@@ -710,14 +729,14 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
               return (
                 <div>
                   <button
-                    onClick={() => setForm(null)}
+                    onClick={() => editConnection(null)}
                     className="mt-1 flex items-center gap-1.5 text-[13px] text-[var(--txt-dim)] hover:text-[var(--txt)] transition-colors"
                   >
                     ‹ All connections
                   </button>
                   <Row
                     title="Name"
-                    control={<input value={editing.name} placeholder={editing.model || "My connection"} onChange={(e) => setForm({ ...editing, name: e.target.value })} className={`${field} w-[26rem] max-w-[50vw]`} />}
+                    control={<input value={editing.name} placeholder={editing.model || "My connection"} onChange={(e) => editConnection({ ...editing, name: e.target.value })} className={`${field} w-[26rem] max-w-[50vw]`} />}
                   />
                   {isLocalAgentUrl(editing.baseUrl) ? (
                     <>
@@ -730,7 +749,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                             <input
                               type="password"
                               value={editing.apiKey}
-                              onChange={(e) => setForm({ ...editing, apiKey: e.target.value })}
+                              onChange={(e) => editConnection({ ...editing, apiKey: e.target.value })}
                               placeholder="sk-ant-..."
                               className={`${field} w-[26rem] max-w-[50vw] font-mono`}
                             />
@@ -745,7 +764,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                         control={
                           <input
                             value={editing.baseUrl}
-                            onChange={(e) => setForm({ ...editing, baseUrl: e.target.value })}
+                            onChange={(e) => editConnection({ ...editing, baseUrl: e.target.value })}
                             placeholder="https://api.example.com/v1"
                             className={`${field} w-[26rem] max-w-[50vw] font-mono`}
                           />
@@ -757,7 +776,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                           <>
                             <input
                               value={editing.model}
-                              onChange={(e) => setForm({ ...editing, model: e.target.value })}
+                              onChange={(e) => editConnection({ ...editing, model: e.target.value })}
                               placeholder="model name, e.g. openai/gpt-6-luna"
                               list="model-suggestions"
                               className={`${field} w-[26rem] max-w-[50vw] font-mono`}
@@ -779,7 +798,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                           <input
                             type="password"
                             value={editing.apiKey}
-                            onChange={(e) => setForm({ ...editing, apiKey: e.target.value })}
+                            onChange={(e) => editConnection({ ...editing, apiKey: e.target.value })}
                             placeholder="sk-..."
                             className={`${field} w-[26rem] max-w-[50vw] font-mono`}
                           />
@@ -790,13 +809,13 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                   <Row
                     title="Test connection"
                     desc={
-                      testResult ? (
+                      problem || (testResult ? (
                         <>
                           <span className={testResult.ok ? "text-green-400" : "text-red-400"}>{testResult.msg}</span>
                           {testResult.fixUrl && (
                             <button
                               onClick={() => {
-                                setForm({ ...editing, baseUrl: testResult.fixUrl! });
+                                editConnection({ ...editing, baseUrl: testResult.fixUrl! });
                                 setTestResult({ ok: false, msg: `Base URL changed to ${testResult.fixUrl}. Test again, then Save.` });
                               }}
                               className="mt-1.5 block text-left text-[12px] text-[var(--txt)] underline"
@@ -809,10 +828,10 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                         "Enter an API key first."
                       ) : (
                         "Sends one small request to check it answers."
-                      )
+                      ))
                     }
                     control={
-                      <button onClick={runTest} disabled={testing || (!editing.apiKey && !isLocalAgentUrl(editing.baseUrl))} className={action}>
+                      <button onClick={runTest} disabled={testing || !!problem} className={action}>
                         {testing ? "Testing…" : "Test"}
                       </button>
                     }
@@ -824,7 +843,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                       isDefault ? (
                         <span className="text-[12px] text-[var(--txt-faint)]">Default</span>
                       ) : (
-                        <button onClick={() => (editing.isNew || dirty ? saveForm(true) : selectConnection(editing.id))} className={action}>
+                        <button disabled={!!problem} onClick={() => (editing.isNew || dirty ? saveForm(true) : selectConnection(editing.id))} className={action}>
                           {editing.isNew || dirty ? "Save and make default" : "Make default"}
                         </button>
                       )
@@ -856,10 +875,10 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     />
                   )}
                   <div className="flex items-center justify-end gap-2 pt-4">
-                    <button onClick={() => setForm(null)} className="rounded-lg px-3 py-1.5 text-[13px] text-[var(--txt-dim)] hover:text-[var(--txt)]">
+                    <button onClick={() => editConnection(null)} className="rounded-lg px-3 py-1.5 text-[13px] text-[var(--txt-dim)] hover:text-[var(--txt)]">
                       Cancel
                     </button>
-                    <button onClick={() => saveForm()} disabled={!dirty} className={`${action} bg-[var(--panel-2)]`}>
+                    <button onClick={() => saveForm()} disabled={!dirty || !!problem} className={`${action} bg-[var(--panel-2)]`}>
                       {editing.isNew ? "Add connection" : "Save"}
                     </button>
                   </div>
