@@ -28,7 +28,7 @@ If you are on another chat when a card appears, that chat is marked unread and A
 
 ## Interrupt and queue
 
-- **Enter** or **Queue** during a turn saves the follow-up and its attachments with the chat. The current task keeps running. The queued message goes next, including after a reload.
+- **Enter** or **Queue** during a turn saves the follow-up and its attachments with the chat. The current task keeps running. The queued message goes next, including after a reload. If its connection was removed, choose a replacement in that chat before delivery.
 - **Send now** interrupts the current task and delivers the first queued message. Remove a queued message with ×.
 - **Stop** or **Esc** in the composer stops the turn, dismisses pending questions and clears that chat's queue.
 

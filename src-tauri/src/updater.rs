@@ -6,11 +6,15 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 pub static BUSY: AtomicBool = AtomicBool::new(false);
 static READY: Mutex<Option<(String, PathBuf)>> = Mutex::new(None);
-static BUILDING: AtomicBool = AtomicBool::new(false);
+static CHECK: Mutex<()> = Mutex::new(());
 static SWAPPING: AtomicBool = AtomicBool::new(false);
 static WANTED: AtomicBool = AtomicBool::new(false);
 
 const REPO: &str = "https://github.com/iamejaaz/alter.git";
+
+pub fn use_releases() -> bool {
+    !cfg!(target_os = "macos") || !crate::bridge::repo_root().join(".git").exists()
+}
 
 fn installed_app() -> Option<PathBuf> {
     if cfg!(not(target_os = "macos")) {
@@ -63,10 +67,8 @@ pub fn busy(app: &AppHandle) -> bool {
 }
 
 fn check(app: &AppHandle) {
-    if BUILDING.load(Ordering::SeqCst) {
-        if WANTED.load(Ordering::SeqCst) {
-            status(app, "building", "Building the new version of Alter. It installs as soon as the build is done.");
-        }
+    let _check = CHECK.lock().unwrap_or_else(|e| e.into_inner());
+    if READY.lock().unwrap_or_else(|e| e.into_inner()).is_some() || SWAPPING.load(Ordering::SeqCst) {
         return;
     }
     let root = crate::bridge::repo_root();
@@ -98,19 +100,16 @@ fn check(app: &AppHandle) {
             return;
         }
     }
-    if READY.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|(c, _)| *c == remote) {
-        return;
-    }
     let up = crate::bridge::self_update();
     if up["ok"].as_bool() != Some(true) {
+        WANTED.store(false, Ordering::SeqCst);
         status(app, "idle", &format!("Update skipped: {}", up["error"].as_str().unwrap_or("the local copy can't be fast forwarded")));
         return;
     }
     let Some(head) = git(&root, &["rev-parse", "HEAD"]) else { return };
-    BUILDING.store(true, Ordering::SeqCst);
     status(app, "building", "Building the new version of Alter in the background…");
     let log = log_path(app).and_then(|p| std::fs::File::create(p).ok());
-    let mut cmd = std::process::Command::new("/bin/zsh");
+    let mut cmd = crate::own_group(std::process::Command::new("/bin/zsh"));
     cmd.arg("-lc")
         .arg("npm install --no-audit --no-fund --silent && npm run tauri build -- --bundles app")
         .current_dir(&root)
@@ -120,8 +119,10 @@ fn check(app: &AppHandle) {
             cmd.stdout(f).stderr(f2);
         }
     }
-    let ok = cmd.status().map(|s| s.success()).unwrap_or(false);
-    BUILDING.store(false, Ordering::SeqCst);
+    let ok = cmd.spawn().and_then(|mut child| {
+        crate::children::track(child.id());
+        child.wait()
+    }).is_ok_and(|s| s.success());
     let built = root.join("src-tauri/target/release/bundle/macos/Alter.app");
     if ok && built.is_dir() {
         *READY.lock().unwrap_or_else(|e| e.into_inner()) = Some((head, built));
@@ -131,6 +132,7 @@ fn check(app: &AppHandle) {
             status(app, "idle", "A new version of Alter is ready. It installs when you quit Alter or close its window. Settings, Update installs it now.");
         }
     } else {
+        WANTED.store(false, Ordering::SeqCst);
         status(app, "idle", "Building the update failed. Details are in update.log in Alter's data folder.");
     }
 }
@@ -144,40 +146,38 @@ fn window_shown(app: &AppHandle) -> bool {
 pub fn install_on_exit() {
     let ready = READY.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some((head, path)) = ready {
-        write_swap(&path, &head, None);
+        write_swap(&path, &head, "quit");
     }
 }
 
 fn swap(app: &AppHandle, new_app: &std::path::Path, head: &str) {
-    let open = if window_shown(app) { "open" } else { "open -g" };
-    let extra = if window_shown(app) { "" } else { " --args --background" };
-    if write_swap(new_app, head, Some(format!("{open} '{{d}}'{extra}"))) {
+    let mode = if window_shown(app) { "window" } else { "background" };
+    if write_swap(new_app, head, mode) {
         app.exit(0);
+    } else if !SWAPPING.load(Ordering::SeqCst) {
+        WANTED.store(false, Ordering::SeqCst);
+        status(app, "idle", "Couldn’t start the update. Try again when the app folder is writable.");
     }
 }
 
-fn write_swap(new_app: &std::path::Path, head: &str, reopen: Option<String>) -> bool {
+fn write_swap(new_app: &std::path::Path, head: &str, mode: &str) -> bool {
     let Some(dest) = installed_app() else { return false };
     if SWAPPING.swap(true, Ordering::SeqCst) {
         return false;
     }
-    let script = format!(
-        "#!/bin/sh\nwhile kill -0 {pid} 2>/dev/null; do sleep 0.3; done\nrm -rf '{d}.old'\nmv '{d}' '{d}.old' && ditto '{n}' '{d}' && echo '{head}' > '{c}' && rm -rf '{d}.old' || {{ rm -rf '{d}'; mv '{d}.old' '{d}'; }}\n{open}\n",
-        open = reopen.map(|r| r.replace("{d}", &dest.display().to_string())).unwrap_or_default(),
-        pid = std::process::id(),
-        c = installed_path().map(|p| p.display().to_string()).unwrap_or_else(|| "/dev/null".into()),
-        d = dest.display(),
-        n = new_app.display()
-    );
-    let path = std::env::temp_dir().join("alter-swap.sh");
-    let ok = std::fs::write(&path, script).is_ok()
-        && std::process::Command::new("/bin/sh")
-            .arg(&path)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .is_ok();
+    let ok = std::process::Command::new("/bin/sh")
+        .args(["-c", include_str!("../../scripts/swap-update.sh"), "alter-update"])
+        .arg(std::process::id().to_string())
+        .arg(dest)
+        .arg(new_app)
+        .arg(head)
+        .arg(crate::data_dir().join("installed-commit"))
+        .arg(mode)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .is_ok();
     if !ok {
         SWAPPING.store(false, Ordering::SeqCst);
     }
@@ -185,7 +185,7 @@ fn write_swap(new_app: &std::path::Path, head: &str, reopen: Option<String>) -> 
 }
 
 pub fn start(app: AppHandle) {
-    if installed_app().is_none() || env!("ALTER_BUILD_COMMIT").is_empty() {
+    if use_releases() || installed_app().is_none() || env!("ALTER_BUILD_COMMIT").is_empty() {
         return;
     }
     let a = app.clone();
@@ -209,6 +209,9 @@ pub fn start(app: AppHandle) {
 
 #[tauri::command]
 pub fn update_now(app: AppHandle, _s: State<'_, crate::bridge::BridgeState>) -> String {
+    if use_releases() {
+        return "Download the latest installer from GitHub Releases.".into();
+    }
     if installed_app().is_none() {
         return "Auto update works in the installed app, not in npm run dev.".into();
     }
@@ -222,6 +225,10 @@ pub fn update_now(app: AppHandle, _s: State<'_, crate::bridge::BridgeState>) -> 
         status(&app, "ready", "Restarting into the new version…");
         swap(&app, &path, &head);
         return "Restarting into the new version.".into();
+    }
+    if LAST.lock().unwrap_or_else(|e| e.into_inner()).0 == "building" {
+        status(&app, "building", "Building the new version of Alter. It installs when no chat is running.");
+        return "Building the new version of Alter.".into();
     }
     status(&app, "checking", "Checking for a new version…");
     let a = app.clone();

@@ -302,43 +302,72 @@ function load<T>(key: string, fallback: T): T {
   }
 }
 
-let fileChats: string | null = null;
+let fileChats: Conversation[] = [];
 export async function bootChats() {
-  try {
-    fileChats = await invoke<string | null>("load_conversations");
-  } catch {
-    fileChats = null;
+  const raw = await invoke<string | null>("load_conversations");
+  const data = JSON.parse(raw ?? localStorage.getItem("alter.conversations") ?? "[]");
+  if (!Array.isArray(data) || !data.every((c) => typeof c?.id === "string" && Array.isArray(c.messages))) {
+    throw new Error("The saved chat list is invalid.");
   }
+  fileChats = data;
 }
 
 let chatTimer: number | undefined;
-let chatPending: Conversation[] = [];
-const chatSaved = new Map<string, Conversation>();
-function saveChatsFile(value: Conversation[], originals: Conversation[]): boolean {
-  chatPending = value;
-  chatOriginals = originals;
-  if (chatTimer) return true;
-  chatTimer = window.setTimeout(() => {
-    chatTimer = undefined;
-    if (!chatOriginals.length && !chatSaved.size) return;
-    const changed: [string, string][] = [];
-    chatOriginals.forEach((orig, i) => {
-      if (chatSaved.get(orig.id) !== orig) changed.push([orig.id, JSON.stringify(chatPending[i])]);
-    });
-    const snapshot = new Map(chatOriginals.map((c) => [c.id, c]));
-    void invoke("save_conversations", { order: chatOriginals.map((c) => c.id), changed })
-      .then(() => {
-        chatSaved.clear();
-        snapshot.forEach((v, k) => chatSaved.set(k, v));
-        try {
-          localStorage.removeItem("alter.conversations");
-        } catch {}
-      })
-      .catch(() => save("alter.conversations", chatPending));
-  }, 800);
-  return true;
+let chatPending: Conversation[] | undefined;
+let chatWriting = false;
+let chatSaved = new Map<string, Conversation>();
+let reportSave: (error: string | null) => void = () => {};
+
+function encodeChat(conv: Conversation) {
+  const stored = (a: Attachment) => a.kind === "image" && a.stored ? { ...a, dataUrl: undefined } : a;
+  return JSON.stringify({
+    ...conv,
+    queue: conv.queue?.map((q) => ({ ...q, attachments: q.attachments?.map(stored) })),
+    messages: conv.messages.map((m) => m.attachments ? { ...m, attachments: m.attachments.map(stored) } : m),
+  });
 }
-let chatOriginals: Conversation[] = [];
+
+async function flushChats() {
+  if (chatWriting || !chatPending) return;
+  window.clearTimeout(chatTimer);
+  chatTimer = undefined;
+  const current = chatPending;
+  chatPending = undefined;
+  if (!current.length && !chatSaved.size) return;
+  chatWriting = true;
+  try {
+    const snapshot = new Map(current.map((c) => [c.id, c]));
+    const removed = [...chatSaved.keys()].filter((id) => !snapshot.has(id));
+    const changed = current.filter((c) => chatSaved.get(c.id) !== c).map((c) => [c.id, encodeChat(c)]);
+    await invoke("save_conversations", { order: [...snapshot.keys()], changed, removed });
+    chatSaved = snapshot;
+    reportSave(null);
+    try {
+      localStorage.removeItem("alter.conversations");
+    } catch {}
+  } catch (e) {
+    chatPending ??= current;
+    reportSave(String(e));
+    chatTimer = window.setTimeout(flushChats, 5000);
+  } finally {
+    chatWriting = false;
+    if (chatPending && chatTimer === undefined) chatTimer = window.setTimeout(flushChats, 250);
+  }
+}
+
+function saveChatsFile(chats: Conversation[], report: typeof reportSave) {
+  reportSave = report;
+  const previous = chatPending ?? [...chatSaved.values()];
+  chatPending = chats;
+  if (chatWriting) return;
+  if (previous.length !== chats.length || chats.some((c, i) => c.queue !== previous[i]?.queue || c.messages.length !== previous[i]?.messages.length)) {
+    void flushChats();
+  } else if (chatTimer === undefined) {
+    chatTimer = window.setTimeout(flushChats, 800);
+  }
+}
+
+window.addEventListener("pagehide", () => void flushChats());
 
 function save(key: string, value: unknown): boolean {
   try {
@@ -384,30 +413,9 @@ export const storage = {
     return s;
   },
   saveSettings: (s: Settings) => save("alter.settings", s),
-  loadConversations: (): Conversation[] => {
-    if (fileChats) {
-      try {
-        return JSON.parse(fileChats) as Conversation[];
-      } catch {}
-    }
-    return load<Conversation[]>("alter.conversations", []);
-  },
-  saveConversations: (c: Conversation[]) =>
-    saveChatsFile(
-      c.map((conv) => ({
-        ...conv,
-        queue: conv.queue?.map((q) => ({
-          ...q,
-          attachments: q.attachments?.map((a) => a.kind === "image" && a.stored ? { ...a, dataUrl: undefined } : a),
-        })),
-        messages: conv.messages.map((m) =>
-          m.attachments
-            ? { ...m, attachments: m.attachments.map((a) => (a.kind === "image" && a.stored ? { ...a, dataUrl: undefined } : a)) }
-            : m
-        ),
-      })),
-      c
-    ),
+  loadConversations: () => fileChats,
+  saveConversations: saveChatsFile,
+  retryChatSave: flushChats,
   loadMemories: () => load<MemoryItem[]>("alter.memories", []),
   saveMemories: (m: MemoryItem[]) => save("alter.memories", m),
   loadRoutines: () => load<Routine[]>("alter.routines", []),

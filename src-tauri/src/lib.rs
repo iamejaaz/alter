@@ -442,10 +442,24 @@ async fn app_update() -> serde_json::Value {
 #[tauri::command]
 fn app_version_info() -> serde_json::Value {
     let root = bridge::repo_root();
-    let head = std::process::Command::new("git").arg("-C").arg(&root).args(["log", "-1", "--format=%h %cr"]).output().ok();
+    let releases = updater::use_releases();
+    let head = if releases {
+        String::new()
+    } else {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(["log", "-1", "--format=%h %cr"])
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default()
+    };
     serde_json::json!({
-        "root": root.display().to_string(),
-        "head": head.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default(),
+        "root": if releases { String::new() } else { root.display().to_string() },
+        "head": head,
+        "version": env!("CARGO_PKG_VERSION"),
+        "releases": releases,
     })
 }
 
@@ -1009,7 +1023,7 @@ fn chats_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
 }
 
 fn chat_file(dir: &std::path::Path, id: &str) -> Result<std::path::PathBuf, String> {
-    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    if id == "_order" || id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return Err("bad chat id".into());
     }
     Ok(dir.join(format!("{id}.json")))
@@ -1018,48 +1032,105 @@ fn chat_file(dir: &std::path::Path, id: &str) -> Result<std::path::PathBuf, Stri
 #[tauri::command]
 fn load_conversations(app: tauri::AppHandle) -> Result<Option<String>, String> {
     let dir = chats_dir(&app)?;
-    let ids: Vec<String> = std::fs::read_to_string(dir.join("_order.json"))
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
-    if ids.is_empty() {
-        let legacy = app.path().app_data_dir().map_err(|e| e.to_string())?.join("conversations.json");
-        return Ok(std::fs::read_to_string(legacy).ok());
-    }
-    let mut out = Vec::new();
-    for id in ids {
-        if let Ok(p) = chat_file(&dir, &id) {
-            if let Ok(t) = std::fs::read_to_string(p) {
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&t) {
-                    out.push(v);
-                }
-            }
+    read_chats(&dir)
+}
+
+fn read_chats(dir: &std::path::Path) -> Result<Option<String>, String> {
+    let order = match std::fs::read_to_string(dir.join("_order.json")) {
+        Ok(data) => data,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let legacy = dir.parent().ok_or("Missing app data directory")?.join("conversations.json");
+            return match std::fs::read_to_string(legacy) {
+                Ok(data) => Ok(Some(data)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(format!("Cannot read conversations.json: {e}")),
+            };
         }
+        Err(e) => return Err(format!("Cannot read the chat index: {e}")),
+    };
+    let ids: Vec<String> = serde_json::from_str(&order).map_err(|e| format!("Invalid chat index: {e}"))?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        let path = chat_file(dir, &id)?;
+        let data = std::fs::read_to_string(path).map_err(|e| format!("Cannot read {id}.json: {e}"))?;
+        let chat: serde_json::Value = serde_json::from_str(&data).map_err(|e| format!("Invalid {id}.json: {e}"))?;
+        if chat["id"].as_str() != Some(&id) || !chat["messages"].is_array() {
+            return Err(format!("Invalid chat data in {id}.json"));
+        }
+        out.push(chat);
     }
     Ok(Some(serde_json::Value::Array(out).to_string()))
 }
 
 #[tauri::command]
-async fn save_conversations(app: tauri::AppHandle, order: Vec<String>, changed: Vec<(String, String)>) -> Result<(), String> {
+async fn save_conversations(
+    app: tauri::AppHandle,
+    order: Vec<String>,
+    changed: Vec<(String, String)>,
+    removed: Option<Vec<String>>,
+) -> Result<(), String> {
     let dir = chats_dir(&app)?;
+    write_chats(&dir, order, changed, removed.unwrap_or_default())
+}
+
+fn write_chats(
+    dir: &std::path::Path,
+    order: Vec<String>,
+    changed: Vec<(String, String)>,
+    removed: Vec<String>,
+) -> Result<(), String> {
     for (id, json) in changed {
-        let p = chat_file(&dir, &id)?;
+        let p = chat_file(dir, &id)?;
         let tmp = p.with_extension("json.tmp");
         std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, &p).map_err(|e| e.to_string())?;
     }
-    let keep: std::collections::HashSet<String> = order.iter().map(|id| format!("{id}.json")).collect();
-    if let Ok(rd) = std::fs::read_dir(&dir) {
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().to_string();
-            if name.ends_with(".json") && name != "_order.json" && !keep.contains(&name) {
-                let _ = std::fs::remove_file(e.path());
+    let tmp = dir.join("_order.json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec(&order).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, dir.join("_order.json")).map_err(|e| e.to_string())?;
+    for id in removed {
+        if !order.contains(&id) {
+            let path = chat_file(dir, &id)?;
+            if let Err(e) = std::fs::remove_file(path) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    return Err(format!("Cannot delete {id}.json: {e}"));
+                }
             }
         }
     }
-    let tmp = dir.join("_order.json.tmp");
-    std::fs::write(&tmp, serde_json::to_string(&order).unwrap_or_default()).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, dir.join("_order.json")).map_err(|e| e.to_string())
+    Ok(())
+}
+
+#[cfg(test)]
+mod chat_storage_tests {
+    use super::{read_chats, write_chats};
+    use std::fs;
+
+    #[test]
+    fn history_survives_failed_reads_and_explicit_deletions() {
+        let base = std::env::temp_dir().join(format!("alter-chats-{}", std::process::id()));
+        fs::create_dir(&base).unwrap();
+        let dir = base.join("chats");
+        fs::create_dir(&dir).unwrap();
+        let legacy = r#"[{"id":"old","messages":[]}]"#;
+        fs::write(base.join("conversations.json"), legacy).unwrap();
+        assert_eq!(read_chats(&dir).unwrap().as_deref(), Some(legacy));
+        let save = || write_chats(&dir, vec!["new".into()], vec![("new".into(), r#"{"id":"new","messages":[]}"#.into())], vec![]);
+        save().unwrap();
+        fs::write(dir.join("unlisted.json"), "preserved").unwrap();
+        fs::write(dir.join("_order.json"), "[").unwrap();
+        assert!(read_chats(&dir).is_err());
+        save().unwrap();
+        fs::write(dir.join("new.json"), "{").unwrap();
+        assert!(read_chats(&dir).is_err());
+        save().unwrap();
+        assert!(read_chats(&dir).unwrap().unwrap().contains("new"));
+        write_chats(&dir, vec![], vec![], vec!["new".into()]).unwrap();
+        assert_eq!(read_chats(&dir).unwrap().as_deref(), Some("[]"));
+        assert!(!dir.join("new.json").exists());
+        assert_eq!(fs::read_to_string(dir.join("unlisted.json")).unwrap(), "preserved");
+        fs::remove_dir_all(base).unwrap();
+    }
 }
 
 static AWAKE: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);

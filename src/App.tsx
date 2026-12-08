@@ -200,6 +200,7 @@ import ConfirmHost from "./components/ConfirmHost";
 
 export default function App() {
   const [settings, setSettings] = useState<Settings>(() => storage.loadSettings());
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>(() => storage.loadConversations());
   const [memories, setMemories] = useState<MemoryItem[]>(() => storage.loadMemories());
   const [routines, setRoutines] = useState<Routine[]>(() => storage.loadRoutines());
@@ -212,7 +213,7 @@ export default function App() {
     const s = storage.loadSettings();
     return s.apiKey || isLocalAgentUrl(s.baseUrl) ? "chat" : "settings";
   });
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>(view === "settings" ? "connections" : "general");
   const [settingsProjectId, setSettingsProjectId] = useState<string | null>(null);
   const setShowSettings = (v: boolean, tab?: SettingsTab) => {
     if (v) setSettingsTab(tab ?? "general");
@@ -499,8 +500,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return () => document.removeEventListener("click", onClick);
   }, []);
   useEffect(() => {
-    if (!storage.saveConversations(conversations))
-      setError("Couldn't save your chats — local storage is full. Delete some old chats to free space.");
+    storage.saveConversations(conversations, setSaveError);
   }, [conversations]);
   // Chats that were mid-turn when the app quit pick up where they left off.
   useEffect(() => {
@@ -631,7 +631,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const openSeededRef = useRef<(prompt: string, title?: string, connectionId?: string, model?: string) => void>(
     () => {}
   );
-  const sendRef = useRef<(opts: { text: string; targetConvId: string; title?: string; hidden?: boolean }) => unknown>(() => {});
+  const sendRef = useRef<(opts: { text: string; targetConvId: string; title?: string; hidden?: boolean; attachments?: Attachment[] }) => unknown>(() => {});
   openSeededRef.current = (prompt: string, title?: string, connectionId?: string, model_?: string) => {
     const conns = settings.connections ?? [];
     // Use the connection the extension picked (its support model); fall back to a
@@ -961,7 +961,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const settingsFor = (convId?: string): Settings => {
-    if (!convId || convId === activeId) return settings;
+    if (!convId) return settings;
     const conv = conversations.find((c) => c.id === convId);
     const conn = (settings.connections ?? []).find((c) => c.id === conv?.connectionId);
     if (!conv || !conn) return settings;
@@ -995,7 +995,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const q = opts?.text === undefined && quote ? quote : null;
     const text = q ? `> ${q.replace(/\n/g, "\n> ")}\n\n${typed}` : typed;
     const shown = opts?.display ?? typed;
-    const atts = opts?.attachments ?? (opts?.text ? [] : attachments);
+    const atts = opts?.attachments ?? (opts?.text !== undefined ? [] : attachments);
     if (!typed && atts.length === 0) return;
     if (q) setQuote(null);
 
@@ -1097,7 +1097,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
     const targetId = opts?.targetConvId ?? (opts?.forceNew ? null : activeId);
     // If that conversation is mid-generation, queue this message to auto-send when it finishes.
-    if (!opts?.targetConvId && targetId && streamingIds.includes(targetId)) {
+    if (targetId && (streamingIds.includes(targetId) || abortsRef.current[targetId])) {
       updateConversation(targetId, (c) => ({ ...c, queue: [...(c.queue ?? []), { text, display: opts?.display, attachments: atts }] }));
       if (opts?.text === undefined) {
         setInput("");
@@ -1105,14 +1105,20 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       }
       return;
     }
+    const destination = conversations.find((c) => c.id === targetId);
+    if (destination?.connectionId && !settings.connections?.some((conn) => conn.id === destination.connectionId)) {
+      setConvError(destination.id, "This chat’s connection was removed. Choose another connection in the composer.");
+      if (opts?.targetConvId) updateConversation(destination.id, (c) => ({ ...c, queue: [...(c.queue ?? []), { text, display: opts.display, attachments: atts }] }));
+      return;
+    }
     if (!settings.apiKey && !isLocalAgentUrl(settings.baseUrl)) {
       setError("Add a connection in Settings to start chatting.");
-      setShowSettings(true);
+      setShowSettings(true, "connections");
       return;
     }
     if (!settings.model && !isLocalAgentUrl(settings.baseUrl)) {
       setError("Pick a model for this connection in Settings.");
-      setShowSettings(true);
+      setShowSettings(true, "connections");
       return;
     }
     setError(null);
@@ -1791,12 +1797,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   // Auto-send queued messages once their conversation finishes generating.
   useEffect(() => {
-    const ready = conversations.find((c) => c.queue?.length && !streamingIds.includes(c.id) && !abortsRef.current[c.id]);
+    const ready = conversations.find((c) => {
+      if (!c.queue?.length || streamingIds.includes(c.id) || abortsRef.current[c.id]) return false;
+      if (c.connectionId && !settings.connections?.some((conn) => conn.id === c.connectionId)) return false;
+      const target = settingsFor(c.id);
+      return isLocalAgentUrl(target.baseUrl) || !!(target.apiKey && target.model && target.baseUrl);
+    });
     if (!ready?.queue?.length) return;
     const [next, ...rest] = ready.queue;
     updateConversation(ready.id, (c) => ({ ...c, queue: rest.length ? rest : undefined }));
     void send({ ...next, targetConvId: ready.id });
-  }, [streamingIds, conversations]);
+  }, [streamingIds, conversations, settings]);
 
   const resumeAt = (convId: string, at: number) => {
     setScheduled((prev) => [...prev, { id: newId(), convId, text: "Continue from where you stopped.", at }].sort((a, b) => a.at - b.at));
@@ -2110,10 +2121,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     abortsRef.current[id]?.abort();
     delete abortsRef.current[id];
     claudeClose(id);
-    const imageIds = (conversations.find((c) => c.id === id)?.messages ?? [])
+    const imagesIn = (c: Conversation) => [...c.messages, ...(c.queue ?? [])]
       .flatMap((m) => m.attachments ?? [])
       .filter((a) => a.kind === "image" && a.stored)
       .map((a) => a.id);
+    const retained = new Set(conversations.filter((c) => c.id !== id).flatMap(imagesIn));
+    for (const draft of [...Object.values(draftsRef.current), liveDraftRef.current]) {
+      for (const file of draft.attachments) retained.add(file.id);
+    }
+    const imageIds = conversations.filter((c) => c.id === id).flatMap(imagesIn).filter((key) => !retained.has(key));
     if (imageIds.length) void invoke("delete_attachments", { ids: imageIds }).catch(() => {});
     setStreamingIds((ids) => ids.filter((x) => x !== id));
     setScheduled((prev) => prev.filter((x) => x.convId !== id));
@@ -2125,6 +2141,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ? Math.round(active.messages.reduce((n, m) => n + (m.content?.length ?? 0), 0) / 4)
     : 0;
   const connections = settings.connections ?? [];
+  const missingConnection = !!active?.connectionId && !connections.some((c) => c.id === active.connectionId);
   const setupNeeded = isLocalAgentUrl(settings.baseUrl)
     ? null
     : !settings.apiKey
@@ -2135,9 +2152,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const ccConn = connections.find((c) => isClaudeCodeUrl(c.baseUrl) && !c.apiKey) ?? connections.find((c) => isClaudeCodeUrl(c.baseUrl));
   const retryOnClaudeCode = (msgIndex: number) => {
     if (!ccConn || !active) return;
-    const ask = active.messages.slice(0, msgIndex).reverse().find((m) => m.role === "user" && m.content)?.content;
+    const ask = active.messages.slice(0, msgIndex).reverse().find((m) => m.role === "user" && (m.content || m.attachments?.length));
     switchConnection(ccConn.id);
-    if (ask) setTimeout(() => void sendRef.current({ text: ask, targetConvId: active.id }), 0);
+    if (ask) setTimeout(() => void sendRef.current({ text: ask.content, attachments: ask.attachments, targetConvId: active.id }), 0);
   };
   const switchConnection = (id: string) => {
     const conn = connections.find((c) => c.id === id);
@@ -2760,6 +2777,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   return (
     <div className="flex h-full bg-[var(--bg)] text-[var(--txt)]">
+      {saveError && (
+        <div role="alert" className="fixed inset-x-4 top-10 z-[100] mx-auto max-w-xl rounded-xl border border-[var(--bd)] bg-[var(--modal)] p-3 text-sm shadow-lg">
+          <strong>Chat changes aren’t saved yet.</strong> Keep Alter open while it retries.
+          <div className="break-words text-xs text-[var(--txt-dim)]">{saveError}</div>
+          <button className="mt-2 underline" onClick={() => void storage.retryChatSave()}>Retry save</button>
+        </div>
+      )}
       {!sidebarHidden && <Sidebar
         conversations={conversations}
         activeId={view === "review" ? null : activeId}
@@ -3040,7 +3064,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 </div>
               ) : (
                 <button
-                  onClick={() => setShowSettings(true)}
+                  onClick={() => setShowSettings(true, "connections")}
                   className="mt-7 rounded-xl bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 text-sm font-medium shadow-lg shadow-indigo-950/40 transition-colors"
                 >
                   {setupNeeded}
@@ -3228,8 +3252,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <div key={`q${k}`} className="flex justify-end animate-fade-up">
                     <div className="max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap text-[var(--txt-dim)] [transform:translateZ(0)]">
                       <span className="mb-0.5 flex items-center justify-between gap-3 text-[11px] text-[var(--txt-faint)]">
-                        Queued until this turn finishes
-                        {k === 0 && (
+                        {activeStreaming ? "Queued until this turn finishes" : "Choose a connection to send this message"}
+                        {activeStreaming && k === 0 && (
                           <button type="button" className="text-[var(--txt)] underline" onClick={() => interrupt(activeId)} title="Interrupt the current turn and send this message">Send now</button>
                         )}
                         <button
@@ -3244,7 +3268,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           ×
                         </button>
                       </span>
-                      {[q.text, ...(q.attachments ?? []).map((a) => a.name)].filter(Boolean).join("\n")}
+                      {[q.display ?? q.text, ...(q.attachments ?? []).map((a) => a.name)].filter(Boolean).join("\n")}
                     </div>
                   </div>
                 ))}
@@ -3785,10 +3809,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
                 {/* Right: who answers — connection, model, effort, then send */}
                 <ComposerSelect
-                  value={settings.activeConnectionId ?? ""}
+                  value={missingConnection ? "" : settings.activeConnectionId ?? ""}
                   onChange={switchConnection}
-                  title={settings.model}
-                  options={connections.map((c) => {
+                  title={missingConnection ? "This chat’s connection was removed. Choose another." : settings.model}
+                  options={[...(missingConnection ? [{ value: "", label: "Choose connection" }] : []), ...connections.map((c) => {
                     const short = c.model ? (c.model.includes("/") ? c.model.split("/").pop() : c.model) : "(no model)";
                     const label = isClaudeCodeUrl(c.baseUrl)
                       ? c.apiKey ? "Claude Code · API" : "Claude Code"
@@ -3798,7 +3822,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           ? short
                           : `${c.name} · ${short}`;
                     return { value: c.id, label: label ?? "" };
-                  })}
+                  })]}
                 />
                 {claudeCodeActive && (
                   <ComposerSelect
