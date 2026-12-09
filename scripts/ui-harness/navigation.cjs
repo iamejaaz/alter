@@ -72,6 +72,26 @@ const assert = require("node:assert/strict");
         return [row.offsetWidth, row.offsetHeight];
       }),
     });
+    const checkMore = async (title, singleLine) => {
+      const more = button(`More actions for ${title}`, sidebar);
+      await more.hover();
+      const [top, right, bottom, offset] = await more.evaluate((el) => {
+        const row = el.parentElement.getBoundingClientRect();
+        const btn = el.getBoundingClientRect();
+        const dots = el.querySelector("svg").getBoundingClientRect();
+        return [btn.top - row.top, row.right - btn.right, row.bottom - btn.bottom,
+          (dots.top + dots.bottom - btn.top - btn.bottom) / 2];
+      });
+      assert.equal(right, 4);
+      assert.ok(Math.abs(top - bottom) < 1);
+      if (singleLine) assert.equal(top, right);
+      assert.equal(offset, 0);
+      await more.click();
+      await sidebar.getByRole("group", { name: "Chat actions" }).waitFor();
+      await page.keyboard.press("Escape");
+    };
+    await checkMore("Fix the login redirect", true);
+    await checkMore("Complete MadaniERP Pull Request", false);
     await longTitle.hover();
     const before = await dimensions();
     const lineHeight = await longTitle.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));

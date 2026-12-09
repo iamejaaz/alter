@@ -282,7 +282,7 @@ export default function Sidebar({
   const renderChat = (c: Conversation, nested: boolean) => (
     <div
       key={c.id}
-      className={`group relative flex min-h-8 items-center rounded-lg pr-2 ${nested ? "pl-8" : "pl-2"} py-0.5 text-sm cursor-pointer transition-colors ${
+      className={`group relative flex min-h-8 items-center rounded-lg pr-1 ${nested ? "pl-8" : "pl-2"} py-0.5 text-sm cursor-pointer transition-colors ${
         c.id === activeId
           ? "bg-[var(--panel-2)] text-[var(--txt)]"
           : "text-[var(--chat-title)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
@@ -367,7 +367,11 @@ export default function Sidebar({
         aria-expanded={menu?.id === c.id}
         aria-label={`More actions for ${c.title}`}
       >
-        <span aria-hidden="true" className="pb-1 font-semibold tracking-wider">…</span>
+        <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4 fill-current">
+          <circle cx="3" cy="8" r="1.25" />
+          <circle cx="8" cy="8" r="1.25" />
+          <circle cx="13" cy="8" r="1.25" />
+        </svg>
       </button>
       {menu?.id === c.id && (
         <>
