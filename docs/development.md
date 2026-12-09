@@ -134,7 +134,11 @@ The app data folder is `~/.local/share/com.ejaaz.alter` on Linux and `%APPDATA%\
 
 ## Shipping
 
-Commit to `master` and push right away. That is the release.
+Commit to `master` and push right away. After every fix, publish a new GitHub release so people using downloaded installers get the fix too.
+
+1. Bump the patch version in package.json, package-lock.json, src-tauri/Cargo.toml, src-tauri/Cargo.lock and src-tauri/tauri.conf.json. Run the checks above.
+2. Commit the version change and push the matching `vX.Y.Z` tag with `master`.
+3. Wait for all four builds. Verify that the draft matches the tagged commit and contains all six installers. Publish it as latest and check the public download links.
 
 - The installed app checks GitHub every 10 minutes. When `master` is ahead of `installed-commit`, it fast forwards this checkout, runs `npm run tauri build -- --bundles app` in the background (log in `update.log`), and installs the new build **only** when you quit Alter or while its window is closed and no chat or extension run is going. It never restarts under an open window. After a background install it comes back hidden in the menu bar.
 - A push that only changes files under `skills/` is not rebuilt. The updater pulls it and copies the skills into `~/.claude/skills` from the checkout, with no restart. The app always installs skills from the checkout on disk, falling back to the copy built into it.
