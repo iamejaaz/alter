@@ -20,7 +20,7 @@ export default function ComposerSelect({ value, onChange, options, title, fixedW
         onChange={(e) => onChange(e.target.value)}
         title={title}
         aria-label={title}
-        className="absolute inset-0 h-full w-full min-w-0 appearance-none truncate bg-transparent rounded-lg hover:bg-[var(--panel-2)] px-2 pr-5 font-medium text-[var(--txt-dim)] hover:text-[var(--txt)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--txt)] cursor-pointer transition-colors"
+        className="absolute inset-0 h-full w-full min-w-0 appearance-none truncate bg-transparent rounded-lg hover:bg-[var(--panel-2)] px-2 pr-5 font-medium text-[var(--txt-dim)] hover:text-[var(--txt)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--txt-dim)] cursor-pointer transition-colors"
       >
         {options
           .filter((o) => !o.group)

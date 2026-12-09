@@ -213,8 +213,8 @@ input {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-height: 38px;
-  padding: 0 6px 0 10px;
+  min-height: 2.375rem;
+  padding: 0 0.125rem 0 0.625rem;
 }
 .model-option > span:first-child {
   flex-shrink: 0;

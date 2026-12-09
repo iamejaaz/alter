@@ -1,8 +1,8 @@
 # Chat
 
-Select the chat title to change its folder or project. **Browser** opens the agent browser alongside the conversation. A narrow split view folds away the sidebar until you close the panel. Export is in the command palette (⌘K on Mac).
+Select the chat title to change its folder or project. On wider windows the header shows the working folder when it differs from the sidebar project or the sidebar is hidden. **Browser** opens the agent browser alongside the conversation. A narrow split view folds away the sidebar until you close the panel. Export is in the command palette (⌘K on Mac).
 
-The model name opens connection, model, reasoning and context details. The **+** menu contains attachments and scheduling. Type `/` for commands or `@` for a Claude Code session.
+The model name opens connection, model, reasoning and context details. Open it with Enter to focus the first selector, or click and use Tab to reach it. The **+** menu contains attachments and scheduling. Type `/` for commands or `@` for a Claude Code session.
 
 ## Text size and navigation
 

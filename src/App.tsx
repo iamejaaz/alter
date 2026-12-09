@@ -1,4 +1,4 @@
-import { chatContext, sidebarProject } from "./lib/chatProject";
+import { chatContext, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
 import NavigationRail from "./components/NavigationRail";
 import { sizeShortcut, subscribeSize } from "./lib/textSize";
 import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "./lib/peerMessages";
@@ -383,6 +383,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const active = conversations.find((c) => c.id === activeId) ?? null;
   const cwd = active ? active.folder || null : folder;
+  const folderInSidebar = !hideSidebar && sidebarShowsFolder(active, projects, activeProjectId, cwd);
   const activeStreaming = !!activeId && streamingIds.includes(activeId);
   const renderItems = useMemo(() => active ? groupMessages(active.messages, activeStreaming) : [], [active?.messages, activeStreaming]);
   // The bar above the composer: PRs this chat opened, plus the working folder's
@@ -2457,13 +2458,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   }, [conversations, streamingIds]);
 
-  useEffect(() => {
-    if (view !== "chat") {
-      composerRef.current?.blur();
-      return;
-    }
-    const t = window.setTimeout(() => composerRef.current?.focus(), 50);
-    return () => clearTimeout(t);
+  useLayoutEffect(() => {
+    if (view === "chat") composerRef.current?.focus({ preventScroll: true });
+    else composerRef.current?.blur();
   }, [activeId, view]);
   const [bgRuns, setBgRuns] = useState<BackgroundRun[]>([]);
   useEffect(() => {
@@ -2793,7 +2790,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               </label>}
             </>}
           </ChatPopover>
-          {cwd && !compactSplit && <span className="flex max-[900px]:hidden min-w-0 max-w-[30%] items-center gap-1.5 text-[0.8125rem] text-[var(--txt-faint)] pointer-events-none">
+          {cwd && !compactSplit && !folderInSidebar && <span className="flex max-[900px]:hidden min-w-0 max-w-[30%] items-center gap-1.5 text-[0.8125rem] text-[var(--txt-faint)] pointer-events-none">
             <IconFolder /><span className="truncate">{cwd.split("/").pop()}</span>
           </span>}
           <div className="flex-1" />
@@ -3617,9 +3614,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
                 <div className="flex-1" />
 
-                <ChatPopover label="Model and reasoning" position="right" trigger={
-                  <span title={composerModel} className="max-w-[190px] truncate pr-4 font-medium">{composerModel}<Chevron /></span>
-                }>
+                <ChatPopover label="Model and reasoning" position="right" trigger={<>
+                  <span title={composerModel} className="max-w-[190px] truncate font-medium">{composerModel}</span>
+                  <Chevron />
+                </>}>
                   {() => <div className="model-options">
                     <div className="model-option"><span>Connection</span>
                 <ComposerSelect
@@ -3703,7 +3701,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   const hot = pct != null && pct >= 80;
                   return (
                     <div className="model-option border-t border-[var(--bd-soft)]"><span>Context</span><span
-                      className={`ml-1 min-w-0 text-right text-xs tabular-nums ${hot ? "text-amber-500" : "text-[var(--txt-faint)]"}`}
+                      className={`ml-1 min-w-0 pr-2 text-right text-xs tabular-nums ${hot ? "text-amber-500" : "text-[var(--txt-faint)]"}`}
                       title={window ? `${used.toLocaleString()} of ${window.toLocaleString()} context tokens` : "Context tokens"}
                     >
                       {active.lastTokens ? "" : "~"}
