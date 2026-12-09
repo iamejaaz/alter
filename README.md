@@ -2,7 +2,7 @@
 
 A small, fast desktop AI companion that remembers you. Bring your own model, or use your Claude Code subscription.
 
-![Alter](docs/screenshot.png)
+![Alter showing project chats and a monthly revenue query](docs/screenshot.png)
 
 Alter is a native desktop chat app built on Tauri, so it is a few MB and light on memory. It talks to any OpenAI-compatible endpoint or drives the local `claude` CLI, keeps long-term memory across conversations, works inside a folder you attach, runs saved prompts on a schedule, and ships with a browser extension that reuses your Alter connections on GitHub and Frappe Helpdesk without putting a single API key in the browser.
 
@@ -41,6 +41,8 @@ Alter is a native desktop chat app built on Tauri, so it is a few MB and light o
 - **Projects** group chats under a folder and standing instructions.
 - ⌘K command palette, ⌘⇧Space global hotkey, menu-bar tray, launch at login.
 
+![Scheduling a weekly project summary in Routines](docs/routines.png)
+
 **Browser extension**
 - A token-gated bridge on `127.0.0.1` lets the companion extension use your Alter connections. No keys in the browser.
 - GitHub: a maintainer-lens PR review with a plain-English verdict, verify-on-bench, and a draft comment in your own voice.
@@ -53,8 +55,6 @@ Alter is a native desktop chat app built on Tauri, so it is a few MB and light o
 ## Try the prototype
 
 A clickable walkthrough of the whole app, built with frappe-ui: [sketch.netchamp.dev/u/iamejaaz/alter](https://sketch.netchamp.dev/u/iamejaaz/alter). Send a message, press Esc mid-turn, open the slash menu, and click through Routines, Skills, Settings and the browser extension panels. Demo data only.
-
-![Prototype settings](docs/prototype-settings.png)
 
 ## Install
 
