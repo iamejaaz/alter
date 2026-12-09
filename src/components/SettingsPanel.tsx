@@ -443,14 +443,6 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
       .catch(() => setAutostart(null));
   }, []);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   const [autostartError, setAutostartError] = useState<string | null>(null);
   const toggleAutostart = async () => {
     setAutostartError(null);
@@ -536,7 +528,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
   const title = NAV.flatMap((g) => g.items).find((i) => i.id === tab)?.label ?? "Settings";
 
   return (
-    <div role="dialog" aria-label="Settings" aria-modal="true" className="fixed inset-0 z-20 flex bg-[var(--bg)]">
+    <div role="region" aria-label="Settings" className="fixed inset-y-0 right-0 left-[var(--rail-width)] z-20 flex bg-[var(--bg)]">
       <aside className="flex w-[clamp(200px,25vw,256px)] shrink-0 flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
         <div data-tauri-drag-region className="h-12 shrink-0" />
         <nav className="flex-1 overflow-y-auto px-2 pb-3">

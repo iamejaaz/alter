@@ -246,9 +246,12 @@ input {
   }
 }
 
+.alter-shell {
+  --rail-width: 46px;
+}
 .navigation-rail {
   display: flex;
-  flex: 0 0 46px;
+  flex: 0 0 var(--rail-width);
   flex-direction: column;
   align-items: center;
   gap: 2px;
@@ -274,7 +277,7 @@ input {
   stroke-linecap: round;
   fill: none;
 }
-.rail-action:hover, .rail-action:focus-visible, .rail-action[aria-pressed="true"] {
+.rail-action:hover, .rail-action:focus-visible, .rail-action[aria-pressed="true"], .rail-action[aria-current="page"] {
   color: var(--txt);
   background: var(--panel-2);
 }
@@ -288,7 +291,7 @@ input {
   left: calc(100% + 10px);
   align-items: center;
   gap: 12px;
-  z-index: 15;
+  z-index: 25;
   white-space: nowrap;
   border: 1px solid var(--bd);
   background: var(--modal);

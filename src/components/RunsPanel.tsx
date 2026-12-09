@@ -58,7 +58,7 @@ export default function RunsPanel({
   return (
     <aside
       className="relative shrink-0 flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]"
-      style={{ width }}
+      style={{ width, maxWidth: "42%" }}
     >
       <div
         onPointerDown={startDrag}

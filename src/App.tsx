@@ -215,9 +215,12 @@ export default function App() {
   });
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(view === "settings" ? "connections" : "general");
   const [settingsProjectId, setSettingsProjectId] = useState<string | null>(null);
-  const setShowSettings = (v: boolean, tab?: SettingsTab) => {
-    if (v) setSettingsTab(tab ?? "general");
-    setView(v ? "settings" : "chat");
+  const settingsReturn = useRef<"chat" | "review">("chat");
+  const closeSettings = () => setView(settingsReturn.current);
+  const openSettings = (tab: SettingsTab = "general") => {
+    if (view !== "settings") settingsReturn.current = view;
+    setSettingsTab(tab);
+    setView("settings");
   };
   // "Fix" on a PR chip: judge every open review thread, change only what the
   // comment actually gets right, then push and answer each one. Declining with a
@@ -237,7 +240,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const openProjectSettings = (projectId?: string | null) => {
     setSettingsProjectId(projectId ?? activeProjectId);
-    setShowSettings(true, "projects");
+    openSettings("projects");
   };
   const newProject = (fileChatId?: string) => {
     const p: Project = { id: newId(), name: "New project" };
@@ -263,7 +266,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return () => window.removeEventListener("resize", resize);
   }, []);
   const toggleSidebar = () => {
+    if (view === "settings") return closeSettings();
     if (compactSplit) {
+      setRunsRoutineId(null);
       setOpenRun(null);
       setArtifact(null);
       setBrowserPane(false);
@@ -380,7 +385,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [browserPane, setBrowserPane] = useState(false);
   const [openRun, setOpenRun] = useState<string | null>(null);
   const [artifact, setArtifact] = useState<ArtifactType | null>(null);
-  const compactSplit = narrowSplit && !!(openRun || artifact || browserPane);
+  const selectedRoutine = routines.find((r) => r.id === runsRoutineId);
+  const compactSplit = narrowSplit && !!(openRun || artifact || browserPane || selectedRoutine);
   const hideSidebar = sidebarHidden || compactSplit;
   const paneDismissed = useRef(false);
   const [jobs, setJobs] = useState<Record<string, { since: number; step?: string; steps?: number }>>({});
@@ -762,14 +768,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         else showCommands();
       }
       if (e.key === "Escape" && !e.defaultPrevented) {
-        setPreview(null);
-        setShowPalette(false);
-        setView("chat");
+        if (preview) setPreview(null);
+        else if (showPalette) setShowPalette(false);
+        else if (view === "settings") closeSettings();
+        else setView("chat");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [hideSidebar, compactSplit, view, activeId, showPalette, quickSwitch]);
+  }, [hideSidebar, compactSplit, view, activeId, showPalette, quickSwitch, preview]);
   const draftsRef = useRef<Record<string, { input: string; attachments: Attachment[]; quote: string | null }>>({});
   const liveDraftRef = useRef({ input, attachments, quote });
   liveDraftRef.current = { input, attachments, quote };
@@ -1133,7 +1140,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const desc = slash ? text.replace(/^\/routine\b/i, "").trim() : text;
         if (slash && !desc) {
           setInput("");
-          setShowSettings(true, "routines");
+          openSettings("routines");
           return;
         }
         if (slash && isCodexUrl(settings.baseUrl)) {
@@ -1151,7 +1158,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }
         } else if (slash) {
           setInput("");
-          setShowSettings(true, "routines");
+          openSettings("routines");
           return;
         }
       }
@@ -1176,12 +1183,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     if (!settings.apiKey && !isLocalAgentUrl(settings.baseUrl)) {
       setError("Add a connection in Settings to start chatting.");
-      setShowSettings(true, "connections");
+      openSettings("connections");
       return;
     }
     if (!settings.model && !isLocalAgentUrl(settings.baseUrl)) {
       setError("Pick a model for this connection in Settings.");
-      setShowSettings(true, "connections");
+      openSettings("connections");
       return;
     }
     setError(null);
@@ -1403,6 +1410,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             progress(label, true);
             if (label.startsWith("Browser:") && convId === activeIdRef.current && !paneDismissed.current) {
               setArtifact(null);
+              setRunsRoutineId(null);
               setBrowserPane(true);
             }
             updateConversation(convId!, (c) => {
@@ -2384,9 +2392,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { cmd: "/chat", desc: "Chat only, no tools", run: () => applyMode("chat") },
     { cmd: "/folder", desc: "Attach a working folder", run: () => void chooseFolder() },
     { cmd: "/attach", desc: "Attach images or files", run: () => fileInputRef.current?.click() },
-    { cmd: "/routine", desc: "Create a routine from a description", run: () => setShowSettings(true, "routines") },
-    { cmd: "/routines", desc: "Open routines", run: () => setShowSettings(true, "routines") },
-    { cmd: "/settings", desc: "Open settings", run: () => setShowSettings(true) },
+    { cmd: "/routine", desc: "Create a routine from a description", run: () => openSettings("routines") },
+    { cmd: "/routines", desc: "Open routines", run: () => openSettings("routines") },
+    { cmd: "/settings", desc: "Open settings", run: () => openSettings() },
     ...skills.map((s) => ({
       cmd: "/" + slugify(s.name),
       desc: (s.description || "Skill").slice(0, 90),
@@ -2764,11 +2772,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "switch", label: "Switch chat", hint: IS_MAC ? "⌘P" : "Ctrl+P", section: "Actions", run: () => showCommands(true) },
     ...(active && view === "chat" ? [{ id: "find", label: "Find in chat", hint: IS_MAC ? "⌘F" : "Ctrl+F", section: "Actions", run: () => setFinding(true) }] : []),
     { id: "new", label: "New chat", hint: "⌘N", section: "Actions", run: () => openChat(null) },
-    { id: "settings", label: "Open settings", section: "Actions", run: () => setShowSettings(true) },
-    { id: "sidebar", label: hideSidebar ? "Show sidebar" : "Hide sidebar", hint: "⌘\\", section: "Actions", run: toggleSidebar },
-    ...(settings.frappeTools ? [{ id: "extension", label: "Browser extension", section: "Actions", run: () => setShowSettings(true, "extension") }] : []),
-    { id: "routines", label: "Open routines", section: "Actions", run: () => setShowSettings(true, "routines") },
-    { id: "skills", label: "Open skills", section: "Actions", run: () => setShowSettings(true, "skills") },
+    { id: "settings", label: "Open settings", section: "Actions", run: () => openSettings() },
+    { id: "sidebar", label: view === "settings" ? "Back to workspace" : hideSidebar ? "Show sidebar" : "Hide sidebar", hint: "⌘\\", section: "Actions", run: toggleSidebar },
+    ...(settings.frappeTools ? [{ id: "extension", label: "Browser extension", section: "Actions", run: () => openSettings("extension") }] : []),
+    { id: "routines", label: "Open routines", section: "Actions", run: () => openSettings("routines") },
+    { id: "skills", label: "Open skills", section: "Actions", run: () => openSettings("skills") },
     { id: "projects", label: "Manage projects", section: "Actions", run: () => openProjectSettings() },
     { id: "proj-all", label: "Project: All chats", section: "Projects", run: () => selectProject(null) },
     ...projects.map((p) => ({
@@ -2831,9 +2839,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           <button className="mt-2 underline" onClick={() => void storage.retryChatSave()}>Retry save</button>
         </div>
       )}
-      <div className="contents" {...(view === "settings" || showPalette ? { inert: "" } : {})}>
-      <NavigationRail hidden={hideSidebar} toggle={toggleSidebar} create={() => openChat(null)}
-        switchChat={() => showCommands(true)} commands={() => showCommands()} settings={(tab) => setShowSettings(true, tab)} />
+      <div className="contents" {...(showPalette ? { inert: "" } : {})}>
+      <NavigationRail active={view === "settings" ? settingsTab : null} hidden={hideSidebar} toggle={toggleSidebar} create={() => openChat(null)}
+        switchChat={() => showCommands(true)} commands={() => showCommands()} settings={openSettings} />
+      <div className="contents" {...(view === "settings" ? { inert: "" } : {})}>
       <Sidebar hidden={hideSidebar}
         conversations={conversations}
         activeId={view === "review" ? null : activeId}
@@ -2863,6 +2872,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         onOpenRun={(id) => {
           setArtifact(null);
           setBrowserPane(false);
+          setRunsRoutineId(null);
           setOpenRun(id);
           setView("chat");
         }}
@@ -2876,7 +2886,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }}
         onOpenRuns={(id) => {
           if (runsRoutineId === id) return setRunsRoutineId(null);
+          setOpenRun(null);
+          setArtifact(null);
+          setBrowserPane(false);
           setRunsRoutineId(id);
+          setView("chat");
           // Opening a routine also opens its latest run, so the panel and the
           // page agree: the list on the right is what you are reading.
           const name = routines.find((r) => r.id === id)?.name;
@@ -2980,6 +2994,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 const open = !browserPane;
                 paneDismissed.current = !open;
                 if (open) {
+                  setRunsRoutineId(null);
                   setArtifact(null);
                 }
                 setBrowserPane(open);
@@ -3042,7 +3057,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 </div>
               ) : (
                 <button
-                  onClick={() => setShowSettings(true, "connections")}
+                  onClick={() => openSettings("connections")}
                   className="mt-7 rounded-xl text-white bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 text-[0.8125rem] font-medium shadow-lg shadow-indigo-950/40 transition-colors"
                 >
                   {setupNeeded}
@@ -3209,7 +3224,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           {extractArtifacts(m.content).map((a, k) => (
                             <button
                               key={k}
-                              onClick={() => setArtifact(a)}
+                              onClick={() => { setRunsRoutineId(null); setArtifact(a); }}
                               className="flex items-center gap-1 rounded-md border border-[var(--bd)] bg-[var(--panel)] px-2 py-0.5 text-xs text-[var(--txt)] hover:bg-[var(--panel-2)] transition-colors"
                             >
                               ⧉ Preview {a.lang}
@@ -3859,7 +3874,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   />
                 )}
                 {!claudeCodeActive && !isCodexUrl(settings.baseUrl) && presetModels.length <= 1 &&
-                  <button title={settings.model} onClick={() => setShowSettings(true, "connections")} className="min-w-0 truncate rounded-lg px-2 py-1 font-medium hover:bg-[var(--panel)]">{settings.model || "Configure…"}</button>}
+                  <button title={settings.model} onClick={() => openSettings("connections")} className="min-w-0 truncate rounded-lg px-2 py-1 font-medium hover:bg-[var(--panel)]">{settings.model || "Configure…"}</button>}
                 </div>
                 {isCodexUrl(settings.baseUrl) && catalogStatus !== "ready" && (
                   <span role="status" className="px-1 text-[0.8125rem] text-[var(--txt-dim)]">
@@ -3959,7 +3974,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         />
       )}
       {(() => {
-        const routine = routines.find((r) => r.id === runsRoutineId);
+        const routine = selectedRoutine;
         if (!routine) return null;
         return (
           <RunsPanel
@@ -3973,7 +3988,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             onDelete={deleteConversation}
             onOpenRoutines={() => {
               setRunsRoutineId(null);
-              setShowSettings(true, "routines");
+              openSettings("routines");
             }}
             onClose={() => setRunsRoutineId(null)}
           />
@@ -4009,12 +4024,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             void send({ text: r.prompt, forceNew: true, title: `⏱ ${r.name}`, routineId: r.id });
           }}
           parseRoutine={parseRoutine}
-          onClose={() => setView("chat")}
+          onClose={closeSettings}
           tab={settingsTab}
           setTab={setSettingsTab}
           projectsInitialId={settingsProjectId}
         />
       )}
+      </div>
       {preview && (
         <div
           className="fixed inset-0 z-30 flex items-center justify-center bg-black/85 p-10 animate-fade-up"
