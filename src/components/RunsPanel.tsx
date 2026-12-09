@@ -1,4 +1,4 @@
-import { IconClose } from "./Icons";
+import { IconCheck, IconClose } from "./Icons";
 import PanelClose from "./PanelClose";
 import { useSideWidth } from "../lib/useSideWidth";
 import { Conversation, Routine, scheduleLabel } from "../lib/store";
@@ -67,11 +67,11 @@ export default function RunsPanel({
         className="absolute left-0 top-0 z-10 h-full w-1.5 -translate-x-1/2 cursor-col-resize"
         title="Drag to resize"
       />
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--bd-soft)] pl-4 pr-2">
+      <div className="flex h-12 shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] pl-4 pr-2">
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--txt)]">{routine.name}</span>
         <button
           onClick={onOpenRoutines}
-          className="shrink-0 text-xs text-[var(--txt-faint)] hover:text-[var(--txt)] transition-colors"
+          className="h-7 shrink-0 rounded-md px-1.5 text-xs text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] transition-colors"
         >
           Details
         </button>
@@ -94,13 +94,13 @@ export default function RunsPanel({
                   run.id === activeId ? "bg-[var(--panel-2)]" : "hover:bg-[var(--panel)]"
                 }`}
               >
-                <span className="w-3 shrink-0 text-center" aria-hidden>
+                <span className="grid w-4 shrink-0 place-items-center" aria-hidden>
                   {status === "running" ? (
                     <span className="mx-auto block h-1.5 w-1.5 rounded-full bg-[var(--txt-dim)] animate-pulse" />
                   ) : status === "failed" ? (
-                    <span className="block text-xs leading-none text-red-400">⊗</span>
+                    <span className="text-red-400"><IconClose /></span>
                   ) : (
-                    <span className="block text-xs leading-none text-[var(--txt-faint)]">✓</span>
+                    <span className="text-[var(--txt-faint)]"><IconCheck /></span>
                   )}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-[var(--txt-dim)] group-hover:text-[var(--txt)]">

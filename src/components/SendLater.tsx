@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import SelectField from "./SelectField";
 import { IconClock } from "./Icons";
 import { whenLabel } from "../lib/store";
 
@@ -91,18 +92,18 @@ export default function SendLater({ disabled, title, onPick }: Props) {
           ))}
           <div className="border-t border-[var(--bd-soft)] px-2.5 pt-2 pb-1">
             <div className="flex items-center gap-2">
-              <select
+              <SelectField compact
                 value={day}
                 onChange={(e) => setDay(Number(e.target.value))}
                 aria-label="Day"
-                className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--bd)] bg-[var(--input)] px-2 py-1 text-[0.8125rem]"
+                className="flex-1"
               >
                 {[0, 1, 2, 3, 4, 5, 6].map((d) => (
                   <option key={d} value={d}>
                     {dayName(d)}
                   </option>
                 ))}
-              </select>
+              </SelectField>
               <input
                 type="time"
                 value={time}

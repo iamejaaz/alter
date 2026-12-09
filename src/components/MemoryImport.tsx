@@ -1,3 +1,4 @@
+import { cancelAction } from "./SettingsRow";
 import PanelClose from "./PanelClose";
 import { IconClose } from "./Icons";
 import CopyButton from "./CopyButton";
@@ -119,7 +120,7 @@ export default function MemoryImport({ existing, onImport, onClose }: Props) {
           )}
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-[var(--bd-soft)] px-5 py-3">
-          <button onClick={onClose} className="rounded-lg px-3 py-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)]">
+          <button onClick={onClose} className={cancelAction}>
             Cancel
           </button>
           <button onClick={() => onImport(items)} disabled={!items.length} className={`${btn} bg-[var(--panel-2)]`}>

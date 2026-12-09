@@ -55,7 +55,7 @@ export default function ChatPopover({ label, trigger, position, children }: Prop
       close();
     }}>
       <button ref={button} type="button" aria-expanded={open} aria-label={label} title={label}
-        className={`relative flex h-8 ${position === "left" ? "w-8" : position === "right" ? "pl-2 pr-5" : "px-1"} max-w-full items-center justify-center gap-1 rounded-lg text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:bg-[var(--panel-2)]`}
+        className={`relative flex h-8 ${position === "left" ? "w-8" : "pl-2 pr-5"} max-w-full items-center justify-center gap-1 rounded-lg text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:bg-[var(--panel-2)]`}
         onClick={(event) => { keyboardOpen.current = event.detail === 0; setOpen(!open); }}>
         {trigger}
       </button>

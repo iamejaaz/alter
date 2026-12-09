@@ -9,9 +9,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import Sidebar, { BackgroundRun } from "./components/Sidebar";
 import AskCard from "./components/AskCard";
 import SettingsPanel, { SettingsTab } from "./components/SettingsPanel";
-import { MessageCopy, messageAction } from "./components/CopyButton";
+import { CopyIconButton, messageAction } from "./components/CopyButton";
 import Markdown from "./components/Markdown";
 import ChatPopover from "./components/ChatPopover";
+import SelectField from "./components/SelectField";
 import ComposerSelect from "./components/ComposerSelect";
 import SendLater from "./components/SendLater";
 import MediaStrip from "./components/MediaStrip";
@@ -25,6 +26,8 @@ import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPa
 import RunsPanel from "./components/RunsPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
 import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconFolder, IconPaperclip, IconPencil, IconPlus, IconSidebar } from "./components/Icons";
+
+const compactAction = "grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
 
 function extractArtifacts(content: string): ArtifactType[] {
   const arts: ArtifactType[] = [];
@@ -2569,7 +2572,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     c.run();
   };
   const queueButton = activeStreaming && !readingFiles && (input.trim() || attachments.length > 0) && (
-    <button onClick={() => send()} className="shrink-0 rounded-md px-1.5 py-0.5 text-[0.8125rem] font-medium text-[var(--txt)] hover:bg-[var(--panel-2)]" title="Send after this turn finishes">Queue</button>
+    <button onClick={() => send()} className="h-8 shrink-0 rounded-md px-1.5 text-[0.8125rem] font-medium text-[var(--txt)] hover:bg-[var(--panel-2)]" title="Send after this turn finishes">Queue</button>
   );
   const composerModel = missingConnection ? "Choose connection"
     : settings.model === "claude-code" ? "Claude Code"
@@ -2765,7 +2768,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           className={`flex items-center gap-2 h-12 pr-3 shrink-0 ${hideSidebar ? "pl-10" : "pl-4"}`}
         >
           <ChatPopover key={activeId} label="Chat folder and project" position="below" trigger={
-            <span className="truncate pr-4 text-sm font-medium text-[var(--txt)]">{active?.title || "New chat"}<Chevron /></span>
+            <span className="truncate text-sm font-medium text-[var(--txt)]">{active?.title || "New chat"}<Chevron /></span>
           }>
             {(close) => <>
               <button onClick={() => { close(); void chooseFolder(); }} title={cwd ?? "Attach a working folder"} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
@@ -2776,7 +2779,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               </button>}
               {active && <label className="flex items-center justify-between gap-1 border-t border-[var(--bd-soft)] px-2 py-2">
                 Project
-                <select value={active.projectId ?? ""} title="Project for this chat" className="h-8 min-w-0 max-w-[65%] truncate rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-2"
+                <SelectField compact value={active.projectId ?? ""} title="Project for this chat" className="max-w-[65%]"
                   onChange={(e) => {
                     const v = e.target.value;
                     close();
@@ -2786,7 +2789,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <option value="">No project</option>
                   {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
                   <option value="__new__">New project…</option>
-                </select>
+                </SelectField>
               </label>}
             </>}
           </ChatPopover>
@@ -2922,8 +2925,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                                 key={a.id}
                                 className="flex items-center gap-1.5 rounded-lg bg-[var(--user-bubble)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--txt)]"
                               >
-                                <span>📄</span>
-                                <span className="font-mono truncate max-w-[140px]">{a.name}</span>
+                                <span aria-hidden="true" className="shrink-0 text-[var(--txt-dim)]"><IconPaperclip /></span>
+                                <span title={a.name} className="font-mono truncate max-w-[140px]">{a.name}</span>
                               </div>
                             )
                           )}
@@ -2953,7 +2956,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         </p>
                       )}
                       <div className="flex justify-end gap-1">
-                        {m.content && <MessageCopy text={m.content} />}
+                        {m.content && <CopyIconButton text={m.content} />}
                         <button
                           type="button"
                           onClick={() => editMessage(i)}
@@ -3009,15 +3012,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             Retry on Claude Code
                           </button>
                         )}
-                        <div className="mt-1.5 flex items-center gap-3 select-none">
-                          <MessageCopy text={m.content} />
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 select-none">
+                          <CopyIconButton text={m.content} />
                           {extractArtifacts(m.content).map((a, k) => (
                             <button
                               key={k}
                               onClick={() => { setRunsRoutineId(null); setArtifact(a); }}
-                              className="flex items-center gap-1 rounded-md border border-[var(--bd)] bg-[var(--panel)] px-2 py-0.5 text-xs text-[var(--txt)] hover:bg-[var(--panel-2)] transition-colors"
+                              className="flex min-h-6 items-center gap-1.5 rounded-md border border-[var(--bd)] bg-[var(--panel)] px-2 py-0.5 text-xs text-[var(--txt)] hover:bg-[var(--panel-2)] transition-colors"
                             >
-                              ⧉ Preview {a.lang}
+                              <span className="rotate-180" aria-hidden="true"><IconSidebar /></span> Preview {a.lang}
                             </button>
                           ))}
                         </div>
@@ -3035,7 +3038,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         {activeStreaming ? "Queued until this turn finishes" : "Choose a connection to send this message"}
                         <span className="ml-auto flex items-center gap-2 whitespace-nowrap">
                           {activeStreaming && k === 0 && (
-                            <button type="button" className="text-[var(--txt)] underline" onClick={() => interrupt(activeId)} title="Interrupt the current turn and send this message">Send now</button>
+                            <button type="button" className="min-h-6 text-[var(--txt)] underline" onClick={() => interrupt(activeId)} title="Interrupt the current turn and send this message">Send now</button>
                           )}
                           <button
                             type="button"
@@ -3044,7 +3047,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             onClick={() =>
                               updateConversation(activeId, (c) => ({ ...c, queue: c.queue?.filter((_, i) => i !== k) }))
                             }
-                            className="grid h-6 w-6 place-items-center rounded-md hover:bg-[var(--panel)] hover:text-[var(--txt)] transition-colors"
+                            className={compactAction}
                           >
                             <IconClose />
                           </button>
@@ -3063,7 +3066,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         {item.at <= Date.now() ? "Sends when this turn finishes" : `Sends ${whenLabel(item.at)}`}
                         {item.peer && <span className="normal-case tracking-normal">→ {item.peer.name}</span>}
                         <span className="ml-auto flex items-center gap-2 whitespace-nowrap">
-                          <button type="button" onClick={() => sendScheduledNow(item)} className="hover:text-[var(--txt)] transition-colors">
+                          <button type="button" onClick={() => sendScheduledNow(item)} className="min-h-6 hover:text-[var(--txt)] transition-colors">
                             Send now
                           </button>
                           <button
@@ -3073,7 +3076,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                               setInput(item.text);
                               composerRef.current?.focus();
                             }}
-                            className="hover:text-[var(--txt)] transition-colors"
+                            className="min-h-6 hover:text-[var(--txt)] transition-colors"
                           >
                             Edit
                           </button>
@@ -3082,7 +3085,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             aria-label="Remove scheduled message"
                             title="Remove"
                             onClick={() => setScheduled((prev) => prev.filter((x) => x.id !== item.id))}
-                            className="grid h-6 w-6 place-items-center rounded-md hover:bg-[var(--panel)] hover:text-[var(--txt)] transition-colors"
+                            className={compactAction}
                           >
                             <IconClose />
                           </button>
@@ -3112,7 +3115,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 title="Scroll to the latest message"
                 aria-label="Scroll to bottom"
               >
-                ↓
+                <span className="rotate-180"><IconArrowUp /></span>
               </button>
             )}
             {activeId && memorySuggestions[activeId]?.length > 0 && (() => {
@@ -3133,8 +3136,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               );
             })()}
             {((activeId && convErrors[activeId]) || error) && (
-              <div className="mb-2 flex items-center gap-2 rounded-lg border border-red-900/60 bg-red-950/50 px-3 py-2 text-[0.8125rem] text-red-300">
-                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{(activeId && convErrors[activeId]) || error}</span>
+              <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-red-900/60 bg-red-950/50 pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-red-300">
+                <span className="min-w-0 flex-[1_1_10rem] [overflow-wrap:anywhere]">{(activeId && convErrors[activeId]) || error}</span>
                 {activeId && (
                   <ResumeButton
                     convId={activeId}
@@ -3182,7 +3185,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 )}
                 <button
                   onClick={() => (activeId && convErrors[activeId] ? setConvError(activeId, null) : setError(null))}
-                  className="shrink-0 text-red-300/70 hover:text-red-200"
+                  className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-red-200 hover:bg-red-900/40"
                   title="Dismiss"
                 >
                   <IconClose />
@@ -3190,8 +3193,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               </div>
             )}
             {((activeId && convInfos[activeId]) || info) && (
-              <div className="mb-2 flex items-center gap-2 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-2 text-[0.8125rem] text-[var(--txt-dim)]">
-                <span className="min-w-0 flex-1">{(activeId && convInfos[activeId]) || info}</span>
+              <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-[var(--bd)] bg-[var(--panel)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{(activeId && convInfos[activeId]) || info}</span>
                 {activeId && !activeStreaming && convInfos[activeId]?.startsWith("Paused ") && (
                   <button className="font-medium text-[var(--txt)] hover:underline" onClick={() => void send({ text: "Continue from the latest results without repeating completed work." })}>Resume</button>
                 )}
@@ -3200,7 +3203,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     if (activeId) setConvInfo(activeId, null);
                     setInfo(null);
                   }}
-                  className="shrink-0 text-[var(--txt-faint)] hover:text-[var(--txt)]"
+                  className={compactAction}
                   title="Dismiss"
                 >
                   <IconClose />
@@ -3216,17 +3219,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     setInput("");
                     setAttachments([]);
                   }}
-                  className="shrink-0 text-[var(--txt-faint)] hover:text-[var(--txt)]"
+                  className="min-h-6 shrink-0 rounded-md px-1.5 text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
                 >
                   Cancel
                 </button>
               </div>
             )}
             {quote && (
-              <div className="mb-2 flex items-start gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
+              <div className="mb-2 flex items-center gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] pl-2.5 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
                 <span className="shrink-0 text-[var(--txt-faint)]">Replying to</span>
                 <span className="line-clamp-2 min-w-0 flex-1 border-l-2 border-[var(--bd)] pl-2">{quote}</span>
-                <button onClick={() => setQuote(null)} className="shrink-0 text-[var(--txt-faint)] hover:text-[var(--txt)]" title="Drop the quote">
+                <button onClick={() => setQuote(null)} className={compactAction} title="Drop the quote">
                   <IconClose />
                 </button>
               </div>
@@ -3288,7 +3291,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               const mark = { done: "✓", in_progress: "●", pending: "○", blocked: "!" } as const;
               return (
                 <div className="mb-1 rounded-lg bg-[var(--panel)] text-[0.8125rem]">
-                  <div className="flex items-center gap-2 px-2.5 py-1.5">
+                  <div className="flex items-center gap-2 pl-2.5 pr-1 py-1">
                     <button onClick={() => setPlanOpen((v) => !v)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
                       <span className="shrink-0 text-[var(--txt)]">
                         Plan · {done}/{plan.length}
@@ -3302,7 +3305,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     </button>
                     <button
                       onClick={() => updateConversation(active.id, (c) => ({ ...c, plan: undefined }))}
-                      className="text-[var(--txt-faint)] hover:text-[var(--txt)]"
+                      className={compactAction}
                       title="Hide the plan"
                     >
                       <IconClose />
@@ -3341,7 +3344,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               </button>
             )}
             {active?.peer && (
-              <div className="mb-2 flex w-fit max-w-full items-center gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-1 text-xs text-[var(--txt-dim)]">
+              <div className="mb-2 flex w-fit max-w-full items-center gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] pl-2.5 pr-1 py-1 text-xs text-[var(--txt-dim)]">
                 <span className="min-w-0 truncate" title={active.peer.name}>→ {active.peer.name}</span>
                 <button
                   disabled={!active.peer.pid}
@@ -3362,7 +3365,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 <button
                   aria-label="Disconnect peer"
                   onClick={() => { cancelAutoReply(active.id); updateConversation(active.id, (c) => ({ ...c, peer: undefined })); }}
-                  className="text-[var(--txt-faint)] hover:text-[var(--txt)]"
+                  className={compactAction}
                   title="Stop sending to this session and talk to the model again"
                 >
                   <IconClose />
@@ -3416,13 +3419,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         />
                       ) : (
                         <div className="flex h-14 items-center gap-1.5 rounded-lg bg-[var(--panel)] border border-[var(--bd)] px-2.5 text-[0.8125rem] text-[var(--txt)]">
-                          <span>📄</span>
-                          <span className="font-mono truncate max-w-[100px]">{a.name}</span>
+                          <span aria-hidden="true" className="shrink-0 text-[var(--txt-dim)]"><IconPaperclip /></span>
+                          <span title={a.name} className="font-mono truncate max-w-[100px]">{a.name}</span>
                         </div>
                       )}
                       <button
                         onClick={() => removeAttachment(a.id)}
-                        className="absolute -top-2 -right-2 grid h-5 w-5 place-items-center rounded-full border border-[var(--composer)] bg-zinc-700 text-white hover:bg-zinc-600"
+                        className="absolute -top-2.5 -right-2.5 grid h-6 w-6 place-items-center rounded-full border border-[var(--composer)] bg-zinc-700 text-white hover:bg-zinc-600"
                         title="Remove"
                         aria-label={`Remove ${a.name}`}
                       >

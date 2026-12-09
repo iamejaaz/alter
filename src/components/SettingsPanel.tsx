@@ -13,7 +13,7 @@ import SkillsPage from "./SkillsPage";
 import RoutinesPage from "./RoutinesPage";
 import ConnectorsPage from "./ConnectorsPage";
 import MemoryImport from "./MemoryImport";
-import Row, { action, field, SettingsHeading } from "./SettingsRow";
+import Row, { action, cancelAction, field, SettingsHeading } from "./SettingsRow";
 import ProjectsEditor from "./ProjectsEditor";
 import Switch from "./Switch";
 import { confirmDialog } from "../lib/confirm";
@@ -671,7 +671,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                           {!on && (
                             <button
                               onClick={() => connectionError(c) ? openForm(c, false) : selectConnection(c.id)}
-                              className="shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] focus:opacity-100 group-hover:opacity-100"
+                              className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] focus:opacity-100 group-hover:opacity-100"
                             >
                               Make default
                             </button>
@@ -713,7 +713,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                 <div>
                   <button
                     onClick={() => editConnection(null)}
-                    className="mt-1 flex items-center gap-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)] transition-colors"
+                    className="mt-1 flex min-h-7 items-center gap-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)] transition-colors"
                   >
                     <span aria-hidden className="rotate-180"><IconChevronRight /></span> All connections
                   </button>
@@ -858,7 +858,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     />
                   )}
                   <div className="flex items-center justify-end gap-2 pt-4">
-                    <button onClick={() => editConnection(null)} className="rounded-lg px-3 py-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)]">
+                    <button onClick={() => editConnection(null)} className={cancelAction}>
                       Cancel
                     </button>
                     <button onClick={() => saveForm()} disabled={!dirty || !!problem} className={`${action} bg-[var(--panel-2)]`}>
@@ -883,23 +883,25 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                   return (
                     <div key={ver} className="flex items-center gap-2">
                       <span className="w-20 shrink-0 text-xs text-[var(--txt-dim)]">{ver}</span>
-                      <code className="flex-1 truncate rounded-md bg-[var(--input)] px-2 py-1.5 font-mono text-xs text-[var(--txt-dim)]" title={path || undefined}>
-                        {path || "not set"}
-                      </code>
+                      <div className="flex h-[calc(2rem+2px)] min-w-0 flex-1 items-center rounded-lg bg-[var(--input)] pl-2.5 pr-1">
+                        <code className="min-w-0 flex-1 truncate font-mono text-xs text-[var(--txt-dim)]" title={path || undefined}>
+                          {path || "not set"}
+                        </code>
+                        {path && (
+                          <button onClick={() => setPath("")} aria-label={`Clear ${ver} folder`} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
+                            <IconClose />
+                          </button>
+                        )}
+                      </div>
                       <button
                         onClick={async () => {
                           const picked = await open({ directory: true, title: `Select the ${ver} bench folder` });
                           if (typeof picked === "string") setPath(picked);
                         }}
-                        className="rounded-md border border-[var(--bd)] px-3 py-1.5 text-[0.8125rem] text-[var(--txt)] hover:bg-[var(--panel-2)] transition-colors"
+                        className={action}
                       >
                         Choose…
                       </button>
-                      {path && (
-                        <button onClick={() => setPath("")} aria-label={`Clear ${ver} folder`} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
-                          <IconClose />
-                        </button>
-                      )}
                     </div>
                   );
                 })}
@@ -962,7 +964,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     desc={`Load the extension folder in Chrome at chrome://extensions with Developer mode on, open its settings from the toolbar icon, then paste this token and save. Bridge on localhost:${bridge.port}.`}
                   >
                     <div className="flex items-center gap-2">
-                      <code className="min-w-0 flex-1 select-all truncate rounded-lg bg-[var(--input)] px-2.5 py-1.5 font-mono text-xs text-[var(--txt-dim)]">{bridge.token}</code>
+                      <code className="min-w-0 flex-1 select-all truncate rounded-lg border border-transparent bg-[var(--input)] px-2.5 py-1.5 font-mono text-xs leading-5 text-[var(--txt-dim)]">{bridge.token}</code>
                       <CopyButton text={bridge.token} label="Copy" className={action} />
                     </div>
                   </Row>
@@ -1068,7 +1070,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                       onClick={async () => {
                         if (await confirmDialog(`Forget "${m.text.length > 80 ? m.text.slice(0, 80) + "…" : m.text}"?`)) onDeleteMemory(m.id);
                       }}
-                      className="shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100"
+                      className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100"
                     >
                       Forget
                     </button>

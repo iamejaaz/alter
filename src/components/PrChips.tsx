@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { IconArrowUp, IconChevronRight, IconClose } from "./Icons";
 
 export interface PrMeta {
   key: string;
@@ -143,16 +144,21 @@ export default function PrChips({
         return (
           <div
             key={p.key}
-            className={`group relative flex items-center gap-2.5 rounded-[10px] border px-2.5 py-1.5 text-xs ${
+            className={`group relative flex items-center gap-1.5 rounded-[10px] border pl-2.5 pr-1 py-1 text-xs ${
               done ? done.row : "border-[var(--bd-soft)] bg-[var(--panel)]"
             }`}
           >
             <button
               onClick={() => void invoke("open_external", { url: p.url }).catch(() => {})}
-              className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-left"
+              className="flex min-h-6 min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-left"
               title={p.title}
             >
-              <span className={done ? done.ink : p.isDraft ? "text-[var(--txt-faint)]" : "text-green-400"}>⑃</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24" className={`h-4 w-4 shrink-0 fill-none stroke-current stroke-2 ${done ? done.ink : p.isDraft ? "text-[var(--txt-faint)]" : "text-green-500"}`}>
+                <circle cx="6" cy="6" r="2.5" />
+                <circle cx="6" cy="18" r="2.5" />
+                <circle cx="18" cy="18" r="2.5" />
+                <path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4M13 4l-2 2 2 2" />
+              </svg>
               <span className={`font-semibold tabular-nums ${done ? done.ink : "text-[var(--txt)]"}`}>#{p.number}</span>
               <span className={`truncate ${done ? done.dim : "text-[var(--txt-faint)]"}`}>{p.repo.split("/")[1]}</span>
               <span className={`truncate ${done ? done.ink : "text-[var(--txt-dim)]"}`}>{p.branch}</span>
@@ -160,9 +166,9 @@ export default function PrChips({
             {done ? (
               <span className={`shrink-0 ${done.ink}`}>{done.label}</span>
             ) : (
-              <span className="shrink-0 rounded bg-[var(--composer)] px-1.5 py-0.5 font-mono text-xs tabular-nums">
-                <span className="text-green-400">+{p.additions}</span>{" "}
-                <span className="text-red-400">−{p.deletions}</span>
+              <span className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-[var(--composer)] px-1.5 font-mono text-xs tabular-nums">
+                <span className="text-green-400 [[data-theme=light]_&]:text-green-700">+{p.additions}</span>
+                <span className="text-red-400 [[data-theme=light]_&]:text-red-700">−{p.deletions}</span>
               </span>
             )}
             {!done && <button
@@ -170,34 +176,36 @@ export default function PrChips({
                 e.stopPropagation();
                 setOpen(open === p.key ? null : p.key);
               }}
-              className="flex shrink-0 items-center gap-1.5 rounded bg-[var(--composer)] px-1.5 py-0.5 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)]"
+              className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-[var(--composer)] px-1.5 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)]"
+              aria-expanded={open === p.key}
               title={`${p.ciPassed}/${p.ciTotal} checks passed`}
             >
               <span className={`h-1.5 w-1.5 rounded-full ${CI_DOT[p.ci]}`} />
               CI
-              <span className="text-xs text-[var(--txt-faint)]">▾</span>
+              <span aria-hidden="true" className="rotate-90"><IconChevronRight /></span>
             </button>}
             <button
               onClick={() => onDismiss(p.key)}
-              className={`shrink-0 transition-colors ${done ? `${done.dim} hover:${done.ink}` : "text-[var(--txt-faint)] hover:text-[var(--txt)]"}`}
+              className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+              aria-label={`Hide pull request #${p.number}`}
               title="Hide"
             >
-              ×
+              <IconClose />
             </button>
 
             {open === p.key && (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="absolute bottom-full right-2 z-20 mb-1.5 w-[280px] rounded-xl border border-[var(--bd)] bg-[var(--modal)] p-1.5 shadow-xl"
+                className="absolute bottom-full right-2 z-20 mb-1.5 w-80 max-w-[calc(100%-1rem)] max-h-[50vh] overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] p-1.5 shadow-xl"
               >
-                <div className="flex items-center gap-2 px-2 pt-1 pb-1.5">
+                <div className="flex items-center gap-2 pl-2 pb-1">
                   <span className="flex-1 text-[var(--txt-faint)]">CI monitoring</span>
                   <button
                     onClick={() => void invoke("open_external", { url: `${p.url}/checks` }).catch(() => {})}
-                    className="text-[var(--txt-faint)] hover:text-[var(--txt)]"
+                    className="grid h-6 w-6 place-items-center rounded-md text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
                     title="Open the checks on GitHub"
                   >
-                    ↗
+                    <span className="rotate-45"><IconArrowUp /></span>
                   </button>
                 </div>
                 <div className="flex items-center gap-2 px-2 py-1 text-[var(--txt)]">

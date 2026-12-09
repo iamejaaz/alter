@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Connector, connectorKey, newId } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
-import Row, { action, field, SettingsHeading } from "./SettingsRow";
+import Row, { action, cancelAction, field, segment, SettingsBack, SettingsHeading } from "./SettingsRow";
 import Switch from "./Switch";
 import { useEscapeHold } from "../lib/escape";
 
@@ -55,9 +55,7 @@ export default function ConnectorsPage({ connectors, onChange, browserOn, onBrow
     return (
       <div>
         <div className="mb-1 flex items-center gap-2">
-          <button onClick={() => setEditing(null)} className="text-[var(--txt-faint)] hover:text-[var(--txt)]" aria-label="Back to connectors">
-            ←
-          </button>
+          <SettingsBack label="Back to connectors" onBack={() => setEditing(null)} />
           <SettingsHeading>{exists ? "Edit connector" : "New connector"}</SettingsHeading>
         </div>
         <Row
@@ -69,12 +67,13 @@ export default function ConnectorsPage({ connectors, onChange, browserOn, onBrow
           title="Type"
           desc={e.kind === "url" ? "A remote MCP server reached over HTTP." : "A local MCP server Alter starts as a command."}
           control={
-            <div className="flex gap-0.5 rounded-lg border border-[var(--bd)] p-0.5">
+            <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-[var(--bd)] p-0.5">
               {(["command", "url"] as const).map((k) => (
                 <button
                   key={k}
                   onClick={() => set({ kind: k })}
-                  className={`rounded-md px-2.5 py-1 text-[0.8125rem] ${e.kind === k ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:text-[var(--txt)]"}`}
+                  aria-pressed={e.kind === k}
+                  className={segment(e.kind === k)}
                 >
                   {k === "command" ? "Command" : "URL"}
                 </button>
@@ -121,7 +120,7 @@ export default function ConnectorsPage({ connectors, onChange, browserOn, onBrow
           />
         )}
         <div className="flex items-center justify-end gap-2 pt-4">
-          <button onClick={() => setEditing(null)} className="rounded-lg px-3 py-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)]">
+          <button onClick={() => setEditing(null)} className={cancelAction}>
             Cancel
           </button>
           <button onClick={save} disabled={!ready} className={`${action} bg-[var(--panel-2)]`}>

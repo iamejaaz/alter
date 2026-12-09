@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { homeDir, join } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
-import { action, field as input, SettingsHeading } from "./SettingsRow";
+import { action, cancelAction, field as input, SettingsBack, SettingsHeading } from "./SettingsRow";
 import { Skill, newId } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
 import { useEscapeHold } from "../lib/escape";
@@ -178,10 +178,10 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
             <p className="truncate text-sm text-[var(--txt)]">{s.name}</p>
             {s.description && <p className="mt-0.5 line-clamp-2 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">{s.description}</p>}
           </button>
-          <button onClick={() => openEdit(s)} className="shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100">
+          <button onClick={() => openEdit(s)} className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100">
             Edit
           </button>
-          <button onClick={() => void remove(s)} className="shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100">
+          <button onClick={() => void remove(s)} className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100">
             Delete
           </button>
         </div>
@@ -190,9 +190,7 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
   ) : (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
-        <button onClick={() => setEditing(null)} className="text-[var(--txt-faint)] hover:text-[var(--txt)]" aria-label="Back to skills">
-          ←
-        </button>
+        <SettingsBack label="Back to skills" onBack={() => setEditing(null)} />
         <SettingsHeading>{editing === "new" ? "New skill" : "Edit skill"}</SettingsHeading>
       </div>
       <div>
@@ -211,7 +209,7 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
         <textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Full instructions Alter should follow when this skill is used…" rows={14} className={`${input} mt-1 resize-none font-mono`} />
       </div>
       <div className="flex items-center justify-end gap-2">
-        <button onClick={() => setEditing(null)} className="rounded-lg px-3 py-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)]">
+        <button onClick={() => setEditing(null)} className={cancelAction}>
           Cancel
         </button>
         <button onClick={save} disabled={duplicate || !name.trim() || !instructions.trim()} className={`${action} bg-[var(--panel-2)]`}>
@@ -254,7 +252,7 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
           })}
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-[var(--bd-soft)] px-5 py-3">
-          <button onClick={() => setFound(null)} className="rounded-lg px-3 py-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)]">
+          <button onClick={() => setFound(null)} className={cancelAction}>
             Cancel
           </button>
           <button
@@ -284,9 +282,7 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
   return (
     <div className="absolute inset-0 z-10 flex flex-col bg-[var(--bg)]">
       <header className="flex min-h-12 items-center gap-3 border-b border-[var(--bd-soft)] px-5">
-        <button onClick={onBack} className="text-[0.8125rem] text-[var(--txt-dim)] hover:text-[var(--txt)]">
-          ←
-        </button>
+        <SettingsBack label="Back to workspace" onBack={onBack} />
       </header>
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl px-10 py-6">{body}</div>

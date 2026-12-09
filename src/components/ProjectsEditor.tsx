@@ -62,7 +62,7 @@ export default function ProjectsEditor({ projects, onChange, initialSelectedId }
     <div>
       <button
         onClick={() => setOpenId(null)}
-        className="mt-1 flex items-center gap-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)] transition-colors"
+        className="mt-1 flex min-h-7 items-center gap-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)] transition-colors"
       >
         <span aria-hidden className="rotate-180"><IconChevronRight /></span> All projects
       </button>

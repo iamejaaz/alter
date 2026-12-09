@@ -6,10 +6,11 @@ const s = {
   strokeLinejoin: "round" as const,
 };
 
-export const Chevron = () => (
+export const Chevron = ({ field = false }: { field?: boolean }) => (
   <svg
     viewBox="0 0 12 12"
-    className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 h-2.5 w-2.5 text-[var(--txt-faint)]"
+    aria-hidden="true"
+    className={`pointer-events-none absolute ${field ? "right-2" : "right-1.5"} top-1/2 -translate-y-1/2 h-2.5 w-2.5 text-[var(--txt-faint)]`}
   >
     <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" />
   </svg>
@@ -148,6 +149,12 @@ export const IconClose = () => (
 export const IconReload = () => (
   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" {...s}>
     <path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6" />
+  </svg>
+);
+
+export const IconCheck = () => (
+  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" {...s}>
+    <path d="m5 12 4 4L19 6" />
   </svg>
 );
 

@@ -37,17 +37,17 @@ export default function MediaStrip({ text, base, onPreview }: { text: string; ba
         const src = convertFileSrc(it.path);
         const name = it.path.split("/").pop();
         return (
-          <figure key={it.path} className="group/m relative overflow-hidden rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)]">
+          <figure key={it.path} className={`relative overflow-hidden rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] ${it.kind === "image" ? "max-w-[min(100%,322px)]" : "max-w-[min(100%,422px)]"}`}>
             {it.kind === "image" ? (
-              <img src={src} alt={name} onClick={() => onPreview(src)} className="block max-h-64 max-w-[320px] cursor-zoom-in object-contain" />
+              <img src={src} alt={name} onClick={() => onPreview(src)} className="mx-auto block max-h-64 max-w-full cursor-zoom-in object-contain" />
             ) : (
-              <video src={src} controls preload="metadata" className="block max-h-72 max-w-[420px]" />
+              <video src={src} controls preload="metadata" className="mx-auto block max-h-72 max-w-full" />
             )}
-            <figcaption className="flex items-center gap-2 px-2 py-1 text-xs text-[var(--txt-faint)]">
+            <figcaption className="flex items-center gap-2 pl-2 pr-1 py-1 text-xs text-[var(--txt-faint)]">
               <span className="min-w-0 flex-1 truncate" title={it.path}>
                 {name}
               </span>
-              <button onClick={() => void invoke("media_reveal", { path: it.path })} className="shrink-0 hover:text-[var(--txt)]">
+              <button onClick={() => void invoke("media_reveal", { path: it.path })} className="min-h-6 shrink-0 rounded-md px-1.5 hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
                 Show in Finder
               </button>
             </figcaption>

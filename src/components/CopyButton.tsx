@@ -43,14 +43,14 @@ export function setupCopyIcon(button: HTMLButtonElement, label: string, text: ()
   };
 }
 
-export function MessageCopy({ text }: { text: string }) {
+export function CopyIconButton({ text, label = "Copy message", className = messageAction }: { text: string; label?: string; className?: string }) {
   const ref = useRef<HTMLButtonElement>(null);
   const latest = useRef(text);
   latest.current = text;
   useEffect(() => {
-    if (ref.current) return setupCopyIcon(ref.current, "Copy message", () => latest.current);
-  }, []);
-  return <button ref={ref} type="button" className={messageAction} />;
+    if (ref.current) return setupCopyIcon(ref.current, label, () => latest.current);
+  }, [label]);
+  return <button ref={ref} type="button" className={className} />;
 }
 
 export default function CopyButton({ text, label, className }: { text: string; label: string; className: string }) {

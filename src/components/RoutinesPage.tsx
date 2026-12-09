@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
 import { Routine, Schedule, Connection, newId, scheduleLabel, isClaudeCodeUrl, isCodexUrl } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
-import { Chevron } from "./Icons";
+import SelectField from "./SelectField";
 import Switch from "./Switch";
-import Row, { action, field, SettingsHeading } from "./SettingsRow";
+import Row, { action, cancelAction, field, segment, SettingsBack, SettingsHeading } from "./SettingsRow";
 import { useEscapeHold } from "../lib/escape";
 
 interface Props {
@@ -162,9 +162,6 @@ export default function RoutinesPage({
   const toggleDay = (day: number) =>
     setDraft((d) => ({ ...d, days: d.days.includes(day) ? d.days.filter((x) => x !== day) : [...d.days, day] }));
 
-  const seg = (on: boolean) =>
-    `rounded-md px-2 py-1.5 text-[0.8125rem] transition-colors ${on ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:text-[var(--txt)]"}`;
-
   if (!creating)
     return (
       <div>
@@ -193,7 +190,7 @@ export default function RoutinesPage({
               disabled={!!problemFor(r.connectionId) && !connections.some((c) => c.id === r.connectionId && isCodexUrl(c.baseUrl))}
               title={problemFor(r.connectionId) || undefined}
               onClick={() => onRunNow(r)}
-              className="shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-not-allowed"
+              className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-not-allowed"
             >
               Run now
             </button>
@@ -206,9 +203,7 @@ export default function RoutinesPage({
   return (
     <div onChangeCapture={generating ? invalidateGeneration : undefined}>
       <div className="mb-1 flex items-center gap-2">
-        <button onClick={() => setCreating(false)} className="text-[var(--txt-faint)] hover:text-[var(--txt)]" aria-label="Back to routines">
-          ←
-        </button>
+        <SettingsBack label="Back to routines" onBack={() => setCreating(false)} />
         <SettingsHeading>{draft.id ? "Edit routine" : "New routine"}</SettingsHeading>
       </div>
       <Row title="Describe it" desc={describeError ? "Fill in the fields below manually, or switch the default connection to Claude Code or an API to generate a schedule." : "Write it in plain words and Alter fills in the rest. You can still change every field below."}>
@@ -237,7 +232,7 @@ export default function RoutinesPage({
         title="Schedule"
         desc={scheduleError || scheduleLabel({ schedule: buildSchedule(draft), everyMinutes: draft.everyMinutes } as Routine)}
         control={
-          <div className="flex gap-0.5 rounded-lg border border-[var(--bd)] p-0.5">
+          <div className="grid grid-cols-3 gap-0.5 rounded-lg border border-[var(--bd)] p-0.5">
             {(
               [
                 ["interval", "Every"],
@@ -245,7 +240,7 @@ export default function RoutinesPage({
                 ["weekly", "Weekly"],
               ] as const
             ).map(([k, text]) => (
-              <button key={k} aria-pressed={draft.kind === k} onClick={() => { invalidateGeneration(); setDraft({ ...draft, kind: k }); }} className={seg(draft.kind === k)}>
+              <button key={k} aria-pressed={draft.kind === k} onClick={() => { invalidateGeneration(); setDraft({ ...draft, kind: k }); }} className={segment(draft.kind === k)}>
                 {text}
               </button>
             ))}
@@ -261,20 +256,21 @@ export default function RoutinesPage({
                 min={1}
                 value={draft.everyMinutes || ""}
                 onChange={(e) => setDraft({ ...draft, everyMinutes: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
-                className={`${field} w-20`}
+                aria-label="Interval in minutes"
+                className={`${field} max-w-20`}
               />
               <span>minutes</span>
             </>
           ) : (
             <>
               <span>At</span>
-              <input type="time" value={draft.time} onChange={(e) => setDraft({ ...draft, time: e.target.value })} className={`${field} w-auto`} />
+              <input type="time" aria-label="Run time" value={draft.time} onChange={(e) => setDraft({ ...draft, time: e.target.value })} className={`${field} h-[calc(2rem+2px)] max-w-36`} />
             </>
           )}
           {draft.kind === "weekly" && (
-            <div className="flex max-w-full flex-wrap gap-0.5 rounded-lg border border-[var(--bd)] p-0.5">
+            <div className="grid max-w-full grid-cols-7 gap-0.5 rounded-lg border border-[var(--bd)] p-0.5">
               {DAYS.map((d, i) => (
-                <button key={i} aria-pressed={draft.days.includes(i)} onClick={() => { invalidateGeneration(); toggleDay(i); }} className={seg(draft.days.includes(i))}>
+                <button key={i} aria-pressed={draft.days.includes(i)} onClick={() => { invalidateGeneration(); toggleDay(i); }} className={segment(draft.days.includes(i))}>
                   {d}
                 </button>
               ))}
@@ -287,17 +283,14 @@ export default function RoutinesPage({
           title="Run on"
           desc={problem || "The connection each run uses."}
           control={
-            <div className="relative w-48 min-[920px]:w-72">
-              <select aria-label="Run on" value={draft.connectionId} onChange={(e) => setDraft({ ...draft, connectionId: e.target.value })} className={`${field} cursor-pointer appearance-none pr-8`}>
-                {!connections.some((c) => c.id === draft.connectionId) && <option value={draft.connectionId} disabled>Connection unavailable</option>}
-                {connections.map((c) => (
-                  <option key={c.id} value={c.id} disabled={!!problemFor(c.id)}>
-                    {c.name}{isCodexUrl(c.baseUrl) ? " (manual only)" : ""}
-                  </option>
-                ))}
-              </select>
-              <Chevron />
-            </div>
+            <SelectField aria-label="Run on" value={draft.connectionId} onChange={(e) => setDraft({ ...draft, connectionId: e.target.value })} className="w-48 min-[920px]:w-72">
+              {!connections.some((c) => c.id === draft.connectionId) && <option value={draft.connectionId} disabled>Connection unavailable</option>}
+              {connections.map((c) => (
+                <option key={c.id} value={c.id} disabled={!!problemFor(c.id)}>
+                  {c.name}{isCodexUrl(c.baseUrl) ? " (manual only)" : ""}
+                </option>
+              ))}
+            </SelectField>
           }
         />
       )}
@@ -320,7 +313,7 @@ export default function RoutinesPage({
         />
       )}
       <div className="flex items-center justify-end gap-2 pt-4">
-        <button onClick={() => setCreating(false)} className="rounded-lg px-3 py-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)]">
+        <button onClick={() => setCreating(false)} className={cancelAction}>
           Cancel
         </button>
         <button onClick={save} disabled={!ready} className={`${action} bg-[var(--panel-2)]`}>

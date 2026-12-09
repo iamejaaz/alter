@@ -1,7 +1,8 @@
 import { MutableRefObject, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { IconMic } from "./Icons";
+import { IconCheck, IconChevronRight, IconMic } from "./Icons";
+import PanelClose from "./PanelClose";
 
 type State = "idle" | "recording" | "working";
 
@@ -183,11 +184,11 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
   const label = state === "recording" ? "Stop dictation" : state === "working" ? "Finishing" : "Dictate";
 
   return (
-    <div className="relative flex items-center">
+    <div className="flex shrink-0 items-center">
       <button
         onClick={toggle}
         disabled={state === "working"}
-        className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+        className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
           state === "recording"
             ? "animate-pulse bg-red-500/15 text-red-400"
             : state === "working"
@@ -206,47 +207,47 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
             e.stopPropagation();
             setMenu((v) => !v);
           }}
-          className="flex h-7 w-4 items-center justify-center rounded-md text-xs text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+          className="flex h-8 w-6 items-center justify-center rounded-md text-xs text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
           title="Choose microphone"
           aria-label="Choose microphone"
+          aria-expanded={menu}
         >
-          ▾
+          <span aria-hidden="true" className="rotate-90"><IconChevronRight /></span>
         </button>
       )}
       {menu && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="absolute bottom-9 right-0 z-30 min-w-[220px] rounded-lg border border-[var(--bd)] bg-[var(--modal)] p-1 text-[0.8125rem] shadow-xl"
+          className="absolute bottom-full right-0 z-30 mb-2 w-72 max-w-full max-h-[55vh] overflow-y-auto overscroll-contain rounded-xl border border-[var(--bd)] bg-[var(--modal)] p-1 text-[0.8125rem] shadow-xl"
         >
           {[{ deviceId: "", label: "System default" }, ...devices.map((d) => ({ deviceId: d.deviceId, label: d.label }))].map((d) => (
             <button
               key={d.deviceId || "default"}
+              aria-pressed={deviceId === d.deviceId}
               onClick={() => choose(d.deviceId)}
               className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[var(--txt)] hover:bg-[var(--panel-2)]"
             >
-              <span className="w-3 text-[var(--txt-dim)]">{deviceId === d.deviceId ? "✓" : ""}</span>
-              <span className="truncate">{d.label || "Microphone"}</span>
+              <span className="w-4 shrink-0 text-[var(--txt-dim)]">{deviceId === d.deviceId && <IconCheck />}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]" title={d.label}>{d.label || "Microphone"}</span>
             </button>
           ))}
         </div>
       )}
-      {problem && (
-        <div className="absolute bottom-9 right-0 z-30 flex w-[280px] items-start gap-2 rounded-lg border border-[var(--bd)] bg-[var(--modal)] px-3 py-2 text-[0.8125rem] text-[var(--txt-dim)] shadow-xl">
-          <span className="flex-1">{problem.text}</span>
+      {problem && !menu && (
+        <div className="absolute bottom-full right-0 z-30 mb-2 grid w-72 max-w-full grid-cols-[1fr_auto] items-start gap-x-2 rounded-xl border border-[var(--bd)] bg-[var(--modal)] p-1.5 text-[0.8125rem] text-[var(--txt-dim)] shadow-xl">
+          <span className="min-w-0 pl-1.5 py-1 [overflow-wrap:anywhere]">{problem.text}</span>
+          <PanelClose label="Dismiss" onClose={() => setProblem(null)} />
           {problem.pane && (
             <button
               onClick={() => {
                 void invoke("open_privacy_settings", { pane: problem.pane });
                 setProblem(null);
               }}
-              className="shrink-0 text-[var(--txt)] underline"
+              className="min-h-6 justify-self-start rounded-md px-1.5 text-[var(--txt)] underline hover:bg-[var(--panel-2)]"
             >
               Open Settings
             </button>
           )}
-          <button onClick={() => setProblem(null)} className="shrink-0 text-[var(--txt-faint)] hover:text-[var(--txt)]" aria-label="Dismiss">
-            ×
-          </button>
         </div>
       )}
     </div>

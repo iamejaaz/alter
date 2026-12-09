@@ -1,5 +1,6 @@
-import PanelClose from "./PanelClose";
-import CopyButton from "./CopyButton";
+import { IconCheck, IconChevronRight, IconClose } from "./Icons";
+import PanelClose, { panelAction } from "./PanelClose";
+import { CopyIconButton } from "./CopyButton";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Markdown from "./Markdown";
@@ -96,7 +97,7 @@ export default function RunPanel({ runId, onClose, onStop }: { runId: string; on
       : run.error
         ? "Stopped"
         : `Finished${took && took > 0 ? ` in ${dur(took)}` : ""}`;
-  const btn = "rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-2.5 py-1 text-[0.8125rem] text-[var(--txt)] hover:bg-[var(--panel-2)] transition-colors";
+  const btn = "min-h-7 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-2.5 text-[0.8125rem] text-[var(--txt)] hover:bg-[var(--panel-2)] transition-colors";
 
   return (
     <aside className="flex w-[45%] min-w-[380px] shrink-0 flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
@@ -114,7 +115,7 @@ export default function RunPanel({ runId, onClose, onStop }: { runId: string; on
         <>
           <div className="flex flex-wrap items-center gap-2 border-b border-[var(--bd-soft)] px-4 py-2.5">
             <span className={`flex items-center gap-1.5 text-[0.8125rem] ${run.error ? "text-red-400" : "text-[var(--txt-dim)]"}`}>
-              {!run.done ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--txt-dim)]" /> : <span>{run.error ? "✕" : "✓"}</span>}
+              {!run.done ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--txt-dim)]" /> : run.error ? <IconClose /> : <IconCheck />}
               {status}
             </span>
             <span className="flex-1" />
@@ -130,7 +131,7 @@ export default function RunPanel({ runId, onClose, onStop }: { runId: string; on
                 {stopping ? "Stopping…" : "Stop"}
               </button>
             )}
-            {result && <CopyButton text={result} label="Copy" className={btn} />}
+            {result && <CopyIconButton text={result} label="Copy result" className={panelAction} />}
             {run.url && (
               <button onClick={() => void invoke("open_external", { url: run.url })} className={btn}>
                 {linkLabel(run.url)}
@@ -163,8 +164,9 @@ export default function RunPanel({ runId, onClose, onStop }: { runId: string; on
                 )}
                 {run.steps.length > 0 && (
                   <div className="mt-4 border-t border-[var(--bd-soft)] pt-3">
-                    <button onClick={() => setStepsOpen((v) => !v)} className="text-[0.8125rem] text-[var(--txt-dim)] hover:text-[var(--txt)]">
-                      {stepsOpen ? "▾" : "▸"} What it did · {run.steps.length} {run.steps.length === 1 ? "step" : "steps"}
+                    <button onClick={() => setStepsOpen((v) => !v)} aria-expanded={stepsOpen} className="flex min-h-7 items-center gap-1.5 text-[0.8125rem] text-[var(--txt-dim)] hover:text-[var(--txt)]">
+                      <span aria-hidden className={stepsOpen ? "rotate-90" : ""}><IconChevronRight /></span>
+                      What it did · {run.steps.length} {run.steps.length === 1 ? "step" : "steps"}
                     </button>
                     {stepsOpen && (
                       <div className="mt-3">

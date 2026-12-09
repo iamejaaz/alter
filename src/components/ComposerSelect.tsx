@@ -14,13 +14,13 @@ export default function ComposerSelect({ value, onChange, options, title, fixedW
   const label = options.find((o) => o.value === value)?.label ?? options[0]?.label ?? "";
   return (
     <div className={`relative inline-block min-w-0 max-w-[220px] ${fixedWidth ? "shrink-0" : ""}`}>
-      <span className="invisible block h-7 truncate whitespace-nowrap px-2 pr-5 leading-7 font-medium">{label}</span>
+      <span className="invisible block h-8 truncate whitespace-nowrap pl-2 pr-5 leading-8 font-medium">{label}</span>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
         title={title}
         aria-label={title}
-        className="absolute inset-0 h-full w-full min-w-0 appearance-none truncate bg-transparent rounded-lg hover:bg-[var(--panel-2)] px-2 pr-5 font-medium text-[var(--txt-dim)] hover:text-[var(--txt)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--txt-dim)] cursor-pointer transition-colors"
+        className="absolute inset-0 h-full w-full min-w-0 appearance-none truncate bg-transparent rounded-lg hover:bg-[var(--panel-2)] pl-2 pr-5 font-medium text-[var(--txt-dim)] hover:text-[var(--txt)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--txt-dim)] cursor-pointer transition-colors"
       >
         {options
           .filter((o) => !o.group)

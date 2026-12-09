@@ -1,5 +1,5 @@
-import PanelClose from "./PanelClose";
-import CopyButton from "./CopyButton";
+import PanelClose, { panelAction } from "./PanelClose";
+import { CopyIconButton } from "./CopyButton";
 import { useState } from "react";
 
 export interface Artifact {
@@ -23,8 +23,9 @@ export default function ArtifactPanel({ artifact, onClose }: { artifact: Artifac
           {(["preview", "code"] as const).map((v) => (
             <button
               key={v}
+              aria-pressed={view === v}
               onClick={() => setView(v)}
-              className={`rounded-md px-2.5 py-1 text-[0.8125rem] capitalize transition-colors ${
+              className={`h-7 rounded-md px-2.5 text-[0.8125rem] capitalize transition-colors ${
                 view === v ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:text-[var(--txt)]"
               }`}
             >
@@ -32,7 +33,7 @@ export default function ArtifactPanel({ artifact, onClose }: { artifact: Artifac
             </button>
           ))}
         </div>
-        <CopyButton text={artifact.code} label="Copy" className="rounded-lg px-2 py-1.5 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)]" />
+        <CopyIconButton text={artifact.code} label="Copy code" className={panelAction} />
         <PanelClose onClose={onClose} label="Close preview" />
       </div>
       <div className="flex-1 overflow-auto bg-white">

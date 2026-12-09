@@ -3,7 +3,7 @@ import { Conversation, IS_MAC, Project, Routine } from "../lib/store";
 import { sidebarProject } from "../lib/chatProject";
 import { confirmDialog } from "../lib/confirm";
 import Logo from "./Logo";
-import { Chevron, IconClose, IconChevronRight, IconClock, IconFolder, IconFolderOpen, IconPlus, IconSearch } from "./Icons";
+import { Chevron, IconCheck, IconClose, IconChevronRight, IconClock, IconFolder, IconFolderOpen, IconPlus, IconSearch } from "./Icons";
 
 export interface BackgroundRun {
   runId: string;
@@ -67,7 +67,7 @@ function GroupHeader({
 }) {
   return (
     <div className="group flex items-center gap-1.5 px-2 pt-2.5 pb-1 text-[0.8125rem] font-medium leading-5 text-[var(--txt-dim)]">
-      <button onClick={onToggle} className="flex min-w-0 flex-1 items-center gap-1 text-left hover:text-[var(--txt)]" title={title || label} aria-expanded={!folded}>
+      <button onClick={onToggle} className="flex min-h-6 min-w-0 flex-1 items-center gap-1 text-left hover:text-[var(--txt)]" title={title || label} aria-expanded={!folded}>
         {isProject && (
           <span className="mr-1 flex w-4 shrink-0 justify-center [&_svg]:h-4 [&_svg]:w-4" aria-hidden>
             {folded ? <IconFolder /> : <IconFolderOpen />}
@@ -399,7 +399,7 @@ export default function Sidebar({
             {menu.moving ? (
               <>
                 <button onClick={() => setMenu({ ...menu, moving: false })} className={`${menuItem} text-[var(--txt-dim)]`}>
-                  ‹ Move to project
+                  <span className="flex items-center gap-1.5"><span aria-hidden className="rotate-180"><IconChevronRight /></span>Move to project</span>
                 </button>
                 <div className="my-1 border-t border-[var(--bd-soft)]" />
                 {[{ id: null as string | null, name: "No project" }, ...projects].map((p) => (
@@ -409,7 +409,7 @@ export default function Sidebar({
                     className={`${menuItem} ${(c.projectId ?? null) === p.id ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}
                   >
                     <span className="truncate">{p.name}</span>
-                    {(c.projectId ?? null) === p.id && <span className="text-[var(--txt-faint)]">✓</span>}
+                    {(c.projectId ?? null) === p.id && <span className="shrink-0 text-[var(--txt-faint)]"><IconCheck /></span>}
                   </button>
                 ))}
               </>
@@ -427,7 +427,7 @@ export default function Sidebar({
                 <div className="my-1 border-t border-[var(--bd-soft)]" />
                 <button onClick={() => setMenu({ ...menu, moving: true })} className={`${menuItem} text-[var(--txt)]`}>
                   Move to project
-                  <span className="text-[var(--txt-faint)]">›</span>
+                  <span aria-hidden className="text-[var(--txt-faint)]"><IconChevronRight /></span>
                 </button>
                 <div className="my-1 border-t border-[var(--bd-soft)]" />
                 <button
@@ -534,7 +534,7 @@ export default function Sidebar({
                 {backgroundRuns.some((r) => !r.done) ? `Running now · ${backgroundRuns.filter((r) => !r.done).length}` : "Recent runs"}
               </span>
               {backgroundRuns.some((r) => r.done) && (
-                <button onClick={() => onDismissRun?.()} className="opacity-0 hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100">
+                <button onClick={() => onDismissRun?.()} className="min-h-6 opacity-0 hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100">
                   Clear
                 </button>
               )}
@@ -547,11 +547,11 @@ export default function Sidebar({
                   title={r.error || r.step || r.label}
                 >
                   <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => onOpenRun?.(r.runId)}>
-                    <span className="flex w-2 shrink-0 justify-center">
+                    <span className="flex w-4 shrink-0 justify-center">
                       {!r.done ? (
                         <span className="h-1.5 w-1.5 rounded-full bg-[var(--txt-dim)] animate-pulse" />
                       ) : (
-                        <span className={`text-xs ${r.error ? "text-red-400" : "text-[var(--txt-faint)]"}`}>{r.error ? "✕" : "✓"}</span>
+                        <span className={`text-xs ${r.error ? "text-red-400" : "text-[var(--txt-faint)]"}`}>{r.error ? <IconClose /> : <IconCheck />}</span>
                       )}
                     </span>
                     <span className="min-w-0 flex-1">

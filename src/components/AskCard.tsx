@@ -80,8 +80,8 @@ const RULE_LABEL: Record<string, string> = {
   addDirectories: "Allow this folder",
 };
 
-const primary = "rounded-md bg-[var(--txt)] px-2.5 py-1 text-[0.8125rem] font-medium text-[var(--bg)] disabled:opacity-50";
-const plain = "rounded-md border border-[var(--bd)] px-2.5 py-1 text-[0.8125rem] text-[var(--txt)] hover:bg-[var(--panel-2)]";
+const primary = "min-h-8 rounded-md border border-transparent bg-[var(--txt)] px-2.5 py-1 text-[0.8125rem] font-medium text-[var(--bg)] disabled:opacity-50";
+const plain = "min-h-8 rounded-md border border-[var(--bd)] px-2.5 py-1 text-[0.8125rem] text-[var(--txt)] hover:bg-[var(--panel-2)]";
 
 function Permission({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => void }) {
   const d = describe(ask);
@@ -218,7 +218,7 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
 
 export default function AskCard({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => void }) {
   return (
-    <div className="mb-2 flex max-h-[50vh] flex-col overflow-y-auto overscroll-contain break-words rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-2.5">
+    <div className="mb-2 flex max-h-[55vh] flex-col overflow-y-auto overscroll-contain break-words rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-2.5">
       {ask.questions?.length ? <Questions ask={ask} onAnswer={onAnswer} /> : <Permission ask={ask} onAnswer={onAnswer} />}
     </div>
   );

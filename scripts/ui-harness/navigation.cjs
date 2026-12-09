@@ -142,20 +142,46 @@ const assert = require("node:assert/strict");
     await folderLabel.waitFor();
     await button("Show sidebar", rail).click();
     assert.equal(await folderLabel.count(), 0);
+    const checkDropdown = async (control) => {
+      const { left, right, offset } = await control.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const arrow = el.tagName === "SELECT" ? el.nextElementSibling : el.querySelector("svg");
+        const path = arrow.querySelector("path").getBoundingClientRect();
+        const icon = arrow.getBoundingClientRect();
+        return {
+          left: parseFloat(getComputedStyle(el).paddingLeft),
+          right: rect.right - path.right,
+          offset: (icon.top + icon.bottom - rect.top - rect.bottom) / 2,
+        };
+      });
+      assert.ok(Math.abs(left - right) < 1, `Dropdown insets: ${left}, ${right}`);
+      assert.ok(Math.abs(offset) < 1, `Dropdown arrow offset: ${offset}`);
+    };
+    const header = button("Chat folder and project");
+    await checkDropdown(header);
+    await header.click();
+    await checkDropdown(page.getByTitle("Project for this chat"));
+    await page.keyboard.press("Escape");
     const modelButton = button("Model and reasoning");
+    await checkDropdown(modelButton);
+    const mode = page.getByLabel("How Alter uses tools / permissions");
+    await checkDropdown(mode);
+    const toolbar = [button("Attach or schedule"), mode, modelButton, button("Send message")];
+    if (await button("Dictate").count()) toolbar.push(button("Dictate"));
+    const toolbarBounds = await Promise.all(toolbar.map((el) => el.boundingBox()));
+    for (const rect of toolbarBounds) {
+      assert.equal(rect.height, toolbarBounds[0].height);
+      assert.equal(rect.y, toolbarBounds[0].y);
+    }
     const modelMenu = page.getByRole("group", { name: "Model and reasoning" });
     const connection = modelMenu.getByRole("combobox", { name: "Connection" });
     await modelButton.getByText("Codex", { exact: true }).waitFor();
     await modelButton.click();
     await connection.waitFor();
     assert.equal(await connection.evaluate((el) => el === document.activeElement), false);
-    const insets = await modelButton.evaluate((el) => {
-      const box = el.getBoundingClientRect();
-      const label = el.querySelector("span").getBoundingClientRect();
-      const arrow = el.querySelector("svg path").getBoundingClientRect();
-      return [label.left - box.left, box.right - arrow.right];
-    });
-    assert.ok(Math.abs(insets[0] - insets[1]) <= 1);
+    for (const selector of [connection, modelMenu.getByLabel("Codex model"), modelMenu.getByLabel("Reasoning effort")]) {
+      await checkDropdown(selector);
+    }
     if (process.env.ALTER_MODEL_SCREENSHOT) await page.screenshot({ path: process.env.ALTER_MODEL_SCREENSHOT });
     await page.keyboard.press("Escape");
     await modelButton.press("Enter");
@@ -206,6 +232,14 @@ const assert = require("node:assert/strict");
     await page.mouse.move(500, 35);
     if (process.env.ALTER_RAIL_SCREENSHOT) await page.screenshot({ path: process.env.ALTER_RAIL_SCREENSHOT });
     await button("New routine").click();
+    await checkDropdown(page.getByLabel("Run on", { exact: true }));
+    await button("Every").click();
+    const minutes = await page.getByLabel("Interval in minutes").boundingBox();
+    const unit = await page.getByText("minutes", { exact: true }).boundingBox();
+    assert.ok(Math.abs(minutes.y + minutes.height / 2 - unit.y - unit.height / 2) < 1);
+    await button("Weekly").click();
+    const days = await Promise.all(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => button(day).boundingBox()));
+    assert.ok(days.every((day) => Math.abs(day.width - days[0].width) < 1 && day.y === days[0].y));
     const name = page.getByPlaceholder("Daily ticket digest");
     await name.fill("Keep this draft");
     await button("Command palette", rail).click();
@@ -241,6 +275,7 @@ const assert = require("node:assert/strict");
     const routinesBounds = await settingsBounds();
     await open("Settings");
     assert.deepEqual(await settingsBounds(), routinesBounds);
+    await checkDropdown(page.getByLabel("Text size", { exact: true }));
     const themeSwitch = page.getByRole("switch", { name: "Light theme" });
     const center = async (el) => {
       const rect = await el.boundingBox();
@@ -260,6 +295,7 @@ const assert = require("node:assert/strict");
     assert.equal(attachBounds.width, attachBounds.height);
     await attach.click();
     await button("Send later").click();
+    await checkDropdown(page.getByLabel("Day", { exact: true }));
     const day = await page.getByLabel("Day", { exact: true }).boundingBox();
     const time = await page.getByLabel("Time", { exact: true }).boundingBox();
     assert.equal(day.height, time.height);

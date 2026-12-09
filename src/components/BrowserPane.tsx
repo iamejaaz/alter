@@ -123,7 +123,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         />
         <button
           onClick={() => void act("agent_browser_open")}
-          className="rounded-md px-2 py-1 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+          className="h-7 rounded-md px-2 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
           title="Bring the browser window to the front"
         >
           Window
