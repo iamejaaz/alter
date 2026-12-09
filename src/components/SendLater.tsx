@@ -77,7 +77,7 @@ export default function SendLater({ disabled, title, onPick }: Props) {
         <IconClock /> Send later
       </button>
       {open && (
-        <div className="border-t border-[var(--bd-soft)] text-[0.9375rem]">
+        <div className="border-t border-[var(--bd-soft)] text-sm">
 
           {presets.map((p) => (
             <button
@@ -86,7 +86,7 @@ export default function SendLater({ disabled, title, onPick }: Props) {
               className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-3 py-1.5 text-left text-[var(--txt)] hover:bg-[var(--panel-2)]"
             >
               <span className="whitespace-nowrap">{p.label}</span>
-              <span className="shrink-0 whitespace-nowrap text-[0.8125rem] text-[var(--txt-faint)]">{whenLabel(p.at)}</span>
+              <span className="shrink-0 whitespace-nowrap text-xs text-[var(--txt-faint)]">{whenLabel(p.at)}</span>
             </button>
           ))}
           <div className="border-t border-[var(--bd-soft)] px-3 py-2">
@@ -95,7 +95,7 @@ export default function SendLater({ disabled, title, onPick }: Props) {
                 value={day}
                 onChange={(e) => setDay(Number(e.target.value))}
                 aria-label="Day"
-                className="min-w-0 flex-1 rounded-lg border border-[var(--bd)] bg-[var(--input)] px-2 py-1 text-sm"
+                className="min-w-0 flex-1 rounded-lg border border-[var(--bd)] bg-[var(--input)] px-2 py-1 text-[0.8125rem]"
               >
                 {[0, 1, 2, 3, 4, 5, 6].map((d) => (
                   <option key={d} value={d}>
@@ -114,7 +114,7 @@ export default function SendLater({ disabled, title, onPick }: Props) {
                   }
                 }}
                 aria-label="Time"
-                className="rounded-lg border border-[var(--bd)] bg-[var(--input)] px-2 py-1 text-sm"
+                className="rounded-lg border border-[var(--bd)] bg-[var(--input)] px-2 py-1 text-[0.8125rem]"
               />
             </div>
             <button

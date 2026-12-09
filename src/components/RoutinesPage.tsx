@@ -163,7 +163,7 @@ export default function RoutinesPage({
     setDraft((d) => ({ ...d, days: d.days.includes(day) ? d.days.filter((x) => x !== day) : [...d.days, day] }));
 
   const seg = (on: boolean) =>
-    `rounded-md px-2 py-1.5 text-sm transition-colors ${on ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:text-[var(--txt)]"}`;
+    `rounded-md px-2 py-1.5 text-[0.8125rem] transition-colors ${on ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:text-[var(--txt)]"}`;
 
   if (!creating)
     return (
@@ -174,16 +174,16 @@ export default function RoutinesPage({
             New routine
           </button>
         </div>
-        <p className="pb-2 text-sm text-[var(--txt-dim)]">
+        <p className="pb-2 text-[0.8125rem] text-[var(--txt-dim)]">
           Prompts Alter runs on a schedule while it is open. Each run lands as its own chat under the routine in the sidebar. You can also create one by telling Alter in a chat, like "every weekday at 9am, summarize my open support tickets".
         </p>
-        {routines.length === 0 && <p className="py-8 text-center text-sm text-[var(--txt-dim)]">No routines yet.</p>}
+        {routines.length === 0 && <p className="py-8 text-center text-[0.8125rem] text-[var(--txt-dim)]">No routines yet.</p>}
         {routines.map((r) => (
           <div key={r.id} className="group flex items-center gap-4 border-b border-[var(--bd-soft)] py-3.5 last:border-b-0">
             <button onClick={() => openEdit(r)} className="min-w-0 flex-1 text-left">
-              <span className={`block [overflow-wrap:anywhere] text-[0.9375rem] ${r.enabled ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}>{r.name}</span>
-              {problemFor(r.connectionId) && <span className="mt-0.5 block text-[0.8125rem] text-red-400">{problemFor(r.connectionId)}</span>}
-              <span className="mt-0.5 block text-sm text-[var(--txt-dim)]">
+              <span className={`block [overflow-wrap:anywhere] text-sm ${r.enabled ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}>{r.name}</span>
+              {problemFor(r.connectionId) && <span className="mt-0.5 block text-xs text-red-400">{problemFor(r.connectionId)}</span>}
+              <span className="mt-0.5 block text-[0.8125rem] text-[var(--txt-dim)]">
                 {scheduleLabel(r)}
                 {r.enabled ? "" : " · paused"}
                 {r.lastRun ? ` · last run ${new Date(r.lastRun).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : " · not run yet"}
@@ -193,7 +193,7 @@ export default function RoutinesPage({
               disabled={!!problemFor(r.connectionId) && !connections.some((c) => c.id === r.connectionId && isCodexUrl(c.baseUrl))}
               title={problemFor(r.connectionId) || undefined}
               onClick={() => onRunNow(r)}
-              className="shrink-0 rounded-md px-2 py-0.5 text-sm text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-not-allowed"
+              className="shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-not-allowed"
             >
               Run now
             </button>
@@ -224,7 +224,7 @@ export default function RoutinesPage({
             {generating ? "Filling in…" : "Fill in"}
           </button>
         </div>
-        {genError && <p className="mt-2 text-[0.8125rem] text-red-400">{genError}</p>}
+        {genError && <p className="mt-2 text-xs text-red-400">{genError}</p>}
       </Row>
       <Row
         title="Name"
@@ -252,7 +252,7 @@ export default function RoutinesPage({
           </div>
         }
       >
-        <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--txt-dim)]">
+        <div className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-[var(--txt-dim)]">
           {draft.kind === "interval" ? (
             <>
               <span>Every</span>
@@ -301,7 +301,7 @@ export default function RoutinesPage({
           }
         />
       )}
-      {!connections.length && <p role="alert" className="mt-2 text-[0.8125rem] text-red-400">{problem}</p>}
+      {!connections.length && <p role="alert" className="mt-2 text-xs text-red-400">{problem}</p>}
       {draft.id && (
         <Row
           title="Delete routine"
@@ -320,7 +320,7 @@ export default function RoutinesPage({
         />
       )}
       <div className="flex items-center justify-end gap-2 pt-4">
-        <button onClick={() => setCreating(false)} className="rounded-lg px-3 py-1.5 text-[0.9375rem] text-[var(--txt-dim)] hover:text-[var(--txt)]">
+        <button onClick={() => setCreating(false)} className="rounded-lg px-3 py-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)]">
           Cancel
         </button>
         <button onClick={save} disabled={!ready} className={`${action} bg-[var(--panel-2)]`}>

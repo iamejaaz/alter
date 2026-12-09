@@ -43,7 +43,7 @@ export default function ChatPopover({ label, trigger, position, children }: Prop
       </button>
       {open && (
         <div role="group" aria-label={label} ref={panel}
-          className={`absolute z-40 max-h-[55vh] overflow-y-auto rounded-2xl border border-[var(--bd)] bg-[var(--modal)] p-1.5 text-[0.9375rem] text-[var(--txt)] shadow-xl ${position === "below" ? "top-full left-0 mt-1 w-60" : position === "left" ? "bottom-full left-0 mb-2 w-80 max-w-full" : "bottom-full right-0 mb-2 w-80 max-w-full"}`}>
+          className={`absolute z-40 max-h-[55vh] overflow-y-auto rounded-2xl border border-[var(--bd)] bg-[var(--modal)] p-1.5 text-sm text-[var(--txt)] shadow-xl ${position === "below" ? "top-full left-0 mt-1 w-60" : position === "left" ? "bottom-full left-0 mb-2 w-80 max-w-full" : "bottom-full right-0 mb-2 w-80 max-w-full"}`}>
           {children(close)}
         </div>
       )}

@@ -39,7 +39,7 @@ export default function AttachmentImage({
   }
   return (
     <div
-      className={`${className} flex items-center justify-center bg-[var(--panel)] text-[0.8125rem] text-[var(--txt-faint)] text-center px-1 cursor-default`}
+      className={`${className} flex items-center justify-center bg-[var(--panel)] text-xs text-[var(--txt-faint)] text-center px-1 cursor-default`}
       title={a.name}
     >
       {failed ? "Image unavailable" : "…"}

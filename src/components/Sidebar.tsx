@@ -68,7 +68,7 @@ function GroupHeader({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="group flex items-center gap-1.5 px-2 pt-3 pb-1 text-sm font-medium leading-5 text-[var(--txt-dim)]">
+    <div className="group flex items-center gap-1.5 px-2 pt-2.5 pb-1 text-[0.8125rem] font-medium leading-5 text-[var(--txt-dim)]">
       <button onClick={onToggle} className="flex min-w-0 flex-1 items-center gap-1 text-left hover:text-[var(--txt)]" title={title || label} aria-expanded={!folded}>
         <span className="truncate">{label}</span>
         <span className={`shrink-0 transition-transform [&_svg]:h-3 [&_svg]:w-3 ${folded ? "" : "rotate-90 opacity-0 group-hover:opacity-100"}`} aria-hidden>
@@ -140,7 +140,7 @@ export default function Sidebar({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [menu]);
   const menuItem =
-    "flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-[0.9375rem] transition-colors hover:bg-[var(--panel-2)]";
+    "flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-sm transition-colors hover:bg-[var(--panel-2)]";
   const startRename = (c: Conversation) => {
     setEditingId(c.id);
     setDraftTitle(c.title);
@@ -238,7 +238,7 @@ export default function Sidebar({
     return (
       <div key={s.key}>
         {q ? (
-          <p role="status" className="px-2 pb-1 pt-3 text-sm font-medium text-[var(--txt-dim)]">{s.label}</p>
+          <p role="status" className="px-2 pb-1 pt-3 text-[0.8125rem] font-medium text-[var(--txt-dim)]">{s.label}</p>
         ) : (
           <GroupHeader label={s.label} title={s.folder || s.label} folded={folded} onToggle={() => toggleGroup(s.key)}>
             {s.folder !== undefined && onNewIn && (
@@ -267,7 +267,7 @@ export default function Sidebar({
   const renderChat = (c: Conversation) => (
     <div
       key={c.id}
-      className={`group relative flex min-h-8 items-center rounded-lg px-2 py-0.5 text-[0.9375rem] cursor-pointer transition-colors ${
+      className={`group relative flex min-h-8 items-center rounded-lg px-2 py-0.5 text-sm cursor-pointer transition-colors ${
         c.id === activeId
           ? "bg-[var(--panel-2)] text-[var(--txt)]"
           : "text-[var(--chat-title)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
@@ -316,10 +316,10 @@ export default function Sidebar({
               {c.title}
             </span>
             {q && !c.title.toLowerCase().includes(q) && (
-              <span className="block truncate pb-0.5 text-[0.8125rem] leading-tight text-[var(--txt-faint)]">{snippet(c)}</span>
+              <span className="block truncate pb-0.5 text-xs leading-tight text-[var(--txt-faint)]">{snippet(c)}</span>
             )}
             {streamingIds.includes(c.id) && jobs[c.id] && (
-              <span className="flex gap-2 pb-1 text-[0.8125rem] leading-4 text-[var(--txt-dim)]" title={jobs[c.id].step}>
+              <span className="flex gap-2 pb-1 text-xs leading-4 text-[var(--txt-dim)]" title={jobs[c.id].step}>
                 <span className="min-w-0 flex-1 truncate">{jobs[c.id].step || "Thinking"}</span>
                 <span className="shrink-0 tabular-nums">{since(jobs[c.id].since)}</span>
               </span>
@@ -432,19 +432,19 @@ export default function Sidebar({
     <aside style={hidden ? { display: "none" } : undefined} aria-label="Chat sidebar" className="chat-list shrink-0 flex flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
       <div data-tauri-drag-region className="h-12 shrink-0 flex items-center justify-center px-4">
         <div className="flex items-center gap-2 pointer-events-none">
-          <Logo size={22} />
-          <span className="text-[1.0625rem] font-semibold tracking-tight text-[var(--txt)]">Alter</span>
+          <Logo size={18} />
+          <span className="text-[0.9375rem] font-semibold tracking-tight text-[var(--txt)]">Alter</span>
         </div>
       </div>
 
       <div className="flex flex-col gap-1.5 px-3 pt-2">
         <button
           onClick={() => { setQuery(""); onNew(); }}
-          className="flex h-9 w-full items-center gap-2 rounded-lg bg-[var(--panel-2)] px-2 text-[0.9375rem] font-medium text-[var(--txt)] transition-colors hover:bg-[var(--bd)]"
+          className="flex h-9 w-full items-center gap-2 rounded-lg bg-[var(--panel-2)] px-2 text-sm font-medium text-[var(--txt)] transition-colors hover:bg-[var(--bd)]"
         >
           <IconPlus />
           New chat
-          <kbd aria-hidden="true" className="ml-auto font-sans text-[0.8125rem] font-normal text-[var(--txt-dim)]">{IS_MAC ? "⌘N" : "Ctrl+N"}</kbd>
+          <kbd aria-hidden="true" className="ml-auto font-sans text-xs font-normal text-[var(--txt-dim)]">{IS_MAC ? "⌘N" : "Ctrl+N"}</kbd>
         </button>
         <div className="relative">
           <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--txt-faint)]">
@@ -468,7 +468,7 @@ export default function Sidebar({
               }
             }}
             placeholder="Search chats…"
-            className="h-8 w-full rounded-lg bg-[var(--panel)] border border-[var(--bd)] pl-8 pr-7 text-[0.9375rem] text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none focus:border-[var(--txt-faint)]"
+            className="h-8 w-full rounded-lg bg-[var(--panel)] border border-[var(--bd)] pl-8 pr-7 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none focus:border-[var(--txt-faint)]"
           />
           {query && (
             <button
@@ -491,7 +491,7 @@ export default function Sidebar({
                 if (e.target.value === "__new__") onNewProject();
                 else onSelectProject(e.target.value || null);
               }}
-              className="h-8 w-full cursor-pointer appearance-none truncate rounded-md pl-8 pr-6 text-[0.9375rem] font-medium text-[var(--txt)] bg-transparent hover:bg-[var(--panel-2)]"
+              className="h-8 w-full cursor-pointer appearance-none truncate rounded-md pl-8 pr-6 text-sm font-medium text-[var(--txt)] bg-transparent hover:bg-[var(--panel-2)]"
               title="Project"
             >
               <option value="">All chats</option>
@@ -510,7 +510,7 @@ export default function Sidebar({
       <nav aria-label="Chats" className="flex-1 overflow-y-auto px-2 pb-4">
         {!q && backgroundRuns.length > 0 && (
           <div>
-            <div className="group flex items-center px-2 pt-3 pb-1 text-sm font-medium leading-5 text-[var(--txt-dim)]">
+            <div className="group flex items-center px-2 pt-2.5 pb-1 text-[0.8125rem] font-medium leading-5 text-[var(--txt-dim)]">
               <span className="flex-1">
                 {backgroundRuns.some((r) => !r.done) ? `Running now · ${backgroundRuns.filter((r) => !r.done).length}` : "Recent runs"}
               </span>
@@ -524,7 +524,7 @@ export default function Sidebar({
               {backgroundRuns.map((r) => (
                 <div
                   key={r.runId}
-                  className="group flex min-h-8 items-center gap-2 rounded-lg px-2 py-1 text-[0.9375rem] cursor-pointer text-[var(--chat-title)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
+                  className="group flex min-h-8 items-center gap-2 rounded-lg px-2 py-1 text-sm cursor-pointer text-[var(--chat-title)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
                   title={r.error || r.step || r.label}
                 >
                   <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => onOpenRun?.(r.runId)}>
@@ -532,14 +532,14 @@ export default function Sidebar({
                       {!r.done ? (
                         <span className="h-1.5 w-1.5 rounded-full bg-[var(--txt-dim)] animate-pulse" />
                       ) : (
-                        <span className={`text-[0.8125rem] ${r.error ? "text-red-400" : "text-[var(--txt-faint)]"}`}>{r.error ? "✕" : "✓"}</span>
+                        <span className={`text-xs ${r.error ? "text-red-400" : "text-[var(--txt-faint)]"}`}>{r.error ? "✕" : "✓"}</span>
                       )}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className={`block truncate ${r.done ? "" : "text-[var(--txt)]"}`}>{r.label}</span>
-                      {!r.done && <span className="block truncate text-[0.8125rem] text-[var(--txt-faint)]">{r.step || "Starting"}</span>}
+                      {!r.done && <span className="block truncate text-xs text-[var(--txt-faint)]">{r.step || "Starting"}</span>}
                     </span>
-                    <span className="shrink-0 text-[0.8125rem] tabular-nums text-[var(--txt-faint)] group-hover:hidden">{since(r.startedAt)}</span>
+                    <span className="shrink-0 text-xs tabular-nums text-[var(--txt-faint)] group-hover:hidden">{since(r.startedAt)}</span>
                   </button>
                   <button
                     onClick={(e) => {
@@ -547,7 +547,7 @@ export default function Sidebar({
                       if (r.done) onDismissRun?.(r.runId);
                       else onStopRun?.(r.runId);
                     }}
-                    className="shrink-0 text-[0.8125rem] text-[var(--txt-faint)] opacity-0 hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100"
+                    className="shrink-0 text-xs text-[var(--txt-faint)] opacity-0 hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100"
                   >
                     {r.done ? "Remove" : "Stop"}
                   </button>
@@ -567,7 +567,7 @@ export default function Sidebar({
                 return (
                   <button
                     key={routine.id}
-                    className={`group flex h-8 w-full items-center rounded-lg px-2 text-left text-[0.9375rem] cursor-pointer transition-colors ${
+                    className={`group flex h-8 w-full items-center rounded-lg px-2 text-left text-sm cursor-pointer transition-colors ${
                       activeHere
                         ? "bg-[var(--panel-2)] text-[var(--txt)]"
                         : "text-[var(--chat-title)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
@@ -580,7 +580,7 @@ export default function Sidebar({
                     {running && <span className="mr-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt-dim)] animate-pulse" />}
                     <span className={`flex-1 truncate ${routine.enabled ? "" : "opacity-50"}`}>{routine.name}</span>
                     {runs.length > 0 && (
-                      <span className="ml-1.5 text-[0.8125rem] text-[var(--txt-faint)]">{runs.length}</span>
+                      <span className="ml-1.5 text-xs text-[var(--txt-faint)]">{runs.length}</span>
                     )}
                   </button>
                 );
@@ -601,7 +601,7 @@ export default function Sidebar({
             </GroupHeader>
             {!collapsed.includes("reviews") && <div className="space-y-0.5">
               {!reviewRuns.length && (
-                <button onClick={() => onOpenReviews?.(null)} className="cursor-pointer truncate px-2 text-sm text-[var(--txt-faint)]">
+                <button onClick={() => onOpenReviews?.(null)} className="cursor-pointer truncate px-2 text-[0.8125rem] text-[var(--txt-faint)]">
                   {reviewStatus}
                 </button>
               )}
@@ -609,7 +609,7 @@ export default function Sidebar({
                 <div
                   key={r.name}
                   title={r.title}
-                  className={`group flex py-1 w-full items-center rounded-lg px-2 text-left text-[0.9375rem] cursor-pointer transition-colors ${
+                  className={`group flex py-1 w-full items-center rounded-lg px-2 text-left text-sm cursor-pointer transition-colors ${
                     reviewSelected === r.name
                       ? "bg-[var(--panel-2)] text-[var(--txt)]"
                       : "text-[var(--chat-title)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
@@ -620,7 +620,7 @@ export default function Sidebar({
                       {reviewLive(r) && <span className="mr-2 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt-dim)] animate-pulse" />}
                       #{r.pr} {r.title}
                     </span>
-                    <span className="block truncate text-[0.8125rem] text-[var(--txt-dim)]">{reviewLive(r) ? r.status : verdictLabel(r.verdict) || r.status}</span>
+                    <span className="block truncate text-xs text-[var(--txt-dim)]">{reviewLive(r) ? r.status : verdictLabel(r.verdict) || r.status}</span>
                   </button>
                   {!reviewLive(r) && onHideReview && (
                     <button
@@ -628,7 +628,7 @@ export default function Sidebar({
                         e.stopPropagation();
                         onHideReview(r.name);
                       }}
-                      className="ml-1.5 hidden shrink-0 text-[0.8125rem] text-[var(--txt-dim)] hover:text-[var(--txt)] group-hover:block group-focus-within:block"
+                      className="ml-1.5 hidden shrink-0 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)] group-hover:block group-focus-within:block"
                       title="Remove from the list"
                     >
                       Remove
@@ -640,9 +640,9 @@ export default function Sidebar({
           </div>
         )}
         {sections.filter((s) => s.key !== "pinned").map(renderSection)}
-        {conversations.length === 0 && <p className="px-2 py-6 text-center text-sm text-[var(--txt-faint)]">No chats yet</p>}
+        {conversations.length === 0 && <p className="px-2 py-6 text-center text-[0.8125rem] text-[var(--txt-faint)]">No chats yet</p>}
         {conversations.length > 0 && filtered.length === 0 && (
-          <p className="px-2 py-6 text-center text-sm text-[var(--txt-faint)]">{q ? "No chats match" : "No chats here yet"}</p>
+          <p className="px-2 py-6 text-center text-[0.8125rem] text-[var(--txt-faint)]">{q ? "No chats match" : "No chats here yet"}</p>
         )}
       </nav>
     </aside>

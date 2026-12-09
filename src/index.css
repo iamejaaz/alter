@@ -248,11 +248,11 @@ input {
 
 .navigation-rail {
   display: flex;
-  flex: 0 0 52px;
+  flex: 0 0 46px;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  padding-bottom: 10px;
+  gap: 2px;
+  padding-bottom: 8px;
   background: var(--sidebar);
   border-right: 1px solid var(--bd-soft);
 }
@@ -266,8 +266,8 @@ input {
   color: var(--txt-dim);
 }
 .rail-action svg {
-  width: 21px;
-  height: 21px;
+  width: 17px;
+  height: 17px;
   stroke: currentColor;
   stroke-width: 1.75;
   stroke-linejoin: round;
@@ -277,6 +277,10 @@ input {
 .rail-action:hover, .rail-action:focus-visible, .rail-action[aria-pressed="true"] {
   color: var(--txt);
   background: var(--panel-2);
+}
+.chat-list svg, .chat-composer svg, .alter-shell header svg {
+  max-width: 15px;
+  max-height: 15px;
 }
 .rail-hint {
   display: none;
@@ -291,7 +295,7 @@ input {
   color: var(--txt);
   padding: 5px 10px;
   border-radius: 8px;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   box-shadow: 0 3px 12px rgb(0 0 0 / 12%);
   pointer-events: none;
 }
@@ -303,7 +307,7 @@ input {
   display: flex;
 }
 .chat-list {
-  width: clamp(228px, 25vw, 18rem);
+  width: clamp(228px, 24vw, 17rem);
 }
 
 .browser-pane {

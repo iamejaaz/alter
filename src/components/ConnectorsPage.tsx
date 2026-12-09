@@ -74,7 +74,7 @@ export default function ConnectorsPage({ connectors, onChange, browserOn, onBrow
                 <button
                   key={k}
                   onClick={() => set({ kind: k })}
-                  className={`rounded-md px-2.5 py-1 text-sm ${e.kind === k ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:text-[var(--txt)]"}`}
+                  className={`rounded-md px-2.5 py-1 text-[0.8125rem] ${e.kind === k ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:text-[var(--txt)]"}`}
                 >
                   {k === "command" ? "Command" : "URL"}
                 </button>
@@ -121,7 +121,7 @@ export default function ConnectorsPage({ connectors, onChange, browserOn, onBrow
           />
         )}
         <div className="flex items-center justify-end gap-2 pt-4">
-          <button onClick={() => setEditing(null)} className="rounded-lg px-3 py-1.5 text-[0.9375rem] text-[var(--txt-dim)] hover:text-[var(--txt)]">
+          <button onClick={() => setEditing(null)} className="rounded-lg px-3 py-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)]">
             Cancel
           </button>
           <button onClick={save} disabled={!ready} className={`${action} bg-[var(--panel-2)]`}>
@@ -135,7 +135,7 @@ export default function ConnectorsPage({ connectors, onChange, browserOn, onBrow
   return (
     <div>
       <h1 className="mb-2 text-xl font-semibold text-[var(--txt)]">Connectors</h1>
-      <p className="pb-1 text-sm text-[var(--txt-dim)]">
+      <p className="pb-1 text-[0.8125rem] text-[var(--txt-dim)]">
         MCP servers that give Claude Code and Codex chats extra tools. Turn one off and the next message in a chat runs without it. API connections use Alter's own tools.
       </p>
       <Row
@@ -146,8 +146,8 @@ export default function ConnectorsPage({ connectors, onChange, browserOn, onBrow
       {connectors.map((c) => (
         <div key={c.id} className="flex items-center gap-4 border-b border-[var(--bd-soft)] py-3.5">
           <button onClick={() => setEditing(c)} className="min-w-0 flex-1 text-left">
-            <span className={`block truncate text-[0.9375rem] ${c.enabled ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}>{c.name}</span>
-            <span className="mt-0.5 block truncate font-mono text-[0.8125rem] text-[var(--txt-dim)]" title={what(c)}>{what(c)}</span>
+            <span className={`block truncate text-sm ${c.enabled ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}>{c.name}</span>
+            <span className="mt-0.5 block truncate font-mono text-xs text-[var(--txt-dim)]" title={what(c)}>{what(c)}</span>
           </button>
           <Switch title={c.name} on={c.enabled} onChange={() => onChange(connectors.map((x) => (x.id === c.id ? { ...x, enabled: !x.enabled } : x)))} />
         </div>
@@ -163,15 +163,15 @@ export default function ConnectorsPage({ connectors, onChange, browserOn, onBrow
       </Row>
       {claude.length > 0 && (
         <>
-          <p className="pt-6 pb-1 text-[0.9375rem] font-medium text-[var(--txt)]">Already in Claude Code</p>
-          <p className="pb-1 text-sm text-[var(--txt-dim)]">
-            Claude Code chats load these on their own. Manage them with <code className="rounded bg-[var(--input)] px-1 text-[0.8125rem]">claude mcp</code> in Terminal.
+          <p className="pt-6 pb-1 text-sm font-medium text-[var(--txt)]">Already in Claude Code</p>
+          <p className="pb-1 text-[0.8125rem] text-[var(--txt-dim)]">
+            Claude Code chats load these on their own. Manage them with <code className="rounded bg-[var(--input)] px-1 text-xs">claude mcp</code> in Terminal.
           </p>
           {claude.map((c) => (
             <div key={c.name} className="flex items-center gap-4 border-b border-[var(--bd-soft)] py-3 last:border-b-0">
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[0.9375rem] text-[var(--txt-dim)]">{c.name}</span>
-                <span className="mt-0.5 block truncate font-mono text-[0.8125rem] text-[var(--txt-dim)]">{c.what}</span>
+                <span className="block truncate text-sm text-[var(--txt-dim)]">{c.name}</span>
+                <span className="mt-0.5 block truncate font-mono text-xs text-[var(--txt-dim)]">{c.what}</span>
               </span>
             </div>
           ))}

@@ -45,15 +45,15 @@ export default function ProjectsEditor({ projects, onChange, initialSelectedId }
             className="group flex w-full items-center gap-6 border-b border-[var(--bd-soft)] py-3.5 text-left last:border-b-0"
           >
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[0.9375rem] text-[var(--txt)]">{p.name.trim() || "New project"}</span>
-              <span className="mt-0.5 block truncate font-mono text-[0.8125rem] text-[var(--txt-dim)]" title={p.folder}>
+              <span className="block truncate text-sm text-[var(--txt)]">{p.name.trim() || "New project"}</span>
+              <span className="mt-0.5 block truncate font-mono text-xs text-[var(--txt-dim)]" title={p.folder}>
                 {p.folder ?? "No folder"}
               </span>
             </span>
             <span className="shrink-0 text-[var(--txt-dim)] group-hover:text-[var(--txt)]">›</span>
           </button>
         ))}
-        {!projects.length && <p className="py-8 text-center text-sm text-[var(--txt-dim)]">No projects yet.</p>}
+        {!projects.length && <p className="py-8 text-center text-[0.8125rem] text-[var(--txt-dim)]">No projects yet.</p>}
       </div>
     );
 
@@ -61,7 +61,7 @@ export default function ProjectsEditor({ projects, onChange, initialSelectedId }
     <div>
       <button
         onClick={() => setOpenId(null)}
-        className="mt-1 flex items-center gap-1.5 text-[0.9375rem] text-[var(--txt-dim)] hover:text-[var(--txt)] transition-colors"
+        className="mt-1 flex items-center gap-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)] transition-colors"
       >
         ‹ All projects
       </button>

@@ -117,11 +117,11 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
           }}
           aria-label="Browser address"
           placeholder="Search or enter address"
-          className="mx-1 h-7 min-w-0 flex-1 rounded-md border border-[var(--bd)] bg-[var(--input)] px-2 text-sm text-[var(--txt)] focus:border-[var(--txt-faint)] focus:outline-none"
+          className="mx-1 h-7 min-w-0 flex-1 rounded-md border border-[var(--bd)] bg-[var(--input)] px-2 text-[0.8125rem] text-[var(--txt)] focus:border-[var(--txt-faint)] focus:outline-none"
         />
         <button
           onClick={() => void act("agent_browser_open")}
-          className="rounded-md px-2 py-1 text-sm text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+          className="rounded-md px-2 py-1 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
           title="Bring the browser window to the front"
         >
           Window
@@ -156,11 +156,11 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
             />
           </div>
         )}
-        {state === "loading" && <p className="p-6 text-center text-[0.9375rem] text-[var(--txt-faint)]">Connecting to the agent browser…</p>}
+        {state === "loading" && <p className="p-6 text-center text-sm text-[var(--txt-faint)]">Connecting to the agent browser…</p>}
         {state === "off" && (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-            <p className="text-base text-[var(--txt)]">The agent browser is not running</p>
-            <p className="max-w-xs text-[0.9375rem] text-[var(--txt-faint)]">It starts on its own when a chat needs it. Start it now to sign in to a site first.</p>
+            <p className="text-sm text-[var(--txt)]">The agent browser is not running</p>
+            <p className="max-w-xs text-sm text-[var(--txt-faint)]">It starts on its own when a chat needs it. Start it now to sign in to a site first.</p>
             <button
               disabled={starting}
               onClick={async () => {
@@ -168,15 +168,15 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
                 await act("agent_browser_open");
                 setStarting(false);
               }}
-              className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-[0.9375rem] text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40"
+              className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40"
             >
               {starting ? "Starting…" : "Start browser"}
             </button>
           </div>
         )}
-        {state === "error" && <p className="p-6 text-center text-[0.9375rem] text-red-400">{error}</p>}
+        {state === "error" && <p className="p-6 text-center text-sm text-red-400">{error}</p>}
       </div>
-      <p className={`shrink-0 border-t border-[var(--bd-soft)] px-3 py-1.5 text-[0.8125rem] ${actError ? "text-red-400" : "text-[var(--txt-faint)]"}`}>
+      <p className={`shrink-0 border-t border-[var(--bd-soft)] px-3 py-1.5 text-xs ${actError ? "text-red-400" : "text-[var(--txt-faint)]"}`}>
         {actError || (state === "live" ? "Click to interact. Click the page first, then type. Sign in here yourself; agents never type passwords." : "Live view of the agent browser.")}
       </p>
     </aside>

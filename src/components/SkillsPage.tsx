@@ -140,8 +140,8 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
     }
   };
 
-  const input = "w-full rounded-lg bg-[var(--input)] border border-[var(--bd)] px-3 py-2 text-[0.9375rem] focus:outline-none focus:border-[var(--txt-faint)]";
-  const action = "shrink-0 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-[0.9375rem] text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40 transition-colors";
+  const input = "w-full rounded-lg bg-[var(--input)] border border-[var(--bd)] px-3 py-2 text-sm focus:outline-none focus:border-[var(--txt-faint)]";
+  const action = "shrink-0 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40 transition-colors";
   const form = editing !== null;
 
   const body = !form ? (
@@ -152,16 +152,16 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
           New skill
         </button>
       </div>
-      <p className="pb-1 text-sm text-[var(--txt-dim)]">
+      <p className="pb-1 text-[0.8125rem] text-[var(--txt-dim)]">
         Reusable instruction sets. Alter sees each skill's name and description and loads the full instructions when a request matches, or when you type its name after a slash.
       </p>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-[var(--bd-soft)] py-4">
         <div className="min-w-0 flex-[1_1_13rem]">
-          <p className="text-[0.9375rem] text-[var(--txt)]">Import skills</p>
-          <p className="mt-0.5 text-sm leading-snug text-[var(--txt-dim)]">
+          <p className="text-sm text-[var(--txt)]">Import skills</p>
+          <p className="mt-0.5 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">
             Copy the skills Claude Code has on this Mac, or pick a SKILL.md file.
           </p>
-          {note && <p className={`mt-1 text-[0.8125rem] ${/^(Imported|Found)/.test(note) ? "text-[var(--txt-dim)]" : "text-red-400"}`}>{note}</p>}
+          {note && <p className={`mt-1 text-xs ${/^(Imported|Found)/.test(note) ? "text-[var(--txt-dim)]" : "text-red-400"}`}>{note}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={() => void scanClaudeCode().finally(() => setScanning(false))} disabled={scanning} className={`${action} disabled:opacity-60`}>
@@ -172,17 +172,17 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
           </button>
         </div>
       </div>
-      {skills.length === 0 && <p className="py-8 text-center text-sm text-[var(--txt-dim)]">No skills yet.</p>}
+      {skills.length === 0 && <p className="py-8 text-center text-[0.8125rem] text-[var(--txt-dim)]">No skills yet.</p>}
       {skills.map((s) => (
         <div key={s.id} className="group flex items-center gap-3 border-b border-[var(--bd-soft)] py-3 last:border-b-0">
           <button onClick={() => openEdit(s)} className="min-w-0 flex-1 text-left">
-            <p className="truncate text-[0.9375rem] text-[var(--txt)]">{s.name}</p>
-            {s.description && <p className="mt-0.5 line-clamp-2 text-sm leading-snug text-[var(--txt-dim)]">{s.description}</p>}
+            <p className="truncate text-sm text-[var(--txt)]">{s.name}</p>
+            {s.description && <p className="mt-0.5 line-clamp-2 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">{s.description}</p>}
           </button>
-          <button onClick={() => openEdit(s)} className="shrink-0 rounded-md px-2 py-0.5 text-sm text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100">
+          <button onClick={() => openEdit(s)} className="shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100">
             Edit
           </button>
-          <button onClick={() => void remove(s)} className="shrink-0 rounded-md px-2 py-0.5 text-sm text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100">
+          <button onClick={() => void remove(s)} className="shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100">
             Delete
           </button>
         </div>
@@ -197,22 +197,22 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
         <h1 className="text-xl font-semibold text-[var(--txt)]">{editing === "new" ? "New skill" : "Edit skill"}</h1>
       </div>
       <div>
-        <label className="text-sm text-[var(--txt-dim)]">Name</label>
+        <label className="text-[0.8125rem] text-[var(--txt-dim)]">Name</label>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Commit messages" className={`${input} mt-1`} />
-        {duplicate && <p role="alert" className="mt-1 text-[0.8125rem] text-red-400">A skill with this name already exists. Choose a different name.</p>}
+        {duplicate && <p role="alert" className="mt-1 text-xs text-red-400">A skill with this name already exists. Choose a different name.</p>}
       </div>
       <div>
-        <label className="text-sm text-[var(--txt-dim)]">
+        <label className="text-[0.8125rem] text-[var(--txt-dim)]">
           Description <span className="text-[var(--txt-dim)]">(when to use it)</span>
         </label>
         <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="One line, used to decide when this skill applies" className={`${input} mt-1`} />
       </div>
       <div>
-        <label className="text-sm text-[var(--txt-dim)]">Instructions</label>
+        <label className="text-[0.8125rem] text-[var(--txt-dim)]">Instructions</label>
         <textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Full instructions Alter should follow when this skill is used…" rows={14} className={`${input} mt-1 resize-none font-mono`} />
       </div>
       <div className="flex items-center justify-end gap-2">
-        <button onClick={() => setEditing(null)} className="rounded-lg px-3 py-1.5 text-[0.9375rem] text-[var(--txt-dim)] hover:text-[var(--txt)]">
+        <button onClick={() => setEditing(null)} className="rounded-lg px-3 py-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)]">
           Cancel
         </button>
         <button onClick={save} disabled={duplicate || !name.trim() || !instructions.trim()} className={`${action} bg-[var(--panel-2)]`}>
@@ -226,8 +226,8 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60" onClick={() => setFound(null)}>
       <div className="flex max-h-[80vh] w-[520px] max-w-[92vw] flex-col rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="px-5 pt-4">
-          <h2 className="text-base font-semibold text-[var(--txt)]">Import from Claude Code</h2>
-          <p className="mt-0.5 text-sm text-[var(--txt-dim)]">
+          <h2 className="text-sm font-semibold text-[var(--txt)]">Import from Claude Code</h2>
+          <p className="mt-0.5 text-[0.8125rem] text-[var(--txt-dim)]">
             {found.length ? "These are copies. The originals in Claude Code stay as they are." : "Claude Code has no skills on this Mac yet."}
           </p>
         </div>
@@ -244,18 +244,18 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
                   className="mt-1 accent-[var(--txt)]"
                 />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm text-[var(--txt)]">
+                  <span className="block text-[0.8125rem] text-[var(--txt)]">
                     {f.name}
-                    {added && <span className="ml-2 text-[0.8125rem] text-[var(--txt-dim)]">already added</span>}
+                    {added && <span className="ml-2 text-xs text-[var(--txt-dim)]">already added</span>}
                   </span>
-                  {f.description && <span className="mt-0.5 line-clamp-2 block text-[0.8125rem] leading-snug text-[var(--txt-dim)]">{f.description}</span>}
+                  {f.description && <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-[var(--txt-dim)]">{f.description}</span>}
                 </span>
               </label>
             );
           })}
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-[var(--bd-soft)] px-5 py-3">
-          <button onClick={() => setFound(null)} className="rounded-lg px-3 py-1.5 text-[0.9375rem] text-[var(--txt-dim)] hover:text-[var(--txt)]">
+          <button onClick={() => setFound(null)} className="rounded-lg px-3 py-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)]">
             Cancel
           </button>
           <button
@@ -285,7 +285,7 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
   return (
     <div className="absolute inset-0 z-10 flex flex-col bg-[var(--bg)]">
       <header className="flex min-h-12 items-center gap-3 border-b border-[var(--bd-soft)] px-5">
-        <button onClick={onBack} className="text-sm text-[var(--txt-dim)] hover:text-[var(--txt)]">
+        <button onClick={onBack} className="text-[0.8125rem] text-[var(--txt-dim)] hover:text-[var(--txt)]">
           ←
         </button>
       </header>

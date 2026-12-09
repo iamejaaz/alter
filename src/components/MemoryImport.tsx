@@ -57,7 +57,7 @@ export default function MemoryImport({ existing, onImport, onClose }: Props) {
   const [dropped, setDropped] = useState<string[]>([]);
   const found = useMemo(() => parseMemories(raw, existing), [raw, existing]);
   const items = found.filter((t) => !dropped.includes(t));
-  const btn = "rounded-lg border border-[var(--bd)] px-3 py-1.5 text-[0.9375rem] text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40 transition-colors";
+  const btn = "rounded-lg border border-[var(--bd)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40 transition-colors";
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60" onClick={() => !raw.trim() && onClose()}>
@@ -66,7 +66,7 @@ export default function MemoryImport({ existing, onImport, onClose }: Props) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 pt-4">
-          <h2 className="text-base font-semibold text-[var(--txt)]">Import memory</h2>
+          <h2 className="text-sm font-semibold text-[var(--txt)]">Import memory</h2>
           <button onClick={onClose} className="text-xl leading-none text-[var(--txt-faint)] hover:text-[var(--txt)]" aria-label="Close">
             ×
           </button>
@@ -74,13 +74,13 @@ export default function MemoryImport({ existing, onImport, onClose }: Props) {
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           <div>
             <div className="flex items-center justify-between">
-              <p className="text-sm text-[var(--txt)]">1. Paste this prompt into the other assistant</p>
+              <p className="text-[0.8125rem] text-[var(--txt)]">1. Paste this prompt into the other assistant</p>
               <CopyButton text={PROMPT} label="Copy prompt" className={btn} />
             </div>
-            <pre className="mt-2 max-h-28 overflow-y-auto whitespace-pre-wrap rounded-lg bg-[var(--input)] px-3 py-2 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">{PROMPT}</pre>
+            <pre className="mt-2 max-h-28 overflow-y-auto whitespace-pre-wrap rounded-lg bg-[var(--input)] px-3 py-2 text-xs leading-snug text-[var(--txt-dim)]">{PROMPT}</pre>
           </div>
           <div>
-            <p className="text-sm text-[var(--txt)]">2. Paste its answer here</p>
+            <p className="text-[0.8125rem] text-[var(--txt)]">2. Paste its answer here</p>
             <textarea
               value={raw}
               onChange={(e) => {
@@ -89,12 +89,12 @@ export default function MemoryImport({ existing, onImport, onClose }: Props) {
               }}
               rows={5}
               placeholder="- Prefers short answers&#10;- Works on Frappe Framework"
-              className="mt-2 w-full resize-none rounded-lg border border-[var(--bd)] bg-[var(--input)] px-3 py-2 font-mono text-sm focus:border-[var(--txt-faint)] focus:outline-none"
+              className="mt-2 w-full resize-none rounded-lg border border-[var(--bd)] bg-[var(--input)] px-3 py-2 font-mono text-[0.8125rem] focus:border-[var(--txt-faint)] focus:outline-none"
             />
           </div>
           {raw.trim() && (
             <div>
-              <p className="text-sm text-[var(--txt)]">
+              <p className="text-[0.8125rem] text-[var(--txt)]">
                 3. Check what will be added
                 <span className="ml-2 text-[var(--txt-dim)]">
                   {items.length ? `${items.length} new` : "nothing new found"}
@@ -102,7 +102,7 @@ export default function MemoryImport({ existing, onImport, onClose }: Props) {
               </p>
               <div className="mt-2">
                 {items.map((t) => (
-                  <div key={t} className="flex items-start gap-2 border-b border-[var(--bd-soft)] py-1.5 text-sm text-[var(--txt-dim)] last:border-b-0">
+                  <div key={t} className="flex items-start gap-2 border-b border-[var(--bd-soft)] py-1.5 text-[0.8125rem] text-[var(--txt-dim)] last:border-b-0">
                     <span className="min-w-0 flex-1">{t}</span>
                     <button
                       onClick={() => setDropped((d) => [...d, t])}
@@ -119,7 +119,7 @@ export default function MemoryImport({ existing, onImport, onClose }: Props) {
           )}
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-[var(--bd-soft)] px-5 py-3">
-          <button onClick={onClose} className="rounded-lg px-3 py-1.5 text-[0.9375rem] text-[var(--txt-dim)] hover:text-[var(--txt)]">
+          <button onClick={onClose} className="rounded-lg px-3 py-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)]">
             Cancel
           </button>
           <button onClick={() => onImport(items)} disabled={!items.length} className={`${btn} bg-[var(--panel-2)]`}>

@@ -37,7 +37,7 @@ function Timeline({ steps }: { steps: string[] }) {
             {s}
           </li>
         ) : s.startsWith("\u21B3") ? (
-          <li key={i} className={`truncate pl-3 font-mono text-[0.8125rem] ${s.includes("error:") ? "text-red-400/80" : "text-[var(--txt-faint)]"}`} title={s}>
+          <li key={i} className={`truncate pl-3 font-mono text-xs ${s.includes("error:") ? "text-red-400/80" : "text-[var(--txt-faint)]"}`} title={s}>
             {s}
           </li>
         ) : (
@@ -95,12 +95,12 @@ export default function RunPanel({ runId, onClose, onStop }: { runId: string; on
       : run.error
         ? "Stopped"
         : `Finished${took && took > 0 ? ` in ${dur(took)}` : ""}`;
-  const btn = "rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-2.5 py-1 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] transition-colors";
+  const btn = "rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-2.5 py-1 text-[0.8125rem] text-[var(--txt)] hover:bg-[var(--panel-2)] transition-colors";
 
   return (
     <aside className="flex w-[45%] min-w-[380px] shrink-0 flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--bd-soft)] px-4">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--txt)]" title={run?.label}>
+        <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium text-[var(--txt)]" title={run?.label}>
           {run?.label || "Run"}
         </span>
         <button onClick={onClose} className="text-lg leading-none text-[var(--txt-faint)] hover:text-[var(--txt)]" title="Close" aria-label="Close run details">
@@ -108,13 +108,13 @@ export default function RunPanel({ runId, onClose, onStop }: { runId: string; on
         </button>
       </div>
       {gone ? (
-        <p className="p-6 text-center text-[0.9375rem] text-[var(--txt-faint)]">This run is no longer in the list. Alter keeps finished runs for 12 hours and forgets them when it restarts.</p>
+        <p className="p-6 text-center text-sm text-[var(--txt-faint)]">This run is no longer in the list. Alter keeps finished runs for 12 hours and forgets them when it restarts.</p>
       ) : !run ? (
-        <p className="p-6 text-center text-[0.9375rem] text-[var(--txt-faint)]">Loading…</p>
+        <p className="p-6 text-center text-sm text-[var(--txt-faint)]">Loading…</p>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2 border-b border-[var(--bd-soft)] px-4 py-2.5">
-            <span className={`flex items-center gap-1.5 text-sm ${run.error ? "text-red-400" : "text-[var(--txt-dim)]"}`}>
+            <span className={`flex items-center gap-1.5 text-[0.8125rem] ${run.error ? "text-red-400" : "text-[var(--txt-dim)]"}`}>
               {!run.done ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--txt-dim)]" /> : <span>{run.error ? "✕" : "✓"}</span>}
               {status}
             </span>
@@ -146,25 +146,25 @@ export default function RunPanel({ runId, onClose, onStop }: { runId: string; on
             }}
             className="min-h-0 flex-1 overflow-y-auto px-4 py-3"
           >
-            {run.error && run.done && <p className="mb-3 rounded-lg border border-red-900/60 bg-red-950/40 px-3 py-2 text-sm text-red-300">{run.error}</p>}
+            {run.error && run.done && <p className="mb-3 rounded-lg border border-red-900/60 bg-red-950/40 px-3 py-2 text-[0.8125rem] text-red-300">{run.error}</p>}
             {live ? (
               run.steps.length ? (
                 <Timeline steps={run.steps} />
               ) : (
-                <p className="text-[0.9375rem] text-[var(--txt-faint)]">Starting up…</p>
+                <p className="text-sm text-[var(--txt-faint)]">Starting up…</p>
               )
             ) : (
               <>
                 {result ? (
-                  <div className="text-base leading-relaxed">
+                  <div className="text-sm leading-relaxed">
                     <Markdown text={result} />
                   </div>
                 ) : (
-                  <p className="text-[0.9375rem] text-[var(--txt-faint)]">It finished without a written result.</p>
+                  <p className="text-sm text-[var(--txt-faint)]">It finished without a written result.</p>
                 )}
                 {run.steps.length > 0 && (
                   <div className="mt-4 border-t border-[var(--bd-soft)] pt-3">
-                    <button onClick={() => setStepsOpen((v) => !v)} className="text-sm text-[var(--txt-dim)] hover:text-[var(--txt)]">
+                    <button onClick={() => setStepsOpen((v) => !v)} className="text-[0.8125rem] text-[var(--txt-dim)] hover:text-[var(--txt)]">
                       {stepsOpen ? "▾" : "▸"} What it did · {run.steps.length} {run.steps.length === 1 ? "step" : "steps"}
                     </button>
                     {stepsOpen && (

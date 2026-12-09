@@ -143,7 +143,7 @@ export default function PrChips({
         return (
           <div
             key={p.key}
-            className={`group relative flex items-center gap-2.5 rounded-[10px] border px-2.5 py-1.5 text-[0.8125rem] ${
+            className={`group relative flex items-center gap-2.5 rounded-[10px] border px-2.5 py-1.5 text-xs ${
               done ? done.row : "border-[var(--bd-soft)] bg-[var(--panel)]"
             }`}
           >
@@ -160,7 +160,7 @@ export default function PrChips({
             {done ? (
               <span className={`shrink-0 ${done.ink}`}>{done.label}</span>
             ) : (
-              <span className="shrink-0 rounded bg-[var(--composer)] px-1.5 py-0.5 font-mono text-[0.8125rem] tabular-nums">
+              <span className="shrink-0 rounded bg-[var(--composer)] px-1.5 py-0.5 font-mono text-xs tabular-nums">
                 <span className="text-green-400">+{p.additions}</span>{" "}
                 <span className="text-red-400">−{p.deletions}</span>
               </span>
@@ -170,12 +170,12 @@ export default function PrChips({
                 e.stopPropagation();
                 setOpen(open === p.key ? null : p.key);
               }}
-              className="flex shrink-0 items-center gap-1.5 rounded bg-[var(--composer)] px-1.5 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] hover:text-[var(--txt)]"
+              className="flex shrink-0 items-center gap-1.5 rounded bg-[var(--composer)] px-1.5 py-0.5 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)]"
               title={`${p.ciPassed}/${p.ciTotal} checks passed`}
             >
               <span className={`h-1.5 w-1.5 rounded-full ${CI_DOT[p.ci]}`} />
               CI
-              <span className="text-[0.8125rem] text-[var(--txt-faint)]">▾</span>
+              <span className="text-xs text-[var(--txt-faint)]">▾</span>
             </button>}
             <button
               onClick={() => onDismiss(p.key)}
@@ -251,7 +251,7 @@ export default function PrChips({
                     <span className="text-[var(--txt)]">{label}</span>
                   </label>
                 ))}
-                {mergeErr[p.key] && <p className="px-2 pb-1 text-[0.8125rem] text-red-400">Auto-merge: {mergeErr[p.key]}</p>}
+                {mergeErr[p.key] && <p className="px-2 pb-1 text-xs text-red-400">Auto-merge: {mergeErr[p.key]}</p>}
               </div>
             )}
           </div>
@@ -260,7 +260,7 @@ export default function PrChips({
       {(hidden > 0 || expanded) && (
         <button
           onClick={() => setExpanded(!expanded)}
-          className="w-fit text-sm text-[var(--txt-faint)] hover:text-[var(--txt)]"
+          className="w-fit text-[0.8125rem] text-[var(--txt-faint)] hover:text-[var(--txt)]"
         >
           {expanded ? "Show less" : `Show ${hidden} more`}
         </button>

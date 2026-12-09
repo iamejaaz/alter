@@ -36,7 +36,7 @@ export default function FindInChat({ container, onClose }: {
     return () => hit.classList.remove("chat-match");
   }, [query, index, count]);
   return (
-    <div role="search" className="absolute right-4 top-12 z-20 flex max-w-[94%] items-center gap-2 rounded-xl border border-[var(--bd)] bg-[var(--modal)] px-3 py-2 text-[0.9375rem] shadow-lg"
+    <div role="search" className="absolute right-4 top-12 z-20 flex max-w-[94%] items-center gap-2 rounded-xl border border-[var(--bd)] bg-[var(--modal)] px-3 py-2 text-sm shadow-lg"
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === "Escape" || event.key === "Enter") {
@@ -50,7 +50,7 @@ export default function FindInChat({ container, onClose }: {
       <input aria-label="Find in chat" autoFocus type="text" placeholder="Find in chat" value={query}
         onChange={(e) => { setQuery(e.target.value); setIndex(0); }}
         className="min-w-0 flex-1 bg-transparent outline-none" />
-      <span role="status" className="shrink-0 text-sm tabular-nums text-[var(--txt-dim)]">{query.trim() && (count ? `${index + 1} / ${count}` : "No matches")}</span>
+      <span role="status" className="shrink-0 text-[0.8125rem] tabular-nums text-[var(--txt-dim)]">{query.trim() && (count ? `${index + 1} / ${count}` : "No matches")}</span>
       <button aria-label="Previous message" disabled={!count} onClick={() => move(-1)}>↑</button>
       <button aria-label="Next message" disabled={!count} onClick={() => move(1)}>↓</button>
       <button aria-label="Close search" onClick={onClose}>×</button>

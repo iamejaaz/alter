@@ -17,13 +17,13 @@ export default function ArtifactPanel({ artifact, onClose }: { artifact: Artifac
   return (
     <aside className="w-[45%] min-w-[360px] shrink-0 flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
       <div className="flex items-center gap-1 h-12 px-2 shrink-0 border-b border-[var(--bd-soft)]">
-        <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-medium text-[var(--txt)]">Preview</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--txt)]">Preview</span>
         <div className="flex rounded-lg bg-[var(--panel)] p-0.5">
           {(["preview", "code"] as const).map((v) => (
             <button
               key={v}
               onClick={() => setView(v)}
-              className={`rounded-md px-2.5 py-1 text-sm capitalize transition-colors ${
+              className={`rounded-md px-2.5 py-1 text-[0.8125rem] capitalize transition-colors ${
                 view === v ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:text-[var(--txt)]"
               }`}
             >
@@ -31,7 +31,7 @@ export default function ArtifactPanel({ artifact, onClose }: { artifact: Artifac
             </button>
           ))}
         </div>
-        <CopyButton text={artifact.code} label="Copy" className="rounded-lg px-2 py-1.5 text-sm text-[var(--txt-dim)] hover:bg-[var(--panel-2)]" />
+        <CopyButton text={artifact.code} label="Copy" className="rounded-lg px-2 py-1.5 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)]" />
         <button
           onClick={onClose}
           className="rounded-lg hover:bg-[var(--panel-2)] px-2 py-1.5 text-[var(--txt-dim)] transition-colors"
@@ -49,7 +49,7 @@ export default function ArtifactPanel({ artifact, onClose }: { artifact: Artifac
             className="h-full w-full border-0 bg-white"
           />
         ) : (
-          <pre className="h-full overflow-auto bg-zinc-950 p-4 text-sm font-mono text-zinc-100 whitespace-pre-wrap">
+          <pre className="h-full overflow-auto bg-zinc-950 p-4 text-[0.8125rem] font-mono text-zinc-100 whitespace-pre-wrap">
             {artifact.code}
           </pre>
         )}
