@@ -1,6 +1,6 @@
 import { ReactNode } from "react";
 import { IS_MAC } from "../lib/store";
-import { IconClock, IconSearch, IconSettings, IconSidebar, IconSparkles } from "./Icons";
+import { IconClock, IconSearch, IconSettings, IconSidebar } from "./Icons";
 
 type Props = {
   active: string | null;
@@ -9,11 +9,11 @@ type Props = {
   create: () => void;
   switchChat: () => void;
   commands: () => void;
-  settings: (tab: "general" | "routines" | "skills") => void;
+  settings: (tab: "general" | "routines") => void;
 };
 
 export default function NavigationRail({ active, hidden, toggle, create, switchChat, commands, settings }: Props) {
-  const section = active === "routines" ? "Routines" : active === "skills" ? "Skills" : active ? "Settings" : null;
+  const section = active === "routines" ? "Routines" : active ? "Settings" : null;
   const mod = IS_MAC ? "⌘" : "Ctrl+";
   const item = (label: string, icon: ReactNode, onClick: () => void, shortcut?: string, pressed?: boolean) => (
     <button type="button" className="rail-action" aria-label={label} aria-pressed={pressed} aria-current={label === section ? "page" : undefined} onClick={onClick}>
@@ -30,7 +30,6 @@ export default function NavigationRail({ active, hidden, toggle, create, switchC
       {item("Switch chat", <IconSearch />, switchChat, "P")}
       <div className="my-1.5 w-6 border-t border-[var(--bd)]" />
       {item("Routines", <IconClock />, () => settings("routines"))}
-      {item("Skills", <IconSparkles />, () => settings("skills"))}
       <div data-tauri-drag-region className="w-full flex-1" />
       {item("Command palette", <svg viewBox="0 0 24 24"><path d="M9 9H6a3 3 0 1 1 3-3v12a3 3 0 1 1-3-3h12a3 3 0 1 1-3 3V6a3 3 0 1 1 3 3H9Z" /></svg>, commands, "K")}
       {item("Settings", <IconSettings />, () => settings("general"))}

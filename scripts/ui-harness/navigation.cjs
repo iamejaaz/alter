@@ -26,7 +26,7 @@ const assert = require("node:assert/strict");
       await button(label, rail).click();
       await page.getByRole("heading", { name: label === "Settings" ? "General" : label, exact: true }).waitFor();
       assert.equal(await button(label, rail).getAttribute("aria-current"), "page");
-      for (const name of ["Back to workspace", "Routines", "Skills", "Settings", "Switch chat", "Command palette"]) {
+      for (const name of ["Back to workspace", "Routines", "Settings", "Switch chat", "Command palette"]) {
         await button(name, rail).click({ trial: true });
       }
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), page.viewportSize().width);
@@ -64,6 +64,7 @@ const assert = require("node:assert/strict");
     const project = button("Demo", sidebar);
     const chat = sidebar.getByText("Fix the login redirect", { exact: true });
     await project.waitFor();
+    assert.equal(await button("Skills", rail).count(), 0);
     assert.equal(await sidebar.getByText("PR reviews", { exact: true }).count(), 0);
     const longFolder = button("ERP v15 with a very long folder name for testing", sidebar);
     await longFolder.waitFor();
@@ -253,7 +254,10 @@ const assert = require("node:assert/strict");
     await palette.waitFor({ state: "hidden" });
     assert.equal(await name.inputValue(), "Keep this draft");
     await button("Cancel").click();
-    await open("Skills");
+    await open("Settings");
+    await button("Skills").click();
+    await page.getByRole("heading", { name: "Skills", exact: true }).waitFor();
+    assert.equal(await button("Settings", rail).getAttribute("aria-current"), "page");
     await open("Settings");
     await button("Switch chat", rail).click();
     await page.getByPlaceholder("Switch chat…").waitFor();
@@ -324,7 +328,10 @@ const assert = require("node:assert/strict");
       assert.equal(bounds.width, bounds.height);
     }
     await button("Close search").click();
-    await open("Skills");
+    await open("Settings");
+    await button("Skills").click();
+    await page.getByRole("heading", { name: "Skills", exact: true }).waitFor();
+    assert.equal(await button("Settings", rail).getAttribute("aria-current"), "page");
     await button("Back to workspace", rail).click();
     await button("Close browser pane").click();
     await sidebar.waitFor();
