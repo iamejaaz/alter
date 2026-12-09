@@ -326,7 +326,7 @@ export default function Sidebar({
             />
           )}
           <span className="min-w-0 flex-1">
-            <span title={c.title} className={`${c.id === activeId ? "line-clamp-2 break-words leading-snug" : "block truncate"} ${c.unread && c.id !== activeId ? "font-medium text-[var(--txt)]" : ""}`}>
+            <span title={c.title} className={`line-clamp-2 break-words leading-snug ${c.unread && c.id !== activeId ? "text-[var(--txt)]" : ""}`}>
               {c.pinned && <span className="mr-1.5 text-[var(--txt-faint)]">★</span>}
               {c.title}
             </span>
@@ -346,7 +346,7 @@ export default function Sidebar({
             </span>
           )}
           {c.unread && c.id !== activeId && !streamingIds.includes(c.id) && (
-            <span className="ml-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt)]" title="New reply" />
+            <span className={`absolute ${nested ? "left-3" : "left-0"} h-1.5 w-1.5 rounded-full bg-[var(--txt)]`} title="New reply" />
           )}
         </button>
       )}

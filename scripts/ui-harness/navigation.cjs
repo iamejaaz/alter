@@ -38,6 +38,8 @@ const assert = require("node:assert/strict");
         localStorage.setItem("alter.settings", JSON.stringify({...settings, frappeTools: true, reviewServerProfile: "fixture"}));
         localStorage.setItem("alter.routines", JSON.stringify([{id:"test",name:"Daily checks",enabled:false,lastRun:null,prompt:"Status",everyMinutes:60}]));
         localStorage.setItem("alter.runsWidth", "520");
+        window.__HARNESS_CHATS__[1].unread = true;
+        window.__HARNESS_CHATS__[1].title = "Complete MadaniERP Pull Request";
         window.__HARNESS_CHATS__[1].folder = "/projects/ERP v15 with a very long folder name for testing";
         const CHATS =`);
       await route.fulfill({ response, body });
@@ -61,6 +63,22 @@ const assert = require("node:assert/strict");
     await search.press("Enter");
     await sidebar.getByText("Photos session", { exact: true }).waitFor();
     assert.equal(await other.getAttribute("aria-expanded"), "true");
+    const longTitle = sidebar.getByTitle("Complete MadaniERP Pull Request", { exact: true });
+    const dimensions = async () => ({
+      sidebar: (await sidebar.boundingBox()).width,
+      title: await longTitle.boundingBox(),
+      row: await longTitle.evaluate((el) => {
+        const row = el.closest("button").parentElement;
+        return [row.offsetWidth, row.offsetHeight];
+      }),
+    });
+    await longTitle.hover();
+    const before = await dimensions();
+    const lineHeight = await longTitle.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+    assert.ok(Math.abs(before.title.height - 2 * lineHeight) < 1);
+    await longTitle.click();
+    await sidebar.locator('button[aria-current="page"]').getByText("Complete MadaniERP Pull Request").waitFor();
+    assert.deepEqual(await dimensions(), before);
     await project.click();
     assert.equal(await project.getAttribute("aria-expanded"), "false");
     assert.notEqual(await icon.innerHTML(), expanded);
