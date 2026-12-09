@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Connector, connectorKey, newId } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
-import Row, { action, field } from "./SettingsRow";
+import Row, { action, field, SettingsHeading } from "./SettingsRow";
 import Switch from "./Switch";
 import { useEscapeHold } from "../lib/escape";
 
@@ -58,7 +58,7 @@ export default function ConnectorsPage({ connectors, onChange, browserOn, onBrow
           <button onClick={() => setEditing(null)} className="text-[var(--txt-faint)] hover:text-[var(--txt)]" aria-label="Back to connectors">
             ←
           </button>
-          <h1 className="text-xl font-semibold text-[var(--txt)]">{exists ? "Edit connector" : "New connector"}</h1>
+          <SettingsHeading>{exists ? "Edit connector" : "New connector"}</SettingsHeading>
         </div>
         <Row
           title="Name"
@@ -134,7 +134,7 @@ export default function ConnectorsPage({ connectors, onChange, browserOn, onBrow
 
   return (
     <div>
-      <h1 className="mb-2 text-xl font-semibold text-[var(--txt)]">Connectors</h1>
+      <div className="mb-2"><SettingsHeading>Connectors</SettingsHeading></div>
       <p className="pb-1 text-[0.8125rem] text-[var(--txt-dim)]">
         MCP servers that give Claude Code and Codex chats extra tools. Turn one off and the next message in a chat runs without it. API connections use Alter's own tools.
       </p>

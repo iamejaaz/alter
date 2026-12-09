@@ -1,3 +1,4 @@
+import PanelClose from "./PanelClose";
 import TextSize from "./TextSize";
 import CopyButton from "./CopyButton";
 import React, { useEffect, useRef, useState } from "react";
@@ -7,12 +8,12 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
 import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, codexCheck, testConnection } from "../lib/api";
-import { IconBlocks, IconBookmark, IconClock, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
+import { IconBlocks, IconChevronRight, IconClose, IconBookmark, IconClock, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
 import SkillsPage from "./SkillsPage";
 import RoutinesPage from "./RoutinesPage";
 import ConnectorsPage from "./ConnectorsPage";
 import MemoryImport from "./MemoryImport";
-import Row, { action, field } from "./SettingsRow";
+import Row, { action, field, SettingsHeading } from "./SettingsRow";
 import ProjectsEditor from "./ProjectsEditor";
 import Switch from "./Switch";
 import { confirmDialog } from "../lib/confirm";
@@ -515,7 +516,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                         : "text-[var(--txt-dim)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
                     }`}
                   >
-                    <span className="text-[var(--txt-dim)]">{it.icon}</span>
+                    <span aria-hidden className="grid h-4 w-4 shrink-0 place-items-center text-[var(--txt-dim)] [&_svg]:h-4 [&_svg]:w-4">{it.icon}</span>
                     {it.label}
                   </button>
                 ))}
@@ -526,18 +527,11 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
       </aside>
       <section className="flex min-w-0 flex-1 flex-col">
         <div data-tauri-drag-region className="flex h-12 shrink-0 items-center justify-end px-4">
-          <button
-            onClick={onClose}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-xl leading-none text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
-            title="Close (Esc)"
-            aria-label="Close settings"
-          >
-            ×
-          </button>
+          <PanelClose label="Close settings" onClose={onClose} />
         </div>
-        <div key={tab} className="flex-1 overflow-y-auto">
+        <div key={tab} className="flex-1 overflow-y-scroll">
           <div className="mx-auto max-w-3xl px-5 pb-12 min-[960px]:px-10">
-            {tab !== "skills" && tab !== "routines" && tab !== "connectors" && <h1 className="mb-2 text-lg font-semibold text-[var(--txt)]">{title}</h1>}
+            {tab !== "skills" && tab !== "routines" && tab !== "connectors" && <div className="mb-2"><SettingsHeading>{title}</SettingsHeading></div>}
 
             {tab === "general" && (
               <div>
@@ -682,7 +676,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                               Make default
                             </button>
                           )}
-                          <span className="shrink-0 text-[var(--txt-dim)] group-hover:text-[var(--txt)]">›</span>
+                          <span aria-hidden className="shrink-0 text-[var(--txt-dim)] group-hover:text-[var(--txt)]"><IconChevronRight /></span>
                         </div>
                       );
                     })}
@@ -721,7 +715,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     onClick={() => editConnection(null)}
                     className="mt-1 flex items-center gap-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)] transition-colors"
                   >
-                    ‹ All connections
+                    <span aria-hidden className="rotate-180"><IconChevronRight /></span> All connections
                   </button>
                   <Row
                     title="Name"
@@ -902,8 +896,8 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                         Choose…
                       </button>
                       {path && (
-                        <button onClick={() => setPath("")} className="text-[0.8125rem] text-[var(--txt-dim)] hover:text-[var(--txt)]">
-                          ×
+                        <button onClick={() => setPath("")} aria-label={`Clear ${ver} folder`} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
+                          <IconClose />
                         </button>
                       )}
                     </div>

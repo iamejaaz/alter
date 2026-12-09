@@ -5,6 +5,10 @@ export const field =
 export const action =
   "shrink-0 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40 transition-colors";
 
+export function SettingsHeading({ children }: { children: React.ReactNode }) {
+  return <h1 className="flex min-h-[calc(2rem+2px)] flex-1 items-center text-lg font-semibold text-[var(--txt)]">{children}</h1>;
+}
+
 export default function Row({
   title,
   desc,

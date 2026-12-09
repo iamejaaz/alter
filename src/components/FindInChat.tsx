@@ -1,5 +1,5 @@
 import { RefObject, useLayoutEffect, useRef, useState } from "react";
-import { IconSearch } from "./Icons";
+import { IconArrowUp, IconClose, IconSearch } from "./Icons";
 
 export default function FindInChat({ container, onClose }: {
   container: RefObject<HTMLDivElement>;
@@ -36,7 +36,7 @@ export default function FindInChat({ container, onClose }: {
     return () => hit.classList.remove("chat-match");
   }, [query, index, count]);
   return (
-    <div role="search" className="absolute right-4 top-12 z-20 flex max-w-[94%] items-center gap-2 rounded-xl border border-[var(--bd)] bg-[var(--modal)] px-3 py-2 text-sm shadow-lg"
+    <div role="search" className="absolute right-4 top-12 z-20 flex max-w-[calc(100%-2rem)] items-center gap-2 rounded-xl border border-[var(--bd)] bg-[var(--modal)] pl-3 pr-1 py-1 text-sm shadow-lg"
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === "Escape" || event.key === "Enter") {
@@ -51,9 +51,11 @@ export default function FindInChat({ container, onClose }: {
         onChange={(e) => { setQuery(e.target.value); setIndex(0); }}
         className="min-w-0 flex-1 bg-transparent outline-none" />
       <span role="status" className="shrink-0 text-[0.8125rem] tabular-nums text-[var(--txt-dim)]">{query.trim() && (count ? `${index + 1} / ${count}` : "No matches")}</span>
-      <button aria-label="Previous message" disabled={!count} onClick={() => move(-1)}>↑</button>
-      <button aria-label="Next message" disabled={!count} onClick={() => move(1)}>↓</button>
-      <button aria-label="Close search" onClick={onClose}>×</button>
+      <div className="flex shrink-0 [&_button]:grid [&_button]:h-7 [&_button]:w-7 [&_button]:place-items-center [&_button]:rounded-lg [&_button:enabled:hover]:bg-[var(--panel-2)] [&_button:disabled]:opacity-40">
+        <button aria-label="Previous message" disabled={!count} onClick={() => move(-1)}><IconArrowUp /></button>
+        <button aria-label="Next message" disabled={!count} onClick={() => move(1)}><span className="rotate-180"><IconArrowUp /></span></button>
+        <button aria-label="Close search" onClick={onClose}><IconClose /></button>
+      </div>
     </div>
   );
 }

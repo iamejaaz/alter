@@ -1,3 +1,5 @@
+import { IconClose } from "./Icons";
+import PanelClose from "./PanelClose";
 import { useSideWidth } from "../lib/useSideWidth";
 import { Conversation, Routine, scheduleLabel } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
@@ -65,7 +67,7 @@ export default function RunsPanel({
         className="absolute left-0 top-0 z-10 h-full w-1.5 -translate-x-1/2 cursor-col-resize"
         title="Drag to resize"
       />
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--bd-soft)] pl-3 pr-2">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--bd-soft)] pl-4 pr-2">
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--txt)]">{routine.name}</span>
         <button
           onClick={onOpenRoutines}
@@ -73,29 +75,22 @@ export default function RunsPanel({
         >
           Details
         </button>
-        <button
-          onClick={onClose}
-          className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] transition-colors"
-          title="Close"
-          aria-label="Close runs"
-        >
-          ✕
-        </button>
+        <PanelClose onClose={onClose} label="Close runs" />
       </div>
 
       <div className="flex-1 overflow-y-auto px-2 py-2">
-        <p className="truncate px-1.5 pb-1 text-xs text-[var(--txt-faint)]">
+        <p className="truncate px-2 pb-1 text-xs text-[var(--txt-faint)]">
           {scheduleLabel(routine)}
           {!routine.enabled && " · paused"}
         </p>
         {groups.map((g) => (
           <div key={g.label} className="mt-2">
-            <p className="px-1.5 pb-1 text-xs text-[var(--txt-faint)]">{g.label}</p>
+            <p className="px-2 pb-1 text-xs text-[var(--txt-faint)]">{g.label}</p>
             {g.items.map(({ run, status }) => (
               <div
                 key={run.id}
                 onClick={() => onSelect(run.id)}
-                className={`group flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 transition-colors ${
+                className={`group flex cursor-pointer items-center gap-2 rounded-lg pl-2 pr-1 py-1 transition-colors ${
                   run.id === activeId ? "bg-[var(--panel-2)]" : "hover:bg-[var(--panel)]"
                 }`}
               >
@@ -117,10 +112,10 @@ export default function RunsPanel({
                     e.stopPropagation();
                     if (await confirmDialog("Delete this run? This can't be undone.")) onDelete(run.id);
                   }}
-                  className="shrink-0 text-[var(--txt-faint)] opacity-0 transition-opacity hover:text-[var(--txt)] group-hover:opacity-100"
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--txt-faint)] opacity-0 transition-opacity hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100"
                   title="Delete run"
                 >
-                  ×
+                  <IconClose />
                 </button>
               </div>
             ))}

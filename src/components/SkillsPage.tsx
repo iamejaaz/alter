@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { homeDir, join } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
+import { action, field as input, SettingsHeading } from "./SettingsRow";
 import { Skill, newId } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
 import { useEscapeHold } from "../lib/escape";
@@ -140,14 +141,12 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
     }
   };
 
-  const input = "w-full rounded-lg bg-[var(--input)] border border-[var(--bd)] px-3 py-2 text-sm focus:outline-none focus:border-[var(--txt-faint)]";
-  const action = "shrink-0 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40 transition-colors";
   const form = editing !== null;
 
   const body = !form ? (
     <>
       <div className="mb-2 flex items-center gap-2">
-        <h1 className="flex-1 text-xl font-semibold text-[var(--txt)]">Skills</h1>
+        <SettingsHeading>Skills</SettingsHeading>
         <button onClick={openNew} className={action}>
           New skill
         </button>
@@ -194,7 +193,7 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
         <button onClick={() => setEditing(null)} className="text-[var(--txt-faint)] hover:text-[var(--txt)]" aria-label="Back to skills">
           ←
         </button>
-        <h1 className="text-xl font-semibold text-[var(--txt)]">{editing === "new" ? "New skill" : "Edit skill"}</h1>
+        <SettingsHeading>{editing === "new" ? "New skill" : "Edit skill"}</SettingsHeading>
       </div>
       <div>
         <label className="text-[0.8125rem] text-[var(--txt-dim)]">Name</label>

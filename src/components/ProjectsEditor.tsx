@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { IconChevronRight } from "./Icons";
 import { Project, newId } from "../lib/store";
 import { pickFolder } from "../lib/tools";
 import { confirmDialog } from "../lib/confirm";
@@ -50,7 +51,7 @@ export default function ProjectsEditor({ projects, onChange, initialSelectedId }
                 {p.folder ?? "No folder"}
               </span>
             </span>
-            <span className="shrink-0 text-[var(--txt-dim)] group-hover:text-[var(--txt)]">›</span>
+            <span aria-hidden className="shrink-0 text-[var(--txt-dim)] group-hover:text-[var(--txt)]"><IconChevronRight /></span>
           </button>
         ))}
         {!projects.length && <p className="py-8 text-center text-[0.8125rem] text-[var(--txt-dim)]">No projects yet.</p>}
@@ -63,7 +64,7 @@ export default function ProjectsEditor({ projects, onChange, initialSelectedId }
         onClick={() => setOpenId(null)}
         className="mt-1 flex items-center gap-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)] transition-colors"
       >
-        ‹ All projects
+        <span aria-hidden className="rotate-180"><IconChevronRight /></span> All projects
       </button>
       <Row
         title="Name"

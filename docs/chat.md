@@ -10,6 +10,8 @@ In **Settings → General → Text size**, choose Compact, Default, Large or Ext
 
 The left rail keeps the sidebar toggle, chat switcher, Routines, Skills, command palette and Settings available when the chat list is hidden. The rail stays visible in Routines, Skills and Settings. The top arrow or Escape returns to the chat you were reading. Hover or focus an icon for its label. Hiding the list preserves the search and scroll position. Use Tab or Shift Tab to move within the command palette. Press Escape to close it.
 
+Long code blocks show the first 15 lines. Use **Show more** to expand the block and **Show less** to collapse it again. In a narrow preview pane, use the **Preview** and **Code** tabs at the top to switch views.
+
 ## Navigate chats
 
 Use **Cmd P** to switch chats. Chats waiting for your input appear first. Type to filter, then use the arrow keys and Enter. Returning to a chat restores your reading position while Alter is open.

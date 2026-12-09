@@ -23,7 +23,7 @@ import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
 import RunsPanel from "./components/RunsPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
-import { Chevron, IconArrowUp, IconChevronRight, IconFolder, IconPaperclip, IconPlus, IconSidebar } from "./components/Icons";
+import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconFolder, IconPaperclip, IconPlus, IconSidebar } from "./components/Icons";
 
 function extractArtifacts(content: string): ArtifactType[] {
   const arts: ArtifactType[] = [];
@@ -2795,10 +2795,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               <button onClick={() => { close(); void chooseFolder(); }} title={cwd ?? "Attach a working folder"} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
                 <IconFolder /><span className="truncate">{cwd ? "Change folder" : "Attach folder"}</span>
               </button>
-              {cwd && <button onClick={() => { clearFolder(); close(); }} title={cwd} className="block w-full truncate rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">Detach {cwd.split("/").pop()}</button>}
+              {cwd && <button onClick={() => { clearFolder(); close(); }} title={cwd} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
+                <IconClose /><span className="truncate">Detach {cwd.split("/").pop()}</span>
+              </button>}
               {active && <label className="flex items-center justify-between gap-1 border-t border-[var(--bd-soft)] px-2 py-2">
                 Project
-                <select value={active.projectId ?? ""} title="Project for this chat" className="max-w-[65%] truncate rounded-md bg-[var(--panel)] px-1 py-1"
+                <select value={active.projectId ?? ""} title="Project for this chat" className="h-8 min-w-0 max-w-[65%] truncate rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-2"
                   onChange={(e) => {
                     const v = e.target.value;
                     close();
@@ -2865,9 +2867,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           className="flex-1 overflow-y-auto overflow-x-hidden"
         >
           {!active || (active.messages.length === 0 && !scheduled.some((x) => x.convId === active.id)) ? (
-            <div className="h-full flex flex-col items-center justify-center text-center px-8">
+            <div className="min-h-full flex flex-col items-center justify-center text-center px-8 py-4">
               <Logo size={32} />
-              <h1 className="mt-5 text-[1.75rem] font-semibold tracking-tight text-[var(--txt)]">{cwd ? `Work in ${cwd.split("/").pop()}` : "What would you like to work on?"}</h1>
+              <h1 className="mt-5 max-w-full [overflow-wrap:anywhere] text-[1.75rem] font-semibold tracking-tight text-[var(--txt)]">{cwd ? `Work in ${cwd.split("/").pop()}` : "What would you like to work on?"}</h1>
               <p className="mt-2 text-sm text-[var(--txt-faint)] max-w-md break-all leading-relaxed">
                 {setupNeeded ? "Connect a model to start your first chat." : cwd ? cwd : "Attach a folder to work with local files, or start a chat below."}
               </p>
@@ -3068,23 +3070,25 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               {activeId &&
                 (active?.queue ?? []).map((q, k) => (
                   <div key={`q${k}`} className="flex justify-end animate-fade-up">
-                    <div className="max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap text-[var(--txt-dim)] [transform:translateZ(0)]">
-                      <span className="mb-0.5 flex items-center justify-between gap-3 text-xs text-[var(--txt-faint)]">
+                    <div className="max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--txt-dim)] [transform:translateZ(0)]">
+                      <span className="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-[var(--txt-faint)]">
                         {activeStreaming ? "Queued until this turn finishes" : "Choose a connection to send this message"}
-                        {activeStreaming && k === 0 && (
-                          <button type="button" className="text-[var(--txt)] underline" onClick={() => interrupt(activeId)} title="Interrupt the current turn and send this message">Send now</button>
-                        )}
-                        <button
-                          type="button"
-                          aria-label="Remove queued message"
-                          title="Remove"
-                          onClick={() =>
-                            updateConversation(activeId, (c) => ({ ...c, queue: c.queue?.filter((_, i) => i !== k) }))
-                          }
-                          className="normal-case tracking-normal hover:text-[var(--txt)] transition-colors"
-                        >
-                          ×
-                        </button>
+                        <span className="ml-auto flex items-center gap-2 whitespace-nowrap">
+                          {activeStreaming && k === 0 && (
+                            <button type="button" className="text-[var(--txt)] underline" onClick={() => interrupt(activeId)} title="Interrupt the current turn and send this message">Send now</button>
+                          )}
+                          <button
+                            type="button"
+                            aria-label="Remove queued message"
+                            title="Remove"
+                            onClick={() =>
+                              updateConversation(activeId, (c) => ({ ...c, queue: c.queue?.filter((_, i) => i !== k) }))
+                            }
+                            className="grid h-6 w-6 place-items-center rounded-md hover:bg-[var(--panel)] hover:text-[var(--txt)] transition-colors"
+                          >
+                            <IconClose />
+                          </button>
+                        </span>
                       </span>
                       {[q.display ?? q.text, ...(q.attachments ?? []).map((a) => a.name)].filter(Boolean).join("\n")}
                     </div>
@@ -3094,11 +3098,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 .filter((x) => x.convId === activeId)
                 .map((item) => (
                   <div key={item.id} className="flex justify-end animate-fade-up">
-                    <div className="max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap text-[var(--txt-dim)] [transform:translateZ(0)]">
-                      <span className="mb-0.5 flex items-center justify-between gap-3 text-xs text-[var(--txt-faint)]">
+                    <div className="max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--txt-dim)] [transform:translateZ(0)]">
+                      <span className="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-[var(--txt-faint)]">
                         {item.at <= Date.now() ? "Sends when this turn finishes" : `Sends ${whenLabel(item.at)}`}
                         {item.peer && <span className="normal-case tracking-normal">→ {item.peer.name}</span>}
-                        <span className="flex items-center gap-2.5 normal-case tracking-normal">
+                        <span className="ml-auto flex items-center gap-2 whitespace-nowrap">
                           <button type="button" onClick={() => sendScheduledNow(item)} className="hover:text-[var(--txt)] transition-colors">
                             Send now
                           </button>
@@ -3118,9 +3122,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             aria-label="Remove scheduled message"
                             title="Remove"
                             onClick={() => setScheduled((prev) => prev.filter((x) => x.id !== item.id))}
-                            className="hover:text-[var(--txt)] transition-colors"
+                            className="grid h-6 w-6 place-items-center rounded-md hover:bg-[var(--panel)] hover:text-[var(--txt)] transition-colors"
                           >
-                            ×
+                            <IconClose />
                           </button>
                         </span>
                       </span>
@@ -3221,7 +3225,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   className="shrink-0 text-red-300/70 hover:text-red-200"
                   title="Dismiss"
                 >
-                  ×
+                  <IconClose />
                 </button>
               </div>
             )}
@@ -3239,7 +3243,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   className="shrink-0 text-[var(--txt-faint)] hover:text-[var(--txt)]"
                   title="Dismiss"
                 >
-                  ×
+                  <IconClose />
                 </button>
               </div>
             )}
@@ -3263,7 +3267,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 <span className="shrink-0 text-[var(--txt-faint)]">Replying to</span>
                 <span className="line-clamp-2 min-w-0 flex-1 border-l-2 border-[var(--bd)] pl-2">{quote}</span>
                 <button onClick={() => setQuote(null)} className="shrink-0 text-[var(--txt-faint)] hover:text-[var(--txt)]" title="Drop the quote">
-                  ×
+                  <IconClose />
                 </button>
               </div>
             )}
@@ -3341,7 +3345,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       className="text-[var(--txt-faint)] hover:text-[var(--txt)]"
                       title="Hide the plan"
                     >
-                      ×
+                      <IconClose />
                     </button>
                   </div>
                   {planOpen && (
@@ -3401,7 +3405,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   className="text-[var(--txt-faint)] hover:text-[var(--txt)]"
                   title="Stop sending to this session and talk to the model again"
                 >
-                  ×
+                  <IconClose />
                 </button>
               </div>
             )}
@@ -3441,7 +3445,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             <div className="chat-composer rounded-[20px] border border-[var(--bd)] bg-[var(--composer)] transition-colors">
               {readingFiles > 0 && <p role="status" className="px-4 pt-2 text-[0.8125rem] text-[var(--txt-dim)]">Reading attachment…</p>}
               {attachments.length > 0 && (
-                <div className="flex flex-wrap gap-2 px-3 pt-3">
+                <div className="flex max-h-[24vh] flex-wrap gap-3 overflow-y-auto px-4 pt-4 pb-1">
                   {attachments.map((a) => (
                     <div key={a.id} className="relative group">
                       {a.kind === "image" ? (
@@ -3458,10 +3462,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       )}
                       <button
                         onClick={() => removeAttachment(a.id)}
-                        className="absolute -top-1.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-zinc-700 text-[var(--txt)] text-xs hover:bg-zinc-600"
+                        className="absolute -top-2 -right-2 grid h-5 w-5 place-items-center rounded-full border border-[var(--composer)] bg-zinc-700 text-white hover:bg-zinc-600"
                         title="Remove"
+                        aria-label={`Remove ${a.name}`}
                       >
-                        ×
+                        <IconClose />
                       </button>
                     </div>
                   ))}
@@ -3478,50 +3483,50 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   e.target.value = "";
                 }}
               />
-              {showPeers && (
-                <div className="mx-2 mt-2 rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-xl overflow-hidden">
-                  {peerMatches.map((p, k) => (
-                    <button
-                      key={p.pid}
-                      onMouseEnter={() => setPeerIdx(k)}
-                      onClick={() => bindPeer(p)}
-                      className={`flex w-full items-center gap-3 px-3 py-1.5 text-left transition-colors ${
-                        k === peerIdx % peerMatches.length ? "bg-[var(--panel-2)]" : "hover:bg-[var(--panel)]"
-                      }`}
-                    >
-                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${p.status === "busy" ? "bg-amber-400" : "bg-green-500"}`} />
-                      <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-[var(--txt)]">{p.name || `session ${p.pid}`}</span>
-                      <span className="truncate font-mono text-xs text-[var(--txt-faint)]">{p.cwd.replace(/^\/Users\/[^/]+/, "~")}</span>
-                    </button>
-                  ))}
-                  {!peerMatches.length && (
-                    <p className="px-3 py-2 text-[0.8125rem] text-[var(--txt-faint)]">
-                      {peers.length ? "No running Claude Code session matches that name." : "No Claude Code sessions are running. Start one in Claude Code, then pick it here."}
-                    </p>
-                  )}
-                </div>
-              )}
-              {slashMatches.length > 0 && (
-                <div className="mx-2 mt-2 max-h-72 overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-xl">
-                  {slashMatches.map((c, k) => (
-                    <button
-                      key={c.cmd}
-                      ref={(el) => {
-                        if (el && k === slashIdx % slashMatches.length) el.scrollIntoView({ block: "nearest" });
-                      }}
-                      onMouseEnter={() => setSlashIdx(k)}
-                      onClick={() => runSlash(c)}
-                      className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors ${
-                        k === slashIdx % slashMatches.length ? "bg-[var(--panel-2)]" : "hover:bg-[var(--panel)]"
-                      }`}
-                    >
-                      <span className="min-w-24 shrink-0 whitespace-nowrap text-[0.8125rem] font-medium text-[var(--txt)]">{c.cmd}</span>
-                      <span className="min-w-0 truncate text-[0.8125rem] text-[var(--txt-dim)]" title={c.desc}>{c.desc}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
               <div className="relative">
+                {showPeers && (
+                  <div className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(18rem,42vh)] overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-xl">
+                    {peerMatches.map((p, k) => (
+                      <button
+                        key={p.pid}
+                        onMouseEnter={() => setPeerIdx(k)}
+                        onClick={() => bindPeer(p)}
+                        className={`flex w-full items-center gap-3 px-3 py-1.5 text-left transition-colors ${
+                          k === peerIdx % peerMatches.length ? "bg-[var(--panel-2)]" : "hover:bg-[var(--panel)]"
+                        }`}
+                      >
+                        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${p.status === "busy" ? "bg-amber-400" : "bg-green-500"}`} />
+                        <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-[var(--txt)]">{p.name || `session ${p.pid}`}</span>
+                        <span className="truncate font-mono text-xs text-[var(--txt-faint)]">{p.cwd.replace(/^\/Users\/[^/]+/, "~")}</span>
+                      </button>
+                    ))}
+                    {!peerMatches.length && (
+                      <p className="px-3 py-2 text-[0.8125rem] text-[var(--txt-faint)]">
+                        {peers.length ? "No running Claude Code session matches that name." : "No Claude Code sessions are running. Start one in Claude Code, then pick it here."}
+                      </p>
+                    )}
+                  </div>
+                )}
+                {slashMatches.length > 0 && (
+                  <div className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(18rem,42vh)] overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-xl">
+                    {slashMatches.map((c, k) => (
+                      <button
+                        key={c.cmd}
+                        ref={(el) => {
+                          if (el && k === slashIdx % slashMatches.length) el.scrollIntoView({ block: "nearest" });
+                        }}
+                        onMouseEnter={() => setSlashIdx(k)}
+                        onClick={() => runSlash(c)}
+                        className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors ${
+                          k === slashIdx % slashMatches.length ? "bg-[var(--panel-2)]" : "hover:bg-[var(--panel)]"
+                        }`}
+                      >
+                        <span className="min-w-24 shrink-0 whitespace-nowrap text-[0.8125rem] font-medium text-[var(--txt)]">{c.cmd}</span>
+                        <span className="min-w-0 truncate text-[0.8125rem] text-[var(--txt-dim)]" title={c.desc}>{c.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {(dictating || nextHint) && (
                   <div
                     ref={overlayRef}
@@ -3616,7 +3621,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 className="relative w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-sm leading-[1.5] focus:outline-none placeholder:text-[var(--txt-faint)]"
               />
               </div>
-              <div className="relative flex min-w-0 items-center gap-0.5 px-2 pb-2.5 text-[0.8125rem]">
+              <div className="relative flex min-w-0 items-center gap-0.5 px-2 pb-2 text-[0.8125rem]">
                 <ChatPopover trigger={<IconPlus />} position="left" label="Attach or schedule">
                   {(close) => <>
                     <button onClick={() => { close(); fileInputRef.current?.click(); }}
@@ -3875,7 +3880,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             className="absolute top-5 right-5 flex h-9 w-9 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-[var(--txt)] text-lg"
             title="Close"
           >
-            ×
+            <IconClose />
           </button>
         </div>
       )}

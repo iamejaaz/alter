@@ -90,7 +90,7 @@ npm run ui-harness         # example chats and settings from scripts/ui-harness/
 npm run ui-harness:mine    # your own chats and settings, API keys replaced (exported to scripts/ui-harness/data, git ignored)
 ```
 
-Run `node scripts/ui-harness/navigation.cjs` with `playwright-core` and its WebKit browser installed to check rail navigation, routine drafts, project folders, chat menu alignment, retired review settings and narrow split views. It uses disposable sample data and closes its own Vite server and browser.
+Run `node scripts/ui-harness/navigation.cjs` with `playwright-core` and its WebKit browser installed to check rail navigation, routine drafts, project folders, chat menu alignment, retired review settings and narrow split views. It also checks sidebar columns, tab and switch alignment, code block height, slash suggestions, scheduling fields and panel controls. The narrow pass uses the minimum 720 × 560 window at Extra large text size. It uses disposable sample data and closes its own Vite server and browser.
 
 Open http://localhost:5174. Everything that renders from chats and settings works: the sidebar, messages, code blocks, the composer, Settings and its forms, dialogs and keyboard handling. The sample data also has a chat with a Claude Code session (peer messages, a scheduled message, auto reply) and a finished handoff.
 

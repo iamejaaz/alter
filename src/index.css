@@ -313,6 +313,10 @@ input {
   width: clamp(228px, 24vw, 17rem);
 }
 
+.chat-list nav::-webkit-scrollbar {
+  width: 0.5rem;
+}
+
 .browser-pane {
   container-type: inline-size;
 }
@@ -320,7 +324,7 @@ input {
   .browser-controls {
     flex-wrap: wrap;
     height: auto;
-    padding-block: 0.375rem;
+    padding-block: 0.625rem 0.5rem;
   }
   .browser-controls input {
     order: 1;
@@ -329,5 +333,14 @@ input {
   }
   .browser-controls input + button {
     margin-left: auto;
+  }
+}
+
+.artifact-pane {
+  container-type: inline-size;
+}
+@container (max-width: 22rem) {
+  .artifact-title {
+    display: none;
   }
 }

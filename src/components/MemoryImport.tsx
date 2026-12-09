@@ -1,3 +1,5 @@
+import PanelClose from "./PanelClose";
+import { IconClose } from "./Icons";
 import CopyButton from "./CopyButton";
 import { useEffect, useMemo, useState } from "react";
 
@@ -67,13 +69,11 @@ export default function MemoryImport({ existing, onImport, onClose }: Props) {
       >
         <div className="flex items-center justify-between px-5 pt-4">
           <h2 className="text-sm font-semibold text-[var(--txt)]">Import memory</h2>
-          <button onClick={onClose} className="text-xl leading-none text-[var(--txt-faint)] hover:text-[var(--txt)]" aria-label="Close">
-            ×
-          </button>
+          <PanelClose label="Close" onClose={onClose} />
         </div>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           <div>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <p className="text-[0.8125rem] text-[var(--txt)]">1. Paste this prompt into the other assistant</p>
               <CopyButton text={PROMPT} label="Copy prompt" className={btn} />
             </div>
@@ -103,14 +103,14 @@ export default function MemoryImport({ existing, onImport, onClose }: Props) {
               <div className="mt-2">
                 {items.map((t) => (
                   <div key={t} className="flex items-start gap-2 border-b border-[var(--bd-soft)] py-1.5 text-[0.8125rem] text-[var(--txt-dim)] last:border-b-0">
-                    <span className="min-w-0 flex-1">{t}</span>
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{t}</span>
                     <button
                       onClick={() => setDropped((d) => [...d, t])}
-                      className="shrink-0 text-[var(--txt-faint)] hover:text-[var(--txt)]"
+                      className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
                       title="Leave this one out"
                       aria-label="Leave this one out"
                     >
-                      ×
+                      <IconClose />
                     </button>
                   </div>
                 ))}

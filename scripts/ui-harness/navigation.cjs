@@ -57,6 +57,18 @@ const assert = require("node:assert/strict");
     const expanded = await icon.innerHTML();
     assert.ok(Math.abs((await chat.boundingBox()).x - (await project.getByText("Demo").boundingBox()).x) < 2);
     const search = sidebar.getByPlaceholder("Search chats…");
+    const sidebarColumns = async () => {
+      const controls = [button("New chat", sidebar), search, sidebar.getByTitle("Project", { exact: true }), button("Daily checks", sidebar)];
+      const bounds = await Promise.all(controls.map((control) => control.boundingBox()));
+      for (const { x, width } of bounds) {
+        assert.equal(x, bounds[0].x);
+        assert.equal(width, bounds[0].width);
+      }
+      const plus = await button("New chat in Demo", sidebar).boundingBox();
+      const more = await button("More actions for Fix the login redirect", sidebar).boundingBox();
+      assert.equal(plus.x + plus.width / 2, more.x + more.width / 2);
+    };
+    await sidebarColumns();
     const other = button("Other chats", sidebar);
     await other.click();
     await search.fill("Photos session");
@@ -107,6 +119,9 @@ const assert = require("node:assert/strict");
     await search.press("Enter");
     await chat.waitFor();
     assert.equal(await project.getAttribute("aria-expanded"), "true");
+    const code = page.locator(".code-box").filter({ has: button("Show more") }).locator("pre code").first();
+    await code.waitFor();
+    assert.ok(await code.evaluate((el) => Math.abs(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight) - 15) < 0.1));
     await box.fill(draft);
     if (process.env.ALTER_PROJECT_SCREENSHOT) await page.screenshot({ path: process.env.ALTER_PROJECT_SCREENSHOT });
     await open("Routines");
@@ -139,24 +154,65 @@ const assert = require("node:assert/strict");
     await page.setViewportSize({ width: 720, height: 560 });
     await page.keyboard.press("Control+=");
     await page.keyboard.press("Control+=");
+    const settingsBounds = () => button("Close settings").evaluate((el) => {
+      const content = el.closest("section").lastElementChild;
+      const heading = content.querySelector("h1").getBoundingClientRect();
+      return [content.clientWidth, heading.x, heading.y, heading.height];
+    });
     await open("Routines");
+    const routinesBounds = await settingsBounds();
     await open("Settings");
+    assert.deepEqual(await settingsBounds(), routinesBounds);
+    const themeSwitch = page.getByRole("switch", { name: "Light theme" });
+    const center = async (el) => {
+      const rect = await el.boundingBox();
+      return rect.y + rect.height / 2;
+    };
+    assert.ok(Math.abs(await center(themeSwitch) - await center(page.getByText("Light theme", { exact: true }))) < 1);
     await button("Back to workspace", rail).click();
+    await box.fill("/");
+    await page.getByText("/handoff", { exact: true }).first().waitFor();
+    for (const el of [box, button("Send message")]) {
+      const rect = await el.boundingBox();
+      assert.ok(rect.y >= 0 && rect.y + rect.height <= page.viewportSize().height);
+    }
+    await box.fill(draft);
+    const attach = button("Attach or schedule");
+    const attachBounds = await attach.boundingBox();
+    assert.equal(attachBounds.width, attachBounds.height);
+    await attach.click();
+    await button("Send later").click();
+    const day = await page.getByLabel("Day", { exact: true }).boundingBox();
+    const time = await page.getByLabel("Time", { exact: true }).boundingBox();
+    assert.equal(day.height, time.height);
+    await page.keyboard.press("Escape");
     await button("Show sidebar", rail).click();
+    await sidebarColumns();
     await button("Daily checks", sidebar).click();
     await button("Close runs").waitFor();
     assert.ok(await sidebar.isHidden());
     assert.ok(await page.locator("main").evaluate((e) => e.clientWidth >= 360));
+    const closeRuns = await button("Close runs").boundingBox();
     await button("Browser").click();
     await button("Close browser pane").waitFor();
+    const closeBrowser = await button("Close browser pane").boundingBox();
+    assert.equal(closeRuns.width, closeBrowser.width);
+    assert.equal(closeRuns.x, closeBrowser.x);
+    assert.ok(Math.abs(closeRuns.y - closeBrowser.y) < 1);
     assert.ok(await button("Close runs").isHidden());
+    await page.keyboard.press("Control+f");
+    for (const label of ["Previous message", "Next message", "Close search"]) {
+      const bounds = await button(label).boundingBox();
+      assert.equal(bounds.width, bounds.height);
+    }
+    await button("Close search").click();
     await open("Skills");
     await button("Back to workspace", rail).click();
     await button("Close browser pane").click();
     await sidebar.waitFor();
     assert.equal(await box.inputValue(), draft);
     assert.deepEqual(errors, []);
-    console.log("Passed rail access, project folders, removed review server, hidden sidebar, narrow panels and draft retention");
+    console.log("Passed navigation, sidebar alignment, code previews, settings, composer, narrow panels and draft retention");
   } finally {
     await browser?.close();
     await server.close();

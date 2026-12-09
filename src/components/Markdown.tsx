@@ -66,18 +66,21 @@ function Markdown({ text }: { text: string }) {
       pre.replaceWith(box);
       box.append(head, pre);
       const isOpen = expanded.current.has(idx);
-      pre.className = `!my-0 !rounded-none !bg-transparent !pt-1 whitespace-pre-wrap [overflow-wrap:anywhere] !overflow-hidden ${isOpen ? "" : "max-h-80"}`;
+      pre.className = "!my-0 !rounded-none !bg-transparent !pt-1 whitespace-pre-wrap [overflow-wrap:anywhere] !overflow-hidden";
+      el.classList.add("block", "overflow-hidden");
+      const limit = "max-h-[15lh]";
+      if (!isOpen) el.classList.add(limit);
       const more = document.createElement("button");
       more.className = "w-full border-t border-[var(--bd)] py-1 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)]";
       more.textContent = isOpen ? "Show less" : "Show more";
       more.onclick = () => {
-        const collapsed = pre.classList.toggle("max-h-80");
+        const collapsed = el.classList.toggle(limit);
         if (collapsed) expanded.current.delete(idx);
         else expanded.current.add(idx);
         more.textContent = collapsed ? "Show more" : "Show less";
       };
-      if (isOpen || pre.scrollHeight > pre.clientHeight + 4) box.append(more);
-      else pre.classList.remove("max-h-80");
+      if (isOpen || el.scrollHeight > el.clientHeight + 4) box.append(more);
+      else el.classList.remove(limit);
     });
   }, [html]);
 

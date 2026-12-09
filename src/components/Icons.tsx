@@ -138,3 +138,15 @@ export const IconGlobe = () => (
     <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
   </svg>
 );
+
+export const IconClose = () => (
+  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" {...s}>
+    <path d="m6 6 12 12M18 6 6 18" />
+  </svg>
+);
+
+export const IconReload = () => (
+  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" {...s}>
+    <path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6" />
+  </svg>
+);

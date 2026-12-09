@@ -3,7 +3,7 @@ import { Conversation, IS_MAC, Project, Routine } from "../lib/store";
 import { sidebarProject } from "../lib/chatProject";
 import { confirmDialog } from "../lib/confirm";
 import Logo from "./Logo";
-import { Chevron, IconChevronRight, IconClock, IconFolder, IconFolderOpen, IconPlus, IconSearch } from "./Icons";
+import { Chevron, IconClose, IconChevronRight, IconClock, IconFolder, IconFolderOpen, IconPlus, IconSearch } from "./Icons";
 
 export interface BackgroundRun {
   runId: string;
@@ -69,7 +69,7 @@ function GroupHeader({
     <div className="group flex items-center gap-1.5 px-2 pt-2.5 pb-1 text-[0.8125rem] font-medium leading-5 text-[var(--txt-dim)]">
       <button onClick={onToggle} className="flex min-w-0 flex-1 items-center gap-1 text-left hover:text-[var(--txt)]" title={title || label} aria-expanded={!folded}>
         {isProject && (
-          <span className="mr-1 shrink-0 [&_svg]:h-4 [&_svg]:w-4" aria-hidden>
+          <span className="mr-1 flex w-4 shrink-0 justify-center [&_svg]:h-4 [&_svg]:w-4" aria-hidden>
             {folded ? <IconFolder /> : <IconFolderOpen />}
           </span>
         )}
@@ -255,7 +255,7 @@ export default function Sidebar({
                   if (folded) toggleGroup(s.key);
                   onNewIn(s.projectId ?? null, s.folder || undefined);
                 }}
-                className="shrink-0 opacity-0 focus-visible:opacity-100 hover:text-[var(--txt)] group-hover:opacity-100 transition-opacity"
+                className="-mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded opacity-0 transition-opacity hover:bg-[var(--panel-2)] hover:text-[var(--txt)] focus-visible:opacity-100 group-hover:opacity-100"
                 title={`New chat in ${s.label}`}
                 aria-label={`New chat in ${s.label}`}
               >
@@ -456,17 +456,17 @@ export default function Sidebar({
         </div>
       </div>
 
-      <div className="flex flex-col gap-1.5 px-3 pt-2">
+      <div className="flex flex-col gap-1.5 px-2 pt-2">
         <button
           onClick={() => { setQuery(""); onNew(); }}
           className="flex h-9 w-full items-center gap-2 rounded-lg bg-[var(--panel-2)] px-2 text-sm font-medium text-[var(--txt)] transition-colors hover:bg-[var(--bd)]"
         >
-          <IconPlus />
+          <span className="flex w-4 justify-center"><IconPlus /></span>
           New chat
           <kbd aria-hidden="true" className="ml-auto font-sans text-xs font-normal text-[var(--txt-dim)]">{IS_MAC ? "⌘N" : "Ctrl+N"}</kbd>
         </button>
         <div className="relative">
-          <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--txt-faint)]">
+          <span className="pointer-events-none absolute left-2 top-1/2 flex w-4 -translate-y-1/2 justify-center text-[var(--txt-faint)]">
             <IconSearch />
           </span>
           <input
@@ -487,22 +487,22 @@ export default function Sidebar({
               }
             }}
             placeholder="Search chats…"
-            className="h-8 w-full rounded-lg bg-[var(--panel)] border border-[var(--bd)] pl-8 pr-7 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none focus:border-[var(--txt-faint)]"
+            className="h-8 w-full rounded-lg bg-[var(--panel)] border border-[var(--bd)] pl-8 pr-8 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none focus:border-[var(--txt-faint)]"
           />
           {query && (
             <button
               onClick={() => { setQuery(""); searchRef.current?.focus(); }}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 px-1 text-[var(--txt-faint)] hover:text-[var(--txt)]"
+              className="absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded hover:bg-[var(--panel-2)] text-[var(--txt-faint)] hover:text-[var(--txt)]"
               title="Clear search"
               aria-label="Clear search"
             >
-              ×
+              <IconClose />
             </button>
           )}
         </div>
-        <div className="relative mt-1 border-b border-[var(--bd-soft)] pb-1.5">
+        <div className="relative border-b border-[var(--bd-soft)] pb-1.5">
           <div className="relative">
-            <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--txt-dim)] [&_svg]:h-4 [&_svg]:w-4"><IconFolder /></span>
+            <span className="pointer-events-none absolute left-2 top-1/2 flex w-4 -translate-y-1/2 justify-center text-[var(--txt-dim)] [&_svg]:h-4 [&_svg]:w-4"><IconFolder /></span>
             <select
               value={activeProjectId ?? ""}
               onChange={(e) => {
@@ -526,7 +526,7 @@ export default function Sidebar({
         </div>
       </div>
 
-      <nav aria-label="Chats" className="flex-1 overflow-y-auto px-2 pb-4">
+      <nav aria-label="Chats" className="flex-1 overflow-y-scroll pl-2 pb-4">
         {!q && backgroundRuns.length > 0 && (
           <div>
             <div className="group flex items-center px-2 pt-2.5 pb-1 text-[0.8125rem] font-medium leading-5 text-[var(--txt-dim)]">
@@ -558,18 +558,20 @@ export default function Sidebar({
                       <span className={`block truncate ${r.done ? "" : "text-[var(--txt)]"}`}>{r.label}</span>
                       {!r.done && <span className="block truncate text-xs text-[var(--txt-faint)]">{r.step || "Starting"}</span>}
                     </span>
-                    <span className="shrink-0 text-xs tabular-nums text-[var(--txt-faint)] group-hover:hidden">{since(r.startedAt)}</span>
                   </button>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (r.done) onDismissRun?.(r.runId);
-                      else onStopRun?.(r.runId);
-                    }}
-                    className="shrink-0 text-xs text-[var(--txt-faint)] opacity-0 hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100"
-                  >
-                    {r.done ? "Remove" : "Stop"}
-                  </button>
+                  <div className="grid shrink-0 items-center justify-items-end text-xs text-[var(--txt-faint)]">
+                    <span className="col-start-1 row-start-1 tabular-nums group-hover:invisible group-focus-within:invisible">{since(r.startedAt)}</span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (r.done) onDismissRun?.(r.runId);
+                        else onStopRun?.(r.runId);
+                      }}
+                      className="col-start-1 row-start-1 min-h-6 opacity-0 hover:text-[var(--txt)] group-hover:opacity-100 group-focus-within:opacity-100"
+                    >
+                      {r.done ? "Remove" : "Stop"}
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

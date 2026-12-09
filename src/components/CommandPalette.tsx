@@ -56,7 +56,7 @@ export default function CommandPalette({ commands, onClose, chatsOnly }: Props) 
             items[(i + (e.shiftKey ? -1 : 1) + items.length) % items.length]?.focus();
           }
         }}
-        className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-2xl shadow-black/40"
+        className="flex max-h-[76vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-2xl shadow-black/40"
         onClick={(e) => e.stopPropagation()}
       >
         <input
@@ -104,7 +104,7 @@ export default function CommandPalette({ commands, onClose, chatsOnly }: Props) 
                   }`}
                 >
                   <span className="truncate">{c.label}</span>
-                  {c.hint && <span className="ml-3 max-w-[45%] shrink-0 truncate text-[0.8125rem] text-[var(--txt-faint)]">{c.hint}</span>}
+                  {c.hint && <span className="max-w-[45%] shrink-0 truncate text-[0.8125rem] text-[var(--txt-faint)]">{c.hint}</span>}
                 </button>
               </div>
             );

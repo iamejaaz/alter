@@ -1,3 +1,5 @@
+import { IconChevronRight, IconReload } from "./Icons";
+import PanelClose from "./PanelClose";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -86,19 +88,19 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const nav = "flex h-7 w-7 items-center justify-center rounded-md text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] disabled:opacity-30";
+  const nav = "flex [&_svg]:h-4 [&_svg]:w-4 h-7 w-7 items-center justify-center rounded-md text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] disabled:opacity-30";
 
   return (
     <aside className="browser-pane flex w-[45%] min-w-[380px] shrink-0 flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
       <div className="browser-controls flex h-12 shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2">
         <button className={nav} disabled={state !== "live"} onClick={() => void act("pane_navigate", { action: "back" })} title="Back" aria-label="Back">
-          ‹
+          <span className="rotate-180"><IconChevronRight /></span>
         </button>
         <button className={nav} disabled={state !== "live"} onClick={() => void act("pane_navigate", { action: "forward" })} title="Forward" aria-label="Forward">
-          ›
+          <IconChevronRight />
         </button>
         <button className={nav} disabled={state !== "live"} onClick={() => void act("pane_navigate", { action: "reload" })} title="Reload" aria-label="Reload">
-          ↻
+          <IconReload />
         </button>
         <input
           value={address}
@@ -126,9 +128,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         >
           Window
         </button>
-        <button onClick={onClose} className={nav} title="Close" aria-label="Close browser pane">
-          ×
-        </button>
+        <PanelClose onClose={onClose} label="Close browser pane" />
       </div>
       <div className="relative min-h-0 flex-1 overflow-auto bg-[var(--panel)]">
         {state === "live" && shot && (

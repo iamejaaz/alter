@@ -3,7 +3,7 @@ import { Routine, Schedule, Connection, newId, scheduleLabel, isClaudeCodeUrl, i
 import { confirmDialog } from "../lib/confirm";
 import { Chevron } from "./Icons";
 import Switch from "./Switch";
-import Row, { action, field } from "./SettingsRow";
+import Row, { action, field, SettingsHeading } from "./SettingsRow";
 import { useEscapeHold } from "../lib/escape";
 
 interface Props {
@@ -169,7 +169,7 @@ export default function RoutinesPage({
     return (
       <div>
         <div className="mb-2 flex items-center gap-2">
-          <h1 className="flex-1 text-xl font-semibold text-[var(--txt)]">Routines</h1>
+          <SettingsHeading>Routines</SettingsHeading>
           <button onClick={openNew} className={action}>
             New routine
           </button>
@@ -209,7 +209,7 @@ export default function RoutinesPage({
         <button onClick={() => setCreating(false)} className="text-[var(--txt-faint)] hover:text-[var(--txt)]" aria-label="Back to routines">
           ←
         </button>
-        <h1 className="text-xl font-semibold text-[var(--txt)]">{draft.id ? "Edit routine" : "New routine"}</h1>
+        <SettingsHeading>{draft.id ? "Edit routine" : "New routine"}</SettingsHeading>
       </div>
       <Row title="Describe it" desc={describeError ? "Fill in the fields below manually, or switch the default connection to Claude Code or an API to generate a schedule." : "Write it in plain words and Alter fills in the rest. You can still change every field below."}>
         <div className="flex gap-2">

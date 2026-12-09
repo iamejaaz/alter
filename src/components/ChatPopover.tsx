@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 interface Props {
   label: string;
@@ -16,6 +16,22 @@ export default function ChatPopover({ label, trigger, position, children }: Prop
     setOpen(false);
     button.current?.focus();
   };
+  useLayoutEffect(() => {
+    const el = panel.current;
+    const anchor = el?.offsetParent;
+    if (!open || !el || !anchor || position === "below") return;
+    const fit = () => {
+      el.style.maxHeight = `min(70vh, ${anchor.getBoundingClientRect().top - 24}px)`;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(anchor);
+    window.addEventListener("resize", fit);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fit);
+    };
+  }, [open, position]);
   useEffect(() => {
     if (!open) return;
     panel.current?.querySelector<HTMLElement>("button:not(:disabled),select:not(:disabled)")?.focus();
@@ -37,7 +53,7 @@ export default function ChatPopover({ label, trigger, position, children }: Prop
       close();
     }}>
       <button ref={button} type="button" aria-expanded={open} aria-label={label} title={label}
-        className="relative flex h-8 max-w-full items-center justify-center gap-1 rounded-lg px-1 text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:bg-[var(--panel-2)]"
+        className={`relative flex h-8 ${position === "left" ? "w-8" : ""} max-w-full items-center justify-center gap-1 rounded-lg px-1 text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:bg-[var(--panel-2)]`}
         onClick={() => setOpen(!open)}>
         {trigger}
       </button>

@@ -1,3 +1,4 @@
+import PanelClose from "./PanelClose";
 import CopyButton from "./CopyButton";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -99,13 +100,11 @@ export default function RunPanel({ runId, onClose, onStop }: { runId: string; on
 
   return (
     <aside className="flex w-[45%] min-w-[380px] shrink-0 flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--bd-soft)] px-4">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--bd-soft)] pl-4 pr-2">
         <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium text-[var(--txt)]" title={run?.label}>
           {run?.label || "Run"}
         </span>
-        <button onClick={onClose} className="text-lg leading-none text-[var(--txt-faint)] hover:text-[var(--txt)]" title="Close" aria-label="Close run details">
-          ×
-        </button>
+        <PanelClose onClose={onClose} label="Close run details" />
       </div>
       {gone ? (
         <p className="p-6 text-center text-sm text-[var(--txt-faint)]">This run is no longer in the list. Alter keeps finished runs for 12 hours and forgets them when it restarts.</p>
