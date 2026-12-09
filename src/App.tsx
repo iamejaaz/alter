@@ -22,7 +22,6 @@ import { contextWindowFor, fmtTokens } from "./lib/models";
 import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
 import RunsPanel from "./components/RunsPanel";
-import ReviewPanel, { live as reviewLive } from "./components/ReviewPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
 import { Chevron, IconArrowUp, IconChevronRight, IconFolder, IconPaperclip, IconPlus, IconSidebar } from "./components/Icons";
 
@@ -169,7 +168,6 @@ import {
   Message,
   Project,
   Routine,
-  ReviewRun,
   Schedule,
   Scheduled,
   Settings,
@@ -209,16 +207,14 @@ export default function App() {
     () => localStorage.getItem("alter.activeProject")
   );
   const [skills, setSkills] = useState<Skill[]>(() => storage.loadSkills());
-  const [view, setView] = useState<"chat" | "settings" | "review">(() => {
+  const [view, setView] = useState<"chat" | "settings">(() => {
     const s = storage.loadSettings();
     return s.apiKey || isLocalAgentUrl(s.baseUrl) ? "chat" : "settings";
   });
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(view === "settings" ? "connections" : "general");
   const [settingsProjectId, setSettingsProjectId] = useState<string | null>(null);
-  const settingsReturn = useRef<"chat" | "review">("chat");
-  const closeSettings = () => setView(settingsReturn.current);
+  const closeSettings = () => setView("chat");
   const openSettings = (tab: SettingsTab = "general") => {
-    if (view !== "settings") settingsReturn.current = view;
     setSettingsTab(tab);
     setView("settings");
   };
@@ -287,26 +283,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [nextHints, setNextHints] = useState<Record<string, string>>({});
   const wasStreaming = useRef<string[]>([]);
   const [runsRoutineId, setRunsRoutineId] = useState<string | null>(null);
-  const [reviewRuns, setReviewRuns] = useState<ReviewRun[]>([]);
-  const [reviewErr, setReviewErr] = useState<string | null>(null);
-  const [reviewSel, setReviewSel] = useState<string | null>(null);
-  const [reviewDetail, setReviewDetail] = useState<ReviewRun | null>(null);
-  const [reviewHidden, setReviewHidden] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem("alter.reviewHidden") || "[]");
-    } catch {
-      return [];
-    }
-  });
-  const hideReviews = (names: string[]) =>
-    setReviewHidden((prev) => {
-      const next = [...new Set([...prev, ...names])].slice(-500);
-      try {
-        localStorage.setItem("alter.reviewHidden", JSON.stringify(next));
-      } catch {}
-      return next;
-    });
-  const shownReviews = reviewRuns.filter((r) => !reviewHidden.includes(r.name));
   useEffect(() => {
     void invoke("set_frappe_tools", { on: !!settings.frappeTools }).catch(() => {});
     if (!settings.frappeTools) return;
@@ -317,23 +293,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return next;
     });
   }, [settings.frappeTools]);
-  const [reviewTick, setReviewTick] = useState(0);
-  const [reviewShots, setReviewShots] = useState<Record<string, { name: string; dataUrl: string }[]>>({});
-  const requestReview = async (ref: string): Promise<string> => {
-    const m = ref.trim().match(/^(?:https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/)?#?(\d+)\b/);
-    if (!m) throw new Error("Give a PR number or a GitHub PR link.");
-    if (!settings.reviewServerProfile) throw new Error("Connect the review server first in Settings, Agents, PR review server.");
-    const repo = m[1] ?? "frappe/frappe";
-    const r = await invoke<{ name: string; existing: boolean; status: string }>("review_request", {
-      profile: settings.reviewServerProfile,
-      repo,
-      pr: Number(m[2]),
-    });
-    setView("review");
-    setReviewSel(r.name);
-    setReviewTick((t) => t + 1);
-    return r.existing ? `${repo}#${m[2]} is already ${r.status} on the server.` : `Queued ${repo}#${m[2]}. The server picks it up within a minute.`;
-  }; // routine whose Runs panel is open
   const [scheduled, setScheduled] = useState<Scheduled[]>(() => storage.loadScheduled());
   const [quote, setQuote] = useState<string | null>(null); // selected passage the next message replies to
   const [selMenu, setSelMenu] = useState<{ x: number; y: number; text: string } | null>(null);
@@ -1037,7 +996,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     title?: string;
     historyOverride?: Message[];
     targetConvId?: string; // internal: drain a queued message into this conversation
-    folder?: string;
     routineId?: string; // a manual "Run now": file the chat under that routine
     background?: boolean;
     parentId?: string;
@@ -1072,16 +1030,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return sendToPeer(activeId, paired, text, atts);
     }
 
-    const revCmd = !opts?.text && settings.frappeTools ? text.match(/^\/review\s+(\S+)\s*$/i) : null;
-    if (revCmd) {
-      setInput("");
-      try {
-        setInfo(await requestReview(revCmd[1]));
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-      }
-      return;
-    }
     const hand = !opts?.text ? text.match(/^\/handoff(-full)?\s+([\s\S]+)$/i) : null;
     if (hand && active) {
       setInput("");
@@ -1221,7 +1169,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setConversations((prev) => [conv, ...prev]);
       if (!opts?.background) setActiveId(convId);
     }
-    const workDir = opts?.folder ?? context.folder ?? null;
+    const workDir = context.folder ?? null;
 
     const cut = opts?.text === undefined && editAt && editAt.convId === convId ? editAt.idx : null;
     if (cut !== null) setEditAt(null);
@@ -2381,7 +2329,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (active && (await confirmDialog(`Delete "${active.title}"? This can't be undone.`))) deleteConversation(active.id);
       },
     },
-    { cmd: "/review", desc: "Ask the PR review server to review a PR (number or link)", run: () => setInput("/review "), frappe: true },
     { cmd: "/handoff", desc: "Hand a task to a background chat (task only)", run: () => setInput("/handoff ") },
     { cmd: "/handoff-full", desc: "Hand a task to a background chat with this conversation", run: () => setInput("/handoff-full ") },
     { cmd: "/usage", desc: "Show cost tally (instant, no tokens)", run: showUsage },
@@ -2479,99 +2426,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       (fn) => updateConversation(convId, fn), peer, conversations.find((c) => c.id === convId)?.title ?? "",
       newId(), text, atts, !!abortsRef.current[convId], source
     );
-  const reviewCfg = settings.frappeTools && settings.reviewServerProfile?.trim() ? { profile: settings.reviewServerProfile.trim() } : null;
-  const reviewFast = reviewRuns.some(reviewLive);
-  const reviewViewing = view === "review";
-  const reviewShotsRef = useRef(reviewShots);
-  reviewShotsRef.current = reviewShots;
-  useEffect(() => {
-    if (!reviewCfg) {
-      setReviewRuns([]);
-      return;
-    }
-    let gone = false;
-    const tick = async () => {
-      try {
-        const list = await invoke<ReviewRun[]>("review_runs", { ...reviewCfg, name: null });
-        if (gone) return;
-        setReviewRuns(list ?? []);
-        if (reviewViewing && reviewSel) {
-          const one = await invoke<ReviewRun>("review_runs", { ...reviewCfg, name: reviewSel });
-          if (!gone) setReviewDetail(one);
-          if (!reviewShotsRef.current[reviewSel] || reviewLive(one)) {
-            const sel = reviewSel;
-            void invoke<{ name: string; dataUrl: string }[]>("review_shots", { profile: reviewCfg.profile, name: sel })
-              .then((l) => !gone && setReviewShots((m) => ({ ...m, [sel]: l ?? [] })))
-              .catch(() => {});
-          }
-        }
-        setReviewErr(null);
-      } catch (e) {
-        if (!gone) setReviewErr(errText(e));
-      }
-    };
-    void tick();
-    const t = window.setInterval(tick, reviewFast ? 5000 : 30000);
-    return () => {
-      gone = true;
-      clearInterval(t);
-    };
-  }, [reviewCfg?.profile, reviewViewing, reviewSel, reviewFast, reviewTick]);
-  const discussReview = (r: ReviewRun) => {
-    const posted = r.posted ? `Posted as ${r.post_event === "REQUEST_CHANGES" ? "a request changes review" : "a comment"}${r.posted_url ? ` (${r.posted_url})` : ""}.` : "Not posted.";
-    const context = [
-      `# Server review of ${r.repo}#${r.pr}`,
-      `PR: ${r.url || `https://github.com/${r.repo}/pull/${r.pr}`}\nHead: ${r.head_sha || "unknown"}\nVerdict: ${r.verdict || "none"}\nStatus: ${r.status}\n${posted}`,
-      r.result ? `## Result\n\n${r.result}` : "",
-      r.draft ? `## Review comments (JSON)\n\n\`\`\`json\n${r.draft}\n\`\`\`` : "",
-      r.log_tail ? `## Steps the server ran\n\n\`\`\`\n${r.log_tail}\n\`\`\`` : "",
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-    let comments: { path?: string; line?: number; body?: string }[] = [];
-    let body = "";
-    try {
-      const d = JSON.parse(r.draft || "{}");
-      comments = Array.isArray(d.comments) ? d.comments : [];
-      body = typeof d.body === "string" ? d.body : "";
-    } catch {}
-    const card = [
-      `**Server review of [${r.repo}#${r.pr}](${r.url || `https://github.com/${r.repo}/pull/${r.pr}`})** · ${r.verdict || r.status} · ${posted}`,
-      r.result || "",
-      body.trim() || comments.length ? `**Review ${r.posted ? "it posted" : "it would post"}**` : "",
-      body.trim(),
-      ...comments.map((c) => `\`${c.path ?? ""}${c.line ? `:${c.line}` : ""}\`\n\n${c.body ?? ""}`),
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-    const id = newId();
-    const bench = settings.reproBenches?.develop?.trim() || folder || undefined;
-    setConversations((prev) => [
-      {
-        id,
-        title: `Review ${r.repo}#${r.pr}`,
-        messages: [{ role: "assistant", content: card }],
-        createdAt: Date.now(),
-        connectionId: settings.activeConnectionId,
-        model: settings.model,
-        effort: settings.effort,
-        folder: bench,
-        projectId: projects.find((p) => p.folder && bench && p.folder.replace(/\/+$/, "") === bench.replace(/\/+$/, ""))?.id,
-      },
-      ...prev,
-    ]);
-    openChat(id);
-    void send({
-      text: `Above is the PR review server's review of ${r.repo}#${r.pr}, and the attached file has all of it: verdict, findings, the comments, and the steps it ran. When I question a finding, check it against the code on the local bench. Do not post anything to GitHub. Start with your short take: is the verdict right, and what would you check first.`,
-      attachments: [
-        { id: newId(), kind: "text", name: `server-review-${r.pr}.md`, text: context },
-        ...(reviewShots[r.name] ?? []).map((sh) => ({ id: newId(), kind: "image" as const, name: sh.name, dataUrl: sh.dataUrl })),
-      ],
-      targetConvId: id,
-      folder: bench,
-      hidden: true,
-    });
-  };
   const busy = streamingIds.length > 0;
   useEffect(() => {
     void invoke("keep_awake", { on: busy }).catch(() => {});
@@ -2845,7 +2699,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       <div className="contents" {...(view === "settings" ? { inert: "" } : {})}>
       <Sidebar hidden={hideSidebar}
         conversations={conversations}
-        activeId={view === "review" ? null : activeId}
+        activeId={activeId}
         routines={routines}
         scheduledIds={scheduled.map((x) => x.convId)}
         jobs={jobs}
@@ -2897,14 +2751,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const runs = conversations.filter((c) => (c.routineId ? c.routineId === id : c.title === `⏱ ${name}`));
           if (runs.length && !runs.some((c) => c.id === activeId)) openChat(runs[0].id);
         }}
-        reviewRuns={shownReviews}
-        onHideReview={(name) => hideReviews([name])}
-        reviewSelected={view === "review" ? reviewSel : null}
-        reviewStatus={reviewCfg ? (reviewErr ? "Can't read the server" : "No runs yet") : null}
-        onOpenReviews={(name) => {
-          setView("review");
-          setReviewSel(name);
-        }}
       />
 
       <main
@@ -2937,24 +2783,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           <div className="pointer-events-none absolute inset-3 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--txt-faint)] bg-[var(--bg)]/80 text-sm text-[var(--txt)]">
             Drop to attach
           </div>
-        )}
-        {view === "review" && (
-          <ReviewPanel
-            runs={shownReviews}
-            onHide={(names) => {
-              hideReviews(names);
-              if (reviewSel && names.includes(reviewSel)) setReviewSel(null);
-            }}
-            selected={reviewSel}
-            detail={reviewDetail}
-            error={reviewErr}
-            onSelect={setReviewSel}
-            shots={reviewSel ? reviewShots[reviewSel] ?? [] : []}
-            onPreview={setPreview}
-            onRequest={requestReview}
-            onDiscuss={discussReview}
-            onClose={() => setView("chat")}
-          />
         )}
         <header
           data-tauri-drag-region

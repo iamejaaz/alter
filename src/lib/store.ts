@@ -37,31 +37,6 @@ export interface PlanItem {
   status: "pending" | "in_progress" | "done" | "blocked";
 }
 
-
-export interface ReviewRun {
-  name: string;
-  repo: string;
-  pr: number;
-  title?: string;
-  url?: string;
-  head_sha?: string;
-  status: "queued" | "running" | "done" | "unfinished" | "failed";
-  verdict?: string;
-  current_step?: string;
-  started?: string;
-  finished?: string;
-  result?: string;
-  draft?: string;
-  posted?: number;
-  post_event?: string;
-  posted_url?: string;
-  post_error?: string;
-  cost_usd?: number;
-  log_tail?: string;
-  modified?: string;
-  creation?: string;
-}
-
 export interface Conversation {
   queue?: { text: string; display?: string; attachments?: Attachment[] }[];
   id: string;
@@ -166,8 +141,6 @@ export interface Settings {
   agentBrowser?: boolean;
   connectors?: Connector[];
   prBot?: string; // GitHub account the reviews are posted as
-  reviewServerProfile?: string;
-  reviewServerSite?: string;
   prRepos?: string; // comma-separated owner/repo to watch for replies; empty = every repo the bot reviewed
   frappeTools?: boolean;
 }
@@ -382,10 +355,12 @@ function save(key: string, value: unknown): boolean {
 export const storage = {
   loadSettings: () => {
     const s = load<Settings>("alter.settings", DEFAULT_SETTINGS);
-    const old = s as Settings & { reviewServerUrl?: string; reviewServerKey?: string; reviewServerSecret?: string };
+    const old = s as Settings & { reviewServerUrl?: string; reviewServerKey?: string; reviewServerSecret?: string; reviewServerProfile?: string; reviewServerSite?: string };
     delete old.reviewServerUrl;
     delete old.reviewServerKey;
     delete old.reviewServerSecret;
+    delete old.reviewServerProfile;
+    delete old.reviewServerSite;
     if (!s.connections || s.connections.length === 0) {
       const conn: Connection = {
         id: newId(),
@@ -410,7 +385,7 @@ export const storage = {
           : c
     );
     if (s.frappeTools === undefined)
-      s.frappeTools = !!(s.frappeSite?.trim() || s.reviewServerProfile?.trim() || Object.values(s.reproBenches ?? {}).some((v) => v?.trim()));
+      s.frappeTools = !!(s.frappeSite?.trim() || Object.values(s.reproBenches ?? {}).some((v) => v?.trim()));
     return s;
   },
   saveSettings: (s: Settings) => save("alter.settings", s),

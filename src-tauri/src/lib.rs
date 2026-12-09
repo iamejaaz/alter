@@ -878,147 +878,6 @@ async fn quick_complete(url: String, api_key: String, model: String, prompt: Str
         .to_string())
 }
 
-async fn run_fr(profile: &str, args: &[&str]) -> Result<serde_json::Value, String> {
-    let profile = profile.trim();
-    if profile.is_empty() || !profile.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
-        return Err("Connect the review server in Settings, Agents, PR review server.".into());
-    }
-    let mut cmd = tokio::process::Command::new(fr_bin()?);
-    cmd.arg("-s").arg(profile).args(args);
-    for k in ["FRAPPE_SITE", "FRAPPE_API_KEY", "FRAPPE_API_SECRET"] {
-        cmd.env_remove(k);
-    }
-    let out = tokio::time::timeout(std::time::Duration::from_secs(30), cmd.stdin(std::process::Stdio::null()).output())
-        .await
-        .map_err(|_| "frappectl took too long to answer.".to_string())?
-        .map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        let line = err
-            .lines()
-            .map(str::trim)
-            .find(|l| l.starts_with("error:"))
-            .or_else(|| err.lines().map(str::trim).rev().find(|l| !l.is_empty() && !l.contains("Deprecat") && !l.contains("_compat")))
-            .unwrap_or("frappectl failed.");
-        return Err(line.trim_start_matches("error:").trim().to_string());
-    }
-    if args.starts_with(&["file", "download"]) {
-        return Ok(serde_json::Value::Null);
-    }
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    serde_json::from_str(stdout.trim()).map_err(|e| format!("frappectl returned something unexpected ({e})"))
-}
-
-#[tauri::command]
-async fn review_runs(profile: String, name: Option<String>) -> Result<serde_json::Value, String> {
-    match name {
-        Some(n) => {
-            let n: String = n.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
-            run_fr(&profile, &["doc", "get", "PR Review Run", &n, "--json"]).await
-        }
-        None => {
-            run_fr(
-                &profile,
-                &[
-                    "doc",
-                    "list",
-                    "PR Review Run",
-                    "--fields",
-                    "name,repo,pr,title,url,head_sha,status,verdict,current_step,started,finished,posted,post_event,posted_url,post_error,cost_usd,modified,creation",
-                    "--order-by",
-                    "modified desc",
-                    "--limit",
-                    "30",
-                    "--json",
-                ],
-            )
-            .await
-        }
-    }
-}
-
-#[tauri::command]
-async fn review_shots(app: tauri::AppHandle, profile: String, name: String) -> Result<serde_json::Value, String> {
-    use sha2::{Digest, Sha256};
-    if !storage_id(&name) {
-        return Err("Invalid review name.".into());
-    }
-    let run = name;
-    let dt = "attached_to_doctype=PR Review Run".to_string();
-    let an = format!("attached_to_name={run}");
-    let files = run_fr(&profile, &["doc", "list", "File", "-f", &dt, "-f", &an, "--fields", "name,file_name", "--limit", "10", "--json"]).await?;
-    let root = storage_dir(app.path().app_data_dir().map_err(|e| e.to_string())?.join("review-shots"))?;
-    let dir = storage_dir(root.join(&run))?;
-    let mut out = Vec::new();
-    for f in files.as_array().cloned().unwrap_or_default() {
-        let (Some(id), Some(file_name)) = (f["name"].as_str(), f["file_name"].as_str()) else { continue };
-        let lower = file_name.to_lowercase();
-        let mime = if lower.ends_with(".png") {
-            "image/png"
-        } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
-            "image/jpeg"
-        } else {
-            continue;
-        };
-        if !storage_id(id) || id.starts_with('-') {
-            continue;
-        }
-        let key = Sha256::digest(format!("{profile}\0{id}"));
-        let path = storage_file(dir.join(format!("{key:x}")))?;
-        if !path.is_file() {
-            let tmp = tempfile::tempdir_in(&dir).map_err(|e| e.to_string())?;
-            let download = tmp.path().join("image");
-            let target = download.to_string_lossy().to_string();
-            if run_fr(&profile, &["file", "download", id, "-o", &target]).await.is_err()
-                || !download.symlink_metadata().is_ok_and(|m| m.is_file())
-                || std::fs::rename(download, &path).is_err()
-            {
-                continue;
-            }
-        }
-        let Ok(bytes) = std::fs::read(&path) else { continue };
-        out.push(serde_json::json!({ "name": file_name, "dataUrl": format!("data:{mime};base64,{}", bridge::base64_encode(&bytes)) }));
-    }
-    Ok(serde_json::Value::Array(out))
-}
-
-#[tauri::command]
-async fn review_request(profile: String, repo: String, pr: u64) -> Result<serde_json::Value, String> {
-    let repo = repo.trim().to_string();
-    let ok = repo.split('/').count() == 2 && repo.chars().all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c));
-    if !ok || pr == 0 {
-        return Err("Give a PR number or a GitHub PR link.".into());
-    }
-    let num = pr.to_string();
-    let rf = format!("repo={repo}");
-    let pf = format!("pr={num}");
-    let existing = run_fr(&profile, &["doc", "list", "PR Review Run", "-f", &rf, "-f", &pf, "--fields", "name,status", "--limit", "50", "--json"]).await?;
-    if let Some(row) = existing.as_array().and_then(|a| a.iter().find(|r| matches!(r["status"].as_str(), Some("queued") | Some("running")))) {
-        return Ok(serde_json::json!({ "name": row["name"], "existing": true, "status": row["status"] }));
-    }
-    let gh = tokio::process::Command::new("gh")
-        .args(["pr", "view", &num, "-R", &repo, "--json", "title,url,state"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .await
-        .map_err(|e| format!("can't run gh: {e}"))?;
-    if !gh.status.success() {
-        return Err(format!("GitHub has no PR {repo}#{num}."));
-    }
-    let info: serde_json::Value = serde_json::from_slice(&gh.stdout).map_err(|e| e.to_string())?;
-    if info["state"].as_str() != Some("OPEN") {
-        return Err(format!("{repo}#{num} is {}, so there is nothing to review.", info["state"].as_str().unwrap_or("closed").to_lowercase()));
-    }
-    let title = format!("title={}", info["title"].as_str().unwrap_or(""));
-    let url = format!("url={}", info["url"].as_str().unwrap_or(""));
-    let created = run_fr(
-        &profile,
-        &["doc", "create", "PR Review Run", "--set", &format!("repo={repo}"), "--set", &pf, "--set", &title, "--set", &url, "--set", "status=queued"],
-    )
-    .await?;
-    Ok(serde_json::json!({ "name": created["name"], "existing": false, "status": "queued" }))
-}
-
 fn storage_dir(dir: std::path::PathBuf) -> Result<std::path::PathBuf, String> {
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     if !dir.symlink_metadata().map_err(|e| e.to_string())?.is_dir() {
@@ -1272,38 +1131,6 @@ fn keep_awake(on: bool) {
         let _ = c.kill();
         let _ = c.wait();
     }
-}
-
-fn fr_bin() -> Result<std::path::PathBuf, String> {
-    local_cli::find("fr").or_else(|| local_cli::find("frappectl")).ok_or_else(|| "frappectl (fr) is not installed.".to_string())
-}
-
-#[tauri::command]
-async fn fr_profiles() -> Result<serde_json::Value, String> {
-    let out = tokio::process::Command::new(fr_bin()?)
-        .args(["auth", "list", "--json"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .await
-        .map_err(|e| e.to_string())?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    Ok(serde_json::from_str(text.trim()).unwrap_or_else(|_| serde_json::json!([])))
-}
-
-#[tauri::command]
-fn fr_login_terminal(site: String, name: String) -> Result<(), String> {
-    let site = site.trim().trim_end_matches('/').to_string();
-    if !site.starts_with("https://") || site.contains(['\'', '"', ' ', '\\']) || external_url(&site).is_err() {
-        return Err("The site URL must start with https://".into());
-    }
-    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
-        return Err("Use letters, numbers, dots, dashes or underscores for the profile name.".into());
-    }
-    let script = format!(
-        "clear\necho 'Connecting Alter to {site}. Your browser opens to log in; come back to Alter when it says Login complete.'\necho\n{} auth login '{site}' --oauth --read-only --name '{name}' --description 'PR review server for Alter'\n",
-        local_cli::shell_path_arg(&fr_bin()?)
-    );
-    local_cli::run_in_terminal(&script)
 }
 
 // Generate a short chat title via a cheap Claude Code (haiku) call.
@@ -3103,16 +2930,11 @@ pub fn run() {
             open_privacy_settings,
             quick_complete,
             claude_title,
-            review_runs,
             keep_awake,
             updater::update_now,
             updater::update_status,
             load_conversations,
             save_conversations,
-            review_request,
-            review_shots,
-            fr_profiles,
-            fr_login_terminal,
             complete_once,
             git_pr,
             pr_meta,

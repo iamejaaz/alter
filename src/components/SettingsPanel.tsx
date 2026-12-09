@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
 import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, codexCheck, testConnection } from "../lib/api";
-import { IconBlocks, IconBookmark, IconClock, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconPullRequest, IconSettings, IconSparkles } from "./Icons";
+import { IconBlocks, IconBookmark, IconClock, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
 import SkillsPage from "./SkillsPage";
 import RoutinesPage from "./RoutinesPage";
 import ConnectorsPage from "./ConnectorsPage";
@@ -194,11 +194,7 @@ function LocalAgentCard({ kind, claudeApi }: { kind: "claude" | "codex"; claudeA
   );
 }
 
-export type SettingsTab = "general" | "connections" | "projects" | "memory" | "support" | "extension" | "skills" | "routines" | "connectors" | "reviews";
-
-const REVIEW_SITE = "https://pr-reviews.m.frappe.cloud";
-
-type FrProfile = { profile: string; site: string; auth: string; read_only?: boolean };
+export type SettingsTab = "general" | "connections" | "projects" | "memory" | "support" | "extension" | "skills" | "routines" | "connectors";
 
 const NAV: { heading: string; items: { id: SettingsTab; label: string; icon: React.ReactNode }[] }[] = [
   {
@@ -215,7 +211,6 @@ const NAV: { heading: string; items: { id: SettingsTab; label: string; icon: Rea
     items: [
       { id: "support", label: "Support agent", icon: <IconLifebuoy /> },
       { id: "extension", label: "Browser extension", icon: <IconPuzzle /> },
-      { id: "reviews", label: "PR review server", icon: <IconPullRequest /> },
     ],
   },
   {
@@ -264,34 +259,6 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
   const [firstSaved, setFirstSaved] = useState(false);
   useEscapeHold(form !== null && tab === "connections");
   const [bridge, setBridge] = useState<{ port: number; token: string } | null>(null);
-  const [frProfiles, setFrProfiles] = useState<FrProfile[]>([]);
-  const [reviewWaiting, setReviewWaiting] = useState(false);
-  const [reviewNote, setReviewNote] = useState<string | null>(null);
-  const reviewSite = draft.reviewServerSite ?? REVIEW_SITE;
-  const sameSite = (a: string, b: string) => a.trim().replace(/\/+$/, "").toLowerCase() === b.trim().replace(/\/+$/, "").toLowerCase();
-  const reviewMatch = frProfiles.find((p) => sameSite(p.site, reviewSite));
-  useEffect(() => {
-    if (tab !== "reviews") return;
-    let gone = false;
-    const load = () =>
-      invoke<FrProfile[]>("fr_profiles")
-        .then((l) => !gone && setFrProfiles(l ?? []))
-        .catch((e) => !gone && setReviewNote(String(e)));
-    void load();
-    if (!reviewWaiting) return () => void (gone = true);
-    const t = window.setInterval(load, 3000);
-    const stop = window.setTimeout(() => setReviewWaiting(false), 300000);
-    return () => {
-      gone = true;
-      clearInterval(t);
-      clearTimeout(stop);
-    };
-  }, [tab, reviewWaiting]);
-  useEffect(() => {
-    if (!reviewMatch) return;
-    if (reviewWaiting) setReviewWaiting(false);
-    if (draft.reviewServerProfile !== reviewMatch.profile) setDraft((d) => ({ ...d, reviewServerProfile: reviewMatch.profile }));
-  }, [reviewMatch?.profile]);
   const [importing, setImporting] = useState(false);
   const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const duplicateMemory = memories.some((m) => m.text.trim().toLowerCase() === newMemory.trim().toLowerCase());
@@ -576,7 +543,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
               <div>
                 <Row
                   title="Frappe developer tools"
-                  desc="For people who work on Frappe itself: the support agent, the browser extension, the PR review server, repro benches and the Frappe skills."
+                  desc="For people who work on Frappe itself: the support agent, the browser extension, repro benches and the Frappe skills."
                   control={<Switch title="Frappe developer tools" on={!!draft.frappeTools} onChange={() => setDraft({ ...draft, frappeTools: !draft.frappeTools })} />}
                 />
                 {version && (
@@ -1026,56 +993,6 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     placeholder="empty = every repo the bot reviewed"
                     className={`${field} mt-1 font-mono`}
                   />
-                </Row>
-              </div>
-            )}
-
-            {tab === "reviews" && (
-              <div>
-                <p className="pb-1 text-[0.8125rem] text-[var(--txt-dim)]">
-                  A server reviews PRs on its own and posts the result. Alter shows its runs under PR reviews in the sidebar, live, and lets you discuss any run in a chat. Alter only reads; posting happens on the server.
-                </p>
-                <Row
-                  title="Connect the server"
-                  desc="Alter reads the runs through frappectl with an OAuth login, so no key is stored in Alter."
-                >
-                  <label className="block text-[0.8125rem] text-[var(--txt-dim)]">Site URL</label>
-                  <input
-                    value={reviewSite}
-                    onChange={(e) => setDraft({ ...draft, reviewServerSite: e.target.value })}
-                    className={`${field} mt-1 font-mono`}
-                  />
-                  <div className="mt-3 flex items-center gap-3">
-                    <p className={`min-w-0 flex-1 text-[0.8125rem] ${!reviewMatch && !reviewWaiting && reviewNote ? "text-red-400" : "text-[var(--txt-dim)]"}`}>
-                      {reviewMatch
-                        ? `Connected as profile ${reviewMatch.profile}${reviewMatch.read_only ? ", read only" : ""}.`
-                        : reviewWaiting
-                          ? "Finish the login in Terminal and your browser. Alter picks it up on its own."
-                          : reviewNote || "Not connected."}
-                    </p>
-                    <button
-                      onClick={async () => {
-                        setReviewNote(null);
-                        let host = "";
-                        try {
-                          host = new URL(reviewSite).hostname;
-                        } catch {
-                          setReviewNote("That site URL isn't valid. It should look like https://example.com.");
-                          return;
-                        }
-                        try {
-                          await invoke("fr_login_terminal", { site: reviewSite, name: host.split(".")[0] });
-                          setReviewWaiting(true);
-                        } catch (e) {
-                          setReviewNote(String(e).replace(/^\w*Error:\s*/, ""));
-                        }
-                      }}
-                      disabled={reviewWaiting}
-                      className={`${action} disabled:opacity-60`}
-                    >
-                      {reviewMatch ? "Reconnect" : "Connect"}
-                    </button>
-                  </div>
                 </Row>
               </div>
             )}

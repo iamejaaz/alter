@@ -1,10 +1,9 @@
-import { live as reviewLive, verdictLabel } from "./ReviewPanel";
 import { useEffect, useRef, useState } from "react";
-import { Conversation, IS_MAC, Project, ReviewRun, Routine } from "../lib/store";
+import { Conversation, IS_MAC, Project, Routine } from "../lib/store";
 import { sidebarProject } from "../lib/chatProject";
 import { confirmDialog } from "../lib/confirm";
 import Logo from "./Logo";
-import { Chevron, IconChevronRight, IconClock, IconFolder, IconPlus, IconSearch } from "./Icons";
+import { Chevron, IconChevronRight, IconClock, IconFolder, IconFolderOpen, IconPlus, IconSearch } from "./Icons";
 
 export interface BackgroundRun {
   runId: string;
@@ -42,11 +41,6 @@ interface Props {
   onTogglePin: (id: string) => void;
   onToggleMute: (id: string) => void;
   onOpenRuns: (routineId: string) => void;
-  reviewRuns?: ReviewRun[];
-  reviewSelected?: string | null;
-  onOpenReviews?: (name: string | null) => void;
-  reviewStatus?: string | null;
-  onHideReview?: (name: string) => void;
 }
 
 const since = (ms: number) => {
@@ -58,20 +52,30 @@ function GroupHeader({
   label,
   title,
   folded,
+  isProject = false,
+  running,
   onToggle,
   children,
 }: {
   label: string;
   title?: string;
   folded: boolean;
+  isProject?: boolean;
+  running?: boolean;
   onToggle: () => void;
   children?: React.ReactNode;
 }) {
   return (
     <div className="group flex items-center gap-1.5 px-2 pt-2.5 pb-1 text-[0.8125rem] font-medium leading-5 text-[var(--txt-dim)]">
       <button onClick={onToggle} className="flex min-w-0 flex-1 items-center gap-1 text-left hover:text-[var(--txt)]" title={title || label} aria-expanded={!folded}>
+        {isProject && (
+          <span className="mr-1 shrink-0 [&_svg]:h-4 [&_svg]:w-4" aria-hidden>
+            {folded ? <IconFolder /> : <IconFolderOpen />}
+          </span>
+        )}
         <span className="truncate">{label}</span>
-        <span className={`shrink-0 transition-transform [&_svg]:h-3 [&_svg]:w-3 ${folded ? "" : "rotate-90 opacity-0 group-hover:opacity-100"}`} aria-hidden>
+        {folded && running && <span className="ml-1 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-500" role="img" aria-label="Running" />}
+        <span className={`shrink-0 transition-transform [&_svg]:h-3 [&_svg]:w-3 ${folded ? "" : "rotate-90 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`} aria-hidden>
           <IconChevronRight />
         </span>
       </button>
@@ -105,11 +109,6 @@ export default function Sidebar({
   onTogglePin,
   onToggleMute,
   onOpenRuns,
-  reviewRuns = [],
-  reviewSelected = null,
-  onOpenReviews,
-  reviewStatus = null,
-  onHideReview,
 }: Props) {
   const searchRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -181,7 +180,7 @@ export default function Sidebar({
     routines.find((r) => (c.routineId ? r.id === c.routineId : c.title === `⏱ ${r.name}`)) ?? null;
   const runsByRoutine = new Map<string, Conversation[]>();
   const loose: Conversation[] = [];
-  for (const c of filtered) {
+  for (const c of scoped) {
     const r = routineOf(c);
     if (r) runsByRoutine.set(r.id, [...(runsByRoutine.get(r.id) ?? []), c]);
     else loose.push(c);
@@ -204,7 +203,7 @@ export default function Sidebar({
     else
       groups.push({
         key,
-        label: project?.name ?? dir!.replace(/\/+$/, "").split("/").pop()!,
+        label: project?.name ?? (dir!.replace(/\/+$/, "").split("/").pop() || dir!),
         items: [c],
         projectId: project?.id ?? null,
         folder: dir ?? "",
@@ -212,12 +211,13 @@ export default function Sidebar({
   }
   const flat: Section[] = rest.length ? [{ key: "recent", label: "Recent", items: rest }] : [];
   const grouped: Section[] = [...groups, ...(other.length ? [{ key: "other", label: "Other chats", items: other }] : [])];
+  const chatSections = [
+    ...(pinned.length ? [{ key: "pinned", label: "Pinned", items: pinned }] : []),
+    ...(activeProjectId || !groups.length ? flat : grouped),
+  ];
   const sections: Section[] = q
     ? [{ key: "results", label: `Results (${filtered.length})`, items: filtered }]
-    : [
-        ...(pinned.length ? [{ key: "pinned", label: "Pinned", items: pinned }] : []),
-        ...(activeProjectId || !groups.length ? flat : grouped),
-      ];
+    : chatSections;
   const [collapsed, setCollapsed] = useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.getItem("alter.collapsedGroups") || "[]");
@@ -235,15 +235,26 @@ export default function Sidebar({
     });
   const renderSection = (s: Section) => {
     const folded = !q && collapsed.includes(s.key);
+    const isProject = s.folder !== undefined;
     return (
       <div key={s.key}>
         {q ? (
           <p role="status" className="px-2 pb-1 pt-3 text-[0.8125rem] font-medium text-[var(--txt-dim)]">{s.label}</p>
         ) : (
-          <GroupHeader label={s.label} title={s.folder || s.label} folded={folded} onToggle={() => toggleGroup(s.key)}>
-            {s.folder !== undefined && onNewIn && (
+          <GroupHeader
+            label={s.label}
+            title={s.folder || s.label}
+            folded={folded}
+            isProject={isProject}
+            running={folded && s.items.some((c) => streamingIds.includes(c.id))}
+            onToggle={() => toggleGroup(s.key)}
+          >
+            {isProject && onNewIn && (
               <button
-                onClick={() => onNewIn(s.projectId ?? null, s.folder || undefined)}
+                onClick={() => {
+                  if (folded) toggleGroup(s.key);
+                  onNewIn(s.projectId ?? null, s.folder || undefined);
+                }}
                 className="shrink-0 opacity-0 focus-visible:opacity-100 hover:text-[var(--txt)] group-hover:opacity-100 transition-opacity"
                 title={`New chat in ${s.label}`}
                 aria-label={`New chat in ${s.label}`}
@@ -253,7 +264,7 @@ export default function Sidebar({
             )}
           </GroupHeader>
         )}
-        {!folded && <div className="space-y-0.5">{s.items.map(renderChat)}</div>}
+        {!folded && <div className="space-y-0.5">{s.items.map((c) => renderChat(c, isProject))}</div>}
       </div>
     );
   };
@@ -261,13 +272,17 @@ export default function Sidebar({
   const routineRows = routines.map((r) => ({ routine: r, runs: runsByRoutine.get(r.id) ?? [] }));
 
   const openChat = (id: string) => {
+    if (q) {
+      const key = chatSections.find((s) => s.items.some((c) => c.id === id))?.key ?? "routines";
+      if (collapsed.includes(key)) toggleGroup(key);
+    }
     setQuery("");
     onSelect(id);
   };
-  const renderChat = (c: Conversation) => (
+  const renderChat = (c: Conversation, nested: boolean) => (
     <div
       key={c.id}
-      className={`group relative flex min-h-8 items-center rounded-lg px-2 py-0.5 text-sm cursor-pointer transition-colors ${
+      className={`group relative flex min-h-8 items-center rounded-lg pr-2 ${nested ? "pl-8" : "pl-2"} py-0.5 text-sm cursor-pointer transition-colors ${
         c.id === activeId
           ? "bg-[var(--panel-2)] text-[var(--txt)]"
           : "text-[var(--chat-title)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
@@ -306,7 +321,7 @@ export default function Sidebar({
         >
           {streamingIds.includes(c.id) && (
             <span
-              className="mr-2 h-2 w-2 shrink-0 rounded-full bg-indigo-500 motion-safe:animate-pulse"
+              className={`${nested ? "absolute left-3" : "mr-2"} h-2 w-2 shrink-0 rounded-full bg-indigo-500 motion-safe:animate-pulse`}
               title="Running"
             />
           )}
@@ -585,57 +600,6 @@ export default function Sidebar({
                   </button>
                 );
               })}
-            </div>}
-          </div>
-        )}
-        {!q && (reviewRuns.length > 0 || reviewStatus) && (
-          <div>
-            <GroupHeader label="PR reviews" folded={collapsed.includes("reviews")} onToggle={() => toggleGroup("reviews")}>
-              <button
-                onClick={() => onOpenReviews?.(null)}
-                className="shrink-0 opacity-0 focus-visible:opacity-100 hover:text-[var(--txt)] group-hover:opacity-100 transition-opacity"
-                title="All server reviews"
-              >
-                All
-              </button>
-            </GroupHeader>
-            {!collapsed.includes("reviews") && <div className="space-y-0.5">
-              {!reviewRuns.length && (
-                <button onClick={() => onOpenReviews?.(null)} className="cursor-pointer truncate px-2 text-[0.8125rem] text-[var(--txt-faint)]">
-                  {reviewStatus}
-                </button>
-              )}
-              {reviewRuns.slice(0, 5).map((r) => (
-                <div
-                  key={r.name}
-                  title={r.title}
-                  className={`group flex py-1 w-full items-center rounded-lg px-2 text-left text-sm cursor-pointer transition-colors ${
-                    reviewSelected === r.name
-                      ? "bg-[var(--panel-2)] text-[var(--txt)]"
-                      : "text-[var(--chat-title)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
-                  }`}
-                >
-                  <button className="min-w-0 flex-1 text-left" onClick={() => onOpenReviews?.(r.name)}>
-                    <span className="block truncate">
-                      {reviewLive(r) && <span className="mr-2 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt-dim)] animate-pulse" />}
-                      #{r.pr} {r.title}
-                    </span>
-                    <span className="block truncate text-xs text-[var(--txt-dim)]">{reviewLive(r) ? r.status : verdictLabel(r.verdict) || r.status}</span>
-                  </button>
-                  {!reviewLive(r) && onHideReview && (
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onHideReview(r.name);
-                      }}
-                      className="ml-1.5 hidden shrink-0 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)] group-hover:block group-focus-within:block"
-                      title="Remove from the list"
-                    >
-                      Remove
-                    </button>
-                  )}
-                </div>
-              ))}
             </div>}
           </div>
         )}

@@ -36,6 +36,13 @@ export const IconFolder = () => (
   </svg>
 );
 
+export const IconFolderOpen = () => (
+  <svg viewBox="0 0 24 24" className="h-4 w-4" {...s}>
+    <path d="M2 18V5a2 2 0 0 1 2-2h5l2 3h8a2 2 0 0 1 2 2v1" />
+    <path d="M2 18.5 5 11a2 2 0 0 1 2-1.3h14a1 1 0 0 1 1 1.4l-3 8a2 2 0 0 1-2 1.4H4a2 2 0 0 1-2-2Z" />
+  </svg>
+);
+
 export const IconArrowUp = () => (
   <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" {...s}>
     <line x1="12" y1="19" x2="12" y2="5" />
@@ -66,15 +73,6 @@ export const IconSparkles = () => (
 export const IconPuzzle = () => (
   <svg viewBox="0 0 24 24" className="h-4 w-4" {...s}>
     <path d="M10 4a2 2 0 1 1 4 0v1h3a1 1 0 0 1 1 1v3h1a2 2 0 1 1 0 4h-1v3a1 1 0 0 1-1 1h-3v-1a2 2 0 1 0-4 0v1H6a1 1 0 0 1-1-1v-3H4a2 2 0 1 1 0-4h1V6a1 1 0 0 1 1-1h4V4z" />
-  </svg>
-);
-
-export const IconPullRequest = () => (
-  <svg viewBox="0 0 24 24" className="h-4 w-4" {...s}>
-    <circle cx="6" cy="6" r="2.5" />
-    <circle cx="6" cy="18" r="2.5" />
-    <circle cx="18" cy="18" r="2.5" />
-    <path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4M13 4l-2 2 2 2" />
   </svg>
 );
 

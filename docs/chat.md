@@ -8,7 +8,7 @@ The model name opens connection, model, reasoning and context details. The **+**
 
 In **Settings → General → Text size**, choose Compact, Default, Large or Extra large. On Mac, press **⌘ +** or **⌘ −** to adjust and **⌘ 0** to reset. Use Ctrl on Windows and Linux. Alter saves the size on this device. At Default, messages and chat titles use 14px type, project labels use 13px and progress details use 12px. The rail keeps the same button targets at every size. Drafts resize as you change the text size or open a split view.
 
-The left rail keeps the sidebar toggle, chat switcher, Routines, Skills, command palette and Settings available when the chat list is hidden. The rail stays visible in Routines, Skills and Settings. The top arrow or Escape returns to the chat or review you were reading. Hover or focus an icon for its label. Hiding the list preserves the search and scroll position. Use Tab or Shift Tab to move within the command palette. Press Escape to close it.
+The left rail keeps the sidebar toggle, chat switcher, Routines, Skills, command palette and Settings available when the chat list is hidden. The rail stays visible in Routines, Skills and Settings. The top arrow or Escape returns to the chat you were reading. Hover or focus an icon for its label. Hiding the list preserves the search and scroll position. Use Tab or Shift Tab to move within the command palette. Press Escape to close it.
 
 ## Navigate chats
 
@@ -95,17 +95,9 @@ Choose **+** and **Send later** to schedule the typed message.
 
 HTTP chats compact on their own: when the history passes 70% of the model's context window, Alter summarizes the earlier part before sending, and only the summary and the newer messages go to the model.
 
-## PR reviews from the server
+## Sidebar groups
 
-Settings, Agents, **PR review server**: the site that keeps the `PR Review Run` list (`https://pr-reviews.m.frappe.cloud` by default). **Connect** opens Terminal with `fr auth login <site> --oauth --read-only`, your browser finishes the OAuth login, and Alter picks up the new frappectl profile on its own. An existing profile for that site is used without asking. Alter stores no key. Alter then shows a **PR reviews** section in the sidebar with the last five runs. Click a run or the heading to open it in the main area, in place of the chat.
-
-- **List:** running runs show their current step and a live timer. Finished ones show the verdict, whether it was posted, and how long it took. Alter checks every 30 seconds, and every 5 seconds while a run is going.
-- **A run:** PR link, verdict, status, duration, cost, the screenshots the server took (click to enlarge), whether and how it was posted (request changes or a comment) with a link, the result block, the review comments as cards, and the steps.
-- **Discuss in a chat** opens a new chat with the run's result, its review JSON and the PR link, told to check findings on the local bench when you question them and never to post.
-- **Ask for a review:** type a PR number or link in the box at the top of the PR reviews page and press **Review**, or send `/review 43513` in any chat. Alter adds a queued row through the same frappectl profile, the server picks it up within a minute, ahead of the automatic list, and fills that row in. A PR that is already queued or running is not queued twice, and a closed or merged PR is refused. A bare number means frappe/frappe.
-- **Remove** (on hover in the sidebar or the list, or **Remove from list** on a run) hides a finished run in Alter only; **Clear finished** hides all of them. A new review of the same PR shows up again. Nothing is deleted on the server.
-- Pinned chats come first in the sidebar, then Routines and PR reviews. Every group, including Routines and PR reviews, collapses with a click on its name.
-- Alter only reads. Posting happens on the server.
+Pinned chats and routines appear above projects. Click a folder to collapse or expand its chats. A dot on a collapsed group means a chat is running. Search shows matching chats across collapsed groups.
 
 ## Memory
 
