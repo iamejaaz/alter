@@ -65,8 +65,8 @@ const open = (url?: string) => url && void invoke("open_external", { url });
 
 function StatusMark({ r }: { r: ReviewRun }) {
   if (live(r)) return <span className="mx-auto block h-1.5 w-1.5 rounded-full bg-[var(--txt-dim)] animate-pulse" />;
-  if (r.status === "failed" || r.status === "unfinished") return <span className="block text-[11px] leading-none text-red-400">⊗</span>;
-  return <span className="block text-[11px] leading-none text-[var(--txt-faint)]">✓</span>;
+  if (r.status === "failed" || r.status === "unfinished") return <span className="block text-[0.8125rem] leading-none text-red-400">⊗</span>;
+  return <span className="block text-[0.8125rem] leading-none text-[var(--txt-faint)]">✓</span>;
 }
 
 export default function ReviewPanel({ runs, selected, detail, error, onSelect, onDiscuss, onHide, onRequest, shots, onPreview, onClose }: Props) {
@@ -106,24 +106,24 @@ export default function ReviewPanel({ runs, selected, detail, error, onSelect, o
     <div className="absolute inset-0 z-20 flex flex-col bg-[var(--bg)]">
       <div data-tauri-drag-region className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--bd-soft)] px-5">
         {run && (
-          <button onClick={() => onSelect(null)} className="shrink-0 text-[13px] text-[var(--txt-faint)] hover:text-[var(--txt)]" title="All reviews" aria-label="All reviews">
+          <button onClick={() => onSelect(null)} className="shrink-0 text-[0.9375rem] text-[var(--txt-faint)] hover:text-[var(--txt)]" title="All reviews" aria-label="All reviews">
             ‹
           </button>
         )}
-        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--txt)]">{run ? `${run.repo}#${run.pr}` : "PR reviews"}</span>
+        <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-medium text-[var(--txt)]">{run ? `${run.repo}#${run.pr}` : "PR reviews"}</span>
         {run && !live(run) && (
-          <button onClick={() => onHide([run.name])} className="shrink-0 text-[12px] text-[var(--txt-faint)] hover:text-[var(--txt)]">
+          <button onClick={() => onHide([run.name])} className="shrink-0 text-sm text-[var(--txt-faint)] hover:text-[var(--txt)]">
             Remove from list
           </button>
         )}
         {!run && runs.some((r) => !live(r)) && (
-          <button onClick={() => onHide(runs.filter((r) => !live(r)).map((r) => r.name))} className="shrink-0 text-[12px] text-[var(--txt-faint)] hover:text-[var(--txt)]">
+          <button onClick={() => onHide(runs.filter((r) => !live(r)).map((r) => r.name))} className="shrink-0 text-sm text-[var(--txt-faint)] hover:text-[var(--txt)]">
             Clear finished
           </button>
         )}
         <button
           onClick={onClose}
-          className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] transition-colors"
+          className="shrink-0 rounded-md px-1.5 py-0.5 text-[0.8125rem] text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] transition-colors"
           title="Close"
           aria-label="Close reviews"
         >
@@ -133,7 +133,7 @@ export default function ReviewPanel({ runs, selected, detail, error, onSelect, o
 
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl px-6 py-5">
-        {error && <p className="mb-2 rounded-lg border border-red-900/60 bg-red-950/50 px-2.5 py-1.5 text-[12px] text-red-300">{error}</p>}
+        {error && <p className="mb-2 rounded-lg border border-red-900/60 bg-red-950/50 px-2.5 py-1.5 text-sm text-red-300">{error}</p>}
 
         {!run && (
           <div className="mb-4">
@@ -143,52 +143,53 @@ export default function ReviewPanel({ runs, selected, detail, error, onSelect, o
                 onChange={(e) => setAsk(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && void request()}
                 placeholder="PR number or link, e.g. 43513"
-                className="min-w-0 flex-1 rounded-lg border border-[var(--bd)] bg-[var(--input)] px-2.5 py-1.5 text-[13px] text-[var(--txt)] focus:border-[var(--txt-faint)] focus:outline-none"
+                className="min-w-0 flex-1 rounded-lg border border-[var(--bd)] bg-[var(--input)] px-2.5 py-1.5 text-[0.9375rem] text-[var(--txt)] focus:border-[var(--txt-faint)] focus:outline-none"
               />
               <button
                 onClick={() => void request()}
                 disabled={!ask.trim() || asking}
-                className="shrink-0 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-[13px] text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40"
+                className="shrink-0 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-[0.9375rem] text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40"
               >
                 {asking ? "Asking…" : "Review"}
               </button>
             </div>
-            <p className={`mt-1 text-[11px] ${askFailed ? "text-red-400" : "text-[var(--txt-faint)]"}`}>{askNote || "The server runs a deep review of that PR next, ahead of the automatic ones. Also /review 43513 in any chat."}</p>
+            <p className={`mt-1 text-[0.8125rem] ${askFailed ? "text-red-400" : "text-[var(--txt-faint)]"}`}>{askNote || "The server runs a deep review of that PR next, ahead of the automatic ones. Also /review 43513 in any chat."}</p>
           </div>
         )}
 
-        {!run && !runs.length && !error && <p className="px-1 py-6 text-center text-[12px] text-[var(--txt-faint)]">No server reviews yet.</p>}
+        {!run && !runs.length && !error && <p className="px-1 py-6 text-center text-sm text-[var(--txt-faint)]">No server reviews yet.</p>}
 
         {!run &&
           groups.map((g) => (
             <div key={g.label} className="mt-1">
-              <p className="px-1 pb-1 text-[11px] text-[var(--txt-faint)]">{g.label}</p>
+              <p className="px-1 pb-1 text-[0.8125rem] text-[var(--txt-faint)]">{g.label}</p>
               {g.items.map((r) => (
                 <div
                   key={r.name}
-                  onClick={() => onSelect(r.name)}
-                  className="group flex cursor-pointer items-start gap-2 rounded-lg px-1.5 py-1.5 hover:bg-[var(--panel)]"
+                  className="group flex items-start gap-2 rounded-lg px-1.5 py-1.5 hover:bg-[var(--panel)]"
                 >
-                  <span className="mt-1 w-3 shrink-0 text-center" aria-hidden>
-                    <StatusMark r={r} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[12px] text-[var(--txt)]">
-                      #{r.pr} {r.title}
+                  <button className="flex min-w-0 flex-1 items-start gap-2 rounded text-left" onClick={() => onSelect(r.name)}>
+                    <span className="mt-1 w-3 shrink-0 text-center" aria-hidden>
+                      <StatusMark r={r} />
                     </span>
-                    <span className="block truncate text-[11px] text-[var(--txt-faint)]">
-                      {r.status === "queued" ? "Queued, waiting for the server" : stalled(r, now) ? "No update for a while, may have stopped" : live(r) ? r.current_step || "Starting" : r.status === "failed" && r.current_step ? `Failed: ${r.current_step}` : [verdictLabel(r.verdict) || r.status, r.posted ? "posted" : "", took(r, now)].filter(Boolean).join(" · ")}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm text-[var(--txt)]">
+                        #{r.pr} {r.title}
+                      </span>
+                      <span className="block truncate text-[0.8125rem] text-[var(--txt-faint)]">
+                        {r.status === "queued" ? "Queued, waiting for the server" : stalled(r, now) ? "No update for a while, may have stopped" : live(r) ? r.current_step || "Starting" : r.status === "failed" && r.current_step ? `Failed: ${r.current_step}` : [verdictLabel(r.verdict) || r.status, r.posted ? "posted" : "", took(r, now)].filter(Boolean).join(" · ")}
+                      </span>
                     </span>
-                  </span>
+                  </button>
                   {live(r) ? (
-                    <span className="shrink-0 text-[11px] text-[var(--txt-faint)]">{took(r, now)}</span>
+                    <span className="shrink-0 text-[0.8125rem] text-[var(--txt-faint)]">{took(r, now)}</span>
                   ) : (
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         onHide([r.name]);
                       }}
-                      className="hidden shrink-0 text-[11px] text-[var(--txt-faint)] hover:text-[var(--txt)] group-hover:block"
+                      className="hidden shrink-0 text-[0.8125rem] text-[var(--txt-faint)] hover:text-[var(--txt)] group-hover:block group-focus-within:block"
                     >
                       Remove
                     </button>
@@ -199,16 +200,16 @@ export default function ReviewPanel({ runs, selected, detail, error, onSelect, o
           ))}
 
         {run && (
-          <div className="space-y-3 pb-4 text-[13px]">
+          <div className="space-y-3 pb-4 text-[0.9375rem]">
             <div>
-              <button onClick={() => open(run.url)} className="text-left text-[14px] text-[var(--txt)] hover:underline">
+              <button onClick={() => open(run.url)} className="text-left text-base text-[var(--txt)] hover:underline">
                 {run.title || `PR #${run.pr}`}
               </button>
-              <p className="mt-1 text-[12px] text-[var(--txt-faint)]">
+              <p className="mt-1 text-sm text-[var(--txt-faint)]">
                 {[verdictLabel(run.verdict), run.status, took(run, now), run.cost_usd ? `$${run.cost_usd.toFixed(2)}` : ""].filter(Boolean).join(" · ")}
               </p>
               {live(run) && (
-                <p className="mt-1.5 flex items-center gap-2 text-[12px] text-[var(--txt-dim)]">
+                <p className="mt-1.5 flex items-center gap-2 text-sm text-[var(--txt-dim)]">
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt-dim)] animate-pulse" />
                   <span className="min-w-0 truncate">
                     {run.status === "queued"
@@ -220,10 +221,10 @@ export default function ReviewPanel({ runs, selected, detail, error, onSelect, o
                 </p>
               )}
               {(run.status === "failed" || run.status === "unfinished") && run.current_step && (
-                <p className="mt-1.5 text-[12px] text-red-400">{run.current_step}</p>
+                <p className="mt-1.5 text-sm text-red-400">{run.current_step}</p>
               )}
               {postedLine(run) && (
-                <p className="mt-1 text-[12px] text-[var(--txt-dim)]">
+                <p className="mt-1 text-sm text-[var(--txt-dim)]">
                   {postedLine(run)}
                   {run.posted_url && (
                     <>
@@ -238,22 +239,22 @@ export default function ReviewPanel({ runs, selected, detail, error, onSelect, o
               <div className="mt-2 flex items-center gap-3">
                 <button
                   onClick={() => onDiscuss(run)}
-                  className="shrink-0 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1 text-[12px] text-[var(--txt)] hover:bg-[var(--panel-2)]"
+                  className="shrink-0 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)]"
                 >
                   Ask about this review
                 </button>
-                <span className="text-[11px] text-[var(--txt-faint)]">Opens a chat that starts with this review, so you can question any finding.</span>
+                <span className="text-[0.8125rem] text-[var(--txt-faint)]">Opens a chat that starts with this review, so you can question any finding.</span>
               </div>
             </div>
 
             {shots.length > 0 && (
               <section>
-                <p className="pb-1 text-[11px] text-[var(--txt-faint)]">Screenshots</p>
+                <p className="pb-1 text-[0.8125rem] text-[var(--txt-faint)]">Screenshots</p>
                 <div className="grid grid-cols-2 gap-2">
                   {shots.map((sh) => (
                     <button key={sh.name} onClick={() => onPreview(sh.dataUrl)} className="overflow-hidden rounded-lg border border-[var(--bd-soft)] text-left" title={sh.name}>
                       <img src={sh.dataUrl} alt={sh.name} className="block w-full" />
-                      <span className="block truncate px-2 py-1 text-[11px] text-[var(--txt-faint)]">{sh.name}</span>
+                      <span className="block truncate px-2 py-1 text-[0.8125rem] text-[var(--txt-faint)]">{sh.name}</span>
                     </button>
                   ))}
                 </div>
@@ -262,14 +263,14 @@ export default function ReviewPanel({ runs, selected, detail, error, onSelect, o
 
             {run.result && (
               <section>
-                <p className="pb-1 text-[11px] text-[var(--txt-faint)]">Result</p>
+                <p className="pb-1 text-[0.8125rem] text-[var(--txt-faint)]">Result</p>
                 <Markdown text={run.result} />
               </section>
             )}
 
             {draft && (draft.body?.trim() || draft.comments?.length) ? (
               <section>
-                <p className="pb-1 text-[11px] text-[var(--txt-faint)]">{run.posted ? "Posted review" : "Review that would be posted"}</p>
+                <p className="pb-1 text-[0.8125rem] text-[var(--txt-faint)]">{run.posted ? "Posted review" : "Review that would be posted"}</p>
                 {draft.body?.trim() && (
                   <div className="mb-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-2">
                     <Markdown text={draft.body} />
@@ -277,7 +278,7 @@ export default function ReviewPanel({ runs, selected, detail, error, onSelect, o
                 )}
                 {(draft.comments ?? []).map((c, k) => (
                   <div key={k} className="mb-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-2">
-                    <p className="mb-1 truncate font-mono text-[11px] text-[var(--txt-faint)]">
+                    <p className="mb-1 truncate font-mono text-[0.8125rem] text-[var(--txt-faint)]">
                       {c.path}
                       {c.line ? `:${c.line}` : ""}
                     </p>
@@ -289,8 +290,8 @@ export default function ReviewPanel({ runs, selected, detail, error, onSelect, o
 
             {run.log_tail && (
               <details>
-                <summary className="cursor-pointer text-[11px] text-[var(--txt-faint)] hover:text-[var(--txt)]">Steps</summary>
-                <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--panel)] p-2 font-mono text-[11px] text-[var(--txt-dim)]">{run.log_tail}</pre>
+                <summary className="cursor-pointer text-[0.8125rem] text-[var(--txt-faint)] hover:text-[var(--txt)]">Steps</summary>
+                <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--panel)] p-2 font-mono text-[0.8125rem] text-[var(--txt-dim)]">{run.log_tail}</pre>
               </details>
             )}
           </div>

@@ -1,9 +1,11 @@
+import { textSize } from "./lib/textSize";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./index.css";
 import { bootChats } from "./lib/store";
 
+document.documentElement.style.fontSize = textSize() + "px";
 const savedTheme = localStorage.getItem("alter.theme");
 if (savedTheme === "light") document.documentElement.dataset.theme = "light";
 

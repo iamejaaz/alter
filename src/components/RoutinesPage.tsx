@@ -163,27 +163,27 @@ export default function RoutinesPage({
     setDraft((d) => ({ ...d, days: d.days.includes(day) ? d.days.filter((x) => x !== day) : [...d.days, day] }));
 
   const seg = (on: boolean) =>
-    `rounded-md px-2.5 py-1 text-[12px] transition-colors ${on ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:text-[var(--txt)]"}`;
+    `rounded-md px-2 py-1.5 text-sm transition-colors ${on ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:text-[var(--txt)]"}`;
 
   if (!creating)
     return (
       <div>
         <div className="mb-2 flex items-center gap-2">
-          <h1 className="flex-1 text-[17px] font-semibold text-[var(--txt)]">Routines</h1>
+          <h1 className="flex-1 text-xl font-semibold text-[var(--txt)]">Routines</h1>
           <button onClick={openNew} className={action}>
             New routine
           </button>
         </div>
-        <p className="pb-2 text-[13px] text-[var(--txt-faint)]">
+        <p className="pb-2 text-sm text-[var(--txt-dim)]">
           Prompts Alter runs on a schedule while it is open. Each run lands as its own chat under the routine in the sidebar. You can also create one by telling Alter in a chat, like "every weekday at 9am, summarize my open support tickets".
         </p>
-        {routines.length === 0 && <p className="py-8 text-center text-[13px] text-[var(--txt-faint)]">No routines yet.</p>}
+        {routines.length === 0 && <p className="py-8 text-center text-sm text-[var(--txt-dim)]">No routines yet.</p>}
         {routines.map((r) => (
           <div key={r.id} className="group flex items-center gap-4 border-b border-[var(--bd-soft)] py-3.5 last:border-b-0">
             <button onClick={() => openEdit(r)} className="min-w-0 flex-1 text-left">
-              <span className={`block truncate text-[14px] ${r.enabled ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}>{r.name}</span>
-              {problemFor(r.connectionId) && <span className="mt-0.5 block text-[12px] text-red-400">{problemFor(r.connectionId)}</span>}
-              <span className="mt-0.5 block truncate text-[13px] text-[var(--txt-faint)]">
+              <span className={`block [overflow-wrap:anywhere] text-[0.9375rem] ${r.enabled ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}>{r.name}</span>
+              {problemFor(r.connectionId) && <span className="mt-0.5 block text-[0.8125rem] text-red-400">{problemFor(r.connectionId)}</span>}
+              <span className="mt-0.5 block text-sm text-[var(--txt-dim)]">
                 {scheduleLabel(r)}
                 {r.enabled ? "" : " · paused"}
                 {r.lastRun ? ` · last run ${new Date(r.lastRun).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : " · not run yet"}
@@ -193,7 +193,7 @@ export default function RoutinesPage({
               disabled={!!problemFor(r.connectionId) && !connections.some((c) => c.id === r.connectionId && isCodexUrl(c.baseUrl))}
               title={problemFor(r.connectionId) || undefined}
               onClick={() => onRunNow(r)}
-              className="shrink-0 rounded-md px-2 py-0.5 text-[12px] text-[var(--txt-faint)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-not-allowed"
+              className="shrink-0 rounded-md px-2 py-0.5 text-sm text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-not-allowed"
             >
               Run now
             </button>
@@ -209,7 +209,7 @@ export default function RoutinesPage({
         <button onClick={() => setCreating(false)} className="text-[var(--txt-faint)] hover:text-[var(--txt)]" aria-label="Back to routines">
           ←
         </button>
-        <h1 className="text-[17px] font-semibold text-[var(--txt)]">{draft.id ? "Edit routine" : "New routine"}</h1>
+        <h1 className="text-xl font-semibold text-[var(--txt)]">{draft.id ? "Edit routine" : "New routine"}</h1>
       </div>
       <Row title="Describe it" desc={describeError ? "Fill in the fields below manually, or switch the default connection to Claude Code or an API to generate a schedule." : "Write it in plain words and Alter fills in the rest. You can still change every field below."}>
         <div className="flex gap-2">
@@ -224,11 +224,11 @@ export default function RoutinesPage({
             {generating ? "Filling in…" : "Fill in"}
           </button>
         </div>
-        {genError && <p className="mt-2 text-[12px] text-red-400">{genError}</p>}
+        {genError && <p className="mt-2 text-[0.8125rem] text-red-400">{genError}</p>}
       </Row>
       <Row
         title="Name"
-        control={<input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Daily ticket digest" className={`${field} w-72`} />}
+        control={<input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Daily ticket digest" className={field} />}
       />
       <Row title="Instructions" desc="What Alter should do on each run.">
         <textarea value={draft.prompt} onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} rows={5} placeholder="Summarize my open support tickets and flag anything waiting on me." className={`${field} resize-none leading-[1.5]`} />
@@ -252,7 +252,7 @@ export default function RoutinesPage({
           </div>
         }
       >
-        <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--txt-dim)]">
+        <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--txt-dim)]">
           {draft.kind === "interval" ? (
             <>
               <span>Every</span>
@@ -272,7 +272,7 @@ export default function RoutinesPage({
             </>
           )}
           {draft.kind === "weekly" && (
-            <div className="ml-2 flex gap-0.5 rounded-lg border border-[var(--bd)] p-0.5">
+            <div className="flex max-w-full flex-wrap gap-0.5 rounded-lg border border-[var(--bd)] p-0.5">
               {DAYS.map((d, i) => (
                 <button key={i} aria-pressed={draft.days.includes(i)} onClick={() => { invalidateGeneration(); toggleDay(i); }} className={seg(draft.days.includes(i))}>
                   {d}
@@ -301,7 +301,7 @@ export default function RoutinesPage({
           }
         />
       )}
-      {!connections.length && <p role="alert" className="mt-2 text-xs text-red-400">{problem}</p>}
+      {!connections.length && <p role="alert" className="mt-2 text-[0.8125rem] text-red-400">{problem}</p>}
       {draft.id && (
         <Row
           title="Delete routine"
@@ -320,7 +320,7 @@ export default function RoutinesPage({
         />
       )}
       <div className="flex items-center justify-end gap-2 pt-4">
-        <button onClick={() => setCreating(false)} className="rounded-lg px-3 py-1.5 text-[13px] text-[var(--txt-dim)] hover:text-[var(--txt)]">
+        <button onClick={() => setCreating(false)} className="rounded-lg px-3 py-1.5 text-[0.9375rem] text-[var(--txt-dim)] hover:text-[var(--txt)]">
           Cancel
         </button>
         <button onClick={save} disabled={!ready} className={`${action} bg-[var(--panel-2)]`}>

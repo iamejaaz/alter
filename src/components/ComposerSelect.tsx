@@ -5,14 +5,15 @@ interface Props {
   onChange: (value: string) => void;
   options: { value: string; label: string; group?: string }[];
   title?: string;
+  fixedWidth?: boolean;
 }
 
 // A native <select> that is only as wide as its selected label: the invisible
 // span sets the grid cell's width and the select stretches over it.
-export default function ComposerSelect({ value, onChange, options, title }: Props) {
+export default function ComposerSelect({ value, onChange, options, title, fixedWidth }: Props) {
   const label = options.find((o) => o.value === value)?.label ?? options[0]?.label ?? "";
   return (
-    <div className="relative inline-block min-w-0 max-w-[220px]">
+    <div className={`relative inline-block min-w-0 max-w-[220px] ${fixedWidth ? "shrink-0" : ""}`}>
       <span className="invisible block h-7 truncate whitespace-nowrap px-2 pr-5 leading-7 font-medium">{label}</span>
       <select
         value={value}

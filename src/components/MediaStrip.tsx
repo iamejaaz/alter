@@ -43,7 +43,7 @@ export default function MediaStrip({ text, base, onPreview }: { text: string; ba
             ) : (
               <video src={src} controls preload="metadata" className="block max-h-72 max-w-[420px]" />
             )}
-            <figcaption className="flex items-center gap-2 px-2 py-1 text-[11px] text-[var(--txt-faint)]">
+            <figcaption className="flex items-center gap-2 px-2 py-1 text-[0.8125rem] text-[var(--txt-faint)]">
               <span className="min-w-0 flex-1 truncate" title={it.path}>
                 {name}
               </span>

@@ -1,3 +1,4 @@
+import TextSize from "./TextSize";
 import CopyButton from "./CopyButton";
 import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -90,7 +91,7 @@ function LocalAgentCard({ kind, claudeApi }: { kind: "claude" | "codex"; claudeA
   return (
     <div className="space-y-1 border-b border-[var(--bd-soft)] py-4">
       <div className="flex items-center gap-6">
-        <p className="flex-1 text-[14px] text-[var(--txt)]">{name} on this Mac</p>
+        <p className="flex-1 text-[0.9375rem] text-[var(--txt)]">{name} on this Mac</p>
         {status && !status.installed && (
           <>
             <button
@@ -127,22 +128,22 @@ function LocalAgentCard({ kind, claudeApi }: { kind: "claude" | "codex"; claudeA
         )}
       </div>
       {checkFailed ? (
-        <p className="text-[13px] text-red-400">
+        <p className="text-sm text-red-400">
           Couldn’t check {name}. <button className="underline" onClick={() => void load()}>Retry</button>
         </p>
       ) : !status ? (
-        <p className="text-[13px] text-[var(--txt-faint)]">Checking…</p>
+        <p className="text-sm text-[var(--txt-dim)]">Checking…</p>
       ) : !status.installed ? (
-        <p className="text-[13px] text-red-400">
+        <p className="text-sm text-red-400">
           {name} isn't installed, or Alter can't find it. It looked in your shell's PATH, the usual install folders and inside {kind === "codex" ? "Codex and ChatGPT" : "Claude"} apps in Applications.{" "}
           <span className="text-[var(--txt-dim)]">
             Install opens Terminal on {kind === "claude" ? "Anthropic's installer" : "npm install -g @openai/codex"}. If it is installed somewhere else, use Locate and pick the {kind} file or the app.
           </span>
         </p>
       ) : claudeApi ? (
-        <p className="text-[13px] text-[var(--txt-dim)]">Installed · {status.version}</p>
+        <p className="text-sm text-[var(--txt-dim)]">Installed · {status.version}</p>
       ) : (
-        <p className="text-[13px] text-[var(--txt-dim)]">
+        <p className="text-sm text-[var(--txt-dim)]">
           <span className={signedIn ? (live === "checking" ? "text-[var(--txt-dim)]" : "text-green-400") : "text-red-400"}>
             {status.signedIn === false
               ? "Not signed in"
@@ -159,13 +160,13 @@ function LocalAgentCard({ kind, claudeApi }: { kind: "claude" | "codex"; claudeA
         </p>
       )}
       {installing && status && !status.installed && (
-        <p className="text-[13px] text-[var(--txt-dim)]">
-          Installing in Terminal with <code className="text-[12px]">{installing}</code>. When it finishes, come back here. Alter checks again when you switch to it.
+        <p className="text-sm text-[var(--txt-dim)]">
+          Installing in Terminal with <code className="text-[0.8125rem]">{installing}</code>. When it finishes, come back here. Alter checks again when you switch to it.
         </p>
       )}
-      {status?.installed && status.path && <p className="truncate font-mono text-[12px] text-[var(--txt-faint)]" title={status.path}>{status.path}</p>}
+      {status?.installed && status.path && <p className="truncate font-mono text-[0.8125rem] text-[var(--txt-dim)]" title={status.path}>{status.path}</p>}
       {signing && (
-        <p className="text-[13px] text-[var(--txt-dim)]">
+        <p className="text-sm text-[var(--txt-dim)]">
           Finish signing in in your browser, then come back here.
           {loginUrl && (
             <>
@@ -179,14 +180,14 @@ function LocalAgentCard({ kind, claudeApi }: { kind: "claude" | "codex"; claudeA
         </p>
       )}
       {problem && (
-        <p className="text-[13px] text-red-400">
+        <p className="text-sm text-red-400">
           {problem}{" "}
           <button onClick={() => void cliLoginTerminal(kind)} className="underline hover:text-red-300">
             Sign in from Terminal instead
           </button>
         </p>
       )}
-      {!claudeApi && <p className="text-[13px] text-[var(--txt-faint)]">
+      {!claudeApi && <p className="text-sm text-[var(--txt-dim)]">
         Runs the <span className="font-mono">{kind}</span> CLI with your {kind === "claude" ? "Claude" : "ChatGPT"} plan, so there is no key or URL here.
       </p>}
     </div>
@@ -245,16 +246,16 @@ interface Props {
   onRunRoutine: (r: Routine) => void;
   parseRoutine: (description: string) => Promise<Partial<Routine> | null>;
   onClose: () => void;
-  initialTab?: SettingsTab;
+  tab: SettingsTab;
+  setTab: (tab: SettingsTab) => void;
   projectsInitialId?: string | null;
 }
 
 const QUICK_ADD_HIDDEN = ["DeepSeek", "Gemini", "Claude API", "OpenRouter"];
 
-export default function SettingsPanel({ settings, memories, projects, onProjectsChange, onSave, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, onRoutinesChange, onRunRoutine, parseRoutine, onClose, initialTab, projectsInitialId }: Props) {
+export default function SettingsPanel({ settings, memories, projects, onProjectsChange, onSave, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId }: Props) {
   const [draft, setDraft] = useState<Settings>(settings);
   const [newMemory, setNewMemory] = useState("");
-  const [tab, setTab] = useState<SettingsTab>(initialTab ?? "connections");
   const [autostart, setAutostart] = useState<boolean | null>(null);
   const [light, setLight] = useState(() => document.documentElement.dataset.theme === "light");
   const [testing, setTesting] = useState(false);
@@ -535,25 +536,27 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
   const title = NAV.flatMap((g) => g.items).find((i) => i.id === tab)?.label ?? "Settings";
 
   return (
-    <div className="fixed inset-0 z-20 flex bg-[var(--bg)]">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
+    <div role="dialog" aria-label="Settings" aria-modal="true" className="fixed inset-0 z-20 flex bg-[var(--bg)]">
+      <aside className="flex w-[clamp(200px,25vw,256px)] shrink-0 flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
         <div data-tauri-drag-region className="h-12 shrink-0" />
         <nav className="flex-1 overflow-y-auto px-2 pb-3">
           {NAV.filter((g) => g.heading !== "Agents" || draft.frappeTools).map((g) => (
             <div key={g.heading}>
-              <p className="px-2 pt-3 pb-1 text-xs text-[var(--txt-faint)]">{g.heading}</p>
+              <p className="px-2 pt-3 pb-1 text-[0.8125rem] font-medium text-[var(--txt-dim)]">{g.heading}</p>
               <div className="space-y-0.5">
                 {g.items.map((it) => (
                   <button
                     key={it.id}
+                    autoFocus={tab === it.id}
+                    aria-current={tab === it.id ? "page" : undefined}
                     onClick={() => setTab(it.id)}
-                    className={`flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-[13px] transition-colors ${
+                    className={`flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2 py-1 text-left text-[0.9375rem] transition-colors ${
                       tab === it.id
                         ? "bg-[var(--panel-2)] text-[var(--txt)]"
                         : "text-[var(--txt-dim)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
                     }`}
                   >
-                    <span className="text-[var(--txt-faint)]">{it.icon}</span>
+                    <span className="text-[var(--txt-dim)]">{it.icon}</span>
                     {it.label}
                   </button>
                 ))}
@@ -566,16 +569,16 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
         <div data-tauri-drag-region className="flex h-12 shrink-0 items-center justify-end px-4">
           <button
             onClick={onClose}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-[18px] leading-none text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-xl leading-none text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
             title="Close (Esc)"
             aria-label="Close settings"
           >
             ×
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-3xl px-10 pb-12">
-            {tab !== "skills" && tab !== "routines" && tab !== "connectors" && <h1 className="mb-2 text-[17px] font-semibold text-[var(--txt)]">{title}</h1>}
+        <div key={tab} className="flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-3xl px-5 pb-12 min-[960px]:px-10">
+            {tab !== "skills" && tab !== "routines" && tab !== "connectors" && <h1 className="mb-2 text-xl font-semibold text-[var(--txt)]">{title}</h1>}
 
             {tab === "general" && (
               <div>
@@ -592,7 +595,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                         {version.releases ? (
                           <>Installed version {version.version}. Download the latest installer for your system from GitHub.</>
                         ) : (
-                          <>Updates from <code className="text-[12px]">{version.root}</code>{version.head ? ` (checkout ${version.head})` : ""}.</>
+                          <>Updates from <code className="text-[0.8125rem]">{version.root}</code>{version.head ? ` (checkout ${version.head})` : ""}.</>
                         )}
                         {updateNote && <span className={`mt-1 block ${updateNote.ok ? "text-[var(--txt-dim)]" : "text-red-400"}`}>{updateNote.text}</span>}
                       </>
@@ -605,6 +608,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                   />
                 )}
                 <Row title="Light theme" control={<Switch title="Light theme" on={light} onChange={toggleTheme} />} />
+                <TextSize />
                 {autostart !== null && (
                   <Row
                     title="Launch at login"
@@ -688,7 +692,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
               if (!editing)
                 return (
                   <div>
-                    <p className="pb-2 text-[13px] text-[var(--txt-faint)]">
+                    <p className="pb-2 text-sm text-[var(--txt-dim)]">
                       {firstSetup
                         ? "Choose a connection to start chatting. Your first connection becomes the default."
                         : "Where Alter sends your messages. New chats use the default, and each chat remembers its own."}
@@ -701,10 +705,10 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                           <button onClick={() => openForm(syncedConnections().find((x) => x.id === c.id) ?? c, false)} className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left">
                             <span className="min-w-0 flex-1">
                               <span className="flex items-center gap-2">
-                                <span className="truncate text-[14px] text-[var(--txt)]">{c.name}</span>
-                                {on && <span className="shrink-0 rounded-md bg-[var(--panel-2)] px-1.5 py-px text-[11px] text-[var(--txt-dim)]">Default</span>}
+                                <span className="truncate text-[0.9375rem] text-[var(--txt)]">{c.name}</span>
+                                {on && <span className="shrink-0 rounded-md bg-[var(--panel-2)] px-1.5 py-px text-[0.8125rem] text-[var(--txt-dim)]">Default</span>}
                               </span>
-                              <span className="mt-0.5 block truncate text-[12px] text-[var(--txt-faint)]" title={isLocalAgentUrl(c.baseUrl) ? undefined : `${c.model} · ${c.baseUrl}`}>
+                              <span className="mt-0.5 block truncate text-[0.8125rem] text-[var(--txt-dim)]" title={isLocalAgentUrl(c.baseUrl) ? undefined : `${c.model} · ${c.baseUrl}`}>
                                 {isLocalAgentUrl(c.baseUrl)
                                   ? c.apiKey ? "Runs on this Mac with your API key" : "Runs on this Mac with your plan"
                                   : [c.name === c.model ? "" : c.model || "no model", c.baseUrl.replace(/^https?:\/\//, "") || "no URL"].filter(Boolean).join(" · ")}
@@ -714,12 +718,12 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                           {!on && (
                             <button
                               onClick={() => connectionError(c) ? openForm(c, false) : selectConnection(c.id)}
-                              className="shrink-0 rounded-md px-2 py-0.5 text-[12px] text-[var(--txt-faint)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] focus:opacity-100 group-hover:opacity-100"
+                              className="shrink-0 rounded-md px-2 py-0.5 text-sm text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] focus:opacity-100 group-hover:opacity-100"
                             >
                               Make default
                             </button>
                           )}
-                          <span className="shrink-0 text-[var(--txt-faint)] group-hover:text-[var(--txt)]">›</span>
+                          <span className="shrink-0 text-[var(--txt-dim)] group-hover:text-[var(--txt)]">›</span>
                         </div>
                       );
                     })}
@@ -756,13 +760,13 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                 <div>
                   <button
                     onClick={() => editConnection(null)}
-                    className="mt-1 flex items-center gap-1.5 text-[13px] text-[var(--txt-dim)] hover:text-[var(--txt)] transition-colors"
+                    className="mt-1 flex items-center gap-1.5 text-[0.9375rem] text-[var(--txt-dim)] hover:text-[var(--txt)] transition-colors"
                   >
                     ‹ All connections
                   </button>
                   <Row
                     title="Name"
-                    control={<input value={editing.name} placeholder={editing.model || "My connection"} onChange={(e) => editConnection({ ...editing, name: e.target.value })} className={`${field} w-[26rem] max-w-[50vw]`} />}
+                    control={<input value={editing.name} placeholder={editing.model || "My connection"} onChange={(e) => editConnection({ ...editing, name: e.target.value })} className={field} />}
                   />
                   {editing.local ? (
                     <>
@@ -777,7 +781,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                               value={editing.apiKey}
                               onChange={(e) => editConnection({ ...editing, apiKey: e.target.value })}
                               placeholder="sk-ant-..."
-                              className={`${field} w-[26rem] max-w-[50vw] font-mono`}
+                              className={`${field} font-mono`}
                             />
                           }
                         />
@@ -792,7 +796,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                             value={editing.baseUrl}
                             onChange={(e) => editConnection({ ...editing, baseUrl: e.target.value })}
                             placeholder="https://api.example.com/v1"
-                            className={`${field} w-[26rem] max-w-[50vw] font-mono`}
+                            className={`${field} font-mono`}
                           />
                         }
                       />
@@ -805,7 +809,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                               onChange={(e) => editConnection({ ...editing, model: e.target.value })}
                               placeholder="model name, e.g. openai/gpt-6-luna"
                               list="model-suggestions"
-                              className={`${field} w-[26rem] max-w-[50vw] font-mono`}
+                              className={`${field} font-mono`}
                             />
                             <datalist id="model-suggestions">
                               {Object.values(PROVIDER_PRESETS)
@@ -826,7 +830,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                             value={editing.apiKey}
                             onChange={(e) => editConnection({ ...editing, apiKey: e.target.value })}
                             placeholder="sk-..."
-                            className={`${field} w-[26rem] max-w-[50vw] font-mono`}
+                            className={`${field} font-mono`}
                           />
                         }
                       />
@@ -844,7 +848,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                                 editConnection({ ...editing, baseUrl: testResult.fixUrl! });
                                 setTestResult({ ok: false, msg: `Base URL changed to ${testResult.fixUrl}. Test again, then Save.` });
                               }}
-                              className="mt-1.5 block text-left text-[12px] text-[var(--txt)] underline"
+                              className="mt-1.5 block text-left text-[0.8125rem] text-[var(--txt)] underline"
                             >
                               Use {testResult.fixUrl}
                             </button>
@@ -867,7 +871,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     desc={isDefault ? "New chats use this connection." : "Use this connection for new chats."}
                     control={
                       isDefault ? (
-                        <span className="text-[12px] text-[var(--txt-faint)]">Default</span>
+                        <span className="text-[0.8125rem] text-[var(--txt-dim)]">Default</span>
                       ) : (
                         <button disabled={!!problem} onClick={() => (editing.isNew || dirty ? saveForm(true) : selectConnection(editing.id))} className={action}>
                           {editing.isNew || dirty ? "Save and make default" : "Make default"}
@@ -901,7 +905,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     />
                   )}
                   <div className="flex items-center justify-end gap-2 pt-4">
-                    <button onClick={() => editConnection(null)} className="rounded-lg px-3 py-1.5 text-[13px] text-[var(--txt-dim)] hover:text-[var(--txt)]">
+                    <button onClick={() => editConnection(null)} className="rounded-lg px-3 py-1.5 text-[0.9375rem] text-[var(--txt-dim)] hover:text-[var(--txt)]">
                       Cancel
                     </button>
                     <button onClick={() => saveForm()} disabled={!dirty || !!problem} className={`${action} bg-[var(--panel-2)]`}>
@@ -925,8 +929,8 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     setDraft({ ...draft, reproBenches: { ...(draft.reproBenches ?? {}), [ver]: p } });
                   return (
                     <div key={ver} className="flex items-center gap-2">
-                      <span className="w-20 shrink-0 text-xs text-[var(--txt-dim)]">{ver}</span>
-                      <code className="flex-1 truncate rounded-md bg-[var(--input)] px-2 py-1.5 font-mono text-xs text-[var(--txt-dim)]" title={path || undefined}>
+                      <span className="w-20 shrink-0 text-[0.8125rem] text-[var(--txt-dim)]">{ver}</span>
+                      <code className="flex-1 truncate rounded-md bg-[var(--input)] px-2 py-1.5 font-mono text-[0.8125rem] text-[var(--txt-dim)]" title={path || undefined}>
                         {path || "not set"}
                       </code>
                       <button
@@ -934,12 +938,12 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                           const picked = await open({ directory: true, title: `Select the ${ver} bench folder` });
                           if (typeof picked === "string") setPath(picked);
                         }}
-                        className="rounded-md border border-[var(--bd)] px-3 py-1.5 text-xs text-[var(--txt)] hover:bg-[var(--panel-2)] transition-colors"
+                        className="rounded-md border border-[var(--bd)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] transition-colors"
                       >
                         Choose…
                       </button>
                       {path && (
-                        <button onClick={() => setPath("")} className="text-xs text-[var(--txt-faint)] hover:text-[var(--txt)]">
+                        <button onClick={() => setPath("")} className="text-sm text-[var(--txt-dim)] hover:text-[var(--txt)]">
                           ×
                         </button>
                       )}
@@ -969,21 +973,21 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     </button>
                   }
                 >
-                  {importMsg && <p className={`mb-2 text-[12px] ${importMsg.ok ? "text-emerald-500" : "text-red-400"}`}>{importMsg.text}</p>}
-                  <label className="block text-[12px] text-[var(--txt-dim)]">Site</label>
+                  {importMsg && <p className={`mb-2 text-[0.8125rem] ${importMsg.ok ? "text-emerald-500" : "text-red-400"}`}>{importMsg.text}</p>}
+                  <label className="block text-sm text-[var(--txt-dim)]">Site</label>
                   <input
                     value={draft.frappeSite ?? ""}
                     onChange={(e) => setDraft({ ...draft, frappeSite: e.target.value })}
                     placeholder="https://support.frappe.io"
                     className={`${field} mt-1`}
                   />
-                  <label className="mt-2 block text-[12px] text-[var(--txt-dim)]">API key</label>
+                  <label className="mt-2 block text-sm text-[var(--txt-dim)]">API key</label>
                   <input
                     value={draft.frappeApiKey ?? ""}
                     onChange={(e) => setDraft({ ...draft, frappeApiKey: e.target.value })}
                     className={`${field} mt-1 font-mono`}
                   />
-                  <label className="mt-2 block text-[12px] text-[var(--txt-dim)]">API secret</label>
+                  <label className="mt-2 block text-sm text-[var(--txt-dim)]">API secret</label>
                   <input
                     type="password"
                     value={draft.frappeApiSecret ?? ""}
@@ -996,7 +1000,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
 
             {tab === "extension" && (
               <div>
-                <p className="pb-1 text-[13px] text-[var(--txt-faint)]">
+                <p className="pb-1 text-sm text-[var(--txt-dim)]">
                   The extension adds Review with Alter on GitHub and the support panel on Helpdesk. It talks to this app over 127.0.0.1 with a pairing token, so no keys ever reach the browser.
                 </p>
                 {bridge ? (
@@ -1005,7 +1009,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     desc={`Load the extension folder in Chrome at chrome://extensions with Developer mode on, open its settings from the toolbar icon, then paste this token and save. Bridge on localhost:${bridge.port}.`}
                   >
                     <div className="flex items-center gap-2">
-                      <code className="min-w-0 flex-1 select-all truncate rounded-lg bg-[var(--input)] px-2.5 py-1.5 font-mono text-[12px] text-[var(--txt-dim)]">{bridge.token}</code>
+                      <code className="min-w-0 flex-1 select-all truncate rounded-lg bg-[var(--input)] px-2.5 py-1.5 font-mono text-[0.8125rem] text-[var(--txt-dim)]">{bridge.token}</code>
                       <CopyButton text={bridge.token} label="Copy" className={action} />
                     </div>
                   </Row>
@@ -1016,14 +1020,14 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                   title="Review bot"
                   desc="Reviews can also be posted by a bot account through the repo's post-review workflow. Leave it empty to post only as yourself."
                 >
-                  <label className="block text-[12px] text-[var(--txt-dim)]">GitHub account</label>
+                  <label className="block text-sm text-[var(--txt-dim)]">GitHub account</label>
                   <input
                     value={draft.prBot ?? ""}
                     onChange={(e) => setDraft({ ...draft, prBot: e.target.value })}
                     placeholder="frappe-pr-bot"
                     className={`${field} mt-1 font-mono`}
                   />
-                  <label className="mt-2 block text-[12px] text-[var(--txt-dim)]">Repos to watch for replies to the bot</label>
+                  <label className="mt-2 block text-sm text-[var(--txt-dim)]">Repos to watch for replies to the bot</label>
                   <input
                     value={draft.prRepos ?? ""}
                     onChange={(e) => setDraft({ ...draft, prRepos: e.target.value })}
@@ -1036,21 +1040,21 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
 
             {tab === "reviews" && (
               <div>
-                <p className="pb-1 text-[13px] text-[var(--txt-faint)]">
+                <p className="pb-1 text-sm text-[var(--txt-dim)]">
                   A server reviews PRs on its own and posts the result. Alter shows its runs under PR reviews in the sidebar, live, and lets you discuss any run in a chat. Alter only reads; posting happens on the server.
                 </p>
                 <Row
                   title="Connect the server"
                   desc="Alter reads the runs through frappectl with an OAuth login, so no key is stored in Alter."
                 >
-                  <label className="block text-[12px] text-[var(--txt-dim)]">Site URL</label>
+                  <label className="block text-sm text-[var(--txt-dim)]">Site URL</label>
                   <input
                     value={reviewSite}
                     onChange={(e) => setDraft({ ...draft, reviewServerSite: e.target.value })}
                     className={`${field} mt-1 font-mono`}
                   />
                   <div className="mt-3 flex items-center gap-3">
-                    <p className={`min-w-0 flex-1 text-[13px] ${!reviewMatch && !reviewWaiting && reviewNote ? "text-red-400" : "text-[var(--txt-dim)]"}`}>
+                    <p className={`min-w-0 flex-1 text-sm ${!reviewMatch && !reviewWaiting && reviewNote ? "text-red-400" : "text-[var(--txt-dim)]"}`}>
                       {reviewMatch
                         ? `Connected as profile ${reviewMatch.profile}${reviewMatch.read_only ? ", read only" : ""}.`
                         : reviewWaiting
@@ -1086,7 +1090,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
 
             {tab === "memory" && (
               <div>
-                <p className="pb-1 text-[13px] text-[var(--txt-faint)]">
+                <p className="pb-1 text-sm text-[var(--txt-dim)]">
                   Saved facts are included in future chats and scheduled runs. Review suggestions before saving. Alter keeps this list separate from Claude Code’s instructions.
                 </p>
                 <Row
@@ -1125,11 +1129,11 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                     </button>
                   </div>
                 </Row>
-                <p className="pt-6 pb-1 text-[14px] font-medium text-[var(--txt)]">
-                  Remembered{memories.length > 0 && <span className="ml-2 font-normal text-[var(--txt-faint)]">{memories.length}</span>}
+                <p className="pt-6 pb-1 text-[0.9375rem] font-medium text-[var(--txt)]">
+                  Remembered{memories.length > 0 && <span className="ml-2 font-normal text-[var(--txt-dim)]">{memories.length}</span>}
                 </p>
                 {memories.length === 0 && (
-                  <p className="py-8 text-center text-[13px] text-[var(--txt-faint)]">Nothing remembered yet. Add one above, import, or tell Alter something in a chat that should stick.</p>
+                  <p className="py-8 text-center text-sm text-[var(--txt-dim)]">Nothing remembered yet. Add one above, import, or tell Alter something in a chat that should stick.</p>
                 )}
                 {memories.map((m) => (
                   <div key={m.id} className="group flex items-start gap-2 border-b border-[var(--bd-soft)] py-2 last:border-b-0">
@@ -1155,13 +1159,13 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                           (e.target as HTMLTextAreaElement).blur();
                         }
                       }}
-                      className="min-w-0 flex-1 resize-none overflow-hidden bg-transparent text-[13px] leading-[1.5] text-[var(--txt)] focus:outline-none"
+                      className="min-w-0 flex-1 resize-none overflow-hidden bg-transparent text-[0.9375rem] leading-[1.5] text-[var(--txt)] focus:outline-none"
                     />
                     <button
                       onClick={async () => {
                         if (await confirmDialog(`Forget "${m.text.length > 80 ? m.text.slice(0, 80) + "…" : m.text}"?`)) onDeleteMemory(m.id);
                       }}
-                      className="shrink-0 rounded-md px-2 py-0.5 text-[12px] text-[var(--txt-faint)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100"
+                      className="shrink-0 rounded-md px-2 py-0.5 text-sm text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100"
                     >
                       Forget
                     </button>

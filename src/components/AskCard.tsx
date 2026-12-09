@@ -58,7 +58,7 @@ function editDiff(ask: ToolAsk): Line[] | null {
 
 function Diff({ lines }: { lines: Line[] }) {
   return (
-    <pre className="mt-1.5 max-h-72 overflow-auto rounded-md bg-[var(--bg)] py-1.5 font-mono text-[12px] leading-[1.45]">
+    <pre className="mt-1.5 max-h-72 overflow-auto rounded-md bg-[var(--bg)] py-1.5 font-mono text-sm leading-[1.45]">
       {lines.map((l, k) => (
         <div
           key={k}
@@ -80,8 +80,8 @@ const RULE_LABEL: Record<string, string> = {
   addDirectories: "Allow this folder",
 };
 
-const primary = "rounded-md bg-[var(--txt)] px-2.5 py-1 text-[12px] font-medium text-[var(--bg)] disabled:opacity-50";
-const plain = "rounded-md border border-[var(--bd)] px-2.5 py-1 text-[12px] text-[var(--txt)] hover:bg-[var(--panel-2)]";
+const primary = "rounded-md bg-[var(--txt)] px-2.5 py-1 text-sm font-medium text-[var(--bg)] disabled:opacity-50";
+const plain = "rounded-md border border-[var(--bd)] px-2.5 py-1 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)]";
 
 function Permission({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => void }) {
   const d = describe(ask);
@@ -90,10 +90,10 @@ function Permission({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => 
   const rules = ask.suggestions.filter((s) => RULE_LABEL[str(s.type)] && (edits || s.type !== "setMode")).slice(0, 2);
   return (
     <>
-      <p className="text-[13px] text-[var(--txt)]">{d.title}</p>
+      <p className="text-[0.9375rem] text-[var(--txt)]">{d.title}</p>
       {d.detail && (
         <pre
-          className={`mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--bg)] px-2 py-1.5 text-[12px] text-[var(--txt-dim)] ${
+          className={`mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--bg)] px-2 py-1.5 text-sm text-[var(--txt-dim)] ${
             d.mono ? "font-mono" : "font-sans"
           }`}
         >
@@ -101,7 +101,7 @@ function Permission({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => 
         </pre>
       )}
       {diff && diff.length > 0 && <Diff lines={diff} />}
-      {(ask.tool === "Bash" || ask.engine === "local") && ask.description && <p className="mt-1 text-[11px] text-[var(--txt-faint)]">{ask.description}</p>}
+      {(ask.tool === "Bash" || ask.engine === "local") && ask.description && <p className="mt-1 text-[0.8125rem] text-[var(--txt-faint)]">{ask.description}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <button className={primary} onClick={() => onAnswer({ behavior: "allow", updatedInput: ask.input })}>
           Allow once
@@ -155,12 +155,12 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
   return (
     <>
       {qs.length > 1 && (
-        <p className="mb-1 text-[11px] text-[var(--txt-faint)]">
+        <p className="mb-1 text-[0.8125rem] text-[var(--txt-faint)]">
           Question {at + 1} of {qs.length}
         </p>
       )}
-      <p className="text-[13px] text-[var(--txt)]">{q.question}</p>
-      <div className="mt-1.5 flex flex-col gap-1">
+      <p className="text-[0.9375rem] text-[var(--txt)]">{q.question}</p>
+      <div className="mt-1.5 flex min-h-20 flex-col gap-1 overflow-y-auto overscroll-contain [&>*]:shrink-0">
         {q.options.map((o) => {
           const on = (picked[q.question] ?? []).includes(o.label);
           return (
@@ -175,12 +175,12 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
                 setOther(typed);
                 advance(next, typed);
               }}
-              className={`rounded-md border px-2.5 py-1.5 text-left text-[12px] transition-colors ${
+              className={`rounded-md border px-2.5 py-1.5 text-left text-sm transition-colors ${
                 on ? "border-[var(--txt-dim)] bg-[var(--panel-2)] text-[var(--txt)]" : "border-[var(--bd-soft)] text-[var(--txt)] hover:bg-[var(--panel-2)]"
               }`}
             >
               {o.label}
-              {o.description && <span className="block text-[11px] text-[var(--txt-faint)]">{o.description}</span>}
+              {o.description && <span className="block text-[0.8125rem] text-[var(--txt-faint)]">{o.description}</span>}
             </button>
           );
         })}
@@ -196,10 +196,10 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
             if (e.key === "Enter") advance();
           }}
           placeholder="Something else…"
-          className="rounded-md border border-[var(--bd-soft)] bg-transparent px-2.5 py-1.5 text-[12px] text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:border-[var(--bd)] focus:outline-none"
+          className="rounded-md border border-[var(--bd-soft)] bg-transparent px-2.5 py-1.5 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:border-[var(--bd)] focus:outline-none"
         />
       </div>
-      <div className="mt-2 flex items-center gap-1.5">
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <button className={primary} disabled={!value(q.question)} onClick={() => advance()}>
           {last ? "Send answer" : "Next"}
         </button>
@@ -218,7 +218,7 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
 
 export default function AskCard({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => void }) {
   return (
-    <div className="mb-2 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-2.5">
+    <div className="mb-2 flex max-h-[50vh] flex-col overflow-y-auto overscroll-contain break-words rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-2.5">
       {ask.questions?.length ? <Questions ask={ask} onAnswer={onAnswer} /> : <Permission ask={ask} onAnswer={onAnswer} />}
     </div>
   );

@@ -66,16 +66,16 @@ export default function RunsPanel({
         title="Drag to resize"
       />
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--bd-soft)] pl-3 pr-2">
-        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--txt)]">{routine.name}</span>
+        <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-medium text-[var(--txt)]">{routine.name}</span>
         <button
           onClick={onOpenRoutines}
-          className="shrink-0 text-[11px] text-[var(--txt-faint)] hover:text-[var(--txt)] transition-colors"
+          className="shrink-0 text-[0.8125rem] text-[var(--txt-faint)] hover:text-[var(--txt)] transition-colors"
         >
           Details
         </button>
         <button
           onClick={onClose}
-          className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] transition-colors"
+          className="shrink-0 rounded-md px-1.5 py-0.5 text-[0.8125rem] text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] transition-colors"
           title="Close"
           aria-label="Close runs"
         >
@@ -84,13 +84,13 @@ export default function RunsPanel({
       </div>
 
       <div className="flex-1 overflow-y-auto px-2 py-2">
-        <p className="truncate px-1.5 pb-1 text-[11px] text-[var(--txt-faint)]">
+        <p className="truncate px-1.5 pb-1 text-[0.8125rem] text-[var(--txt-faint)]">
           {scheduleLabel(routine)}
           {!routine.enabled && " · paused"}
         </p>
         {groups.map((g) => (
           <div key={g.label} className="mt-2">
-            <p className="px-1.5 pb-1 text-[11px] text-[var(--txt-faint)]">{g.label}</p>
+            <p className="px-1.5 pb-1 text-[0.8125rem] text-[var(--txt-faint)]">{g.label}</p>
             {g.items.map(({ run, status }) => (
               <div
                 key={run.id}
@@ -103,15 +103,15 @@ export default function RunsPanel({
                   {status === "running" ? (
                     <span className="mx-auto block h-1.5 w-1.5 rounded-full bg-[var(--txt-dim)] animate-pulse" />
                   ) : status === "failed" ? (
-                    <span className="block text-[11px] leading-none text-red-400">⊗</span>
+                    <span className="block text-[0.8125rem] leading-none text-red-400">⊗</span>
                   ) : (
-                    <span className="block text-[11px] leading-none text-[var(--txt-faint)]">✓</span>
+                    <span className="block text-[0.8125rem] leading-none text-[var(--txt-faint)]">✓</span>
                   )}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--txt-dim)] group-hover:text-[var(--txt)]">
+                <span className="min-w-0 flex-1 truncate text-sm text-[var(--txt-dim)] group-hover:text-[var(--txt)]">
                   {runLabel(run)}
                 </span>
-                {status === "failed" && <span className="shrink-0 text-[10px] text-red-400/80">failed</span>}
+                {status === "failed" && <span className="shrink-0 text-[0.8125rem] text-red-400/80">failed</span>}
                 <button
                   onClick={async (e) => {
                     e.stopPropagation();
@@ -127,7 +127,7 @@ export default function RunsPanel({
           </div>
         ))}
         {!runs.length && (
-          <p className="px-1.5 py-8 text-center text-[11px] text-[var(--txt-faint)]">
+          <p className="px-1.5 py-8 text-center text-[0.8125rem] text-[var(--txt-faint)]">
             No runs yet. This routine runs {scheduleLabel(routine).toLowerCase()}.
           </p>
         )}

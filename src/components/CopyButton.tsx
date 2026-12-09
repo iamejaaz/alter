@@ -22,7 +22,7 @@ export default function CopyButton({ text, label, className }: { text: string; l
       >
         {state === "copied" ? "Copied" : label}
       </button>
-      {state === "failed" && <p role="alert" className="absolute right-0 z-30 mt-1 w-44 rounded-lg border border-[var(--bd)] bg-[var(--modal)] p-2 text-left text-xs text-red-500 shadow-lg">Copy failed. Select the text to copy it.</p>}
+      {state === "failed" && <p role="alert" className="absolute right-0 z-30 mt-1 w-44 rounded-lg border border-[var(--bd)] bg-[var(--modal)] p-2 text-left text-[0.8125rem] text-red-500 shadow-lg">Copy failed. Select the text to copy it.</p>}
     </div>
   );
 }

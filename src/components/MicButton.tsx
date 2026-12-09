@@ -206,7 +206,7 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
             e.stopPropagation();
             setMenu((v) => !v);
           }}
-          className="flex h-7 w-4 items-center justify-center rounded-md text-[10px] text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+          className="flex h-7 w-4 items-center justify-center rounded-md text-[0.8125rem] text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
           title="Choose microphone"
           aria-label="Choose microphone"
         >
@@ -216,7 +216,7 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
       {menu && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="absolute bottom-9 right-0 z-30 min-w-[220px] rounded-lg border border-[var(--bd)] bg-[var(--modal)] p-1 text-[12px] shadow-xl"
+          className="absolute bottom-9 right-0 z-30 min-w-[220px] rounded-lg border border-[var(--bd)] bg-[var(--modal)] p-1 text-sm shadow-xl"
         >
           {[{ deviceId: "", label: "System default" }, ...devices.map((d) => ({ deviceId: d.deviceId, label: d.label }))].map((d) => (
             <button
@@ -231,7 +231,7 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
         </div>
       )}
       {problem && (
-        <div className="absolute bottom-9 right-0 z-30 flex w-[280px] items-start gap-2 rounded-lg border border-[var(--bd)] bg-[var(--modal)] px-3 py-2 text-[12px] text-[var(--txt-dim)] shadow-xl">
+        <div className="absolute bottom-9 right-0 z-30 flex w-[280px] items-start gap-2 rounded-lg border border-[var(--bd)] bg-[var(--modal)] px-3 py-2 text-sm text-[var(--txt-dim)] shadow-xl">
           <span className="flex-1">{problem.text}</span>
           {problem.pane && (
             <button

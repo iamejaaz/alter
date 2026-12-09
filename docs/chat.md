@@ -4,6 +4,12 @@ Select the chat title to change its folder or project. **Browser** opens the age
 
 The model name opens connection, model, reasoning and context details. The **+** menu contains attachments and scheduling. Type `/` for commands or `@` for a Claude Code session.
 
+## Text size and navigation
+
+In **Settings → General → Text size**, choose Compact, Default, Large or Extra large. On Mac, press **⌘ +** or **⌘ −** to adjust and **⌘ 0** to reset. Use Ctrl on Windows and Linux. Alter saves the size on this device. Drafts resize as you change the text size or open a split view.
+
+The left rail keeps the sidebar toggle, chat switcher, Routines, Skills, command palette and Settings available when the chat list is hidden. Hover or focus an icon for its label. Hiding the list preserves the search and scroll position. Use Tab or Shift Tab to move within the command palette. Press Escape to close it.
+
 ## Navigate chats
 
 Use **Cmd P** to switch chats. Chats waiting for your input appear first. Type to filter, then use the arrow keys and Enter. Returning to a chat restores your reading position while Alter is open.
@@ -122,9 +128,9 @@ Skills live in Settings, under Customize. The command palette (Cmd K, Open skill
 
 ## Projects and folders
 
-- A project has a name, a working folder and instructions. The instructions are added to every chat in the project.
+- A project has a name, a working folder and instructions. Only chats assigned to the project use its instructions. Switching to a chat outside the selected filter clears the filter. Matching folders also appear in the filtered list without inheriting instructions.
 - Selecting a project in the sidebar dropdown filters the sidebar to it, sets the working folder and starts new chats inside it.
-- Every new chat records the folder it started in. The sidebar groups chats by project, then by folder name, then "Other chats". Clicking a group name folds it, the + on a group starts a chat there.
+- Handoffs keep the parent chat’s project and folder. Manual routine runs start without inheriting an unrelated chat’s folder or project. Every new chat records the folder it started in. The sidebar groups chats by project, then by folder name, then "Other chats". Clicking a group name folds it, the + on a group starts a chat there.
 - Old chats were sorted once by the first project folder path mentioned inside them (`alter.folderBackfill`). Use the row menu, Move to project, to correct one.
 
 ## Sidebar row menu

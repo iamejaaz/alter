@@ -1,8 +1,11 @@
+import { chatContext, sidebarProject } from "./lib/chatProject";
+import NavigationRail from "./components/NavigationRail";
+import { sizeShortcut, subscribeSize } from "./lib/textSize";
 import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "./lib/peerMessages";
 import FindInChat from "./components/FindInChat";
 import { routineState } from "./lib/routineState";
 import { continuation } from "./lib/continuation";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Sidebar, { BackgroundRun } from "./components/Sidebar";
 import AskCard from "./components/AskCard";
 import SettingsPanel, { SettingsTab } from "./components/SettingsPanel";
@@ -37,7 +40,7 @@ function ToolSteps({ lines, live }: { lines: string[]; live: boolean }) {
   const count = lines.length;
   if (!count) return null;
   return (
-    <div className="text-[13px] leading-5 text-[var(--txt-dim)]">
+    <div className="text-sm leading-[1.5] text-[var(--txt-dim)]">
       <button
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
@@ -428,25 +431,47 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const hidden = new Set(active?.prsHidden ?? []);
     return [...new Set(all)].filter((k) => !hidden.has(k));
   })();
+  useEffect(() => {
+    if (active && activeProjectId && sidebarProject(active, projects)?.id !== activeProjectId) {
+      setActiveProjectId(null);
+      localStorage.removeItem("alter.activeProject");
+    }
+  }, [active, activeProjectId, projects]);
   const selectProject = (id: string | null) => {
+    setDraftProjectId(null);
+    setView("chat");
     setActiveProjectId(id);
     if (id) localStorage.setItem("alter.activeProject", id);
     else localStorage.removeItem("alter.activeProject");
     const p = projects.find((x) => x.id === id);
-    if (p?.folder) {
-      setFolder(p.folder);
-      localStorage.setItem("alter.folder", p.folder);
-    }
+    setFolder(p?.folder || null);
+    if (p?.folder) localStorage.setItem("alter.folder", p.folder);
+    else localStorage.removeItem("alter.folder");
     setActiveId(null);
   };
 
   const overlayRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
+  const resizeComposer = useCallback(() => {
     const el = composerRef.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = Math.min(Math.max(el.scrollHeight, overlayRef.current?.scrollHeight ?? 0), 200) + "px";
-  }, [input, dictating]);
+  }, []);
+  useLayoutEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    let width = el.clientWidth;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(resizeComposer);
+    });
+    observer.observe(el);
+    const unsubscribe = subscribeSize(resizeComposer);
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); unsubscribe(); };
+  }, [resizeComposer]);
   useEffect(() => {
     localStorage.setItem("alter.theme", theme);
     const mq = window.matchMedia("(prefers-color-scheme: light)");
@@ -490,9 +515,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       .catch(() => setPr(null));
   }, [cwd]);
   useEffect(() => {
-    if (!active?.folder) return;
-    setFolder(active.folder);
-    localStorage.setItem("alter.folder", active.folder);
+    if (!active) return;
+    setFolder(active.folder || null);
+    if (active.folder) localStorage.setItem("alter.folder", active.folder);
+    else localStorage.removeItem("alter.folder");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
   // Open http(s) links in the default browser, never inside the app webview.
@@ -711,7 +737,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing) return;
+      if (e.defaultPrevented || e.isComposing || sizeShortcut(e)) return;
       if ((e.metaKey || e.ctrlKey) && e.key === "p") {
         e.preventDefault();
         showCommands(true);
@@ -748,11 +774,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const liveDraftRef = useRef({ input, attachments, quote });
   liveDraftRef.current = { input, attachments, quote };
   const paletteWasOpen = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (showPalette) paletteWasOpen.current = true;
     else if (paletteWasOpen.current) {
       paletteWasOpen.current = false;
-      if (view === "chat" && !finding) composerRef.current?.focus({ preventScroll: true });
+      if (view === "chat" && finding) scrollRef.current?.parentElement?.querySelector<HTMLInputElement>('input[aria-label="Find in chat"]')?.select();
+      else if (view === "chat") composerRef.current?.focus({ preventScroll: true });
+      else if (view === "settings") document.querySelector<HTMLButtonElement>('[aria-label="Settings"] nav [aria-current="page"]')?.focus();
     }
   }, [showPalette]);
   const shownChatRef = useRef(activeId);
@@ -1054,7 +1082,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const task = hand[2].trim();
       const transcript = hand[1]
         ? active.messages
-            .filter((m) => (m.role === "user" || m.role === "assistant") && m.content && !m.peer)
+            .filter((m) => (m.role === "user" || m.role === "assistant") && m.content && !m.peer && !m.peerPrompt && !m.sentTo && !m.hidden)
             .slice(-16)
             .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content.slice(0, 700)}`)
             .join("\n\n")
@@ -1164,11 +1192,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setAttachments([]);
     }
 
-    let convId = opts?.targetConvId ?? (opts?.forceNew ? null : activeId);
-    let freshConv = false;
+    let convId = targetId;
+    const parent = opts?.parentId ? conversations.find((c) => c.id === opts.parentId) : undefined;
+    const useDraft = !targetId && !opts?.parentId && !opts?.routineId;
+    const context = chatContext(useDraft ? undefined : destination ?? parent ?? {}, draftProjectId, activeProjectId, folder);
+    const freshConv = !convId;
     if (!convId) {
       convId = newId();
-      freshConv = true;
       const conv: Conversation = {
         id: convId,
         title: opts?.title ?? shown.slice(0, 40),
@@ -1177,14 +1207,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         connectionId: settings.activeConnectionId,
         model: settings.model,
         effort: settings.effort,
-        projectId: activeProjectId ?? draftProjectId ?? undefined, folder: folder ?? undefined,
+        ...context,
         routineId: opts?.routineId,
         parentId: opts?.parentId,
       };
       setConversations((prev) => [conv, ...prev]);
       if (!opts?.background) setActiveId(convId);
     }
-    const workDir = freshConv ? folder : opts?.folder ?? (conversations.find((c) => c.id === convId)?.folder || null);
+    const workDir = opts?.folder ?? context.folder ?? null;
 
     const cut = opts?.text === undefined && editAt && editAt.convId === convId ? editAt.idx : null;
     if (cut !== null) setEditAt(null);
@@ -1208,9 +1238,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     // Run them tool-free — they're excellent as chat + vision + coding models.
     const isGemini = /generativelanguage\.googleapis\.com/i.test(settings.baseUrl);
     const useTools = (mode === "auto" || mode === "ask") && !isGemini;
-    const proj = projects.find(
-      (p) => p.id === (conversations.find((c) => c.id === convId)?.projectId ?? activeProjectId)
-    );
+    const proj = projects.find((p) => p.id === context.projectId);
     const projectInstructions = proj?.instructions?.trim();
     const systemContent =
       buildSystemPrompt(memories, mode, skills, claudeSkills, settings.frappeTools) +
@@ -2404,7 +2432,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (sideChat) {
       const id = newId();
       setConversations((prev) => [
-        { id, title: text.slice(0, 40), messages: [], createdAt: Date.now(), connectionId: settings.activeConnectionId, model: settings.model, effort: settings.effort, projectId: activeProjectId ?? draftProjectId ?? undefined, folder: folder ?? undefined },
+        { id, title: text.slice(0, 40), messages: [], createdAt: Date.now(), connectionId: settings.activeConnectionId, model: settings.model, effort: settings.effort, ...chatContext(active ?? undefined, draftProjectId, activeProjectId, folder) },
         ...prev,
       ]);
       openChat(id);
@@ -2692,6 +2720,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   }, [conversations, streamingIds, autoBusy]);
   const nextHint = active && !input && !activeStreaming && !dictating ? nextHints[active.id] ?? "" : "";
+  useLayoutEffect(resizeComposer, [resizeComposer, input, dictating, nextHint]);
   const showSlash = input.startsWith("/") && !input.includes(" ") && !input.includes("\n");
   const slashMatches = showSlash
     ? slashCommands.filter((c) => c.cmd.startsWith(input.toLowerCase()))
@@ -2701,6 +2730,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setSlashIdx(0);
     c.run();
   };
+  const queueButton = activeStreaming && !readingFiles && (input.trim() || attachments.length > 0) && (
+    <button onClick={() => send()} className="shrink-0 rounded-md px-1.5 py-0.5 text-sm font-medium text-[var(--txt)] hover:bg-[var(--panel-2)]" title="Send after this turn finishes">Queue</button>
+  );
   const composerModel = missingConnection ? "Choose connection"
     : settings.model === "claude-code" ? "Claude Code"
     : settings.model === "codex" ? "Codex"
@@ -2793,13 +2825,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   return (
     <div className="alter-shell flex h-full bg-[var(--bg)] text-[var(--txt)]">
       {saveError && (
-        <div role="alert" className="fixed inset-x-4 top-10 z-[100] mx-auto max-w-xl rounded-xl border border-[var(--bd)] bg-[var(--modal)] p-3 text-sm shadow-lg">
+        <div role="alert" className="fixed inset-x-4 top-10 z-[100] mx-auto max-w-xl rounded-xl border border-[var(--bd)] bg-[var(--modal)] p-3 text-[0.9375rem] shadow-lg">
           <strong>Chat changes aren’t saved yet.</strong> Keep Alter open while it retries.
-          <div className="break-words text-xs text-[var(--txt-dim)]">{saveError}</div>
+          <div className="break-words text-sm text-[var(--txt-dim)]">{saveError}</div>
           <button className="mt-2 underline" onClick={() => void storage.retryChatSave()}>Retry save</button>
         </div>
       )}
-      {!hideSidebar && <Sidebar
+      <div className="contents" {...(view === "settings" || showPalette ? { inert: "" } : {})}>
+      <NavigationRail hidden={hideSidebar} toggle={toggleSidebar} create={() => openChat(null)}
+        switchChat={() => showCommands(true)} commands={() => showCommands()} settings={(tab) => setShowSettings(true, tab)} />
+      <Sidebar hidden={hideSidebar}
         conversations={conversations}
         activeId={view === "review" ? null : activeId}
         routines={routines}
@@ -2816,10 +2851,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         onNewIn={(projectId, dir) => {
           openChat(null);
           setDraftProjectId(projectId);
-          if (dir) {
-            setFolder(dir);
-            localStorage.setItem("alter.folder", dir);
-          }
+          setFolder(dir || null);
+          if (dir) localStorage.setItem("alter.folder", dir);
+          else localStorage.removeItem("alter.folder");
         }}
         onDelete={deleteConversation}
         onRename={(id, title) => updateConversation(id, (c) => ({ ...c, title }))}
@@ -2840,8 +2874,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           void invoke("bridge_dismiss", { runId: runId ?? null }).catch(() => {});
           setBgRuns((l) => l.filter((r) => (runId ? r.runId !== runId : !r.done)));
         }}
-        onOpenSettings={() => setShowSettings(true)}
-        onOpenRoutines={() => setShowSettings(true, "routines")}
         onOpenRuns={(id) => {
           if (runsRoutineId === id) return setRunsRoutineId(null);
           setRunsRoutineId(id);
@@ -2851,7 +2883,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const runs = conversations.filter((c) => (c.routineId ? c.routineId === id : c.title === `⏱ ${name}`));
           if (runs.length && !runs.some((c) => c.id === activeId)) openChat(runs[0].id);
         }}
-        onOpenPalette={() => showCommands()}
         reviewRuns={shownReviews}
         onHideReview={(name) => hideReviews([name])}
         reviewSelected={view === "review" ? reviewSel : null}
@@ -2860,7 +2891,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           setView("review");
           setReviewSel(name);
         }}
-      />}
+      />
 
       <main
         className="relative flex-1 flex flex-col min-w-0"
@@ -2889,7 +2920,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }}
       >
         {dropping && (
-          <div className="pointer-events-none absolute inset-3 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--txt-faint)] bg-[var(--bg)]/80 text-[15px] text-[var(--txt)]">
+          <div className="pointer-events-none absolute inset-3 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--txt-faint)] bg-[var(--bg)]/80 text-base text-[var(--txt)]">
             Drop to attach
           </div>
         )}
@@ -2911,53 +2942,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             onClose={() => setView("chat")}
           />
         )}
-        {view === "settings" && (
-          <SettingsPanel
-            settings={settings}
-            memories={memories}
-            projects={projects}
-            onProjectsChange={(p) => {
-              setProjects(p);
-              if (activeProjectId && !p.some((x) => x.id === activeProjectId)) selectProject(null);
-            }}
-            onSave={(s) => {
-              setSettings(s);
-              storage.saveSettings(s);
-            }}
-            onDeleteMemory={(id) => setMemories((prev) => prev.filter((m) => m.id !== id))}
-            onAddMemory={(text) => setMemories((prev) => [...prev, { id: newId(), text, createdAt: Date.now() }])}
-            onEditMemory={(id, text) => setMemories((prev) => prev.map((m) => (m.id === id ? { ...m, text } : m)))}
-            onImportMemories={(texts) =>
-              setMemories((prev) => [...prev, ...texts.map((text) => ({ id: newId(), text, createdAt: Date.now() }))])
-            }
-            skills={skills}
-            onSkillsChange={setSkills}
-            routines={routines}
-            onRoutinesChange={setRoutines}
-            onRunRoutine={(r) => {
-              setView("chat");
-              void send({ text: r.prompt, forceNew: true, title: `⏱ ${r.name}`, routineId: r.id });
-            }}
-            parseRoutine={parseRoutine}
-            onClose={() => setView("chat")}
-            initialTab={settingsTab}
-            projectsInitialId={settingsProjectId}
-          />
-        )}
         <header
           data-tauri-drag-region
-          className={`flex items-center gap-2 h-12 pr-3 shrink-0 ${hideSidebar ? "pl-20" : "pl-3"}`}
+          className={`flex items-center gap-2 h-12 pr-3 shrink-0 ${hideSidebar ? "pl-10" : "pl-4"}`}
         >
-          <button
-            onClick={toggleSidebar}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
-            title={`${hideSidebar ? "Show" : "Hide"} sidebar (⌘\\)`}
-            aria-label={hideSidebar ? "Show sidebar" : "Hide sidebar"}
-          >
-            <IconSidebar />
-          </button>
           <ChatPopover key={activeId} label="Chat folder and project" position="below" trigger={
-            <span className="truncate pr-4 text-sm font-medium text-[var(--txt)]">{active?.title || "New chat"}<Chevron /></span>
+            <span className="truncate pr-4 text-base font-medium text-[var(--txt)]">{active?.title || "New chat"}<Chevron /></span>
           }>
             {(close) => <>
               <button onClick={() => { close(); void chooseFolder(); }} title={cwd ?? "Attach a working folder"} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
@@ -2980,7 +2970,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               </label>}
             </>}
           </ChatPopover>
-          {cwd && !compactSplit && <span className="flex min-w-0 max-w-[30%] items-center gap-1.5 text-xs text-[var(--txt-faint)] pointer-events-none">
+          {cwd && !compactSplit && <span className="flex max-[900px]:hidden min-w-0 max-w-[30%] items-center gap-1.5 text-sm text-[var(--txt-faint)] pointer-events-none">
             <IconFolder /><span className="truncate">{cwd.split("/").pop()}</span>
           </span>}
           <div className="flex-1" />
@@ -2994,7 +2984,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 }
                 setBrowserPane(open);
               }}
-              className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors ${browserPane ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"}`}
+              className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-medium transition-colors ${browserPane ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"}`}
               title={browserPane ? "Close the agent browser" : "Open the agent browser beside this chat"}
               aria-pressed={browserPane}
               aria-label="Browser"
@@ -3034,8 +3024,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           {!active || (active.messages.length === 0 && !scheduled.some((x) => x.convId === active.id)) ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-8">
               <Logo size={32} />
-              <h1 className="mt-5 text-[28px] font-semibold tracking-tight text-[var(--txt)]">{cwd ? `Work in ${cwd.split("/").pop()}` : "What would you like to work on?"}</h1>
-              <p className="mt-2 text-[15px] text-[var(--txt-faint)] max-w-md break-all leading-relaxed">
+              <h1 className="mt-5 text-[1.75rem] font-semibold tracking-tight text-[var(--txt)]">{cwd ? `Work in ${cwd.split("/").pop()}` : "What would you like to work on?"}</h1>
+              <p className="mt-2 text-base text-[var(--txt-faint)] max-w-md break-all leading-relaxed">
                 {setupNeeded ? "Connect a model to start your first chat." : cwd ? cwd : "Attach a folder to work with local files, or start a chat below."}
               </p>
               {!setupNeeded ? (
@@ -3044,7 +3034,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     <button
                       key={s}
                       onClick={() => send({ text: s })}
-                      className="rounded-full border border-[var(--bd)] bg-[var(--panel)] hover:bg-[var(--panel-2)] px-3.5 py-1.5 text-[13px] text-[var(--txt)] transition-colors"
+                      className="rounded-full border border-[var(--bd)] bg-[var(--panel)] hover:bg-[var(--panel-2)] px-3.5 py-1.5 text-[0.9375rem] text-[var(--txt)] transition-colors"
                     >
                       {s}
                     </button>
@@ -3053,7 +3043,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               ) : (
                 <button
                   onClick={() => setShowSettings(true, "connections")}
-                  className="mt-7 rounded-xl text-white bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 text-sm font-medium shadow-lg shadow-indigo-950/40 transition-colors"
+                  className="mt-7 rounded-xl text-white bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 text-[0.9375rem] font-medium shadow-lg shadow-indigo-950/40 transition-colors"
                 >
                   {setupNeeded}
                 </button>
@@ -3065,7 +3055,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 <div
                   data-sel-menu
                   style={{ left: selMenu.x, top: selMenu.y - 8 }}
-                  className="fixed z-30 flex -translate-x-1/2 -translate-y-full items-center overflow-hidden rounded-lg border border-[var(--bd)] bg-[var(--modal)] text-[13px] shadow-xl"
+                  className="fixed z-30 flex -translate-x-1/2 -translate-y-full items-center overflow-hidden rounded-lg border border-[var(--bd)] bg-[var(--modal)] text-[0.9375rem] shadow-xl"
                 >
                   <button onClick={() => replyTo(selMenu.text, true)} className="px-3 py-1.5 text-[var(--txt)] hover:bg-[var(--panel-2)]">
                     Start a side chat
@@ -3081,13 +3071,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 item.kind === "tools" ? (
                   <ToolSteps key={item.key} lines={item.lines} live={item.live} />
                 ) : item.kind === "stopped" ? (
-                  <p key={item.key} className="text-xs text-[var(--txt-faint)]">No reply</p>
+                  <p key={item.key} className="text-sm text-[var(--txt-faint)]">No reply</p>
                 ) : ((m, i) =>
                   m.handoff ? (
                   <div key={i} className={`flex justify-center ${fadeIn(i)}`}>
                     <button
                       onClick={() => openChat(m.handoff!.id)}
-                      className="max-w-[85%] rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-3 py-2 text-left text-[12px] leading-[1.5] text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)]"
+                      className="max-w-[85%] rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-3 py-2 text-left text-sm leading-[1.5] text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)]"
                     >
                       <span className="text-[var(--txt)]">Handoff finished · {m.handoff.title.replace(/^↳\s*/, "")}</span>
                       {m.handoff.summary && <span className="mt-0.5 block">{m.handoff.summary}</span>}
@@ -3109,7 +3099,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             ) : (
                               <div
                                 key={a.id}
-                                className="flex items-center gap-1.5 rounded-lg bg-[var(--user-bubble)] px-2.5 py-1.5 text-xs text-[var(--txt)]"
+                                className="flex items-center gap-1.5 rounded-lg bg-[var(--user-bubble)] px-2.5 py-1.5 text-sm text-[var(--txt)]"
                               >
                                 <span>📄</span>
                                 <span className="font-mono truncate max-w-[140px]">{a.name}</span>
@@ -3119,20 +3109,20 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         </div>
                       )}
                       {m.content && (
-                        <div className="ml-auto w-fit max-w-full rounded-xl bg-[var(--user-bubble)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere]">
+                        <div className="ml-auto w-fit max-w-full rounded-xl bg-[var(--user-bubble)] px-4 py-2.5 text-base leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere]">
                           {m.quote && (
-                            <div className="mb-2 line-clamp-3 border-l-2 border-[var(--bd)] pl-2.5 text-[12px] text-[var(--txt-dim)]">{m.quote}</div>
+                            <div className="mb-2 line-clamp-3 border-l-2 border-[var(--bd)] pl-2.5 text-sm text-[var(--txt-dim)]">{m.quote}</div>
                           )}
                           {m.content}
                         </div>
                       )}
                       {m.peer && (
-                        <p className="mt-1 text-right text-[11px] text-[var(--txt-faint)]">
+                        <p className="mt-1 text-right text-[0.8125rem] text-[var(--txt-faint)]">
                           → {m.peer.name}{m.peer.status ? ` · ${m.peer.status}` : ""}
                         </p>
                       )}
                       {m.failed && (
-                        <p className="mt-1 flex justify-end gap-2 text-right text-[11px] text-red-400">
+                        <p className="mt-1 flex justify-end gap-2 text-right text-[0.8125rem] text-red-400">
                           <span className="min-w-0">Failed · {m.failed}</span>
                           {!activeStreaming && i === active.messages.map((x) => x.role === "user" && !x.hidden).lastIndexOf(true) && (
                             <button onClick={() => retryFailed(i)} className="shrink-0 underline hover:text-red-300">
@@ -3144,14 +3134,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       <div className="flex justify-end gap-3 select-none">
                         <button
                           onClick={() => branchFrom(i)}
-                          className="mt-1 text-[11px] text-[var(--txt-faint)] hover:text-[var(--txt)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                          className="mt-1 text-[0.8125rem] text-[var(--txt-faint)] hover:text-[var(--txt)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                           title="Fork a new chat from here (keeps this one)"
                         >
                           Branch
                         </button>
                         <button
                           onClick={() => editMessage(i)}
-                          className="mt-1 text-[11px] text-[var(--txt-faint)] hover:text-[var(--txt)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                          className="mt-1 text-[0.8125rem] text-[var(--txt-faint)] hover:text-[var(--txt)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                           title="Edit this message (replaces the rest of this chat)"
                         >
                           Edit
@@ -3162,11 +3152,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 ) : (
                   <div key={i} className={`group [transform:translateZ(0)] ${fadeIn(i)}`} data-role="assistant" data-chat-message="assistant">
                     <div className="min-w-0">
-                      {m.peer && <p className="mb-1 text-[11px] text-[var(--txt-faint)]">From {m.peer.name}</p>}
+                      {m.peer && <p className="mb-1 text-[0.8125rem] text-[var(--txt-faint)]">From {m.peer.name}</p>}
                       {m.peer && m.attachments?.map((a) => a.kind === "image" ? (
                         <AttachmentImage key={a.id} a={a} onPreview={setPreview} className="mb-2 h-24 max-w-full cursor-zoom-in rounded-lg object-contain" />
                       ) : (
-                        <details key={a.id} className="mb-2 text-sm">
+                        <details key={a.id} className="mb-2 text-[0.9375rem]">
                           <summary className="cursor-pointer break-all">{a.name}</summary>
                           <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words">{a.text}</pre>
                         </details>
@@ -3175,7 +3165,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         <ResumeButton
                           convId={active.id}
                           text={m.content}
-                          cls="mb-2 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-2.5 py-1 text-[12px] text-[var(--txt)] hover:bg-[var(--panel-2)]"
+                          cls="mb-2 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-2.5 py-1 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)]"
                         />
                       )}
                       {m.content ? (
@@ -3185,7 +3175,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             <MediaStrip text={m.content} base={active.folder || undefined} onPreview={setPreview} />
                           )}
                           {m.sentTo && (
-                            <p className="mt-1 text-[11px] text-[var(--txt-faint)]">
+                            <p className="mt-1 text-[0.8125rem] text-[var(--txt-faint)]">
                               → {m.sentTo.name}{m.sentTo.status ? ` · ${m.sentTo.status}` : ""}
                             </p>
                           )}
@@ -3196,7 +3186,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         {m.needsClaudeCode && ccConn && (
                           <button
                             onClick={() => retryOnClaudeCode(i)}
-                            className="mt-2 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-[12px] text-[var(--txt)] hover:bg-[var(--panel-2)]"
+                            className="mt-2 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)]"
                           >
                             Retry on Claude Code
                           </button>
@@ -3212,7 +3202,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                                 () => setInfo("Couldn't copy to the clipboard."),
                               );
                             }}
-                            className={`text-[11px] text-[var(--txt-faint)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100 transition-opacity ${copiedIdx === i ? "opacity-100" : "opacity-0"}`}
+                            className={`text-[0.8125rem] text-[var(--txt-faint)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100 transition-opacity ${copiedIdx === i ? "opacity-100" : "opacity-0"}`}
                           >
                             {copiedIdx === i ? "Copied" : "Copy"}
                           </button>
@@ -3220,7 +3210,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             <button
                               key={k}
                               onClick={() => setArtifact(a)}
-                              className="flex items-center gap-1 rounded-md border border-[var(--bd)] bg-[var(--panel)] px-2 py-0.5 text-[11px] text-[var(--txt)] hover:bg-[var(--panel-2)] transition-colors"
+                              className="flex items-center gap-1 rounded-md border border-[var(--bd)] bg-[var(--panel)] px-2 py-0.5 text-[0.8125rem] text-[var(--txt)] hover:bg-[var(--panel-2)] transition-colors"
                             >
                               ⧉ Preview {a.lang}
                             </button>
@@ -3235,8 +3225,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               {activeId &&
                 (active?.queue ?? []).map((q, k) => (
                   <div key={`q${k}`} className="flex justify-end animate-fade-up">
-                    <div className="max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap text-[var(--txt-dim)] [transform:translateZ(0)]">
-                      <span className="mb-0.5 flex items-center justify-between gap-3 text-[11px] text-[var(--txt-faint)]">
+                    <div className="max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-base leading-[1.5] whitespace-pre-wrap text-[var(--txt-dim)] [transform:translateZ(0)]">
+                      <span className="mb-0.5 flex items-center justify-between gap-3 text-[0.8125rem] text-[var(--txt-faint)]">
                         {activeStreaming ? "Queued until this turn finishes" : "Choose a connection to send this message"}
                         {activeStreaming && k === 0 && (
                           <button type="button" className="text-[var(--txt)] underline" onClick={() => interrupt(activeId)} title="Interrupt the current turn and send this message">Send now</button>
@@ -3261,8 +3251,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 .filter((x) => x.convId === activeId)
                 .map((item) => (
                   <div key={item.id} className="flex justify-end animate-fade-up">
-                    <div className="max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap text-[var(--txt-dim)] [transform:translateZ(0)]">
-                      <span className="mb-0.5 flex items-center justify-between gap-3 text-[11px] text-[var(--txt-faint)]">
+                    <div className="max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-base leading-[1.5] whitespace-pre-wrap text-[var(--txt-dim)] [transform:translateZ(0)]">
+                      <span className="mb-0.5 flex items-center justify-between gap-3 text-[0.8125rem] text-[var(--txt-faint)]">
                         {item.at <= Date.now() ? "Sends when this turn finishes" : `Sends ${whenLabel(item.at)}`}
                         {item.peer && <span className="normal-case tracking-normal">→ {item.peer.name}</span>}
                         <span className="flex items-center gap-2.5 normal-case tracking-normal">
@@ -3311,7 +3301,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   atBottomRef.current = true;
                   el.scrollTo({ top: el.scrollHeight, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
                 }}
-                className="absolute -top-11 left-1/2 z-10 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-[var(--bd)] bg-[var(--panel)] text-[15px] text-[var(--txt-dim)] shadow-md hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+                className="absolute -top-11 left-1/2 z-10 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-[var(--bd)] bg-[var(--panel)] text-base text-[var(--txt-dim)] shadow-md hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
                 title="Scroll to the latest message"
                 aria-label="Scroll to bottom"
               >
@@ -3322,7 +3312,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               const [fact, ...rest] = memorySuggestions[activeId];
               const dismiss = () => setMemorySuggestions((prev) => ({ ...prev, [activeId]: rest }));
               return (
-                <div className="mb-2 flex items-center gap-2 rounded-xl bg-[var(--panel)] px-3 py-2 text-xs">
+                <div className="mb-2 flex items-center gap-2 rounded-xl bg-[var(--panel)] px-3 py-2 text-sm">
                   <div className="min-w-0 flex-1">
                     <strong>Remember across chats?</strong>
                     <p className="max-h-24 overflow-auto whitespace-pre-wrap break-words text-[var(--txt-dim)]">{fact}</p>
@@ -3336,7 +3326,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               );
             })()}
             {((activeId && convErrors[activeId]) || error) && (
-              <div className="mb-2 flex items-center gap-2 rounded-lg border border-red-900/60 bg-red-950/50 px-3 py-2 text-xs text-red-300">
+              <div className="mb-2 flex items-center gap-2 rounded-lg border border-red-900/60 bg-red-950/50 px-3 py-2 text-sm text-red-300">
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{(activeId && convErrors[activeId]) || error}</span>
                 {activeId && (
                   <ResumeButton
@@ -3393,7 +3383,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               </div>
             )}
             {((activeId && convInfos[activeId]) || info) && (
-              <div className="mb-2 flex items-center gap-2 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-2 text-xs text-[var(--txt-dim)]">
+              <div className="mb-2 flex items-center gap-2 rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--txt-dim)]">
                 <span className="min-w-0 flex-1">{(activeId && convInfos[activeId]) || info}</span>
                 {activeId && !activeStreaming && convInfos[activeId]?.startsWith("Paused ") && (
                   <button className="font-medium text-[var(--txt)] hover:underline" onClick={() => void send({ text: "Continue from the latest results without repeating completed work." })}>Resume</button>
@@ -3411,7 +3401,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               </div>
             )}
             {editAt && editAt.convId === activeId && (
-              <div className="mb-2 flex items-center gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-1.5 text-[12px] text-[var(--txt-dim)]">
+              <div className="mb-2 flex items-center gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-1.5 text-sm text-[var(--txt-dim)]">
                 <span className="min-w-0 flex-1">Editing an earlier message. Sending it replaces that message and everything after it.</span>
                 <button
                   onClick={() => {
@@ -3426,7 +3416,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               </div>
             )}
             {quote && (
-              <div className="mb-2 flex items-start gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-1.5 text-[12px] text-[var(--txt-dim)]">
+              <div className="mb-2 flex items-start gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-1.5 text-sm text-[var(--txt-dim)]">
                 <span className="shrink-0 text-[var(--txt-faint)]">Replying to</span>
                 <span className="line-clamp-2 min-w-0 flex-1 border-l-2 border-[var(--bd)] pl-2">{quote}</span>
                 <button onClick={() => setQuote(null)} className="shrink-0 text-[var(--txt-faint)] hover:text-[var(--txt)]" title="Drop the quote">
@@ -3453,14 +3443,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 return t === x.desc ? "" : t;
               };
               return (
-                <div className="mb-1.5 px-1 text-[12px]">
+                <div className="mb-1.5 px-1 text-sm">
                   <button
                     aria-expanded={agentsOpen}
                     onClick={() => setAgentsOpen((v) => !v)}
                     className="flex max-w-full items-center gap-2 text-left text-[var(--txt-dim)] hover:text-[var(--txt)]"
                   >
                     <span className={`h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt-dim)] ${live.length ? "animate-pulse" : ""}`} />
-                    <span className="shrink-0">
+                    <span className="min-w-0">
                       Agents · {live.length} running · {list.filter((x) => x.status === "completed").length} completed
                       {list.some((x) => x.status === "stopped") && " · " + list.filter((x) => x.status === "stopped").length + " stopped"}
                       {list.some((x) => x.status === "failed") && " · " + list.filter((x) => x.status === "failed").length + " failed"}
@@ -3490,7 +3480,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               const blocked = plan.filter((p) => p.status === "blocked").length;
               const mark = { done: "✓", in_progress: "●", pending: "○", blocked: "!" } as const;
               return (
-                <div className="mb-1 rounded-lg bg-[var(--panel)] text-[12px]">
+                <div className="mb-1 rounded-lg bg-[var(--panel)] text-sm">
                   <div className="flex items-center gap-2 px-2.5 py-1.5">
                     <button onClick={() => setPlanOpen((v) => !v)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
                       <span className="shrink-0 text-[var(--txt)]">
@@ -3538,13 +3528,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             {active?.parentId && conversations.some((c) => c.id === active.parentId) && (
               <button
                 onClick={() => openChat(active.parentId!)}
-                className="mb-2 flex w-fit items-center gap-1.5 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-1 text-[11px] text-[var(--txt-dim)] hover:text-[var(--txt)]"
+                className="mb-2 flex w-fit items-center gap-1.5 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-1 text-[0.8125rem] text-[var(--txt-dim)] hover:text-[var(--txt)]"
               >
                 Handed off from {conversations.find((c) => c.id === active.parentId)?.title}
               </button>
             )}
             {active?.peer && (
-              <div className="mb-2 flex w-fit max-w-full items-center gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-1 text-[11px] text-[var(--txt-dim)]">
+              <div className="mb-2 flex w-fit max-w-full items-center gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-1 text-[0.8125rem] text-[var(--txt-dim)]">
                 <span className="min-w-0 truncate" title={active.peer.name}>→ {active.peer.name}</span>
                 <button
                   disabled={!active.peer.pid}
@@ -3596,16 +3586,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               const elapsed = Math.max(0, Math.floor((now - (job?.since ?? now)) / 1000));
               const duration = elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${String(elapsed % 60).padStart(2, "0")}s`;
               return (
-                <div className="mb-1 flex min-w-0 items-center gap-2 px-2 py-1.5 text-xs text-[var(--txt-dim)]">
+                <div className="mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-2 py-1.5 text-sm text-[var(--txt-dim)]">
                   <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-indigo-500" />
-                  <span role="status" aria-live="polite" className="min-w-0 flex-1 truncate" title={status}>{status}</span>
+                  <span role="status" aria-live="polite" className="min-w-0 flex-[1_1_8rem] truncate" title={status}>{status}</span>
                   {!ask && quiet >= 60 && <span className="shrink-0 text-amber-500">No update for {Math.floor(quiet / 60)}m</span>}
                   <span aria-hidden="true" className="shrink-0 tabular-nums">{job?.steps ? `${job.steps} ${job.steps === 1 ? "step" : "steps"} · ` : ""}{duration}</span>
+                  {compactSplit && queueButton}
                 </div>
               );
             })()}
             <div className="chat-composer rounded-[20px] border border-[var(--bd)] bg-[var(--composer)] transition-colors">
-              {readingFiles > 0 && <p role="status" className="px-4 pt-2 text-xs text-[var(--txt-dim)]">Reading attachment…</p>}
+              {readingFiles > 0 && <p role="status" className="px-4 pt-2 text-sm text-[var(--txt-dim)]">Reading attachment…</p>}
               {attachments.length > 0 && (
                 <div className="flex flex-wrap gap-2 px-3 pt-3">
                   {attachments.map((a) => (
@@ -3617,14 +3608,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           className="h-14 w-14 rounded-lg object-cover border border-[var(--bd)] cursor-zoom-in hover:opacity-90 transition-opacity"
                         />
                       ) : (
-                        <div className="flex h-14 items-center gap-1.5 rounded-lg bg-[var(--panel)] border border-[var(--bd)] px-2.5 text-xs text-[var(--txt)]">
+                        <div className="flex h-14 items-center gap-1.5 rounded-lg bg-[var(--panel)] border border-[var(--bd)] px-2.5 text-sm text-[var(--txt)]">
                           <span>📄</span>
                           <span className="font-mono truncate max-w-[100px]">{a.name}</span>
                         </div>
                       )}
                       <button
                         onClick={() => removeAttachment(a.id)}
-                        className="absolute -top-1.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-zinc-700 text-[var(--txt)] text-[10px] hover:bg-zinc-600"
+                        className="absolute -top-1.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-zinc-700 text-[var(--txt)] text-[0.8125rem] hover:bg-zinc-600"
                         title="Remove"
                       >
                         ×
@@ -3656,12 +3647,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       }`}
                     >
                       <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${p.status === "busy" ? "bg-amber-400" : "bg-green-500"}`} />
-                      <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--txt)]">{p.name || `session ${p.pid}`}</span>
-                      <span className="truncate font-mono text-[11px] text-[var(--txt-faint)]">{p.cwd.replace(/^\/Users\/[^/]+/, "~")}</span>
+                      <span className="min-w-0 flex-1 truncate text-[0.9375rem] text-[var(--txt)]">{p.name || `session ${p.pid}`}</span>
+                      <span className="truncate font-mono text-[0.8125rem] text-[var(--txt-faint)]">{p.cwd.replace(/^\/Users\/[^/]+/, "~")}</span>
                     </button>
                   ))}
                   {!peerMatches.length && (
-                    <p className="px-3 py-2 text-[13px] text-[var(--txt-faint)]">
+                    <p className="px-3 py-2 text-[0.9375rem] text-[var(--txt-faint)]">
                       {peers.length ? "No running Claude Code session matches that name." : "No Claude Code sessions are running. Start one in Claude Code, then pick it here."}
                     </p>
                   )}
@@ -3681,8 +3672,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         k === slashIdx % slashMatches.length ? "bg-[var(--panel-2)]" : "hover:bg-[var(--panel)]"
                       }`}
                     >
-                      <span className="min-w-24 shrink-0 whitespace-nowrap text-sm font-medium text-[var(--txt)]">{c.cmd}</span>
-                      <span className="min-w-0 truncate text-xs text-[var(--txt-dim)]" title={c.desc}>{c.desc}</span>
+                      <span className="min-w-24 shrink-0 whitespace-nowrap text-[0.9375rem] font-medium text-[var(--txt)]">{c.cmd}</span>
+                      <span className="min-w-0 truncate text-sm text-[var(--txt-dim)]" title={c.desc}>{c.desc}</span>
                     </button>
                   ))}
                 </div>
@@ -3692,7 +3683,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <div
                     ref={overlayRef}
                     aria-hidden
-                    className="pointer-events-none absolute inset-0 px-4 pt-3.5 pb-1 text-[14px] leading-[1.5] whitespace-pre-wrap break-words"
+                    className="pointer-events-none absolute inset-0 px-4 pt-3.5 pb-1 text-base leading-[1.5] whitespace-pre-wrap break-words"
                   >
                     <span className="invisible">{input}</span>
                     {dictating ? (
@@ -3703,7 +3694,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     ) : (
                       <span className="text-[var(--txt-faint)]">
                         {nextHint}
-                        <span className="ml-2 rounded border border-[var(--bd)] px-1 text-[10px]">Tab</span>
+                        <span className="ml-2 rounded border border-[var(--bd)] px-1 text-[0.8125rem]">Tab</span>
                       </span>
                     )}
                   </div>
@@ -3779,10 +3770,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 placeholder={dictating || nextHint ? "" : active?.peer ? `Message ${active.peer.name}` : activeStreaming ? "Add a follow-up…" : "Ask Alter anything…"}
                 aria-label="Message Alter"
                 title="Type / for commands or @ for a Claude Code session"
-                className="relative w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[14px] leading-[1.5] focus:outline-none placeholder:text-[var(--txt-faint)]"
+                className="relative w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-base leading-[1.5] focus:outline-none placeholder:text-[var(--txt-faint)]"
               />
               </div>
-              <div className="flex min-w-0 items-center gap-1 px-2.5 pb-2.5 text-[13px]">
+              <div className="relative flex min-w-0 items-center gap-0.5 px-2 pb-2.5 text-[0.9375rem]">
                 <ChatPopover trigger={<IconPlus />} position="left" label="Attach or schedule">
                   {(close) => <>
                     <button onClick={() => { close(); fileInputRef.current?.click(); }}
@@ -3797,6 +3788,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </>}
                 </ChatPopover>
                 <ComposerSelect
+                  fixedWidth
                   value={settings.mode ?? "auto"}
                   onChange={(v) => {
                     const s = { ...settings, mode: v as typeof settings.mode };
@@ -3815,7 +3807,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 <div className="flex-1" />
 
                 <ChatPopover label="Model and reasoning" position="right" trigger={
-                  <span className="max-w-[190px] truncate pr-4 font-medium">{composerModel}<Chevron /></span>
+                  <span title={composerModel} className="max-w-[190px] truncate pr-4 font-medium">{composerModel}<Chevron /></span>
                 }>
                   {() => <div className="model-options">
                     <div className="model-option"><span>Connection</span>
@@ -3870,7 +3862,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <button title={settings.model} onClick={() => setShowSettings(true, "connections")} className="min-w-0 truncate rounded-lg px-2 py-1 font-medium hover:bg-[var(--panel)]">{settings.model || "Configure…"}</button>}
                 </div>
                 {isCodexUrl(settings.baseUrl) && catalogStatus !== "ready" && (
-                  <span role="status" className="px-1 text-xs text-[var(--txt-dim)]">
+                  <span role="status" className="px-1 text-sm text-[var(--txt-dim)]">
                     {catalogStatus === "loading" ? "Loading models…" : <>
                       {catalogStatus === "empty" ? "No models returned." : "Couldn’t load models."}{" "}
                       <button className="underline" onClick={() => retryCatalog((n) => n + 1)}>Retry</button>
@@ -3900,7 +3892,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   const hot = pct != null && pct >= 80;
                   return (
                     <div className="model-option border-t border-[var(--bd-soft)]"><span>Context</span><span
-                      className={`ml-1 shrink-0 text-[12px] tabular-nums ${hot ? "text-amber-500" : "text-[var(--txt-faint)]"}`}
+                      className={`ml-1 min-w-0 text-right text-[0.8125rem] tabular-nums ${hot ? "text-amber-500" : "text-[var(--txt-faint)]"}`}
                       title={window ? `${used.toLocaleString()} of ${window.toLocaleString()} context tokens` : "Context tokens"}
                     >
                       {active.lastTokens ? "" : "~"}
@@ -3923,9 +3915,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     }}
                   />
                 )}
-                {activeStreaming && !readingFiles && (input.trim() || attachments.length > 0) && (
-                  <button onClick={() => send()} className="rounded-md px-2 py-1 hover:bg-[var(--panel-2)]" title="Send after this turn finishes">Queue</button>
-                )}
+                {!compactSplit && queueButton}
                 {activeStreaming ? (
                   <button
                     onClick={stop}
@@ -3990,6 +3980,41 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         );
       })()}
 
+      </div>
+      {view === "settings" && (
+        <SettingsPanel
+          settings={settings}
+          memories={memories}
+          projects={projects}
+          onProjectsChange={(p) => {
+            setProjects(p);
+            if (activeProjectId && !p.some((x) => x.id === activeProjectId)) selectProject(null);
+          }}
+          onSave={(s) => {
+            setSettings(s);
+            storage.saveSettings(s);
+          }}
+          onDeleteMemory={(id) => setMemories((prev) => prev.filter((m) => m.id !== id))}
+          onAddMemory={(text) => setMemories((prev) => [...prev, { id: newId(), text, createdAt: Date.now() }])}
+          onEditMemory={(id, text) => setMemories((prev) => prev.map((m) => (m.id === id ? { ...m, text } : m)))}
+          onImportMemories={(texts) =>
+            setMemories((prev) => [...prev, ...texts.map((text) => ({ id: newId(), text, createdAt: Date.now() }))])
+          }
+          skills={skills}
+          onSkillsChange={setSkills}
+          routines={routines}
+          onRoutinesChange={setRoutines}
+          onRunRoutine={(r) => {
+            setView("chat");
+            void send({ text: r.prompt, forceNew: true, title: `⏱ ${r.name}`, routineId: r.id });
+          }}
+          parseRoutine={parseRoutine}
+          onClose={() => setView("chat")}
+          tab={settingsTab}
+          setTab={setSettingsTab}
+          projectsInitialId={settingsProjectId}
+        />
+      )}
       {preview && (
         <div
           className="fixed inset-0 z-30 flex items-center justify-center bg-black/85 p-10 animate-fade-up"
