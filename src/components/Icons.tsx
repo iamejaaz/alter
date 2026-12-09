@@ -150,3 +150,9 @@ export const IconReload = () => (
     <path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6" />
   </svg>
 );
+
+export const IconPencil = () => (
+  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5" {...s}>
+    <path d="m15 5 4 4M3 21l1-5L17 3a2.83 2.83 0 0 1 4 4L8 20Z" />
+  </svg>
+);

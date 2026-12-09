@@ -12,6 +12,8 @@ The left rail keeps the sidebar toggle, chat switcher, Routines, Skills, command
 
 Long code blocks show the first 15 lines. Use **Show more** to expand the block and **Show less** to collapse it again. In a narrow preview pane, use the **Preview** and **Code** tabs at the top to switch views.
 
+Hover over a sent message or use Tab to reach the pencil button. Choose **Edit message** to bring its text and attachments back into the composer. Sending the edit replaces that message and everything after it. Cancel keeps the conversation intact.
+
 ## Navigate chats
 
 Use **Cmd P** to switch chats. Chats waiting for your input appear first. Type to filter, then use the arrow keys and Enter. Returning to a chat restores your reading position while Alter is open.

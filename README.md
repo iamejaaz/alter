@@ -21,7 +21,7 @@ Alter is a native desktop chat app built on Tauri, so it is a few MB and light o
 - Streaming markdown with syntax-highlighted code, KaTeX math, tables and collapsible details, in light and dark themes.
 - **Esc interrupts** the current turn at its next step and keeps everything done so far in the chat. Typing while a turn runs queues the message and delivers it at the next step, the same way Claude Code does.
 - Attach images (persisted to disk), PDFs and text files. Drag and drop or paste.
-- Branch a chat, regenerate, edit messages, export to Markdown, search across chats, pin favourites.
+- Regenerate replies, edit messages, export to Markdown, search across chats, pin favourites.
 - Artifacts: HTML and SVG the assistant produces open in a sandboxed side panel.
 
 **Agent**

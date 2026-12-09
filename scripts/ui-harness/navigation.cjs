@@ -38,6 +38,10 @@ const assert = require("node:assert/strict");
         localStorage.setItem("alter.settings", JSON.stringify({...settings, frappeTools: true, reviewServerProfile: "fixture"}));
         localStorage.setItem("alter.routines", JSON.stringify([{id:"test",name:"Daily checks",enabled:false,lastRun:null,prompt:"Status",everyMinutes:60}]));
         localStorage.setItem("alter.runsWidth", "520");
+        window.__HARNESS_CHATS__[0].messages[0].attachments = [{
+          id: "sample-image", kind: "image", name: "sample.png",
+          dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+        }];
         window.__HARNESS_CHATS__[1].unread = true;
         window.__HARNESS_CHATS__[1].title = "Complete MadaniERP Pull Request";
         window.__HARNESS_CHATS__[1].folder = "/projects/ERP v15 with a very long folder name for testing";
@@ -119,6 +123,17 @@ const assert = require("node:assert/strict");
     await search.press("Enter");
     await chat.waitFor();
     assert.equal(await project.getAttribute("aria-expanded"), "true");
+    const message = page.locator('[data-chat-message="user"]').first();
+    await message.hover();
+    assert.equal(await button("Branch", message).count(), 0);
+    const edit = button("Edit message", message);
+    assert.equal(await edit.locator("svg").count(), 1);
+    assert.equal(await edit.innerText(), "");
+    await edit.click();
+    assert.equal(await box.inputValue(), await message.innerText().then((text) => text.trim()));
+    await page.locator(".chat-composer").getByAltText("sample.png").waitFor();
+    await button("Cancel").click();
+    await message.getByAltText("sample.png").waitFor();
     const code = page.locator(".code-box").filter({ has: button("Show more") }).locator("pre code").first();
     await code.waitFor();
     assert.ok(await code.evaluate((el) => Math.abs(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight) - 15) < 0.1));

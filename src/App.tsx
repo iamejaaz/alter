@@ -23,7 +23,7 @@ import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
 import RunsPanel from "./components/RunsPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
-import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconFolder, IconPaperclip, IconPlus, IconSidebar } from "./components/Icons";
+import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconFolder, IconPaperclip, IconPencil, IconPlus, IconSidebar } from "./components/Icons";
 
 function extractArtifacts(content: string): ArtifactType[] {
   const arts: ArtifactType[] = [];
@@ -1919,27 +1919,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setAttachments(m.attachments ?? []);
   };
 
-  // Fork a new chat from this turn, leaving the original untouched.
-  const branchFrom = (idx: number) => {
-    if (!active) return;
-    const m = active.messages[idx];
-    if (m.role !== "user") return;
-    const conv: Conversation = {
-      id: newId(),
-      title: `${active.title} ↳`,
-      messages: active.messages.slice(0, idx),
-      createdAt: Date.now(),
-      connectionId: active.connectionId,
-      model: active.model,
-      effort: active.effort,
-      projectId: active.projectId,
-      folder: active.folder,
-    };
-    draftsRef.current[conv.id] = { input: m.content, attachments: m.attachments ?? [], quote: null };
-    setConversations((prev) => [conv, ...prev]);
-    setActiveId(conv.id);
-  };
-
   const conversationMarkdown = (c: Conversation) =>
     `# ${c.title}\n\n` +
     c.messages
@@ -2976,22 +2955,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           )}
                         </p>
                       )}
-                      <div className="flex justify-end gap-3 select-none">
-                        <button
-                          onClick={() => branchFrom(i)}
-                          className="mt-1 text-xs text-[var(--txt-faint)] hover:text-[var(--txt)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-                          title="Fork a new chat from here (keeps this one)"
-                        >
-                          Branch
-                        </button>
-                        <button
-                          onClick={() => editMessage(i)}
-                          className="mt-1 text-xs text-[var(--txt-faint)] hover:text-[var(--txt)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-                          title="Edit this message (replaces the rest of this chat)"
-                        >
-                          Edit
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => editMessage(i)}
+                        disabled={activeStreaming}
+                        className="ml-auto flex h-6 w-6 items-center justify-center rounded-md text-[var(--txt-faint)] opacity-0 transition-opacity hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100 disabled:invisible"
+                        aria-label="Edit message"
+                        title="Edit message"
+                      >
+                        <IconPencil />
+                      </button>
                     </div>
                   </div>
                 ) : (
