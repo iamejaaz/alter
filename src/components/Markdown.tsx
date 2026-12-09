@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef } from "react";
+import { setupCopyIcon } from "./CopyButton";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
@@ -51,17 +52,8 @@ function Markdown({ text }: { text: string }) {
       const lang = document.createElement("span");
       lang.textContent = given.replace(/^plaintext$/, "");
       const btn = document.createElement("button");
-      btn.textContent = "Copy";
-      btn.className = "copy-code rounded px-1.5 py-0.5 hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
-      btn.onclick = async () => {
-        try {
-          await navigator.clipboard.writeText(el.innerText);
-          btn.textContent = "Copied";
-        } catch {
-          btn.textContent = "Copy failed";
-        }
-        setTimeout(() => (btn.textContent = "Copy"), 1200);
-      };
+      btn.className = "copy-code flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
+      setupCopyIcon(btn, "Copy code", () => el.innerText);
       head.append(lang, btn);
       pre.replaceWith(box);
       box.append(head, pre);

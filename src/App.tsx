@@ -9,6 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import Sidebar, { BackgroundRun } from "./components/Sidebar";
 import AskCard from "./components/AskCard";
 import SettingsPanel, { SettingsTab } from "./components/SettingsPanel";
+import { MessageCopy, messageAction } from "./components/CopyButton";
 import Markdown from "./components/Markdown";
 import ChatPopover from "./components/ChatPopover";
 import ComposerSelect from "./components/ComposerSelect";
@@ -328,7 +329,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return next;
     });
   const [info, setInfo] = useState<string | null>(null);
-  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [editAt, setEditAt] = useState<{ convId: string; idx: number } | null>(null);
   useEffect(() => {
     if (!info) return;
@@ -2955,16 +2955,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           )}
                         </p>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => editMessage(i)}
-                        disabled={activeStreaming}
-                        className="ml-auto flex h-6 w-6 items-center justify-center rounded-md text-[var(--txt-faint)] opacity-0 transition-opacity hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100 disabled:invisible"
-                        aria-label="Edit message"
-                        title="Edit message"
-                      >
-                        <IconPencil />
-                      </button>
+                      <div className="flex justify-end gap-1">
+                        {m.content && <MessageCopy text={m.content} />}
+                        <button
+                          type="button"
+                          onClick={() => editMessage(i)}
+                          disabled={activeStreaming}
+                          className={messageAction}
+                          aria-label="Edit message"
+                          title="Edit message"
+                        >
+                          <IconPencil />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ) : (
@@ -3010,20 +3013,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           </button>
                         )}
                         <div className="mt-1.5 flex items-center gap-3 select-none">
-                          <button
-                            onClick={() => {
-                              navigator.clipboard.writeText(m.content).then(
-                                () => {
-                                  setCopiedIdx(i);
-                                  setTimeout(() => setCopiedIdx((cur) => (cur === i ? null : cur)), 1500);
-                                },
-                                () => setInfo("Couldn't copy to the clipboard."),
-                              );
-                            }}
-                            className={`text-xs text-[var(--txt-faint)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100 transition-opacity ${copiedIdx === i ? "opacity-100" : "opacity-0"}`}
-                          >
-                            {copiedIdx === i ? "Copied" : "Copy"}
-                          </button>
+                          <MessageCopy text={m.content} />
                           {extractArtifacts(m.content).map((a, k) => (
                             <button
                               key={k}

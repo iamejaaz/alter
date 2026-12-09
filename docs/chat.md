@@ -12,6 +12,8 @@ The left rail keeps the sidebar toggle, chat switcher, Routines, Skills, command
 
 Long code blocks show the first 15 lines. Use **Show more** to expand the block and **Show less** to collapse it again. In a narrow preview pane, use the **Preview** and **Code** tabs at the top to switch views.
 
+Hover over a message to copy its text. The copy icon sits beside the pencil on your messages. Code blocks have their own copy icon for the full snippet, including collapsed lines. A checkmark confirms the copy.
+
 Hover over a sent message or use Tab to reach the pencil button. Choose **Edit message** to bring its text and attachments back into the composer. Sending the edit replaces that message and everything after it. Cancel keeps the conversation intact.
 
 ## Navigate chats
