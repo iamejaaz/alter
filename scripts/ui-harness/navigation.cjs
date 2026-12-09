@@ -99,7 +99,7 @@ const assert = require("node:assert/strict");
         return [row.offsetWidth, row.offsetHeight];
       }),
     });
-    const checkMore = async (title, singleLine) => {
+    const checkMore = async (title) => {
       const more = button(`More actions for ${title}`, sidebar);
       await more.hover();
       const [top, right, bottom, offset] = await more.evaluate((el) => {
@@ -111,18 +111,22 @@ const assert = require("node:assert/strict");
       });
       assert.equal(right, 4);
       assert.ok(Math.abs(top - bottom) < 1);
-      if (singleLine) assert.equal(top, right);
+      assert.equal(top, right);
       assert.equal(offset, 0);
       await more.click();
       await sidebar.getByRole("group", { name: "Chat actions" }).waitFor();
       await page.keyboard.press("Escape");
     };
-    await checkMore("Fix the login redirect", true);
-    await checkMore("Complete MadaniERP Pull Request", false);
-    await longTitle.hover();
+    await checkMore("Fix the login redirect");
+    await checkMore("Complete MadaniERP Pull Request");
     const before = await dimensions();
+    await longTitle.hover();
+    assert.deepEqual(await dimensions(), before);
     const lineHeight = await longTitle.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
-    assert.ok(Math.abs(before.title.height - 2 * lineHeight) < 1);
+    assert.ok(Math.abs(before.title.height - lineHeight) < 1);
+    assert.ok(await longTitle.evaluate((el) =>
+      el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === "ellipsis"
+    ));
     await longTitle.click();
     await sidebar.locator('button[aria-current="page"]').getByText("Complete MadaniERP Pull Request").waitFor();
     assert.deepEqual(await dimensions(), before);

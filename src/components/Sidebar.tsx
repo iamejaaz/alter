@@ -326,7 +326,7 @@ export default function Sidebar({
             />
           )}
           <span className="min-w-0 flex-1">
-            <span title={c.title} className={`line-clamp-2 break-words leading-snug ${c.unread && c.id !== activeId ? "text-[var(--txt)]" : ""}`}>
+            <span title={c.title} className={`block truncate leading-snug ${c.unread && c.id !== activeId ? "text-[var(--txt)]" : ""}`}>
               {c.pinned && <span className="mr-1.5 text-[var(--txt-faint)]">★</span>}
               {c.title}
             </span>

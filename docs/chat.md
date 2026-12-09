@@ -103,7 +103,7 @@ HTTP chats compact on their own: when the history passes 70% of the model's cont
 
 ## Sidebar groups
 
-Pinned chats and routines appear above projects. Chat titles wrap to two lines whether selected or not. Hover over a shortened title to read it in full. Click a folder to collapse or expand its chats. A dot on a collapsed group means a chat is running. Search shows matching chats across collapsed groups.
+Pinned chats and routines appear above projects. Long chat titles stay on one line and end with an ellipsis, even when selected. Hover over a shortened title to read it in full. Click a folder to collapse or expand its chats. A dot on a collapsed group means a chat is running. Search shows matching chats across collapsed groups.
 
 ## Memory
 
