@@ -66,12 +66,34 @@ pub fn busy(app: &AppHandle) -> bool {
             .unwrap_or(false)
 }
 
+fn stage_update(built: &std::path::Path) -> std::io::Result<PathBuf> {
+    let pending = built.with_file_name("Alter.pending.noindex");
+    if pending.exists() {
+        std::fs::remove_dir_all(&pending)?;
+    }
+    std::fs::rename(built, &pending)?;
+    let _ = std::process::Command::new(
+        "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
+    )
+    .arg("-u")
+    .arg(built)
+    .status();
+    Ok(pending)
+}
+
 fn check(app: &AppHandle) {
     let _check = CHECK.lock().unwrap_or_else(|e| e.into_inner());
     if READY.lock().unwrap_or_else(|e| e.into_inner()).is_some() || SWAPPING.load(Ordering::SeqCst) {
         return;
     }
     let root = crate::bridge::repo_root();
+    let built = root.join("src-tauri/target/release/bundle/macos/Alter.app");
+    let Some(dest) = installed_app() else { return };
+    if built.is_dir() && dest.canonicalize().ok() == built.canonicalize().ok() {
+        WANTED.store(false, Ordering::SeqCst);
+        status(app, "idle", "Open the installed copy of Alter in Applications to update.");
+        return;
+    }
     if !root.join(".git").exists() {
         return;
     }
@@ -81,6 +103,16 @@ fn check(app: &AppHandle) {
     let Some(remote) = git(&root, &["rev-parse", "FETCH_HEAD"]) else { return };
     let installed = installed_commit();
     if remote == installed {
+        if built.is_dir() && std::process::Command::new("/usr/bin/diff")
+            .arg("-qr")
+            .arg(dest)
+            .arg(&built)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+        {
+            let _ = stage_update(&built);
+        }
         if WANTED.swap(false, Ordering::SeqCst) {
             status(app, "idle", &format!("Alter is up to date ({}).", &remote[..7.min(remote.len())]));
         }
@@ -123,9 +155,13 @@ fn check(app: &AppHandle) {
         crate::children::track(child.id());
         child.wait()
     }).is_ok_and(|s| s.success());
-    let built = root.join("src-tauri/target/release/bundle/macos/Alter.app");
-    if ok && built.is_dir() {
-        *READY.lock().unwrap_or_else(|e| e.into_inner()) = Some((head, built));
+    if ok && built.join("Contents/MacOS/alter").is_file() {
+        let Ok(pending) = stage_update(&built) else {
+            WANTED.store(false, Ordering::SeqCst);
+            status(app, "idle", "Couldn’t stage the update. Check the build folder permissions and try again.");
+            return;
+        };
+        *READY.lock().unwrap_or_else(|e| e.into_inner()) = Some((head, pending));
         if WANTED.load(Ordering::SeqCst) {
             status(app, "ready", "The new version is built. Alter restarts into it as soon as no chat is running.");
         } else {
@@ -240,4 +276,19 @@ pub fn update_now(app: AppHandle, _s: State<'_, crate::bridge::BridgeState>) -> 
         }
     });
     "Checking for a new version.".into()
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn stages_successive_updates_outside_spotlight() {
+    let dir = tempfile::tempdir().unwrap();
+    let built = dir.path().join("Alter.app");
+    for version in ["first", "second"] {
+        std::fs::create_dir(&built).unwrap();
+        std::fs::write(built.join("version"), version).unwrap();
+        let pending = stage_update(&built).unwrap();
+        assert!(!built.exists());
+        assert_eq!(pending.extension().unwrap(), "noindex");
+        assert_eq!(std::fs::read_to_string(pending.join("version")).unwrap(), version);
+    }
 }

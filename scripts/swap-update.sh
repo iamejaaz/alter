@@ -18,17 +18,17 @@ reopen() {
 }
 trap reopen EXIT
 
-stage=$(mktemp -d "$dest.update.XXXXXXXX")
-if ! ditto "$source" "$stage/new.app" || ! test -x "$stage/new.app/Contents/MacOS/alter"; then
+stage=$(mktemp -d "$(dirname "$dest")/.alter-update.XXXXXXXX")
+if ! ditto "$source" "$stage/new" || ! test -x "$stage/new/Contents/MacOS/alter"; then
   rm -rf "$stage"
   exit 1
 fi
-if ! mv "$dest" "$stage/previous.app"; then
+if ! mv "$dest" "$stage/previous"; then
   rm -rf "$stage"
   exit 1
 fi
-if ! mv "$stage/new.app" "$dest"; then
-  mv "$stage/previous.app" "$dest" || exit 1
+if ! mv "$stage/new" "$dest"; then
+  mv "$stage/previous" "$dest" || exit 1
   rm -rf "$stage"
   exit 1
 fi

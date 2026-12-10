@@ -144,6 +144,7 @@ Commit to `master` and push right away. After every fix, publish a new GitHub re
 - A push that only changes files under `skills/` is not rebuilt. The updater pulls it and copies the skills into `~/.claude/skills` from the checkout, with no restart. The app always installs skills from the checkout on disk, falling back to the copy built into it.
 - Settings, General, **Update** installs a ready build at once or checks now.
 - So every push becomes an update for the user. Group small fixes when you can.
+- On macOS the source updater moves the generated app to `Alter.pending.noindex` and unregisters the build path so Spotlight only lists the installed copy. The next build replaces this cached copy.
 - To install by hand: `npm run tauri build -- --bundles app`, quit Alter, `ditto src-tauri/target/release/bundle/macos/Alter.app /Applications/Alter.app`, write the commit into `installed-commit`, open it.
 
 Commit style: Conventional Commits (`feat:`, `fix:`, `chore:`, `refactor:`), one line, no body, no AI attribution. One fix per commit. Never force push or rewrite history.
