@@ -1,7 +1,7 @@
 {
   "name": "alter",
   "private": true,
-  "version": "0.2.7",
+  "version": "0.2.8",
   "type": "module",
   "scripts": {
     "predev": "sh scripts/trim-build-cache.sh",
