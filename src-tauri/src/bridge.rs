@@ -1154,6 +1154,64 @@ async fn run_completion(
             let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
             Err(if err.is_empty() { stdout } else { err })
         }
+    } else if conn.is_codex() {
+        let full = match system {
+            Some(s) if !s.is_empty() => format!("{s}\n\n{prompt}"),
+            _ => prompt.to_string(),
+        };
+        let home = codex_home("agent", &codex_rules(&agent_allowed_tools(), &agent_disallowed_tools(), true))
+            .map_err(|e| format!("can't prepare the Codex folder: {e}"))?;
+        let bin = crate::local_cli::find("codex").ok_or("Codex is not installed. Install it in Alter, Settings, Connections, Codex.")?;
+        let mut cmd = crate::agent_cmd(&bin);
+        cmd.args(["exec", "--json", "--skip-git-repo-check", "--ephemeral"]);
+        cmd.args(["-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\""]);
+        if !conn.model.is_empty() && conn.model != "codex" {
+            cmd.arg("-m").arg(&conn.model);
+        }
+        cmd.arg(&full);
+        cmd.env("CODEX_HOME", &home);
+        let dir = if agent { agent_workdir() } else { String::new() };
+        if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
+            cmd.current_dir(&dir);
+        }
+        cmd.stdin(std::process::Stdio::null());
+        cmd.stdout(std::process::Stdio::piped());
+        cmd.stderr(std::process::Stdio::piped());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0);
+        }
+        let child = cmd.spawn().map_err(|e| e.to_string())?;
+        crate::children::track(child.id());
+        if let Some((map, id)) = reg {
+            map.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), child.id());
+        }
+        let waited = child.wait_with_output();
+        if let Some((map, id)) = reg {
+            map.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        }
+        let out = waited.map_err(|e| e.to_string())?;
+        let (mut text, mut error) = (String::new(), String::new());
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+            match (v["type"].as_str().unwrap_or(""), v["item"]["type"].as_str().unwrap_or("")) {
+                ("item.completed", "agent_message") => text = v["item"]["text"].as_str().unwrap_or("").trim().to_string(),
+                ("item.completed", "error") => error = v["item"]["message"].as_str().unwrap_or("").to_string(),
+                ("turn.failed", _) | ("error", _) => {
+                    error = v["error"]["message"].as_str().or(v["message"].as_str()).unwrap_or("Codex stopped with an error").to_string()
+                }
+                _ => {}
+            }
+        }
+        if !text.is_empty() {
+            Ok(text)
+        } else if !error.is_empty() {
+            Err(error)
+        } else {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            Err(if err.is_empty() { "Codex returned no answer".into() } else { err })
+        }
     } else {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(120))
