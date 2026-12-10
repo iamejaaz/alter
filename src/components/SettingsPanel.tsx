@@ -10,6 +10,7 @@ import { listen } from "@tauri-apps/api/event";
 import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, codexCheck, testConnection } from "../lib/api";
 import { IconBlocks, IconChevronRight, IconClose, IconBookmark, IconClock, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
 import SkillsPage from "./SkillsPage";
+import SelectField from "./SelectField";
 import RoutinesPage from "./RoutinesPage";
 import ConnectorsPage from "./ConnectorsPage";
 import MemoryImport from "./MemoryImport";
@@ -756,22 +757,12 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
                       <Row
                         title="Model"
                         control={
-                          <>
-                            <input
-                              value={editing.model}
-                              onChange={(e) => editConnection({ ...editing, model: e.target.value })}
-                              placeholder="model name, e.g. openai/gpt-6-luna"
-                              list="model-suggestions"
-                              className={`${field} font-mono`}
-                            />
-                            <datalist id="model-suggestions">
-                              {Object.values(PROVIDER_PRESETS)
-                                .flatMap((p) => p.models)
-                                .map((m) => (
-                                  <option key={m} value={m} />
-                                ))}
-                            </datalist>
-                          </>
+                          <SelectField title="Model" value={editing.model} className="w-full"
+                            onChange={model => editConnection({ ...editing, model })}
+                            placeholder="model name, e.g. openai/gpt-6-luna"
+                            options={[...new Set(Object.values(PROVIDER_PRESETS).flatMap(p => p.models))]
+                              .map(model => ({ value: model, label: model }))}
+                          />
                         }
                       />
                       <Row

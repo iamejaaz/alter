@@ -41,7 +41,7 @@ export default function Row({
           <p className="text-sm font-medium text-[var(--txt)]">{title}</p>
           {desc && <p className="mt-0.5 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">{desc}</p>}
         </div>
-        {control && <div className="min-w-0 max-w-full has-[>input]:flex-[2_1_20rem] [&>*]:max-w-full">{control}</div>}
+        {control && <div className="min-w-0 max-w-full has-[>input]:flex-[2_1_20rem] has-[>span>input[role=combobox]]:flex-[2_1_20rem] [&>*]:max-w-full">{control}</div>}
       </div>
       {children && <div className="mt-3">{children}</div>}
     </div>

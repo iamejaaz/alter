@@ -2,6 +2,7 @@
 <html>
   <head>
     <meta charset="utf-8" />
+    <link rel="stylesheet" href="choice.css" />
     <style>
       :root { color-scheme: light dark; }
       body {
@@ -18,7 +19,7 @@
       .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: #a1a1aa; margin: 0 0 12px; }
       label { display: block; font-size: 11px; color: #a1a1aa; margin: 12px 0 4px; }
       label:first-of-type { margin-top: 0; }
-      input:not([type="checkbox"]), select {
+      input:not([type="checkbox"]) {
         width: 100%;
         box-sizing: border-box;
         background: #232329;
@@ -56,25 +57,19 @@
           <button id="save" class="ghost">Save</button>
         </div>
         <label>Claude Code model <span class="hint">(when an action uses Claude Code)</span></label>
-        <select id="claude-model">
-          <option value="">Same as Alter's Claude Code model</option>
-          <option value="claude-fable-5-1">Fable 5.1</option>
-          <option value="claude-opus-5-5">Opus 5.5</option>
-          <option value="claude-sonnet-5-5">Sonnet 5.5</option>
-          <option value="claude-haiku-4-5-20251001">Haiku 4.5</option>
-        </select>
+        <button type="button" id="claude-model" aria-label="Claude Code model" class="alter-choice-trigger" disabled>—</button>
       </div>
 
       <div class="card">
         <h2>Model per action</h2>
         <label>PR review <span class="hint">(Claude Code or Codex, it needs tools)</span></label>
-        <select id="m-prReview"></select>
+        <button type="button" id="m-prReview" aria-label="PR review" class="alter-choice-trigger" disabled>—</button>
         <label>Grammar</label>
-        <select id="m-grammar"></select>
+        <button type="button" id="m-grammar" aria-label="Grammar" class="alter-choice-trigger" disabled>—</button>
         <label>Support agent <span class="hint">(Claude Code or Codex, it needs tools)</span></label>
-        <select id="m-support"></select>
+        <button type="button" id="m-support" aria-label="Support agent" class="alter-choice-trigger" disabled>—</button>
         <label>Page summary</label>
-        <select id="m-summarize"></select>
+        <button type="button" id="m-summarize" aria-label="Page summary" class="alter-choice-trigger" disabled>—</button>
       </div>
 
       <div class="card">
@@ -108,6 +103,7 @@
 
       <div class="status" id="status"></div>
     </div>
+    <script src="choice.js"></script>
     <script src="options.js"></script>
   </body>
 </html>

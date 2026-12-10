@@ -220,7 +220,8 @@ input {
   flex-shrink: 0;
   color: var(--txt-dim);
 }
-.model-option select {
+:root { --choice-size: 0.875rem; }
+.model-option [role="combobox"] {
   color: var(--txt);
 }
 

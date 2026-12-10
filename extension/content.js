@@ -112,9 +112,16 @@ function retryFor(label) {
 function modelSwitch(label) {
   const row = document.createElement("div");
   row.className = "alter-switch";
-  row.innerHTML = `<span>Use another Claude model:</span><select>${CLAUDE_CHOICES.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select><button class="alter-link">${label === "review" ? "Retry review" : "Save"}</button>`;
-  onAction(row.querySelector("button"), "click", async () => {
-    const model = row.querySelector("select").value;
+  row.innerHTML = `<span>Use another Claude model:</span><button type="button" aria-label="Claude model" class="alter-choice-trigger"></button><button class="alter-link">${label === "review" ? "Retry review" : "Save"}</button>`;
+  const trigger = row.querySelector(".alter-choice-trigger");
+  const options = CLAUDE_CHOICES.map(([value, label]) => ({ value, label }));
+  let model = options[0].value;
+  trigger.textContent = options[0].label;
+  attachAlterChoice(trigger, () => ({ options, value: model }), value => {
+    model = value;
+    trigger.textContent = options.find(item => item.value === model).label;
+  });
+  onAction(row.querySelector(".alter-link"), "click", async () => {
     await chrome.storage.local.set({ claudeModel: model });
     if (session) session.model = model;
     if (label === "review") return run(true);

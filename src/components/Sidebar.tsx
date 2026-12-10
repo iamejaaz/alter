@@ -3,7 +3,8 @@ import { Conversation, IS_MAC, Project, Routine } from "../lib/store";
 import { sidebarProject } from "../lib/chatProject";
 import { confirmDialog } from "../lib/confirm";
 import Logo from "./Logo";
-import { Chevron, IconCheck, IconClose, IconChevronRight, IconClock, IconFolder, IconFolderOpen, IconPlus, IconSearch } from "./Icons";
+import SelectField from "./SelectField";
+import { IconCheck, IconClose, IconChevronRight, IconClock, IconFolder, IconFolderOpen, IconPlus, IconSearch } from "./Icons";
 
 interface Props {
   hidden: boolean;
@@ -482,28 +483,18 @@ export default function Sidebar({
           )}
         </div>
         <div className="relative border-b border-[var(--bd-soft)] pb-1.5">
-          <div className="relative">
-            <span className="pointer-events-none absolute left-2 top-1/2 flex w-4 -translate-y-1/2 justify-center text-[var(--txt-dim)] [&_svg]:h-4 [&_svg]:w-4"><IconFolder /></span>
-            <select
-              value={activeProjectId ?? ""}
-              onChange={(e) => {
-                setQuery("");
-                if (e.target.value === "__new__") onNewProject();
-                else onSelectProject(e.target.value || null);
-              }}
-              className="h-8 w-full cursor-pointer appearance-none truncate rounded-md pl-8 pr-6 text-sm font-medium text-[var(--txt)] bg-transparent hover:bg-[var(--panel-2)]"
-              title="Project"
-            >
-              <option value="">All chats</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id} className="bg-[var(--modal)]">
-                  {p.name}
-                </option>
-              ))}
-              <option value="__new__" className="bg-[var(--modal)]">＋ New project…</option>
-            </select>
-            <Chevron />
-          </div>
+          <SelectField variant="project" title="Project" value={activeProjectId ?? ""}
+            options={[
+              { value: "", label: "All chats" },
+              ...projects.map(project => ({ value: project.id, label: project.name })),
+              { value: "__new__", label: "＋ New project…", action: true },
+            ]}
+            onChange={value => {
+              setQuery("");
+              if (value === "__new__") onNewProject();
+              else onSelectProject(value || null);
+            }}
+          />
         </div>
       </div>
 

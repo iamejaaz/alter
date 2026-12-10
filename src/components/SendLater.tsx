@@ -92,18 +92,10 @@ export default function SendLater({ disabled, title, onPick }: Props) {
           ))}
           <div className="border-t border-[var(--bd-soft)] px-2.5 pt-2 pb-1">
             <div className="flex items-center gap-2">
-              <SelectField compact
-                value={day}
-                onChange={(e) => setDay(Number(e.target.value))}
-                aria-label="Day"
-                className="flex-1"
-              >
-                {[0, 1, 2, 3, 4, 5, 6].map((d) => (
-                  <option key={d} value={d}>
-                    {dayName(d)}
-                  </option>
-                ))}
-              </SelectField>
+              <SelectField variant="compact" title="Day" className="flex-1"
+                value={String(day)} onChange={value => setDay(Number(value))}
+                options={Array.from({ length: 7 }, (_, d) => ({ value: String(d), label: dayName(d) }))}
+              />
               <input
                 type="time"
                 value={time}

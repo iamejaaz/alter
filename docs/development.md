@@ -14,7 +14,7 @@ A macOS desktop chat app built with Tauri 2: a Rust backend (`src-tauri/`) and a
 | `src/lib/api.ts` | Calls into Rust: `streamChat` for API models, `claudeCodeChat` for Claude Code, Codex, `testConnection`. |
 | `src/lib/store.ts` | Types (`Settings`, `Connection`, `Conversation`), `PROVIDER_PRESETS`, and storage helpers (`storage.loadSettings` and friends). |
 | `src/lib/tools.ts` | Tool definitions and execution for API models (`run_command`, `edit_file`, `browser_*`, `use_skill` ...), and the `RISKY` command list that decides what Auto mode still asks about. |
-| `src/components/` | Panels: `SettingsPanel`, `Sidebar`, `Markdown` (all message rendering), `RoutinesPage`, `SkillsPage`, `BrowserPane`, and small shared pieces (`ComposerSelect`, `SettingsRow`, `Switch`). |
+| `src/components/` | Panels: `SettingsPanel`, `Sidebar`, `Markdown` (all message rendering), `RoutinesPage`, `SkillsPage`, `BrowserPane`, and small shared pieces (`SelectField`, `SettingsRow`, `Switch`). |
 | `src-tauri/src/lib.rs` | Tauri commands (everything `invoke(...)` calls), the Claude Code and Codex process handling, chat file storage, tray, global shortcut, `setup` and the exit handler. Every new command must be added to `generate_handler!`. |
 | `src-tauri/src/bridge.rs` | The HTTP bridge on `127.0.0.1:8765` used by the extension, agent runs, `self_update`. Routes are listed in [bridge-and-extension.md](bridge-and-extension.md). |
 | `src-tauri/src/local_cli.rs` | Finds and signs in the `claude` and `codex` CLIs. |
@@ -90,7 +90,7 @@ npm run ui-harness         # example chats and settings from scripts/ui-harness/
 npm run ui-harness:mine    # your own chats and settings, API keys replaced (exported to scripts/ui-harness/data, git ignored)
 ```
 
-Run `node scripts/ui-harness/navigation.cjs` with `playwright-core` and its WebKit browser installed to check rail navigation, routine drafts, project folders, chat menu alignment, retired review settings and narrow split views. It also measures dropdown arrow insets, composer button heights, sidebar columns, tab and switch alignment, weekday widths, interval fields and panel controls. It checks code block height, copy feedback and slash suggestions as well. The narrow pass uses the minimum 720 × 560 window at Extra large text size. It uses disposable sample data and closes its own Vite server and browser.
+Run `node scripts/ui-harness/navigation.cjs` with `playwright-core` and its WebKit browser installed to check rail navigation, routine drafts, project folders, chat menu alignment, retired review settings and narrow split views. It checks keyboard project filtering, custom model names, disabled options and nested menu dismissal. It also measures dropdown arrow insets, composer button heights, sidebar columns, tab and switch alignment, weekday widths, interval fields and panel controls. It checks code block height, copy feedback and slash suggestions as well. The narrow pass uses the minimum 720 × 560 window at Extra large text size. It uses disposable sample data and closes its own Vite server and browser.
 
 Open http://localhost:5174. Everything that renders from chats and settings works: the sidebar, messages, code blocks, the composer, Settings and its forms, dialogs and keyboard handling. The sample data also has a chat with a Claude Code session (peer messages, a scheduled message, auto reply) and a finished handoff.
 
@@ -176,7 +176,8 @@ Each of these comes from a bug that already happened.
 **UI**
 - Render every message through `components/Markdown.tsx`. Code blocks have a fixed header with Copy, wrap long lines and collapse past about 20 lines; keep it that way.
 - One reply per turn. While running, show a single live status line; no step rows after the turn.
-- Use the CSS tokens (`var(--txt)`, `var(--panel)`, `var(--bd)`, ...) and existing components (`ComposerSelect`, `SettingsRow`, `Switch`). No new colors, no inline styles.
+- Use `SelectField` for desktop choices. It shares the menu implementation and styling in `extension/choice.js` and `extension/choice.css` with the browser extension.
+- Use the CSS tokens (`var(--txt)`, `var(--panel)`, `var(--bd)`, ...) and existing components (`SelectField`, `SettingsRow`, `Switch`). No new colors, no inline styles.
 - Settings that write as you type save on change. There is no Save button to forget.
 
 **Connections**

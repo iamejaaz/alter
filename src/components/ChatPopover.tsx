@@ -36,7 +36,7 @@ export default function ChatPopover({ label, trigger, position, children }: Prop
   useEffect(() => {
     if (!open) return;
     if (!keyboardOpen.current) panel.current?.focus({ preventScroll: true });
-    else panel.current?.querySelector<HTMLElement>("button:not(:disabled),select:not(:disabled)")?.focus();
+    else panel.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
     const outside = (event: Event) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };

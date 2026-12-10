@@ -9,6 +9,29 @@ function setStatus(text, cls) {
   el.className = "status " + (cls || "");
 }
 
+const modelOptions = [
+  { value: "", label: "Same as Alter's Claude Code model" },
+  { value: "claude-fable-5-1", label: "Fable 5.1" },
+  { value: "claude-opus-5-5", label: "Opus 5.5" },
+  { value: "claude-sonnet-5-5", label: "Sonnet 5.5" },
+  { value: "claude-haiku-4-5-20251001", label: "Haiku 4.5" },
+];
+
+function setChoices(button, options, preferred) {
+  button.detachChoice?.();
+  button.disabled = !options.length;
+  const select = value => {
+    const option = options.find(item => item.value === value) || options[0];
+    button.value = option?.value ?? "";
+    button.textContent = option?.label ?? "—";
+  };
+  select(preferred);
+  button.detachChoice = attachAlterChoice(button, () => ({ options, value: button.value }), value => {
+    select(value);
+    saveModels();
+  });
+}
+
 async function loadConnections() {
   const stored = await chrome.storage.local.get(["token", "models", "claudeModel", "helpdeskSite", "grammarEverywhere", "autoReview", "autoReviewPost"]);
   $("token").value = stored.token || "";
@@ -18,12 +41,12 @@ async function loadConnections() {
   $("grammar-everywhere").checked = stored.grammarEverywhere !== false;
   const alias = { fable: "claude-fable-5-1", opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-4-5-20251001" };
   const cm = stored.claudeModel != null ? stored.claudeModel : "sonnet";
-  $("claude-model").value = alias[cm] || cm;
+  setChoices($("claude-model"), modelOptions, alias[cm] || cm);
 
   const r = await send({ type: "connections" });
   if (!r || !r.ok) {
     setStatus(r?.error || "Not paired yet — paste your token and Save.", "err");
-    ACTIONS.forEach((a) => ($("m-" + a).innerHTML = "<option>—</option>"));
+    ACTIONS.forEach(a => setChoices($("m-" + a), []));
     return;
   }
   const conns = r.data || [];
@@ -31,23 +54,15 @@ async function loadConnections() {
   const claude = conns.find((c) => c.isClaudeCode);
   ACTIONS.forEach((a) => {
     const sel = $("m-" + a);
-    sel.innerHTML = "";
     const needsAgent = a === "prReview" || a === "support";
     const eligible = needsAgent ? conns.filter((c) => c.isAgent || c.isClaudeCode) : conns;
     const saved = eligible.some((c) => c.id === models[a]) ? models[a] : null;
     const fallback = needsAgent && claude && (models[a] || a === "support") ? claude.id : null;
     const preferred = saved || fallback || (eligible.length === 1 ? eligible[0].id : null);
-    const none = document.createElement("option");
-    none.value = "";
-    none.textContent = "Not set";
-    sel.appendChild(none);
-    eligible.forEach((c) => {
-      const o = document.createElement("option");
-      o.value = c.id;
-      o.textContent = c.name;
-      if (preferred === c.id) o.selected = true;
-      sel.appendChild(o);
-    });
+    setChoices(sel, [
+      { value: "", label: "Not set" },
+      ...eligible.map(c => ({ value: c.id, label: c.name })),
+    ], preferred);
   });
   await saveModels();
   setStatus(`Connected · ${conns.length} models`, "ok");
@@ -64,9 +79,6 @@ $("save").addEventListener("click", async () => {
   setStatus("Saved. Checking…");
   loadConnections();
 });
-
-ACTIONS.forEach((a) => $("m-" + a).addEventListener("change", saveModels));
-$("claude-model").addEventListener("change", saveModels);
 
 loadConnections();
 

@@ -13,7 +13,6 @@ import { CopyIconButton, messageAction } from "./components/CopyButton";
 import Markdown from "./components/Markdown";
 import ChatPopover from "./components/ChatPopover";
 import SelectField from "./components/SelectField";
-import ComposerSelect from "./components/ComposerSelect";
 import SendLater from "./components/SendLater";
 import MediaStrip from "./components/MediaStrip";
 import BrowserPane from "./components/BrowserPane";
@@ -2739,17 +2738,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               </button>}
               {active && <label className="flex items-center justify-between gap-1 border-t border-[var(--bd-soft)] px-2 py-2">
                 Project
-                <SelectField compact value={active.projectId ?? ""} title="Project for this chat" className="max-w-[65%]"
-                  onChange={(e) => {
-                    const v = e.target.value;
+                <SelectField variant="compact" value={active.projectId ?? ""} title="Project for this chat" className="max-w-[65%]"
+                  options={[
+                    { value: "", label: "No project" },
+                    ...projects.map(project => ({ value: project.id, label: project.name })),
+                    { value: "__new__", label: "＋ New project…", action: true },
+                  ]}
+                  onChange={value => {
                     close();
-                    if (v === "__new__") return newProject(active.id);
-                    updateConversation(active.id, (c) => ({ ...c, projectId: v || undefined }));
-                  }}>
-                  <option value="">No project</option>
-                  {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-                  <option value="__new__">New project…</option>
-                </SelectField>
+                    if (value === "__new__") return newProject(active.id);
+                    updateConversation(active.id, c => ({ ...c, projectId: value || undefined }));
+                  }}
+                />
               </label>}
             </>}
           </ChatPopover>
@@ -3558,8 +3558,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     />
                   </>}
                 </ChatPopover>
-                <ComposerSelect
-                  fixedWidth
+                <SelectField variant="composer" className="max-w-[220px] shrink-0"
                   value={settings.mode ?? "auto"}
                   onChange={(v) => {
                     const s = { ...settings, mode: v as typeof settings.mode };
@@ -3583,7 +3582,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 </>}>
                   {() => <div className="model-options">
                     <div className="model-option"><span>Connection</span>
-                <ComposerSelect
+                <SelectField variant="composer" className="max-w-[220px]"
                   value={missingConnection ? "" : settings.activeConnectionId ?? ""}
                   onChange={switchConnection}
                   title={missingConnection ? "This chat’s connection was removed. Choose another." : "Connection"}
@@ -3597,7 +3596,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 {!missingConnection && <>
                 <div className="model-option"><span>Model</span>
                 {claudeCodeActive && (
-                  <ComposerSelect
+                  <SelectField variant="composer" className="max-w-[220px]"
                     value={CLAUDE_MODELS.some((m) => m.id === settings.model) ? settings.model : "claude-code"}
                     onChange={setClaudeModel}
                     options={CLAUDE_MODELS.map((m) => ({ value: m.id, label: m.label }))}
@@ -3614,7 +3613,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       : []),
                   ];
                   return (
-                    <ComposerSelect
+                    <SelectField variant="composer" className="max-w-[220px]"
                       value={settings.model || "codex"}
                       onChange={setClaudeModel}
                       options={options}
@@ -3623,7 +3622,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   );
                 })()}
                 {!claudeCodeActive && !isCodexUrl(settings.baseUrl) && presetModels.length > 1 && (
-                  <ComposerSelect
+                  <SelectField variant="composer" className="max-w-[220px]"
                     value={settings.model}
                     onChange={setClaudeModel}
                     options={[...new Set([...presetModels, settings.model])].map((m) => ({ value: m, label: modelLabel(m) }))}
@@ -3642,7 +3641,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </span>
                 )}
                 <div className="model-option"><span>Reasoning</span>
-                <ComposerSelect
+                <SelectField variant="composer" className="max-w-[220px]"
                   value={settings.effort ?? ""}
                   onChange={setEffort}
                   options={[

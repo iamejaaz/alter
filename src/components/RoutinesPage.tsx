@@ -283,14 +283,18 @@ export default function RoutinesPage({
           title="Run on"
           desc={problem || "The connection each run uses."}
           control={
-            <SelectField aria-label="Run on" value={draft.connectionId} onChange={(e) => setDraft({ ...draft, connectionId: e.target.value })} className="w-48 min-[920px]:w-72">
-              {!connections.some((c) => c.id === draft.connectionId) && <option value={draft.connectionId} disabled>Connection unavailable</option>}
-              {connections.map((c) => (
-                <option key={c.id} value={c.id} disabled={!!problemFor(c.id)}>
-                  {c.name}{isCodexUrl(c.baseUrl) ? " (manual only)" : ""}
-                </option>
-              ))}
-            </SelectField>
+            <SelectField title="Run on" value={draft.connectionId} className="w-48 min-[920px]:w-72"
+              onChange={connectionId => setDraft({ ...draft, connectionId })}
+              options={[
+                ...(!connections.some(c => c.id === draft.connectionId)
+                  ? [{ value: draft.connectionId, label: "Connection unavailable", disabled: true }] : []),
+                ...connections.map(c => ({
+                  value: c.id,
+                  label: c.name + (isCodexUrl(c.baseUrl) ? " (manual only)" : ""),
+                  disabled: !!problemFor(c.id),
+                })),
+              ]}
+            />
           }
         />
       )}
