@@ -6,7 +6,7 @@ import FindInChat from "./components/FindInChat";
 import { routineState } from "./lib/routineState";
 import { continuation } from "./lib/continuation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import Sidebar, { BackgroundRun } from "./components/Sidebar";
+import Sidebar from "./components/Sidebar";
 import AskCard from "./components/AskCard";
 import SettingsPanel, { SettingsTab } from "./components/SettingsPanel";
 import { CopyIconButton, messageAction } from "./components/CopyButton";
@@ -17,7 +17,6 @@ import ComposerSelect from "./components/ComposerSelect";
 import SendLater from "./components/SendLater";
 import MediaStrip from "./components/MediaStrip";
 import BrowserPane from "./components/BrowserPane";
-import RunPanel from "./components/RunPanel";
 import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
 import { contextWindowFor, fmtTokens } from "./lib/models";
@@ -269,7 +268,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (view === "settings") return closeSettings();
     if (compactSplit) {
       setRunsRoutineId(null);
-      setOpenRun(null);
       setArtifact(null);
       setBrowserPane(false);
       paneDismissed.current = true;
@@ -345,10 +343,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dropping, setDropping] = useState(false);
   const [browserPane, setBrowserPane] = useState(false);
-  const [openRun, setOpenRun] = useState<string | null>(null);
   const [artifact, setArtifact] = useState<ArtifactType | null>(null);
   const selectedRoutine = routines.find((r) => r.id === runsRoutineId);
-  const compactSplit = narrowSplit && !!(openRun || artifact || browserPane || selectedRoutine);
+  const compactSplit = narrowSplit && !!(artifact || browserPane || selectedRoutine);
   const hideSidebar = sidebarHidden || compactSplit;
   const paneDismissed = useRef(false);
   const [jobs, setJobs] = useState<Record<string, { since: number; step?: string; steps?: number }>>({});
@@ -2465,26 +2462,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (view === "chat") composerRef.current?.focus({ preventScroll: true });
     else composerRef.current?.blur();
   }, [activeId, view]);
-  const [bgRuns, setBgRuns] = useState<BackgroundRun[]>([]);
-  useEffect(() => {
-    let gone = false;
-    let timer = 0;
-    const poll = async () => {
-      const got = await invoke<BackgroundRun[]>("bridge_runs").catch(() => []);
-      const list = Array.isArray(got) ? got : [];
-      if (gone) return;
-      const hour = Date.now() - 3600_000;
-      const running = list.filter((r) => !r.done);
-      const recent = list.filter((r) => r.done && r.startedAt > hour).slice(0, 3);
-      setBgRuns([...running, ...recent]);
-      timer = window.setTimeout(poll, running.length ? 3000 : 15000);
-    };
-    void poll();
-    return () => {
-      gone = true;
-      clearTimeout(timer);
-    };
-  }, []);
   const AUTO_TURNS = 20;
   const autoSeenRef = useRef(new Map<string, string>());
   const autoRuns = useRef(new Map<string, AbortController>());
@@ -2701,25 +2678,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         onRename={(id, title) => updateConversation(id, (c) => ({ ...c, title }))}
         onTogglePin={(id) => updateConversation(id, (c) => ({ ...c, pinned: !c.pinned }))}
         onToggleMute={(id) => updateConversation(id, (c) => ({ ...c, muted: !c.muted }))}
-        backgroundRuns={bgRuns}
-        onOpenRun={(id) => {
-          setArtifact(null);
-          setBrowserPane(false);
-          setRunsRoutineId(null);
-          setOpenRun(id);
-          setView("chat");
-        }}
-        onStopRun={(runId) => {
-          void invoke("bridge_cancel", { runId }).catch(() => {});
-          setBgRuns((l) => l.map((r) => (r.runId === runId ? { ...r, done: true, error: "Stopped" } : r)));
-        }}
-        onDismissRun={(runId) => {
-          void invoke("bridge_dismiss", { runId: runId ?? null }).catch(() => {});
-          setBgRuns((l) => l.filter((r) => (runId ? r.runId !== runId : !r.done)));
-        }}
         onOpenRuns={(id) => {
           if (runsRoutineId === id) return setRunsRoutineId(null);
-          setOpenRun(null);
           setArtifact(null);
           setBrowserPane(false);
           setRunsRoutineId(id);
@@ -3755,13 +3715,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       </main>
 
       {artifact && <ArtifactPanel artifact={artifact} onClose={() => setArtifact(null)} />}
-      {openRun && !artifact && !browserPane && (
-        <RunPanel
-          runId={openRun}
-          onClose={() => setOpenRun(null)}
-          onStop={(runId) => void invoke("bridge_cancel", { runId }).catch(() => {})}
-        />
-      )}
       {browserPane && !artifact && (
         <BrowserPane
           onClose={() => {

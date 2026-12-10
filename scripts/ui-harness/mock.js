@@ -27,7 +27,6 @@
     ],
     claude_mcp_servers: () => [],
     peers_list: () => [],
-    bridge_runs: () => [],
     bridge_info: () => ({ token: "mock-token", port: 8765 }),
     cli_status: (a) => ({ kind: a.kind, installed: true, path: "/usr/local/bin/" + a.kind, signedIn: true, version: "2.1.0", account: "user@example.com" }),
     agent_browser_status: () => ({ running: false, browser: "Chromium" }),

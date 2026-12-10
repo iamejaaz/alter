@@ -5,23 +5,8 @@ import { confirmDialog } from "../lib/confirm";
 import Logo from "./Logo";
 import { Chevron, IconCheck, IconClose, IconChevronRight, IconClock, IconFolder, IconFolderOpen, IconPlus, IconSearch } from "./Icons";
 
-export interface BackgroundRun {
-  runId: string;
-  label: string;
-  url?: string;
-  kind?: string;
-  startedAt: number;
-  done: boolean;
-  error?: string | null;
-  step?: string;
-}
-
 interface Props {
   hidden: boolean;
-  backgroundRuns?: BackgroundRun[];
-  onOpenRun?: (runId: string) => void;
-  onStopRun?: (runId: string) => void;
-  onDismissRun?: (runId?: string) => void;
   conversations: Conversation[];
   activeId: string | null;
   routines: Routine[];
@@ -86,10 +71,6 @@ function GroupHeader({
 
 export default function Sidebar({
   hidden,
-  backgroundRuns = [],
-  onOpenRun,
-  onStopRun,
-  onDismissRun,
   conversations,
   activeId,
   routines,
@@ -115,7 +96,7 @@ export default function Sidebar({
   const trigger = useRef<HTMLButtonElement | null>(null);
   const [query, setQuery] = useState("");
   const [, setTick] = useState(0);
-  const running = Object.keys(jobs).length > 0 || backgroundRuns.some((run) => !run.done);
+  const running = Object.keys(jobs).length > 0;
   useEffect(() => {
     if (hidden || !running) return;
     const t = setInterval(() => setTick((n) => n + 1), 5000);
@@ -527,56 +508,6 @@ export default function Sidebar({
       </div>
 
       <nav aria-label="Chats" className="flex-1 overflow-y-scroll pl-2 pb-4">
-        {!q && backgroundRuns.length > 0 && (
-          <div>
-            <div className="group flex items-center px-2 pt-2.5 pb-1 text-[0.8125rem] font-medium leading-5 text-[var(--txt-dim)]">
-              <span className="flex-1">
-                {backgroundRuns.some((r) => !r.done) ? `Running now · ${backgroundRuns.filter((r) => !r.done).length}` : "Recent runs"}
-              </span>
-              {backgroundRuns.some((r) => r.done) && (
-                <button onClick={() => onDismissRun?.()} className="min-h-6 opacity-0 hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100">
-                  Clear
-                </button>
-              )}
-            </div>
-            <div className="space-y-0.5">
-              {backgroundRuns.map((r) => (
-                <div
-                  key={r.runId}
-                  className="group flex min-h-8 items-center gap-2 rounded-lg px-2 py-1 text-sm cursor-pointer text-[var(--chat-title)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
-                  title={r.error || r.step || r.label}
-                >
-                  <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => onOpenRun?.(r.runId)}>
-                    <span className="flex w-4 shrink-0 justify-center">
-                      {!r.done ? (
-                        <span className="h-1.5 w-1.5 rounded-full bg-[var(--txt-dim)] animate-pulse" />
-                      ) : (
-                        <span className={`text-xs ${r.error ? "text-red-400" : "text-[var(--txt-faint)]"}`}>{r.error ? <IconClose /> : <IconCheck />}</span>
-                      )}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className={`block truncate ${r.done ? "" : "text-[var(--txt)]"}`}>{r.label}</span>
-                      {!r.done && <span className="block truncate text-xs text-[var(--txt-faint)]">{r.step || "Starting"}</span>}
-                    </span>
-                  </button>
-                  <div className="grid shrink-0 items-center justify-items-end text-xs text-[var(--txt-faint)]">
-                    <span className="col-start-1 row-start-1 tabular-nums group-hover:invisible group-focus-within:invisible">{since(r.startedAt)}</span>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (r.done) onDismissRun?.(r.runId);
-                        else onStopRun?.(r.runId);
-                      }}
-                      className="col-start-1 row-start-1 min-h-6 opacity-0 hover:text-[var(--txt)] group-hover:opacity-100 group-focus-within:opacity-100"
-                    >
-                      {r.done ? "Remove" : "Stop"}
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
         {sections.filter((s) => s.key === "pinned").map(renderSection)}
         {!q && routineRows.length > 0 && (
           <div>

@@ -826,26 +826,6 @@ async fn pr_auto_merge(pr: String, on: bool) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn bridge_runs(state: tauri::State<'_, bridge::BridgeState>) -> Vec<serde_json::Value> {
-    bridge::runs_snapshot(&state)
-}
-
-#[tauri::command]
-fn bridge_run(state: tauri::State<'_, bridge::BridgeState>, run_id: String) -> Option<serde_json::Value> {
-    bridge::run_detail(&state, &run_id)
-}
-
-#[tauri::command]
-fn bridge_cancel(state: tauri::State<'_, bridge::BridgeState>, run_id: String) -> bool {
-    bridge::cancel_run(&state, &run_id)
-}
-
-#[tauri::command]
-fn bridge_dismiss(state: tauri::State<'_, bridge::BridgeState>, run_id: Option<String>) {
-    bridge::dismiss_runs(&state, run_id.as_deref())
-}
-
-#[tauri::command]
 fn notify(app: tauri::AppHandle, title: String, body: String) -> Result<(), String> {
     use tauri_plugin_notification::NotificationExt;
     app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())
@@ -2895,10 +2875,6 @@ pub fn run() {
             local_cli::cli_install_terminal,
             local_cli::cli_set_path,
             local_cli::codex_check,
-            bridge_runs,
-            bridge_cancel,
-            bridge_dismiss,
-            bridge_run,
             save_attachment,
             load_attachment,
             list_claude_skills,
