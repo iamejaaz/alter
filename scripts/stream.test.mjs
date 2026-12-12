@@ -28,7 +28,7 @@ const turn = (status, error) => ({ method: "turn/completed", params: { turn: { s
 const claude = { type: "assistant", message: { content: [{ type: "text", text: "Hello" }] } };
 const result = { type: "result", result: "Hello" };
 
-function check(provider, name, lines, expected, { painted, offline, cancelled, useTools = true, mode } = {}) {
+function check(provider, name, lines, expected, { painted, offline, cancelled, useTools = true, mode, phases, steps } = {}) {
   test(`${provider} · ${name}`, { timeout: 2000 }, async () => {
     const api = {};
     let lastText = "";
@@ -54,11 +54,13 @@ function check(provider, name, lines, expected, { painted, offline, cancelled, u
     loadApi(api, (id) => modules[id], pausedFrameClock);
     const signal = cancelled ? AbortSignal.abort() : new AbortController().signal;
     api.setChatMcp({ browser: { command: "fixture" } });
-    const local = [null, null, null, mode ?? null, paint, () => {}, signal];
+    const activity = [], progress = [];
+    const local = [null, null, null, mode ?? null, paint, (label) => activity.push(label), signal];
+    const phase = (label) => progress.push(label);
     const run = {
       http: () => api.streamChat({ baseUrl: "https://example.invalid", model: "sample", mode }, [], paint, signal, useTools),
-      codex: () => api.codexChat("", [], null, "chat", "run", ...local),
-      claude: () => api.claudeCodeChat("", [], null, "chat", ...local),
+      codex: () => api.codexChat("", [], "/tmp/project", "chat", "run", ...local, undefined, undefined, undefined, undefined, phase),
+      claude: () => api.claudeCodeChat("", [], "/tmp/project", "chat", ...local, undefined, undefined, undefined, undefined, undefined, phase),
     };
     if (expected instanceof RegExp) await assert.rejects(run[provider](), expected);
     else if (typeof expected === "string") {
@@ -68,6 +70,8 @@ function check(provider, name, lines, expected, { painted, offline, cancelled, u
     }
     else assert.deepEqual((await run[provider]()).toolCalls, expected);
     assert.equal(calls, cancelled ? 0 : 1);
+    if (phases) assert.deepEqual(progress, phases);
+    if (steps) assert.deepEqual(activity, steps);
     if (painted !== undefined) assert.equal(lastText, painted);
   });
 }
@@ -146,3 +150,24 @@ test("direct peer exchanges are excluded from ordinary provider history and comp
   assert.deepEqual(api.buildHistory(messages, true), [user]);
   assert.equal(api.transcriptOf(messages), "User: Ordinary question");
 });
+
+check("codex", "live progress does not split text or inflate steps", [
+  { type: "alter_progress", phase: "thinking" },
+  { method: "item/started", params: { item: { type: "commandExecution", command: "cd /tmp/project && node bench.cjs" } } },
+  codex, { type: "alter_progress", phase: "output" }, turn("completed"),
+], "Hello", { phases: ["Thinking", "Receiving tool output"], steps: ["Bash: node bench.cjs"] });
+
+const event = (type, data = {}) => ({ type: "stream_event", event: { type, ...data } });
+check("claude", "partial tool input updates status without creating extra steps", [
+  event("content_block_delta", { delta: { type: "thinking_delta", thinking: "fixture" } }),
+  event("content_block_start", { content_block: { type: "tool_use", name: "Bash" } }),
+  ...['{"command":"cd /tmp/project && ', 'node bench.cjs"}'].map(partial_json =>
+    event("content_block_delta", { delta: { type: "input_json_delta", partial_json } })),
+  event("content_block_stop"), claude, result,
+], "Hello", { phases: ["Thinking", "Preparing command", "Preparing command"], steps: ["Bash: node bench.cjs"] });
+
+check("claude", "background commands are not extra agents", [
+  { type: "system", subtype: "task_started", task_id: "b", task_type: "local_bash", description: "cd /tmp/project/perf && node\nbench.mjs" },
+  { type: "system", subtype: "task_notification", task_id: "b", status: "completed" },
+  claude, result,
+], "Hello", { steps: ["Task finished: cd perf && node bench.mjs"], phases: ["Running background task"] });

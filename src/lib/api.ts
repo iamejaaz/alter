@@ -370,8 +370,23 @@ function makeSmoother(render: (text: string) => void) {
   };
 }
 
-// Turn a Claude Code tool call into a readable step line, e.g. "Bash: git status".
-function toolLabel(name: string, input: Record<string, unknown>): string {
+function compactCommand(command: string, cwd: string | null): string {
+  let text = command.trim();
+  if (cwd) {
+    for (const path of [cwd, `"${cwd}"`, `'${cwd}'`]) {
+      const prefix = `cd ${path} && `;
+      if (text.startsWith(prefix)) {
+        text = text.slice(prefix.length);
+        break;
+      }
+    }
+  }
+  if (cwd && text.startsWith(`cd ${cwd}/`)) text = "cd " + text.slice(cwd.length + 4);
+  text = text.replace(/\s+/g, " ").trim();
+  return text.length > 80 ? text.slice(0, 46) + "…" + text.slice(-33) : text;
+}
+
+function toolLabel(name: string, input: Record<string, unknown>, cwd: string | null): string {
   const clip = (v: unknown, n = 60) => {
     const t = String(v ?? "").replace(/\s+/g, " ").trim();
     return t.length > n ? t.slice(0, n) + "…" : t;
@@ -379,7 +394,7 @@ function toolLabel(name: string, input: Record<string, unknown>): string {
   const path = (p: unknown) => clip(String(p ?? "").split("/").slice(-2).join("/"), 48);
   switch (name) {
     case "Bash":
-      return `Bash: ${clip(input.command)}`;
+      return "Bash: " + compactCommand(String(input.command ?? ""), cwd);
     case "Read":
       return `Read ${path(input.file_path)}`;
     case "Edit":
@@ -437,14 +452,14 @@ const codexChanges = (item: Record<string, unknown>): { path: string; kind: stri
     kind: typeof c.kind === "string" ? c.kind : String(c.kind?.type ?? "update"),
   }));
 
-const codexLabel = (item: Record<string, unknown>): string | null => {
+const codexLabel = (item: Record<string, unknown>, cwd: string | null): string | null => {
   const clip = (v: unknown, n = 60) => {
     const t = String(v ?? "").replace(/\s+/g, " ").trim();
     return t.length > n ? t.slice(0, n) + "…" : t;
   };
   switch (item.type) {
     case "commandExecution":
-      return `Bash: ${clip(codexCommand(item))}`;
+      return "Bash: " + compactCommand(codexCommand(item), cwd);
     case "fileChange":
       return (
         codexChanges(item)
@@ -476,7 +491,8 @@ export async function codexChat(
   onThread?: (id: string) => void,
   onPlan?: (items: PlanItem[]) => void,
   onAsk?: (ask: ToolAsk | null, cancelledId?: string) => void,
-  onAgents?: (agents: AgentRun[]) => void
+  onAgents?: (agents: AgentRun[]) => void,
+  onProgress?: (phase: string) => void,
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null }> {
   let streamed = "";
   let base = "";
@@ -571,6 +587,10 @@ export async function codexChat(
   channel.onmessage = (line: string) => {
     try {
       const ev = JSON.parse(line);
+      if (ev.type === "alter_progress") {
+        onProgress?.(ev.phase === "output" ? "Receiving tool output" : "Thinking");
+        return;
+      }
       if (ev.type === "alter_thread" && ev.thread_id) {
         thread = String(ev.thread_id);
         onThread?.(thread);
@@ -631,7 +651,7 @@ export async function codexChat(
           if (atStart !== (ev.method === "item/started")) return;
           if (item.status === "declined") return;
           if (id && shown.has(id)) return;
-          const label = codexLabel(item);
+          const label = codexLabel(item, cwd);
           if (!label) return;
           if (id) shown.add(id);
           activity(label);
@@ -657,6 +677,7 @@ export async function codexChat(
 }
 
 export interface AgentRun {
+  backgroundTask?: boolean;
   id: string;
   desc: string;
   type: string;
@@ -776,7 +797,8 @@ export async function claudeCodeChat(
   onPr?: (url: string) => void,
   onAgents?: (agents: AgentRun[]) => void,
   onAsk?: (ask: ToolAsk | null, cancelledId?: string) => void,
-  apiKey?: string
+  apiKey?: string,
+  onProgress?: (phase: string) => void,
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null }> {
   let streamed = ""; // text of the current segment (reset at each tool boundary)
   let result = ""; // authoritative final answer from the result event
@@ -826,6 +848,8 @@ export async function claudeCodeChat(
         if (ev.subtype === "task_started") {
           a.desc = String(ev.description ?? a.desc);
           a.type = String(ev.subagent_type ?? "");
+          a.backgroundTask = !a.type && ev.task_type !== "local_agent";
+          if (a.backgroundTask) a.desc = compactCommand(a.desc, cwd);
         } else if (ev.subtype === "task_progress") {
           a.step = String(ev.description ?? "").replace(/^Running\s+/, "");
           if (typeof ev.usage?.tool_uses === "number") a.tools = ev.usage.tool_uses;
@@ -833,27 +857,23 @@ export async function claudeCodeChat(
           a.status = agentStatus(ev.patch.status);
         } else if (ev.subtype === "task_notification") {
           a.status = agentStatus(ev.status);
-          if (typeof ev.summary === "string") a.summary = ev.summary;
+          if (typeof ev.summary === "string") a.summary = a.backgroundTask ? compactCommand(ev.summary, cwd) : ev.summary;
           if (typeof ev.usage?.tool_uses === "number") a.tools = ev.usage.tool_uses;
+        }
+        if (a.status === "running" && (ev.subtype === "task_started" || ev.subtype === "task_progress")) {
+          onProgress?.(a.backgroundTask ? "Running background task" : "Agent working");
         }
         agents.set(ev.task_id, a);
         onAgents?.([...agents.values()].map((x) => ({ ...x })));
         if (ev.subtype === "task_notification") {
           if (streamed) onDelta(streamed);
-          onActivity(`Agent ${a.status === "completed" ? "finished" : a.status}: ${a.desc || a.type || "agent"}`);
+          onActivity(`${a.backgroundTask ? "Task" : "Agent"} ${a.status === "completed" ? "finished" : a.status}: ${a.desc || a.type || "agent"}`);
           streamed = "";
           smoother.reset();
         }
         return;
       }
       if (ev.parent_tool_use_id) return;
-
-      // Backend watchdog: a long silence is surfaced as a step, never as a kill —
-      // a slow tool call (a big test run) can legitimately go quiet for minutes.
-      if (ev.type === "alter_stalled") {
-        onActivity(`Still working — no output for ${Math.round(Number(ev.idle_secs) || 0)}s (Stop if it's stuck)`);
-        return;
-      }
 
       // Soft interrupt: freeze what streamed so far as a step boundary; the
       // session keeps it, so the next message continues from here.
@@ -883,6 +903,9 @@ export async function claudeCodeChat(
           smoother.push(streamed);
         } else if (d?.type === "input_json_delta" && pending) {
           pending.input += d.partial_json ?? "";
+          if (d.partial_json) onProgress?.(pending.name === "Bash" ? "Preparing command" : `Preparing ${pending.name}`);
+        } else if (d?.type === "thinking_delta" && d.thinking) {
+          onProgress?.("Thinking");
         }
         return;
       }
@@ -896,7 +919,7 @@ export async function claudeCodeChat(
         } catch {
           /* partial/empty input */
         }
-        const label = toolLabel(pending.name, parsed);
+        const label = toolLabel(pending.name, parsed, cwd);
         if (/\bgh\b[^\n]*\bpr\s+create\b/.test(String(parsed.command ?? ""))) sawCreate = true;
         onActivity(label);
         pending = null;

@@ -47,10 +47,10 @@ function ToolSteps({ lines, live }: { lines: string[]; live: boolean }) {
         onClick={() => setExpanded(!expanded)}
         className="flex w-full min-w-0 items-center gap-2 rounded-md py-1 text-left hover:text-[var(--txt)]"
       >
-        {live && <Logo size={15} busy />}
-        <span className="shrink-0 font-medium">{count} {count === 1 ? "step" : "steps"}</span>
+        <span className="shrink-0 font-medium">
+          {live ? (expanded ? "Hide steps" : "Show steps") : `${count} ${count === 1 ? "step" : "steps"}`}
+        </span>
         <span className={`shrink-0 transition-transform ${expanded ? "rotate-90" : ""}`}><IconChevronRight /></span>
-        {!expanded && <span title={lines[count - 1]} className="truncate">{lines[count - 1]}</span>}
       </button>
       {expanded && (
         <div className="ml-2 mt-1 max-h-56 overflow-y-auto overscroll-contain border-l border-[var(--bd)] pl-4">
@@ -1228,8 +1228,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setInflight(convId, true);
     const startedAt = Date.now();
     lastActivity.current[convId] = startedAt;
+    let lastPhase = "";
     const progress = (step: string, count = false) => {
       lastActivity.current[convId!] = Date.now();
+      if (!count && lastPhase === step) return;
+      lastPhase = step;
       setJobs((all) => {
         const job = all[convId!];
         if (!job || (!count && job.step === step)) return all;
@@ -1406,7 +1409,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             (tid) => updateConversation(convId!, (c) => ({ ...c, codexThreadId: tid })),
             (plan) => updateConversation(convId!, (c) => ({ ...c, plan: plan.length ? plan : undefined })),
             onAsk,
-            (list) => setAgents((a) => ({ ...a, [convId!]: list }))
+            (list) => setAgents((a) => ({ ...a, [convId!]: list })),
+            progress,
           );
           const reply: Message = { role: "assistant", content: r.content };
           updateConversation(convId, (c) => ({
@@ -1445,7 +1449,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           },
           (list) => setAgents((a) => ({ ...a, [convId!]: list })),
           onAsk,
-          (settings.connections ?? []).find((c) => c.id === settings.activeConnectionId)?.apiKey
+          (settings.connections ?? []).find((c) => c.id === settings.activeConnectionId)?.apiKey,
+          progress,
         );
         const reply: Message = { role: "assistant", content };
         updateConversation(convId, (c) => ({
@@ -3236,7 +3241,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               const list = agents[active.id];
               const live = list.filter((x) => x.status === "running");
               const detail = (x: AgentRun) => {
-                const t = x.status === "running" ? x.step || "starting" : x.summary || x.status;
+                const t = x.status === "running" ? x.step || "Running" : x.summary || x.status;
                 return t === x.desc ? "" : t;
               };
               return (
@@ -3248,7 +3253,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   >
                     <span className={`h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt-dim)] ${live.length ? "animate-pulse" : ""}`} />
                     <span className="min-w-0">
-                      Agents · {live.length} running · {list.filter((x) => x.status === "completed").length} completed
+                      {list.some((x) => x.backgroundTask) ? "Background work" : "Agents"} · {live.length} running · {list.filter((x) => x.status === "completed").length} completed
                       {list.some((x) => x.status === "stopped") && " · " + list.filter((x) => x.status === "stopped").length + " stopped"}
                       {list.some((x) => x.status === "failed") && " · " + list.filter((x) => x.status === "failed").length + " failed"}
                     </span>
@@ -3379,6 +3384,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               const job = jobs[active.id];
               const ask = asks[active.id]?.[0];
               const status = ask ? (ask.questions ? "Waiting for your answer" : "Waiting for approval") : job?.step || "Thinking";
+              const background = agents[active.id]?.some((a) => a.status === "running");
               const quiet = Math.floor((now - (lastActivity.current[active.id] ?? now)) / 1000);
               const elapsed = Math.max(0, Math.floor((now - (job?.since ?? now)) / 1000));
               const duration = elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${String(elapsed % 60).padStart(2, "0")}s`;
@@ -3386,7 +3392,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 <div className="mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-2 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
                   <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-indigo-500" />
                   <span role="status" aria-live="polite" className="min-w-0 flex-[1_1_8rem] truncate" title={status}>{status}</span>
-                  {!ask && quiet >= 60 && <span className="shrink-0 text-amber-500">No update for {Math.floor(quiet / 60)}m</span>}
+                  {!ask && quiet >= 60 && <span className={`shrink-0 ${background ? "" : "text-amber-500"}`}>Last update {Math.floor(quiet / 60)}m ago</span>}
                   <span aria-hidden="true" className="shrink-0 tabular-nums">{job?.steps ? `${job.steps} ${job.steps === 1 ? "step" : "steps"} · ` : ""}{duration}</span>
                   {compactSplit && queueButton}
                 </div>

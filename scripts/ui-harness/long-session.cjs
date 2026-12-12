@@ -51,8 +51,12 @@ replay.push([abort], [abort], [abort]);
     const box = page.getByLabel("Message Alter", { exact: true });
     await box.fill("Check the task files in order.");
     await box.press("Enter");
+    const show = page.getByRole("button", { name: "Show steps", exact: true });
+    await show.click();
+    await page.getByRole("button", { name: "Hide steps", exact: true }).click();
     await page.getByText("Recovered with no duplicate work.", { exact: true }).first().waitFor({ timeout: 75000 });
     await page.getByText("All reads finished. Preparing summary.", { exact: true }).first().waitFor();
+    await page.getByRole("button", { name: "125 steps", exact: true }).first().waitFor({ timeout: 4000 });
     assert.equal(await count("read_file"), steps);
     assert.equal(await count("stream_chat"), steps + 2);
 

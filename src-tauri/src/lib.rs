@@ -1346,6 +1346,11 @@ fn codex_turn_matches(event: &serde_json::Value, thread: &str, turn: Option<&str
     !matches!((turn, id), (Some(expected), Some(actual)) if expected != actual)
 }
 
+fn codex_progress_matches(event: &serde_json::Value, thread: &str, turn: Option<&str>) -> bool {
+    let params = &event["params"];
+    turn.is_some() && params["threadId"].as_str() == Some(thread) && params["turnId"].as_str() == turn
+}
+
 fn codex_image(img: &ImageAttachment) -> Result<tempfile::NamedTempFile, String> {
     use std::io::Write;
     let ext = match img.media_type.as_str() {
@@ -1489,6 +1494,7 @@ async fn codex_chat(
         codex_send(&mut stdin, serde_json::json!({ "id": 4, "method": "turn/start", "params": turn })).await?;
 
         let mut turn_id: Option<String> = None;
+        let mut last_signal: Option<(&str, std::time::Instant)> = None;
         let mut interrupt_sent: Option<std::time::Instant> = None;
         let requested_at = std::time::Instant::now();
         loop {
@@ -1553,7 +1559,18 @@ async fn codex_chat(
                 }
                 continue;
             }
-            if method.ends_with("outputDelta") || method.starts_with("item/reasoning") || method.starts_with("mcpServer/") || method.starts_with("account/") {
+            if method.ends_with("outputDelta") || method.starts_with("item/reasoning") {
+                if !codex_progress_matches(&v, &thread_id, turn_id.as_deref()) {
+                    continue;
+                }
+                let phase = if method.starts_with("item/reasoning") { "thinking" } else { "output" };
+                if !last_signal.is_some_and(|(prev, at)| prev == phase && at.elapsed().as_secs() < 3) {
+                    last_signal = Some((phase, std::time::Instant::now()));
+                    let _ = on_chunk.send(serde_json::json!({"type":"alter_progress","phase":phase}).to_string());
+                }
+                continue;
+            }
+            if method.starts_with("mcpServer/") || method.starts_with("account/") {
                 continue;
             }
             let _ = on_chunk.send(line);
@@ -1768,6 +1785,15 @@ mod local_turn_tests {
     }
 
     #[test]
+    fn codex_progress_is_scoped_to_the_current_turn() {
+        let event = serde_json::json!({"params":{"turnId":"new","threadId":"chat"}});
+        assert!(super::codex_progress_matches(&event, "chat", Some("new")));
+        assert!(!super::codex_progress_matches(&event, "other", Some("new")));
+        assert!(!super::codex_progress_matches(&event, "chat", Some("old")));
+        assert!(!super::codex_progress_matches(&event, "chat", None));
+    }
+
+    #[test]
     fn codex_ignores_other_thread_and_previous_turn_completions() {
         let event = serde_json::json!({"params":{"threadId":"main","turn":{"id":"active"}}});
         assert!(!codex_turn_matches(&event, "child", Some("active")));
@@ -1934,10 +1960,8 @@ async fn claude_code(
     }
 
     // Forward events as they arrive, until this turn's `result` event.
-    const STALL_SECS: u64 = 120;
     const INTERRUPT_GRACE_SECS: u64 = 8;
     let mut last_output = std::time::Instant::now();
-    let mut warned_at: u64 = 0;
     let mut interrupted_at: Option<std::time::Instant> = None;
     let mut turn = ClaudeTurn::default();
     loop {
@@ -1986,7 +2010,6 @@ async fn claude_code(
         match tokio::time::timeout(std::time::Duration::from_millis(100), p.rx.recv()).await {
             Ok(Some(line)) => {
                 last_output = std::time::Instant::now();
-                warned_at = 0;
                 let done = turn.event(&line);
                 if !line.trim().is_empty() {
                     let _ = on_chunk.send(line);
@@ -2004,7 +2027,6 @@ async fn claude_code(
                 );
             }
             Err(_) => {
-                // 100ms tick — re-check cancel, and surface (never kill) a long silence.
                 if !turn.awaiting.is_empty() {
                     last_output = std::time::Instant::now();
                     continue;
@@ -2013,11 +2035,6 @@ async fn claude_code(
                 if turn.settled() && idle >= 20 {
                     p.last_used = std::time::Instant::now();
                     break;
-                }
-                let window = idle / STALL_SECS;
-                if idle >= STALL_SECS && window > warned_at {
-                    warned_at = window;
-                    let _ = on_chunk.send(format!("{{\"type\":\"alter_stalled\",\"idle_secs\":{idle}}}"));
                 }
                 continue;
             }
