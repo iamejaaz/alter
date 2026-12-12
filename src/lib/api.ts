@@ -29,9 +29,15 @@ const chatIdentity = () => {
   const media = mediaDir();
   return ALTER_IDENTITY + BROWSER_NOTE + (media ? ` Save screenshots, images, videos and downloads with absolute paths inside ${media}, and mention each saved file's full path in your reply so Alter can show it.` : "");
 };
-const localContext = (mode: string | null) => mode === "chat"
-  ? { identity: ALTER_IDENTITY, mcp: null }
-  : { identity: chatIdentity(), mcp: Object.keys(chatMcp).length ? chatMcp : null };
+async function localContext(mode: string | null, room: string | undefined, role: "codex" | "claude") {
+  if (mode === "chat") return { identity: ALTER_IDENTITY, mcp: null };
+  const servers = { ...chatMcp };
+  if (room && mode !== "plan") {
+    const { command, script } = await invoke<{ command: string; script: string }>("bridge_connector");
+    servers["alter-bridge"] = { command, args: [script, role, room] };
+  }
+  return { identity: chatIdentity(), mcp: Object.keys(servers).length ? servers : null };
+}
 
 const BASE_PROMPT = `${ALTER_IDENTITY} You are the user's second self — sharp, warm, concise. Answer directly, skip filler, use markdown when it helps.
 
@@ -418,6 +424,8 @@ function toolLabel(name: string, input: Record<string, unknown>, cwd: string | n
       if (!m) return name;
       const [, server, tool] = m;
       const words = tool.replace(/^browser_/, "").replace(/_/g, " ");
+      if (server === "alter-bridge" && tool === "bridge_send") return "Sending a message to Codex";
+      if (server === "alter-bridge" && tool === "bridge_read") return "Checking for a reply from Codex";
       if (server !== "browser") return `${server}: ${words}`;
       const site = (u: unknown) => clip(String(u ?? "").replace(/^https?:\/\//, ""), 48);
       if (tool === "browser_navigate") return `Browser: open ${site(input.url)}`;
@@ -467,6 +475,8 @@ const codexLabel = (item: Record<string, unknown>, cwd: string | null): string |
           .join("\n") || "Edit files"
       );
     case "mcpToolCall":
+      if (item.server === "alter-bridge" && item.tool === "bridge_send") return "Sending a message to Claude";
+      if (item.server === "alter-bridge" && item.tool === "bridge_read") return "Checking for a reply from Claude";
       return `${item.server ?? "mcp"}.${item.tool ?? "tool"}`;
     case "webSearch":
       return `Search "${clip(item.query, 48)}"`;
@@ -493,6 +503,7 @@ export async function codexChat(
   onAsk?: (ask: ToolAsk | null, cancelledId?: string) => void,
   onAgents?: (agents: AgentRun[]) => void,
   onProgress?: (phase: string) => void,
+  room?: string
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null }> {
   let streamed = "";
   let base = "";
@@ -667,7 +678,7 @@ export async function codexChat(
   if (signal.aborted) throw new DOMException("Stopped", "AbortError");
   signal.addEventListener("abort", onAbort);
   try {
-    await invoke("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, permissionMode, ...localContext(permissionMode), onChunk: channel });
+    await invoke("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, permissionMode, ...await localContext(permissionMode, room, "codex"), onChunk: channel });
   } finally {
     signal.removeEventListener("abort", onAbort);
     smoother.finish();
@@ -799,6 +810,7 @@ export async function claudeCodeChat(
   onAsk?: (ask: ToolAsk | null, cancelledId?: string) => void,
   apiKey?: string,
   onProgress?: (phase: string) => void,
+  room?: string
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null }> {
   let streamed = ""; // text of the current segment (reset at each tool boundary)
   let result = ""; // authoritative final answer from the result event
@@ -996,7 +1008,7 @@ export async function claudeCodeChat(
   if (signal.aborted) throw new DOMException("Stopped", "AbortError");
   signal.addEventListener("abort", onAbort);
   try {
-    await invoke("claude_code", { prompt, images, cwd, convId, sessionId, model, effort, permissionMode, ...localContext(permissionMode), apiKey: apiKey || null, onChunk: channel });
+    await invoke("claude_code", { prompt, images, cwd, convId, sessionId, model, effort, permissionMode, ...await localContext(permissionMode, room, "claude"), apiKey: apiKey || null, onChunk: channel });
   } finally {
     signal.removeEventListener("abort", onAbort);
     smoother.finish();

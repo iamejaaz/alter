@@ -25,6 +25,7 @@ Alter is a native desktop chat app built on Tauri, so it is a few MB and light o
 - Artifacts: HTML and SVG the assistant produces open in a sandboxed side panel.
 
 **Agent**
+- Type `/bridge <task>` to start paired Codex and Claude Code chats. Codex leads and Claude reviews through [Alter Bridge](https://github.com/iamejaaz/alter-bridge). The standalone connector works with Alter closed.
 - Modes: **Auto** (acts freely, writes confirm), **Ask first**, **Plan** (no actions) and **Chat only**.
 - File tools on an attached folder: tree, grep, read, write. Web search and page reading. Every step shows in the conversation as it happens.
 - Tool outputs are carried into later turns, so "now use that to…" works on every provider.

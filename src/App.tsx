@@ -1,3 +1,4 @@
+import { bridgeChats } from "./lib/agentBridge";
 import { chatContext, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
 import NavigationRail from "./components/NavigationRail";
 import { sizeShortcut, subscribeSize } from "./lib/textSize";
@@ -1029,6 +1030,22 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const shown = opts?.display ?? typed;
     const atts = opts?.attachments ?? (opts?.text !== undefined ? [] : attachments);
     if (!typed && atts.length === 0) return;
+    if (opts?.text === undefined && /^\/bridge(?:\s|$)/i.test(typed)) {
+      const task = typed.slice(7).trim();
+      if (atts.length || q || editAt || active?.peer) return setError("Use /bridge with a new text prompt in an unpaired chat.");
+      if (!task) return setError("Describe the task after /bridge.");
+      try {
+        const context = chatContext(active ?? undefined, draftProjectId, activeProjectId, folder);
+        const pair = bridgeChats(settings, task, context.folder, context.projectId);
+        await invoke("bridge_connector");
+        setInput("");
+        setConversations(prev => [...pair, ...prev]);
+        setActiveId(pair[0].id);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+      return;
+    }
     if (q) setQuote(null);
 
     // A paired chat delivers what was typed to its session and skips the model.
@@ -1411,6 +1428,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             onAsk,
             (list) => setAgents((a) => ({ ...a, [convId!]: list })),
             progress,
+            priorConv?.bridge?.room
           );
           const reply: Message = { role: "assistant", content: r.content };
           updateConversation(convId, (c) => ({
@@ -1451,6 +1469,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           onAsk,
           (settings.connections ?? []).find((c) => c.id === settings.activeConnectionId)?.apiKey,
           progress,
+          priorConv?.bridge?.room
         );
         const reply: Message = { role: "assistant", content };
         updateConversation(convId, (c) => ({
@@ -1807,7 +1826,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!ready?.queue?.length) return;
     const [next, ...rest] = ready.queue;
     updateConversation(ready.id, (c) => ({ ...c, queue: rest.length ? rest : undefined }));
-    void send({ ...next, targetConvId: ready.id });
+    void send({ ...next, title: ready.bridge ? ready.title : undefined, targetConvId: ready.id });
   }, [streamingIds, conversations, settings]);
 
   const resumeAt = (convId: string, at: number) => {
@@ -2339,6 +2358,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (active && (await confirmDialog(`Delete "${active.title}"? This can't be undone.`))) deleteConversation(active.id);
       },
     },
+    { cmd: "/bridge", desc: "Start two chats with Codex leading and Claude reviewing", run: () => setInput("/bridge ") },
     { cmd: "/handoff", desc: "Hand a task to a background chat (task only)", run: () => setInput("/handoff ") },
     { cmd: "/handoff-full", desc: "Hand a task to a background chat with this conversation", run: () => setInput("/handoff-full ") },
     { cmd: "/usage", desc: "Show cost tally (instant, no tokens)", run: showUsage },
@@ -3333,6 +3353,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 className="mb-2 flex w-fit items-center gap-1.5 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-1 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)]"
               >
                 Handed off from {conversations.find((c) => c.id === active.parentId)?.title}
+              </button>
+            )}
+            {active?.bridge && conversations.some(c => c.id === active.bridge?.other) && (
+              <button className="mb-1 flex max-w-full items-center gap-1 rounded-md px-2 py-1 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+                onClick={() => openChat(active.bridge!.other)}>
+                <span className="truncate">Bridge · Open {conversations.find(c => c.id === active.bridge?.other)?.title}</span>
+                <IconChevronRight />
               </button>
             )}
             {active?.peer && (

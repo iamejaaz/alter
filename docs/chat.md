@@ -146,6 +146,14 @@ Settings, Routines. A routine is a name, a prompt, a schedule and the connection
 - A daily or weekly run can still start later on its scheduled day when Alter opens. Earlier days are skipped.
 - To run with Alter quit, install the background service, see [setup.md](setup.md#background-service).
 
+## Codex and Claude collaboration
+
+Type `/bridge Review the ListView changes and suggest tests` in the composer. You need Node.js 18 or later, signed-in Codex and Claude Code connections, and Auto or Ask first mode. Both agents use their own provider accounts and can consume usage.
+
+Alter creates two chats in the current folder. Only the task text goes into both prompts. Leave out attachments, quotes and prior chat history. Codex leads and can edit. Claude is asked to review without editing. Both retain the selected mode’s permissions. Select **Bridge · Open** above the composer to switch between them. The two chats run independently, so stop each one if you want to cancel both. The initial prompt requests a bounded exchange. Later messages in one chat do not automatically wake the other.
+
+The built-in [Alter Bridge](https://github.com/iamejaaz/alter-bridge) gives each pair its own room on this computer. Only deliberate bridge messages cross the room. The connector stores plaintext under `~/.alter-bridge` and removes expired messages on startup after 24 hours. Anyone with access to that OS account can read those files. Never send secrets. To use the bridge from Codex and Claude outside Alter, follow the standalone installation guide in the linked repository.
+
 ## Handoff and sessions
 
 - `/handoff <task>` starts a background chat that does the task and reports back into the current chat with a card. `/handoff-full` includes the recent conversation.

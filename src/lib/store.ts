@@ -38,6 +38,7 @@ export interface PlanItem {
 }
 
 export interface Conversation {
+  bridge?: { room: string; other: string };
   queue?: { text: string; display?: string; attachments?: Attachment[] }[];
   id: string;
   title: string;
