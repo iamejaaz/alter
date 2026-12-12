@@ -61,9 +61,9 @@ If you are on another chat when a card appears, that chat is marked unread and A
 A chat keeps running when you switch to another chat or hide the window.
 
 - The composer shows the current action, step count and elapsed time. It flags a minute without a visible update and distinguishes questions and approvals from active work.
-- Claude Code and Codex report agent activity above the composer. Expand the list to see each task, step or result. Codex updates come from collaboration events. The last reported results remain until the next task.
+- Choose **Tasks** in the chat header to show or hide background commands and agents on the right. The panel opens automatically on wide windows when work starts, unless another panel is open. Select a task for its latest step or result. Drag the left edge to resize. Each chat keeps its own list until the next task.
 - The sidebar shows the current step and elapsed time as soon as a chat starts. Press Enter in search to open the first match. Press F2 on a chat to rename it. Use arrow keys in the chat menu and Escape to close it.
-- Select **Show steps** during a run or the step count after completion to inspect activity, newest first. The live status above the composer tracks the current action. Preparing a tool call or receiving output can update that status without adding a step. The list remains available after completion. When Claude runs a background command, **Background work** shows its status alongside any agents. Select **Show earlier steps** for another 50 entries.
+- Select **Show steps** during a run or the step count after completion to inspect activity, newest first. The live status above the composer tracks the current action. Preparing a tool call or receiving output can update that status without adding a step. The list remains available after completion. Select **Show earlier steps** for another 50 entries.
 - Steps from connectors read as `<connector>: <tool>`. Browser steps read as plain actions: open, click, type, screenshot, read the page.
 - When it finishes and you are not looking at that chat, the chat is marked unread, and if it ran for 20 seconds or more Alter sends a notification with how long it took. Mute a chat from its row menu to stop the notification.
 

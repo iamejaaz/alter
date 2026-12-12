@@ -17,6 +17,7 @@ import SelectField from "./components/SelectField";
 import SendLater from "./components/SendLater";
 import MediaStrip from "./components/MediaStrip";
 import BrowserPane from "./components/BrowserPane";
+import TasksPanel from "./components/TasksPanel";
 import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
 import { contextWindowFor, fmtTokens } from "./lib/models";
@@ -267,6 +268,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const toggleSidebar = () => {
     if (view === "settings") return closeSettings();
     if (compactSplit) {
+      if (tasksOpen) showTasks(false);
       setRunsRoutineId(null);
       setArtifact(null);
       setBrowserPane(false);
@@ -279,7 +281,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [planOpen, setPlanOpen] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [agents, setAgents] = useState<Record<string, AgentRun[]>>({});
-  const [agentsOpen, setAgentsOpen] = useState(true);
+  const [taskPanels, setTaskPanels] = useState<Record<string, boolean>>({});
   const [asks, setAsks] = useState<Record<string, ToolAsk[]>>({});
   const [streamingIds, setStreamingIds] = useState<string[]>([]); // conversations currently generating
   const [nextHints, setNextHints] = useState<Record<string, string>>({});
@@ -347,7 +349,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [browserPane, setBrowserPane] = useState(false);
   const [artifact, setArtifact] = useState<ArtifactType | null>(null);
   const selectedRoutine = routines.find((r) => r.id === runsRoutineId);
-  const compactSplit = narrowSplit && !!(artifact || browserPane || selectedRoutine);
+  const tasks = activeId ? agents[activeId] ?? [] : [];
+  const runningTasks = tasks.filter(task => task.status === "running").length;
+  const failedTasks = tasks.filter(task => task.status === "failed").length;
+  const tasksOpen = !!activeId && tasks.length > 0 && !artifact && !browserPane && !selectedRoutine && (taskPanels[activeId] ?? !narrowSplit);
+  const showTasks = (open: boolean) => {
+    if (!activeId) return;
+    if (open) {
+      setArtifact(null);
+      setRunsRoutineId(null);
+      if (browserPane) paneDismissed.current = true;
+      setBrowserPane(false);
+    }
+    setTaskPanels(prev => ({ ...prev, [activeId]: open }));
+  };
+  const compactSplit = narrowSplit && !!(artifact || browserPane || selectedRoutine || tasksOpen);
   const hideSidebar = sidebarHidden || compactSplit;
   const paneDismissed = useRef(false);
   const [jobs, setJobs] = useState<Record<string, { since: number; step?: string; steps?: number }>>({});
@@ -2808,6 +2824,23 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             <IconFolder /><span className="truncate">{cwd.split("/").pop()}</span>
           </span>}
           <div className="flex-1" />
+          {tasks.length > 0 && (
+            <button
+              type="button"
+              aria-label="Background tasks"
+              aria-controls={tasksOpen ? "background-tasks" : undefined}
+              aria-expanded={tasksOpen}
+              title={`${tasks.length} background ${tasks.length === 1 ? "task" : "tasks"} · ${runningTasks} running · ${failedTasks} failed`}
+              onClick={() => showTasks(!tasksOpen)}
+              className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[0.8125rem] font-medium text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:bg-[var(--panel-2)] aria-expanded:text-[var(--txt)]"
+            >
+              {(runningTasks > 0 || failedTasks > 0) && (
+                <span className={`h-1.5 w-1.5 rounded-full ${runningTasks ? "bg-indigo-500 motion-safe:animate-pulse" : "bg-red-500"}`} />
+              )}
+              Tasks
+              <span className="tabular-nums text-[var(--txt-dim)]">{tasks.length}</span>
+            </button>
+          )}
           {settings.agentBrowser !== false && (
             <button
               onClick={() => {
@@ -3255,44 +3288,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   }}
                 />
               ))}
-            {!!active && !!agents[active.id]?.length && (() => {
-              const list = agents[active.id];
-              const live = list.filter((x) => x.status === "running");
-              const detail = (x: AgentRun) => {
-                const t = x.status === "running" ? x.step || "Running" : x.summary || x.status;
-                return t === x.desc ? "" : t;
-              };
-              return (
-                <div className="mb-1.5 px-1 text-[0.8125rem]">
-                  <button
-                    aria-expanded={agentsOpen}
-                    onClick={() => setAgentsOpen((v) => !v)}
-                    className="flex max-w-full items-center gap-2 text-left text-[var(--txt-dim)] hover:text-[var(--txt)]"
-                  >
-                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt-dim)] ${live.length ? "animate-pulse" : ""}`} />
-                    <span className="min-w-0">
-                      {list.some((x) => x.backgroundTask) ? "Background work" : "Agents"} · {live.length} running · {list.filter((x) => x.status === "completed").length} completed
-                      {list.some((x) => x.status === "stopped") && " · " + list.filter((x) => x.status === "stopped").length + " stopped"}
-                      {list.some((x) => x.status === "failed") && " · " + list.filter((x) => x.status === "failed").length + " failed"}
-                    </span>
-                    {!agentsOpen && <span className="truncate text-[var(--txt-faint)]">{live.map((x) => x.desc || x.type || "Agent").join(" · ")}</span>}
-                  </button>
-                  {agentsOpen && (
-                    <ul className="mt-1 max-h-32 overflow-y-auto pl-3.5">
-                      {list.map((x) => (
-                        <li key={x.id} className="flex items-baseline gap-2 py-0.5">
-                          <span title={x.desc} className={`max-w-[55%] truncate ${x.status === "running" ? "text-[var(--txt)]" : "text-[var(--txt-faint)]"}`}>
-                            {x.status === "completed" ? "✓ " : x.status === "failed" ? "✕ " : ""}
-                            {x.desc || x.type || "Agent"}
-                          </span>
-                          <span title={detail(x)} className="min-w-0 truncate text-[var(--txt-faint)]">{detail(x)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              );
-            })()}
             {!!active?.plan?.length && (streamingIds.includes(active.id) || active.plan.some((p) => p.status !== "done")) && (() => {
               const plan = active.plan;
               const done = plan.filter((p) => p.status === "done").length;
@@ -3409,7 +3404,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               const job = jobs[active.id];
               const ask = asks[active.id]?.[0];
               const status = ask ? (ask.questions ? "Waiting for your answer" : "Waiting for approval") : job?.step || "Thinking";
-              const background = agents[active.id]?.some((a) => a.status === "running");
               const quiet = Math.floor((now - (lastActivity.current[active.id] ?? now)) / 1000);
               const elapsed = Math.max(0, Math.floor((now - (job?.since ?? now)) / 1000));
               const duration = elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${String(elapsed % 60).padStart(2, "0")}s`;
@@ -3417,7 +3411,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 <div className="mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-2 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
                   <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-indigo-500" />
                   <span role="status" aria-live="polite" className="min-w-0 flex-[1_1_8rem] truncate" title={status}>{status}</span>
-                  {!ask && quiet >= 60 && <span className={`shrink-0 ${background ? "" : "text-amber-500"}`}>Last update {Math.floor(quiet / 60)}m ago</span>}
+                  {!ask && quiet >= 60 && <span className={`shrink-0 ${runningTasks ? "" : "text-amber-500"}`}>Last update {Math.floor(quiet / 60)}m ago</span>}
                   <span aria-hidden="true" className="shrink-0 tabular-nums">{job?.steps ? `${job.steps} ${job.steps === 1 ? "step" : "steps"} · ` : ""}{duration}</span>
                   {compactSplit && queueButton}
                 </div>
@@ -3772,6 +3766,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         </div>
       </main>
 
+      {tasksOpen && <TasksPanel key={activeId} tasks={tasks} onClose={() => showTasks(false)} />}
       {artifact && <ArtifactPanel artifact={artifact} onClose={() => setArtifact(null)} />}
       {browserPane && !artifact && (
         <BrowserPane
