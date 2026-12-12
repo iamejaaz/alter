@@ -78,7 +78,7 @@ A turn has no step or time limit, for Claude Code, Codex and HTTP models alike. 
 - continues a response cut off at the output limit up to three times
 - retries a request that hits a rate limit or a provider hiccup up to 4 times (2s, 5s, 15s, 30s) before giving up
 - follows up on a promised action or an unfinished plan up to three times, and retries an empty reply once. A question or request for permission waits for your answer. **Resume** appears if progress stalls again.
-- keeps partial text and retries an interrupted response up to twice. Incomplete tool calls are discarded. After a failure, **Resume** keeps the prior steps and results in the chat. **Retry** resends a request that failed before any work appeared.
+- keeps partial text and retries an interrupted response up to twice, including when a provider aborts the connection. Incomplete tool calls are discarded. After a failure, **Resume** keeps the prior steps and results in the chat. **Retry** resends a request that failed before any work appeared.
 
 While any chat is running, Alter keeps the Mac from idle sleeping (`caffeinate -i`), and lets it sleep again when every chat is done.
 

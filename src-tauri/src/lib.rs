@@ -340,6 +340,42 @@ fn codex_interrupt(state: tauri::State<ChatInterrupt>, conv_id: String, run_id: 
     state.request(&conv_id, &run_id);
 }
 
+#[derive(Debug, PartialEq)]
+enum ChatEvent {
+    Idle,
+    Progress,
+    Finished,
+}
+
+fn chat_event(line: &str) -> ChatEvent {
+    let event = line.trim();
+    let data = event.strip_prefix("data:").map(str::trim).unwrap_or(event);
+    if data == "[DONE]" {
+        return ChatEvent::Finished;
+    }
+    if !data.starts_with('{') {
+        return ChatEvent::Idle;
+    }
+    let Ok(response) = serde_json::from_str::<serde_json::Value>(data) else {
+        return ChatEvent::Idle;
+    };
+    let choice = &response["choices"][0];
+    if response["type"] == "error"
+        || !response["error"].is_null()
+        || !choice["error"].is_null()
+        || choice["message"].is_object()
+        || choice["finish_reason"].as_str().is_some_and(|reason| !reason.is_empty())
+    {
+        return ChatEvent::Finished;
+    }
+    if choice["delta"].as_object().is_some_and(|delta| {
+        delta.values().any(|v| !v.is_null() && v != "")
+    }) {
+        return ChatEvent::Progress;
+    }
+    ChatEvent::Idle
+}
+
 #[tauri::command]
 async fn stream_chat(
     state: tauri::State<'_, ChatCancel>,
@@ -405,15 +441,12 @@ async fn stream_chat(
         for (i, byte) in buffer.iter().enumerate().skip(previous_len) {
             if *byte == b'\n' {
                 let line = String::from_utf8_lossy(&buffer[start..=i]).into_owned();
-                let event = line.trim();
-                let data = event.strip_prefix("data:").map(str::trim);
-                if data.is_some_and(|d| !d.is_empty()) || event.starts_with('{') {
-                    last_event = std::time::Instant::now();
-                }
-                let done = data == Some("[DONE]");
+                let event = chat_event(&line);
                 let _ = on_chunk.send(line);
-                if done {
-                    return Ok(());
+                match event {
+                    ChatEvent::Finished => return Ok(()),
+                    ChatEvent::Progress => last_event = std::time::Instant::now(),
+                    ChatEvent::Idle => {}
                 }
                 start = i + 1;
             }
@@ -1647,6 +1680,28 @@ impl ClaudeTurn {
 #[cfg(test)]
 mod local_turn_tests {
     use super::*;
+
+    #[test]
+    fn model_progress_resets_the_deadline_but_heartbeats_do_not() {
+        for line in [": ping", "data: {}", r#"data: {"type":"ping"}"#,
+            r#"data: {"choices":[{"delta":{"content":""},"finish_reason":null}]}"#] {
+            assert_eq!(chat_event(line), ChatEvent::Idle);
+        }
+        for line in [r#"data: {"choices":[{"delta":{"content":"hello"}}]}"#,
+            r#"data: {"choices":[{"delta":{"reasoning_content":"planning"}}]}"#,
+            r#"data: {"choices":[{"delta":{"tool_calls":[{"id":"a"}]}}]}"#] {
+            assert_eq!(chat_event(line), ChatEvent::Progress);
+        }
+    }
+
+    #[test]
+    fn terminal_chat_events_do_not_wait_for_the_connection_to_close() {
+        for line in ["data: [DONE]", r#"data: {"choices":[{"finish_reason":"tool_calls"}]}"#,
+            r#"{"choices":[{"message":{"content":"done"}}]}"#,
+            r#"data: {"error":{"message":"quota"}}"#] {
+            assert_eq!(chat_event(line), ChatEvent::Finished);
+        }
+    }
 
     const ACTIVE: &str = r#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"id":"a"},{"id":"b"}]}"#;
     const FIRST: &str = r#"{"type":"system","subtype":"task_notification","task_id":"a"}"#;

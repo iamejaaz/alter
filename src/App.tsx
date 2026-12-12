@@ -1453,7 +1453,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (!interrupted && !controller.signal.aborted && !interruptsRef.current[convId] && reply.content.trim()) opts?.onPeerReply?.(reply);
       } catch (e: unknown) {
         const msg = typeof e === "string" ? e : (e as Error)?.message ?? String(e);
-        if (!controller.signal.aborted && !/abort/i.test(msg) && (e as Error)?.name !== "AbortError") {
+        if (!controller.signal.aborted && !interruptsRef.current[convId]) {
           setConvError(convId, humanizeError(msg));
           if (!opts?.onPeerReply) markFailed(convId, humanizeError(msg));
           else updateConversation(convId, (c) => ({ ...c, messages: c.messages.filter((m, i) => i !== c.messages.length - 1 || !!m.content) }));
@@ -1553,7 +1553,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }
           const message = e instanceof Error ? e.message : String(e);
           if (controller.signal.aborted || streamController.signal.aborted || recoveries >= 2 || (!roundPartial && /timed out after/i.test(message)) ||
-              !/closed the stream|incomplete tool call|error decoding response body|connection reset|timed out after|unexpected eof/i.test(message)) throw e;
+              !/closed the stream|incomplete tool call|error decoding response body|connection (?:was )?(?:reset|aborted)|timed out after|unexpected eof/i.test(message)) throw e;
           recoveries++;
           progress("Recovering interrupted response");
           if (roundPartial) {
@@ -1749,7 +1749,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       }
     } catch (e: unknown) {
       const msg = typeof e === "string" ? e : (e as Error)?.message ?? String(e);
-      if (!controller.signal.aborted && !/abort/i.test(msg) && (e as Error)?.name !== "AbortError") {
+      if (!controller.signal.aborted && !interruptsRef.current[convId]) {
         setConvError(convId, humanizeError(msg));
         markFailed(convId, humanizeError(msg));
       }

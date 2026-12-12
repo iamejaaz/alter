@@ -7,6 +7,8 @@ const source = readFileSync(new URL("../src/lib/continuation.ts", import.meta.ur
 const api = {};
 new Function("exports", ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(api);
 for (const [text, open, expected, tools = true, finish = "stop"] of [
+  ["I’ll inspect src/App.tsx and run the tests.", false, "progress"],
+  ["I’ll inspect src/App.tsx. The tests passed.", false, undefined],
   ["I’ll check the build and push the fix.", false, "progress"],
   ["Tests passed. Next, I will verify the installer.", false, "progress"],
   ["I’ll check the build.", false, undefined, false],
