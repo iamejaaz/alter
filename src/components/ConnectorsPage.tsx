@@ -7,6 +7,7 @@ import Switch from "./Switch";
 import { useEscapeHold } from "../lib/escape";
 
 interface Props {
+  active: boolean;
   connectors: Connector[];
   onChange: (c: Connector[]) => void;
   browserOn: boolean;
@@ -22,13 +23,15 @@ const PRESETS: { name: string; c: Omit<Connector, "id" | "enabled"> }[] = [
   { name: "Command", c: { name: "", kind: "command", command: "", args: "" } },
 ];
 
-export default function ConnectorsPage({ connectors, onChange, browserOn, onBrowser }: Props) {
+export default function ConnectorsPage({ active, connectors, onChange, browserOn, onBrowser }: Props) {
   const [editing, setEditing] = useState<Connector | null>(null);
-  useEscapeHold(editing !== null);
+  useEscapeHold(active && editing !== null);
   const [claude, setClaude] = useState<{ name: string; what: string }[]>([]);
   useEffect(() => {
+    if (!active) return;
     void invoke<{ name: string; what: string }[]>("claude_mcp_servers").then(setClaude).catch(() => {});
-  }, []);
+  }, [active]);
+  if (!active) return null;
 
   const what = (c: Connector) =>
     c.kind === "url" ? c.url || "no URL" : [c.command, c.args].filter(Boolean).join(" ") || "no command";

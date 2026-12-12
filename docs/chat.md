@@ -137,7 +137,7 @@ Each chat row has a ⋮ menu: Pin, Rename, Mute notifications, Move to project, 
 
 ## Routines
 
-Settings, Routines. A routine is a name, a prompt, a schedule and the connection it runs on.
+Settings, Routines. A routine is a name, a prompt, a schedule and the connection it runs on. Enter intervals in whole minutes. Routine, skill and connector drafts survive tab switches until you close Settings.
 
 - Schedule a run every N minutes, daily at a time, or weekly on selected days at a time. Weekly schedules require at least one day.
 - Scheduled runs use Claude Code or a configured API. Codex is available for manual runs only. If a saved connection is removed, the routine waits until you choose a replacement. It cannot send its prompt to a different connection automatically.

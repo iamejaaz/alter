@@ -251,6 +251,10 @@ interface Props {
 const QUICK_ADD_HIDDEN = ["DeepSeek", "Gemini", "Claude API", "OpenRouter"];
 
 export default function SettingsPanel({ settings, memories, projects, onProjectsChange, onSave, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId }: Props) {
+  const content = useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    content.current?.scrollTo(0, 0);
+  }, [tab]);
   const [draft, setDraft] = useState<Settings>(settings);
   const [newMemory, setNewMemory] = useState("");
   const [autostart, setAutostart] = useState<boolean | null>(null);
@@ -530,7 +534,7 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
         <div data-tauri-drag-region className="flex h-12 shrink-0 items-center justify-end px-4">
           <PanelClose label="Close settings" onClose={onClose} />
         </div>
-        <div key={tab} className="flex-1 overflow-y-scroll">
+        <div ref={content} className="flex-1 overflow-y-scroll">
           <div className="mx-auto max-w-3xl px-5 pb-12 min-[960px]:px-10">
             {tab !== "skills" && tab !== "routines" && tab !== "connectors" && <div className="mb-2"><SettingsHeading>{title}</SettingsHeading></div>}
 
@@ -1070,25 +1074,23 @@ export default function SettingsPanel({ settings, memories, projects, onProjects
               </div>
             )}
 
-            {tab === "skills" && <SkillsPage embedded skills={skills} onChange={onSkillsChange} onBack={onClose} />}
-            {tab === "connectors" && (
-              <ConnectorsPage
-                connectors={draft.connectors ?? []}
-                onChange={(connectors) => setDraft({ ...draft, connectors })}
-                browserOn={draft.agentBrowser !== false}
-                onBrowser={(on) => setDraft({ ...draft, agentBrowser: on })}
-              />
-            )}
-            {tab === "routines" && (
-              <RoutinesPage
-                routines={routines}
-                connections={settings.connections ?? []}
-                activeConnectionId={settings.activeConnectionId}
-                onChange={onRoutinesChange}
-                onRunNow={onRunRoutine}
-                parseRoutine={parseRoutine}
-              />
-            )}
+            <SkillsPage active={tab === "skills"} embedded skills={skills} onChange={onSkillsChange} onBack={onClose} />
+            <ConnectorsPage
+              active={tab === "connectors"}
+              connectors={draft.connectors ?? []}
+              onChange={(connectors) => setDraft({ ...draft, connectors })}
+              browserOn={draft.agentBrowser !== false}
+              onBrowser={(on) => setDraft({ ...draft, agentBrowser: on })}
+            />
+            <RoutinesPage
+              active={tab === "routines"}
+              routines={routines}
+              connections={settings.connections ?? []}
+              activeConnectionId={settings.activeConnectionId}
+              onChange={onRoutinesChange}
+              onRunNow={onRunRoutine}
+              parseRoutine={parseRoutine}
+            />
           </div>
         </div>
       </section>

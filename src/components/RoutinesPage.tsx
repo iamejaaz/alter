@@ -7,6 +7,7 @@ import Row, { action, cancelAction, field, segment, SettingsBack, SettingsHeadin
 import { useEscapeHold } from "../lib/escape";
 
 interface Props {
+  active: boolean;
   routines: Routine[];
   connections: Connection[];
   activeConnectionId?: string;
@@ -39,6 +40,7 @@ const emptyDraft = (connectionId: string): Draft => ({
 });
 
 export default function RoutinesPage({
+  active,
   routines,
   connections,
   activeConnectionId,
@@ -47,13 +49,15 @@ export default function RoutinesPage({
   parseRoutine,
 }: Props) {
   const [creating, setCreating] = useState(false);
-  useEscapeHold(creating);
+  useEscapeHold(active && creating);
   const [draft, setDraft] = useState<Draft>(emptyDraft(activeConnectionId ?? connections[0]?.id ?? ""));
   const [desc, setDesc] = useState("");
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState("");
 
   const generation = useRef(0);
+  if (!active) return null;
+
   const invalidateGeneration = () => {
     generation.current++;
     setGenerating(false);
@@ -128,7 +132,7 @@ export default function RoutinesPage({
       : { kind: "weekly", time: d.time, days: d.days };
 
   const scheduleError = draft.kind === "interval"
-    ? (!Number.isSafeInteger(draft.everyMinutes) || draft.everyMinutes < 1 ? "Enter at least one minute." : "")
+    ? (!Number.isSafeInteger(draft.everyMinutes) || draft.everyMinutes < 1 ? "Enter a whole number of minutes, at least 1." : "")
     : !/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time) ? "Choose a time."
     : draft.kind === "weekly" && !draft.days.length ? "Select at least one day." : "";
   const problem = problemFor(draft.connectionId);
@@ -255,7 +259,7 @@ export default function RoutinesPage({
                 type="number"
                 min={1}
                 value={draft.everyMinutes || ""}
-                onChange={(e) => setDraft({ ...draft, everyMinutes: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
+                onChange={(e) => setDraft({ ...draft, everyMinutes: Number(e.target.value) })}
                 aria-label="Interval in minutes"
                 className={`${field} max-w-20`}
               />

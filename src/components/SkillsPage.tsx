@@ -8,6 +8,7 @@ import { confirmDialog } from "../lib/confirm";
 import { useEscapeHold } from "../lib/escape";
 
 interface Props {
+  active: boolean;
   skills: Skill[];
   onChange: (s: Skill[]) => void;
   onBack: () => void;
@@ -38,15 +39,15 @@ export function parseSkillFile(raw: string, fallbackName: string): Found {
   };
 }
 
-export default function SkillsPage({ skills, onChange, onBack, embedded }: Props) {
+export default function SkillsPage({ active, skills, onChange, onBack, embedded }: Props) {
   const [editing, setEditing] = useState<string | null | "new">(null);
-  useEscapeHold(editing !== null);
+  useEscapeHold(active && editing !== null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [instructions, setInstructions] = useState("");
   const [found, setFound] = useState<Found[] | null>(null);
   useEffect(() => {
-    if (!found) return;
+    if (!active || !found) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
@@ -55,9 +56,12 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [found]);
+  }, [active, found]);
   const [picked, setPicked] = useState<string[]>([]);
   const [note, setNote] = useState<string | null>(null);
+
+  const [scanning, setScanning] = useState(false);
+  if (!active) return null;
 
   const has = (n: string) => skills.some((s) => s.name.toLowerCase() === n.toLowerCase());
   const add = (list: Found[]) => {
@@ -72,7 +76,6 @@ export default function SkillsPage({ skills, onChange, onBack, embedded }: Props
     return fresh.length;
   };
 
-  const [scanning, setScanning] = useState(false);
   const scanClaudeCode = async () => {
     setNote(null);
     setScanning(true);
