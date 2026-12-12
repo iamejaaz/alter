@@ -546,10 +546,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const extra = connectorServers(settings.connectors);
     setSharedBrowser(on);
     setChatMcp(extra);
-    if (!on) return;
+    if (!on) {
+      setBrowserPane(false);
+      return;
+    }
+    let cancelled = false;
     invoke<Record<string, unknown>>("agent_browser_mcp")
-      .then((browser) => setChatMcp({ browser, ...extra }))
+      .then(browser => { if (!cancelled) setChatMcp({ browser, ...extra }); })
       .catch(() => {});
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.agentBrowser, connectorsKey]);
   useEffect(() => {
@@ -1301,6 +1306,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       apiUserMsg,
     ] as unknown as Message[];
 
+    const showBrowser = () => {
+      if (settings.agentBrowser === false || convId !== activeIdRef.current || paneDismissed.current) return;
+      setArtifact(null);
+      setRunsRoutineId(null);
+      setBrowserPane(true);
+    };
+
     // Claude Code (local): drive the `claude` CLI instead of an HTTP provider.
     // Claude Code is its own agent (own tools + folder access), so Alter just
     // sends the user's message and shows the reply — no HTTP, no Alter tool loop.
@@ -1362,11 +1374,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         };
         const writeStep = (label: string) => {
             progress(label, true);
-            if (label.startsWith("Browser:") && convId === activeIdRef.current && !paneDismissed.current) {
-              setArtifact(null);
-              setRunsRoutineId(null);
-              setBrowserPane(true);
-            }
+            if (label.startsWith("Browser:")) showBrowser();
             updateConversation(convId!, (c) => {
               const msgs = [...c.messages];
               const last = msgs[msgs.length - 1];
@@ -1633,6 +1641,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }
           if (controller.signal.aborted || interruptsRef.current[convId]) break;
           stepCount++;
+          if (tc.function.name.startsWith("browser_")) showBrowser();
           progress(describeToolCall(tc.function.name, tc.function.arguments), true);
           let output: string;
           const sig = `${tc.function.name}:${JSON.stringify(args)}`;

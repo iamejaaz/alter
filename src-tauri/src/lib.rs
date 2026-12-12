@@ -109,10 +109,10 @@ pub(crate) fn html_to_text(html: &str) -> String {
     let mut i = 0;
     let mut in_tag = false;
     let mut skip_until: Option<&[u8]> = None;
-    let lower = html.to_lowercase();
+    let lower = html.to_ascii_lowercase();
     while i < bytes.len() {
         if let Some(close) = skip_until {
-            if lower[i..].as_bytes().starts_with(close) {
+            if lower.as_bytes()[i..].starts_with(close) {
                 i += close.len();
                 skip_until = None;
             } else {
@@ -137,7 +137,10 @@ pub(crate) fn html_to_text(html: &str) -> String {
             in_tag = false;
             out.push(' ');
         } else if !in_tag {
-            out.push(c as char);
+            let ch = html[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+            continue;
         }
         i += 1;
     }
@@ -155,6 +158,11 @@ pub(crate) fn html_to_text(html: &str) -> String {
         }
     }
     text.trim().to_string()
+}
+
+#[test]
+fn page_text_preserves_non_ascii_content() {
+    assert_eq!(html_to_text("<style>/* 💡 */</style><p>İstanbul भारत</p><script>let x = '中'</script>日本語"), "İstanbul भारत 日本語");
 }
 
 use std::collections::HashSet;
@@ -2114,7 +2122,7 @@ async fn fetch_url(url: String) -> Result<String, String> {
     let body = resp.text().await.map_err(|e| e.to_string())?;
     let mut text = html_to_text(&body);
     if text.len() > 12_000 {
-        text.truncate(12_000);
+        text.truncate(text.floor_char_boundary(12_000));
         text.push_str("\n[truncated]");
     }
     Ok(format!("HTTP {} — {}\n\n{}", status.as_u16(), url, text))

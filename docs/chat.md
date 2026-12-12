@@ -157,8 +157,8 @@ Settings, General, Agent browser (on by default). A real browser window that cha
 
 - **Which browser:** Playwright's Chromium from `~/Library/Caches/ms-playwright`, so it never runs as a copy of your own browser. When it is missing, Alter installs it in the background (`npx playwright install chromium`) and meanwhile uses your default Chromium based browser (Brave, Chrome, Edge, Chromium, Vivaldi, Opera, Arc).
 - **Its own profile:** it runs as a separate instance with the profile in `browser-profile` in the app data folder, so it never touches your normal browser or its logins. Sign in to a site there once and it stays signed in.
-- **Control port:** `127.0.0.1:9333`. Alter starts the browser hidden (headless) when a chat that uses it starts, and closes it after 5 minutes with no chat or extension run going, and when Alter quits. You watch and use it in the Browser pane. **Open browser** in Settings or **Window** in the pane restarts it as a normal window, which then stays visible until you close it. Each new run closes leftover blank tabs.
-- **How chats use it:** Claude Code and Codex get the Playwright connector (`@playwright/mcp@0.0.83`, run through `npx`) pointed at that port. API connections' own browser tools attach to the same window when it is running.
+- **Control port:** `127.0.0.1:9333`. Alter starts the browser hidden (headless) when a chat that uses it starts, and closes it after 5 minutes with no chat, visible browser pane or extension run active, and when Alter quits. You watch and use it in the Browser pane. **Open browser** in Settings or **Window** in the pane restarts it as a normal window, which then stays visible until you close it. Each new run closes leftover blank tabs.
+- **How chats use it:** Claude Code and Codex get the Playwright connector (`@playwright/mcp@0.0.83`, run through `npx`) pointed at that port. API connections' own browser tools attach to the same window when it is running. They can read the page again after an interaction without reopening it.
 - **Sign in is yours.** The agent is told to stop and ask when a page wants a login, and never to type passwords, codes or payment details.
 - Files it saves (screenshots, downloads) go to `media` in the app data folder.
 - Closing the window is fine. The next chat starts it again.
@@ -167,10 +167,10 @@ Settings, General, Agent browser (on by default). A real browser window that cha
 
 The **Browser** button in the chat header shows the agent browser next to the chat, so you can watch and step in without switching windows. It also opens by itself the first time the chat you are looking at starts a browser step, unless you closed it.
 
-- It is a live picture of the browser's front tab, refreshed every second, with back, forward, reload and an address bar. Typing words without a dot in the address bar searches Google.
-- Click the picture to click the page. Click once, then type: letters, Enter, Backspace, Tab, arrows and Cmd V go to the page. Scroll with the wheel.
-- **Window** brings the real browser window to the front, which is the better place for long sign in flows.
-- When the browser is not running the pane offers **Start browser**.
+- It is a live picture of the browser's front tab, refreshed every second, with back, forward, reload and an address bar. Enter a URL, a local preview such as `localhost:3000`, or a Google search. Escape cancels an address edit.
+- Click the picture to click the page. Click once, then type: letters, Enter, Backspace, Tab, arrows and Cmd V or Ctrl V go to the page. Shift Tab moves focus out of the page. Scroll over the page or an inner list with the wheel.
+- **Window** restarts a hidden browser in a separate window for tasks like signing in. Finish any edits first.
+- When the browser is not running the pane offers **Start browser** to browse directly inside Alter.
 - Under the hood it attaches to `127.0.0.1:9333` with the `headless_chrome` crate (`src-tauri/src/browser_pane.rs`) and keeps that connection open.
 
 ## Connectors

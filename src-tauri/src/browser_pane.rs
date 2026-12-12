@@ -1,5 +1,5 @@
 use headless_chrome::browser::tab::point::Point;
-use headless_chrome::protocol::cdp::Page;
+use headless_chrome::protocol::cdp::{Input, Page};
 use headless_chrome::{Browser, Tab};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -34,6 +34,7 @@ fn front_target() -> Option<String> {
 
 fn tab(state: &PaneState) -> Result<Arc<Tab>, String> {
     let ws = crate::agent_browser::ws_url().ok_or("not_running")?;
+    crate::agent_browser::touch();
     let target = front_target().ok_or("The agent browser has no open tab.")?;
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
     if guard.is_none() {
@@ -108,15 +109,33 @@ pub async fn pane_key(state: tauri::State<'_, PaneState>, key: String) -> Result
 
 #[tauri::command]
 pub async fn pane_scroll(state: tauri::State<'_, PaneState>, x: f64, y: f64, dy: f64) -> Result<(), String> {
-    let r = tab(&state).and_then(|t| {
-        t.evaluate(
-            &format!("(document.elementFromPoint({x},{y})||document.scrollingElement).closest('*').scrollBy?.(0,{dy}); window.scrollBy(0,0)"),
-            false,
-        )
-        .map(|_| ())
-        .map_err(|e| e.to_string())
-    });
+    let r = tab(&state).and_then(|t| scroll_page(&t, x, y, dy));
     drop_on_error(&state, r)
+}
+
+fn scroll_page(tab: &Tab, x: f64, y: f64, dy: f64) -> Result<(), String> {
+    tab.call_method(Input::DispatchMouseEvent {
+        Type: Input::DispatchMouseEventTypeOption::MouseWheel,
+        x, y, delta_x: Some(0.0), delta_y: Some(dy),
+        modifiers: None, timestamp: None, button: None, buttons: None,
+        click_count: None, force: None, tangential_pressure: None,
+        tilt_x: None, tilt_y: None, twist: None, pointer_Type: None,
+    }).map(|_| ()).map_err(|err| err.to_string())
+}
+
+fn address(raw: &str) -> Result<String, String> {
+    let raw = raw.trim();
+    let host = raw.split(['/', ':', '?', '#']).next().unwrap_or_default();
+    let target = if raw.contains("://") && !raw.contains(char::is_whitespace) {
+        raw.to_owned()
+    } else if !raw.contains(char::is_whitespace) && matches!(host, "localhost" | "127.0.0.1") {
+        format!("http://{raw}")
+    } else if host.contains('.') && !raw.contains(char::is_whitespace) {
+        format!("https://{raw}")
+    } else {
+        format!("https://www.google.com/search?q={}", urlencoding::encode(raw))
+    };
+    crate::external_url(&target).map(String::from)
 }
 
 #[tauri::command]
@@ -127,15 +146,7 @@ pub async fn pane_navigate(state: tauri::State<'_, PaneState>, action: String, u
             "forward" => t.evaluate("history.forward()", false).map(|_| ()),
             "reload" => t.reload(false, None).map(|_| ()),
             _ => {
-                let raw = url.unwrap_or_default();
-                let raw = raw.trim();
-                let target = if raw.contains("://") {
-                    raw.to_string()
-                } else if raw.contains('.') && !raw.contains(' ') {
-                    format!("https://{raw}")
-                } else {
-                    format!("https://www.google.com/search?q={}", raw.replace(' ', "+"))
-                };
+                let target = address(url.as_deref().unwrap_or_default())?;
                 t.navigate_to(&target).map(|_| ())
             }
         };
@@ -144,3 +155,39 @@ pub async fn pane_navigate(state: tauri::State<'_, PaneState>, action: String, u
     drop_on_error(&state, r)
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_preview_and_search_addresses() {
+        assert_eq!(address("localhost:5173/demo").unwrap(), "http://localhost:5173/demo");
+        assert_eq!(address("127.0.0.1:8000").unwrap(), "http://127.0.0.1:8000/");
+        assert_eq!(address("example.com").unwrap(), "https://example.com/");
+        assert_eq!(address("C++ & C#").unwrap(), "https://www.google.com/search?q=C%2B%2B%20%26%20C%23");
+    }
+
+    #[test]
+    #[ignore = "requires a local Chromium executable in ALTER_TEST_CHROME"]
+    fn browser_page_interaction() {
+        let options = headless_chrome::LaunchOptions::default_builder()
+            .path(Some(std::env::var_os("ALTER_TEST_CHROME").unwrap().into()))
+            .build().unwrap();
+        let browser = Browser::new(options).unwrap();
+        let tab = browser.new_tab().unwrap();
+        tab.evaluate(r#"document.body.innerHTML = '<input><button onclick="document.title=document.querySelector(\'input\').value">Save</button><div style="height:100px;overflow:auto"><p style="height:900px">Items</p></div><main style="height:3000px">Page</main>'"#, false).unwrap();
+        tab.wait_for_element("input").unwrap().click().unwrap();
+        tab.type_str("Alter").unwrap();
+        tab.find_element("button").unwrap().click().unwrap();
+        assert_eq!(tab.get_title().unwrap(), "Alter");
+        for (y, expression) in [(80., "document.querySelector('div').scrollTop"), (210., "scrollY")] {
+            scroll_page(&tab, 80., y, 240.).unwrap();
+            assert!((0..50).any(|_| {
+                std::thread::sleep(Duration::from_millis(20));
+                tab.evaluate(expression, false).unwrap().value.unwrap().as_f64().unwrap() > 0.
+            }), "No scroll in {expression}");
+        }
+        assert!(!tab.capture_screenshot(Page::CaptureScreenshotFormatOption::Jpeg, Some(70), None, true).unwrap().is_empty());
+    }
+}

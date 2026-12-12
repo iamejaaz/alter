@@ -380,7 +380,40 @@ const assert = require("node:assert/strict");
     assert.ok(await sidebar.isHidden());
     assert.ok(await page.locator("main").evaluate((e) => e.clientWidth >= 360));
     const closeRuns = await button("Close runs").boundingBox();
+    await page.evaluate(() => {
+      const bridge = window.__TAURI_INTERNALS__;
+      const invoke = bridge.invoke.bind(bridge);
+      window.browserActions = [];
+      bridge.invoke = async (cmd, args) => {
+        if (cmd === "pane_snapshot" && window.browserActions.length) {
+          return { title: "Local preview", url: "http://localhost:3000/", width: 800, height: 800,
+            image: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" };
+        }
+        if (["agent_browser_open", "pane_navigate", "pane_click", "pane_type", "pane_key"].includes(cmd)) {
+          if (cmd === "pane_click") await new Promise(resolve => setTimeout(resolve, 100));
+          window.browserActions.push([cmd, args]);
+          return;
+        }
+        return invoke(cmd, args);
+      };
+    });
     await button("Browser").click();
+    await button("Start browser").click();
+    const address = page.getByLabel("Browser address");
+    await address.fill("localhost:3000");
+    await address.press("Enter");
+    await page.getByAltText("Local preview").click();
+    await page.keyboard.type("abc");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => window.browserActions.length >= 7);
+    const actions = await page.evaluate(() => window.browserActions);
+    assert.deepEqual(actions[0], ["agent_browser_open", { embedded: true }]);
+    assert.deepEqual(actions[1], ["pane_navigate", { action: "open", url: "localhost:3000" }]);
+    assert.equal(actions[2][0], "pane_click");
+    assert.deepEqual(actions.slice(3).map(([, args]) => args.text ?? args.key), ["a", "b", "c", "Enter"]);
+    await address.fill("discard this");
+    await address.press("Escape");
+    assert.equal(await address.inputValue(), "http://localhost:3000/");
     await button("Close browser pane").waitFor();
     const closeBrowser = await button("Close browser pane").boundingBox();
     assert.equal(closeRuns.width, closeBrowser.width);

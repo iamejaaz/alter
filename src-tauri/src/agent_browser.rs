@@ -249,8 +249,14 @@ pub fn start_reaper(app: tauri::AppHandle) {
     });
 }
 
-pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
+pub fn touch() {
     LAST_USE.store(now(), Ordering::SeqCst);
+}
+
+pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
+    static START: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _lock = START.lock().unwrap_or_else(|err| err.into_inner());
+    touch();
     if is_up() {
         if !front {
             close_spare_blanks();
@@ -351,8 +357,9 @@ pub fn mcp_entry(app: &tauri::AppHandle) -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
-pub fn agent_browser_open(app: tauri::AppHandle) -> Result<(), String> {
-    ensure(&app, true)
+pub async fn agent_browser_open(app: tauri::AppHandle, embedded: Option<bool>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || ensure(&app, !embedded.unwrap_or(false)))
+        .await.map_err(|err| err.to_string())?
 }
 
 #[tauri::command]

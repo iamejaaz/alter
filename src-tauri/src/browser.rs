@@ -7,26 +7,29 @@ use tauri::Manager;
 pub struct BrowserState(pub Mutex<Option<Session>>);
 
 pub struct Session {
-    #[allow(dead_code)]
     browser: Browser,
     tab: Arc<Tab>,
-    shared: bool,
+    endpoint: Option<String>,
 }
 
 fn tab(state: &BrowserState) -> Result<Arc<Tab>, String> {
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
-    let stale = guard.as_ref().map(|s| s.shared && !crate::agent_browser::is_up()).unwrap_or(false);
+    let shared = crate::agent_browser::ws_url();
+    let stale = guard.as_ref().is_some_and(|session| {
+        session.endpoint != shared || session.browser.get_tabs().lock()
+            .map(|tabs| !tabs.iter().any(|tab| tab.get_target_id() == session.tab.get_target_id()))
+            .unwrap_or(true)
+    });
     if stale {
         *guard = None;
     }
     if guard.is_none() {
-        let shared = crate::agent_browser::ws_url();
         let browser = match &shared {
-            Some(ws) => Browser::connect(ws.clone()).map_err(|e| format!("Could not attach to the agent browser: {e}"))?,
+            Some(ws) => Browser::connect_with_timeout(ws.clone(), std::time::Duration::from_secs(24 * 3600)).map_err(|e| format!("Could not attach to the agent browser: {e}"))?,
             None => Browser::default().map_err(|e| format!("Could not start a browser. Install Chrome or start Alter’s agent browser and try again: {e}"))?,
         };
         let tab = browser.new_tab().map_err(|e| e.to_string())?;
-        *guard = Some(Session { browser, tab, shared: shared.is_some() });
+        *guard = Some(Session { browser, tab, endpoint: shared });
     }
     Ok(guard.as_ref().unwrap().tab.clone())
 }
@@ -35,32 +38,33 @@ fn page_text(tab: &Tab) -> Result<String, String> {
     let html = tab.get_content().map_err(|e| e.to_string())?;
     let mut text = crate::html_to_text(&html);
     if text.len() > 12_000 {
-        text.truncate(12_000);
+        text.truncate(text.floor_char_boundary(12_000));
         text.push_str("\n[truncated]");
     }
     Ok(text)
 }
 
 #[tauri::command]
-pub fn browser_open(app: tauri::AppHandle, state: tauri::State<BrowserState>, url: String, shared: Option<bool>) -> Result<String, String> {
+pub async fn browser_open(app: tauri::AppHandle, state: tauri::State<'_, BrowserState>, url: String, shared: Option<bool>) -> Result<String, String> {
+    let url = crate::external_url(&url)?;
     if shared.unwrap_or(false) {
         crate::agent_browser::ensure(&app, false)?;
     }
     let tab = tab(&state)?;
-    tab.navigate_to(&url).map_err(|e| e.to_string())?;
+    tab.navigate_to(url.as_str()).map_err(|e| e.to_string())?;
     tab.wait_until_navigated().map_err(|e| e.to_string())?;
     let title = tab.get_title().unwrap_or_default();
     Ok(format!("{}\n{}\n\n{}", title, tab.get_url(), page_text(&tab)?))
 }
 
 #[tauri::command]
-pub fn browser_read(state: tauri::State<BrowserState>) -> Result<String, String> {
+pub async fn browser_read(state: tauri::State<'_, BrowserState>) -> Result<String, String> {
     let tab = tab(&state)?;
     page_text(&tab)
 }
 
 #[tauri::command]
-pub fn browser_click(state: tauri::State<BrowserState>, text: String) -> Result<String, String> {
+pub async fn browser_click(state: tauri::State<'_, BrowserState>, text: String) -> Result<String, String> {
     let tab = tab(&state)?;
     let xpath = format!(
         "//a[contains(normalize-space(.), '{t}')] | //button[contains(normalize-space(.), '{t}')]",
@@ -75,8 +79,8 @@ pub fn browser_click(state: tauri::State<BrowserState>, text: String) -> Result<
 }
 
 #[tauri::command]
-pub fn browser_type(
-    state: tauri::State<BrowserState>,
+pub async fn browser_type(
+    state: tauri::State<'_, BrowserState>,
     selector: String,
     text: String,
 ) -> Result<String, String> {
@@ -90,9 +94,9 @@ pub fn browser_type(
 }
 
 #[tauri::command]
-pub fn browser_screenshot(
+pub async fn browser_screenshot(
     app: tauri::AppHandle,
-    state: tauri::State<BrowserState>,
+    state: tauri::State<'_, BrowserState>,
 ) -> Result<String, String> {
     let tab = tab(&state)?;
     let data = tab
@@ -106,7 +110,7 @@ pub fn browser_screenshot(
 }
 
 #[tauri::command]
-pub fn browser_close(state: tauri::State<BrowserState>) -> Result<(), String> {
+pub async fn browser_close(state: tauri::State<'_, BrowserState>) -> Result<(), String> {
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
     *guard = None;
     Ok(())

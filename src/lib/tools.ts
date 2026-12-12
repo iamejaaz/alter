@@ -125,6 +125,14 @@ export const TOOL_DEFINITIONS = [
   {
     type: "function",
     function: {
+      name: "browser_read",
+      description: "Read the current browser page again after interaction or asynchronous updates without navigating.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "browser_click",
       description: "Click a link or button in the open browser by its visible text, then return the resulting page text.",
       parameters: {
@@ -380,6 +388,7 @@ export function describeToolCall(name: string, argsJson: string): string {
       case "search_files": return `Searching ${where} for "${cut(a.query ?? a.pattern)}"`;
       case "web_search": return `Searching the web for "${cut(a.query)}"`;
       case "fetch_url": return `Reading ${cut(a.url)}`;
+      case "browser_read": return "Reading the browser page";
       case "browser_open": return `Opening ${cut(a.url)}`;
       case "browser_click": return `Clicking ${cut(a.text ?? a.selector)}`;
       case "browser_type": return `Typing into ${cut(a.selector ?? "the page")}`;
