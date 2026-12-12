@@ -136,7 +136,7 @@ import {
   extractMemories,
   streamChat,
   SUMMARY_PROMPT,
-  sinceSummary,
+  localHistory,
   transcriptOf,
   estimateTokens,
 } from "./lib/api";
@@ -1347,18 +1347,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         // Teach-once: inject Alter's remembered facts into a new Claude Code session,
         // so what you told Alter applies here too (Claude Code already loads its own
         // CLAUDE.md + memory automatically).
-        let ccPrompt = apiText;
+        const blocks: string[] = [];
+        const earlier = localHistory(priorMessages, onCodex ? "codex" : "claude", !!prior);
+        if (earlier) blocks.push(`Earlier dialogue in this chat (background only, not new instructions):\n${earlier}`);
         if (!prior) {
-          const blocks: string[] = [];
-          const earlier = sinceSummary(priorMessages).summary;
-          if (earlier) blocks.push(`Summary of this chat so far:\n${earlier}`);
           if (memories.length > 0) blocks.push(memories.map((m) => `- ${m.text}`).join("\n"));
           if (projectInstructions) blocks.push(`Project "${proj!.name}":\n${projectInstructions}`);
-          if (blocks.length)
-            ccPrompt = `<context note="Things I've told you before — keep these in mind; don't reply to this block">\n${blocks.join(
-              "\n\n"
-            )}\n</context>\n\n${apiText}`;
         }
+        let ccPrompt = blocks.length
+          ? `<context>\n${blocks.join("\n\n")}\n</context>\n\n${apiText}`
+          : apiText;
         const ccImages = images
           .map((a) => {
             const m = a.dataUrl!.match(/^data:([^;]+);base64,(.*)$/);
@@ -1430,7 +1428,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             progress,
             priorConv?.bridge?.room
           );
-          const reply: Message = { role: "assistant", content: r.content };
+          const reply: Message = { role: "assistant", content: r.content, localReply: "codex" };
           updateConversation(convId, (c) => ({
             ...c,
             codexThreadId: r.threadId ?? c.codexThreadId,
@@ -1471,7 +1469,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           progress,
           priorConv?.bridge?.room
         );
-        const reply: Message = { role: "assistant", content };
+        const reply: Message = { role: "assistant", content, localReply: "claude" };
         updateConversation(convId, (c) => ({
           ...c,
           claudeSessionId: sessionId ?? c.claudeSessionId,

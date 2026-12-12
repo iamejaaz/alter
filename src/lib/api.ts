@@ -103,12 +103,19 @@ export function sinceSummary(messages: Message[]): { summary?: string; rest: Mes
   return at < 0 ? { rest: messages } : { summary: messages[at].summary, rest: messages.slice(at + 1) };
 }
 
+export function localHistory(messages: Message[], provider: NonNullable<Message["localReply"]>, resume: boolean) {
+  let start = resume ? messages.length : 0;
+  while (start && messages[start - 1].localReply !== provider) start--;
+  const missed = messages.slice(start).filter((m) => !m.peerPrompt && !m.failed);
+  return transcriptOf(missed, 16000, false);
+}
+
 export function transcriptOf(messages: Message[], limit = 60000, includeTools = true): string {
   const { summary, rest } = sinceSummary(messages);
   const visible = rest.filter((m) => !m.hidden && !m.peer && !m.sentTo);
   const dialogue = visible
     .filter((m) => (m.role === "user" || m.role === "assistant") && m.content)
-    .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content.slice(0, 4000)}`);
+    .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${includeTools ? m.content.slice(0, 4000) : m.content}`);
   const earlier = summary ? `Earlier summary:\n${summary.slice(0, Math.floor(limit / 4))}` : "";
   const evidence: string[] = [];
   let room = includeTools ? Math.floor(limit / 2) : 0;
@@ -485,6 +492,33 @@ const codexLabel = (item: Record<string, unknown>, cwd: string | null): string |
   }
 };
 
+async function runLocalStream(command: string, args: Record<string, unknown>, channel: Channel<string>) {
+  const receive = channel.onmessage;
+  let finish!: () => void;
+  const drained = new Promise<void>((resolve) => { finish = resolve; });
+  let closed = false;
+  channel.onmessage = (line) => {
+    if (closed) return;
+    if (line === "alter_stream_end") {
+      closed = true;
+      finish();
+    } else {
+      receive(line);
+    }
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    if (await invoke<boolean>(command, { ...args, onChunk: channel })) {
+      await Promise.race([drained, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Timed out receiving the final provider events.")), 10000);
+      })]);
+    }
+  } finally {
+    closed = true;
+    clearTimeout(timer);
+  }
+}
+
 export async function codexChat(
   prompt: string,
   images: { mediaType: string; data: string }[],
@@ -678,7 +712,7 @@ export async function codexChat(
   if (signal.aborted) throw new DOMException("Stopped", "AbortError");
   signal.addEventListener("abort", onAbort);
   try {
-    await invoke("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, permissionMode, ...await localContext(permissionMode, room, "codex"), onChunk: channel });
+    await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, permissionMode, ...await localContext(permissionMode, room, "codex") }, channel);
   } finally {
     signal.removeEventListener("abort", onAbort);
     smoother.finish();
@@ -1008,7 +1042,7 @@ export async function claudeCodeChat(
   if (signal.aborted) throw new DOMException("Stopped", "AbortError");
   signal.addEventListener("abort", onAbort);
   try {
-    await invoke("claude_code", { prompt, images, cwd, convId, sessionId, model, effort, permissionMode, ...await localContext(permissionMode, room, "claude"), apiKey: apiKey || null, onChunk: channel });
+    await runLocalStream("claude_code", { prompt, images, cwd, convId, sessionId, model, effort, permissionMode, ...await localContext(permissionMode, room, "claude"), apiKey: apiKey || null }, channel);
   } finally {
     signal.removeEventListener("abort", onAbort);
     smoother.finish();

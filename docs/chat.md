@@ -4,6 +4,8 @@ Select the chat title to change its folder or project. On wider windows the head
 
 The model name opens connection, model, reasoning and context details. Open it with Enter to focus the first selector, or click and use Tab to reach it. The **+** menu contains attachments and scheduling. Type `/` for commands or `@` for a Claude Code session.
 
+Switching between Codex and Claude Code in one chat keeps each provider's own session. On your next send, Alter includes an excerpt of the dialogue that provider missed (up to 16,000 characters). A new session or an older chat without a saved reply marker starts with the available chat history. The excerpt excludes tool results, hidden prompts, private peer messages and attachment data. Reattach images if the new provider needs to inspect them.
+
 ## Text size and navigation
 
 In **Settings → General → Text size**, choose Compact, Default, Large or Extra large. On Mac, press **⌘ +** or **⌘ −** to adjust and **⌘ 0** to reset. Use Ctrl on Windows and Linux. Alter saves the size on this device. At Default, messages and chat titles use 14px type, project labels use 13px and progress details use 12px. The rail keeps the same button targets at every size. Drafts resize as you change the text size or open a split view.

@@ -15,6 +15,7 @@ export interface Attachment {
 }
 
 export interface Message {
+  localReply?: "codex" | "claude";
   role: "user" | "assistant" | "system" | "tool";
   content: string;
   tool_calls?: ToolCall[];

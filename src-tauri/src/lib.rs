@@ -1366,6 +1366,11 @@ fn codex_image(img: &ImageAttachment) -> Result<tempfile::NamedTempFile, String>
     Ok(file)
 }
 
+fn finish_local_stream(channel: &tauri::ipc::Channel<String>) -> Result<bool, String> {
+    channel.send("alter_stream_end".into()).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
 #[tauri::command]
 async fn codex_chat(
     app: tauri::AppHandle,
@@ -1384,7 +1389,7 @@ async fn codex_chat(
     identity: Option<String>,
     mcp: Option<serde_json::Value>,
     on_chunk: tauri::ipc::Channel<String>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     use tokio::io::{AsyncBufReadExt, BufReader};
     cancel.clear(&conv_id);
     interrupt.clear(&conv_id);
@@ -1595,7 +1600,8 @@ async fn codex_chat(
         Ok(true) => Ok(()),
         Err(_) if cancel.is_cancelled(&conv_id) => Ok(()),
         Err(msg) => Err(local_cli::signin_hint(&msg).unwrap_or(msg)),
-    }
+    }?;
+    finish_local_stream(&on_chunk)
 }
 
 
@@ -1820,7 +1826,7 @@ async fn claude_code(
     mcp: Option<serde_json::Value>,
     api_key: Option<String>,
     on_chunk: tauri::ipc::Channel<String>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::process::Command;
     cancel.clear(&conv_id);
@@ -2040,7 +2046,7 @@ async fn claude_code(
             }
         }
     }
-    Ok(())
+    finish_local_stream(&on_chunk)
 }
 
 #[tauri::command]

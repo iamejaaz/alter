@@ -28,7 +28,7 @@ const turn = (status, error) => ({ method: "turn/completed", params: { turn: { s
 const claude = { type: "assistant", message: { content: [{ type: "text", text: "Hello" }] } };
 const result = { type: "result", result: "Hello" };
 
-function check(provider, name, lines, expected, { painted, offline, cancelled, useTools = true, mode, phases, steps } = {}) {
+function check(provider, name, lines, expected, { painted, offline, cancelled, useTools = true, mode, phases, steps, delayed } = {}) {
   test(`${provider} · ${name}`, { timeout: 2000 }, async () => {
     const api = {};
     let lastText = "";
@@ -42,7 +42,17 @@ function check(provider, name, lines, expected, { painted, offline, cancelled, u
         assert.equal(Boolean(mcp?.browser), mode !== "chat");
         assert.equal(identity.includes("real Chrome window"), mode !== "chat");
       }
-      for (const line of lines) onChunk.onmessage(typeof line === "string" ? line : JSON.stringify(line));
+      const deliver = () => {
+        for (const line of lines) onChunk.onmessage(typeof line === "string" ? line : JSON.stringify(line));
+      };
+      if (delayed) {
+        setTimeout(() => {
+          deliver();
+          onChunk.onmessage("alter_stream_end");
+        }, 10);
+        return true;
+      }
+      deliver();
       if (offline) throw new Error("offline");
     };
     const modules = {
@@ -171,3 +181,39 @@ check("claude", "background commands are not extra agents", [
   { type: "system", subtype: "task_notification", task_id: "b", status: "completed" },
   claude, result,
 ], "Hello", { steps: ["Task finished: cd perf && node bench.mjs"], phases: ["Running background task"] });
+
+test("local agents receive only dialogue missed across switches and restarts", () => {
+  const api = {};
+  loadApi(api, id => id === "./tools" ? tools : {}, () => 1);
+  const turns = [
+    { role: "user", content: "Optimize" },
+    { role: "assistant", content: "Patched", localReply: "codex" },
+  ];
+  assert.equal(api.localHistory(turns, "codex", true), "");
+  assert.equal(api.localHistory(turns, "claude", false), "User: Optimize\n\nAssistant: Patched");
+  turns.push(
+    { role: "user", content: "Review" },
+    { role: "tool", content: "raw", toolResults: [{ output: "private" }] },
+    { role: "user", hidden: true, content: "hidden" },
+    { role: "assistant", sentTo: { name: "peer" }, content: "private" },
+    { role: "user", peerPrompt: true, content: "private" },
+    { role: "user", peer: { dir: "in" }, content: "private" },
+    { role: "assistant", content: "error", failed: "offline" },
+    { role: "assistant", content: "Reviewed", localReply: "claude" },
+  );
+  const saved = JSON.parse(JSON.stringify(turns));
+  assert.equal(api.localHistory(saved, "codex", true), "User: Review\n\nAssistant: Reviewed");
+  assert.equal(api.localHistory(saved, "claude", true), "");
+  assert.match(api.localHistory(saved, "codex", false), /^User: Optimize/);
+  assert.match(api.localHistory(saved.slice(0, 1), "codex", true), /Optimize/);
+  turns.push({ role: "system", summary: "Latest summary" }, { role: "assistant", content: "x".repeat(30000) + "final finding" });
+  const context = api.localHistory(turns, "codex", true);
+  assert.ok(context.length <= 16000);
+  assert.match(context, /^Earlier summary:\nLatest summary/);
+  assert.doesNotMatch(context, /Optimize/);
+  assert.match(context, /final finding$/);
+});
+
+check("claude", "drains delayed result before deciding the turn failed", [claude, result], "Hello", { delayed: true });
+check("codex", "drains delayed turn completion before returning", [codex, turn("completed")], "Hello", { delayed: true });
+check("claude", "delayed provider failures remain failures", [claude, { type: "result", is_error: true, result: "quota exceeded" }], /quota exceeded/, { delayed: true });
