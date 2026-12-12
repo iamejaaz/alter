@@ -14,7 +14,7 @@ Long code blocks show the first 15 lines. Use **Show more** to expand the block 
 
 Hover over a message to copy its text. The copy icon sits beside the pencil on your messages. Code blocks have their own copy icon for the full snippet, including collapsed lines. A checkmark confirms the copy.
 
-Hover over a sent message or use Tab to reach the pencil button. Choose **Edit message** to bring its text and attachments back into the composer. Sending the edit replaces that message and everything after it. Cancel keeps the conversation intact.
+Hover over a sent message or use Tab to reach the pencil button. Choose **Edit message** to bring its text and attachments back into the composer. Sending the edit replaces that message and everything after it. Cancel keeps the conversation intact. Sending or cancelling the edit restores your unsent draft, including its attachments and quote. You can switch chats and return to an edit.
 
 ## Navigate chats
 
@@ -67,7 +67,7 @@ A chat keeps running when you switch to another chat or hide the window.
 
 ## Image attachments
 
-Send becomes available when the file finishes loading. An attached image travels with its caption, including on a queued send, edit or retry. If Alter cannot load a saved image, it asks you to reattach it. Earlier images remain visible in the chat, but follow-up requests send the earlier message text without resending its image. Attach the image again when you want the model to inspect it in a later turn.
+Send becomes available when the file finishes loading. Other chats remain available while you wait. An attached image travels with its caption, including on a queued send, edit or retry. If Alter cannot load a saved image, it asks you to reattach it. Earlier images remain visible in the chat, but follow-up requests send the earlier message text without resending its image. Attach the image again when you want the model to inspect it in a later turn.
 
 ## Long runs
 

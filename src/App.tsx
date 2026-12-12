@@ -329,7 +329,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return next;
     });
   const [info, setInfo] = useState<string | null>(null);
-  const [editAt, setEditAt] = useState<{ convId: string; idx: number } | null>(null);
+  type Draft = { input: string; attachments: Attachment[]; quote: string | null };
+  const [editAt, setEditAt] = useState<{ idx: number; original: Draft } | null>(null);
   useEffect(() => {
     if (!info) return;
     const t = setTimeout(() => setInfo((cur) => (cur === info ? null : cur)), 6000);
@@ -338,7 +339,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [memorySuggestions, setMemorySuggestions] = useState<Record<string, string[]>>({});
   const [pr, setPr] = useState<{ number: number; title: string; url: string } | null>(null);
   const [folder, setFolder] = useState<string | null>(() => localStorage.getItem("alter.folder"));
-  const [readingFiles, setReadingFiles] = useState(0);
+  const [fileReads, setFileReads] = useState<Record<string, number>>({});
+  const readingFiles = fileReads[activeId ?? "new"] ?? 0;
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dropping, setDropping] = useState(false);
   const [browserPane, setBrowserPane] = useState(false);
@@ -736,9 +738,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [hideSidebar, compactSplit, view, activeId, showPalette, quickSwitch, preview]);
-  const draftsRef = useRef<Record<string, { input: string; attachments: Attachment[]; quote: string | null }>>({});
-  const liveDraftRef = useRef({ input, attachments, quote });
-  liveDraftRef.current = { input, attachments, quote };
+  const draftsRef = useRef<Record<string, Draft & { editAt?: typeof editAt }>>({});
+  const liveDraftRef = useRef({ input, attachments, quote, editAt });
+  liveDraftRef.current = { input, attachments, quote, editAt };
+  const restoreDraft = (draft?: Draft & { editAt?: typeof editAt }) => {
+    setInput(draft?.input ?? "");
+    setAttachments(draft?.attachments ?? []);
+    setQuote(draft?.quote ?? null);
+    setEditAt(draft?.editAt ?? null);
+  };
   const paletteWasOpen = useRef(false);
   useLayoutEffect(() => {
     if (showPalette) paletteWasOpen.current = true;
@@ -767,9 +775,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     draftsRef.current[prev] = liveDraftRef.current;
     const saved = draftsRef.current[next];
     delete draftsRef.current[next];
-    setInput(saved?.input ?? "");
-    setAttachments(saved?.attachments ?? []);
-    setQuote(saved?.quote ?? null);
+    restoreDraft(saved);
     setSelMenu(null);
     const top = scrollPositions.current.get(next);
     atBottomRef.current = top === undefined;
@@ -1171,8 +1177,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     const workDir = context.folder ?? null;
 
-    const cut = opts?.text === undefined && editAt && editAt.convId === convId ? editAt.idx : null;
-    if (cut !== null) setEditAt(null);
+    const cut = opts?.text === undefined && editAt ? editAt.idx : null;
+    if (cut !== null && editAt) restoreDraft(editAt.original);
     const userMsg: Message = { role: "user", content: shown, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden, peerPrompt: !!opts?.onPeerReply || undefined };
     let priorMessages = opts?.historyOverride ?? (conversations.find((c) => c.id === convId)?.messages ?? []).slice(0, cut ?? undefined);
     updateConversation(convId, (c) => ({
@@ -1805,6 +1811,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     );
   };
 
+  const composerBusy = !!(input || attachments.length || readingFiles || quote || editAt);
   const scheduleSend = (at: number) => {
     const typed = input.trim();
     if (!typed) return;
@@ -1913,7 +1920,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!active || activeStreaming) return;
     const m = active.messages[idx];
     if (m.role !== "user") return;
-    setEditAt({ convId: active.id, idx });
+    setEditAt({ idx, original: editAt?.original ?? { input, attachments, quote } });
+    setQuote(m.quote ?? null);
     setInput(m.content);
     setTimeout(() => composerRef.current?.focus(), 0);
     setAttachments(m.attachments ?? []);
@@ -1980,27 +1988,35 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const onFiles = async (files: FileList | null) => {
     if (!files) return;
     const destination = activeId ?? "new";
-    setReadingFiles((n) => n + 1);
+    const report = (message: string) => {
+      if (activeId) setConvError(activeId, message);
+      else if (!activeIdRef.current) setError(message);
+    };
+    setFileReads(counts => ({ ...counts, [destination]: (counts[destination] ?? 0) + 1 }));
     try {
-      const next = await readFiles(Array.from(files));
+      const next = await readFiles(Array.from(files), report);
       if ((activeIdRef.current ?? "new") === destination) setAttachments((prev) => [...prev, ...next]);
       else {
         const draft = draftsRef.current[destination] ?? { input: "", attachments: [], quote: null };
         draftsRef.current[destination] = { ...draft, attachments: [...draft.attachments, ...next] };
       }
     } catch {
-      setError("Couldn’t read the attachment. Attach it again before sending.");
+      report("Couldn’t read the attachment. Attach it again before sending.");
     } finally {
-      setReadingFiles((n) => n - 1);
+      setFileReads(counts => {
+        const next = { ...counts };
+        if (--next[destination] === 0) delete next[destination];
+        return next;
+      });
     }
   };
 
-  const readFiles = async (files: File[]) => {
+  const readFiles = async (files: File[], report: (message: string) => void) => {
     const next: Attachment[] = [];
     for (const f of files) {
       if (f.type.startsWith("image/")) {
         if (f.size > 8_000_000) {
-          setError(`${f.name} is too large (max 8 MB).`);
+          report(`${f.name} is too large (max 8 MB).`);
           continue;
         }
         const dataUrl = await new Promise<string>((res, rej) => {
@@ -2019,7 +2035,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const text = await extractPdfText(f);
           next.push({ id: newId(), kind: "text", name: f.name, text: text.slice(0, 200_000) });
         } catch {
-          setError(`Could not read ${f.name}.`);
+          report(`Could not read ${f.name}.`);
         }
       } else {
         const text = (await f.text()).slice(0, 200_000);
@@ -2103,6 +2119,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const retained = new Set(conversations.filter((c) => c.id !== id).flatMap(imagesIn));
     for (const draft of [...Object.values(draftsRef.current), liveDraftRef.current]) {
       for (const file of draft.attachments) retained.add(file.id);
+      for (const file of draft.editAt?.original.attachments ?? []) retained.add(file.id);
     }
     const imageIds = conversations.filter((c) => c.id === id).flatMap(imagesIn).filter((key) => !retained.has(key));
     if (imageIds.length) void invoke("delete_attachments", { ids: imageIds }).catch(() => {});
@@ -2369,9 +2386,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         { id, title: text.slice(0, 40), messages: [], createdAt: Date.now(), connectionId: settings.activeConnectionId, model: settings.model, effort: settings.effort, ...chatContext(active ?? undefined, draftProjectId, activeProjectId, folder) },
         ...prev,
       ]);
+      draftsRef.current[id] = { input: "", attachments: [], quote: text };
       openChat(id);
+    } else {
+      setQuote(text);
     }
-    setQuote(text);
     setTimeout(() => composerRef.current?.focus(), 0);
   };
 
@@ -2920,7 +2939,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         <button
                           type="button"
                           onClick={() => editMessage(i)}
-                          disabled={activeStreaming}
+                          disabled={activeStreaming || !!readingFiles}
                           className={messageAction}
                           aria-label="Edit message"
                           title="Edit message"
@@ -3031,12 +3050,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           </button>
                           <button
                             type="button"
+                            disabled={composerBusy}
+                            title={composerBusy ? "Finish your current draft before editing this message" : "Edit scheduled message"}
                             onClick={() => {
                               setScheduled((prev) => prev.filter((x) => x.id !== item.id));
                               setInput(item.text);
                               composerRef.current?.focus();
                             }}
-                            className="min-h-6 hover:text-[var(--txt)] transition-colors"
+                            className="min-h-6 enabled:hover:text-[var(--txt)] transition-colors disabled:opacity-50"
                           >
                             Edit
                           </button>
@@ -3170,15 +3191,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 </button>
               </div>
             )}
-            {editAt && editAt.convId === activeId && (
+            {editAt && (
               <div className="mb-2 flex items-center gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
                 <span className="min-w-0 flex-1">Editing an earlier message. Sending it replaces that message and everything after it.</span>
                 <button
-                  onClick={() => {
-                    setEditAt(null);
-                    setInput("");
-                    setAttachments([]);
-                  }}
+                  disabled={!!readingFiles}
+                  onClick={() => restoreDraft(editAt.original)}
                   className="min-h-6 shrink-0 rounded-md px-1.5 text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
                 >
                   Cancel
@@ -3480,6 +3498,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 }}
                 onPaste={handlePaste}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
                   if (showPeers) {
                     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                       e.preventDefault();
@@ -3552,8 +3571,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       <IconPaperclip /> Attach images or files
                     </button>
                     <SendLater
-                      disabled={!input.trim() || attachments.length > 0 || !!readingFiles}
-                      title={attachments.length || readingFiles ? "Attachments cannot be scheduled" : !input.trim() ? "Type a message first" : "Send later"}
+                      disabled={!!editAt || !input.trim() || attachments.length > 0 || !!readingFiles}
+                      title={editAt ? "Edits cannot be scheduled" : attachments.length || readingFiles ? "Attachments cannot be scheduled" : !input.trim() ? "Type a message first" : "Send later"}
                       onPick={(at) => { close(); scheduleSend(at); }}
                     />
                   </>}
