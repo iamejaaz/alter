@@ -104,6 +104,9 @@ Run `node scripts/ui-harness/bridge.cjs` with Playwright Chromium to replay a de
 
 Run `node scripts/ui-harness/reading.cjs` to measure the transcript at normal and enlarged text sizes. Check both Chromium and WebKit when changing sidebar or message sizing. The sidebar measures the border box so that adjusting its own padding does not trigger another resize notification.
 
+Run `node scripts/ui-harness/tables.cjs` to check scrolling during a streamed reply, keyboard navigation, return to latest and copying a table in WebKit and Chromium.
+
+
 Run `node scripts/ui-harness/chat-drafts.cjs` to check chat switching, edit cancellation, queued attachments and scheduled messages.
 
 Run `node scripts/ui-harness/long-session.cjs` with `playwright-core` and WebKit installed to simulate 125 file reads, an interrupted reply and repeated provider failures. It verifies that recovery keeps the partial answer, avoids extra reads, opens the browser pane on an API browser call and shows an error after two failed retries. The test uses disposable sample data.

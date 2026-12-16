@@ -1036,7 +1036,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const el = scrollRef.current;
     if (el) {
       el.scrollTop = top ?? el.scrollHeight;
-      setFarFromBottom(el.scrollHeight - el.clientHeight - el.scrollTop > 400);
+      setFarFromBottom(el.scrollHeight - el.clientHeight - el.scrollTop >= 50);
     }
   }, [draftKey]);
   useLayoutEffect(() => {
@@ -3339,7 +3339,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               if (atBottomRef.current) scrollPositions.current.delete(activeId);
               else scrollPositions.current.set(activeId, el.scrollTop);
             }
-            setFarFromBottom(gap > 400);
+            setFarFromBottom(!atBottomRef.current);
           }}
           className="flex-1 overflow-y-auto overflow-x-hidden"
         >
@@ -3498,7 +3498,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       )}
                       {m.content ? (
                         <>
-                          <Markdown text={m.content} />
+                          <Markdown key={activeId} text={m.content} />
                           {!(activeStreaming && i === active.messages.length - 1) && (
                             <MediaStrip text={m.content} base={active.folder || undefined} onPreview={setPreview} />
                           )}

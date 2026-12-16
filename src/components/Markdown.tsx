@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { setupCopyIcon } from "./CopyButton";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
@@ -8,9 +8,16 @@ import "katex/dist/katex.min.css";
 
 marked.setOptions({ breaks: true, gfm: true });
 
+function tableText(table: HTMLTableElement) {
+  return Array.from(table.rows, row =>
+    Array.from(row.cells, cell => cell.innerText.replace(/[\t\r\n]+/g, " ").trim()).join("\t")
+  ).join("\n");
+}
+
 function Markdown({ text }: { text: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const expanded = useRef<Set<number>>(new Set());
+  const tableOffsets = useRef<number[]>([]);
 
   const html = useMemo(() => {
     const raw = marked.parse(text, { async: false }) as string;
@@ -22,7 +29,7 @@ function Markdown({ text }: { text: string }) {
     });
   }, [text]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
     for (const cell of root.querySelectorAll("td")) {
@@ -30,6 +37,33 @@ function Markdown({ text }: { text: string }) {
       cell.classList.toggle("description-cell", text.length > 24);
       cell.classList.toggle("measurement", text.length <= 32 && /^[+−-]?[$€£₹]?[\d.,]+(?:\s?[a-zA-Z%µ]+)?$/.test(text));
     }
+    const tables = root.querySelectorAll("table");
+    tableOffsets.current.length = tables.length;
+    tables.forEach((table, index) => {
+      if (table.parentElement?.classList.contains("table-box")) return;
+      const box = document.createElement("div");
+      box.className = "table-box w-fit max-w-full";
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.className = "mb-1 ml-auto flex h-6 w-6 items-center justify-center rounded-md text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
+      setupCopyIcon(copy, "Copy table", () => tableText(table));
+      table.replaceWith(box);
+      box.append(copy, table);
+      table.tabIndex = 0;
+      table.onkeydown = event => {
+        if (event.target !== table || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        table.scrollLeft += event.key === "ArrowLeft" ? -64 : 64;
+      };
+      table.onscroll = () => { tableOffsets.current[index] = table.scrollLeft; };
+      if (tableOffsets.current[index]) table.scrollLeft = tableOffsets.current[index];
+    });
+  }, [html]);
+
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return;
     try {
       renderMathInElement(root, {
         delimiters: [
