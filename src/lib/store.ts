@@ -268,11 +268,23 @@ export interface Skill {
   instructions: string;
 }
 
+export function isLoopbackEndpoint(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return (protocol === "http:" || protocol === "https:") &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+  } catch {
+    return false;
+  }
+}
+
 export const PROVIDER_PRESETS: Record<string, { baseUrl: string; models: string[]; alterProfile?: boolean }> = {
   DeepSeek: {
     baseUrl: "https://api.deepseek.com",
     models: ["deepseek-chat", "deepseek-reasoner"],
   },
+  Ollama: { baseUrl: "http://localhost:11434/v1", models: [] },
+  "LM Studio": { baseUrl: "http://localhost:1234/v1", models: [] },
   Gemini: {
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     // gemini-flash-latest: free tier + vision. pro-preview needs billing.

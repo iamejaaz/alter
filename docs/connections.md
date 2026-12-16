@@ -16,12 +16,14 @@ Switching profiles in a chat starts a new provider session and sends earlier cha
 
 Fields: Name, Base URL, Model, API key. Requests go through the Rust backend to `<Base URL>/chat/completions` with streaming on, so any host that speaks the OpenAI format works.
 
-The DeepSeek shortcut fills the URL and model. It stays available until you add DeepSeek. **Custom** opens a form for any compatible endpoint. Enter an HTTP or HTTPS URL, model and API key to save it. Type in Model to filter API model suggestions or enter your own model ID. Use the arrow keys and Enter to pick a suggestion, or Escape to dismiss the list. Editing connection details clears the previous test result.
+The DeepSeek shortcut fills the URL and model. It stays available until you add DeepSeek. **Custom** opens a form for any compatible endpoint. For remote servers, enter an HTTP or HTTPS URL, model and API key to save it. Type in Model to filter API model suggestions or enter your own model ID. Use the arrow keys and Enter to pick a suggestion, or Escape to dismiss the list. Editing connection details clears the previous test result.
+
+Choose **Ollama** (`http://localhost:11434/v1`) or **LM Studio** (`http://localhost:1234/v1`) with the local server running. Leave Model blank and click **Test** to list model IDs from `/v1/models`. Enter one of those IDs to save. With a model filled in, **Test** sends a short chat request. The API key is optional on localhost, 127.0.0.1 and ::1 unless your server requires authentication.
 
 If you close Settings while editing a connection, return to **Connections** to resume your draft. Unsaved changes stay in memory until you save, cancel or quit Alter. Choose **All connections** to go back and confirm whether to discard your edits.
 
 - Keys are stored only on this device, in the app's web storage.
-- **Test** sends one small request and lists the models the endpoint returns. `Connected. (No model list returned.)` means the endpoint answered but has no models route, which is fine.
+- **Test** lists models when Model is empty and checks the selected model otherwise. `Connected. (No model list returned.)` means the endpoint answered but has no models route, which is fine.
 - Gemini models run without tools, because the OpenAI format cannot carry the thought signature Gemini needs for tool round trips.
 - When the active connection fails before any text streams, Alter retries the first reply on every other saved HTTP connection and tells you which one it switched to.
 

@@ -34,6 +34,21 @@ const assert = require("node:assert/strict");
     });
     await page.goto(server.resolvedUrls.local[0]);
     await button("DeepSeek").waitFor();
+    for (const [provider, port] of [["Ollama", 11434], ["LM Studio", 1234]]) {
+      await button(provider).click();
+      assert.equal(await url.inputValue(), `http://localhost:${port}/v1`);
+      assert.equal(await api.inputValue(), "");
+      assert.equal(await model.inputValue(), "");
+      assert.ok(await button("Add connection").isDisabled());
+      await button("Test").click();
+      await page.getByText("Connected. 2 models: local-a, local-b", { exact: true }).waitFor();
+      await model.fill("local-a");
+      assert.ok(await button("Add connection").isEnabled());
+      await url.fill("https://localhost.example.com/v1");
+      assert.ok(await button("Test").isDisabled());
+      assert.ok(await button("Add connection").isDisabled());
+      await button("Cancel").click();
+    }
     await button("Custom").click();
     for (const id of ["codex", "claude-code"]) {
       await model.fill(id);

@@ -33,7 +33,9 @@
     fr_profiles: () => [],
     read_user_memory: () => "",
     take_routine_results: () => [],
-    test_connection: () => "Connected · 1.2 s",
+    test_connection: ({ url, apiKey, model }) => /^http:\/\/localhost:(11434|1234)\/v1$/.test(url) && apiKey === "" && model === ""
+      ? "Connected. 2 models: local-a, local-b"
+      : "Connected · 1.2 s",
     codex_check: () => "Codex ready",
     pane_snapshot: () => {
       throw "not_running";

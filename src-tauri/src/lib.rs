@@ -517,9 +517,7 @@ async fn stream_chat(
     state.clear(&id);
     let client = http_client()?;
     let request = async {
-        let resp = client
-            .post(&url)
-            .bearer_auth(&api_key)
+        let resp = with_api_key(client.post(&url), &api_key)
             .header("content-type", "application/json")
             .body(body)
             .send()
@@ -2640,9 +2638,7 @@ async fn test_connection(url: String, api_key: String, model: String) -> Result<
             "messages": [{"role": "user", "content": "ping"}],
             "stream": false
         });
-        let resp = client
-            .post(format!("{}/chat/completions", base))
-            .bearer_auth(&api_key)
+        let resp = with_api_key(client.post(format!("{}/chat/completions", base)), &api_key)
             .timeout(std::time::Duration::from_secs(25))
             .json(&body)
             .send()
@@ -2661,9 +2657,7 @@ async fn test_connection(url: String, api_key: String, model: String) -> Result<
 
     // No model set: just verify the endpoint lists models.
     let models_url = format!("{}/models", base);
-    let resp = client
-        .get(&models_url)
-        .bearer_auth(&api_key)
+    let resp = with_api_key(client.get(&models_url), &api_key)
         .timeout(std::time::Duration::from_secs(15))
         .send()
         .await
@@ -2682,6 +2676,14 @@ async fn test_connection(url: String, api_key: String, model: String) -> Result<
         Ok("Connected. (No model list returned.)".into())
     } else {
         Ok(format!("Connected. {} models: {}", models.len(), models.join(", ")))
+    }
+}
+
+fn with_api_key(request: reqwest::RequestBuilder, key: &str) -> reqwest::RequestBuilder {
+    if key.trim().is_empty() {
+        request
+    } else {
+        request.bearer_auth(key)
     }
 }
 

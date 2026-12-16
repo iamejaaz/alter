@@ -6,7 +6,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
-import { storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId } from "../lib/store";
+import { storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
 import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, codexCheck, testConnection } from "../lib/api";
 import { IconBlocks, IconChevronRight, IconClose, IconBookmark, IconClock, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
@@ -446,7 +446,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
       return "Enter a valid HTTP or HTTPS base URL.";
     }
     if (!model.trim()) return "Enter a model name.";
-    return apiKey.trim() ? "" : "Enter an API key.";
+    return isLoopbackEndpoint(baseUrl) || apiKey.trim() ? "" : "Enter an API key.";
   };
   const runTest = async () => {
     const version = ++testVersion.current;
@@ -558,7 +558,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
   const applyPreset = (name: string) => {
     const preset = PROVIDER_PRESETS[name];
     if (!preset) return;
-    const [baseUrl, model] = [preset.baseUrl, preset.models[0]];
+    const [baseUrl, model] = [preset.baseUrl, preset.models[0] ?? ""];
     name = name.replace(/ \(local\)$/, "");
     openForm({ id: newId(), name, baseUrl, apiKey: "", model, alterProfile: preset.alterProfile }, true);
   };
@@ -820,6 +820,8 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   </div>
                 );
               const problem = connectionError(editing);
+              const loopback = isLoopbackEndpoint(editing.baseUrl);
+              const testProblem = loopback ? "" : problem;
               const isDefault = firstSetup || editing.id === activeId;
               const saved = syncedConnections().find((c) => c.id === editing.id);
               const dirty =
@@ -886,7 +888,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                       />
                       <Row
                         title={<label htmlFor="connection-key">API key</label>}
-                        desc="Stored only on this device."
+                        desc={loopback ? "Optional for local servers." : "Stored only on this device."}
                         control={
                           <input
                             type="password"
@@ -903,7 +905,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   <Row
                     title="Test connection"
                     desc={
-                      problem || (testResult ? (
+                      testProblem || (testResult ? (
                         <>
                           <span className={testResult.ok ? "text-green-400" : "text-red-400"}>{testResult.msg}</span>
                           {testResult.fixUrl && (
@@ -918,14 +920,14 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                             </button>
                           )}
                         </>
-                      ) : !editing.apiKey && !isLocalAgentUrl(editing.baseUrl) ? (
-                        "Enter an API key first."
+                      ) : loopback && !editing.model.trim() ? (
+                        "Test to list models, then enter a model ID to save."
                       ) : (
                         "Sends one small request to check it answers."
                       ))
                     }
                     control={
-                      <button onClick={runTest} disabled={testing || !!problem} className={action}>
+                      <button onClick={runTest} disabled={testing || !!testProblem} className={action}>
                         {testing ? "Testing…" : "Test"}
                       </button>
                     }

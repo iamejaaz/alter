@@ -248,6 +248,7 @@ import {
   isClaudeCodeUrl,
   isCodexUrl,
   isLocalAgentUrl,
+  isLoopbackEndpoint,
   newId,
   scheduleLabel,
   connectorServers,
@@ -296,7 +297,7 @@ export default function App() {
   const commands = useMemo(() => skillCommands(skills), [skills]);
   const [view, setView] = useState<"chat" | "settings">(() => {
     const s = storage.loadSettings();
-    return s.apiKey || isLocalAgentUrl(s.baseUrl) ? "chat" : "settings";
+    return s.apiKey || isLocalAgentUrl(s.baseUrl) || (isLoopbackEndpoint(s.baseUrl) && s.model) ? "chat" : "settings";
   });
   const connectionDraft = useRef<ConnectionForm | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(view === "settings" ? "connections" : "general");
@@ -1435,7 +1436,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (opts?.targetConvId && !opts.onPeerReply) updateConversation(destination.id, (c) => ({ ...c, queue: [...(c.queue ?? []), { text, display: opts.display, attachments: atts }] }));
       return;
     }
-    if (!settings.apiKey && !isLocalAgentUrl(settings.baseUrl)) {
+    if (!settings.apiKey && !isLoopbackEndpoint(settings.baseUrl) && !isLocalAgentUrl(settings.baseUrl)) {
       setError("Add a connection in Settings to start chatting.");
       openSettings("connections");
       return;
@@ -2198,7 +2199,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (recovering.includes(c.id) || !c.queue?.length || streamingIds.includes(c.id) || abortsRef.current[c.id]) return false;
       if (c.connectionId && !settings.connections?.some((conn) => conn.id === c.connectionId)) return false;
       const target = settingsFor(c.id);
-      return isLocalAgentUrl(target.baseUrl) || !!(target.apiKey && target.model && target.baseUrl);
+      return isLocalAgentUrl(target.baseUrl) || !!((target.apiKey || isLoopbackEndpoint(target.baseUrl)) && target.model && target.baseUrl);
     });
     if (!ready?.queue?.length) return;
     const [next, ...rest] = ready.queue;
@@ -2618,7 +2619,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     : undefined;
   const setupNeeded = isLocalAgentUrl(settings.baseUrl)
     ? null
-    : !settings.apiKey
+    : !settings.apiKey && !isLoopbackEndpoint(settings.baseUrl)
       ? "Connect a model"
       : !settings.model
         ? "Pick a model"
