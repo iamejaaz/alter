@@ -54,7 +54,8 @@ export default function RunsPanel({
   const rows = runs.map((c) => ({ run: c, status: statusOf(c, streamingIds.includes(c.id)) }));
   const groups = [
     { label: "Running", items: rows.filter((r) => r.status === "running") },
-    { label: "Completed", items: rows.filter((r) => r.status !== "running") },
+    { label: "Failed", items: rows.filter((r) => r.status === "failed") },
+    { label: "Completed", items: rows.filter((r) => r.status === "completed") },
   ].filter((g) => g.items.length);
 
   return (
@@ -106,7 +107,6 @@ export default function RunsPanel({
                 <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-[var(--txt-dim)] group-hover:text-[var(--txt)]">
                   {runLabel(run)}
                 </span>
-                {status === "failed" && <span className="shrink-0 text-xs text-red-400/80">failed</span>}
                 <button
                   onClick={async (e) => {
                     e.stopPropagation();
@@ -123,7 +123,9 @@ export default function RunsPanel({
         ))}
         {!runs.length && (
           <p className="px-1.5 py-8 text-center text-xs text-[var(--txt-faint)]">
-            No runs yet. This routine runs {scheduleLabel(routine).toLowerCase()}.
+            {routine.enabled
+              ? `No runs yet. This routine runs ${scheduleLabel(routine).toLowerCase()}.`
+              : "No runs yet. Resume this routine to schedule new runs."}
           </p>
         )}
       </div>

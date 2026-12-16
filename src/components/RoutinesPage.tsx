@@ -8,6 +8,7 @@ import { useEscapeHold } from "../lib/escape";
 
 interface Props {
   active: boolean;
+  initialId?: string;
   routines: Routine[];
   connections: Connection[];
   activeConnectionId?: string;
@@ -39,7 +40,22 @@ const emptyDraft = (connectionId: string): Draft => ({
   connectionId,
 });
 
+function editDraft(r: Routine, connectionId: string): Draft {
+  const s = r.schedule;
+  return {
+    id: r.id,
+    name: r.name,
+    prompt: r.prompt,
+    kind: s?.kind ?? "interval",
+    everyMinutes: s?.kind === "interval" ? s.everyMinutes : r.everyMinutes || 60,
+    time: s && s.kind !== "interval" ? s.time : "09:00",
+    days: s?.kind === "weekly" ? s.days : [1, 2, 3, 4, 5],
+    connectionId: r.connectionId ?? connectionId,
+  };
+}
+
 export default function RoutinesPage({
+  initialId,
   active,
   routines,
   connections,
@@ -48,9 +64,11 @@ export default function RoutinesPage({
   onRunNow,
   parseRoutine,
 }: Props) {
-  const [creating, setCreating] = useState(false);
+  const defaultConnectionId = activeConnectionId ?? connections[0]?.id ?? "";
+  const initial = routines.find(r => r.id === initialId);
+  const [creating, setCreating] = useState(!!initial);
   useEscapeHold(active && creating);
-  const [draft, setDraft] = useState<Draft>(emptyDraft(activeConnectionId ?? connections[0]?.id ?? ""));
+  const [draft, setDraft] = useState(() => initial ? editDraft(initial, defaultConnectionId) : emptyDraft(defaultConnectionId));
   const [desc, setDesc] = useState("");
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState("");
@@ -71,24 +89,14 @@ export default function RoutinesPage({
   };
   const openNew = () => {
     invalidateGeneration();
-    setDraft(emptyDraft(activeConnectionId ?? connections[0]?.id ?? ""));
+    setDraft(emptyDraft(defaultConnectionId));
     setDesc("");
     setGenError("");
     setCreating(true);
   };
   const openEdit = (r: Routine) => {
     invalidateGeneration();
-    const s = r.schedule;
-    setDraft({
-      id: r.id,
-      name: r.name,
-      prompt: r.prompt,
-      kind: s?.kind ?? "interval",
-      everyMinutes: s?.kind === "interval" ? s.everyMinutes : r.everyMinutes || 60,
-      time: s && s.kind !== "interval" ? s.time : "09:00",
-      days: s?.kind === "weekly" ? s.days : [1, 2, 3, 4, 5],
-      connectionId: r.connectionId ?? activeConnectionId ?? connections[0]?.id ?? "",
-    });
+    setDraft(editDraft(r, defaultConnectionId));
     setDesc("");
     setGenError("");
     setCreating(true);

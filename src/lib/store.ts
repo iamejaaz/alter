@@ -62,7 +62,7 @@ export interface Conversation {
   pinned?: boolean;
   costUsd?: number; // cumulative Claude Code spend for this chat
   lastTokens?: number; // context tokens reported on the last turn
-  projectId?: string;
+  projectId?: string | null;
   folder?: string; // working folder this chat started in, used to group the sidebar
   routineId?: string; // this chat is one run of that routine, grouped under it in the sidebar
   prs?: string[];
@@ -77,7 +77,9 @@ export interface Conversation {
 }
 
 export interface Scheduled {
-  resume?: { folder?: string; projectId?: string; connection: string; model: string; userAt: number; mode: Settings["mode"] };
+  editDraft?: string;
+  createdChat?: boolean;
+  resume?: { folder?: string; projectId?: string | null; connection: string; model: string; userAt: number; mode: Settings["mode"] };
   id: string;
   convId: string;
   text: string;
@@ -545,7 +547,8 @@ export const slugify = (s: string) =>
   s
     .toLowerCase()
     .trim()
-    .replace(/[^a-z0-9]+/g, "-")
+    .normalize()
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, "-")
     .replace(/^-|-$/g, "");
 
 export const builtInCommands = new Set([

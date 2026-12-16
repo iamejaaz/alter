@@ -39,6 +39,8 @@ Run `node --test extension/tests/access.test.mjs` and `cargo test --offline --ma
 3. Click the Alter toolbar icon, open Settings, paste the pairing token, Save. The popup then shows `Connected · N models`.
 4. Pick a connection per action, and a Claude Code model for the ones that use Claude Code.
 
+In **Recently finished**, the time beside each result tells you how long ago the run started.
+
 After pulling new extension code: reload it on the extensions page, then refresh any GitHub or helpdesk tab. A tab opened before the reload shows `The Alter extension was updated. Refresh this page to keep using it.`
 
 ## Extension settings page

@@ -267,6 +267,7 @@ interface Props {
   skills: Skill[];
   onSkillsChange: (s: Skill[]) => void;
   routines: Routine[];
+  routinesInitialId?: string;
   onRoutinesChange: (r: Routine[]) => void;
   onRunRoutine: (r: Routine) => void;
   parseRoutine: (description: string, connectionId: string) => Promise<Partial<Routine> | null>;
@@ -300,7 +301,7 @@ function connectionFailure(raw: string, finding: boolean) {
   return `The server rejected the request${status ? ` (HTTP ${status})` : ""}. Check the connection details.`;
 }
 
-export default function SettingsPanel({ connectionDraft, settings, memories, projects, onProjectsChange, onSave, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId }: Props) {
+export default function SettingsPanel({ connectionDraft, settings, memories, projects, onProjectsChange, onSave, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitialId, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId }: Props) {
   const content = useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     content.current?.scrollTo(0, 0);
@@ -1253,6 +1254,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
             />
             <RoutinesPage
               active={tab === "routines"}
+              initialId={routinesInitialId}
               routines={routines}
               connections={settings.connections ?? []}
               activeConnectionId={settings.activeConnectionId}

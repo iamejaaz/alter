@@ -1,16 +1,25 @@
-import { RefObject, useLayoutEffect, useRef, useState } from "react";
+import { RefObject, useLayoutEffect, useState } from "react";
 import { IconArrowUp, IconClose, IconSearch } from "./Icons";
 
-function messageText(el: HTMLElement): string {
+function messageMatch(el: HTMLElement, term: string) {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) =>
       node.parentElement?.closest("button, time[data-message-time]") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
   });
+  const nodes: Text[] = [];
   let text = "";
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    text += node.nodeValue ?? "";
+    nodes.push(node as Text);
+    text += node.nodeValue;
   }
-  return text;
+  let offset = text.toLowerCase().indexOf(term);
+  if (offset < 0) return [];
+  for (const node of nodes) {
+    const length = node.data.toLowerCase().length;
+    if (offset < length) return [{ el, node, offset: Math.min(offset, node.length - 1) }];
+    offset -= length;
+  }
+  return [];
 }
 
 export default function FindInChat({ container, onClose }: {
@@ -18,9 +27,10 @@ export default function FindInChat({ container, onClose }: {
   onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const [count, setCount] = useState(0);
+  const [matches, setMatches] = useState<ReturnType<typeof messageMatch>>([]);
   const [index, setIndex] = useState(0);
-  const matches = useRef<HTMLElement[]>([]);
+  const count = matches.length;
+  const hit = matches[index];
   const move = (by: number) => {
     if (count) setIndex((i) => (i + by + count) % count);
   };
@@ -29,10 +39,10 @@ export default function FindInChat({ container, onClose }: {
     if (!root) return;
     const term = query.toLowerCase().trim();
     const find = () => {
-      matches.current = term ? Array.from(root.querySelectorAll<HTMLElement>("[data-chat-message]"))
-        .filter((el) => messageText(el).toLowerCase().includes(term)) : [];
-      setCount(matches.current.length);
-      setIndex((i) => Math.min(i, Math.max(0, matches.current.length - 1)));
+      const next = term ? Array.from(root.querySelectorAll<HTMLElement>("[data-chat-message]"))
+        .flatMap(el => messageMatch(el, term)) : [];
+      setMatches(next);
+      setIndex((i) => Math.min(i, Math.max(0, next.length - 1)));
     };
     find();
     if (!term) return;
@@ -41,14 +51,23 @@ export default function FindInChat({ container, onClose }: {
     return () => observer.disconnect();
   }, [container, query]);
   useLayoutEffect(() => {
-    const hit = matches.current[index];
-    if (!hit) return;
-    hit.classList.add("chat-match");
-    hit.scrollIntoView({ block: "center" });
-    return () => hit.classList.remove("chat-match");
-  }, [query, index, count]);
+    const root = container.current;
+    const parent = hit?.node.parentElement;
+    if (!root || !parent || !root.contains(parent)) return;
+    for (let el: HTMLElement | null = parent; el && el !== root; el = el.parentElement) {
+      if (el instanceof HTMLDetailsElement) el.open = true;
+    }
+    parent.closest(".code-box")?.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')?.click();
+    const range = document.createRange();
+    range.setStart(hit.node, hit.offset);
+    range.setEnd(hit.node, hit.offset + 1);
+    const rect = range.getBoundingClientRect();
+    root.scrollTop += rect.top - root.getBoundingClientRect().top + (rect.height - root.clientHeight) / 2;
+    hit.el.classList.add("chat-match");
+    return () => hit.el.classList.remove("chat-match");
+  }, [container, hit?.node, hit?.offset]);
   return (
-    <div role="search" className="absolute right-4 top-12 z-20 flex max-w-[calc(100%-2rem)] items-center gap-2 rounded-xl border border-[var(--bd)] bg-[var(--modal)] pl-3 pr-1 py-1 text-sm shadow-lg"
+    <div role="search" className="mr-4 mb-2 flex shrink-0 self-end max-w-[calc(100%-2rem)] items-center gap-2 rounded-xl border border-[var(--bd)] bg-[var(--modal)] pl-3 pr-1 py-1 text-sm shadow-lg"
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === "Escape") {

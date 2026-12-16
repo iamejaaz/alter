@@ -103,11 +103,13 @@ function Markdown({ text }: { text: string }) {
       if (!isOpen) el.classList.add(limit);
       const more = document.createElement("button");
       more.className = "w-full border-t border-[var(--bd)] py-1 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)]";
+      more.setAttribute("aria-expanded", String(isOpen));
       more.textContent = isOpen ? "Show less" : "Show more";
       more.onclick = () => {
         const collapsed = el.classList.toggle(limit);
         if (collapsed) expanded.current.delete(idx);
         else expanded.current.add(idx);
+        more.setAttribute("aria-expanded", String(!collapsed));
         more.textContent = collapsed ? "Show more" : "Show less";
       };
       if (isOpen || el.scrollHeight > el.clientHeight + 4) box.append(more);

@@ -106,6 +106,7 @@ Run `node scripts/ui-harness/reading.cjs` to measure the transcript at normal an
 
 Run `node scripts/ui-harness/tables.cjs` to check scrolling during a streamed reply, keyboard navigation, return to latest and copying a table in WebKit and Chromium.
 
+Run `node scripts/ui-harness/runs.cjs` to check routine history, the link to the selected routine’s editor and the extension popup’s start time in Chromium.
 
 Run `node scripts/ui-harness/chat-drafts.cjs` to check chat switching, edit cancellation, queued attachments and scheduled messages.
 

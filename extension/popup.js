@@ -113,7 +113,7 @@ function runRow(r) {
   const sub = document.createElement("div");
   sub.className = "run-sub" + (r.error ? " run-fail" : "");
   sub.textContent = r.done
-    ? `${r.error ? r.error : "Finished"} · ${ago(r.startedAt)} ago`
+    ? `${r.error || "Finished"} · started ${ago(r.startedAt)} ago`
     : `${r.step || "Starting"} · ${ago(r.startedAt)}`;
   main.append(label, sub);
   row.append(mark, main);

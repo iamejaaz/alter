@@ -12,6 +12,7 @@ export function projectLabel(project: Project, projects: Project[]) {
 }
 
 export function sidebarProject(c: Conversation, projects: Project[]) {
+  if (c.projectId === null) return undefined;
   return projects.find((p) => p.id === c.projectId) ?? (c.folder ? projects.find((p) => p.folder === c.folder) : undefined);
 }
 

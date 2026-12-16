@@ -126,6 +126,7 @@ Choose **+** and **Send later** to schedule the typed message.
 
 - Presets: In 30 minutes, In 1 hour, Tomorrow morning (9:00). Or pick a day and a time and press the button, which reads "Send today at 3:10 PM".
 - The message waits in the chat as a dashed bubble with **Send now**, **Edit** and ×. The sidebar shows a clock on that chat.
+- Edit pauses delivery and keeps the original time. Save applies the change. Cancel edit keeps the original. If the scheduled time passes, choose which version to send or remove the message.
 - It sends into the same chat with that chat's connection. If a turn is running at that moment it waits for it to finish.
 - Alter checks every 5 seconds while open, plus a tick from the backend every 15 seconds for a hidden window. A message whose time passed while Alter was closed sends when Alter next opens.
 - In a chat paired with a Claude Code session (picked with `@`), it is delivered to that session at the chosen time.
@@ -183,6 +184,7 @@ Settings, Routines. A routine is a name, a prompt, a schedule and the connection
 
 - Schedule a run every N minutes, daily at a time, or weekly on selected days at a time. Weekly schedules require at least one day.
 - Routines with the same name get numbers in Settings and the sidebar. Settings also shows their instructions so you can check which one to run. The last run time updates after a manual or scheduled run.
+- Select a routine in the sidebar to see its running, failed and completed runs. **Details** opens that routine for editing. If you pause a routine, scheduled runs wait until you resume it.
 - Scheduled runs use Claude Code or a configured API. Codex is available for manual runs only. If a saved connection is removed, the routine waits until you choose a replacement. It cannot send its prompt to a different connection automatically.
 - Runs happen in the Rust backend once a minute while Alter is open, including in the menu bar. Results are written to `results.json` in the app data folder and picked up by the window within 20 seconds as a new chat titled `⏱ <name>`, listed under the routine in the sidebar.
 - **Run now** starts one immediately in a new chat. **Fill in** turns a plain sentence into name, prompt and schedule.
@@ -278,3 +280,7 @@ DeepSeek, OpenRouter and other HTTP connections get the same kind of reach as Cl
 - `ask_user` shows a question card with up to four options and a free text answer, and the model waits for it. Plan steps that need you become questions instead of "blocked".
 - `use_skill` loads skills added in Alter and every skill in `~/.claude/skills` (frappe-debugging, frappe-pr-review and the rest), with the skill's folder so its scripts resolve.
 - The system prompt says the work is Frappe, to load frappe-debugging for anything on a local bench, and to log in with `bench browse --sid` rather than asking for a password.
+
+## Moving between chats
+
+Switching chats closes the previous code preview. A deleted handoff keeps its summary without an active link. Find in chat expands matching code and keeps the selected line below the search bar. Copy chat as Markdown includes quoted replies. Select **No project** to opt out of automatic grouping without changing the working folder. Choose **By folder** to restore it. Skill names can include letters and combining marks from any language.

@@ -303,7 +303,9 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(view === "settings" ? "connections" : "general");
   const [settingsProjectId, setSettingsProjectId] = useState<string | null>(null);
   const closeSettings = () => setView("chat");
-  const openSettings = (tab: SettingsTab = "general") => {
+  const [settingsRoutineId, setSettingsRoutineId] = useState<string>();
+  const openSettings = (tab: SettingsTab = "general", routineId?: string) => {
+    setSettingsRoutineId(routineId);
     setSettingsTab(tab);
     setView("settings");
   };
@@ -560,6 +562,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const bottomRef = useRef<HTMLDivElement>(null);
 
+  const folderProject = cwd && projects.find(project => project.folder === cwd);
   const folderInSidebar = !hideSidebar && sidebarShowsFolder(active, projects, activeProjectId, cwd);
   const activeStreaming = !!activeId && streamingIds.includes(activeId);
   const liveRun = activeId ? liveRuns.current[activeId] : undefined;
@@ -1017,6 +1020,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const next = draftKey;
     if (prev === next) return;
     shownChatRef.current = draftKey;
+    setArtifact(null);
     setFinding(false);
     const leaving = sideDrafts.current.has(prev) && conversations.find(c => c.id === prev);
     const draft = liveDraftRef.current;
@@ -1294,8 +1298,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (opts?.text === undefined && readingFiles) return;
     const raw = (opts?.text ?? input).trim();
     const command = (opts?.text === undefined && !active?.peer) || opts?.retry
-      ? raw.match(/^\/([\w-]+)(?:\s+([\s\S]*))?$/) : null;
-    const skill = command && skills[commands.indexOf(command[1].toLowerCase())];
+      ? raw.match(/^\/([\p{L}\p{N}\p{M}_-]+)(?:\s+([\s\S]*))?$/u) : null;
+    const skill = command && skills[commands.indexOf(command[1].toLowerCase().normalize())];
     const typed = skill
       ? `Use the "${skill.name}" skill. Follow these instructions exactly:\n\n${skill.instructions}\n\nRequest: ${command[2]?.trim() || "(no details given — ask if you need them)"}`
       : raw;
@@ -2282,7 +2286,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setActiveId(cid);
     }
     const pairedPeer = conversations.find((c) => c.id === cid)?.peer;
-    const item: Scheduled = { id: newId(), convId: cid, text, at, peer: pairedPeer ? { pid: pairedPeer.pid, name: pairedPeer.name } : undefined };
+    const item: Scheduled = { id: newId(), convId: cid, text, at, createdChat: !activeId || scheduled.some(x => x.convId === cid && x.createdChat), peer: pairedPeer ? { pid: pairedPeer.pid, name: pairedPeer.name } : undefined };
     setScheduled((prev) => [...prev, item].sort((a, b) => a.at - b.at));
     setInput("");
     setQuote(null);
@@ -2301,6 +2305,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       conv.connectionId === info.connection && selected.activeConnectionId === info.connection &&
       selected.model === info.model &&
       [...conv.messages].reverse().find(m => m.role === "user" && !m.hidden)?.createdAt === info.userAt;
+  };
+  const editScheduled = (item: Scheduled, change: Partial<Pick<Scheduled, "editDraft" | "text">>) =>
+    setScheduled(prev => prev.map(x => x.id === item.id ? { ...x, ...change } : x));
+  const removeScheduled = (item: Scheduled) => {
+    if (item.createdChat && active?.id === item.convId && !active.messages.length && !active.pinned &&
+        !composerBusy && !activeStreaming && !active.queue?.length && !active.followUps?.length &&
+        !scheduled.some(x => x.convId === item.convId && x.id !== item.id)) {
+      deleteConversation(item.convId);
+      return;
+    }
+    setScheduled(prev => prev.filter(x => x.id !== item.id));
   };
   const sendScheduledNow = (item: Scheduled) => {
     firedRef.current.add(item.id);
@@ -2323,7 +2338,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const stale = scheduled.filter(x => x.resume && (!validResume(x) || now - x.at > 24 * 60 * 60 * 1000));
     if (stale.length) setScheduled(prev => prev.filter(x => !stale.includes(x)));
     for (const item of scheduled) {
-      if (resumePaused(item) || item.at > now || firedRef.current.has(item.id) || stale.includes(item)) continue;
+      if (item.editDraft !== undefined || resumePaused(item) || item.at > now || firedRef.current.has(item.id) || stale.includes(item)) continue;
       if (streamingIds.includes(item.convId) || picked.some((x) => x.convId === item.convId)) continue;
       picked.push(item);
     }
@@ -2396,7 +2411,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     `# ${c.title}\n\n` +
     c.messages
       .filter((m) => !m.hidden && (m.role === "user" || m.role === "assistant"))
-      .map((m) => `**${m.role === "user" ? "You" : "Alter"}:**\n\n${m.content}`)
+      .map((m) => `**${m.role === "user" ? "You" : "Alter"}:**\n\n${m.quote ? "> " + m.quote.replace(/\n/g, "\n> ") + "\n\n" : ""}${m.content}`)
       .join("\n\n---\n\n");
 
   const copyConversation = async () => {
@@ -3040,10 +3055,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     pendingCaret.current = null;
   }, [input]);
   const caret = Math.min(slashCaret ?? input.length, input.length);
-  const slash = /(?:^|\s)(\/[\w.:-]*)$/.exec(input.slice(0, caret))?.[1];
+  const slash = /(?:^|\s)(\/[\p{L}\p{N}\p{M}_.:-]*)$/u.exec(input.slice(0, caret))?.[1];
   const slashStart = caret - (slash?.length ?? 0);
   const slashMatches = !pickerDismissed && slash && (caret === input.length || /\s/.test(input[caret]))
-    ? slashCommands.filter(c => ((!slashStart && caret === input.length) || c.skill) && c.cmd.toLowerCase().startsWith(slash.toLowerCase()))
+    ? slashCommands.filter(c => ((!slashStart && caret === input.length) || c.skill) && c.cmd.toLowerCase().normalize().startsWith(slash.toLowerCase().normalize()))
     : [];
   const runSlash = (c: (typeof slashCommands)[number]) => {
     setSlashIdx(0);
@@ -3177,7 +3192,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         activeProjectId={activeProjectId}
         onSelectProject={selectProject}
         onNewProject={newProject}
-        onMoveToProject={(id, projectId) => updateConversation(id, (c) => ({ ...c, projectId: projectId ?? undefined }))}
+        onMoveToProject={(id, projectId) => updateConversation(id, (c) => ({ ...c, projectId }))}
         newChatKey={newChatKey}
         onSelect={openChat}
         onNew={() => openChat(null)}
@@ -3253,16 +3268,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               </button>}
               {active && <label className="flex items-center justify-between gap-1 border-t border-[var(--bd-soft)] px-2 py-2">
                 Project
-                <SelectField variant="compact" value={active.projectId ?? ""} title="Project for this chat" className="max-w-[65%]"
+                <SelectField variant="compact" value={folderProject && active.projectId === undefined ? "__folder__" : active.projectId ?? ""} title="Project for this chat" className="max-w-[65%]"
                   options={[
                     { value: "", label: "No project" },
+                    ...(folderProject ? [{ value: "__folder__", label: `By folder · ${projectLabel(folderProject, projects)}` }] : []),
                     ...projects.map(project => ({ value: project.id, label: projectLabel(project, projects) })),
                     { value: "__new__", label: "＋ New project…", action: true },
                   ]}
                   onChange={value => {
                     close();
                     if (value === "__new__") return newProject(active.id);
-                    updateConversation(active.id, c => ({ ...c, projectId: value || undefined }));
+                    updateConversation(active.id, c => ({ ...c, projectId: value === "__folder__" ? undefined : value || null }));
                   }}
                 />
               </label>}
@@ -3403,10 +3419,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   m.handoff ? (
                   <div key={i} className={`flex justify-center ${fadeIn(i)}`}>
                     <button
+                      disabled={!conversations.some(c => c.id === m.handoff!.id)}
                       onClick={() => openChat(m.handoff!.id)}
                       className="max-w-[85%] rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-3 py-2 text-left text-[0.8125rem] leading-[1.5] text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)]"
                     >
-                      <span className="text-[var(--txt)]">Handoff finished · {m.handoff.title.replace(/^↳\s*/, "")}</span>
+                      <span className="text-[var(--txt)]">{conversations.some(c => c.id === m.handoff!.id) ? "Handoff finished" : "Chat deleted"} · {m.handoff.title.replace(/^↳\s*/, "")}</span>
                       {m.handoff.summary && <span className="mt-0.5 block">{m.handoff.summary}</span>}
                     </button>
                   </div>
@@ -3624,37 +3641,48 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <div key={item.id} className="flex justify-end animate-fade-up">
                     <div className="max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--txt-dim)] [transform:translateZ(0)]">
                       <span className="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-[var(--txt-faint)]">
-                        {resumePaused(item) ? "Resume paused" : item.resume ? `Resumes ${whenLabel(item.at)}` : item.at <= Date.now() ? "Sends when this turn finishes" : `Sends ${whenLabel(item.at)}`}
+                        {item.editDraft !== undefined ? `Paused · ${whenLabel(item.at)}` : resumePaused(item) ? "Resume paused" : item.resume ? `Resumes ${whenLabel(item.at)}` : item.at <= Date.now() ? "Sends when this turn finishes" : `Sends ${whenLabel(item.at)}`}
                         {item.peer && <span className="normal-case tracking-normal">→ {item.peer.name}</span>}
                         <span className="ml-auto flex items-center gap-2 whitespace-nowrap">
-                          <button type="button" disabled={resumePaused(item)} onClick={() => sendScheduledNow(item)} className="min-h-6 hover:text-[var(--txt)] transition-colors">
-                            Send now
-                          </button>
-                          <button
-                            type="button"
-                            disabled={composerBusy}
-                            title={composerBusy ? "Finish your current draft before editing this message" : "Edit scheduled message"}
-                            onClick={() => {
-                              setScheduled((prev) => prev.filter((x) => x.id !== item.id));
-                              setInput(item.text);
-                              composerRef.current?.focus();
-                            }}
-                            className="min-h-6 enabled:hover:text-[var(--txt)] transition-colors disabled:opacity-50"
-                          >
-                            Edit
-                          </button>
+                          {item.editDraft !== undefined ? (
+                            <>
+                              <button type="button" disabled={!item.editDraft.trim()} className="min-h-6 disabled:opacity-50"
+                                onClick={() => editScheduled(item, { text: item.editDraft!.trim(), editDraft: undefined })}>
+                                {item.at <= now ? "Save and send" : "Save"}
+                              </button>
+                              <button type="button" className="min-h-6" onClick={() => editScheduled(item, { editDraft: undefined })}>
+                                {item.at <= now ? "Send original" : "Cancel edit"}
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button type="button" disabled={resumePaused(item)} onClick={() => sendScheduledNow(item)} className="min-h-6 hover:text-[var(--txt)] transition-colors">
+                                Send now
+                              </button>
+                              {!item.resume && <button type="button" disabled={composerBusy}
+                                title={composerBusy ? "Finish your current draft before editing this message" : "Edit scheduled message"}
+                                onClick={() => editScheduled(item, { editDraft: item.text })}
+                                className="min-h-6 enabled:hover:text-[var(--txt)] transition-colors disabled:opacity-50">
+                                Edit
+                              </button>}
+                            </>
+                          )}
                           <button
                             type="button"
                             aria-label="Remove scheduled message"
                             title="Remove"
-                            onClick={() => setScheduled((prev) => prev.filter((x) => x.id !== item.id))}
+                            onClick={() => removeScheduled(item)}
                             className={compactAction}
                           >
                             <IconClose />
                           </button>
                         </span>
                       </span>
-                      {resumePaused(item) ? `Switch back to ${item.resume?.mode} mode to resume automatically within 24 hours of the reset.` : item.resume ? "Usage limit reached. Alter will try once after the reset." : item.text}
+                      {item.editDraft !== undefined ? (
+                        <textarea aria-label="Scheduled message" autoFocus rows={3}
+                          className="w-full min-w-[12rem] resize-y rounded bg-[var(--panel)] p-2 text-[var(--txt)]"
+                          value={item.editDraft} onChange={e => editScheduled(item, { editDraft: e.target.value })} />
+                      ) : resumePaused(item) ? `Switch back to ${item.resume?.mode} mode to resume automatically within 24 hours of the reset.` : item.resume ? "Usage limit reached. Alter will try once after the reset." : item.text}
                     </div>
                   </div>
                 ))}
@@ -4346,7 +4374,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             onDelete={deleteConversation}
             onOpenRoutines={() => {
               setRunsRoutineId(null);
-              openSettings("routines");
+              openSettings("routines", routine.id);
             }}
             onClose={() => setRunsRoutineId(null)}
           />
@@ -4377,6 +4405,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           skills={skills}
           onSkillsChange={setSkills}
           routines={routines}
+          routinesInitialId={settingsRoutineId}
           onRoutinesChange={setRoutines}
           onRunRoutine={(r) => {
             setRoutines((prev) => prev.map((x) => (x.id === r.id ? { ...x, lastRun: Date.now() } : x)));

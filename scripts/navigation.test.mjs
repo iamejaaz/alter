@@ -28,6 +28,9 @@ test("a handoff keeps its parent's project and a new chat uses its draft", () =>
 
 test("folder groups and filters agree, explicit membership wins", () => {
   assert.equal(sidebarProject({ folder: erp.folder }, [erp, other]), erp);
+  const detached = { projectId: null, folder: erp.folder };
+  assert.equal(sidebarProject(detached, [erp, other]), undefined);
+  assert.deepEqual(chatContext(detached, erp.id, erp.id, other.folder), detached);
   assert.equal(sidebarProject({ projectId: other.id, folder: erp.folder }, [erp, other]), other);
 });
 

@@ -416,10 +416,10 @@ export default function Sidebar({
                   <button
                     key={p.id ?? "none"}
                     onClick={() => { onMoveToProject(c.id, p.id); setMenu(null); }}
-                    className={`${menuItem} ${(c.projectId ?? null) === p.id ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}
+                    className={`${menuItem} ${(sidebarProject(c, projects)?.id ?? null) === p.id ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}
                   >
                     <span className="truncate" title={p.name}>{p.name}</span>
-                    {(c.projectId ?? null) === p.id && <span className="shrink-0 text-[var(--txt-faint)]"><IconCheck /></span>}
+                    {(sidebarProject(c, projects)?.id ?? null) === p.id && <span className="shrink-0 text-[var(--txt-faint)]"><IconCheck /></span>}
                   </button>
                 ))}
               </>

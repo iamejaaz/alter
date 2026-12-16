@@ -1,7 +1,7 @@
 import { isClaudeCodeUrl, isCodexUrl, newId } from "./store";
 import type { Conversation, Settings } from "./store";
 
-export function bridgeChats(settings: Settings, task: string, folder?: string, projectId?: string): Conversation[] {
+export function bridgeChats(settings: Settings, task: string, folder?: string, projectId?: string | null): Conversation[] {
   const codex = settings.connections?.find(c => isCodexUrl(c.baseUrl));
   const claude = settings.connections?.find(c => isClaudeCodeUrl(c.baseUrl) && !c.apiKey);
   if (!codex || !claude) throw new Error("Add both Codex and Claude Code in Settings → Connections.");

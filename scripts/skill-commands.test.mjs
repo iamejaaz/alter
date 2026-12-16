@@ -24,3 +24,7 @@ test("aliases never take an existing command or replace another skill", () => {
     ["usage-skill-3", "usage-skill", "usage-skill-2", "usage-skill-4", "daily-notes", "daily-notes-skill", "skill"]
   );
 });
+
+test("skill commands keep Unicode names and resolve canonically equivalent duplicates", () => {
+  assert.deepEqual(commands("सारांश", "摘要 ２", "CAFÉ", "cafe\u0301"), ["सारांश", "摘要-２", "café", "café-skill"]);
+});
