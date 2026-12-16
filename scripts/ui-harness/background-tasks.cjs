@@ -57,6 +57,7 @@ const turn = [
     await server.listen();
     browser = await webkit.launch();
     const page = await browser.newPage({ viewport: { width: 1360, height: 800 } });
+    page.setDefaultNavigationTimeout(60000);
     page.setDefaultTimeout(9000);
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));

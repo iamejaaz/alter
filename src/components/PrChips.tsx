@@ -154,28 +154,36 @@ export default function PrChips({
   const [open, setOpen] = useState<string | null>(null);
   const [mergeErr, setMergeErr] = useState<Record<string, string>>({});
 
-  useEffect(() => {
-    if (!open) return;
-    const close = () => setOpen(null);
-    window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
-  }, [open]);
-
   const byKey = new Map(metas.map(p => [p.key, p]));
-  const current = keys.flatMap(key => byKey.get(key) ?? []);
-  if (!current.length) return null;
-  const visible = expanded ? current : current.slice(-2);
-  const hidden = current.length - visible.length;
+  const visible = expanded ? keys : keys.slice(-2);
+  const hidden = keys.length - visible.length;
 
   return (
-    <div className="mb-2 flex flex-col gap-1.5">
-      {visible.map((p) => {
+    <section aria-label="Pull requests" className="mb-3 flex flex-col gap-1.5 text-xs">
+      {visible.map((key) => {
+        const p = byKey.get(key);
+        const hide = chatId && (
+          <button
+            onClick={() => onDismiss(key)}
+            className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+            aria-label={`Hide pull request #${key.split("#")[1]}`}
+            title="Stop tracking in this chat"
+          >
+            <IconClose />
+          </button>
+        );
+        if (!p) return (
+          <div key={key} className="flex items-center gap-1 rounded-lg border border-[var(--bd-soft)] p-2">
+            <button className="min-w-0 flex-1 truncate text-left" onClick={() => void invoke("open_external", { url: `https://github.com/${key.replace("#", "/pull/")}` }).catch(() => {})}>{key}</button>
+            {hide}
+          </div>
+        );
         const w = watch[p.key] ?? {};
         const done = CLOSED_STYLE[p.state];
         return (
           <div
             key={p.key}
-            className={`group relative flex items-center gap-1.5 rounded-[10px] border pl-2.5 pr-1 py-1 text-xs ${
+            className={`flex flex-wrap items-center gap-1.5 rounded-lg border px-2 py-1.5 ${
               done ? done.row : "border-[var(--bd-soft)] bg-[var(--panel)]"
             }`}
           >
@@ -190,45 +198,33 @@ export default function PrChips({
                 <circle cx="18" cy="18" r="2.5" />
                 <path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4M13 4l-2 2 2 2" />
               </svg>
-              <span className={`font-semibold tabular-nums ${done ? done.ink : "text-[var(--txt)]"}`}>#{p.number}</span>
-              <span className={`truncate ${done ? done.dim : "text-[var(--txt-faint)]"}`}>{p.repo.split("/")[1]}</span>
-              <span className={`truncate ${done ? done.ink : "text-[var(--txt-dim)]"}`}>{p.branch}</span>
+              <span className={`shrink-0 font-semibold tabular-nums ${done ? done.ink : "text-[var(--txt)]"}`}>#{p.number}</span>
+              <span className={`truncate ${done ? done.dim : "text-[var(--txt-faint)]"}`}>{p.repo}</span>
             </button>
-            {done ? (
-              <span className={`shrink-0 ${done.ink}`}>{done.label}</span>
-            ) : (
-              <span className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-[var(--composer)] px-1.5 font-mono text-xs tabular-nums">
-                <span className="text-green-400 [[data-theme=light]_&]:text-green-700">+{p.additions}</span>
-                <span className="text-red-400 [[data-theme=light]_&]:text-red-700">−{p.deletions}</span>
-              </span>
-            )}
-            {!done && <button
-              onClick={(e) => {
-                e.stopPropagation();
-                setOpen(open === p.key ? null : p.key);
-              }}
-              className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-[var(--composer)] px-1.5 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)]"
-              aria-expanded={open === p.key}
-              title={`${p.ciPassed}/${p.ciTotal} checks passed`}
-            >
-              <span className={`h-1.5 w-1.5 rounded-full ${CI_DOT[p.ci]}`} />
-              CI
-              <span aria-hidden="true" className="rotate-90"><IconChevronRight /></span>
-            </button>}
-            <button
-              onClick={() => onDismiss(p.key)}
-              className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
-              aria-label={`Hide pull request #${p.number}`}
-              title="Hide"
-            >
-              <IconClose />
-            </button>
-
-            {open === p.key && (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="absolute bottom-full right-2 z-20 mb-1.5 w-80 max-w-[calc(100%-1rem)] max-h-[50vh] overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] p-1.5 shadow-xl"
+            {hide}
+            <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5">
+              <span className={`min-w-0 flex-1 truncate ${done ? done.ink : "text-[var(--txt-dim)]"}`} title={p.branch}>{p.branch}</span>
+              {done ? (
+                <span className={`shrink-0 ${done.ink}`}>{done.label}</span>
+              ) : (
+                <span className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-[var(--composer)] px-1.5 font-mono text-xs tabular-nums">
+                  <span className="text-green-400 [[data-theme=light]_&]:text-green-700">+{p.additions}</span>
+                  <span className="text-red-400 [[data-theme=light]_&]:text-red-700">−{p.deletions}</span>
+                </span>
+              )}
+              {!done && <button
+                onClick={() => setOpen(open === p.key ? null : p.key)}
+                className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-[var(--composer)] px-1.5 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)]"
+                aria-expanded={open === p.key}
+                title={`${p.ciPassed}/${p.ciTotal} checks passed`}
               >
+                <span className={`h-1.5 w-1.5 rounded-full ${CI_DOT[p.ci]}`} />
+                CI
+                <span aria-hidden="true" className={open === p.key ? "-rotate-90" : "rotate-90"}><IconChevronRight /></span>
+              </button>}
+            </div>
+            {!done && open === p.key && (
+              <div className="w-full min-w-0 border-t border-[var(--bd-soft)] pt-1.5 [overflow-wrap:anywhere]">
                 <div className="flex items-center gap-2 pl-2 pb-1">
                   <span className="flex-1 text-[var(--txt-faint)]">CI monitoring</span>
                   <button
@@ -250,7 +246,7 @@ export default function PrChips({
                   </button>
                 )}
                 {p.feedbackOk === false && <p className="px-2 text-xs text-amber-500">Couldn’t load comments. Retrying automatically.</p>}
-                {p.threads > 0 && (
+                {chatId && p.threads > 0 && (
                   <button
                     onClick={() => {
                       setOpen(null);
@@ -305,7 +301,7 @@ export default function PrChips({
           </div>
         );
       })}
-      {current.length > 2 && (
+      {keys.length > 2 && (
         <button
           onClick={() => setExpanded(!expanded)}
           className="w-fit text-[0.8125rem] text-[var(--txt-faint)] hover:text-[var(--txt)]"
@@ -313,6 +309,6 @@ export default function PrChips({
           {expanded ? "Show less" : `Show ${hidden} more`}
         </button>
       )}
-    </div>
+    </section>
   );
 }

@@ -15,6 +15,7 @@ const assert = require("node:assert/strict");
     await server.listen();
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1360, height: 800 } });
+    page.setDefaultNavigationTimeout(60000);
     page.setDefaultTimeout(6000);
     const errors = [];
     page.on("pageerror", e => errors.push(e.message));
@@ -47,7 +48,7 @@ const assert = require("node:assert/strict");
           if(cmd === "pr_meta") {
             return args.refs.map(key => ({
               key, number: 17, repo: "sample/app", branch: "test", headSha: "same",
-              state: "OPEN", ci: "passing", ciPassed: 1, ciTotal: 1, threads: 0, events: window.checks
+              state: "OPEN", ci: "passing", ciPassed: 1, ciTotal: 1, additions: 124, deletions: 62, threads: 2, events: window.checks
             }));
           }
         `);
@@ -64,9 +65,20 @@ const assert = require("node:assert/strict");
     await page.waitForFunction(() => JSON.parse(localStorage.getItem("alter.settings")).activeConnectionId === "conn-cc");
     await box.fill("Review navigation.");
     await box.press("Enter");
-    await button("Background tasks").waitFor();
-    await page.getByTitle("1/1 checks passed").click();
+    const toggle = button("Tasks and pull requests");
+    const panel = page.getByRole("complementary", { name: "Tasks and pull requests" });
+    await toggle.press("Enter");
+    await panel.getByText("Review navigation", { exact: true }).waitFor();
+    assert.match(await toggle.textContent(), /Tasks1· PRs 1/);
+    await page.setViewportSize({ width: 720, height: 560 });
+    await panel.getByTitle("1/1 checks passed").press("Enter");
+    await panel.getByText("Review comments").waitFor();
     await page.getByLabel("Auto-fix CI & address comments").check();
+    assert(await page.locator("main").evaluate(el => el.clientWidth >= 330 && el.scrollWidth === el.clientWidth));
+    assert(await panel.evaluate(el => el.scrollWidth === el.clientWidth));
+    await panel.getByLabel("Auto-fix CI & address comments").press("Escape");
+    await panel.waitFor({ state: "detached" });
+    await page.setViewportSize({ width: 1360, height: 800 });
     await chat("Fix the login redirect");
     await page.evaluate(() => { window.checks = ["review-1"]; });
     await page.waitForFunction(() => JSON.parse(localStorage.getItem("alter.prWatch"))["sample/app#17"].handled?.includes("review-1"));

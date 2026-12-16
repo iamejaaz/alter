@@ -65,8 +65,8 @@ export interface Conversation {
   projectId?: string;
   folder?: string; // working folder this chat started in, used to group the sidebar
   routineId?: string; // this chat is one run of that routine, grouped under it in the sidebar
-  prs?: string[]; // "owner/repo#123" for every PR this chat opened, shown above the composer
-  prsHidden?: string[]; // ones dismissed from that bar
+  prs?: string[];
+  prsHidden?: string[];
   unread?: boolean;
   parentId?: string;
   plan?: PlanItem[];

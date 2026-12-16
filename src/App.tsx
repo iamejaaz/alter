@@ -492,16 +492,29 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const runningTasks = tasks.filter(task => task.status === "running").length;
   const researchers = tasks.filter(t => !t.backgroundTask && t.desc);
   const failedTasks = tasks.filter(task => task.status === "failed").length;
-  const tasksOpen = !!activeId && tasks.length > 0 && !artifact && !browserPane && !selectedRoutine && !!taskPanels[activeId];
+  const cwd = active ? active.folder || null : folder;
+  const prKeys = (() => {
+    const folderKey = pr?.url.match(/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/);
+    const all = [
+      ...(folderKey ? [`${folderKey[1]}#${folderKey[2]}`] : []),
+      ...(active?.prs ?? []),
+    ];
+    const hidden = new Set(active?.prsHidden ?? []);
+    return [...new Set(all)].filter((k) => !hidden.has(k));
+  })();
+  const panelToggle = useRef<HTMLButtonElement>(null);
+  const hasPanel = tasks.length > 0 || prKeys.length > 0;
+  const panelKey = activeId ?? `draft:${cwd}`;
+  const panelLabel = !tasks.length ? "Pull requests" : prKeys.length ? "Tasks and pull requests" : "Background tasks";
+  const tasksOpen = hasPanel && !artifact && !browserPane && !selectedRoutine && !!taskPanels[panelKey];
   const showTasks = (open: boolean) => {
-    if (!activeId) return;
     if (open) {
       setArtifact(null);
       setRunsRoutineId(null);
       if (browserPane) paneDismissed.current = true;
       setBrowserPane(false);
     }
-    setTaskPanels(prev => ({ ...prev, [activeId]: open }));
+    setTaskPanels(prev => ({ ...prev, [panelKey]: open }));
   };
   const compactSplit = narrowSplit && !!(artifact || browserPane || selectedRoutine || tasksOpen);
   const hideSidebar = sidebarHidden || compactSplit;
@@ -547,7 +560,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  const cwd = active ? active.folder || null : folder;
   const folderInSidebar = !hideSidebar && sidebarShowsFolder(active, projects, activeProjectId, cwd);
   const activeStreaming = !!activeId && streamingIds.includes(activeId);
   const liveRun = activeId ? liveRuns.current[activeId] : undefined;
@@ -555,17 +567,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     liveRun.model === settings.model && liveRun.mode === (settings.mode ?? "auto") &&
     !attachments.length && !editAt && !active?.queue?.some(q => !q.autoFixPr) && !active?.peer;
   const renderItems = useMemo(() => active ? groupMessages(active.messages, activeStreaming) : [], [active?.messages, activeStreaming]);
-  // The bar above the composer: PRs this chat opened, plus the working folder's
-  // own open PR, minus the ones dismissed here. Oldest first, newest by the input.
-  const prKeys = (() => {
-    const folderKey = pr?.url.match(/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/);
-    const all = [
-      ...(folderKey ? [`${folderKey[1]}#${folderKey[2]}`] : []),
-      ...(active?.prs ?? []),
-    ];
-    const hidden = new Set(active?.prsHidden ?? []);
-    return [...new Set(all)].filter((k) => !hidden.has(k));
-  })();
   useEffect(() => {
     if (active && activeProjectId && sidebarProject(active, projects)?.id !== activeProjectId) {
       setActiveProjectId(null);
@@ -638,15 +639,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
-  // Surface the open PR for the working folder's branch (like Claude Code shows above the input).
   useEffect(() => {
-    if (!cwd) {
-      setPr(null);
-      return;
-    }
+    setPr(null);
+    if (!cwd) return;
+    let live = true;
     void invoke<string>("git_pr", { cwd })
-      .then((raw) => setPr(raw ? JSON.parse(raw) : null))
-      .catch(() => setPr(null));
+      .then((raw) => { if (live && raw) setPr(JSON.parse(raw)); })
+      .catch(() => {});
+    return () => { live = false; };
   }, [cwd]);
   useEffect(() => {
     if (!active) return;
@@ -3272,21 +3272,29 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             <IconFolder /><span className="truncate">{cwd.split("/").pop()}</span>
           </span>}
           <div className="flex-1" />
-          {tasks.length > 0 && (
+          {hasPanel && (
             <button
               type="button"
-              aria-label="Background tasks"
+              ref={panelToggle}
+              aria-label={panelLabel}
               aria-controls={tasksOpen ? "background-tasks" : undefined}
               aria-expanded={tasksOpen}
-              title={`${tasks.length} background ${tasks.length === 1 ? "task" : "tasks"} · ${runningTasks} running · ${failedTasks} failed`}
-              onClick={() => showTasks(!tasksOpen)}
+              title={[tasks.length && `${tasks.length} background ${tasks.length === 1 ? "task" : "tasks"} · ${runningTasks} running · ${failedTasks} failed`,
+                prKeys.length && `${prKeys.length} pull ${prKeys.length === 1 ? "request" : "requests"}`].filter(Boolean).join(" · ")}
+              onClick={event => {
+                showTasks(!tasksOpen);
+                if (!tasksOpen && event.detail === 0) {
+                  requestAnimationFrame(() => document.querySelector<HTMLButtonElement>("#background-tasks button")?.focus());
+                }
+              }}
               className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[0.8125rem] font-medium text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:bg-[var(--panel-2)] aria-expanded:text-[var(--txt)]"
             >
               {(runningTasks > 0 || failedTasks > 0) && (
                 <span className={`h-1.5 w-1.5 rounded-full ${runningTasks ? "bg-indigo-500 motion-safe:animate-pulse" : "bg-red-500"}`} />
               )}
-              Tasks
+              {tasks.length > 0 && "Tasks"}
               {runningTasks > 0 && <span className="tabular-nums text-[var(--txt-dim)]">{runningTasks}</span>}
+              {prKeys.length > 0 && <span className="tabular-nums">{tasks.length > 0 && "· "}PRs {prKeys.length}</span>}
             </button>
           )}
           {settings.agentBrowser !== false && (
@@ -3907,20 +3915,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 </button>
               </div>
             )}
-            <PrChips
-              onFixComments={(pr) => {
-                const cid = activeId;
-                if (!cid) return;
-                if (streamingIds.includes(cid)) {
-                  updateConversation(cid, (c) => ({ ...c, queue: [...(c.queue ?? []), { text: fixCommentsPrompt(pr) }] }));
-                  return;
-                }
-                void send({ targetConvId: cid, display: `Fix the review comments on ${pr.repo}#${pr.number}`, text: fixCommentsPrompt(pr) });
-              }}
-              keys={prKeys}
-              monitor={prMonitor}
-              onDismiss={dismissPr}
-            />
             {activeStreaming && active && (() => {
               const job = jobs[active.id];
               const ask = asks[active.id]?.[0];
@@ -4310,7 +4304,29 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         </div>
       </main>
 
-      {tasksOpen && <TasksPanel key={activeId} tasks={tasks} onClear={clearTasks} onClose={() => showTasks(false)} />}
+      {tasksOpen && (
+        <TasksPanel key={panelKey} label={panelLabel} tasks={tasks} onClear={clearTasks} onClose={() => {
+          showTasks(false);
+          panelToggle.current?.focus();
+        }}>
+          {prKeys.length > 0 && (
+            <PrChips
+              onFixComments={(pr) => {
+                const cid = activeId;
+                if (!cid) return;
+                if (streamingIds.includes(cid)) {
+                  updateConversation(cid, (c) => ({ ...c, queue: [...(c.queue ?? []), { text: fixCommentsPrompt(pr) }] }));
+                  return;
+                }
+                void send({ targetConvId: cid, display: `Fix the review comments on ${pr.repo}#${pr.number}`, text: fixCommentsPrompt(pr) });
+              }}
+              keys={prKeys}
+              monitor={prMonitor}
+              onDismiss={dismissPr}
+            />
+          )}
+        </TasksPanel>
+      )}
       {artifact && <ArtifactPanel artifact={artifact} onClose={() => setArtifact(null)} />}
       {browserPane && !artifact && (
         <BrowserPane onClose={closeBrowserPane} />

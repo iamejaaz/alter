@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { AgentRun } from "../lib/api";
 import { useSideWidth } from "../lib/useSideWidth";
 import { IconCheck, IconChevronRight, IconClose } from "./Icons";
@@ -69,7 +69,9 @@ function Task({ task, expanded, onToggle, onClear }: TaskProps) {
   );
 }
 
-export default function TasksPanel({ tasks, onClose, onClear }: {
+export default function TasksPanel({ label, tasks, onClose, onClear, children }: {
+  label: string;
+  children: ReactNode;
   tasks: AgentRun[];
   onClose: () => void;
   onClear: TaskProps["onClear"];
@@ -83,13 +85,24 @@ export default function TasksPanel({ tasks, onClose, onClear }: {
   });
   const { width, startDrag } = useSideWidth("alter.tasksWidth", 312, 240, 480);
   return (
-    <aside id="background-tasks" aria-label="Background tasks" className="relative flex shrink-0 flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]" style={{ width, maxWidth: "50%" }}>
+    <aside
+      id="background-tasks"
+      aria-label={label}
+      onKeyDown={event => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        onClose();
+      }}
+      className="relative flex shrink-0 flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]"
+      style={{ width, maxWidth: "50%" }}
+    >
       <div onPointerDown={startDrag} title="Drag to resize" className="absolute left-0 top-0 z-10 h-full w-1.5 -translate-x-1/2 cursor-col-resize" />
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--bd-soft)] pl-4 pr-2" data-tauri-drag-region>
-        <h2 className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--txt)]">Background tasks</h2>
-        <PanelClose label="Close background tasks" onClose={onClose} />
+        <h2 className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--txt)]">{label}</h2>
+        <PanelClose label={`Close ${label.toLowerCase()}`} onClose={onClose} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        {children}
         {groups.map(([status, label]) => {
           const items = tasks.filter(task => task.status === status);
           if (!items.length) return null;

@@ -256,7 +256,9 @@ When a reply mentions the path of an image (`png jpg jpeg gif webp svg`) or a vi
 - [connections.md](connections.md) for what each connection can do
 - [troubleshooting.md](troubleshooting.md#chat) for errors shown in a chat
 
-## PR chips
+## Pull requests
+
+Open the right panel from the chat header to see linked pull requests, agents and tasks. The running count excludes completed tasks. Closing the panel leaves monitoring active.
 
 Click **×** to hide a pull request immediately in this chat. The remaining rows and count update even while GitHub is loading. The pull request stays open on GitHub if it was open before.
 
