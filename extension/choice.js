@@ -56,9 +56,10 @@ globalThis.attachAlterChoice = function (trigger, read, pick) {
     close();
     if (item.value !== read().value) pick(item.value);
   }
-  function open() {
-    const { options, value } = read();
-    const query = editable && document.activeElement === trigger ? trigger.value.toLowerCase() : "";
+  function open(event) {
+    const { options, value, showAllOnOpen } = read();
+    const filter = editable && document.activeElement === trigger && (!showAllOnOpen || event?.type === "input");
+    const query = filter ? trigger.value.toLowerCase() : "";
     const visible = options.filter(o => o.label.toLowerCase().includes(query));
     if (!visible.length) return close();
     menu.replaceChildren();

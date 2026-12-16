@@ -18,14 +18,16 @@ Fields: Name, Base URL, Model, API key. Requests go through the Rust backend to 
 
 The DeepSeek shortcut fills the URL and model. It stays available until you add DeepSeek. **Custom** opens a form for any compatible endpoint. For remote servers, enter an HTTP or HTTPS URL, model and API key to save it. Type in Model to filter API model suggestions or enter your own model ID. Use the arrow keys and Enter to pick a suggestion, or Escape to dismiss the list. Editing connection details clears the previous test result.
 
-Choose **Ollama** (`http://localhost:11434/v1`) or **LM Studio** (`http://localhost:1234/v1`) with the local server running. Leave Model blank and click **Test** to list model IDs from `/v1/models`. Enter one of those IDs to save. With a model filled in, **Test** sends a short chat request. The API key is optional on localhost, 127.0.0.1 and ::1 unless your server requires authentication.
+Click **Find models** on a new or saved connection to request the server’s model list from `<Base URL>/models`. Open **Model** to browse the results, or type to filter them. Refreshing the list leaves your current model in place. If the server doesn't list models, enter the ID manually. Changing the URL or API key clears the results.
+
+For **Ollama** (`http://localhost:11434/v1`) or **LM Studio** (`http://localhost:1234/v1`), start the local server before choosing **Find models**. The API key is optional on localhost, 127.0.0.1 and ::1 unless your server requires authentication.
 
 If you close Settings while editing a connection, return to **Connections** to resume your draft. Unsaved changes stay in memory until you save, cancel or quit Alter. Choose **All connections** to go back and confirm whether to discard your edits.
 
 - Keys are stored only on this device, in the app's web storage.
-- **Test** lists models when Model is empty and checks the selected model otherwise. `Connected. (No model list returned.)` means the endpoint answered but has no models route, which is fine.
+- **Test** sends a short chat request to the selected model. If the server denies access (HTTP 403), check your API key or use **Find models** to choose another ID. Test the new model before saving, since the server may list models your account can't use.
 - Gemini models run without tools, because the OpenAI format cannot carry the thought signature Gemini needs for tool round trips.
-- When the active connection fails before any text streams, Alter retries the first reply on every other saved HTTP connection and tells you which one it switched to.
+- A temporary failure retries the selected connection. Alter never tries a different saved account on its own.
 
 ## 2. Claude Code
 

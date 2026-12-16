@@ -277,6 +277,28 @@ interface Props {
 }
 
 const QUICK_ADD_HIDDEN = ["Gemini", "Claude API", "OpenRouter"];
+const apiModels = [...new Set(Object.values(PROVIDER_PRESETS).filter(p => !isLocalAgentUrl(p.baseUrl)).flatMap(p => p.models))];
+
+function connectionFailure(raw: string, finding: boolean) {
+  const status = raw.match(/^HTTP (\d{3})\b/)?.[1];
+  if (status === "401") return "The server rejected the API key (HTTP 401). Check the key and Base URL.";
+  if (status === "403") return finding
+    ? "The server denied access to the model list (HTTP 403). Check the API key or enter a model ID manually."
+    : "The server denied access (HTTP 403). Check the API key or use Find models to choose another model.";
+  if (status === "404") return finding
+    ? "The server has no model list at this URL (HTTP 404). Check the Base URL or enter a model ID manually."
+    : "The server couldn't find the model or endpoint (HTTP 404). Check the model ID and Base URL.";
+  if (status === "429") return "The provider's request limit was reached (HTTP 429). Check your quota or try again later.";
+  if (status?.startsWith("5")) return `The server couldn't complete the request (HTTP ${status}). Try again later.`;
+  const body = raw.replace(/^HTTP \d{3}\s*—\s*/, "").trim();
+  if (!body.startsWith("{")) return raw;
+  try {
+    const data = JSON.parse(body);
+    const detail = data.error?.message ?? data.message ?? data.error;
+    if (typeof detail === "string" && detail.trim()) return status ? `${detail} (HTTP ${status})` : detail;
+  } catch {}
+  return `The server rejected the request${status ? ` (HTTP ${status})` : ""}. Check the connection details.`;
+}
 
 export default function SettingsPanel({ connectionDraft, settings, memories, projects, onProjectsChange, onSave, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId }: Props) {
   const content = useRef<HTMLDivElement>(null);
@@ -287,7 +309,8 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
   const [newMemory, setNewMemory] = useState("");
   const [autostart, setAutostart] = useState<boolean | null>(null);
   const [light, setLight] = useState(() => document.documentElement.dataset.theme === "light");
-  const [testing, setTesting] = useState(false);
+  const [testing, setTesting] = useState<"models" | "chat" | null>(null);
+  const [foundModels, setFoundModels] = useState<string[] | null>(null);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string; fixUrl?: string } | null>(null);
   const [form, setForm] = useState<ConnectionForm | null>(() => connectionDraft.current);
   const [firstSaved, setFirstSaved] = useState(false);
@@ -430,13 +453,14 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
 
   const testVersion = useRef(0);
   const editConnection = (next: typeof form, remember = true) => {
+    if (next?.id !== form?.id || next?.baseUrl !== form?.baseUrl || next?.apiKey !== form?.apiKey) setFoundModels(null);
     connectionDraft.current = remember ? next : null;
     testVersion.current++;
-    setTesting(false);
+    setTesting(null);
     setTestResult(null);
     setForm(next);
   };
-  const connectionError = ({ baseUrl, model, apiKey, name, claudeApi, local, alterProfile }: Connection & { claudeApi?: boolean; local?: boolean }) => {
+  const connectionError = ({ baseUrl, model, apiKey, name, claudeApi, local, alterProfile }: Connection & { claudeApi?: boolean; local?: boolean }, requireModel = true) => {
     if (local ?? isLocalAgentUrl(baseUrl)) {
       return !alterProfile && isClaudeCodeUrl(baseUrl) && (claudeApi ?? name === "Claude Code (API)") && !apiKey.trim() ? "Enter a Claude API key." : "";
     }
@@ -445,19 +469,31 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
     } catch {
       return "Enter a valid HTTP or HTTPS base URL.";
     }
-    if (!model.trim()) return "Enter a model name.";
+    if (requireModel && !model.trim()) return "Enter a model name.";
     return isLoopbackEndpoint(baseUrl) || apiKey.trim() ? "" : "Enter an API key.";
   };
-  const runTest = async () => {
+  const runTest = async (finding: boolean) => {
+    if (!form) return;
     const version = ++testVersion.current;
-    setTesting(true);
+    setTesting(finding ? "models" : "chat");
     setTestResult(null);
     try {
-      const msg = await testConnection(form ? { ...draft, baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: form.model.trim() } : draft, form?.alterProfile);
-      if (version === testVersion.current) setTestResult({ ok: true, msg });
+      const result = await testConnection({ ...draft, baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: finding ? "" : form.model.trim() }, form.alterProfile);
+      if (version !== testVersion.current) return;
+      if (Array.isArray(result)) {
+        const models = [...new Set(result.map(id => id.trim()).filter(Boolean))];
+        setFoundModels(models);
+        const msg = models.length
+          ? `${models.length} model${models.length === 1 ? "" : "s"} found. Choose one in Model.`
+          : "No models found. Enter a model ID manually.";
+        setTestResult({ ok: true, msg });
+      } else {
+        setTestResult({ ok: true, msg: result });
+      }
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      const hinted = msg.match(/use\s+(\/[\w./-]*?)\/chat\/completions/i)?.[1];
+      const raw = e instanceof Error ? e.message : String(e);
+      const msg = form.local ? raw : connectionFailure(raw, finding);
+      const hinted = raw.match(/use\s+(\/[\w./-]*?)\/chat\/completions/i)?.[1];
       let fixUrl: string | undefined;
       try {
         const cur = form?.baseUrl ?? draft.baseUrl;
@@ -466,7 +502,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
       } catch {}
       if (version === testVersion.current) setTestResult({ ok: false, msg, fixUrl });
     } finally {
-      if (version === testVersion.current) setTesting(false);
+      if (version === testVersion.current) setTesting(null);
     }
   };
 
@@ -821,7 +857,8 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                 );
               const problem = connectionError(editing);
               const loopback = isLoopbackEndpoint(editing.baseUrl);
-              const testProblem = loopback ? "" : problem;
+              const discovering = !editing.local && !editing.model.trim();
+              const testProblem = connectionError(editing, false);
               const isDefault = firstSetup || editing.id === activeId;
               const saved = syncedConnections().find((c) => c.id === editing.id);
               const dirty =
@@ -880,8 +917,9 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                         control={
                           <SelectField title="Model" value={editing.model} className="w-full"
                             onChange={model => editConnection({ ...editing, model })}
-                            placeholder="model name, e.g. openai/gpt-6-luna"
-                            options={[...new Set(Object.values(PROVIDER_PRESETS).filter(p => !isLocalAgentUrl(p.baseUrl)).flatMap(p => p.models))]
+                            placeholder={foundModels?.length ? "Choose a model or enter its ID" : "Enter a model ID or use Find models"}
+                            showAllOnOpen={!!foundModels?.length}
+                            options={(foundModels ?? (loopback ? [] : apiModels))
                               .map(model => ({ value: model, label: model }))}
                           />
                         }
@@ -903,11 +941,11 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     </>
                   )}
                   <Row
-                    title="Test connection"
+                    title={discovering ? "Available models" : "Test connection"}
                     desc={
                       testProblem || (testResult ? (
                         <>
-                          <span className={testResult.ok ? "text-green-400" : "text-red-400"}>{testResult.msg}</span>
+                          <span role={testResult.ok ? "status" : "alert"} className={testResult.ok ? "text-[var(--txt)]" : "text-red-400"}>{testResult.msg}</span>
                           {testResult.fixUrl && (
                             <button
                               onClick={() => {
@@ -920,16 +958,25 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                             </button>
                           )}
                         </>
-                      ) : loopback && !editing.model.trim() ? (
-                        "Test to list models, then enter a model ID to save."
+                      ) : discovering ? (
+                        "List available models from this server."
                       ) : (
                         "Sends one small request to check it answers."
                       ))
                     }
                     control={
-                      <button onClick={runTest} disabled={testing || !!testProblem} className={action}>
-                        {testing ? "Testing…" : "Test"}
-                      </button>
+                      <div className="flex flex-wrap gap-2">
+                        {!editing.local && (
+                          <button onClick={() => runTest(true)} disabled={!!testing || !!testProblem} className={action}>
+                            {testing === "models" ? "Finding…" : "Find models"}
+                          </button>
+                        )}
+                        {!discovering && (
+                          <button onClick={() => runTest(false)} disabled={!!testing || !!problem} className={action}>
+                            {testing === "chat" ? "Testing…" : "Test"}
+                          </button>
+                        )}
+                      </div>
                     }
                   />
                   <Row

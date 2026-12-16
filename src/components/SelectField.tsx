@@ -13,12 +13,13 @@ interface Props {
   className?: string;
   variant?: "field" | "compact" | "composer" | "project";
   placeholder?: string;
+  showAllOnOpen?: boolean;
 }
 
 declare global {
   function attachAlterChoice(
     trigger: HTMLElement,
-    read: () => Pick<Props, "options" | "value">,
+    read: () => Pick<Props, "options" | "value" | "showAllOnOpen">,
     pick: (value: string) => void,
   ): () => void;
 }

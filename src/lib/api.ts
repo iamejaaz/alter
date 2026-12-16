@@ -415,7 +415,7 @@ export const codexCheck = (alterProfile = false) => invoke<string>("codex_check"
 export const codexModels = (alterProfile = false) => invoke<{ id: string; displayName?: string; isDefault?: boolean }[]>("codex_models", { alterProfile });
 export const codexInterrupt = (convId: string, runId: string) => invoke("codex_interrupt", { convId, runId });
 
-export async function testConnection(settings: Settings, alterProfile = false): Promise<string> {
+export async function testConnection(settings: Settings, alterProfile = false): Promise<string | string[]> {
   if (isClaudeCodeUrl(settings.baseUrl)) {
     const s = await cliStatus("claude", alterProfile && !settings.apiKey);
     if (!s.installed) throw new Error("Claude Code isn't installed. Settings, Connections, Claude Code has an Install button.");
@@ -432,7 +432,7 @@ export async function testConnection(settings: Settings, alterProfile = false): 
     return codexCheck(alterProfile);
   }
   const url = settings.baseUrl.replace(/\/$/, "");
-  return invoke<string>("test_connection", { url, apiKey: settings.apiKey, model: settings.model });
+  return invoke<string | string[]>("test_connection", { url, apiKey: settings.apiKey, model: settings.model });
 }
 
 // Typewriter smoothing: providers deliver text in uneven bursts (a 2-char token,

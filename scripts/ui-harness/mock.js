@@ -33,9 +33,14 @@
     fr_profiles: () => [],
     read_user_memory: () => "",
     take_routine_results: () => [],
-    test_connection: ({ url, apiKey, model }) => /^http:\/\/localhost:(11434|1234)\/v1$/.test(url) && apiKey === "" && model === ""
-      ? "Connected. 2 models: local-a, local-b"
-      : "Connected · 1.2 s",
+    test_connection: ({ url, apiKey, model }) => {
+      if (url === "https://api.example.com/v1") {
+        if (model === "example-model") throw 'HTTP 403 — {"error":{"message":"Access not allowed for model","code":"forbidden"}}';
+        if (!model) return ["remote-a", "remote-b"];
+      }
+      if (model) return "Connected · 1.2 s";
+      return /^http:\/\/localhost:(11434|1234)\/v1$/.test(url) && apiKey === "" ? ["local-a", "local-b"] : [];
+    },
     codex_check: () => "Codex ready",
     pane_snapshot: () => {
       throw "not_running";

@@ -2650,8 +2650,34 @@ async fn run_claude(
     Ok(true)
 }
 
+fn validate_chat_test(text: &str) -> Result<(), String> {
+    let response: serde_json::Value = serde_json::from_str(text)
+        .map_err(|_| "The server did not return a chat response. Check the API base URL.".to_owned())?;
+    if !response["error"].is_null() {
+        return Err("The server rejected the chat request. Check the model and account access.".into());
+    }
+    let content = &response["choices"][0]["message"]["content"];
+    let readable = |value: &serde_json::Value| value.as_str().is_some_and(|s| !s.trim().is_empty());
+    if readable(content) || content.as_array().is_some_and(|parts| parts.iter().any(|part| readable(&part["text"]))) {
+        return Ok(());
+    }
+    Err("The server responded without a readable reply. Check the model or try another one.".into())
+}
+
+#[test]
+fn connection_test_requires_a_chat_reply() {
+    for body in ["", "<html>OK</html>", "{}", r#"{"error":"invalid","choices":[]}"#,
+        r#"{"choices":[{"message":{"content":" "}}]}"#] {
+        assert!(validate_chat_test(body).is_err());
+    }
+    for body in [r#"{"choices":[{"message":{"content":"pong"}}]}"#,
+        r#"{"choices":[{"message":{"content":[{"type":"text","text":"pong"}]}}]}"#] {
+        assert!(validate_chat_test(body).is_ok());
+    }
+}
+
 #[tauri::command]
-async fn test_connection(url: String, api_key: String, model: String) -> Result<String, String> {
+async fn test_connection(url: String, api_key: String, model: String) -> Result<serde_json::Value, String> {
     let client = http_client()?;
     let base = url.trim_end_matches('/');
 
@@ -2674,10 +2700,8 @@ async fn test_connection(url: String, api_key: String, model: String) -> Result<
         if !status.is_success() {
             return Err(format!("HTTP {} — {}", status.as_u16(), text.chars().take(400).collect::<String>()));
         }
-        if text.contains("\"error\"") && !text.contains("\"choices\"") {
-            return Err(text.chars().take(400).collect::<String>());
-        }
-        return Ok(format!("Connected — \"{}\" responded.", model));
+        validate_chat_test(&text)?;
+        return Ok(format!("Connected — \"{}\" responded.", model).into());
     }
 
     // No model set: just verify the endpoint lists models.
@@ -2697,11 +2721,7 @@ async fn test_connection(url: String, api_key: String, model: String) -> Result<
         .as_array()
         .map(|a| a.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect())
         .unwrap_or_default();
-    if models.is_empty() {
-        Ok("Connected. (No model list returned.)".into())
-    } else {
-        Ok(format!("Connected. {} models: {}", models.len(), models.join(", ")))
-    }
+    Ok(models.into())
 }
 
 fn with_api_key(request: reqwest::RequestBuilder, key: &str) -> reqwest::RequestBuilder {
