@@ -14,7 +14,7 @@ Switching profiles in a chat starts a new provider session and sends earlier cha
 
 ## 1. OpenAI compatible endpoint
 
-Fields: Name, Base URL, Model, API key. Requests go through the Rust backend to `<Base URL>/chat/completions` with streaming on, so any host that speaks the OpenAI format works.
+**Custom** uses OpenAI Chat Completions. For example, entering `https://api.example.com/v1` previews `https://api.example.com/v1/chat/completions`. If you paste the full request URL, select the suggested base URL to remove the suffix. The preview and suggestion omit embedded credentials, query parameters and fragments. Put the key in **API key**. OpenAI Responses and Anthropic Messages require different protocols. Ask your provider for a Chat Completions endpoint if it offers one.
 
 The DeepSeek shortcut fills the URL and model. It stays available until you add DeepSeek. **Custom** opens a form for any compatible endpoint. For remote servers, enter an HTTP or HTTPS URL, model and API key to save it. Type in Model to filter API model suggestions or enter your own model ID. Use the arrow keys and Enter to pick a suggestion, or Escape to dismiss the list. Editing connection details clears the previous test result.
 
@@ -25,7 +25,8 @@ For **Ollama** (`http://localhost:11434/v1`) or **LM Studio** (`http://localhost
 If you close Settings while editing a connection, return to **Connections** to resume your draft. Unsaved changes stay in memory until you save, cancel or quit Alter. Choose **All connections** to go back and confirm whether to discard your edits.
 
 - Keys are stored only on this device, in the app's web storage.
-- **Test** sends a short chat request to the selected model. If the server denies access (HTTP 403), check your API key or use **Find models** to choose another ID. Test the new model before saving, since the server may list models your account can't use.
+- **Test** sends a short request without streaming. If the server denies access (HTTP 403), check your API key or use **Find models** to choose another ID. Test the new model before saving, since the server may list models your account can't use.
+- **Test stream** sends only `ping` and waits up to 30 seconds for streamed text and a complete response. It sends no chat history, attachments, tools or reasoning effort. A regular reply can pass **Test** while failing **Test stream**. Both tests may use API credits.
 - Gemini models run without tools, because the OpenAI format cannot carry the thought signature Gemini needs for tool round trips.
 - A temporary failure retries the selected connection. Alter never tries a different saved account on its own.
 

@@ -271,6 +271,7 @@ export function buildHistory(all: Message[], withTools: boolean): Message[] {
 
 export interface ChatResult {
   content: string;
+  streamed?: boolean;
   toolCalls: ToolCall[];
   finishReason?: string;
   rawTail?: string;
@@ -285,7 +286,7 @@ export async function streamChat(
   useTools = true,
   cancelId = "default"
 ): Promise<ChatResult> {
-  const url = settings.baseUrl.replace(/\/$/, "") + "/chat/completions";
+  const url = settings.baseUrl.replace(/\/+$/, "") + "/chat/completions";
   const toolsEnabled = useTools && (settings.mode === undefined || settings.mode === "auto" || settings.mode === "ask");
   const bodyFor = (effort: string | undefined) =>
     JSON.stringify({
@@ -297,6 +298,7 @@ export async function streamChat(
     });
 
   let full = "";
+  let streamed = false;
   let finishReason: string | undefined;
   let rawTail = "";
   const toolCalls: ToolCall[] = [];
@@ -326,6 +328,7 @@ export async function streamChat(
       const text = delta.content ?? delta.refusal;
       const piece = Array.isArray(text) ? text.map((t: { text?: string }) => t.text ?? "").join("") : text;
       if (piece) {
+        if (choice.delta && typeof piece === "string" && piece.trim()) streamed = true;
         full += piece;
         onDelta(full);
       }
@@ -393,7 +396,7 @@ export async function streamChat(
     signal.removeEventListener("abort", onAbort);
   }
 
-  return { content: full, toolCalls: toolCalls.filter(Boolean), finishReason, rawTail, effortRejected };
+  return { content: full, streamed, toolCalls: toolCalls.filter(Boolean), finishReason, rawTail, effortRejected };
 }
 
 export interface CliStatus {

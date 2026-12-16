@@ -86,8 +86,27 @@ const assert = require("node:assert/strict");
     assert.ok(await name.evaluate(el => el === document.activeElement));
     assert.equal(await name.getAttribute("placeholder"), "My connection");
     await name.fill("Sample");
-    await url.fill("https://api.example.com/v1");
     await api.fill("sample-only");
+    const route = page.locator("#connection-route");
+    const base = "https://api.example.com/v1";
+    for (const [path, protocol] of [["responses", "OpenAI Responses"], ["messages", "Anthropic Messages"]]) {
+      await url.fill(`${base}/${path}/`);
+      assert.ok((await route.innerText()).includes(protocol));
+      for (const action of ["Find models", "Test", "Test stream", "Add connection"]) {
+        assert.ok(await button(action).isDisabled());
+      }
+    }
+    for (const path of ["/v1", "/v1/chat/completions/"]) {
+      await url.fill(`https://hidden-user:hidden-pass@api.example.com${path}?key=hidden-token#hidden-section`);
+      assert.doesNotMatch(await route.innerText(), /hidden-/);
+      assert.ok(await button("Test").isDisabled());
+      await button(`Use ${base}`).click();
+      assert.equal(await url.inputValue(), base);
+    }
+    await url.fill(base + "/chat/completions");
+    assert.match(await route.innerText(), /automatically/);
+    await button(`Use ${base}`).click();
+    assert.equal(await route.locator("code").innerText(), base + "/chat/completions");
     await button("Close settings").click();
     await reopen();
     assert.equal(await name.inputValue(), "Sample");
@@ -125,6 +144,55 @@ const assert = require("node:assert/strict");
     await page.getByRole("option", { name: "remote-a" }).click();
     await button("Test").click();
     await page.getByText("Connected · 1.2 s").waitFor();
+    await page.evaluate(() => {
+      const bridge = window.__TAURI_INTERNALS__;
+      const invoke = bridge.invoke;
+      window.probes = [];
+      window.cancellations = [];
+      bridge.invoke = async (cmd, args) => {
+        if (cmd === "cancel_chat") {
+          window.cancellations.push(args.id);
+          window.release?.();
+        }
+        if (cmd !== "stream_chat") return invoke(cmd, args);
+        const { id, body, url } = args;
+        window.probes.push({ id, body: JSON.parse(body), url });
+        const send = (choice) => window["_" + args.onChunk.id]({ index: 0, message: "data: " + JSON.stringify({ choices: [choice] }) });
+        if (window.probes.length === 1) return send({ message: { content: "pong" } });
+        if (window.probes.length === 2) return send({ delta: { content: "unfinished" } });
+        if ([3, 4].includes(window.probes.length)) return new Promise(resolve => { window.release = resolve; });
+        return send({ delta: { content: "pong" }, finish_reason: "stop" });
+      };
+    });
+    await button("Test stream").click();
+    await page.getByText(/No streamed text received/).waitFor();
+    await button("Test stream").click();
+    await page.getByText(/closed the stream before finishing/).waitFor();
+    await button("Test stream").click();
+    await button("Streaming…").waitFor();
+    await model.fill("remote-b");
+    await page.waitForFunction(() => window.cancellations.length === 1);
+    await model.fill("remote-a");
+    await model.press("Escape");
+    await page.evaluate(() => {
+      const schedule = window.setTimeout;
+      window.setTimeout = (fn, ms, ...args) => {
+        if (ms !== 30_000) return schedule(fn, ms, ...args);
+        window.setTimeout = schedule;
+        return schedule(fn, 50, ...args);
+      };
+    });
+    await button("Test stream").click();
+    await page.getByText(/No complete stream after 30 seconds/).waitFor();
+    await button("Test stream").click();
+    await page.getByText(/Stream complete/).waitFor();
+    const { probes, cancellations } = await page.evaluate(() => ({ probes: window.probes, cancellations: window.cancellations }));
+    assert.equal(new Set(probes.map(probe => probe.id)).size, 5);
+    assert.deepEqual(cancellations, [probes[2].id, probes[3].id]);
+    for (const probe of probes) {
+      assert.equal(probe.url, base + "/chat/completions");
+      assert.deepEqual(probe.body, { model: "remote-a", messages: [{ role: "user", content: "ping" }], stream: true });
+    }
     assert.deepEqual((await saved()).connections, original.connections);
     await button("Save").click();
     await page.getByText(/remote-a · api.example.com/).waitFor();

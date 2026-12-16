@@ -8,7 +8,7 @@ import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
 import { storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
-import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, codexCheck, testConnection } from "../lib/api";
+import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, codexCheck, streamChat, testConnection } from "../lib/api";
 import { IconBlocks, IconChevronRight, IconClose, IconBookmark, IconClock, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
 import SkillsPage from "./SkillsPage";
 import SelectField from "./SelectField";
@@ -280,6 +280,29 @@ interface Props {
 const QUICK_ADD_HIDDEN = ["Gemini", "Claude API", "OpenRouter"];
 const apiModels = [...new Set(Object.values(PROVIDER_PRESETS).filter(p => !isLocalAgentUrl(p.baseUrl)).flatMap(p => p.models))];
 
+function chatEndpoint(value: string): { base?: string; problem?: string; suggestion?: string } {
+  try {
+    const url = new URL(value.trim());
+    if (!["http:", "https:"].includes(url.protocol)) throw new Error();
+    const path = url.pathname.replace(/\/+$/, "");
+    const base = url.origin + path;
+    const incompatible = path.match(/\/(responses|messages)$/i)?.[1];
+    if (incompatible) {
+      const name = incompatible.toLowerCase() === "responses" ? "OpenAI Responses" : "Anthropic Messages";
+      return { base, problem: `This is an ${name} URL. Enter a base URL that supports OpenAI Chat Completions.` };
+    }
+    if (/\/chat\/completions$/i.test(path)) {
+      return { base, problem: "Alter adds /chat/completions automatically.", suggestion: base.replace(/\/chat\/completions$/i, "") };
+    }
+    if (url.username || url.password || /[?#]/.test(value)) {
+      return { base, problem: "Remove credentials, query parameters and fragments from the base URL.", suggestion: base };
+    }
+    return { base };
+  } catch {
+    return { problem: "Enter a valid HTTP or HTTPS base URL." };
+  }
+}
+
 function connectionFailure(raw: string, finding: boolean) {
   const status = raw.match(/^HTTP (\d{3})\b/)?.[1];
   if (status === "401") return "The server rejected the API key (HTTP 401). Check the key and Base URL.";
@@ -310,7 +333,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
   const [newMemory, setNewMemory] = useState("");
   const [autostart, setAutostart] = useState<boolean | null>(null);
   const [light, setLight] = useState(() => document.documentElement.dataset.theme === "light");
-  const [testing, setTesting] = useState<"models" | "chat" | null>(null);
+  const [testing, setTesting] = useState<"models" | "chat" | "stream" | null>(null);
   const [foundModels, setFoundModels] = useState<string[] | null>(null);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string; fixUrl?: string } | null>(null);
   const [form, setForm] = useState<ConnectionForm | null>(() => connectionDraft.current);
@@ -453,10 +476,19 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
   }, []);
 
   const testVersion = useRef(0);
+  const testStream = useRef<AbortController | null>(null);
+  useEffect(() => {
+    setTesting(null);
+    return () => {
+      testVersion.current++;
+      testStream.current?.abort();
+    };
+  }, [tab]);
   const editConnection = (next: typeof form, remember = true) => {
     if (next?.id !== form?.id || next?.baseUrl !== form?.baseUrl || next?.apiKey !== form?.apiKey) setFoundModels(null);
     connectionDraft.current = remember ? next : null;
     testVersion.current++;
+    testStream.current?.abort();
     setTesting(null);
     setTestResult(null);
     setForm(next);
@@ -465,21 +497,38 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
     if (local ?? isLocalAgentUrl(baseUrl)) {
       return !alterProfile && isClaudeCodeUrl(baseUrl) && (claudeApi ?? name === "Claude Code (API)") && !apiKey.trim() ? "Enter a Claude API key." : "";
     }
-    try {
-      if (!["http:", "https:"].includes(new URL(baseUrl.trim()).protocol)) throw new Error();
-    } catch {
-      return "Enter a valid HTTP or HTTPS base URL.";
-    }
+    const { problem } = chatEndpoint(baseUrl);
+    if (problem) return problem;
     if (requireModel && !model.trim()) return "Enter a model name.";
     return isLoopbackEndpoint(baseUrl) || apiKey.trim() ? "" : "Enter an API key.";
   };
-  const runTest = async (finding: boolean) => {
+  const runTest = async (kind: NonNullable<typeof testing>) => {
     if (!form) return;
     const version = ++testVersion.current;
-    setTesting(finding ? "models" : "chat");
+    const finding = kind === "models";
+    const settings = { baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: finding ? "" : form.model.trim() };
+    setTesting(kind);
     setTestResult(null);
+    let timeout: number | undefined;
     try {
-      const result = await testConnection({ ...draft, baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: finding ? "" : form.model.trim() }, form.alterProfile);
+      if (kind === "stream") {
+        const controller = new AbortController();
+        testStream.current = controller;
+        timeout = window.setTimeout(() => {
+          if (version !== testVersion.current) return;
+          testVersion.current++;
+          controller.abort();
+          setTesting(null);
+          setTestResult({ ok: false, msg: "No complete stream after 30 seconds. Check the server and try again." });
+        }, 30_000);
+        const reply = await streamChat(settings, [{ role: "user", content: "ping" }], () => {}, controller.signal, false, newId());
+        if (version !== testVersion.current) return;
+        setTestResult(reply.streamed
+          ? { ok: true, msg: "Stream complete. Received text from the model." }
+          : { ok: false, msg: "No streamed text received. Check that the server supports streaming Chat Completions." });
+        return;
+      }
+      const result = await testConnection(settings, form.alterProfile);
       if (version !== testVersion.current) return;
       if (Array.isArray(result)) {
         const models = [...new Set(result.map(id => id.trim()).filter(Boolean))];
@@ -503,7 +552,11 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
       } catch {}
       if (version === testVersion.current) setTestResult({ ok: false, msg, fixUrl });
     } finally {
-      if (version === testVersion.current) setTesting(null);
+      window.clearTimeout(timeout);
+      if (version === testVersion.current) {
+        testStream.current = null;
+        setTesting(null);
+      }
     }
   };
 
@@ -801,6 +854,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     {firstSaved && <button className={action} onClick={onClose}>Go to chat</button>}
                     {!firstSetup && conns.map((c) => {
                       const on = c.id === activeId;
+                      const base = isLocalAgentUrl(c.baseUrl) ? undefined : chatEndpoint(c.baseUrl).base;
                       return (
                         <div key={c.id} className="group flex items-center gap-3 border-b border-[var(--bd-soft)] last:border-b-0">
                           <button onClick={() => openForm(syncedConnections().find((x) => x.id === c.id) ?? c, false)} className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left">
@@ -809,10 +863,10 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                                 <span className="truncate text-sm text-[var(--txt)]">{c.name}</span>
                                 {on && <span className="shrink-0 rounded-md bg-[var(--panel-2)] px-1.5 py-px text-xs text-[var(--txt-dim)]">Default</span>}
                               </span>
-                              <span className="mt-0.5 block truncate text-xs text-[var(--txt-dim)]" title={isLocalAgentUrl(c.baseUrl) ? undefined : `${c.model} · ${c.baseUrl}`}>
+                              <span className="mt-0.5 block truncate text-xs text-[var(--txt-dim)]" title={base && `${c.model} · ${base}`}>
                                 {isLocalAgentUrl(c.baseUrl)
                                   ? c.apiKey ? "Uses your API key" : <LoginStatus key={c.baseUrl} alterProfile={c.alterProfile} kind={isCodexUrl(c.baseUrl) ? "codex" : "claude"} />
-                                  : [c.name === c.model ? "" : c.model || "no model", c.baseUrl.replace(/^https?:\/\//, "") || "no URL"].filter(Boolean).join(" · ")}
+                                  : [c.name === c.model ? "" : c.model || "no model", base?.replace(/^https?:\/\//, "") || "no URL"].filter(Boolean).join(" · ")}
                               </span>
                             </span>
                           </button>
@@ -828,7 +882,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                         </div>
                       );
                     })}
-                    <Row title="Add a connection" desc="Start from a provider, or add your own OpenAI compatible endpoint.">
+                    <Row title="Add a connection" desc="Choose a provider or use Custom for an OpenAI Chat Completions endpoint.">
                       <div className="flex flex-wrap gap-2">
                         {Object.keys(PROVIDER_PRESETS)
                           .filter((name) => !QUICK_ADD_HIDDEN.includes(name))
@@ -857,6 +911,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   </div>
                 );
               const problem = connectionError(editing);
+              const endpoint = editing.local ? null : chatEndpoint(editing.baseUrl);
               const loopback = isLoopbackEndpoint(editing.baseUrl);
               const discovering = !editing.local && !editing.model.trim();
               const testProblem = connectionError(editing, false);
@@ -906,13 +961,31 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                         control={
                           <input
                             id="connection-url"
+                            aria-describedby="connection-route"
+                            aria-invalid={!!editing.baseUrl && !!endpoint?.problem}
                             value={editing.baseUrl}
                             onChange={(e) => editConnection({ ...editing, baseUrl: e.target.value })}
                             placeholder="https://api.example.com/v1"
                             className={`${field} font-mono`}
                           />
                         }
-                      />
+                      >
+                        <div id="connection-route" className="text-[0.8125rem] text-[var(--txt-dim)] [overflow-wrap:anywhere]">
+                          {!editing.baseUrl.trim() ? "Use an OpenAI Chat Completions base URL." : endpoint?.problem ? (
+                            <>
+                              {endpoint.problem}
+                              {endpoint.suggestion && (
+                                <button className="ml-1 text-left text-[var(--txt)] underline"
+                                  onClick={() => editConnection({ ...editing, baseUrl: endpoint.suggestion! })}>
+                                  Use {endpoint.suggestion}
+                                </button>
+                              )}
+                            </>
+                          ) : (
+                            <>OpenAI Chat Completions · <code>{endpoint?.base}/chat/completions</code></>
+                          )}
+                        </div>
+                      </Row>
                       <Row
                         title="Model"
                         control={
@@ -944,7 +1017,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   <Row
                     title={discovering ? "Available models" : "Test connection"}
                     desc={
-                      testProblem || (testResult ? (
+                      (endpoint?.problem ? "Check the Base URL above." : testProblem) || (testResult ? (
                         <>
                           <span role={testResult.ok ? "status" : "alert"} className={testResult.ok ? "text-[var(--txt)]" : "text-red-400"}>{testResult.msg}</span>
                           {testResult.fixUrl && (
@@ -961,6 +1034,8 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                         </>
                       ) : discovering ? (
                         "List available models from this server."
+                      ) : !editing.local ? (
+                        "Each test sends a ping to the model and may use API credits."
                       ) : (
                         "Sends one small request to check it answers."
                       ))
@@ -968,13 +1043,18 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     control={
                       <div className="flex flex-wrap gap-2">
                         {!editing.local && (
-                          <button onClick={() => runTest(true)} disabled={!!testing || !!testProblem} className={action}>
+                          <button onClick={() => runTest("models")} disabled={!!testing || !!testProblem} className={action}>
                             {testing === "models" ? "Finding…" : "Find models"}
                           </button>
                         )}
                         {!discovering && (
-                          <button onClick={() => runTest(false)} disabled={!!testing || !!problem} className={action}>
+                          <button onClick={() => runTest("chat")} disabled={!!testing || !!problem} className={action}>
                             {testing === "chat" ? "Testing…" : "Test"}
+                          </button>
+                        )}
+                        {!editing.local && !discovering && (
+                          <button onClick={() => runTest("stream")} disabled={!!testing || !!problem} className={action}>
+                            {testing === "stream" ? "Streaming…" : "Test stream"}
                           </button>
                         )}
                       </div>
