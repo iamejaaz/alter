@@ -70,6 +70,14 @@ npm run dev
 - Stop dev with Ctrl+C. Alter cleans up its child processes on Ctrl+C, quit, `kill` and hangup, and kills leftovers from a crash on the next start.
 - `predev` trims `src-tauri/target` when it passes 15 GB. Debug info is `line-tables-only` to keep it small.
 
+### After local builds
+
+At the end of development or release work, clean each Alter checkout you built, including temporary worktrees, even below 15 GB. Finish tests and packaging first. Keep any installers you need outside the build directory.
+
+1. From each checkout root, verify that Cargo’s target directory is that checkout’s own `src-tauri/target`. Skip shared or redirected targets.
+2. Immediately before each cleanup, check for running Cargo, rustc and Tauri builds or dev sessions and processes using the target directory. If anything is active or you cannot verify it is idle, wait and check again. Leave the installed app and running processes alone.
+3. Run `cargo clean --manifest-path src-tauri/Cargo.toml` and verify the result. The next local build will take longer.
+
 ## Check before you commit
 
 ```sh
