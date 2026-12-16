@@ -294,3 +294,16 @@ for (const provider of ["claude", "codex"]) {
     assert.deepEqual(calls, ["bridge_connector"]);
   });
 }
+
+check("codex", "context compaction is visible without adding steps", [
+  ...["item/started", "item/completed"].map(method => ({ method, params: { item: { type: "contextCompaction", id: "c" } } })),
+  codex, turn("completed"),
+], "Hello", { phases: ["Compacting context", "Thinking"], steps: [] });
+
+for (const end of [{ subtype: "compact_boundary" }, { subtype: "status", status: null }]) {
+  check("claude", "context compaction ends on " + end.subtype, [
+    { type: "system", subtype: "status", status: "compacting", parent_tool_use_id: "child" },
+    { type: "system", subtype: "status", status: "compacting" },
+    { type: "system", ...end }, claude, result,
+  ], "Hello", { phases: ["Compacting context", "Thinking"], steps: [] });
+}

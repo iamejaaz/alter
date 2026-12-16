@@ -1606,15 +1606,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
     const priorConv = conversations.find((c) => c.id === convId);
     if (!opts?.historyOverride && priorConv && !isLocalAgentUrl(settings.baseUrl) && estimateTokens(priorMessages) > 0.7 * (contextWindowFor(settings.model, false) ?? 128_000)) {
-      setJobs((j) => ({ ...j, [convId!]: { since: startedAt, step: "Summarizing earlier messages" } }));
-      setConvInfo(convId, "This chat is long, so Alter is summarizing the earlier part…");
+      setJobs((j) => ({ ...j, [convId!]: { since: startedAt, step: "Compacting context" } }));
       try {
         const sm = summaryMessage(await summarizeChat({ ...priorConv, messages: priorMessages }));
         priorMessages = [...priorMessages, sm];
         updateConversation(convId, (c) => ({ ...c, messages: [...c.messages.slice(0, -2), sm, ...c.messages.slice(-2)] }));
-        setConvInfo(convId, "");
       } catch {
-        setConvInfo(convId, "");
+        setConvInfo(convId, "Couldn’t summarize earlier messages. Trying the original history.");
+      } finally {
+        progress("Thinking");
       }
     }
     if (controller.signal.aborted || interruptsRef.current[convId]) {
@@ -2775,7 +2775,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const compactChat = async () => {
     if (!active) return;
     const id = active.id;
-    setConvInfo(id, "Compacting this chat…");
+    setConvInfo(id, "Compacting context · This can take a few minutes");
     try {
       const summary = await summarizeChat(active);
       updateConversation(id, (c) => ({ ...c, claudeSessionId: undefined, codexThreadId: undefined, lastTokens: undefined, messages: [...c.messages, summaryMessage(summary)] }));
@@ -3948,6 +3948,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         <span className="truncate">{taskLabel}</span>
                         <span aria-hidden="true" className={tasksOpen ? "rotate-90" : ""}><IconChevronRight /></span>
                       </button>
+                    ) : status === "Compacting context" ? (
+                      <div role="status" aria-live="polite">Compacting context <span className="text-[var(--txt-faint)]">· This can take a few minutes</span></div>
                     ) : <div role="status" aria-live="polite" className="truncate" title={status}>{status}</div>}
                   </div>
                   <span aria-hidden="true" className="shrink-0 tabular-nums">{job?.steps ? `${job.steps} ${job.steps === 1 ? "step" : "steps"} · ` : ""}{duration}</span>

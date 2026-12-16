@@ -796,6 +796,9 @@ export async function codexChat(
       }
       if (thread && p.threadId && p.threadId !== thread && ev.method !== "serverRequest/resolved") return;
       switch (ev.method) {
+        case "thread/compacted":
+          onProgress?.("Thinking");
+          return;
         case "turn/completed": {
           const turn = p.turn as { status?: string; error?: { message?: string } } | undefined;
           if (turn?.status === "interrupted") interrupted = true;
@@ -845,6 +848,10 @@ export async function codexChat(
           const item = p.item as Record<string, unknown> | undefined;
           if (!item || typeof item !== "object") return;
           const id = String(item.id ?? "");
+          if (item.type === "contextCompaction") {
+            onProgress?.(ev.method === "item/started" ? "Compacting context" : "Thinking");
+            return;
+          }
           if (item.type === "collabAgentToolCall") return collaboration(item);
           if (id) items.set(id, item);
           if (item.type === "agentMessage") {
@@ -1034,6 +1041,7 @@ export async function claudeCodeChat(
   // A PR the chat OPENED, not one it merely read about: only the output of a
   // `gh pr create` counts, so reviewing twenty PRs never fills the bar.
   let sawCreate = false;
+  let compacting = false;
   let interrupted = false;
   let failure = "Claude Code stopped before finishing the turn.";
   const smoother = makeSmoother(onDelta);
@@ -1055,6 +1063,19 @@ export async function claudeCodeChat(
       if (ev.session_id && ev.session_id !== sid) {
         sid = ev.session_id;
         onSession?.(sid!);
+      }
+
+      if (ev.type === "system" && !ev.parent_tool_use_id) {
+        if (ev.subtype === "status" && ev.status === "compacting") {
+          compacting = true;
+          onProgress?.("Compacting context");
+          return;
+        }
+        if (compacting && (ev.subtype === "compact_boundary" || (ev.subtype === "status" && ev.status === null))) {
+          compacting = false;
+          onProgress?.("Thinking");
+          return;
+        }
       }
 
       if (ev.type === "rate_limit_event" && !apiKey) {

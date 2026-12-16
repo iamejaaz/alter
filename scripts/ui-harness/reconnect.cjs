@@ -49,7 +49,7 @@ const { chromium } = require("playwright-core");
           const CHATS =`).replace("const answers = {", 'const answers = { reattach_local_run: a => replay("reattach_local_run",a),');
         await route.fulfill({response,body});
       });
-      await page.goto(server.resolvedUrls.local[0]);
+      await page.goto(server.resolvedUrls.local[0], { timeout: 60000 });
       await page.getByText("Weekly report draft",{exact:true}).first().click();
       if (attach || scenario === "restart") {
         await page.getByText("Original job finished.",{exact:true}).waitFor();

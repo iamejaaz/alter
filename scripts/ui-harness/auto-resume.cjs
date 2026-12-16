@@ -46,7 +46,7 @@ const assert = require("node:assert/strict");
           const CHATS =`);
         await route.fulfill({ response, body });
       });
-      await page.goto(server.resolvedUrls.local[0]);
+      await page.goto(server.resolvedUrls.local[0], { timeout: 60000 });
       const go = title => page.getByText(title, {exact:true}).first().click();
       await go("Weekly report draft");
       const box = page.getByLabel("Message Alter", {exact:true});

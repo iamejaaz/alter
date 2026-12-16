@@ -133,6 +133,8 @@ Choose **+** and **Send later** to schedule the typed message.
 
 ## Compact
 
+When Claude Code or Codex reports context compaction, the chat shows “Compacting context” while earlier messages are summarized. This does not count as a tool step.
+
 `/compact` asks a model to summarize the chat (goal, decisions, facts with paths, what changed, what is open), adds the summary to the chat, and starts a fresh Claude Code or Codex session. The next turn starts from that summary. Summaries on the same connection include recent tool evidence, such as test failures and plan updates. When a different connection writes the summary, Alter leaves out tool excerpts. The summary is written by the chat's own connection, or by Claude Code (Sonnet) when the chat runs on Codex.
 
 HTTP chats compact on their own: when the history passes 70% of the model's context window, Alter summarizes the earlier part before sending, and only the summary and the newer messages go to the model.
