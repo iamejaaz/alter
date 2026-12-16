@@ -326,9 +326,6 @@ function connectionFailure(raw: string, finding: boolean) {
 
 export default function SettingsPanel({ connectionDraft, settings, memories, projects, onProjectsChange, onSave, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitialId, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId }: Props) {
   const content = useRef<HTMLDivElement>(null);
-  React.useLayoutEffect(() => {
-    content.current?.scrollTo(0, 0);
-  }, [tab]);
   const [draft, setDraft] = useState<Settings>(settings);
   const [newMemory, setNewMemory] = useState("");
   const [autostart, setAutostart] = useState<boolean | null>(null);
@@ -337,6 +334,9 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
   const [foundModels, setFoundModels] = useState<string[] | null>(null);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string; fixUrl?: string } | null>(null);
   const [form, setForm] = useState<ConnectionForm | null>(() => connectionDraft.current);
+  React.useLayoutEffect(() => {
+    content.current?.scrollTo(0, 0);
+  }, [tab, form?.id]);
   const [firstSaved, setFirstSaved] = useState(false);
   useEscapeHold(form !== null && tab === "connections");
   const [bridge, setBridge] = useState<{ port: number; token: string } | null>(null);
