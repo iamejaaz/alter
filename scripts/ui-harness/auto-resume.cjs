@@ -33,6 +33,13 @@ const assert = require("node:assert/strict");
         entry({ method: "item/agentMessage/delta", params: { itemId: "m", delta: "Research complete." } }),
         entry({ method: "turn/completed", params: { turn: { status: "completed" } } }),
       ] : [entry({ type: "result", result: "Research complete." })];
+      const checkCompaction = scenario === "claude" || codex;
+      if (checkCompaction) {
+        const phase = start => codex
+          ? { method: start ? "item/started" : "item/completed", params: { item: { type: "contextCompaction", id: "summary" } } }
+          : start ? { type: "system", subtype: "status", status: "compacting" } : { type: "system", subtype: "compact_boundary" };
+        capped.unshift(entry(phase(true)), [1500, JSON.stringify(phase(false))]);
+      }
       const replay = { [cmd]: [capped, scenario === "second-limit" ? capped.map(([ms,line]) => [ms,line.replace(String(resetsAt), String(resetsAt+900))]) : success] };
       await page.route("**/@harness/boot.js", async route => {
         const response = await route.fetch();
@@ -54,8 +61,11 @@ const assert = require("node:assert/strict");
       await page.waitForFunction(() => window.__HARNESS_LOG__.includes("claude_models"));
       await page.getByRole("button", {name:"Model and reasoning"}).filter({hasText:codex ? /codex/i : /claude/i}).waitFor();
       await send("Research this.");
+      const indicator = page.getByRole("status").filter({ hasText: "Compacting context" });
+      if (checkCompaction) await indicator.waitFor();
       const planned = page.getByText(/Alter will try once/);
       await planned.waitFor();
+      assert.equal(await indicator.count(), 0);
       if (scenario === "cancel") await page.getByLabel("Remove scheduled message").click();
       if (scenario === "manual") await send("Change the task.");
       if (scenario === "switch") {

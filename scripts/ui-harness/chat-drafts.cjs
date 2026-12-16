@@ -37,6 +37,14 @@ const assert = require("node:assert/strict");
         ];
         window.__HARNESS_CHATS__[1].connectionId = "conn-api";
         window.__HARNESS_CHATS__[1].model = "example-model";
+        if (sessionStorage.testHistory) {
+          Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => { window.copied = text; } } });
+          window.__HARNESS_CHATS__[0].messages = [
+            { role: "user", content: "Is this ready?", quote: "Example quote" },
+            { role: "assistant", content: String.fromCharCode(96).repeat(3) + "html\\n<b>Example</b>\\n" + String.fromCharCode(96).repeat(3) },
+            { role: "tool", content: "", handoff: { id: "gone", title: "Check title", summary: "Retained" } },
+          ];
+        }
         const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
           if (cmd === "save_attachment" && window.blockAttachment) await new Promise(r => window.resume = r);
@@ -51,6 +59,14 @@ const assert = require("node:assert/strict");
       await route.fulfill({ response, body });
     });
     await page.goto(server.resolvedUrls.local[0], { timeout: 60000 });
+    await page.keyboard.press("Meta+n");
+    await box.fill("Temporary reminder");
+    await button("Attach or schedule").click();
+    await button("Send later").click();
+    await page.getByText("Tomorrow morning", { exact: true }).click();
+    await sidebar.getByText("Temporary reminder", { exact: true }).waitFor();
+    await button("Remove scheduled message").click();
+    await sidebar.getByText("Temporary reminder", { exact: true }).waitFor({ state: "hidden" });
     await first.click();
     await box.fill("First draft");
     await second.click();
@@ -196,6 +212,19 @@ const assert = require("node:assert/strict");
     await page.reload();
     await first.click();
     assert.equal(await box.inputValue(), "");
+    await page.evaluate(() => { sessionStorage.testHistory = "yes"; });
+    await page.reload();
+    await first.click();
+    await page.getByRole("button", { name: /Chat deleted/ }).waitFor();
+    assert.ok(await page.getByRole("button", { name: /Chat deleted/ }).isDisabled());
+    await page.keyboard.press("Meta+k");
+    await page.getByPlaceholder("Search chats, models, actions…").fill("Copy chat as Markdown");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => window.copied?.includes("> Example quote\n\nIs this ready?"));
+    await button("Preview html").click();
+    await button("Close preview").waitFor();
+    await second.click();
+    await button("Close preview").waitFor({ state: "hidden" });
     assert.deepEqual(errors, []);
     console.log("Edit, IME, quote, attachment, progress, timestamps and background queue checks passed");
   } finally {
