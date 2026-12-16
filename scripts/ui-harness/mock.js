@@ -148,7 +148,7 @@
     const lastUser = [...msgs].reverse().find((m) => m.role === "user");
     const said = typeof lastUser?.content === "string" ? lastUser.content : (lastUser?.content || []).map((c) => c.text || "").join(" ");
     const key = (said.match(/demo (\w+)/i) || [])[1]?.toLowerCase();
-    const script = SCENARIOS[key] ?? [{ text: ["This is the UI harness. Type demo stream, demo plan, demo ask, demo risky, demo tools, demo error or demo empty to see a scenario."] }];
+    const script = SCENARIOS[key] ?? [{ text: [`This is the UI harness. Type one of these examples to see a scenario: ${Object.keys(SCENARIOS).map(name => "demo " + name).join(", ")}.`] }];
     if (script === "error") {
       await sleep(600);
       throw "HTTP 502 — " + JSON.stringify({ error: { message: "upstream unavailable", type: "api_error" } });
