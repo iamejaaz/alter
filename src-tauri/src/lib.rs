@@ -3536,7 +3536,7 @@ fn set_frappe_tools(on: bool) {
 #[tauri::command]
 fn bridge_connector() -> Result<serde_json::Value, String> {
     let command = local_cli::find("node").ok_or("Install Node.js 18 or newer to use the agent bridge.")?;
-    let dir = data_dir().join("alter-bridge").join("1.8.6");
+    let dir = data_dir().join("alter-bridge").join("1.8.7");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let files: &[(&str, &[u8])] = &[
         ("notify.mjs", include_bytes!("../../node_modules/alter-bridge/notify.mjs")),
