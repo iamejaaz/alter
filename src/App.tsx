@@ -2320,7 +2320,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const now = Date.now();
     if (recovering.length) return;
     const picked: Scheduled[] = [];
-    const stale = scheduled.filter(x => x.resume && (!validResume(x) || now - x.at > 3600000));
+    const stale = scheduled.filter(x => x.resume && (!validResume(x) || now - x.at > 24 * 60 * 60 * 1000));
     if (stale.length) setScheduled(prev => prev.filter(x => !stale.includes(x)));
     for (const item of scheduled) {
       if (resumePaused(item) || item.at > now || firedRef.current.has(item.id) || stale.includes(item)) continue;
@@ -3646,7 +3646,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           </button>
                         </span>
                       </span>
-                      {resumePaused(item) ? `Switch back to ${item.resume?.mode} mode to resume automatically within an hour of the reset.` : item.resume ? "Usage limit reached. Alter will try once after the reset." : item.text}
+                      {resumePaused(item) ? `Switch back to ${item.resume?.mode} mode to resume automatically within 24 hours of the reset.` : item.resume ? "Usage limit reached. Alter will try once after the reset." : item.text}
                     </div>
                   </div>
                 ))}

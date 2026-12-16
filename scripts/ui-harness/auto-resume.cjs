@@ -13,7 +13,7 @@ const assert = require("node:assert/strict");
   try {
     await server.listen();
     browser = await chromium.launch();
-    for (const scenario of ["claude", "codex", "cancel", "switch", "manual", "expired", "mode", "second-limit"]) {
+    for (const scenario of ["claude", "codex", "cancel", "switch", "manual", "wake", "expired", "mode", "second-limit"]) {
       const page = await browser.newPage();
       page.setDefaultTimeout(15000);
       const errors = [];
@@ -74,7 +74,7 @@ const assert = require("node:assert/strict");
       await page.evaluate(ms => {
         const now = Date.now;
         Date.now = () => now() + ms;
-      }, scenario === "expired" ? 7200000 : 640000);
+      }, scenario === "expired" ? 90000000 : scenario === "wake" ? 7200000 : 640000);
       if (scenario === "mode") {
         await go("Weekly report draft");
         await page.getByText(/Resume paused/).waitFor();
@@ -88,7 +88,7 @@ const assert = require("node:assert/strict");
       await page.waitForFunction(([key,n]) => window.__HARNESS_LOG__.filter(k=>k===key).length === n,[cmd,expected]);
       assert.equal(await box.inputValue(),"Keep this draft.");
       await go("Weekly report draft");
-      if (["claude","codex","manual","mode"].includes(scenario)) await go("Research complete.");
+      if (["claude","codex","manual","wake","mode"].includes(scenario)) await go("Research complete.");
       if (scenario === "second-limit") await page.getByRole("button",{name:"Resume task",exact:true}).waitFor();
       assert.equal(await planned.count(),0);
       assert.equal(await page.evaluate(()=>window.__HARNESS_LOG__.filter(k=>["codex_chat","claude_code"].includes(k)).length),expected);
