@@ -622,21 +622,37 @@ export const listLocalRuns = () => invoke<LocalRun[]>("local_runs").then(runs =>
 export const acknowledgeLocalRun = (convId: string, runId: string) =>
   invoke<void>("acknowledge_local_run", { convId, runId });
 
-async function runLocalStream(command: string, args: Record<string, unknown>, channel: Channel<string>, reattach: boolean, onActivity: (label: string) => void) {
+type ReplayStage = (stage: "reset" | "truncated" | "merged") => void;
+
+async function runLocalStream(command: string, args: Record<string, unknown>, channel: Channel<string>, reattach: boolean, onReplay?: ReplayStage) {
   const receive = channel.onmessage;
   let finish!: () => void;
   const drained = new Promise<void>((resolve) => { finish = resolve; });
   let closed = false;
   let streamError: string | undefined;
+  let first = reattach;
+  let truncated = false;
+  const merge = () => {
+    if (truncated) onReplay?.("merged");
+    truncated = false;
+  };
   channel.onmessage = (line) => {
     if (closed) return;
+    if (first) {
+      first = false;
+      truncated = line === "alter_stream_truncated";
+      onReplay?.(truncated ? "truncated" : "reset");
+      if (truncated) return;
+    }
+    if (truncated && !line.startsWith("alter_replay:")) {
+      merge();
+      if (line === "alter_replay_end") return;
+    }
     if (line === "alter_stream_end") {
       closed = true;
       finish();
     } else if (line.startsWith("alter_stream_error:")) {
       streamError = line.slice("alter_stream_error:".length);
-    } else if (reattach && line === "alter_stream_truncated") {
-      onActivity("Reconnected. Some earlier steps could not be restored.");
     } else if (reattach && line.startsWith("alter_replay:")) {
       for (const event of JSON.parse(line.slice("alter_replay:".length)) as string[]) {
         if (event.startsWith("alter_stream_error:")) streamError = event.slice("alter_stream_error:".length);
@@ -656,6 +672,7 @@ async function runLocalStream(command: string, args: Record<string, unknown>, ch
       if (streamError !== undefined) throw new Error(streamError);
     }
   } finally {
+    merge();
     closed = true;
     clearTimeout(timer);
   }
@@ -681,7 +698,7 @@ export async function codexChat(
   effort: string | null,
   permissionMode: string | null,
   onDelta: (text: string) => void,
-  onActivity: (label: string) => void,
+  onActivity: (label: string, stepId?: string) => void,
   signal: AbortSignal,
   onThread?: (id: string) => void,
   onPlan?: (items: PlanItem[]) => void,
@@ -692,7 +709,8 @@ export async function codexChat(
   onUsage?: (reading: UsageReading) => void,
   onFollowUp?: (id: string) => void,
   reattach = false,
-  alterProfile = false
+  alterProfile = false,
+  onReplay?: ReplayStage
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number }> {
   let streamed = "";
   let base = "";
@@ -718,9 +736,9 @@ export async function codexChat(
     smoother.push(streamed);
   };
 
-  const activity = (label: string) => {
+  const activity = (label: string, stepId?: string) => {
     if (streamed) onDelta(streamed);
-    for (const l of label.split("\n")) onActivity(l);
+    label.split("\n").forEach((l, i) => onActivity(l, stepId ? stepId + "/" + i : undefined));
     streamed = base = current = "";
     smoother.reset();
   };
@@ -890,7 +908,7 @@ export async function codexChat(
           const label = codexLabel(item, cwd);
           if (!label) return;
           if (id) shown.add(id);
-          activity(label);
+          activity(label, id);
           return;
         }
       }
@@ -905,7 +923,10 @@ export async function codexChat(
     const context = reattach ? {} : await localContext(permissionMode, room, "codex");
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
-    await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, permissionMode, alterProfile, ...context }, channel, reattach, onActivity);
+    await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, permissionMode, alterProfile, ...context }, channel, reattach, stage => {
+      if (stage === "merged") smoother.finish();
+      onReplay?.(stage);
+    });
   } catch (error) {
     if (usageError && !signal.aborted) throw new Error(usageError);
     throw error;
@@ -1043,7 +1064,7 @@ export async function claudeCodeChat(
   effort: string | null,
   permissionMode: string | null,
   onDelta: (text: string) => void,
-  onActivity: (label: string) => void | (() => void),
+  onActivity: (label: string, stepId?: string) => void | (() => void),
   signal: AbortSignal,
   onSession?: (sid: string | undefined) => void,
   onPr?: (url: string) => void,
@@ -1056,7 +1077,8 @@ export async function claudeCodeChat(
   onFollowUp?: (id: string) => void,
   runId: string = crypto.randomUUID(),
   reattach = false,
-  alterProfile = false
+  alterProfile = false,
+  onReplay?: ReplayStage
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string }> {
   let streamed = ""; // text of the current segment (reset at each tool boundary)
   let result = ""; // authoritative final answer from the result event
@@ -1261,7 +1283,7 @@ export async function claudeCodeChat(
         }
         const label = toolLabel(pending.name, parsed, cwd);
         if (/\bgh\b[^\n]*\bpr\s+create\b/.test(String(parsed.command ?? ""))) sawCreate = true;
-        const markFailed = onActivity(label);
+        const markFailed = onActivity(label, pending.id);
         if (pending.id && typeof markFailed === "function") failureLabels.set(pending.id, markFailed);
         pending = null;
         streamed = "";
@@ -1358,7 +1380,10 @@ export async function claudeCodeChat(
     const context = reattach ? {} : await localContext(permissionMode, room, "claude");
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
-    await runLocalStream("claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey }, channel, reattach, onActivity);
+    await runLocalStream("claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey }, channel, reattach, stage => {
+      if (stage === "merged") smoother.finish();
+      onReplay?.(stage);
+    });
   } finally {
     signal.removeEventListener("abort", onAbort);
     smoother.finish();

@@ -19,6 +19,7 @@ export interface Message {
   resume?: { source: "automatic" | "manual"; userAt: number; scheduledAt: number };
   limitMessage?: string;
   followUpId?: string;
+  localStepId?: string;
   createdAt?: number;
   localReply?: "codex" | "claude";
   localUsage?: { session: string; model: string; used: number; capacity: number };

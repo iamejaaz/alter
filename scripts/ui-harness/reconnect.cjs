@@ -19,7 +19,7 @@ const { chromium } = require("playwright-core");
       login: ["Not logged in. Please run /login", "Claude Code isn't signed in."],
       codexLogin: ["401 Unauthorized", "Codex isn't signed in."],
     };
-    for (const scenario of ["claude", "codex", "restart", "retry", "approval", "finished", "stopped", "profile", "stale", "http", "httpQueue", ...Object.keys(authCases)]) {
+    for (const scenario of ["codexTruncated", "claudeTruncated", "claude", "codex", "restart", "retry", "approval", "finished", "stopped", "profile", "stale", "http", "httpQueue", ...Object.keys(authCases)]) {
       const page = await browser.newPage();
       const errors = [];
       page.on("pageerror", e => errors.push(e.message));
@@ -27,8 +27,9 @@ const { chromium } = require("playwright-core");
       const auth = authCases[scenario];
       const signedOut = scenario === "login" || scenario === "codexLogin";
       const http = scenario.startsWith("http");
-      const codex = scenario === "codex" || scenario === "codexLogin";
-      const attach = !!auth || ["claude","codex"].includes(scenario);
+      const codex = scenario.startsWith("codex");
+      const truncated = scenario.endsWith("Truncated");
+      const attach = truncated || !!auth || ["claude","codex"].includes(scenario);
       const run = {
         convId:"chat-2", runId:scenario === "stale" ? "different" : "r1",
         provider:codex ? "codex" : "claude", startedAt:Date.now()-50000,
@@ -43,6 +44,28 @@ const { chromium } = require("playwright-core");
         ? {method:"turn/completed",params:{turn:{status:"failed",error:{message:auth[0]}}}}
         : {type:"result",is_error:true,result:auth[0]});
       const events = result.map(line => [20, JSON.stringify(line)]);
+      const stepId = id => codex ? id + "/0" : id;
+      const saved = [
+        {role:"user",content:"Check the report.",createdAt:123},
+        {role:"tool",content:"▸ Bash: echo first"},
+        {role:"assistant",content:"The totals match.",createdAt:124},
+        {role:"user",content:"Compare last year.",followUpId:"u1",createdAt:125},
+        {role:"tool",content:"▸ Bash: echo compare",localStepId:stepId("earlier")},
+        {role:"tool",content:"▸ Bash: echo compare",localStepId:stepId("old")},
+        {role:"assistant",content:""},
+      ];
+      if (truncated) {
+        const step = (id, command) => codex
+          ? [{method:"item/started",params:{item:{type:"commandExecution",id,command}}}]
+          : [
+              {type:"stream_event",event:{type:"content_block_start",content_block:{type:"tool_use",name:"Bash",id}}},
+              {type:"stream_event",event:{type:"content_block_delta",delta:{type:"input_json_delta",partial_json:JSON.stringify({command})}}},
+              {type:"stream_event",event:{type:"content_block_stop"}},
+            ];
+        const replay = [{type:"alter_follow_up",followUpId:"u1"}, ...step("old","echo compare"), ...step("again","echo compare"), ...step("new","echo finish")];
+        if (!codex) events.unshift([20,"alter_replay_end"]);
+        events.unshift([20,"alter_stream_truncated"], [20,"alter_replay:" + JSON.stringify(replay.map(e => JSON.stringify(e)))]);
+      }
       await page.route("**/@harness/boot.js", async route => {
         const response = await route.fetch();
         const body = (await response.text()).replace("const CHATS =", `
@@ -55,6 +78,7 @@ const { chromium } = require("playwright-core");
           const chat = window.__HARNESS_CHATS__[1];
           if (${codex}) Object.assign(chat,{connectionId:"cx",model:"codex"});
           chat.messages = [{role:"user",content:"Check the report.",createdAt:123},{role:"assistant",content:"Partial result."}];
+          if (${truncated}) chat.messages = ${JSON.stringify(saved)};
           chat.activeRun = {id:"r1",start:0,mode:"auto",connection:chat.connectionId,model:chat.model,
             retry:${scenario === "retry"},waiting:${scenario === "approval"}};
           if (${http}) {
@@ -64,7 +88,12 @@ const { chromium } = require("playwright-core");
           }
           chat.taskSnapshot = {runId:"r1",tasks:[{id:"t1",desc:"Check the totals",status:"running",type:"agent"}]};
           window.__HARNESS_REPLAY__ = {static:{local_runs:${JSON.stringify(http ? [] : [run])},cli_status:{installed:true,signedIn:${!signedOut}}},claude_code:[${JSON.stringify(events)}],reattach_local_run:[${JSON.stringify(events)}]};
-          const CHATS =`).replace("const answers = {", 'const answers = { reattach_local_run: a => replay("reattach_local_run",a),');
+          const CHATS =`).replace("log.push(cmd);", `
+          log.push(cmd);
+          if (cmd === "save_conversations") {
+            for (const [id,data] of args.changed) if (id === "chat-2") window.savedChat = JSON.parse(data);
+          }
+        `).replace("const answers = {", 'const answers = { reattach_local_run: a => replay("reattach_local_run",a),');
         await route.fulfill({response,body});
       });
       await page.goto(server.resolvedUrls.local[0], { timeout: 60000 });
@@ -86,6 +115,16 @@ const { chromium } = require("playwright-core");
       }
       const commands = await page.evaluate(()=>window.__HARNESS_LOG__.filter(k=>["reattach_local_run","codex_chat","claude_code","stream_chat"].includes(k)));
       assert.deepEqual(commands,attach ? ["reattach_local_run"] : scenario === "restart" ? ["claude_code"] : []);
+      if (truncated) {
+        await page.waitForFunction(() => window.savedChat?.messages.at(-1)?.content === "Original job finished." && !window.savedChat.activeRun);
+        const messages = await page.evaluate(() => window.savedChat.messages);
+        assert.deepEqual(messages.map(m => m.content), [
+          ...saved.slice(0,-1).map(m => m.content), "▸ Bash: echo compare", "▸ Bash: echo finish", "Original job finished.",
+        ]);
+        assert.deepEqual(messages.filter(m => m.localStepId).map(m => m.localStepId), ["earlier","old","again","new"].map(stepId));
+        assert.deepEqual(messages.filter(m => m.followUpId).map(m => m.followUpId), ["u1"]);
+        await page.getByText("The totals match.",{exact:true}).waitFor();
+      }
       assert.deepEqual(errors,[]);
       console.log(scenario,"passed");
       await page.close();

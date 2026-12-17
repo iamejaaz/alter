@@ -1,3 +1,4 @@
+import { reconcileReplay } from "./lib/reconcileReplay";
 import { activityLabel, stepSummary } from "./lib/activity";
 import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeRound } from "./lib/agentBridge";
 import { chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
@@ -1540,7 +1541,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       } : undefined),
       taskSnapshot: restore ? c.taskSnapshot : undefined,
       plan: opts?.hidden ? c.plan : undefined,
-      messages: [...(opts?.historyOverride ?? (cut !== null ? c.messages.slice(0, cut) : c.messages)), userMsg, { role: "assistant", content: "" }],
+      messages: restore ? c.messages : [...(opts?.historyOverride ?? (cut !== null ? c.messages.slice(0, cut) : c.messages)), userMsg, { role: "assistant", content: "" }],
     }));
 
     setScheduled(prev => prev.some(x => x.resume && x.convId === convId) ? prev.filter(x => !x.resume || x.convId !== convId) : prev);
@@ -1725,9 +1726,40 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (!opts?.onPeerReply) liveRuns.current[convId!] = {
           id: runId, provider: onCodex ? "codex" : "claude", connection: settings.activeConnectionId, model: settings.model, mode,
         };
+        let rebuilding: Conversation | undefined;
+        let prefix = "";
+        const restoredText = (text: string) => prefix && !text.startsWith(prefix) ? prefix + text : text;
+        const updateTranscript = (fn: (c: Conversation) => Conversation) => {
+          if (rebuilding) rebuilding = fn(rebuilding);
+          else updateConversation(convId!, fn);
+        };
+        const replayStage = (stage: "reset" | "truncated" | "merged") => {
+          if (!restore || !destination) return;
+          const empty: Message[] = [{ role: "assistant", content: "" }];
+          const history = destination.messages.slice(0, restore.start + 1);
+          if (stage === "reset") {
+            updateConversation(convId!, c => ({ ...c, messages: [...history, ...empty] }));
+          } else if (stage === "truncated") {
+            rebuilding = { ...destination, messages: empty };
+          } else if (rebuilding) {
+            const saved = destination.messages.slice(restore.start + 1);
+            if (saved[saved.length - 1]?.role === "assistant" && !saved[saved.length - 1]?.content) saved.pop();
+            const replay = rebuilding.messages;
+            const tail = replay[replay.length - 1]?.content ?? "";
+            const merged = reconcileReplay(saved, replay);
+            if (tail) prefix = merged[merged.length - 1]!.content.slice(0, -tail.length);
+            const received = new Set(replay.map(m => m.followUpId).filter(Boolean));
+            rebuilding = undefined;
+            updateConversation(convId!, c => ({
+              ...c, messages: [...history, ...merged], followUps: c.followUps?.filter(f => !received.has(f.id)),
+            }));
+            setConvInfo(convId!, "Reconnected using saved history. Some steps during the disconnect may be missing.");
+          }
+        };
         const receiveFollowUp = (id: string) => {
+          prefix = "";
           progress("Thinking");
-          updateConversation(convId!, c => {
+          updateTranscript(c => {
             const previous = restore && destination?.messages.slice(restore.start + 1).find(m => m.followUpId === id);
             const follow = c.followUps?.find(m => m.id === id && m.runId === runId) ??
               (previous && { text: previous.content, quote: previous.quote, createdAt: previous.createdAt! });
@@ -1797,17 +1829,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               void invoke("notify", { title: conv?.title || "Alter", body: ask.questions ? "Has a question for you." : "Needs your permission to continue." }).catch(() => {});
         };
         const writeDelta = (partial: string) => {
+            partial = restoredText(partial);
             progress("Writing response");
-            updateConversation(convId!, (c) => ({
+            updateTranscript((c) => ({
               ...c,
               messages: [...c.messages.slice(0, -1), assistantMessage(partial, c.messages[c.messages.length - 1]?.createdAt)],
             }));
         };
-        const writeStep = (label: string) => {
+        const writeStep = (label: string, localStepId?: string) => {
+            prefix = "";
             progress(label, true);
             if (label.startsWith("Browser:")) showBrowser();
-            const step: Message = { role: "tool", content: `▸ ${label}` };
-            updateConversation(convId!, (c) => {
+            const step: Message = { role: "tool", content: `▸ ${label}`, localStepId };
+            updateTranscript((c) => {
               const msgs = [...c.messages];
               const last = msgs[msgs.length - 1];
               if (last && last.role === "assistant" && !last.content) {
@@ -1819,7 +1853,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               }
               return { ...c, messages: msgs };
             });
-            return () => updateConversation(convId!, c => ({
+            return () => updateTranscript(c => ({
               ...c,
               messages: c.messages.map(m => m === step ? { ...m, content: `▸ Failed · ${label}` } : m),
             }));
@@ -1844,9 +1878,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             recordTasks,
             progress,
             priorConv?.bridge?.room,
-            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile
+            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage
           );
-          const reply: Message = { ...assistantMessage(r.content), localReply: "codex",
+          const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex",
             localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
           updateConversation(convId, (c) => ({
             ...c,
@@ -1891,9 +1925,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           localConn?.apiKey,
           progress,
           priorConv?.bridge?.room,
-          recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile
+          recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage
         );
-        const reply: Message = { ...assistantMessage(content), localReply: "claude", limitMessage,
+        const reply: Message = { ...assistantMessage(restoredText(content)), localReply: "claude", limitMessage,
           localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
         updateConversation(convId, (c) => ({
           ...c,

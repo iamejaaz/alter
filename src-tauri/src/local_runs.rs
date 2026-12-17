@@ -141,6 +141,9 @@ impl Replay {
         if !batch.is_empty() {
             channel.send(format!("alter_replay:{}", serde_json::to_string(&batch)?))?;
         }
+        if self.truncated {
+            channel.send("alter_replay_end".into())?;
+        }
         Ok(())
     }
 }
@@ -525,6 +528,20 @@ mod tests {
         Channel::new(|_| Ok(()))
     }
 
+    fn capture(lines: &Arc<Mutex<Vec<String>>>) -> Channel<String> {
+        let captured = lines.clone();
+        Channel::new(move |data| {
+            let InvokeResponseBody::Json(line) = data else {
+                panic!()
+            };
+            captured
+                .lock()
+                .unwrap()
+                .push(serde_json::from_str::<String>(&line).unwrap());
+            Ok(())
+        })
+    }
+
     #[tokio::test]
     async fn dropping_the_first_waiter_does_not_cancel_or_relaunch_the_worker() {
         let dir = tempfile::tempdir().unwrap();
@@ -548,21 +565,7 @@ mod tests {
         registry.acknowledge("c", "r").unwrap();
         assert!(registry.running());
         let lines = Arc::new(Mutex::new(Vec::new()));
-        let captured = lines.clone();
-        run.attach(
-            "r",
-            Channel::new(move |data| {
-                let InvokeResponseBody::Json(line) = data else {
-                    panic!()
-                };
-                captured
-                    .lock()
-                    .unwrap()
-                    .push(serde_json::from_str::<String>(&line).unwrap());
-                Ok(())
-            }),
-        )
-        .unwrap();
+        run.attach("r", capture(&lines)).unwrap();
         finish.send(()).unwrap();
         assert!(run.wait().await.unwrap());
         assert_eq!(
@@ -658,8 +661,19 @@ mod tests {
             assert_eq!(stream.replay.pending.len(), 1);
             assert!(stream.replay.pending.contains_key("5"));
         }
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        run.attach("r", capture(&lines)).unwrap();
         run.send(r#"{"type":"alter_interrupted"}"#.into());
         run.complete(Ok(true));
+        let lines = lines.lock().unwrap();
+        assert_eq!(lines[0], "alter_stream_truncated");
+        assert!(lines[1].contains("f1"));
+        assert!(lines[1..lines.len() - 3]
+            .iter()
+            .all(|s| s.starts_with("alter_replay:")));
+        assert_eq!(lines[lines.len() - 3], "alter_replay_end");
+        assert!(lines[lines.len() - 2].contains("alter_interrupted"));
+        assert_eq!(lines.last().unwrap(), "alter_stream_end");
         assert_eq!(registry.list()[0].status, Status::Stopped);
         assert!(run.stream.lock().unwrap().replay.pending.is_empty());
     }
