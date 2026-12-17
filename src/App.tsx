@@ -273,6 +273,32 @@ import PrChips, { usePrMonitor } from "./components/PrChips";
 import ConfirmHost from "./components/ConfirmHost";
 import UsageDialog from "./components/UsageDialog";
 
+function RunCheck({ convId, runId, phase }: { convId: string; runId: string; phase: string }) {
+  const [report, setReport] = useState("");
+  const [manual, setManual] = useState(0);
+  useEffect(() => {
+    let current = true;
+    let timer: number;
+    const check = async () => {
+      const runs = await listLocalRuns().catch(() => null);
+      if (!current) return;
+      const run = runs?.find(r => r.convId === convId && r.runId === runId);
+      setReport(!run ? "Couldn't confirm this run. Check the last steps before resending."
+        : run.status !== "running" ? "Run ended without a final update. Review the last steps before resending."
+        : manual ? "The local run is still open. You can wait or press Stop." : "");
+      timer = window.setTimeout(check, 60000);
+    };
+    void check();
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [convId, runId, manual]);
+  return (
+    <div className="flex flex-wrap items-center gap-x-2">
+      <span role="status">{report || phase}</span>
+      <button type="button" className="min-h-6 underline hover:text-[var(--txt)]" onClick={() => setManual(n => n + 1)}>Check status</button>
+    </div>
+  );
+}
+
 export default function App() {
   const [settings, setSettings] = useState<Settings>(() => storage.loadSettings());
   const [showUsage, setShowUsage] = useState(false);
@@ -528,6 +554,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     void invoke("agent_browser_close").catch(() => {});
   };
   const [jobs, setJobs] = useState<Record<string, { since: number; step?: string; steps?: number }>>({});
+  const lastProgress = useRef(new Map<string, number>());
   const [now, setNow] = useState(Date.now());
   const dragDepth = useRef(0);
   const [preview, setPreview] = useState<string | null>(null);
@@ -1555,6 +1582,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     let lastPhase = "";
     const progress = (detail: string, count = false) => {
+      lastProgress.current.set(convId!, Date.now());
       const step = activityLabel(detail);
       if (!count && lastPhase === step) return;
       lastPhase = step;
@@ -1567,6 +1595,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setJobs((j) => ({ ...j, [convId!]: { since: j[convId!]?.since ?? startedAt } }));
     let outcome: TurnOutcome = "failed";
     const endStream = () => {
+      lastProgress.current.delete(convId!);
       if (controller.signal.aborted || interruptsRef.current[convId!]) outcome = "stopped";
       if (room && (controller.signal.aborted || interruptsRef.current[convId!])) bridgeRounds.current.delete(room);
       setJobs((j) => {
@@ -1747,6 +1776,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         });
         setAsks((a) => ({ ...a, [convId!]: [] }));
         const onAsk = (ask: ToolAsk | null, cancelledId?: string) => {
+            lastProgress.current.set(convId!, Date.now());
             if (!ask) return setAsks((a) => ({ ...a, [convId!]: (a[convId!] ?? []).filter((x) => x.id !== cancelledId) }));
             if (settings.mode === "chat" && !ask.questions) {
               void answerAsk(convId!, ask, {
@@ -3923,6 +3953,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     <button onClick={() => setPlanOpen((v) => !v)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
                       <span className="shrink-0 text-[var(--txt)]">
                         Plan · {done}/{plan.length}
+                    lastProgress.current.set(active.id, Date.now());
                       </span>
                       {blocked > 0 && <span className="shrink-0 text-amber-400">{blocked} blocked</span>}
                       {now && done < plan.length && (
@@ -4028,6 +4059,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         className="flex max-w-full items-center gap-1 rounded hover:text-[var(--txt)]"
                         aria-label={tasksOpen ? "Hide task details" : "Show task details"}
                         aria-expanded={tasksOpen}
+              const quiet = !ask && !runningTasks && now - (lastProgress.current.get(active.id) ?? job?.since ?? now) >= 15 * 60000;
                         aria-controls={tasksOpen ? "background-tasks" : undefined}
                         onClick={() => showTasks(!tasksOpen)}
                       >
@@ -4051,6 +4083,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     <div key={a.id} className="relative group">
                       {a.kind === "image" ? (
                         <AttachmentImage
+                    ) : quiet && active.activeRun ? (
+                      <RunCheck key={active.activeRun.id} convId={active.id} runId={active.activeRun.id} phase={status} />
                           a={a}
                           onPreview={setPreview}
                           className="h-14 w-14 rounded-lg object-cover border border-[var(--bd)] cursor-zoom-in hover:opacity-90 transition-opacity"
