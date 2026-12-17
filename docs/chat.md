@@ -8,6 +8,8 @@ The model name opens connection, model, reasoning and context details. Open it w
 
 Wide tables keep their horizontal position as a reply streams. Tab to a table and use the left and right arrow keys to scroll. Timings and percentages stay together while longer descriptions wrap. **Copy table** copies all rows and columns as tab-separated text for spreadsheets.
 
+Prices such as $5 and $12.50 stay readable. Write inline equations like `$x^2$` with no space inside either dollar sign. Use `$$` on both sides for display math.
+
 When you scroll up to read an earlier part of a reply, use the down arrow above the message box to return to the latest message.
 
 Switching between Codex and Claude Code in one chat keeps each provider's own session. Alter sends the messages the provider missed and recent tool results, up to 60,000 bytes. When space is tight, Alter keeps the original request, recent exchanges and excerpts that match words in your new question. It leaves your new message intact. The full conversation stays in the chat.
