@@ -1872,7 +1872,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           writeDelta,
           writeStep,
           controller.signal,
-          (sid) => updateConversation(convId!, (c) => ({ ...c, claudeSessionId: sid, claudeAlterProfile: alterProfile })),
+          (sid) => updateConversation(convId!, c => !sid && c.claudeSessionId !== prior ? c :
+            { ...c, claudeSessionId: sid, claudeAlterProfile: alterProfile }),
           (url) => {
             const m = url.match(/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/);
             if (!m) return;

@@ -1044,7 +1044,7 @@ export async function claudeCodeChat(
   onDelta: (text: string) => void,
   onActivity: (label: string) => void | (() => void),
   signal: AbortSignal,
-  onSession?: (sid: string) => void,
+  onSession?: (sid: string | undefined) => void,
   onPr?: (url: string) => void,
   onAgents?: (agents: AgentRun[]) => void,
   onAsk?: (ask: ToolAsk | null, cancelledId?: string) => void,
@@ -1306,6 +1306,10 @@ export async function claudeCodeChat(
         if (ev.is_error || String(ev.subtype ?? "").startsWith("error")) {
           const details = Array.isArray(ev.errors) ? ev.errors.join("\n") : "";
           failure = String(ev.result || details || ev.error?.message || ev.subtype || "Claude Code failed.");
+          if (sessionId && sid === sessionId && failure.trim() === "No conversation found with session ID: " + sessionId) {
+            onSession?.(undefined);
+            failure = "Claude Code could not find this saved session. Your chat is still here. Retry to start a new session with the saved conversation.";
+          }
           if (rejectedWindow && !limitNotice.test(failure.trim()) && !/usage limit/i.test(failure)) {
             failure = `${rejectedWindow} usage limit reached. ${failure}`;
           }
