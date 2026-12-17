@@ -735,7 +735,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             !uncertain && !limited && !chat.queue?.length && request &&
             !request.failed && request.content !== RESUME_TEXT && !request.peerPrompt && !request.hidden;
           return { ...chat, activeRun: undefined, messages: msgs,
-            queueHeld: unverified && chat.queue?.length ? "stopped" : chat.queueHeld,
+            queueHeld: chat.queue?.length ? (limited ? "limit" : "stopped") : undefined,
             queue: resume ? [{ text: RESUME_TEXT, attachments: request.attachments?.filter(a => a.kind === "image") }] : chat.queue };
         });
       }
