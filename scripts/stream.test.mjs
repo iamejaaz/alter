@@ -68,7 +68,11 @@ function check(provider, name, lines, expected, { painted, offline, cancelled, u
     const signal = cancelled ? AbortSignal.abort() : new AbortController().signal;
     api.setChatMcp({ browser: { command: "fixture" } });
     const activity = [], progress = [];
-    const local = [null, null, null, mode ?? null, paint, (label) => activity.push(label), signal];
+    const step = label => {
+      const index = activity.push(label) - 1;
+      return () => { activity[index] = "Failed · " + label; };
+    };
+    const local = [null, null, null, mode ?? null, paint, step, signal];
     const phase = (label) => progress.push(label);
     const reported = [];
     const limits = ({ readAt, session, weekly }) => reported.push([Number.isFinite(readAt), session, weekly]);
@@ -340,3 +344,26 @@ for (const end of [{ subtype: "compact_boundary" }, { subtype: "status", status:
     { type: "system", ...end }, claude, result,
   ], "Hello", { phases: ["Compacting context", "Thinking"], steps: [] });
 }
+
+const textBlock = text => event("content_block_delta", { delta: { type: "text_delta", text } });
+const bashBlock = { type: "tool_use", name: "Bash", id: "cmd" };
+const textThenCommand = [
+  textBlock("Starting check"), { type: "assistant", message: { content: [{ type: "text", text: "Starting check" }] } },
+  event("content_block_stop"), event("content_block_start", { content_block: bashBlock }),
+  event("content_block_delta", { delta: { type: "input_json_delta", partial_json: '{"command":"false"}' } }),
+  { type: "assistant", message: { content: [{ ...bashBlock, input: { command: "false" } }] } },
+  event("content_block_stop"),
+];
+const toolResult = is_error => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "cmd", is_error }] } });
+check("claude", "text before a tool stays separate from the final reply", [
+  ...textThenCommand, toolResult(false), textBlock("Hello"), claude, result,
+], "Hello", { steps: ["Bash: false"] });
+check("claude", "a failed tool is labeled without repeating progress text", [
+  ...textThenCommand, toolResult(true), textBlock("Hello"), claude, result,
+], "Hello", { steps: ["Failed · Bash: false"] });
+check("claude", "late errors only mark their own tool once", [
+  ...textThenCommand,
+  event("content_block_start", { content_block: { ...bashBlock, id: "next" } }),
+  event("content_block_delta", { delta: { type: "input_json_delta", partial_json: '{"command":"true"}' } }),
+  event("content_block_stop"), toolResult(true), toolResult(true), claude, result,
+], "Hello", { steps: ["Failed · Bash: false", "Bash: true"] });

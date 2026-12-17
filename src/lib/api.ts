@@ -1042,7 +1042,7 @@ export async function claudeCodeChat(
   effort: string | null,
   permissionMode: string | null,
   onDelta: (text: string) => void,
-  onActivity: (label: string) => void,
+  onActivity: (label: string) => void | (() => void),
   signal: AbortSignal,
   onSession?: (sid: string) => void,
   onPr?: (url: string) => void,
@@ -1064,7 +1064,8 @@ export async function claudeCodeChat(
   let tokens: number | null = null;
   let capacity: number | undefined;
   let usageModel: string | undefined;
-  let pending: { name: string; input: string } | null = null; // tool call being built
+  const failureLabels = new Map<string, () => void>();
+  let pending: { id?: string; name: string; input: string } | null = null; // tool call being built
   // A PR the chat OPENED, not one it merely read about: only the output of a
   // `gh pr create` counts, so reviewing twenty PRs never fills the bar.
   let sawCreate = false;
@@ -1228,7 +1229,7 @@ export async function claudeCodeChat(
         const cb = ev.event.content_block;
         if (cb?.type === "tool_use" && cb.name) {
           // A tool call is starting — collect its streamed input, emit the step at stop.
-          pending = { name: String(cb.name), input: "" };
+          pending = { id: cb.id, name: String(cb.name), input: "" };
         }
         return;
       }
@@ -1259,7 +1260,8 @@ export async function claudeCodeChat(
         }
         const label = toolLabel(pending.name, parsed, cwd);
         if (/\bgh\b[^\n]*\bpr\s+create\b/.test(String(parsed.command ?? ""))) sawCreate = true;
-        onActivity(label);
+        const markFailed = onActivity(label);
+        if (pending.id && typeof markFailed === "function") failureLabels.set(pending.id, markFailed);
         pending = null;
         streamed = "";
         smoother.reset();
@@ -1267,9 +1269,13 @@ export async function claudeCodeChat(
       }
 
       // What `gh pr create` printed: the URL of the PR that was just opened.
-      if (ev.type === "user" && sawCreate && Array.isArray(ev.message?.content)) {
+      if (ev.type === "user" && Array.isArray(ev.message?.content)) {
         for (const item of ev.message.content) {
           if (item?.type !== "tool_result") continue;
+          const markFailed = failureLabels.get(item.tool_use_id);
+          failureLabels.delete(item.tool_use_id);
+          if (item.is_error === true) markFailed?.();
+          if (!sawCreate) continue;
           const text =
             typeof item.content === "string"
               ? item.content

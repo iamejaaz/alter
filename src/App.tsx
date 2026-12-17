@@ -1803,10 +1803,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const writeStep = (label: string) => {
             progress(label, true);
             if (label.startsWith("Browser:")) showBrowser();
+            const step: Message = { role: "tool", content: `▸ ${label}` };
             updateConversation(convId!, (c) => {
               const msgs = [...c.messages];
               const last = msgs[msgs.length - 1];
-              const step = { role: "tool", content: `▸ ${label}` } as Message;
               if (last && last.role === "assistant" && !last.content) {
                 // No text yet — slot the step in above the live (empty) bubble.
                 msgs.splice(msgs.length - 1, 0, step);
@@ -1816,6 +1816,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               }
               return { ...c, messages: msgs };
             });
+            return () => updateConversation(convId!, c => ({
+              ...c,
+              messages: c.messages.map(m => m === step ? { ...m, content: `▸ Failed · ${label}` } : m),
+            }));
           };
         if (onCodex) {
           const r = await codexChat(
