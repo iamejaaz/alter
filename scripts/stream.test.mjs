@@ -280,6 +280,16 @@ check("claude", "a recovered quota does not classify later failures", [
   rejectedWindow, { type: "rate_limit_event", rate_limit_info: { status: "allowed" } }, opaqueFailure,
 ], /^Error: Try again later$/);
 check("claude", "a successful result after a rejection is still successful", [rejectedWindow, result], "Hello");
+check("codex", "shows a reconnect without adding a tool step", [
+  { method: "error", params: { willRetry: true } }, codex, turn("completed"),
+], "Hello", { phases: ["Codex is reconnecting"], steps: [] });
+check("codex", "recognizes structured object quota errors", [
+  turn("failed", { codexErrorInfo: { usageLimitExceeded: {} }, message: "Try again later" }),
+], /Usage limit reached.*Try again later/);
+check("codex", "reports rate throttling separately from subscription exhaustion", [
+  turn("failed", { codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 429 } }, message: "Try later" }),
+  "alter_stream_error:Try later",
+], /Codex rate limit reached.*Try later/, { delayed: true });
 check("codex", "structured usage limit retains the provider reason", [
   turn("failed", { codexErrorInfo: "usageLimitExceeded", message: "Try again later" }),
 ], /Usage limit reached.*Try again later/);

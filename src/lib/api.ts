@@ -836,14 +836,24 @@ export async function codexChat(
       }
       if (thread && p.threadId && p.threadId !== thread && ev.method !== "serverRequest/resolved") return;
       switch (ev.method) {
+        case "error":
+          if (p.willRetry === true) onProgress?.("Codex is reconnecting");
+          return;
         case "thread/compacted":
           onProgress?.("Thinking");
           return;
         case "turn/completed": {
           const turn = p.turn as { status?: string; error?: { message?: string; codexErrorInfo?: unknown } } | undefined;
-          const code = turn?.error?.codexErrorInfo;
-          usageError = turn?.status === "failed" && code === "usageLimitExceeded" && !/usage limit/i.test(turn.error?.message ?? "")
-            ? `Usage limit reached. ${turn.error?.message ?? ""}`.trim() : undefined;
+          const info = turn?.error?.codexErrorInfo;
+          const details = info && typeof info === "object"
+            ? info as Record<string, { httpStatusCode?: number } | null> : undefined;
+          const code = details ? Object.keys(details)[0] : info;
+          const reason = turn?.error?.message ?? "";
+          const throttled = code === "rateLimitExceeded" ||
+            (code === "responseTooManyFailedAttempts" && details?.[code]?.httpStatusCode === 429);
+          const prefix = code === "usageLimitExceeded" ? "Usage limit reached." : throttled ? "Codex rate limit reached." : "";
+          usageError = turn?.status === "failed" && prefix && !/usage limit/i.test(reason)
+            ? `${prefix} ${reason}`.trim() : undefined;
           if (turn?.status === "interrupted") interrupted = true;
           if (turn?.status === "completed" || turn?.status === "interrupted") failure = "";
           else failure = turn?.error?.message || "Codex failed to complete the turn.";
