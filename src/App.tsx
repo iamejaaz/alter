@@ -583,7 +583,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   );
   const abortsRef = useRef<Record<string, AbortController>>({}); // one per streaming conversation
   const liveRuns = useRef<Record<string, { id: string; provider: "codex" | "claude"; connection?: string; model: string; mode: string }>>({});
-  const codexRunsRef = useRef<Record<string, string>>({});
+  const runningProviders = useRef<Record<string, { id: string; codex: boolean }>>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -1625,7 +1625,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setStreamingIds((ids) => ids.filter((x) => x !== convId));
       delete abortsRef.current[convId!];
       delete liveRuns.current[convId!];
-      delete codexRunsRef.current[convId!];
+      delete runningProviders.current[convId!];
       delete streamCtlsRef.current[convId!];
     };
 
@@ -1771,7 +1771,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             return { ...c, messages: history, followUps: c.followUps?.filter(m => m.id !== id) };
           });
         };
-        if (onCodex) codexRunsRef.current[convId!] = runId;
+        runningProviders.current[convId!] = { id: runId, codex: onCodex };
         progress("Thinking");
         const here = conversations.find((c) => c.id === convId);
         const sameProfile = !!(onCodex ? here?.codexAlterProfile : here?.claudeAlterProfile) === alterProfile;
@@ -2282,11 +2282,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     interruptsRef.current[cid] = true;
     for (const ask of asks[cid] ?? []) void answerAsk(cid, ask, { behavior: "deny", message: "The user interrupted the turn." });
     setAsks((a) => ({ ...a, [cid]: [] }));
-    const runId = codexRunsRef.current[cid];
+    const run = runningProviders.current[cid];
     const controller = abortsRef.current[cid];
-    if (runId) void codexInterrupt(cid, runId).catch(() => controller.abort());
+    if (run?.codex) void codexInterrupt(cid, run.id).catch(() => controller.abort());
+    else if (run) void claudeInterrupt(cid, run.id).catch(() => controller.abort());
     else if (streamCtlsRef.current[cid]) streamCtlsRef.current[cid].abort();
-    else if (isClaudeCodeUrl(settingsFor(cid).baseUrl)) claudeInterrupt(cid);
     else controller.abort();
   };
 

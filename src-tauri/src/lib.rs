@@ -285,7 +285,6 @@ type ClaudeSlot = std::sync::Arc<tokio::sync::Mutex<Option<ClaudeProc>>>;
 #[derive(Default)]
 pub struct ClaudeState {
     slots: tokio::sync::Mutex<std::collections::HashMap<String, ClaudeSlot>>,
-    interrupts: Mutex<HashSet<String>>,
     follow_ups: Mutex<std::collections::HashMap<(String, String), tokio::sync::mpsc::Sender<ClaudeFollowUp>>>,
 }
 
@@ -379,15 +378,6 @@ impl ClaudeState {
         map.entry(conv_id.to_string()).or_default().clone()
     }
 
-    fn request_interrupt(&self, conv_id: &str) {
-        if let Ok(mut s) = self.interrupts.lock() {
-            s.insert(conv_id.to_string());
-        }
-    }
-    fn take_interrupt(&self, conv_id: &str) -> bool {
-        self.interrupts.lock().map(|mut s| s.remove(conv_id)).unwrap_or(false)
-    }
-
     // Kill the oldest idle process(es) so at most MAX_WARM_PROCS stay warm.
     // A slot mid-turn holds its own lock and is never touched here.
     async fn evict_idle(&self, keep: &str) {
@@ -438,9 +428,8 @@ fn agent_reply(registry: tauri::State<'_, local_runs::Registry>, replies: tauri:
 }
 
 #[tauri::command]
-fn claude_interrupt(registry: tauri::State<'_, local_runs::Registry>, procs: tauri::State<'_, ClaudeState>, conv_id: String) {
-    registry.stop(&conv_id, None, Some("claude"));
-    procs.request_interrupt(&conv_id);
+fn claude_interrupt(registry: tauri::State<'_, local_runs::Registry>, conv_id: String, run_id: String) {
+    registry.stop(&conv_id, Some(&run_id), Some("claude"));
 }
 
 #[tauri::command]
@@ -2442,7 +2431,6 @@ async fn run_claude(
     if stop.stopped() {
         return Ok(true);
     }
-    procs.take_interrupt(&conv_id);
     replies.take(&conv_id);
 
     let model = model.unwrap_or_default();
@@ -2600,7 +2588,7 @@ async fn run_claude(
             close_claude(&mut guard).await;
             break;
         }
-        if interrupted_at.is_none() && procs.take_interrupt(&conv_id) {
+        if interrupted_at.is_none() && on_chunk.interrupt_requested() {
             let p = guard.as_mut().unwrap();
             let req = format!(
                 "{{\"type\":\"control_request\",\"request_id\":\"alter-{}\",\"request\":{{\"subtype\":\"interrupt\"}}}}\n",

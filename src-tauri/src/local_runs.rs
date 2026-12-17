@@ -223,6 +223,14 @@ impl Run {
         self.wait().await
     }
 
+    pub fn interrupt_requested(&self) -> bool {
+        self.stream
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .replay
+            .interrupted
+    }
+
     pub fn probe_due(&self) -> bool {
         let mut stream = self.stream.lock().unwrap_or_else(|e| e.into_inner());
         !stream.replay.interrupted && stream.health.begin(Instant::now())
@@ -611,6 +619,23 @@ mod tests {
         assert!(restart.runs.lock().unwrap()["one"]
             .attach("a", sink())
             .is_err());
+    }
+
+    #[test]
+    fn late_claude_interrupt_cannot_stop_the_next_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = Registry::open(dir.path().to_owned());
+        let first = registry
+            .start("one", "first", "claude", false, sink())
+            .unwrap();
+        first.complete(Ok(true));
+        let next = registry
+            .start("one", "next", "claude", false, sink())
+            .unwrap();
+        registry.stop("one", Some("first"), Some("claude"));
+        assert!(!next.interrupt_requested());
+        registry.stop("one", Some("next"), Some("claude"));
+        assert!(next.interrupt_requested());
     }
 
     #[test]

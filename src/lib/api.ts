@@ -567,8 +567,8 @@ export function claudeClose(convId: string): void {
   void invoke("claude_close", { convId }).catch(() => {});
 }
 
-export function claudeInterrupt(convId: string): void {
-  void invoke("claude_interrupt", { convId }).catch(() => {});
+export function claudeInterrupt(convId: string, runId: string) {
+  return invoke("claude_interrupt", { convId, runId });
 }
 
 const codexCommand = (item: Record<string, unknown>): string => {

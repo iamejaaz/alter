@@ -111,6 +111,8 @@ Queued work waits while the provider is at its limit. A successful continuation 
 
 If the provider doesn't give a reliable reset time or the retry hits another limit, use **Resume task** or **Retry** once you have capacity. Alter won't automatically retry weekly limits, routines or messages between agents.
 
+**Interrupt and send** targets the original running task even if you have selected another provider for the next message. A late interrupt cannot stop a newer Claude task.
+
 After 15 minutes without a progress update in the open Claude Code or Codex chat, Alter checks the local run every minute. **Check status** checks again immediately. After 15 minutes of silence, Alter also asks the running Claude Code or Codex process for status without sending a chat message. A response confirms the process can answer, even if the model or a tool is still busy. After 30 seconds without a response, review the last steps before deciding whether to stop. A late response or new progress clears the warning. Alter never stops or repeats work just because it is quiet. While a background task runs or a question needs your answer, its controls stay visible instead.
 
 The status line and sidebar show short actions such as “Running a command”. Click the task name or running task count above the composer to open or close task details. The timer shows total elapsed time. Alter asks agents to batch file searches. If Claude exits while another process keeps its output open, the chat reports the interruption so you can resume. Expand the activity summary in chat to see the individual steps and command excerpts.

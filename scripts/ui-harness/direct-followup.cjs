@@ -15,18 +15,19 @@ const assert = require("node:assert/strict");
     await server.listen();
     browser = await webkit.launch();
     const errors = [];
-    for (const provider of ["claude", "codex"]) for (const mode of ["accepted", "declined", "uncertain"]) {
+    for (const provider of ["claude", "codex"]) for (const mode of ["switch", "accepted", "declined", "uncertain"]) {
+      if (mode === "switch" && provider === "codex") continue;
       const page = await browser.newPage({ viewport: { width: 1360, height: 800 } });
       page.setDefaultTimeout(6000);
       page.on("pageerror", e => errors.push(e.message));
       await page.route("**/@harness/boot.js", async route => {
         const response = await route.fetch();
         const body = (await response.text()).replace("const CHATS =", `
-          if (location.hash === "#codex") {
+          if (location.hash === "#codex" || location.search === "?switch") {
             const settings = JSON.parse(localStorage.getItem("alter.settings"));
             settings.connections.push({ id: "cx", baseUrl: "codex://local", model: "codex", name: "Codex", apiKey: "" });
             localStorage.setItem("alter.settings", JSON.stringify(settings));
-            Object.assign(window.__HARNESS_CHATS__[1], { connectionId: "cx", model: "codex" });
+            if (location.hash === "#codex") Object.assign(window.__HARNESS_CHATS__[1], { connectionId: "cx", model: "codex" });
           }
           const state = window.__HARNESS_FOLLOW_UP__ = {
             runs: [], followUps: [],
@@ -63,7 +64,14 @@ const assert = require("node:assert/strict");
               entry({ type: "result", result: "The sidebar looks good." }),
             ]],
           };
-          const CHATS =`);
+          if (location.search === "?switch") {
+            window.interrupts = [];
+            window.__HARNESS_REPLAY__.claude_code = [[[gate, JSON.stringify({type:"alter_interrupted"})]]];
+          }
+          const CHATS =`).replace("log.push(cmd);", `
+          log.push(cmd);
+          if (window.interrupts && ["cancel_chat","claude_interrupt","codex_interrupt"].includes(cmd)) window.interrupts.push({cmd,args});
+        `);
         await route.fulfill({ response, body });
       });
       const box = page.getByLabel("Message Alter", { exact: true });
@@ -72,11 +80,30 @@ const assert = require("node:assert/strict");
       const assistant = page.locator('[data-chat-message="assistant"]');
       const followUp = "Also check the sidebar.";
       const start = provider === "claude" ? "claude_code" : "codex_chat";
-      await page.goto(server.resolvedUrls.local[0] + "?" + mode + "#" + provider);
+      await page.goto(server.resolvedUrls.local[0] + "?" + mode + "#" + provider, { timeout: 60000 });
       await page.getByText("Weekly report draft", { exact: true }).first().click();
       await page.waitForFunction(id => JSON.parse(localStorage.getItem("alter.settings")).activeConnectionId === id, provider === "claude" ? "conn-cc" : "cx");
       await box.fill("Review navigation.");
       await box.press("Enter");
+      if (mode === "switch") {
+        await page.waitForFunction(() => window.__HARNESS_FOLLOW_UP__.runs.length === 1);
+        await box.fill(followUp);
+        await button("Send while running").click();
+        await button("Interrupt and send").waitFor();
+        await button("Model and reasoning").click();
+        await page.getByRole("combobox", {name:"Connection",exact:true}).click();
+        await page.getByRole("option", {name:"Codex",exact:true}).click();
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => JSON.parse(localStorage.getItem("alter.settings")).activeConnectionId === "cx");
+        await button("Interrupt and send").click();
+        await page.waitForFunction(() => window.interrupts.length > 0);
+        const { interrupts, runId } = await page.evaluate(() => ({interrupts:window.interrupts, runId:window.__HARNESS_FOLLOW_UP__.runs[0].runId}));
+        assert.ok(runId);
+        assert.deepEqual(interrupts,[{cmd:"claude_interrupt",args:{convId:"chat-2",runId}}]);
+        await page.close();
+        console.log("Claude interruption after switching to Codex passed");
+        continue;
+      }
       if (provider === "claude") {
         await page.getByText("Measure the build time", { exact: true }).waitFor();
         await page.getByText(/can select multiple files for deletion/).waitFor();
