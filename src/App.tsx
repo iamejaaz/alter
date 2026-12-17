@@ -285,8 +285,11 @@ function RunCheck({ convId, runId, phase }: { convId: string; runId: string; pha
       const run = runs?.find(r => r.convId === convId && r.runId === runId);
       setReport(!run ? "Couldn't confirm this run. Check the last steps before resending."
         : run.status !== "running" ? "Run ended without a final update. Review the last steps before resending."
+        : run.probe === "checking" ? "Checking whether the provider is responding…"
+        : run.probe === "responsive" ? "The provider answered. Waiting for the next step."
+        : run.probe === "unanswered" ? "No response to the status check. Review the last steps before stopping or retrying."
         : manual ? "The local run is still open. You can wait or press Stop." : "");
-      timer = window.setTimeout(check, 60000);
+      timer = window.setTimeout(check, run?.probe === "checking" ? 5000 : 60000);
     };
     void check();
     return () => { current = false; window.clearTimeout(timer); };

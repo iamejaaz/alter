@@ -1746,7 +1746,13 @@ async fn run_codex(
                 Ok(Ok(Some(l))) => l,
                 Ok(Ok(None)) => return Err("Codex stopped without an answer.".into()),
                 Ok(Err(e)) => return Err(e.to_string()),
-                Err(_) => continue,
+                Err(_) => {
+                    if interrupt_sent.is_none() && on_chunk.probe_due() {
+                        let request = serde_json::json!({"id":"alter-status","method":"thread/loaded/list","params":{"limit":1}});
+                        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), codex_send(&mut stdin, request)).await;
+                    }
+                    continue;
+                }
             };
             let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
             let method = v.get("method").and_then(|m| m.as_str()).unwrap_or("");
@@ -1762,6 +1768,10 @@ async fn run_codex(
                 continue;
             }
             if method.is_empty() {
+                if v["id"] == "alter-status" {
+                    on_chunk.probe_reply();
+                    continue;
+                }
                 follow_ups.acknowledge(&v, |line| { on_chunk.send(line); });
                 let reply_id = v.get("id").and_then(|x| x.as_u64());
                 if reply_id == Some(5) {
@@ -2627,6 +2637,11 @@ async fn run_claude(
         }
         match tokio::time::timeout(std::time::Duration::from_millis(100), p.rx.recv()).await {
             Ok(Some(line)) => {
+                if line.contains("alter-status") && serde_json::from_str::<serde_json::Value>(&line)
+                    .is_ok_and(|v| v["type"] == "control_response" && v["response"]["request_id"] == "alter-status") {
+                    on_chunk.probe_reply();
+                    continue;
+                }
                 last_output = std::time::Instant::now();
                 if let Some(marker) = turn.replay(&line) {
                     on_chunk.send(marker);
@@ -2655,6 +2670,10 @@ async fn run_claude(
                 }
                 if !turn.awaiting.is_empty() {
                     continue;
+                }
+                if interrupted_at.is_none() && !turn.settled() && on_chunk.probe_due() {
+                    let request = b"{\"type\":\"control_request\",\"request_id\":\"alter-status\",\"request\":{\"subtype\":\"mcp_status\"}}\n";
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), p.stdin.write_all(request)).await;
                 }
                 let idle = last_output.elapsed().as_secs();
                 if turn.settled() && idle >= 20 {

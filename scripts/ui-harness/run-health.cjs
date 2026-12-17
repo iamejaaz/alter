@@ -13,7 +13,7 @@ const assert = require("node:assert/strict");
   try {
     await server.listen();
     browser = await chromium.launch();
-    for (const scenario of ["ended", "codex", "unrelated", "quiet", "command", "progress", "task", "approval"]) {
+    for (const scenario of ["checking", "responsive", "unanswered", "ended", "codex", "unrelated", "quiet", "command", "progress", "task", "approval"]) {
       const page = await browser.newPage();
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
@@ -39,7 +39,7 @@ const assert = require("node:assert/strict");
           log.push(cmd);
           if (cmd === "local_runs") {
             const run = window.__HARNESS_FOLLOW_UP__.runs[0];
-            return run ? [{convId:run.convId, runId:${scenario === "unrelated"} ? "old" : run.runId, status:${JSON.stringify(["quiet", "command"].includes(scenario) ? "running" : "failed")} }] : [];
+            return run ? [{convId:run.convId, runId:${scenario === "unrelated"} ? "old" : run.runId, probe:${JSON.stringify(scenario)}, status:${JSON.stringify(["quiet", "command", "checking", "responsive", "unanswered"].includes(scenario) ? "running" : "failed")} }] : [];
           }
         `);
         await route.fulfill({ response, body });
@@ -72,7 +72,12 @@ const assert = require("node:assert/strict");
         assert.equal(await calls(), baseline);
         assert.equal(await problem.count(), 0);
       } else {
-        if (scenario === "quiet" || scenario === "command") {
+        const checks = { checking: /Checking whether/, responsive: /provider answered/, unanswered: /No response to the status check/ };
+        if (checks[scenario]) {
+          await page.getByText(checks[scenario]).waitFor();
+          await emit(thinking);
+          await page.getByText(checks[scenario]).waitFor({state:"detached"});
+        } else if (scenario === "quiet" || scenario === "command") {
           assert.equal(await problem.count(), 0);
           await page.getByRole("button", {name:"Check status"}).click();
           await page.getByText(/local run is still open/).waitFor();

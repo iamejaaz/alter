@@ -7,6 +7,7 @@ use std::{
     future::Future,
     path::PathBuf,
     sync::{Arc, Mutex},
+    time::Instant,
 };
 use tauri::ipc::Channel;
 use tokio::sync::watch;
@@ -36,6 +37,8 @@ pub struct Receipt {
     started_at: i64,
     #[serde(default, skip_deserializing)]
     can_attach: bool,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    probe: Option<&'static str>,
 }
 
 #[derive(Default)]
@@ -142,7 +145,54 @@ impl Replay {
     }
 }
 
+enum Health {
+    Active(Instant),
+    Checking(Instant),
+    Responsive(Instant),
+}
+
+impl Health {
+    fn begin(&mut self, now: Instant) -> bool {
+        match *self {
+            Self::Active(at) | Self::Responsive(at) if now.duration_since(at).as_secs() >= 900 => {
+                *self = Self::Checking(now);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn report(&self, now: Instant) -> Option<&'static str> {
+        match *self {
+            Self::Active(_) => None,
+            Self::Responsive(_) => Some("responsive"),
+            Self::Checking(at) if now.duration_since(at).as_secs() >= 30 => Some("unanswered"),
+            Self::Checking(_) => Some("checking"),
+        }
+    }
+}
+
+#[test]
+fn quiet_run_checks_once_until_reply_or_progress() {
+    use std::time::Duration;
+    let t = Instant::now();
+    let mut health = Health::Active(t);
+    let at = |s| t + Duration::from_secs(s);
+    assert!(!health.begin(at(899)));
+    assert!(health.begin(at(900)));
+    assert_eq!(health.report(at(929)), Some("checking"));
+    assert_eq!(health.report(at(930)), Some("unanswered"));
+    assert!(!health.begin(at(1900)));
+    health = Health::Responsive(at(1901));
+    assert_eq!(health.report(at(1902)), Some("responsive"));
+    assert!(!health.begin(at(2800)));
+    assert!(health.begin(at(2801)));
+    health = Health::Active(at(2802));
+    assert_eq!(health.report(at(2802)), None);
+}
+
 struct Stream {
+    health: Health,
     receipt: Receipt,
     replay: Replay,
     channel: Option<Channel<String>>,
@@ -170,8 +220,21 @@ impl Run {
         self.wait().await
     }
 
+    pub fn probe_due(&self) -> bool {
+        let mut stream = self.stream.lock().unwrap_or_else(|e| e.into_inner());
+        !stream.replay.interrupted && stream.health.begin(Instant::now())
+    }
+
+    pub fn probe_reply(&self) {
+        let mut stream = self.stream.lock().unwrap_or_else(|e| e.into_inner());
+        if matches!(stream.health, Health::Checking(_)) {
+            stream.health = Health::Responsive(Instant::now());
+        }
+    }
+
     pub fn send(&self, line: String) {
         let mut stream = self.stream.lock().unwrap_or_else(|e| e.into_inner());
+        stream.health = Health::Active(Instant::now());
         if let Some(channel) = &stream.channel {
             if channel.send(line.clone()).is_err() {
                 stream.channel = None;
@@ -288,6 +351,7 @@ impl Registry {
                     Arc::new(Run {
                         path,
                         stream: Mutex::new(Stream {
+                            health: Health::Active(Instant::now()),
                             receipt,
                             channel: None,
                             replay: Replay::default(),
@@ -331,6 +395,7 @@ impl Registry {
             status: Status::Running,
             started_at: chrono::Utc::now().timestamp_millis(),
             can_attach: true,
+            probe: None,
         };
         let path = storage_file(storage_dir(self.dir.clone())?.join(format!("{conv_id}.json")))?;
         replace_storage_file(
@@ -340,6 +405,7 @@ impl Registry {
         let run = Arc::new(Run {
             path,
             stream: Mutex::new(Stream {
+                health: Health::Active(Instant::now()),
                 receipt,
                 channel: Some(channel),
                 replay: Replay::default(),
@@ -390,11 +456,12 @@ impl Registry {
             .unwrap_or_else(|e| e.into_inner())
             .values()
             .map(|r| {
-                r.stream
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .receipt
-                    .clone()
+                let stream = r.stream.lock().unwrap_or_else(|e| e.into_inner());
+                let mut receipt = stream.receipt.clone();
+                if receipt.status == Status::Running && !stream.replay.interrupted {
+                    receipt.probe = stream.health.report(Instant::now());
+                }
+                receipt
             })
             .collect()
     }

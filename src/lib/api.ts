@@ -608,6 +608,7 @@ const codexLabel = (item: Record<string, unknown>, cwd: string | null): string |
 };
 
 export interface LocalRun {
+  probe?: "checking" | "responsive" | "unanswered";
   alterProfile: boolean;
   convId: string;
   runId: string;
