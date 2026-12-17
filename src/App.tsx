@@ -2879,9 +2879,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ...(claudeCodeActive
       ? claudeSkills
           .filter((cs) => !builtInCommands.has(cs.name.toLowerCase()) && !commands.includes(cs.name.toLowerCase()))
+    if (activeStreaming || recovering.includes(id) || abortsRef.current[id]) {
+      setConvInfo(id, "Run /compact after this turn finishes.");
+      return;
+    }
           .map((cs) => ({
             cmd: "/" + cs.name,
             desc: (cs.description || "Claude Code skill").slice(0, 90),
+      const current = convsRef.current.find(c => c.id === id);
+      if (!current || current.messages !== active.messages || abortsRef.current[id]) {
+        setConvInfo(id, "The chat changed before the summary was ready. Run /compact again.");
+        return;
+      }
             skill: true,
           }))
       : []),
