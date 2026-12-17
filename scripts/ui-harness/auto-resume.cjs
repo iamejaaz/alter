@@ -14,7 +14,7 @@ const assert = require("node:assert/strict");
     await server.listen();
     browser = await chromium.launch();
     for (const scenario of [
-      "claude", "codex", "claude-reload", "codex-reload", "claude-text", "claude-partial", "claude-weekly", "codex-no-reset",
+      "claude-rejected", "claude", "codex", "claude-reload", "codex-reload", "claude-text", "claude-partial", "claude-weekly", "codex-no-reset",
       "cancel", "switch", "manual", "send-now", "wake", "expired", "mode", "second-limit", "nearby",
       "queue-reload", "stop-reload", "profile-reload", "codex-profile-reload",
     ]) {
@@ -40,6 +40,9 @@ const assert = require("node:assert/strict");
         entry({ type: "rate_limit_event", rate_limit_info: { unifiedWindows: { five_hour: { utilization: 1, resetsAt } } } }),
         entry({ type: "result", result: "You've hit your 5-hour limit · resets 3:20pm (Asia/Calcutta)" }),
       ];
+      if (scenario === "claude-rejected") capped.splice(0, 2,
+        entry({ type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt } }),
+        entry({ type: "result", result: "You've hit your usage limit." }));
       if (scenario === "claude-text") capped.splice(0, 2,
         entry({ type: "result", subtype: "error_during_execution", is_error: true,
           result: "You've hit your 5-hour limit • resets 3:20pm (Asia/Calcutta)" }));

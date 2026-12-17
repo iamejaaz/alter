@@ -1335,7 +1335,9 @@ export async function claudeCodeChat(
             `🔒 Claude needs permission to run: ${what}\n\n` +
             `Switch the mode to **Auto** (bottom-left) to let it act freely, then resend.`;
         }
-        limitMessage = limitNotice.test(result.trim()) ? result.trim() : undefined;
+        const shortLimit = rejectedWindow === "5-hour" &&
+          /^(?:you['’]ve hit your (?:usage|5-hour|session) limit|usage limit reached)\.?$/i.test(result.trim());
+        limitMessage = shortLimit || limitNotice.test(result.trim()) ? result.trim() : undefined;
         if (limitMessage && streamed && streamed.trim() !== result.trim()) {
           const partial = streamed.trimEnd();
           streamed = result.startsWith(partial) ? result : partial + "\n\n" + result;

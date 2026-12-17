@@ -1896,6 +1896,7 @@ struct ClaudeTurn {
     finished: HashSet<String>,
     unnamed: usize,
     result_seen: bool,
+    rejected: bool,
     awaiting: HashSet<String>,
 }
 
@@ -1964,6 +1965,7 @@ impl ClaudeTurn {
         let event = serde_json::json!({ "type": "alter_follow_up", "followUpId": pending.id, "text": pending.text });
         self.pending = None;
         self.result_seen = false;
+        self.rejected = false;
         Some(event.to_string())
     }
 
@@ -1996,9 +1998,19 @@ impl ClaudeTurn {
             }
         }
         match (kind, subtype) {
+            ("rate_limit_event", _) => {
+                let info = &v["rate_limit_info"];
+                self.rejected = info["status"] == "rejected" && info["rateLimitType"] == "five_hour";
+                return false;
+            }
             ("result", _) => {
                 self.awaiting.clear();
-                let limit = v["result"].as_str().is_some_and(Self::limit_notice);
+                let limit = v["result"].as_str().is_some_and(|message| {
+                    Self::limit_notice(message) || (self.rejected && matches!(
+                        message.trim().trim_end_matches('.').to_ascii_lowercase().replace('’', "'").as_str(),
+                        "you've hit your usage limit" | "you've hit your 5-hour limit" | "you've hit your session limit" | "usage limit reached"
+                    ))
+                });
                 if limit || v["is_error"] == true || subtype.starts_with("error") {
                     self.result_seen = false;
                     return true;
@@ -2269,6 +2281,18 @@ mod local_turn_tests {
         assert!(!turn.event(ACTIVE));
         assert!(!turn.event(r#"{"type":"result","result":"The notice says You've hit your 5-hour limit · resets 3pm"}"#));
         assert!(turn.event(r#"{"type":"result","result":"You've hit your 5-hour limit · resets 3:20pm (Asia/Calcutta)"}"#));
+        assert!(!turn.can_reuse(false, false));
+    }
+
+    #[test]
+    fn short_limit_message_needs_a_confirmed_rejection() {
+        let mut turn = ClaudeTurn::default();
+        let short = r#"{"type":"result","result":"You've hit your usage limit."}"#;
+        assert!(!turn.event(ACTIVE));
+        assert!(!turn.event(short));
+        assert!(!turn.event(r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour"}}"#));
+        assert!(!turn.event(r#"{"type":"result","result":"Example: You've hit your usage limit."}"#));
+        assert!(turn.event(short));
         assert!(!turn.can_reuse(false, false));
     }
 
