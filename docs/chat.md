@@ -270,6 +270,8 @@ When a reply mentions the path of an image (`png jpg jpeg gif webp svg`) or a vi
 
 Open the right panel from the chat header to see linked pull requests, agents and tasks. The running count excludes completed tasks. Closing the panel leaves monitoring active.
 
+Each row shows the repository, PR number and title. Click the title to open GitHub. Expand the check status to see the full branch name, check counts and automation settings.
+
 Click **×** to hide a pull request immediately in this chat. The remaining rows and count update even while GitHub is loading. The pull request stays open on GitHub if it was open before.
 
 **Auto-fix CI & address comments** watches an open PR in the chat where you enabled it. Turning off Auto-fix, hiding the PR or closing it cancels pending fixes. Work that has already started continues. Alter checks again 45 seconds after each poll while the app is running, even if you switch chats. It looks for failed checks, review requests for changes, new discussion comments and replies on unresolved threads. It ignores your own comments. Each poll reads up to the latest 100 discussions, reviews and threads per PR. If several chats share an older watch, select **Use this chat for Auto-fix** to choose where fixes run.

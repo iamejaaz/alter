@@ -32,7 +32,9 @@ const assert = require("node:assert/strict");
             if (args.refs.length < 5) await new Promise(() => {});
             return args.refs.map(key => ({
               key, number: Number(key.split("#")[1]), repo: "sample/app",
-              title: "Example", branch: "test", state: "MERGED"
+              title: key.endsWith("#5") ? "Keep the mapped rate when updating an order" : "Check child permissions on insert",
+              branch: "fix/a-very-long-branch-name-for-review-on-a-narrow-screen", state: key.endsWith("#4") ? "MERGED" : "OPEN",
+              additions: 36, deletions: 4, ci: "passing", ciPassed: 7, ciTotal: 7
             }));
           }
         `);
@@ -46,6 +48,12 @@ const assert = require("node:assert/strict");
     await toggle.press("Enter");
     await panel.getByText("Merged").first().waitFor();
     assert.equal(await panel.getByLabel(/Hide pull request/).count(), 2);
+    await panel.getByText("Keep the mapped rate when updating an order").waitFor();
+    await button("CI passing").click();
+    await panel.getByText("7 of 7 checks passed").waitFor();
+    await panel.getByText("fix/a-very-long-branch-name-for-review-on-a-narrow-screen").last().waitFor();
+    assert(await panel.evaluate(el => el.scrollWidth === el.clientWidth));
+    await button("CI passing").click();
     const hide = n => button("Hide pull request #" + n);
     await hide(5).click();
     await hide(5).waitFor({ state: "detached", timeout: 750 });

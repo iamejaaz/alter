@@ -45,21 +45,9 @@ const CI_LABEL: Record<string, string> = {
   none: "No checks",
 };
 
-// A closed PR has no checks left to watch and nothing to fix, so the chip
-// switches to a single state word on a tinted row, the way Claude shows it.
-const CLOSED_STYLE: Record<string, { row: string; ink: string; dim: string; label: string }> = {
-  MERGED: {
-    row: "border-violet-500/25 bg-violet-500/12",
-    ink: "text-violet-300",
-    dim: "text-violet-300/60",
-    label: "Merged",
-  },
-  CLOSED: {
-    row: "border-red-500/25 bg-red-500/10",
-    ink: "text-red-300",
-    dim: "text-red-300/60",
-    label: "Closed",
-  },
+const CLOSED_STYLE: Record<string, { ink: string; label: string }> = {
+  MERGED: { ink: "text-violet-400 [[data-theme=light]_&]:text-violet-700", label: "Merged" },
+  CLOSED: { ink: "text-red-400 [[data-theme=light]_&]:text-red-700", label: "Closed" },
 };
 
 const loadWatch = (): Record<string, Watch> => {
@@ -159,7 +147,7 @@ export default function PrChips({
   const hidden = keys.length - visible.length;
 
   return (
-    <section aria-label="Pull requests" className="mb-3 flex flex-col gap-1.5 text-xs">
+    <section aria-label="Pull requests" className="mb-3 flex flex-col divide-y divide-[var(--bd-soft)] text-xs">
       {visible.map((key) => {
         const p = byKey.get(key);
         const hide = chatId && (
@@ -173,7 +161,7 @@ export default function PrChips({
           </button>
         );
         if (!p) return (
-          <div key={key} className="flex items-center gap-1 rounded-lg border border-[var(--bd-soft)] p-2">
+          <div key={key} className="flex items-center gap-1 p-2">
             <button className="min-w-0 flex-1 truncate text-left" onClick={() => void invoke("open_external", { url: `https://github.com/${key.replace("#", "/pull/")}` }).catch(() => {})}>{key}</button>
             {hide}
           </div>
@@ -181,52 +169,57 @@ export default function PrChips({
         const w = watch[p.key] ?? {};
         const done = CLOSED_STYLE[p.state];
         return (
-          <div
-            key={p.key}
-            className={`flex flex-wrap items-center gap-1.5 rounded-lg border px-2 py-1.5 ${
-              done ? done.row : "border-[var(--bd-soft)] bg-[var(--panel)]"
-            }`}
-          >
-            <button
-              onClick={() => void invoke("open_external", { url: p.url }).catch(() => {})}
-              className="flex min-h-6 min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-left"
-              title={p.title}
-            >
-              <svg aria-hidden="true" viewBox="0 0 24 24" className={`h-4 w-4 shrink-0 fill-none stroke-current stroke-2 ${done ? done.ink : p.isDraft ? "text-[var(--txt-faint)]" : "text-green-500"}`}>
-                <circle cx="6" cy="6" r="2.5" />
-                <circle cx="6" cy="18" r="2.5" />
-                <circle cx="18" cy="18" r="2.5" />
-                <path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4M13 4l-2 2 2 2" />
-              </svg>
-              <span className={`shrink-0 font-semibold tabular-nums ${done ? done.ink : "text-[var(--txt)]"}`}>#{p.number}</span>
-              <span className={`truncate ${done ? done.dim : "text-[var(--txt-faint)]"}`}>{p.repo}</span>
-            </button>
-            {hide}
-            <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5">
-              <span className={`min-w-0 flex-1 truncate ${done ? done.ink : "text-[var(--txt-dim)]"}`} title={p.branch}>{p.branch}</span>
-              {done ? (
-                <span className={`shrink-0 ${done.ink}`}>{done.label}</span>
-              ) : (
-                <span className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-[var(--composer)] px-1.5 font-mono text-xs tabular-nums">
-                  <span className="text-green-400 [[data-theme=light]_&]:text-green-700">+{p.additions}</span>
-                  <span className="text-red-400 [[data-theme=light]_&]:text-red-700">−{p.deletions}</span>
-                </span>
-              )}
-              {!done && <button
-                onClick={() => setOpen(open === p.key ? null : p.key)}
-                className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-[var(--composer)] px-1.5 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)]"
-                aria-expanded={open === p.key}
-                title={`${p.ciPassed}/${p.ciTotal} checks passed`}
+          <div key={p.key} className="relative px-2 py-3 first:pt-1.5">
+            <div className="flex items-start gap-1">
+              <button
+                onClick={() => void invoke("open_external", { url: p.url }).catch(() => {})}
+                className="group grid min-w-0 flex-1 grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1 text-left"
+                title={p.title || p.branch}
               >
-                <span className={`h-1.5 w-1.5 rounded-full ${CI_DOT[p.ci]}`} />
-                CI
-                <span aria-hidden="true" className={open === p.key ? "-rotate-90" : "rotate-90"}><IconChevronRight /></span>
-              </button>}
+                <svg aria-hidden="true" viewBox="0 0 24 24" className={`h-4 w-4 shrink-0 fill-none stroke-current stroke-2 ${done ? done.ink : p.isDraft ? "text-[var(--txt-faint)]" : "text-green-500"}`}>
+                  <circle cx="6" cy="6" r="2.5" />
+                  <circle cx="6" cy="18" r="2.5" />
+                  <circle cx="18" cy="18" r="2.5" />
+                  <path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4M13 4l-2 2 2 2" />
+                </svg>
+                <span className="flex min-h-6 min-w-0 items-center gap-1.5">
+                  <span className="truncate text-[var(--txt-dim)]" title={p.repo}>{p.repo}</span>
+                  <span className="shrink-0 tabular-nums text-[var(--txt-faint)]">#{p.number}</span>
+                </span>
+                <span className="col-span-2 line-clamp-2 text-[0.84375rem] font-medium leading-[1.45] text-[var(--txt)] group-hover:underline [overflow-wrap:anywhere]">{p.title || p.branch}</span>
+              </button>
+              {hide}
             </div>
+            <div className="mt-1.5 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              {done ? (
+                <span className={done.ink}>{done.label}</span>
+              ) : (
+                <>
+                  <button
+                    onClick={() => setOpen(open === p.key ? null : p.key)}
+                    className="-ml-1 flex min-h-6 items-center gap-1.5 rounded-md px-1 text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+                    aria-expanded={open === p.key}
+                    title={`${p.ciPassed}/${p.ciTotal} checks passed`}
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${CI_DOT[p.ci]}`} />
+                    {p.ci === "none" ? "No checks" : `CI ${CI_LABEL[p.ci].toLowerCase()}`}
+                    <span aria-hidden="true" className={open === p.key ? "-rotate-90" : "rotate-90"}><IconChevronRight /></span>
+                  </button>
+                  {p.isDraft && <span className="text-[var(--txt-faint)]">Draft</span>}
+                  <span className="flex items-center gap-1.5 tabular-nums">
+                    <span className="text-green-400 [[data-theme=light]_&]:text-green-700">+{p.additions}</span>
+                    <span className="text-red-400 [[data-theme=light]_&]:text-red-700">−{p.deletions}</span>
+                  </span>
+                </>
+              )}
+            </div>
+            {(done || open === p.key) && p.branch && p.title && (
+              <div className="mt-1.5 font-mono text-[0.71875rem] text-[var(--txt-dim)] [overflow-wrap:anywhere]">{p.branch}</div>
+            )}
             {!done && open === p.key && (
-              <div className="w-full min-w-0 border-t border-[var(--bd-soft)] pt-1.5 [overflow-wrap:anywhere]">
-                <div className="flex items-center gap-2 pl-2 pb-1">
-                  <span className="flex-1 text-[var(--txt-faint)]">CI monitoring</span>
+              <div className="mt-2 min-w-0 rounded-lg bg-[var(--panel)] p-1 [overflow-wrap:anywhere]">
+                <div className="flex items-center gap-2 pl-2">
+                  <span className="flex-1 text-[var(--txt-dim)]">{p.ciTotal ? `${p.ciPassed} of ${p.ciTotal} checks passed` : "No checks reported"}</span>
                   <button
                     onClick={() => void invoke("open_external", { url: `${p.url}/checks` }).catch(() => {})}
                     className="grid h-6 w-6 place-items-center rounded-md text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
@@ -234,11 +227,6 @@ export default function PrChips({
                   >
                     <span className="rotate-45"><IconArrowUp /></span>
                   </button>
-                </div>
-                <div className="flex items-center gap-2 px-2 py-1 text-[var(--txt)]">
-                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${CI_DOT[p.ci]}`} />
-                  <span className="flex-1">{CI_LABEL[p.ci]}</span>
-                  {p.ciTotal > 0 && <span className="tabular-nums text-[var(--txt-faint)]">{p.ciTotal}</span>}
                 </div>
                 {w.autoFix && !w.chatId && !monitor.owners.has(p.key) && (
                   <button className="px-2 text-xs text-amber-500" onClick={() => chatId && setFlag(p.key, { chatId })}>
@@ -304,7 +292,7 @@ export default function PrChips({
       {keys.length > 2 && (
         <button
           onClick={() => setExpanded(!expanded)}
-          className="w-fit text-[0.8125rem] text-[var(--txt-faint)] hover:text-[var(--txt)]"
+          className="w-full px-2 py-2 text-left text-[0.8125rem] text-[var(--txt-faint)] hover:text-[var(--txt)]"
         >
           {expanded ? "Show less" : `Show ${hidden} more`}
         </button>
