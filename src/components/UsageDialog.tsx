@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { UsageReading } from "../lib/api";
+import type { Conversation } from "../lib/store";
 import PanelClose from "./PanelClose";
 
 const timestamp = (time: number) => new Date(time).toLocaleString(undefined, {
@@ -46,7 +47,24 @@ function ProviderLimits({ name, reading }: Provider) {
   );
 }
 
-export default function UsageDialog({ provider, onClose }: { provider?: Provider; onClose: () => void }) {
+function ApiTokens({ model, tokens, readAt }: NonNullable<Conversation["httpUsage"]>) {
+  return (
+    <section className="pt-4">
+      <h3 className="break-words text-sm font-medium">{model}</h3>
+      <p className="mt-1 text-xs text-[var(--txt-dim)]">Last request in this chat · {timestamp(readAt)}</p>
+      <dl className="mt-3 space-y-2 text-[0.8125rem]">
+        {(["input", "output", "cached"] as const).map(key => tokens[key] !== undefined && (
+          <div key={key} className="flex justify-between gap-3">
+            <dt className="text-[var(--txt-dim)]">{{ input: "Input tokens", output: "Output tokens", cached: "Cached input tokens" }[key]}</dt>
+            <dd className="tabular-nums">{tokens[key].toLocaleString()}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+export default function UsageDialog({ provider, apiUsage, onClose }: { provider?: Provider; apiUsage?: Conversation["httpUsage"]; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   return (
@@ -70,7 +88,7 @@ export default function UsageDialog({ provider, onClose }: { provider?: Provider
             <ProviderLimits {...provider} />
             <p className="mt-3 text-xs leading-5 text-[var(--txt-dim)]">Limits update when {provider.name} reports usage during a chat.</p>
           </>
-        ) : (
+        ) : apiUsage ? <ApiTokens {...apiUsage} /> : (
           <p className="mt-3 text-sm text-[var(--txt-dim)]">Usage limits are unavailable for this connection.</p>
         )}
       </div>

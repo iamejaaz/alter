@@ -269,7 +269,21 @@ export function buildHistory(all: Message[], withTools: boolean): Message[] {
   return out;
 }
 
+export type HttpTokens = { input?: number; output?: number; cached?: number };
+
+function readHttpTokens(usage: unknown): HttpTokens | undefined {
+  if (!usage || typeof usage !== "object") return;
+  const data = usage as Record<string, unknown>;
+  const count = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+  const input = count(data.prompt_tokens) ?? count(data.input_tokens);
+  const output = count(data.completion_tokens) ?? count(data.output_tokens);
+  const details = (data.prompt_tokens_details ?? data.input_tokens_details) as { cached_tokens?: unknown } | undefined;
+  const cached = count(details?.cached_tokens) ?? count(data.prompt_cache_hit_tokens);
+  if (input !== undefined || output !== undefined || cached !== undefined) return { input, output, cached };
+}
+
 export interface ChatResult {
+  httpTokens?: HttpTokens;
   content: string;
   streamed?: boolean;
   toolCalls: ToolCall[];
@@ -299,6 +313,7 @@ export async function streamChat(
 
   let full = "";
   let streamed = false;
+  let httpTokens: HttpTokens | undefined;
   let finishReason: string | undefined;
   let rawTail = "";
   const toolCalls: ToolCall[] = [];
@@ -322,6 +337,7 @@ export async function streamChat(
         failure = String(error?.message || (typeof error === "string" && error) || json.message || "The provider returned an error.");
         return;
       }
+      httpTokens = readHttpTokens(json.usage) ?? httpTokens;
       if (choice.message) complete = true;
       if (choice.finish_reason) finishReason = choice.finish_reason;
       const delta = choice.delta ?? choice.message ?? {};
@@ -353,6 +369,7 @@ export async function streamChat(
   let effortRejected = false;
   const run = async (effort: string | undefined) => {
     failure = rawTail = "";
+    httpTokens = undefined;
     complete = false;
     finishReason = undefined;
     const channel = new Channel<string>();
@@ -396,7 +413,7 @@ export async function streamChat(
     signal.removeEventListener("abort", onAbort);
   }
 
-  return { content: full, streamed, toolCalls: toolCalls.filter(Boolean), finishReason, rawTail, effortRejected };
+  return { content: full, streamed, httpTokens, toolCalls: toolCalls.filter(Boolean), finishReason, rawTail, effortRejected };
 }
 
 export interface CliStatus {

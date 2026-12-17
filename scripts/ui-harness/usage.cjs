@@ -22,6 +22,15 @@ const assert = require("node:assert/strict");
     const resetsAt = Math.floor(Date.now() / 1000) + 3600;
     const entry = event => [5, JSON.stringify(event)];
     const replay = {
+      stream_chat: [
+        [
+          entry({ choices: [{ delta: { content: "Reply with counts." }, finish_reason: "stop" }] }),
+          entry({ choices: [], usage: { prompt_tokens: 423, completion_tokens: 19, prompt_tokens_details: { cached_tokens: 0 } } }),
+          [5, "data: [DONE]"],
+        ],
+        [entry({ choices: [{ message: { content: "Partial counts." } }], usage: { prompt_tokens: 27, completion_tokens: -2 } })],
+        [entry({ choices: [{ message: { content: "No counts." } }], usage: { prompt_tokens: "unknown" } })],
+      ],
       claude_code: [[
         entry({ type: "rate_limit_event", rate_limit_info: { unifiedWindows: {
           five_hour: { utilization: 0.12, resetsAt }, seven_day: { utilization: 0.18, resetsAt: resetsAt + 86400 },
@@ -48,7 +57,7 @@ const assert = require("node:assert/strict");
         window.__HARNESS_CHATS__[0].model = "codex";
         window.__HARNESS_CHATS__.push(
           { id: "keyed", title: "Keyed chat", connectionId: "cc-key", messages: [], createdAt: Date.now() },
-          { id: "api", title: "API chat", connectionId: "conn-api", messages: [], createdAt: Date.now() }
+          { id: "api", title: "API chat", connectionId: "conn-api", messages: [{ role: "user", content: "Hello" }, { role: "assistant", content: "Hi!" }], createdAt: Date.now() }
         );
         const CHATS =`);
       await route.fulfill({ response, body });
@@ -58,13 +67,14 @@ const assert = require("node:assert/strict");
     const send = async text => {
       const box = page.getByLabel("Message Alter", { exact: true });
       await box.fill(text);
-      await box.press("Enter");
+      await page.getByRole("button", { name: "Send message", exact: true }).click();
     };
-    const check = async (title, expected, excluded) => {
+    const check = async (title, expected, excluded, counts) => {
       await page.getByText(title, { exact: true }).first().click();
       await send("/usage");
       await dialog.waitFor();
       const text = await dialog.innerText();
+      if (counts) assert.deepEqual(await dialog.locator("dd").allTextContents(), counts);
       for (const label of expected) assert(text.includes(label), text);
       for (const label of [...excluded, "API-equivalent cost", "context tokens", "$1.23"]) assert(!text.includes(label), text);
       await page.keyboard.press("Escape");
@@ -110,6 +120,20 @@ const assert = require("node:assert/strict");
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
     await check("Fix the login redirect", [expired, "No reading yet"], ["37% used", "Resets"]);
+    await page.getByText("API chat", { exact: true }).first().click();
+    const askApi = async answer => {
+      await send("Check " + answer.toLowerCase());
+      await page.getByText(answer, { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Send message", exact: true }).waitFor();
+    };
+    await askApi("Reply with counts.");
+    await check("API chat", ["Last request in this chat", "Input tokens", "Output tokens", "Cached input tokens"], ["Claude Code", "Codex", "% used"], ["423", "19", "0"]);
+    await check("Weekly report draft", ["Claude Code"], ["Last request in this chat", "Input tokens"]);
+    await page.getByText("API chat", { exact: true }).first().click();
+    await askApi("Partial counts.");
+    await check("API chat", ["Input tokens", "27"], ["Output tokens", "Cached input tokens", "423"]);
+    await askApi("No counts.");
+    await check("API chat", ["Usage limits are unavailable"], ["Input tokens", "Last request in this chat"]);
     assert.deepEqual(errors, []);
     console.log("Passed usage readings, reset times, keyboard dismissal, chat isolation and keeping readings after a restart.");
   } finally {

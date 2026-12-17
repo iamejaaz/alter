@@ -85,6 +85,8 @@ Settings, Connections, Delete connection. Chats that used it keep their history.
 
 Type `/usage` to see the latest five-hour and weekly limits for the selected Claude Code or Codex subscription. Reset times use your local clock. When a reset time passes, that percentage disappears until the provider sends a new reading. **No reading yet** means the provider hasn’t reported that limit yet. Alter keeps the last reading after a restart and shows when it was read. Some accounts only report a weekly limit.
 
-API key connections, including Claude Code with an API key, show that limits are unavailable. Opening the dialog makes no model call and adds nothing to chat history.
+For an OpenAI-compatible connection, `/usage` shows input, output and cached input tokens reported for the last completed request in this chat. One turn can include several requests when tools run. The counts cover only the latest request and omit values the server did not report.
+
+API connections without token counts and Claude Code with an API key show that limits are unavailable. Opening the dialog makes no model call and adds nothing to chat history.
 
 Opening another connection starts at the top of its form. Typing a model ID keeps your position.

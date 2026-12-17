@@ -1973,6 +1973,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             payload.push({ role: "assistant", content: partial });
             updateConversation(convId, (c) => ({
               ...c,
+          const httpUsage = result.httpTokens && activeSettings.activeConnectionId
+            ? { connectionId: activeSettings.activeConnectionId, model: activeSettings.model, tokens: result.httpTokens, readAt: Date.now() }
+            : undefined;
+          updateConversation(convId, c => c.httpUsage || httpUsage ? { ...c, httpUsage } : c);
               messages: [...c.messages.slice(0, -1), assistantMessage(partial), { role: "assistant", content: "" }],
             }));
           }
@@ -2667,6 +2671,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           ? { claudeSessionId: undefined, claudeAlterProfile: undefined } : {}),
         ...(isCodexUrl(conn.baseUrl) && !!c.codexAlterProfile !== !!conn.alterProfile
           ? { codexThreadId: undefined, codexAlterProfile: undefined } : {}),
+  const apiUsage = usageConnection && !isLocalAgentUrl(usageConnection.baseUrl) &&
+    active?.httpUsage?.connectionId === usageConnection.id && active.httpUsage.model === (active.model ?? usageConnection.model)
+    ? active.httpUsage : undefined;
       }));
     }
   };
@@ -4451,7 +4458,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       )}
 
       {showUsage && (
-        <UsageDialog provider={usageProvider} onClose={() => setShowUsage(false)} />
+        <UsageDialog provider={usageProvider} apiUsage={apiUsage} onClose={() => setShowUsage(false)} />
       )}
       <ConfirmHost />
 
