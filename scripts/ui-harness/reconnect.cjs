@@ -13,13 +13,22 @@ const { chromium } = require("playwright-core");
   try {
     await server.listen();
     browser = await chromium.launch();
-    for (const scenario of ["claude", "codex", "restart", "retry", "approval", "finished", "stopped", "profile", "stale"]) {
+    const authCases = {
+      github: ["GitHub returned 401. Sign in to continue.", "GitHub needs authentication."],
+      unknown: ["401 Unauthorized", "Authentication failed."],
+      login: ["Not logged in. Please run /login", "Claude Code isn't signed in."],
+      codexLogin: ["401 Unauthorized", "Codex isn't signed in."],
+    };
+    for (const scenario of ["claude", "codex", "restart", "retry", "approval", "finished", "stopped", "profile", "stale", "http", "httpQueue", ...Object.keys(authCases)]) {
       const page = await browser.newPage();
       const errors = [];
       page.on("pageerror", e => errors.push(e.message));
       page.setDefaultTimeout(9000);
-      const codex = scenario === "codex";
-      const attach = ["claude","codex"].includes(scenario);
+      const auth = authCases[scenario];
+      const signedOut = scenario === "login" || scenario === "codexLogin";
+      const http = scenario.startsWith("http");
+      const codex = scenario === "codex" || scenario === "codexLogin";
+      const attach = !!auth || ["claude","codex"].includes(scenario);
       const run = {
         convId:"chat-2", runId:scenario === "stale" ? "different" : "r1",
         provider:codex ? "codex" : "claude", startedAt:Date.now()-50000,
@@ -30,12 +39,16 @@ const { chromium } = require("playwright-core");
         { method:"item/agentMessage/delta", params:{itemId:"m",delta:"Original job finished."}},
         { method:"turn/completed", params:{turn:{status:"completed"}}},
       ] : [{type:"result",result:"Original job finished."}];
+      if (auth) result.splice(0, result.length, codex
+        ? {method:"turn/completed",params:{turn:{status:"failed",error:{message:auth[0]}}}}
+        : {type:"result",is_error:true,result:auth[0]});
       const events = result.map(line => [20, JSON.stringify(line)]);
       await page.route("**/@harness/boot.js", async route => {
         const response = await route.fetch();
         const body = (await response.text()).replace("const CHATS =", `
           const config = JSON.parse(localStorage.getItem("alter.settings"));
           config.connections.push({id:"cx",baseUrl:"codex://local",name:"Codex",model:"codex",apiKey:""});
+          config.connections.push({id:"web",baseUrl:"https://example.test/v1",name:"API",model:"test",apiKey:"sample"});
           config.mode = ${codex ? '"chat"' : '"auto"'};
           localStorage.setItem("alter.settings",JSON.stringify(config));
           localStorage.setItem("alter.inflight",'["chat-2"]');
@@ -44,14 +57,26 @@ const { chromium } = require("playwright-core");
           chat.messages = [{role:"user",content:"Check the report.",createdAt:123},{role:"assistant",content:"Partial result."}];
           chat.activeRun = {id:"r1",start:0,mode:"auto",connection:chat.connectionId,model:chat.model,
             retry:${scenario === "retry"},waiting:${scenario === "approval"}};
+          if (${http}) {
+            delete chat.activeRun;
+            Object.assign(chat,{connectionId:"web",model:"test"});
+            if (${scenario === "httpQueue"}) chat.queue = [{text:"Queued request"}];
+          }
           chat.taskSnapshot = {runId:"r1",tasks:[{id:"t1",desc:"Check the totals",status:"running",type:"agent"}]};
-          window.__HARNESS_REPLAY__ = {static:{local_runs:[${JSON.stringify(run)}]},claude_code:[${JSON.stringify(events)}],reattach_local_run:[${JSON.stringify(events)}]};
+          window.__HARNESS_REPLAY__ = {static:{local_runs:${JSON.stringify(http ? [] : [run])},cli_status:{installed:true,signedIn:${!signedOut}}},claude_code:[${JSON.stringify(events)}],reattach_local_run:[${JSON.stringify(events)}]};
           const CHATS =`).replace("const answers = {", 'const answers = { reattach_local_run: a => replay("reattach_local_run",a),');
         await route.fulfill({response,body});
       });
       await page.goto(server.resolvedUrls.local[0], { timeout: 60000 });
       await page.getByText("Weekly report draft",{exact:true}).first().click();
-      if (attach || scenario === "restart") {
+      if (http) {
+        await page.getByText(/Work was interrupted/).waitFor();
+        await page.getByText("Partial result.",{exact:true}).waitFor();
+        if (scenario === "httpQueue") await page.getByRole("button",{name:"Resume queue"}).waitFor();
+      } else if (auth) {
+        await page.getByText(auth[1]).first().waitFor();
+        assert.equal(await page.getByRole("button",{name:"Sign in",exact:true}).count(),Number(signedOut));
+      } else if (attach || scenario === "restart") {
         await page.getByText("Original job finished.",{exact:true}).waitFor();
         if (attach) assert.equal(await page.getByText("Partial result.",{exact:true}).count(),0);
       } else {
@@ -59,7 +84,7 @@ const { chromium } = require("playwright-core");
         await page.getByRole("button",{name:"Background tasks",exact:true}).click();
         await page.getByRole("heading",{name:/Stopped/}).waitFor();
       }
-      const commands = await page.evaluate(()=>window.__HARNESS_LOG__.filter(k=>["reattach_local_run","codex_chat","claude_code"].includes(k)));
+      const commands = await page.evaluate(()=>window.__HARNESS_LOG__.filter(k=>["reattach_local_run","codex_chat","claude_code","stream_chat"].includes(k)));
       assert.deepEqual(commands,attach ? ["reattach_local_run"] : scenario === "restart" ? ["claude_code"] : []);
       assert.deepEqual(errors,[]);
       console.log(scenario,"passed");

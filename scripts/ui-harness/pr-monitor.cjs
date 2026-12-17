@@ -23,6 +23,11 @@ const assert = require("node:assert/strict");
       const response = await route.fetch();
       const body = (await response.text()).replace("const CHATS =", `
         window.__HARNESS_CHATS__[1].prs = ["sample/app#17"];
+        window.__HARNESS_CHATS__[1].connectionId = "conn-cc";
+        if (location.search === "?hide" || location.search === "?merged") {
+          window.__HARNESS_CHATS__[1].queue = [{ autoFixPr: "sample/app#17", text: "Fix pending review" }];
+          if (location.search === "?hide") window.__HARNESS_CHATS__[1].queueHeld = "stopped";
+        }
         window.checks = [];
         const originalTimer = window.setTimeout;
         window.setTimeout = (fn, ms, ...args) => originalTimer(fn, ms === 45000 ? 150 : ms, ...args);
@@ -48,7 +53,7 @@ const assert = require("node:assert/strict");
           if(cmd === "pr_meta") {
             return args.refs.map(key => ({
               key, number: 17, repo: "sample/app", branch: "test", headSha: "same",
-              state: "OPEN", ci: "passing", ciPassed: 1, ciTotal: 1, additions: 124, deletions: 62, threads: 2, events: window.checks
+              state: location.search === "?merged" ? "MERGED" : "OPEN", ci: "passing", ciPassed: 1, ciTotal: 1, additions: 124, deletions: 62, threads: 2, events: window.checks
             }));
           }
         `);
@@ -88,6 +93,15 @@ const assert = require("node:assert/strict");
     await button("Remove queued message").waitFor();
     assert.equal(await button("Remove queued message").count(), 1);
     assert.equal(await page.getByText("Interrupt and send").count(), 0);
+    await toggle.click();
+    const autoFix = panel.getByLabel("Auto-fix CI & address comments");
+    if (!await autoFix.isVisible()) await panel.getByTitle("1/1 checks passed").click();
+    await autoFix.uncheck();
+    await button("Remove queued message").waitFor({ state: "detached" });
+    await autoFix.check();
+    await page.evaluate(() => window.checks.push("new-review"));
+    await button("Remove queued message").waitFor();
+    await toggle.click();
     await box.fill(followUp);
     await button("Send while running").click();
     await user.getByText(followUp, { exact: true }).waitFor();
@@ -99,6 +113,17 @@ const assert = require("node:assert/strict");
     assert.match(runs[1].prompt, /gh pr checks/);
     await page.evaluate(() => window.checks.push("new-reply-same-head"));
     await page.waitForFunction(() => window.__HARNESS_FOLLOW_UP__.runs.length === 3);
+    await page.goto(server.resolvedUrls.local[0] + "?hide");
+    await chat("Weekly report draft");
+    await button("Remove queued message").waitFor();
+    await button("Pull requests").click();
+    await button("Hide pull request #17").click();
+    await button("Remove queued message").waitFor({ state: "detached" });
+    await page.goto(server.resolvedUrls.local[0] + "?merged");
+    await chat("Weekly report draft");
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem("alter.prWatch"))["sample/app#17"].autoFix === false);
+    await button("Remove queued message").waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => window.__HARNESS_FOLLOW_UP__.runs.length), 0);
     assert.deepEqual(errors, []);
     console.log("Inactive chat, same-head feedback, direct follow-up and deferred Auto-fix passed");
   } finally {

@@ -113,6 +113,8 @@ The status line and sidebar show short actions such as “Running a command”. 
 
 A turn has no step or time limit, for Claude Code, Codex and HTTP models alike. It runs until the model is done or you press Stop. Long HTTP model runs may take many tool steps, but they are supported; the UI does not require switching to Claude Code. For HTTP models Alter also:
 
+If Alter restarts during an API request and cannot verify its previous permissions, it keeps partial replies and pauses queued work for review. Check the last steps before continuing. When a tool needs a login, check that service first. Alter checks the selected local profile before asking you to sign in to the model again.
+
 - shortens older tool outputs and removes older call/result groups when needed, keeping at least the latest eight outputs
 - runs repeated status checks again so changes on a remote server are visible. Periodic checkpoints ask for progress and a next action
 - continues a response cut off at the output limit up to three times
@@ -268,7 +270,7 @@ Open the right panel from the chat header to see linked pull requests, agents an
 
 Click **×** to hide a pull request immediately in this chat. The remaining rows and count update even while GitHub is loading. The pull request stays open on GitHub if it was open before.
 
-**Auto-fix CI & address comments** watches an open PR in the chat where you enabled it. Alter checks again 45 seconds after each poll while the app is running, even if you switch chats. It looks for failed checks, review requests for changes, new discussion comments and replies on unresolved threads. It ignores your own comments. Each poll reads up to the latest 100 discussions, reviews and threads per PR. If several chats share an older watch, select **Use this chat for Auto-fix** to choose where fixes run.
+**Auto-fix CI & address comments** watches an open PR in the chat where you enabled it. Turning off Auto-fix, hiding the PR or closing it cancels pending fixes. Work that has already started continues. Alter checks again 45 seconds after each poll while the app is running, even if you switch chats. It looks for failed checks, review requests for changes, new discussion comments and replies on unresolved threads. It ignores your own comments. Each poll reads up to the latest 100 discussions, reviews and threads per PR. If several chats share an older watch, select **Use this chat for Auto-fix** to choose where fixes run.
 
 New feedback can trigger another pass on the same commit. While the chat is busy, Alter groups pending work for that PR into one queue entry. You can still send a normal follow-up during research. Hide a PR to stop monitoring it in that chat. Remove a pending fix with **×**.
 

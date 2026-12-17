@@ -203,6 +203,7 @@ import {
   claudeCodeChat,
   claudeInterrupt,
   cliLogin,
+  cliStatus,
   codexChat,
   codexInterrupt,
   codexModels,
@@ -724,14 +725,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const uncertain = saved && !stopped && (!compatible || !runs || !run || run.status !== "interrupted" ||
           saved.waiting || saved.retry || original?.hidden || original?.peerPrompt || c.bridge || c.routineId || c.followUps?.length);
         const limited = scheduled.some(item => item.convId === id && item.resume);
-        if (uncertain && !limited) setConvError(id, "The previous run ended without a confirmed reply. Check its last steps before sending another message.");
+        const unverified = !saved && !run;
+        if (unverified) setConvError(id, "Work was interrupted. Check the last steps and connection, then send a message if you want to continue.");
+        else if (uncertain && !limited) setConvError(id, "The previous run ended without a confirmed reply. Check its last steps before sending another message.");
         updateConversation(id, chat => {
           const msgs = chat.messages.filter(m => !(m.role === "assistant" && !m.content && !m.peer && !m.handoff));
           const request = [...msgs].reverse().find(m => m.role === "user");
-          const resume = (compatible && run?.status === "interrupted" || (!saved && !run && !isLocalAgentUrl(selected.baseUrl))) &&
+          const resume = compatible && run?.status === "interrupted" &&
             !uncertain && !limited && !chat.queue?.length && request &&
             !request.failed && request.content !== RESUME_TEXT && !request.peerPrompt && !request.hidden;
           return { ...chat, activeRun: undefined, messages: msgs,
+            queueHeld: unverified && chat.queue?.length ? "stopped" : chat.queueHeld,
             queue: resume ? [{ text: RESUME_TEXT, attachments: request.attachments?.filter(a => a.kind === "image") }] : chat.queue };
         });
       }
@@ -1156,12 +1160,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   // Turn raw provider errors into plain-English guidance.
   const errText = (e: unknown) => humanizeError(e instanceof Error ? e.message : String(e).replace(/^Error:\s*/, ""));
-  const humanizeError = (raw: string): string => {
-    if (
-      isLocalAgentUrl(settings.baseUrl) &&
-      /\/login|not (signed|logged) in|isn't signed in|sign in|log in|invalid api key|oauth|access token|\b401\b|unauthor/i.test(raw)
-    )
-      return `${isCodexUrl(settings.baseUrl) ? "Codex" : "Claude Code"} isn't signed in, or its login expired. Sign in to continue.`;
+  const loginError = (url: string) => `${isCodexUrl(url) ? "Codex" : "Claude Code"} isn't signed in. Sign in to continue.`;
+  const localError = async (raw: string, target: Settings, alterProfile: boolean) => {
+    if (!/\/login|not (signed|logged) in|isn't signed in|sign in|log in|invalid api key|oauth|access token|\b401\b|unauthor|authentication/i.test(raw))
+      return humanizeError(raw, target);
+    if (/\bgithub\b|\bgh auth\b/i.test(raw)) return "GitHub needs authentication. Check your GitHub sign-in and repository access, then retry.";
+    if (/\bgitlab\b/i.test(raw)) return "GitLab needs authentication. Check your GitLab sign-in and project access, then retry.";
+    if (/\b(mcp|connector|tool)\b/i.test(raw)) return "A tool needs authentication. Check the tool’s connection, then retry.";
+    if (target.apiKey) return "Authentication failed. Check the API key for this connection in Settings.";
+    const status = await cliStatus(isCodexUrl(target.baseUrl) ? "codex" : "claude", alterProfile).catch(() => null);
+    if (status?.installed && status.signedIn === false) return loginError(target.baseUrl);
+    return "Authentication failed. Check the service used in the last step and its connection, then retry.";
+  };
+  const humanizeError = (raw: string, settings: Settings = settingsFor(activeId ?? undefined)): string => {
     if (limitNotice.test(raw.trim())) return raw.trim();
     if (!isClaudeCodeUrl(settings.baseUrl) && /(?:session|usage|weekly) limit|limit reached/i.test(raw)) return raw;
     const limit = raw.match(/(?:session|usage)\s+limit[^\n.]*?(resets?[^\n.]*)/i);
@@ -1865,9 +1876,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             outcome = "limited";
             scheduleRecovery(msg.trim(), true);
           }
-          setConvError(convId, humanizeError(msg));
+          const explanation = await localError(msg, settings, alterProfile);
+          if (controller.signal.aborted || interruptsRef.current[convId]) return;
+          setConvError(convId, explanation);
           if (room) bridgeRounds.current.delete(room);
-          if (!opts?.onPeerReply) markFailed(convId, humanizeError(msg));
+          if (!opts?.onPeerReply) markFailed(convId, explanation);
           else updateConversation(convId, (c) => ({ ...c, messages: c.messages.filter((m, i) => i !== c.messages.length - 1 || !!m.content) }));
         }
       } finally {
@@ -2169,8 +2182,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     } catch (e: unknown) {
       const msg = typeof e === "string" ? e : (e as Error)?.message ?? String(e);
       if (!controller.signal.aborted && !interruptsRef.current[convId]) {
-        setConvError(convId, humanizeError(msg));
-        markFailed(convId, humanizeError(msg));
+        setConvError(convId, humanizeError(msg, activeSettings));
+        markFailed(convId, humanizeError(msg, activeSettings));
       }
     } finally {
       endStream();
@@ -2204,8 +2217,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   // Auto-send queued messages once their conversation finishes generating.
   useEffect(() => {
     const ready = conversations.find((c) => {
-      if (recovering.includes(c.id) || !c.queue?.length || streamingIds.includes(c.id) || abortsRef.current[c.id]) return false;
+      if (c.queueHeld || recovering.includes(c.id) || !c.queue?.length || streamingIds.includes(c.id) || abortsRef.current[c.id]) return false;
+      const pr = c.queue[0].autoFixPr;
+      if (pr && !prMonitor.metas.some(p => p.key === pr && p.state === "OPEN")) return false;
       if (c.connectionId && !settings.connections?.some((conn) => conn.id === c.connectionId)) return false;
+    const stale = conversations.find(c => c.queue?.some(q => q.autoFixPr && prMonitor.owners.get(q.autoFixPr) !== c.id));
+    if (stale) {
+      updateConversation(stale.id, c => {
+        const queue = c.queue?.filter(q => !q.autoFixPr || prMonitor.owners.get(q.autoFixPr) === c.id);
+        return { ...c, queue: queue?.length ? queue : undefined, queueHeld: queue?.length ? c.queueHeld : undefined };
+      });
+      return;
+    }
       const target = settingsFor(c.id);
       return isLocalAgentUrl(target.baseUrl) || !!((target.apiKey || isLoopbackEndpoint(target.baseUrl)) && target.model && target.baseUrl);
     });
@@ -2213,7 +2236,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const [next, ...rest] = ready.queue;
     updateConversation(ready.id, (c) => ({ ...c, queue: rest.length ? rest : undefined }));
     void send({ ...next, title: ready.bridge ? ready.title : undefined, targetConvId: ready.id });
-  }, [streamingIds, conversations, settings, recovering]);
+  }, [streamingIds, conversations, settings, recovering, prMonitor.watch, prMonitor.metas]);
 
   useEffect(() => {
     let cancelled = false;
@@ -3759,11 +3782,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     Top up
                   </button>
                 )}
-                {/Sign in to continue/.test((activeId && convErrors[activeId]) || error || "") && (
+                {usageProvider && usageConnection && activeId && convErrors[activeId] === loginError(usageConnection.baseUrl) && (
                   <button
                     disabled={signingIn}
                     onClick={async () => {
-                      const kind = isCodexUrl(settings.baseUrl) ? "codex" : "claude";
+                      const kind = isCodexUrl(usageConnection.baseUrl) ? "codex" : "claude";
                       setSigningIn(true);
                       try {
                         await cliLogin(kind, !!usageConnection?.alterProfile);

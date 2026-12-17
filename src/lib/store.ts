@@ -49,6 +49,7 @@ export interface Conversation {
   followUps?: { id: string; runId: string; text: string; quote?: string; createdAt: number; uncertain?: boolean }[];
   queue?: { autoFixPr?: string; text: string; quote?: string; display?: string; attachments?: Attachment[] }[];
   id: string;
+  queueHeld?: "limit" | "stopped";
   title: string;
   messages: Message[];
   createdAt: number;
