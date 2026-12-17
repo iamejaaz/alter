@@ -113,9 +113,11 @@ If the provider doesn't give a reliable reset time or the retry hits another lim
 
 After 15 minutes without a progress update in the open Claude Code or Codex chat, Alter checks the local run every minute. **Check status** checks again immediately. An open run can still be waiting on a tool. Alter never stops or repeats work just because it is quiet. While a background task runs or a question needs your answer, its controls stay visible instead.
 
-If Alter restarts during an API request and cannot verify its previous permissions, it keeps partial replies and pauses queued work for review. Check the last steps before continuing. When a tool needs a login, check that service first. Alter checks the selected local profile before asking you to sign in to the model again.
+The status line and sidebar show short actions such as “Running a command”. Click the task name or running task count above the composer to open or close task details. The timer shows total elapsed time. Alter asks agents to batch file searches. If Claude exits while another process keeps its output open, the chat reports the interruption so you can resume. Expand the activity summary in chat to see the individual steps and command excerpts.
 
 When a local task is interrupted by a restart, pending messages wait for **Resume queue**. A scheduled usage retry still releases the queue when it succeeds.
+
+If Alter restarts during an API request and cannot verify its previous permissions, it keeps partial replies and pauses queued work for review. Check the last steps before continuing. When a tool needs a login, check that service first. Alter checks the selected local profile before asking you to sign in to the model again.
 
 A turn has no step or time limit, for Claude Code, Codex and HTTP models alike. It runs until the model is done or you press Stop. Long HTTP model runs may take many tool steps, but they are supported; the UI does not require switching to Claude Code. For HTTP models Alter also:
 
@@ -146,9 +148,9 @@ Choose **+** and **Send later** to schedule the typed message.
 
 When Claude Code or Codex reports context compaction, the chat shows “Compacting context” while earlier messages are summarized. This does not count as a tool step.
 
-`/compact` asks a model to summarize the chat (goal, decisions, facts with paths, what changed, what is open), adds the summary to the chat, and starts a fresh Claude Code or Codex session. The next turn starts from that summary. Summaries on the same connection include recent tool evidence, such as test failures and plan updates. When a different connection writes the summary, Alter leaves out tool excerpts. The summary is written by the chat's own connection, or by Claude Code (Sonnet) when the chat runs on Codex.
-
 Wait for the current turn to finish before using `/compact`. If you send a new message while a summary is being prepared, Alter keeps the new conversation intact and discards the outdated summary.
+
+`/compact` asks a model to summarize the chat (goal, decisions, facts with paths, what changed, what is open), adds the summary to the chat, and starts a fresh Claude Code or Codex session. The next turn starts from that summary. Summaries on the same connection include recent tool evidence, such as test failures and plan updates. When a different connection writes the summary, Alter leaves out tool excerpts. The summary is written by the chat's own connection, or by Claude Code (Sonnet) when the chat runs on Codex.
 
 HTTP chats compact on their own: when the history passes 70% of the model's context window, Alter summarizes the earlier part before sending, and only the summary and the newer messages go to the model.
 
@@ -279,6 +281,8 @@ Each row shows the repository, PR number and title. Click the title to open GitH
 Click **×** to hide a pull request immediately in this chat. The remaining rows and count update even while GitHub is loading. The pull request stays open on GitHub if it was open before.
 
 **Auto-fix CI & address comments** watches an open PR in the chat where you enabled it. Turning off Auto-fix, hiding the PR or closing it cancels pending fixes. Work that has already started continues. Alter checks again 45 seconds after each poll while the app is running, even if you switch chats. It looks for failed checks, review requests for changes, new discussion comments and replies on unresolved threads. It ignores your own comments. Each poll reads up to the latest 100 discussions, reviews and threads per PR. If several chats share an older watch, select **Use this chat for Auto-fix** to choose where fixes run.
+
+Pressing **Stop** pauses Auto-fix in that chat even if the queue is empty. Alter still collects feedback. Select **Resume Auto-fix** or, if work is waiting, **Resume queue**.
 
 New feedback can trigger another pass on the same commit. While the chat is busy, Alter groups pending work for that PR into one queue entry. You can still send a normal follow-up during research. Hide a PR to stop monitoring it in that chat. Remove a pending fix with **×**.
 

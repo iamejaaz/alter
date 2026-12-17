@@ -2230,11 +2230,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   sendRef.current = send;
 
+  const watchedChats = new Set(prMonitor.owners.values());
   const stop = () => {
     if (!activeId) return;
     streamCtlsRef.current[activeId]?.abort();
     abortsRef.current[activeId]?.abort();
-    updateConversation(activeId, c => c.queue?.length ? { ...c, queueHeld: "stopped" } : c);
+    updateConversation(activeId, c => c.queue?.length || watchedChats.has(c.id) ? { ...c, queueHeld: "stopped" } : c);
     for (const ask of asks[activeId] ?? []) void answerAsk(activeId, ask, { behavior: "deny", message: "The user stopped the turn." });
     setAsks((a) => ({ ...a, [activeId]: [] }));
   };
@@ -2254,11 +2255,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   // Auto-send queued messages once their conversation finishes generating.
   useEffect(() => {
+    const unmonitored = conversations.find(c => c.queueHeld === "stopped" && !c.queue?.length && !watchedChats.has(c.id));
+    if (unmonitored) {
+      updateConversation(unmonitored.id, c => c.queue?.length ? c : { ...c, queueHeld: undefined });
+      return;
+    }
     const stale = conversations.find(c => c.queue?.some(q => q.autoFixPr && prMonitor.owners.get(q.autoFixPr) !== c.id));
     if (stale) {
       updateConversation(stale.id, c => {
         const queue = c.queue?.filter(q => !q.autoFixPr || prMonitor.owners.get(q.autoFixPr) === c.id);
-        return { ...c, queue: queue?.length ? queue : undefined, queueHeld: queue?.length ? c.queueHeld : undefined };
+        return { ...c, queue: queue?.length ? queue : undefined, queueHeld: queue?.length || (c.queueHeld === "stopped" && watchedChats.has(c.id)) ? c.queueHeld : undefined };
       });
       return;
     }
@@ -2873,9 +2879,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const compactChat = async () => {
     if (!active) return;
     const id = active.id;
+    if (activeStreaming || recovering.includes(id) || abortsRef.current[id]) {
+      setConvInfo(id, "Run /compact after this turn finishes.");
+      return;
+    }
     setConvInfo(id, "Compacting context · This can take a few minutes");
     try {
       const summary = await summarizeChat(active);
+      const current = convsRef.current.find(c => c.id === id);
+      if (!current || current.messages !== active.messages || abortsRef.current[id]) {
+        setConvInfo(id, "The chat changed before the summary was ready. Run /compact again.");
+        return;
+      }
       updateConversation(id, (c) => ({ ...c, claudeSessionId: undefined, codexThreadId: undefined, lastTokens: undefined, messages: [...c.messages, summaryMessage(summary)] }));
       setConvInfo(id, "");
     } catch (e) {
@@ -2914,18 +2929,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ...(claudeCodeActive
       ? claudeSkills
           .filter((cs) => !builtInCommands.has(cs.name.toLowerCase()) && !commands.includes(cs.name.toLowerCase()))
-    if (activeStreaming || recovering.includes(id) || abortsRef.current[id]) {
-      setConvInfo(id, "Run /compact after this turn finishes.");
-      return;
-    }
           .map((cs) => ({
             cmd: "/" + cs.name,
             desc: (cs.description || "Claude Code skill").slice(0, 90),
-      const current = convsRef.current.find(c => c.id === id);
-      if (!current || current.messages !== active.messages || abortsRef.current[id]) {
-        setConvInfo(id, "The chat changed before the summary was ready. Run /compact again.");
-        return;
-      }
             skill: true,
           }))
       : []),
@@ -3049,6 +3055,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         .join(" ")
         .slice(0, 280);
       const parentId = c.parentId;
+      if (convInfos[parentId]?.startsWith("Handed off:")) setConvInfo(parentId, null);
       updateConversation(c.id, (x) => ({ ...x, handoffDone: true }));
       updateConversation(parentId, (p) => ({
         ...p,
@@ -3090,7 +3097,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const conn = settings.connections?.find((k) => k.id === c.connectionId);
     if (!conn) return stop("Choose a connection in this chat before turning on auto reply.");
     try {
-      if (convInfos[parentId]?.startsWith("Handed off:")) setConvInfo(parentId, null);
       let source: Message | undefined;
       let reply = "";
       if (isLocalAgentUrl(conn.baseUrl)) {
@@ -3703,6 +3709,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </div>}
                 </div>;
               })}
+              {active?.queueHeld === "stopped" && !active.queue?.length && watchedChats.has(active.id) && (
+                <div role="status" className="flex items-center justify-between gap-2 text-xs text-[var(--txt-dim)]">
+                  PR Auto-fix paused
+                  <button className="min-h-6 text-[var(--txt)] underline" onClick={() => updateConversation(active.id, c => ({ ...c, queueHeld: undefined }))}>Resume Auto-fix</button>
+                </div>
+              )}
               {activeId &&
                 (active?.queue ?? []).map((q, k) => (
                   <div key={`q${k}`} className="flex justify-end animate-fade-up">
@@ -3721,7 +3733,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             aria-label="Remove queued message"
                             title="Remove"
                             onClick={() =>
-                              updateConversation(activeId, (c) => ({ ...c, queueHeld: c.queue?.length === 1 ? undefined : c.queueHeld, queue: c.queue?.filter((_, i) => i !== k) }))
+                              updateConversation(activeId, (c) => ({ ...c, queueHeld: c.queue?.length === 1 && !(c.queueHeld === "stopped" && watchedChats.has(c.id)) ? undefined : c.queueHeld, queue: c.queue?.filter((_, i) => i !== k) }))
                             }
                             className={compactAction}
                           >
@@ -3941,6 +3953,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   key={ask.id}
                   ask={ask}
                   onAnswer={(response) => {
+                    lastProgress.current.set(active.id, Date.now());
                     void answerAsk(active.id, ask, response);
                     setAsks((a) => ({ ...a, [active.id]: (a[active.id] ?? []).filter((x) => x.id !== ask.id) }));
                   }}
@@ -3958,7 +3971,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     <button onClick={() => setPlanOpen((v) => !v)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
                       <span className="shrink-0 text-[var(--txt)]">
                         Plan · {done}/{plan.length}
-                    lastProgress.current.set(active.id, Date.now());
                       </span>
                       {blocked > 0 && <span className="shrink-0 text-amber-400">{blocked} blocked</span>}
                       {now && done < plan.length && (
@@ -4047,6 +4059,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               const job = jobs[active.id];
               const ask = asks[active.id]?.[0];
               const status = ask ? (ask.questions ? "Waiting for your answer" : "Waiting for approval") : job?.step || "Thinking";
+              const quiet = !ask && !runningTasks && now - (lastProgress.current.get(active.id) ?? job?.since ?? now) >= 15 * 60000;
               const showRunning = !ask && runningTasks > 0 && /^(Thinking|Running background task|Agent working|(?:Task|Agent) (?:finished|stopped|failed))$/.test(status);
               const running = showRunning && runningTasks === 1 ? tasks.find(t => t.status === "running") : undefined;
               const description = running?.step || running?.desc || "";
@@ -4064,13 +4077,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         className="flex max-w-full items-center gap-1 rounded hover:text-[var(--txt)]"
                         aria-label={tasksOpen ? "Hide task details" : "Show task details"}
                         aria-expanded={tasksOpen}
-              const quiet = !ask && !runningTasks && now - (lastProgress.current.get(active.id) ?? job?.since ?? now) >= 15 * 60000;
                         aria-controls={tasksOpen ? "background-tasks" : undefined}
                         onClick={() => showTasks(!tasksOpen)}
                       >
                         <span className="truncate">{taskLabel}</span>
                         <span aria-hidden="true" className={tasksOpen ? "rotate-90" : ""}><IconChevronRight /></span>
                       </button>
+                    ) : quiet && active.activeRun ? (
+                      <RunCheck key={active.activeRun.id} convId={active.id} runId={active.activeRun.id} phase={status} />
                     ) : status === "Compacting context" ? (
                       <div role="status" aria-live="polite">Compacting context <span className="text-[var(--txt-faint)]">· This can take a few minutes</span></div>
                     ) : <div role="status" aria-live="polite" className="truncate" title={status}>{status}</div>}
@@ -4088,8 +4102,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     <div key={a.id} className="relative group">
                       {a.kind === "image" ? (
                         <AttachmentImage
-                    ) : quiet && active.activeRun ? (
-                      <RunCheck key={active.activeRun.id} convId={active.id} runId={active.activeRun.id} phase={status} />
                           a={a}
                           onPreview={setPreview}
                           className="h-14 w-14 rounded-lg object-cover border border-[var(--bd)] cursor-zoom-in hover:opacity-90 transition-opacity"
