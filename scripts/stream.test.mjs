@@ -28,7 +28,7 @@ const turn = (status, error) => ({ method: "turn/completed", params: { turn: { s
 const claude = { type: "assistant", message: { content: [{ type: "text", text: "Hello" }] } };
 const result = { type: "result", result: "Hello" };
 
-function check(provider, name, lines, expected, { painted, offline, cancelled, useTools = true, mode, phases, steps, delayed, readings, apiKey } = {}) {
+function check(provider, name, lines, expected, { painted, offline, cancelled, useTools = true, mode, phases, steps, delayed, readings, apiKey, limitMessage } = {}) {
   test(`${provider} · ${name}`, { timeout: 2000 }, async () => {
     const api = {};
     let lastText = "";
@@ -81,6 +81,7 @@ function check(provider, name, lines, expected, { painted, offline, cancelled, u
     else if (typeof expected === "string") {
       const result = await run[provider]();
       assert.equal(result.content, expected);
+      if (provider === "claude") assert.equal(result.limitMessage, limitMessage);
       if (provider !== "http") assert.equal(result.interrupted, lines.some((line) => line.type === "alter_interrupted" || line.params?.turn?.status === "interrupted"));
     }
     else assert.deepEqual((await run[provider]()).toolCalls, expected);
@@ -253,6 +254,38 @@ const quota = (primary, secondary, limitId = "codex") => ({
 });
 const five = { windowDurationMins: 300, usedPercent: 27, resetsAt: reset };
 const week = { windowDurationMins: 10080, usedPercent: 63, resetsAt: reset + 1 };
+for (const notice of [
+  "You've hit your 5-hour limit • resets 3pm",
+  "You’ve hit your weekly limit - resets Friday",
+  "You've hit your session limit·reset 10am",
+]) {
+  const quote = "Example:\n\n" + notice;
+  check("claude", "retain partial output for " + notice, [claude, { ...result, result: notice }], "Hello\n\n" + notice, { limitMessage: notice });
+  check("claude", "quoted notice stays ordinary text " + notice, [{ ...result, result: quote }], quote);
+}
+check("claude", "a rejected weekly quota does not look like a five-hour reset", [
+  { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "seven_day", resetsAt: reset } },
+  { type: "result", is_error: true, result: "Usage limit reached" },
+], /Usage limit reached/, { readings: [[true, undefined, { percent: 100, resetsAt: reset * 1000 }]] });
+const rejectedWindow = { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt: reset } };
+const opaqueFailure = { type: "result", is_error: true, result: "Try again later" };
+check("claude", "an explicit five-hour rejection identifies an opaque failure", [
+  rejectedWindow, opaqueFailure,
+], /5-hour usage limit reached/, { readings: [[true, { percent: 100, resetsAt: reset * 1000 }, undefined]] });
+check("claude", "a recovered quota does not classify later failures", [
+  rejectedWindow, { type: "rate_limit_event", rate_limit_info: { status: "allowed" } }, opaqueFailure,
+], /^Error: Try again later$/);
+check("claude", "a successful result after a rejection is still successful", [rejectedWindow, result], "Hello");
+check("codex", "structured usage limit retains the provider reason", [
+  turn("failed", { codexErrorInfo: "usageLimitExceeded", message: "Try again later" }),
+], /Usage limit reached.*Try again later/);
+check("codex", "structured quota failure survives the native stream error", [
+  turn("failed", { codexErrorInfo: "usageLimitExceeded", message: "Try again later" }),
+  "alter_stream_error:Try again later",
+], /Usage limit reached/, { delayed: true });
+check("codex", "unrelated errors remain ordinary failures", [
+  turn("failed", { codexErrorInfo: "other", message: "Try again later" }),
+], /^Error: Try again later$/);
 check("claude", "session and weekly utilization reported as fractions", [windows, claude, result], "Hello", {
   readings: [[true, { percent: 0, resetsAt: reset * 1000 }, { percent: 78.3, resetsAt: (reset + 1) * 1000 }]],
 });

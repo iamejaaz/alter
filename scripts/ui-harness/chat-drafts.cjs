@@ -146,7 +146,7 @@ const assert = require("node:assert/strict");
     await remove.waitFor();
     await box.fill("demo stream");
     await box.press("Enter");
-    await page.getByTitle("Stop and clear queue (Esc)").waitFor();
+    await page.getByTitle("Stop and pause queue (Esc)").waitFor();
     await page.getByRole("status").filter({ hasText: "Writing response" }).waitFor();
     await box.fill("Queued question");
     await attach();

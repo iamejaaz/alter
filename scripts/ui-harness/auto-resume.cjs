@@ -13,27 +13,50 @@ const assert = require("node:assert/strict");
   try {
     await server.listen();
     browser = await chromium.launch();
-    for (const scenario of ["claude", "codex", "cancel", "switch", "manual", "wake", "expired", "mode", "second-limit"]) {
-      const page = await browser.newPage();
+    for (const scenario of [
+      "claude", "codex", "claude-reload", "codex-reload", "claude-text", "claude-partial", "claude-weekly", "codex-no-reset",
+      "cancel", "switch", "manual", "send-now", "wake", "expired", "mode", "second-limit", "nearby",
+      "queue-reload", "stop-reload", "profile-reload", "codex-profile-reload",
+    ]) {
+      const page = await browser.newPage({ timezoneId: "Asia/Calcutta" });
+      const start = Date.parse("2026-12-16T15:10:00+05:30");
+      await page.clock.setFixedTime(start);
       page.setDefaultTimeout(15000);
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
-      const codex = scenario === "codex";
+      const codex = scenario.startsWith("codex");
+      const reload = scenario.endsWith("-reload");
+      const queued = scenario === "queue-reload" || scenario === "stop-reload";
+      const changeProfile = scenario.endsWith("profile-reload");
       const cmd = codex ? "codex_chat" : "claude_code";
       const entry = data => [2, JSON.stringify(data)];
-      const resetsAt = Math.floor(Date.now() / 1000) + 600;
+      const resetsAt = start / 1000 + 600;
+      const reminder = { id: "nearby", convId: "chat-2", text: "Unrelated reminder", at: resetsAt * 1000 + 65000 };
+      const sessionId = "session-" + scenario;
       const capped = codex ? [
         entry({ method: "account/rateLimits/updated", params: { rateLimits: { limitId: "codex", primary: { windowDurationMins: 300, usedPercent: 100, resetsAt } } } }),
-        entry({ method: "turn/completed", params: { turn: { status: "failed", error: { message: "You've hit your usage limit." } } } }),
+        entry({ method: "turn/completed", params: { turn: { status: "failed", error: { message: "You've hit your usage limit.", codexErrorInfo: "usageLimitExceeded" } } } }),
       ] : [
         entry({ type: "rate_limit_event", rate_limit_info: { unifiedWindows: { five_hour: { utilization: 1, resetsAt } } } }),
         entry({ type: "result", result: "You've hit your 5-hour limit · resets 3:20pm (Asia/Calcutta)" }),
       ];
+      if (scenario === "claude-text") capped.splice(0, 2,
+        entry({ type: "result", subtype: "error_during_execution", is_error: true,
+          result: "You've hit your 5-hour limit • resets 3:20pm (Asia/Calcutta)" }));
+      if (scenario === "claude-partial") capped.unshift(
+        entry({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Checkpoint reached." } } }));
+      if (scenario === "claude-weekly") capped.splice(0, 2,
+        entry({ type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "seven_day", resetsAt,
+          unifiedWindows: { five_hour: { utilization: 1, resetsAt } } } }),
+        entry({ type: "result", is_error: true, result: "You've hit your usage limit." }));
+      if (scenario === "codex-no-reset") capped.shift();
+      if (reload) capped.unshift(entry(codex ? { type: "alter_thread", thread_id: sessionId }
+        : { type: "system", subtype: "init", session_id: sessionId }));
       const success = codex ? [
         entry({ method: "item/agentMessage/delta", params: { itemId: "m", delta: "Research complete." } }),
         entry({ method: "turn/completed", params: { turn: { status: "completed" } } }),
       ] : [entry({ type: "result", result: "Research complete." })];
-      const checkCompaction = scenario === "claude" || codex;
+      const checkCompaction = scenario === "claude" || scenario === "codex";
       if (checkCompaction) {
         const phase = start => codex
           ? { method: start ? "item/started" : "item/completed", params: { item: { type: "contextCompaction", id: "summary" } } }
@@ -41,16 +64,38 @@ const assert = require("node:assert/strict");
         capped.unshift(entry(phase(true)), [1500, JSON.stringify(phase(false))]);
       }
       const replay = { [cmd]: [capped, scenario === "second-limit" ? capped.map(([ms,line]) => [ms,line.replace(String(resetsAt), String(resetsAt+900))]) : success] };
+      if (queued) replay[cmd].push([entry({ type: "result", result: "Queued task complete." })]);
       await page.route("**/@harness/boot.js", async route => {
         const response = await route.fetch();
         const body = (await response.text()).replace("const CHATS =", `
-          localStorage.removeItem("alter.scheduled");
+          window.calls = JSON.parse(sessionStorage.calls || "[]");
+          if (!window.calls.length) localStorage.setItem("alter.scheduled", JSON.stringify(${scenario === "nearby" ? JSON.stringify([reminder]) : "[]"}));
           window.__HARNESS_REPLAY__ = ${JSON.stringify(replay)};
+          window.__HARNESS_REPLAY__["${cmd}"].splice(0, window.calls.length);
+          if (${queued} && !window.calls.length) {
+            window.__HARNESS_REPLAY__["${cmd}"][0][1][0] = new Promise(resolve => window.release = resolve);
+          }
           const settings = JSON.parse(localStorage.getItem("alter.settings"));
-          settings.connections.push({ id: "cx", baseUrl: "codex://local", name: "Codex", model: "codex", apiKey: "" });
+          if (!settings.connections.some(c => c.id === "cx")) settings.connections.push({ id: "cx", baseUrl: "codex://local", name: "Codex", model: "codex", apiKey: "" });
+          if (${changeProfile} && sessionStorage.savedChat) {
+            const { connectionId } = JSON.parse(sessionStorage.savedChat);
+            settings.connections.find(c => c.id === connectionId).alterProfile = true;
+          }
           localStorage.setItem("alter.settings", JSON.stringify(settings));
           if (${codex}) Object.assign(window.__HARNESS_CHATS__[1], {connectionId:"cx",model:"codex"});
-          const CHATS =`);
+          if (sessionStorage.savedChat) window.__HARNESS_CHATS__[1] = JSON.parse(sessionStorage.savedChat);
+          const CHATS =`).replace("log.push(cmd);", `
+          log.push(cmd);
+          if (cmd === "plugin:event|listen" && args.event === "alter://tick") window.tick = callbacks.get(args.handler);
+          if (cmd === "save_conversations") {
+            for (const [id, data] of args.changed) if (id === window.__HARNESS_CHATS__[1].id) sessionStorage.savedChat = data;
+          }
+          if (cmd === "claude_code" || cmd === "codex_chat") {
+            const { convId, runId, prompt, sessionId, model, permissionMode } = args;
+            window.calls.push({ cmd, convId, runId, prompt, sessionId, model, permissionMode, at: Date.now() });
+            sessionStorage.calls = JSON.stringify(window.calls);
+          }
+        `);
         await route.fulfill({ response, body });
       });
       await page.goto(server.resolvedUrls.local[0], { timeout: 60000 });
@@ -61,13 +106,84 @@ const assert = require("node:assert/strict");
       await page.waitForFunction(() => window.__HARNESS_LOG__.includes("claude_models"));
       await page.getByRole("button", {name:"Model and reasoning"}).filter({hasText:codex ? /codex/i : /claude/i}).waitFor();
       await send("Research this.");
+      if (queued) {
+        await box.fill("Next task.");
+        await page.getByRole("button", { name: "Send while running" }).click();
+        await page.getByLabel("Remove queued message").waitFor();
+        if (scenario === "stop-reload") await page.getByRole("button", { name: "Stop generating" }).click();
+        await page.evaluate(() => window.release());
+      }
       const indicator = page.getByRole("status").filter({ hasText: "Compacting context" });
       if (checkCompaction) await indicator.waitFor();
       const planned = page.getByText(/Alter will try once/);
+      const saved = () => page.evaluate(() => JSON.parse(sessionStorage.savedChat));
+      const scheduled = () => page.evaluate(() => JSON.parse(localStorage.getItem("alter.scheduled") || "[]"));
+      const requests = () => page.evaluate(() => window.calls);
+      const tickAt = async (at, times = 1) => {
+        await page.clock.setFixedTime(at);
+        await page.evaluate(n => {
+          for (let i = 0; i < n; i++) window.tick({ event: "alter://tick" });
+        }, times);
+      };
+      await page.waitForFunction(() => {
+        const chat = JSON.parse(sessionStorage.savedChat || "null");
+        return chat && !chat.activeRun && chat.messages.some(m => m.content === "Research this.");
+      });
+      if (queued) {
+        assert.equal((await saved()).queueHeld, scenario === "stop-reload" ? "stopped" : "limit");
+        assert.deepEqual((await saved()).queue.map(q => q.text), ["Next task."]);
+      }
+      if (scenario === "stop-reload") {
+        await page.reload();
+        await go("Weekly report draft");
+        await tickAt(start + 21600000);
+        const resumeQueue = page.getByRole("button", { name: "Resume queue" });
+        await resumeQueue.waitFor();
+        assert.equal((await requests()).length, 1);
+        assert.deepEqual(await scheduled(), []);
+        await resumeQueue.click();
+        await go("Research complete.");
+        const calls = await requests();
+        assert.equal(calls.length, 2);
+        assert.ok(calls[1].prompt.includes("Next task."));
+        assert.deepEqual(errors, []);
+        await page.close();
+        console.log(scenario, "passed");
+        continue;
+      }
+      if (scenario === "codex-no-reset" || scenario === "claude-weekly") {
+        assert.deepEqual(await scheduled(), []);
+        await tickAt(start + 21600000);
+        assert.equal((await requests()).length, 1);
+        assert.equal(await planned.count(), 0);
+        assert.deepEqual(errors, []);
+        await page.close();
+        console.log(scenario, "passed");
+        continue;
+      }
       await planned.waitFor();
+      if (scenario === "claude-partial") assert.match((await saved()).messages.at(-1).content, /Checkpoint reached\.[\s\S]+5-hour limit/);
+      const [plan] = await scheduled();
+      if (scenario === "nearby") {
+        assert.equal(plan.convId, reminder.convId);
+        assert.equal(plan.at, reminder.at - 60000);
+      }
+      const original = (await saved()).messages.find(m => m.content === "Research this.");
+      assert.equal(plan.resume.userAt, original.createdAt);
+      assert.equal(plan.convId, (await requests())[0].convId);
+      assert.ok(plan.at >= resetsAt * 1000 && plan.at <= resetsAt * 1000 + 60000);
+      if (reload) {
+        await page.reload();
+        await go("Weekly report draft");
+        if (!changeProfile) await planned.waitFor();
+        if (queued) await page.getByText(/Paused at usage limit/).waitFor();
+      }
+      await tickAt(plan.at - 1);
+      assert.equal((await requests()).length, 1);
       assert.equal(await indicator.count(), 0);
       if (scenario === "cancel") await page.getByLabel("Remove scheduled message").click();
       if (scenario === "manual") await send("Change the task.");
+      if (scenario === "send-now") await page.getByRole("button", {name:"Send now",exact:true}).click();
       if (scenario === "switch") {
         await page.getByRole("button", {name:"Model and reasoning"}).click();
         await page.getByRole("combobox", {name:"Connection",exact:true}).click();
@@ -81,27 +197,63 @@ const assert = require("node:assert/strict");
       };
       if (scenario === "mode") await changeMode("Ask first");
       await box.fill("Keep this draft.");
-      await page.evaluate(ms => {
-        const now = Date.now;
-        Date.now = () => now() + ms;
-      }, scenario === "expired" ? 90000000 : scenario === "wake" ? 7200000 : 640000);
+      const due = scenario === "expired" ? start + 90000000 : scenario === "wake" ? start + 7200000 : plan.at;
+      await tickAt(due, reload ? 2 : 1);
       if (scenario === "mode") {
         await go("Weekly report draft");
         await page.getByText(/Resume paused/).waitFor();
-        await page.waitForTimeout(5500);
+        await tickAt(plan.at + 5000);
         assert.equal(await page.evaluate(()=>window.__HARNESS_LOG__.filter(k=>k==="claude_code").length),1);
         await changeMode("Auto");
+        await tickAt(plan.at + 10000);
         await go("Fix the login redirect");
       }
-      await page.waitForFunction(() => JSON.parse(localStorage.getItem("alter.scheduled") || "[]").length === 0);
-      const expected = ["cancel","switch","expired"].includes(scenario) ? 1 : 2;
-      await page.waitForFunction(([key,n]) => window.__HARNESS_LOG__.filter(k=>k===key).length === n,[cmd,expected]);
+      await page.waitForFunction(() => !JSON.parse(localStorage.getItem("alter.scheduled") || "[]").some(item => item.resume));
+      const expected = changeProfile || ["cancel","switch","expired"].includes(scenario) ? 1 : queued ? 3 : 2;
+      await page.waitForFunction(n => window.calls.length >= n, expected);
       assert.equal(await box.inputValue(),"Keep this draft.");
       await go("Weekly report draft");
-      if (["claude","codex","manual","wake","mode"].includes(scenario)) await go("Research complete.");
+      if (changeProfile || scenario === "expired" || scenario === "switch") await page.getByText(/Automatic retry cancelled/).first().waitFor();
+      if (expected > 1 && scenario !== "second-limit") {
+        const last = queued ? "Queued task complete." : "Research complete.";
+        await go(last);
+        await page.waitForFunction(text => JSON.parse(sessionStorage.savedChat).messages.at(-1)?.content === text, last);
+        if (queued) {
+          const chat = await saved();
+          assert.ok(!chat.queueHeld && !chat.queue?.length);
+          assert.deepEqual(chat.messages.slice(-3).map(m => m.content), ["Research complete.", "Next task.", last]);
+        }
+      }
       if (scenario === "second-limit") await page.getByRole("button",{name:"Resume task",exact:true}).waitFor();
       assert.equal(await planned.count(),0);
-      assert.equal(await page.evaluate(()=>window.__HARNESS_LOG__.filter(k=>["codex_chat","claude_code"].includes(k)).length),expected);
+      if (reload && !changeProfile) {
+        await page.reload();
+        await go("Weekly report draft");
+        await page.getByText("Research complete.", { exact: true }).waitFor();
+      }
+      await tickAt(scenario === "nearby" ? plan.at + 15000 : due + 9000000);
+      assert.deepEqual(await scheduled(), scenario === "nearby" ? [reminder] : []);
+      const calls = await requests();
+      assert.equal(calls.length, expected);
+      if (scenario === "manual") assert.ok(!(await saved()).messages.some(m => m.resume));
+      if (expected > 1 && scenario !== "manual") {
+        const [first, retry] = calls;
+        assert.equal(retry.cmd, cmd);
+        assert.equal(retry.convId, first.convId);
+        assert.notEqual(retry.runId, first.runId);
+        assert.equal(retry.model, first.model);
+        assert.equal(retry.permissionMode, first.permissionMode);
+        if (scenario === "send-now") assert.equal(retry.at, plan.at - 1);
+        else assert.ok(retry.at >= plan.at);
+        assert.ok(retry.prompt.includes(plan.text));
+        if (reload) assert.equal(retry.sessionId, sessionId);
+        else assert.ok(retry.prompt.includes("Research this."), scenario + " lost the original request");
+        if (scenario !== "second-limit") {
+          const resumes = (await saved()).messages.filter(m => m.role === "user" && m.resume);
+          const source = scenario === "send-now" ? "manual" : "automatic";
+          assert.deepEqual(resumes.map(m => m.resume), [{ source, scheduledAt: plan.at, userAt: original.createdAt }]);
+        }
+      }
       assert.deepEqual(errors,[]);
       console.log(scenario, "passed");
       await page.close();

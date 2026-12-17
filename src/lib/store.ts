@@ -16,6 +16,8 @@ export interface Attachment {
 }
 
 export interface Message {
+  resume?: { source: "automatic" | "manual"; userAt: number; scheduledAt: number };
+  limitMessage?: string;
   followUpId?: string;
   createdAt?: number;
   localReply?: "codex" | "claude";
@@ -47,9 +49,9 @@ export interface Conversation {
   taskSnapshot?: { runId: string; tasks: import("./api").AgentRun[]; cleared?: [string, string][] };
   bridge?: { room: string; other: string };
   followUps?: { id: string; runId: string; text: string; quote?: string; createdAt: number; uncertain?: boolean }[];
+  queueHeld?: "limit" | "stopped";
   queue?: { autoFixPr?: string; text: string; quote?: string; display?: string; attachments?: Attachment[] }[];
   id: string;
-  queueHeld?: "limit" | "stopped";
   title: string;
   messages: Message[];
   createdAt: number;
@@ -63,10 +65,10 @@ export interface Conversation {
   pinned?: boolean;
   costUsd?: number; // cumulative Claude Code spend for this chat
   lastTokens?: number; // context tokens reported on the last turn
+  httpUsage?: { connectionId: string; model: string; tokens: import("./api").HttpTokens; readAt: number };
   projectId?: string | null;
   folder?: string; // working folder this chat started in, used to group the sidebar
   routineId?: string; // this chat is one run of that routine, grouped under it in the sidebar
-  httpUsage?: { connectionId: string; model: string; tokens: import("./api").HttpTokens; readAt: number };
   prs?: string[];
   prsHidden?: string[];
   unread?: boolean;
@@ -81,7 +83,7 @@ export interface Conversation {
 export interface Scheduled {
   editDraft?: string;
   createdChat?: boolean;
-  resume?: { folder?: string; projectId?: string | null; connection: string; model: string; userAt: number; mode: Settings["mode"] };
+  resume?: { provider?: "claude" | "codex"; alterProfile?: boolean; folder?: string; projectId?: string | null; connection: string; model: string; userAt: number; mode: Settings["mode"] };
   id: string;
   convId: string;
   text: string;
@@ -101,20 +103,18 @@ export function whenLabel(at: number): string {
 
 export function limitResetAt(text: string, now = Date.now()): number | null {
   if (!/limit/i.test(text)) return null;
-  const zone = text.trim().match(/\(([^()]+)\)$/)?.[1];
-  if (zone) {
-    try {
-      if (Intl.DateTimeFormat(undefined, { timeZone: zone }).resolvedOptions().timeZone !== Intl.DateTimeFormat().resolvedOptions().timeZone) return null;
-    } catch { return null; }
-  }
-  const m = text.match(/resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+  const m = text.trim().match(/resets?\s+(?:at\s+)?(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*(am|pm)(?:\s*\(([^()]+)\))?$/i);
   if (!m) return null;
-  let h = Number(m[1]) % 12;
-  if (m[3].toLowerCase() === "pm") h += 12;
-  const d = new Date(now);
-  d.setHours(h, Number(m[2] ?? 0) + 1, 0, 0);
-  if (d.getTime() <= now) d.setDate(d.getDate() + 1);
-  return d.getTime();
+  const h = Number(m[1]) % 12 + (m[3].toLowerCase() === "pm" ? 12 : 0);
+  const target = String(h).padStart(2, "0") + ":" + (m[2] ?? "00");
+  try {
+    const clock = new Intl.DateTimeFormat("en-GB", { timeZone: m[4], hourCycle: "h23", hour: "2-digit", minute: "2-digit" });
+    const start = Math.floor(now / 60000) * 60000;
+    for (let t = start; t <= start + 300 * 60000; t += 60000) {
+      if (clock.format(t) === target) return t + 60000;
+    }
+  } catch { return null; }
+  return null;
 }
 
 export interface Project {

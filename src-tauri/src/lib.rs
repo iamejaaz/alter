@@ -1890,6 +1890,19 @@ struct ClaudeTurn {
 }
 
 impl ClaudeTurn {
+    fn limit_notice(message: &str) -> bool {
+        let text = message.trim();
+        if text.contains(['\n', '\r']) {
+            return false;
+        }
+        let text = text.to_ascii_lowercase().replace('’', "'");
+        let Some((name, rest)) = text.split_once(" limit") else { return false };
+        let Some(reset) = rest.trim_start().strip_prefix(['·', '•', '-']) else { return false };
+        let Some((verb, time)) = reset.trim_start().split_once([' ', '\t']) else { return false };
+        matches!(name, "you've hit your 5-hour" | "you've hit your weekly" | "you've hit your session" | "you've hit your usage")
+            && matches!(verb, "reset" | "resets") && !time.trim().is_empty()
+    }
+
     fn background_request(&mut self, now: std::time::Instant) -> Option<serde_json::Value> {
         if self.pending.as_ref()?.result_at.is_some() || !self.awaiting.is_empty() {
             return None;
@@ -1975,11 +1988,7 @@ impl ClaudeTurn {
         match (kind, subtype) {
             ("result", _) => {
                 self.awaiting.clear();
-                let limit = v["result"].as_str().is_some_and(|message| {
-                    let Some((name, reset)) = message.trim().split_once(" · resets ") else { return false };
-                    matches!(name, "You've hit your 5-hour limit" | "You've hit your weekly limit" | "You've hit your session limit" | "You've hit your usage limit")
-                        && !reset.is_empty() && !reset.contains('\n')
-                });
+                let limit = v["result"].as_str().is_some_and(Self::limit_notice);
                 if limit || v["is_error"] == true || subtype.starts_with("error") {
                     self.result_seen = false;
                     return true;
@@ -2251,6 +2260,22 @@ mod local_turn_tests {
         assert!(!turn.event(r#"{"type":"result","result":"The notice says You've hit your 5-hour limit · resets 3pm"}"#));
         assert!(turn.event(r#"{"type":"result","result":"You've hit your 5-hour limit · resets 3:20pm (Asia/Calcutta)"}"#));
         assert!(!turn.can_reuse(false, false));
+    }
+
+    #[test]
+    fn claude_only_ends_background_work_for_standalone_limit_notices() {
+        for message in [
+            "You've hit your 5-hour limit • resets 3pm",
+            "You’ve hit your weekly limit - resets Friday",
+            "You've hit your session limit·reset 10am",
+        ] {
+            let mut turn = ClaudeTurn::default();
+            assert!(!turn.event(ACTIVE));
+            assert!(!turn.event(&serde_json::json!({"type":"result","result":format!("Example:\n\n{message}")}).to_string()));
+            assert!(turn.event(&serde_json::json!({"type":"result","result":message}).to_string()));
+            assert!(!turn.can_reuse(false, false));
+        }
+        assert!(!ClaudeTurn::limit_notice("You've hit your 5-hour limit • resets "));
     }
 
     #[test]

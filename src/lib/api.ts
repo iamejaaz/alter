@@ -699,6 +699,7 @@ export async function codexChat(
   let thread = threadId;
   let interrupted = false;
   let failure = "Codex stopped before finishing the turn.";
+  let usageError: string | undefined;
   let tokens: number | null = null;
   let capacity: number | undefined;
   const shown = new Set<string>();
@@ -820,7 +821,10 @@ export async function codexChat(
           onProgress?.("Thinking");
           return;
         case "turn/completed": {
-          const turn = p.turn as { status?: string; error?: { message?: string } } | undefined;
+          const turn = p.turn as { status?: string; error?: { message?: string; codexErrorInfo?: unknown } } | undefined;
+          const code = turn?.error?.codexErrorInfo;
+          usageError = turn?.status === "failed" && code === "usageLimitExceeded" && !/usage limit/i.test(turn.error?.message ?? "")
+            ? `Usage limit reached. ${turn.error?.message ?? ""}`.trim() : undefined;
           if (turn?.status === "interrupted") interrupted = true;
           if (turn?.status === "completed" || turn?.status === "interrupted") failure = "";
           else failure = turn?.error?.message || "Codex failed to complete the turn.";
@@ -901,11 +905,14 @@ export async function codexChat(
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
     await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, permissionMode, alterProfile, ...context }, channel, reattach, onActivity);
+  } catch (error) {
+    if (usageError && !signal.aborted) throw new Error(usageError);
+    throw error;
   } finally {
     signal.removeEventListener("abort", onAbort);
     smoother.finish();
   }
-  if (failure && !signal.aborted) throw new Error(failure);
+  if (failure && !signal.aborted) throw new Error(usageError ?? failure);
   return { content: streamed, threadId: thread, tokens, capacity, interrupted };
 }
 
@@ -920,7 +927,7 @@ export interface AgentRun {
   summary?: string;
 }
 
-export const limitNotice = /(?:^|\n\n)You['’]ve hit your (?:5-hour|weekly|session|usage) limit\s*[·•-]\s*resets? [^\n]+$/i;
+export const limitNotice = /^You['’]ve hit your (?:5-hour|weekly|session|usage) limit[ \t]*[·•-][ \t]*resets?[ \t]+[^\r\n]+$/i;
 
 const agentStatus = (s: unknown): AgentRun["status"] =>
   s === "completed" ? "completed" : s === "failed" || s === "error" ? "failed" : s === "killed" || s === "stopped" || s === "cancelled" || s === "canceled" ? "stopped" : "running";
@@ -1049,7 +1056,7 @@ export async function claudeCodeChat(
   runId: string = crypto.randomUUID(),
   reattach = false,
   alterProfile = false
-): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number }> {
+): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string }> {
   let streamed = ""; // text of the current segment (reset at each tool boundary)
   let result = ""; // authoritative final answer from the result event
   let sid: string | null = sessionId;
@@ -1064,6 +1071,8 @@ export async function claudeCodeChat(
   let compacting = false;
   let interrupted = false;
   let failure = "Claude Code stopped before finishing the turn.";
+  let limitMessage: string | undefined;
+  let rejectedWindow: "5-hour" | "weekly" | undefined;
   const smoother = makeSmoother(onDelta);
   const foreground = new Map<string, { parent: string; step: string }>();
   const agents = new Map<string, AgentRun>();
@@ -1076,6 +1085,8 @@ export async function claudeCodeChat(
         if (streamed) onDelta(streamed);
         smoother.reset();
         streamed = result = "";
+        limitMessage = undefined;
+        rejectedWindow = undefined;
         failure = "Claude Code stopped before finishing the turn.";
         onFollowUp?.(ev.followUpId);
         return;
@@ -1103,10 +1114,17 @@ export async function claudeCodeChat(
         const window = (w: { utilization?: number; resetsAt?: number } | undefined) =>
           typeof w?.utilization === "number" ? usageWindow(w.utilization * 100, w.resetsAt) : undefined;
         const info = ev.rate_limit_info;
+        if (info?.status === "rejected") {
+          rejectedWindow = info.rateLimitType === "five_hour" ? "5-hour" : info.rateLimitType === "seven_day" ? "weekly" : undefined;
+        } else if (info?.status === "allowed" || info?.status === "allowed_warning") {
+          rejectedWindow = undefined;
+        }
         const session = info?.status === "rejected" && info.rateLimitType === "five_hour"
           ? usageWindow(100, info.resetsAt ?? windows?.five_hour?.resetsAt)
           : window(windows?.five_hour);
-        const weekly = window(windows?.seven_day);
+        const weekly = info?.status === "rejected" && info.rateLimitType === "seven_day"
+          ? usageWindow(100, info.resetsAt ?? windows?.seven_day?.resetsAt)
+          : window(windows?.seven_day);
         if (session || weekly) onUsage?.({ readAt: Date.now(), session, weekly });
         return;
       }
@@ -1282,6 +1300,9 @@ export async function claudeCodeChat(
         if (ev.is_error || String(ev.subtype ?? "").startsWith("error")) {
           const details = Array.isArray(ev.errors) ? ev.errors.join("\n") : "";
           failure = String(ev.result || details || ev.error?.message || ev.subtype || "Claude Code failed.");
+          if (rejectedWindow && !limitNotice.test(failure.trim()) && !/usage limit/i.test(failure)) {
+            failure = `${rejectedWindow} usage limit reached. ${failure}`;
+          }
           return;
         }
         failure = "";
@@ -1303,7 +1324,8 @@ export async function claudeCodeChat(
             `🔒 Claude needs permission to run: ${what}\n\n` +
             `Switch the mode to **Auto** (bottom-left) to let it act freely, then resend.`;
         }
-        if (limitNotice.test(result.trim()) && streamed && streamed.trim() !== result.trim()) {
+        limitMessage = limitNotice.test(result.trim()) ? result.trim() : undefined;
+        if (limitMessage && streamed && streamed.trim() !== result.trim()) {
           const partial = streamed.trimEnd();
           streamed = result.startsWith(partial) ? result : partial + "\n\n" + result;
           smoother.push(streamed);
@@ -1332,5 +1354,5 @@ export async function claudeCodeChat(
   if (!interrupted && !signal.aborted && !streamed.trim() && !result.trim()) {
     throw new Error("Claude Code ended without an answer. Check the last steps before trying again.");
   }
-  return { content: streamed.trim() ? streamed : result, sessionId: sid, costUsd, tokens, capacity, interrupted };
+  return { content: streamed.trim() ? streamed : result, sessionId: sid, costUsd, tokens, capacity, interrupted, limitMessage };
 }

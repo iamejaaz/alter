@@ -81,7 +81,7 @@ Select text in an answer to start a side chat. The reply preview fits on one lin
 - **Enter** or **Send** sends text directly to a running Claude Code or Codex chat without stopping its work. A foreground command may need to finish before the model responds. If delivery is unconfirmed, check the reply before resending. Alter does not repeat it automatically.
 - **Queue** saves a follow-up when the provider cannot take it yet, including during startup, for attachments, after a model or mode change, or when another message is already queued. The current task keeps running. The queued message goes next, including after a reload. If its connection was removed, choose a replacement in that chat before delivery.
 - **Interrupt and send** is unavailable while background tasks run or for an automatic PR fix. Otherwise it interrupts the current task and delivers the first queued message. After an interruption, Alter resumes the same Claude session in a fresh process so late events from stopped agents cannot finish the new message. Remove a queued message with ×.
-- **Stop** or **Esc** in the composer stops the turn, dismisses pending questions and clears that chat's queue.
+- **Stop** or **Esc** in the composer stops the turn, dismisses pending questions and pauses the queue. Select **Resume queue** when you're ready or remove individual messages with ×.
 
 ## Long jobs
 
@@ -107,13 +107,15 @@ The task count includes independent jobs. A foreground command inside a Claude a
 
 When Claude Code or Codex stops at a confirmed five-hour limit with a reset time, Alter schedules one attempt to continue the task in the same chat. If the computer sleeps through the reset, Alter checks again when it wakes. Keep Alter running or reopen it within 24 hours of the reset. You can cancel the scheduled message with **×**. Sending a new request or changing the connection, model or working folder cancels the retry. Changing the global permission mode pauses the retry until you switch back within those 24 hours. Other chats can stay active.
 
+Queued work waits while the provider is at its limit. A successful continuation releases it. The chat labels automatic and manual retries. Changing the selected login profile cancels a pending retry. Alter uses the provider’s time zone when it gives one.
+
 If the provider doesn't give a reliable reset time or the retry hits another limit, use **Resume task** or **Retry** once you have capacity. Alter won't automatically retry weekly limits, routines or messages between agents.
 
 The status line and sidebar show short actions such as “Running a command”. Click the task name or running task count above the composer to open or close task details. The timer shows total elapsed time. Alter asks agents to batch file searches. If Claude exits while another process keeps its output open, the chat reports the interruption so you can resume. Expand the activity summary in chat to see the individual steps and command excerpts.
 
-A turn has no step or time limit, for Claude Code, Codex and HTTP models alike. It runs until the model is done or you press Stop. Long HTTP model runs may take many tool steps, but they are supported; the UI does not require switching to Claude Code. For HTTP models Alter also:
-
 If Alter restarts during an API request and cannot verify its previous permissions, it keeps partial replies and pauses queued work for review. Check the last steps before continuing. When a tool needs a login, check that service first. Alter checks the selected local profile before asking you to sign in to the model again.
+
+A turn has no step or time limit, for Claude Code, Codex and HTTP models alike. It runs until the model is done or you press Stop. Long HTTP model runs may take many tool steps, but they are supported; the UI does not require switching to Claude Code. For HTTP models Alter also:
 
 - shortens older tool outputs and removes older call/result groups when needed, keeping at least the latest eight outputs
 - runs repeated status checks again so changes on a remote server are visible. Periodic checkpoints ask for progress and a next action
