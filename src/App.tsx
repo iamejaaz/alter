@@ -2998,10 +2998,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [activeId]);
   useEffect(() => {
     for (const c of conversations) {
-      if (!c.parentId || c.handoffDone || streamingIds.includes(c.id)) continue;
+      if (!c.parentId || c.handoffDone || c.activeRun || recovering.includes(c.id) || recovering.includes(c.parentId) ||
+          streamingIds.includes(c.id) || streamingIds.includes(c.parentId)) continue;
       const last = c.messages[c.messages.length - 1];
-      if (last?.role !== "assistant" || !last.content) continue;
-      const summary = last.content
+      const failure = [...c.messages].reverse().find(m => m.role === "user" && !m.hidden)?.failed;
+      if (!failure && (last?.role !== "assistant" || !last.content)) continue;
+      const summary = failure ? "Open the task to review the error and retry." : last.content
         .replace(/```[\s\S]*?```/g, " ")
         .replace(/^#+.*$/gm, " ")
         .replace(/[#*`>_|]/g, "")
@@ -3018,10 +3020,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         unread: !(p.id === activeIdRef.current && document.hasFocus()),
         messages: p.messages.some((m) => m.handoff?.id === c.id)
           ? p.messages
-          : [...p.messages, { role: "tool", content: "", handoff: { id: c.id, title: c.title, summary } }],
+          : [...p.messages, { role: "tool", content: "", handoff: { id: c.id, title: c.title, summary, failed: !!failure } }],
       }));
     }
-  }, [conversations, streamingIds]);
+  }, [conversations, streamingIds, recovering]);
 
   useLayoutEffect(() => {
     if (view === "chat") composerRef.current?.focus({ preventScroll: true });
@@ -3053,6 +3055,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const conn = settings.connections?.find((k) => k.id === c.connectionId);
     if (!conn) return stop("Choose a connection in this chat before turning on auto reply.");
     try {
+      if (convInfos[parentId]?.startsWith("Handed off:")) setConvInfo(parentId, null);
       let source: Message | undefined;
       let reply = "";
       if (isLocalAgentUrl(conn.baseUrl)) {
@@ -3480,7 +3483,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       onClick={() => openChat(m.handoff!.id)}
                       className="max-w-[85%] rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-3 py-2 text-left text-[0.8125rem] leading-[1.5] text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)]"
                     >
-                      <span className="text-[var(--txt)]">{conversations.some(c => c.id === m.handoff!.id) ? "Handoff finished" : "Chat deleted"} · {m.handoff.title.replace(/^↳\s*/, "")}</span>
+                      <span className="text-[var(--txt)]">{conversations.some(c => c.id === m.handoff!.id) ? (m.handoff.failed ? "Handoff failed" : "Handoff finished") : "Chat deleted"} · {m.handoff.title.replace(/^↳\s*/, "")}</span>
                       {m.handoff.summary && <span className="mt-0.5 block">{m.handoff.summary}</span>}
                     </button>
                   </div>
