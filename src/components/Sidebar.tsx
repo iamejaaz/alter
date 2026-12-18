@@ -376,7 +376,9 @@ export default function Sidebar({
           );
         }}
         className={`ml-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] transition-opacity ${
-          menu?.id === c.id || activeId === c.id ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+          menu?.id === c.id ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus:opacity-100 group-has-[:focus-visible]:opacity-100"
+        } ${!q && !needsInput(c) && !streamingIds.includes(c.id) && menu?.id !== c.id ?
+          "absolute right-1 group-hover:static focus:static group-has-[:focus-visible]:static" : ""
         }`}
         title="More"
         aria-expanded={menu?.id === c.id}
