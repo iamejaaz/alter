@@ -298,7 +298,7 @@ mod peer_tests {
         let status = json!({"type":"control","action":"peer_message_status","status":"delivered","orig_msg_id":"abc","from":format!("uds:{pipe}")});
         for secret in [token.as_str(), "wrong"] {
             let server = ServerOptions::new()
-                .first_pipe_instance(true)
+                .first_pipe_instance(secret == token)
                 .create(&pipe)
                 .unwrap();
             let events = Mutex::new(Vec::new());
