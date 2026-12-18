@@ -16,7 +16,7 @@ export interface Attachment {
 }
 
 export interface Message {
-  resume?: { source: "automatic" | "manual"; userAt: number; scheduledAt: number };
+  resume?: { corrected?: boolean; source: "automatic" | "manual"; userAt: number; scheduledAt: number };
   limitMessage?: string;
   followUpId?: string;
   localStepId?: string;
@@ -84,7 +84,7 @@ export interface Conversation {
 export interface Scheduled {
   editDraft?: string;
   createdChat?: boolean;
-  resume?: { provider?: "claude" | "codex"; alterProfile?: boolean; folder?: string; projectId?: string | null; connection: string; model: string; userAt: number; mode: Settings["mode"] };
+  resume?: { corrected?: boolean; provider?: "claude" | "codex"; alterProfile?: boolean; folder?: string; projectId?: string | null; connection: string; model: string; userAt: number; mode: Settings["mode"] };
   id: string;
   convId: string;
   text: string;

@@ -111,7 +111,7 @@ When Claude Code or Codex stops at a confirmed five-hour limit with a reset time
 
 Queued work waits while the provider is at its limit. A successful continuation releases it. The chat labels automatic and manual retries. Changing the selected login profile cancels a pending retry. Alter uses the provider’s time zone when it gives one.
 
-If the provider doesn't give a reliable reset time or the retry hits another limit, use **Resume task** or **Retry** once you have capacity. Alter won't automatically retry weekly limits, routines or messages between agents.
+If the provider immediately confirms the same five-hour limit and moves its reset by up to two minutes, Alter waits for the corrected time and tries once more. If the provider gives no reliable time or the limit persists, use **Resume task** or **Retry** once you have capacity. Alter won't automatically retry weekly limits, routines or messages between agents.
 
 **Interrupt and send** targets the original running task even if you have selected another provider for the next message. A late interrupt cannot stop a newer Claude task.
 

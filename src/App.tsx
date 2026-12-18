@@ -1704,7 +1704,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       };
       let lastRequest = userMsg.createdAt!;
       const scheduleRecovery = (notice: string, providerError: boolean) => {
-        if (localConn?.apiKey || restore?.retry || opts?.resumed || opts?.text === RESUME_TEXT || opts?.onPeerReply || opts?.hidden || opts?.routineId || room || destination?.peer || destination?.routineId ||
+        if (localConn?.apiKey || restore?.retry || opts?.resumed?.source === "manual" || opts?.text === RESUME_TEXT || opts?.onPeerReply || opts?.hidden || opts?.routineId || room || destination?.peer || destination?.routineId ||
             controller.signal.aborted || interruptsRef.current[convId!] || !settings.activeConnectionId) return;
         const now = Date.now();
         const cap = reading?.session;
@@ -1715,9 +1715,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const at = confirmed && cap.resetsAt ? cap.resetsAt + 5000
           : limitNotice.test(notice) && /5-hour|session limit/i.test(notice) ? limitResetAt(notice, now) : null;
         if (!at || at <= now || at - now > 301 * 60000) return;
+        const retry = opts?.resumed;
+        if (retry && (retry.corrected || !confirmed || !cap.resetsAt ||
+            lastRequest !== userMsg.createdAt || now - retry.scheduledAt > 60000 ||
+            cap.resetsAt <= now || at - retry.scheduledAt > 120000)) return;
         const item: Scheduled = {
           id: newId(), convId: convId!, at, text: "Continue from where you stopped.",
-          resume: { ...context, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId, model: settings.model, userAt: lastRequest, mode },
+          resume: { ...context, corrected: retry ? true : undefined, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId, model: settings.model, userAt: lastRequest, mode },
         };
         setScheduled(prev => prev.some(x => x.convId === item.convId && (x.resume || (x.text === item.text && Math.abs(x.at - at) < 120000)))
           ? prev : [...prev, item].sort((a, b) => a.at - b.at));
@@ -2471,7 +2475,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!conv) continue;
       const peer = item.peer ?? conv.peer;
       if (peer) void sendToPeer(conv.id, peer, item.text);
-      else void send({ text: item.text, targetConvId: item.convId, resumed: item.resume ? { source: "automatic", userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
+      else void send({ text: item.text, targetConvId: item.convId, resumed: item.resume ? { source: "automatic", corrected: item.resume.corrected, userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
     }
   };
   useEffect(() => {
@@ -3830,7 +3834,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         <textarea aria-label="Scheduled message" autoFocus rows={3}
                           className="w-full min-w-[12rem] resize-y rounded bg-[var(--panel)] p-2 text-[var(--txt)]"
                           value={item.editDraft} onChange={e => editScheduled(item, { editDraft: e.target.value })} />
-                      ) : resumePaused(item) ? `Switch back to ${item.resume?.mode} mode to resume automatically within 24 hours of the reset.` : item.resume ? "Usage limit reached. Alter will try once after the reset." : item.text}
+                      ) : resumePaused(item) ? `Switch back to ${item.resume?.mode} mode to resume automatically within 24 hours of the reset.` : item.resume?.corrected ? "The provider moved the reset time. Alter will try once more." : item.resume ? "Usage limit reached. Alter will try once after the reset." : item.text}
                     </div>
                   </div>
                 ))}

@@ -14,6 +14,7 @@ const assert = require("node:assert/strict");
     await server.listen();
     browser = await chromium.launch();
     for (const scenario of [
+      "claude-delay", "codex-delay", "claude-delay-again",
       "claude-rejected", "claude", "codex", "claude-reload", "codex-reload", "claude-text", "claude-partial", "claude-weekly", "codex-no-reset",
       "cancel", "switch", "manual", "send-now", "wake", "expired", "mode", "second-limit", "nearby",
       "queue-reload", "stop-reload", "profile-reload", "codex-profile-reload",
@@ -67,6 +68,10 @@ const assert = require("node:assert/strict");
         capped.unshift(entry(phase(true)), [1500, JSON.stringify(phase(false))]);
       }
       const replay = { [cmd]: [capped, scenario === "second-limit" ? capped.map(([ms,line]) => [ms,line.replace(String(resetsAt), String(resetsAt+900))]) : success] };
+      if (scenario.includes("-delay")) {
+        const delayed = seconds => capped.map(([ms, line]) => [ms, line.replace(String(resetsAt), String(resetsAt + seconds))]);
+        replay[cmd] = [capped, delayed(90), scenario.endsWith("-again") ? delayed(175) : success];
+      }
       if (queued) replay[cmd].push([entry({ type: "result", result: "Queued task complete." })]);
       await page.route("**/@harness/boot.js", async route => {
         const response = await route.fetch();
@@ -202,6 +207,23 @@ const assert = require("node:assert/strict");
       await box.fill("Keep this draft.");
       const due = scenario === "expired" ? start + 90000000 : scenario === "wake" ? start + 7200000 : plan.at;
       await tickAt(due, reload ? 2 : 1);
+      if (scenario.includes("-delay")) {
+        await page.waitForFunction(at => JSON.parse(localStorage.getItem("alter.scheduled") || "[]").some(x => x.resume && x.at > at), plan.at, { timeout: 4000 });
+        const [changed] = await scheduled();
+        assert.equal(changed.at, (resetsAt + 90) * 1000 + 5000);
+        await tickAt(changed.at - 1);
+        assert.equal((await requests()).length, 2);
+        await tickAt(changed.at, 2);
+        await go("Weekly report draft");
+        if (scenario.endsWith("-again")) await page.getByRole("button", { name: "Resume task", exact: true }).waitFor();
+        else await go("Research complete.");
+        assert.deepEqual(await scheduled(), []);
+        assert.equal((await requests()).length, 3);
+        assert.deepEqual(errors, []);
+        console.log(scenario, "passed");
+        await page.close();
+        continue;
+      }
       if (scenario === "mode") {
         await go("Weekly report draft");
         await page.getByText(/Resume paused/).waitFor();
