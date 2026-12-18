@@ -1811,6 +1811,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const cleared = c.taskSnapshot?.runId === runId ? c.taskSnapshot.cleared : undefined;
           const hidden = new Map(cleared);
           const tasks = list.filter(t => hidden.get(t.id) !== t.status);
+          if (c.taskSnapshot?.runId === runId) {
+            const sent = new Map(c.taskSnapshot.tasks.map(t => [t.id, t.instructions]));
+            return { ...c, taskSnapshot: { runId, tasks: tasks.map(t => ({ ...t, instructions: sent.get(t.id) })), cleared } };
+          }
           return { ...c, taskSnapshot: { runId, tasks, cleared } };
         });
         setAsks((a) => ({ ...a, [convId!]: [] }));
@@ -4499,7 +4503,20 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       </main>
 
       {tasksOpen && (
-        <TasksPanel key={panelKey} label={panelLabel} tasks={tasks} onClear={clearTasks} onClose={() => {
+        <TasksPanel key={panelKey} label={panelLabel} tasks={tasks} onClear={clearTasks}
+          onMessage={activeId && canFollowUp && liveRun?.provider === "codex" && liveRun.id === active?.taskSnapshot?.runId
+            ? async (child, text) => {
+              const runId = liveRun.id;
+              const accepted = await invoke<boolean>("message_worker", { convId: activeId, runId, child, text });
+              if (accepted) updateConversation(activeId, c => {
+                const snapshot = c.taskSnapshot;
+                if (snapshot?.runId !== runId) return c;
+                return { ...c, taskSnapshot: { ...snapshot, tasks: snapshot.tasks.map(t =>
+                  t.id === child ? { ...t, instructions: [...(t.instructions ?? []), text] } : t) } };
+              });
+              return accepted;
+            } : undefined}
+          onClose={() => {
           showTasks(false);
           panelToggle.current?.focus();
         }}>

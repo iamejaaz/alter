@@ -1704,6 +1704,7 @@ async fn run_codex(
             };
             let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
             let method = v.get("method").and_then(|m| m.as_str()).unwrap_or("");
+            follow_ups.observe(&thread_id, &v);
             if matches!(method, "turn/started" | "turn/completed")
                 && !codex_turn_matches(&v, &thread_id, turn_id.as_deref())
             {
@@ -3663,6 +3664,7 @@ pub fn run() {
             codex_models,
             codex_interrupt,
             codex_follow_up::codex_follow_up,
+            codex_follow_up::message_worker,
             local_cli::cli_status,
             local_cli::cli_login,
             local_cli::cli_login_terminal,

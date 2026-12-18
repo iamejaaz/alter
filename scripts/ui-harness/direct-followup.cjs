@@ -70,6 +70,10 @@ const assert = require("node:assert/strict");
           }
           const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
+          if (cmd === "message_worker") {
+            window.worker = args;
+            return location.search === "?accepted";
+          }
           if (window.interrupts && ["cancel_chat","claude_interrupt","codex_interrupt"].includes(cmd)) window.interrupts.push({cmd,args});
         `);
         await route.fulfill({ response, body });
@@ -113,6 +117,22 @@ const assert = require("node:assert/strict");
       await tasks.waitFor();
       if (await tasks.getAttribute("aria-expanded") !== "true") await tasks.click();
       await page.getByRole("complementary", { name: "Background tasks" }).getByText("Review navigation").waitFor();
+      if (provider === "codex") {
+        const panel = page.getByRole("complementary", { name: "Background tasks" });
+        await panel.getByText("Review navigation").click();
+        const input = panel.getByPlaceholder("Message this worker");
+        await input.fill("Check keyboard focus");
+        await input.press("Enter");
+        if (mode === "accepted") await panel.getByText("You · Check keyboard focus").waitFor();
+        else {
+          await panel.getByText(/Nothing was sent/).waitFor();
+          assert.equal(await input.inputValue(), "Check keyboard focus");
+        }
+        const sent = await page.evaluate(() => window.worker);
+        assert.equal(sent.child, "agent");
+        assert.equal(sent.convId, "chat-2");
+        assert.equal(sent.runId, await page.evaluate(() => window.__HARNESS_FOLLOW_UP__.runs[0].runId));
+      }
       await box.fill(followUp);
       await button("Send while running").click();
       if (mode === "declined") {

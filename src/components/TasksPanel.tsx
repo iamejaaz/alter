@@ -12,18 +12,22 @@ const groups = [
 ] as const;
 
 interface TaskProps {
+  onMessage?: (id: string, text: string) => Promise<boolean>;
   task: AgentRun;
   expanded: boolean;
   onToggle: () => void;
   onClear: (items: AgentRun[]) => void;
 }
 
-function Task({ task, expanded, onToggle, onClear }: TaskProps) {
+function Task({ task, expanded, onToggle, onClear, onMessage }: TaskProps) {
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
   const title = task.desc || task.type || (task.backgroundTask ? "Command" : "Agent");
   const detail = task.status === "running" ? task.step : task.summary;
   const label = task.backgroundTask ? "Command" : task.type || "Agent";
   return (
-    <li className="flex items-start rounded-lg hover:bg-[var(--panel)] focus-within:bg-[var(--panel)]">
+    <li className="flex flex-wrap items-start rounded-lg hover:bg-[var(--panel)] focus-within:bg-[var(--panel)]">
       <button
         type="button"
         aria-expanded={expanded}
@@ -65,16 +69,46 @@ function Task({ task, expanded, onToggle, onClear }: TaskProps) {
           <IconClose />
         </button>
       )}
+      {expanded && <div className="basis-full px-2 pb-2 text-[0.8125rem] leading-5">
+        {task.instructions?.map((text, index) => (
+          <p key={index} className="mb-1 whitespace-pre-wrap [overflow-wrap:anywhere]">You · {text}</p>
+        ))}
+        {task.status === "running" && (task.type === "Codex" && onMessage ? (
+          <form className="flex items-center gap-2" onSubmit={async event => {
+            event.preventDefault();
+            if (sending || !draft.trim()) return;
+            setSending(true);
+            setError("");
+            try {
+              if (await onMessage(task.id, draft.trim())) setDraft("");
+              else setError("This worker isn't accepting messages. Nothing was sent.");
+            } catch {
+              setError("Delivery unconfirmed. Check the worker before sending again.");
+            } finally {
+              setSending(false);
+            }
+          }}>
+            <input className="min-w-0 flex-1 rounded bg-[var(--panel)] p-2" aria-label={`Message ${title}`}
+              placeholder="Message this worker" value={draft} disabled={sending}
+              onChange={e => setDraft(e.target.value)} />
+            <button type="submit" disabled={sending || !draft.trim()} className="disabled:opacity-50">
+              {sending ? "Sending…" : "Send"}
+            </button>
+          </form>
+        ) : <p className="text-[var(--txt-dim)]">Read only · Send follow-ups in the main chat.</p>)}
+        {error && <p role="status">{error}</p>}
+      </div>}
     </li>
   );
 }
 
-export default function TasksPanel({ label, tasks, onClose, onClear, children }: {
+export default function TasksPanel({ label, tasks, onClose, onClear, onMessage, children }: {
   label: string;
   children: ReactNode;
   tasks: AgentRun[];
   onClose: () => void;
   onClear: TaskProps["onClear"];
+  onMessage?: TaskProps["onMessage"];
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const toggle = (id: string) => setExpanded(prev => {
@@ -124,7 +158,7 @@ export default function TasksPanel({ label, tasks, onClose, onClear, children }:
                 )}
               </div>
               <ul>{items.map(task => (
-                <Task key={task.id} task={task} expanded={expanded.has(task.id)} onToggle={() => toggle(task.id)} onClear={onClear} />
+                <Task key={task.id} task={task} onMessage={onMessage} expanded={expanded.has(task.id)} onToggle={() => toggle(task.id)} onClear={onClear} />
               ))}</ul>
             </section>
           );

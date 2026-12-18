@@ -949,6 +949,7 @@ export async function codexChat(
 }
 
 export interface AgentRun {
+  instructions?: string[];
   backgroundTask?: boolean;
   id: string;
   desc: string;

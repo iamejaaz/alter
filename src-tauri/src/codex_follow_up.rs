@@ -10,6 +10,7 @@ type Receipt = oneshot::Sender<Result<bool, String>>;
 const UNCERTAIN: &str = "Codex didn’t confirm delivery. Check the chat before sending the follow-up again.";
 
 struct Request {
+    child: Option<String>,
     text: String,
     follow_up_id: String,
     claimed: Arc<AtomicBool>,
@@ -36,10 +37,10 @@ impl Routes {
             return Err("This Codex turn is already running.".into());
         }
         routes.insert(key.clone(), tx);
-        Ok(Turn { routes: self, key, rx, next_id: 6, pending: HashMap::new() })
+        Ok(Turn { routes: self, key, rx, next_id: 6, workers: HashMap::new(), pending: HashMap::new() })
     }
 
-    async fn send(&self, key: Key, text: String, follow_up_id: String) -> Result<bool, String> {
+    async fn send(&self, key: Key, text: String, follow_up_id: String, child: Option<String>) -> Result<bool, String> {
         if text.trim().is_empty() {
             return Err("Enter a follow-up message.".into());
         }
@@ -48,7 +49,7 @@ impl Routes {
         {
             let routes = self.0.lock().unwrap_or_else(|e| e.into_inner());
             let Some(route) = routes.get(&key) else { return Ok(false) };
-            let request = Request { text, follow_up_id, claimed: claimed.clone(), receipt: Some(tx) };
+            let request = Request { child, text, follow_up_id, claimed: claimed.clone(), receipt: Some(tx) };
             if route.try_send(request).is_err() {
                 return Ok(false);
             }
@@ -69,7 +70,18 @@ pub async fn codex_follow_up(
     text: String,
     follow_up_id: String,
 ) -> Result<bool, String> {
-    routes.send((conv_id, run_id), text, follow_up_id).await
+    routes.send((conv_id, run_id), text, follow_up_id, None).await
+}
+
+#[tauri::command]
+pub async fn message_worker(
+    routes: tauri::State<'_, Routes>,
+    conv_id: String,
+    run_id: String,
+    child: String,
+    text: String,
+) -> Result<bool, String> {
+    routes.send((conv_id, run_id), text, String::new(), Some(child)).await
 }
 
 struct Pending {
@@ -83,6 +95,7 @@ pub struct Turn<'a> {
     key: Key,
     rx: mpsc::Receiver<Request>,
     next_id: u64,
+    workers: HashMap<String, String>,
     pending: HashMap<u64, Pending>,
 }
 
@@ -93,6 +106,19 @@ impl Drop for Turn<'_> {
 }
 
 impl Turn<'_> {
+    pub fn observe(&mut self, thread: &str, event: &Value) {
+        let params = &event["params"];
+        let (Some(child), Some(id)) = (params["threadId"].as_str(), params["turn"]["id"].as_str()) else { return };
+        if child == thread || child.is_empty() || id.is_empty() { return; }
+        match event["method"].as_str() {
+            Some("turn/started") => { self.workers.insert(child.into(), id.into()); }
+            Some("turn/completed") if self.workers.get(child).is_some_and(|active| active == id) => {
+                self.workers.remove(child);
+            }
+            _ => {}
+        }
+    }
+
     pub fn next(&mut self, thread: &str, turn: &str) -> Option<Value> {
         self.pending.retain(|_, pending| !pending.receipt.is_closed());
         while let Ok(mut request) = self.rx.try_recv() {
@@ -100,6 +126,15 @@ impl Turn<'_> {
             if receipt.is_closed() || request.claimed.swap(true, Ordering::SeqCst) {
                 continue;
             }
+            let (thread, turn) = if let Some(child) = request.child.as_deref() {
+                let Some(active) = self.workers.get(child) else {
+                    let _ = receipt.send(Ok(false));
+                    continue;
+                };
+                (child, active.as_str())
+            } else {
+                (thread, turn)
+            };
             let id = self.next_id;
             self.next_id += 1;
             self.pending.insert(id, Pending {
@@ -127,7 +162,9 @@ impl Turn<'_> {
         let Some(id) = event["id"].as_u64() else { return };
         let Some(pending) = self.pending.remove(&id) else { return };
         let answer = if event["error"].is_null() && event["result"]["turnId"].as_str() == Some(pending.turn.as_str()) {
-            notify(json!({ "type": "alter_follow_up", "followUpId": pending.follow_up_id }).to_string());
+            if !pending.follow_up_id.is_empty() {
+                notify(json!({ "type": "alter_follow_up", "followUpId": pending.follow_up_id }).to_string());
+            }
             Ok(true)
         } else if event["result"].is_null()
             && (matches!(event["error"]["code"].as_i64(), Some(-32600 | -32601 | -32602))
@@ -161,7 +198,26 @@ mod tests {
     use tokio::io::AsyncBufReadExt;
 
     fn send(routes: &Routes) -> impl std::future::Future<Output = Result<bool, String>> + '_ {
-        routes.send(("chat".into(), "run".into()), "Add tests".into(), "f1".into())
+        routes.send(("chat".into(), "run".into()), "Add tests".into(), "f1".into(), None)
+    }
+
+    #[tokio::test]
+    async fn worker_delivery_never_falls_back_to_parent() {
+        let routes = Routes::default();
+        let mut t = routes.attach("chat", "run").unwrap();
+        let send = || routes.send(("chat".into(), "run".into()), "focus".into(), String::new(), Some("child".into()));
+        let event = |method: &str| json!({"method":method,"params":{"threadId":"child","turn":{"id":"current"}}});
+        t.observe("main", &event("turn/started"));
+        let (result, ()) = tokio::join!(biased; send(), async {
+            let request = t.next("main","parent").unwrap();
+            assert_eq!(request["params"]["threadId"], "child");
+            assert_eq!(request["params"]["expectedTurnId"], "current");
+            t.acknowledge(&json!({"id":request["id"],"result":{"turnId":"current"}}), |_| panic!());
+        });
+        assert_eq!(result, Ok(true));
+        t.observe("main", &event("turn/completed"));
+        let (result, ()) = tokio::join!(biased; send(), async { assert!(t.next("main","parent").is_none()) });
+        assert_eq!(result, Ok(false));
     }
 
     #[tokio::test]
@@ -169,7 +225,7 @@ mod tests {
         let routes = Routes::default();
         let mut turn = routes.attach("chat", "run").unwrap();
         for (chat, run) in [("other", "run"), ("chat", "old")] {
-            assert!(!routes.send((chat.into(), run.into()), "test".into(), "x".into()).await.unwrap());
+            assert!(!routes.send((chat.into(), run.into()), "test".into(), "x".into(), None).await.unwrap());
         }
         let (receipt, ()) = tokio::join!(biased; send(&routes), async {
             let request = turn.next("thread", "turn").unwrap();
