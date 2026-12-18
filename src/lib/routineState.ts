@@ -5,7 +5,10 @@ export function routineState(settings: Settings, memories: MemoryItem[], routine
   const ids = new Set(enabled.map((r) => r.connectionId));
   const connections = (settings.connections ?? [])
     .filter((c) => ids.has(c.id) && !c.baseUrl.startsWith("codex://"))
-    .map(({ id, baseUrl, model, apiKey }) => ({ id, baseUrl, model, apiKey }));
+    .map(({ id, baseUrl, model, apiKey, alterProfile }) => ({
+      id, baseUrl, model, apiKey,
+      ...(alterProfile && baseUrl.startsWith("claude-code://") && !apiKey ? { alterProfile: true } : {}),
+    }));
   const { baseUrl, apiKey, model } = settings;
   const legacy = enabled.some((r) => !r.connectionId) && !baseUrl.startsWith("codex://");
   return {

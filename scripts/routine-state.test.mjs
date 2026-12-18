@@ -37,3 +37,10 @@ test("background routines require explicit opt-in and can be switched off", () =
     assert.equal(state.backgroundRoutines, value === true ? true : undefined);
   }
 });
+test("scheduled Claude work uses the selected Alter profile without changing other accounts", () => {
+  const claude = { id: "one", baseUrl: "claude-code://local", apiKey: "", model: "opus", alterProfile: true };
+  const normal = { ...claude, id: "two", alterProfile: false };
+  const state = api.routineState({ ...settings, connections: [claude, normal] }, memories, [active, { ...active, connectionId: "two" }]);
+  assert.equal(state.settings.connections[0].alterProfile, true);
+  assert.ok(!state.settings.connections[1].alterProfile);
+});

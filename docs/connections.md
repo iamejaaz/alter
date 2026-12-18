@@ -102,3 +102,5 @@ For an OpenAI-compatible connection, `/usage` shows input, output and cached inp
 API connections without token counts and Claude Code with an API key show that limits are unavailable. Opening the dialog makes no model call and adds nothing to chat history.
 
 Opening another connection starts at the top of its form. Typing a model ID keeps your position.
+
+Scheduled routines with a selected **Claude Code (Alter profile)** connection keep using that profile in the background. If you set up routines in an earlier version, open the updated desktop app once so it can refresh the saved schedule.
