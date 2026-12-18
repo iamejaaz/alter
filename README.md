@@ -81,7 +81,7 @@ xattr -dr com.apple.quarantine /Applications/Alter.app
 
 **Updates.** Supported macOS, Windows and Linux AppImage builds verify signed updates from [GitHub Releases](https://github.com/iamejaaz/alter/releases/latest). Automatic updates are on by default. Go to **Settings → General** to turn off **Update automatically** or choose **Update** to install the latest version once work finishes. For older versions or other packages, use **Check for updates** or **View releases** to find the installer. See [updating Alter](docs/setup.md#updating).
 
-**Platform support.** Dictation and keeping the computer awake during a chat work on macOS only. On Windows, messaging Claude Code sessions and opening a terminal to sign in a CLI aren't available yet, so run the command Alter shows in PowerShell.
+**Platform support.** Dictation uses macOS speech recognition or [local whisper.cpp on Windows and Linux](docs/setup.md#dictation). On Windows, use `@` for text messages to running Claude Code sessions that expose a local messaging pipe.
 
 ## Quick start
 
@@ -120,7 +120,9 @@ Setup, every setting, sign in, the bridge, what each browser agent may do, and a
 
 ## Always-on routines
 
-Routines run whenever Alter is open, including in the tray. To keep them running after you quit, install the background service after building:
+On Windows, enable **Settings → General → Background routines** to run routines in the tray. On Linux, use the [systemd user service](docs/setup.md#linux) to start Alter at desktop login and restart it after quitting.
+
+On macOS, install the background service after building.
 
 ```sh
 npm run tauri build

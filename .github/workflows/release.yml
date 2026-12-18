@@ -126,8 +126,8 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --lib "awake::"
 
       - name: Check two-way session messaging
-        if: matrix.os == 'macos-latest'
-        run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --lib peers::peer_tests
+        if: runner.os == 'macOS' || runner.os == 'Windows'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --lib peer
 
       - name: Start and close the app
         if: runner.os == 'Windows'
