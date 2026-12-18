@@ -619,6 +619,12 @@ fn completion_text(req: &RunReq) -> (String, String) {
     (system, prompt)
 }
 
+fn spawn_browser_agent(cmd: std::process::Command) -> std::io::Result<std::process::Child> {
+    let child = crate::own_group(cmd).spawn()?;
+    crate::children::track(child.id());
+    Ok(child)
+}
+
 fn wrap_up(session_id: &str, model: Option<&str>) -> Result<String, String> {
     let mut cmd = crate::agent_cmd(crate::local_cli::claude_bin());
     cmd.arg("-p")
@@ -642,7 +648,8 @@ fn wrap_up(session_id: &str, model: Option<&str>) -> Result<String, String> {
     if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
         cmd.current_dir(&dir);
     }
-    let out = cmd.output().map_err(|e| e.to_string())?;
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    let out = spawn_browser_agent(cmd).and_then(|child| child.wait_with_output()).map_err(|e| e.to_string())?;
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
     Ok(v["result"].as_str().unwrap_or("").to_string())
 }
@@ -762,13 +769,8 @@ fn spawn_agent_run(
         cmd.env("ALTER_REPRO_ROOT", &repro_root);
     }
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
     std::thread::spawn(move || {
-        let mut child = match cmd.spawn() {
+        let mut child = match spawn_browser_agent(cmd) {
             Ok(c) => c,
             Err(e) => {
                 finish_progress(&progress, &run_id, None, Some(format!("can't run claude: {e}")));
@@ -1105,13 +1107,7 @@ async fn run_completion(
         // (claude + any tool subprocess), and register the pid for /cancel.
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
-        let child = cmd.spawn().map_err(|e| e.to_string())?;
-        crate::children::track(child.id());
+        let child = spawn_browser_agent(cmd).map_err(|e| e.to_string())?;
         if let Some((map, id)) = reg {
             map.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), child.id());
         }
@@ -1153,13 +1149,7 @@ async fn run_completion(
         cmd.stdin(std::process::Stdio::null());
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
-        let child = cmd.spawn().map_err(|e| e.to_string())?;
-        crate::children::track(child.id());
+        let child = spawn_browser_agent(cmd).map_err(|e| e.to_string())?;
         if let Some((map, id)) = reg {
             map.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), child.id());
         }
@@ -2637,13 +2627,8 @@ fn spawn_codex_run(
         cmd.env("ALTER_REPRO_ROOT", &repro_root);
     }
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
     std::thread::spawn(move || {
-        let mut child = match cmd.spawn() {
+        let mut child = match spawn_browser_agent(cmd) {
             Ok(c) => c,
             Err(e) => {
                 finish_progress(&progress, &run_id, None, Some(format!("can't run codex: {e}")));
