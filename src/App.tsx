@@ -665,6 +665,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!el) return;
     el.style.height = "auto";
     el.style.height = Math.min(Math.max(el.scrollHeight, overlayRef.current?.scrollHeight ?? 0), 200) + "px";
+    if (overlayRef.current) overlayRef.current.scrollTop = overlayRef.current.scrollHeight;
   }, []);
   useLayoutEffect(() => {
     const el = composerRef.current;
@@ -4371,7 +4372,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <div
                     ref={overlayRef}
                     aria-hidden
-                    className="pointer-events-none absolute inset-0 px-4 pt-3.5 pb-1 text-sm leading-[1.5] whitespace-pre-wrap break-words"
+                    className="pointer-events-none absolute inset-0 overflow-hidden px-4 pt-3.5 pb-1 text-sm leading-[1.5] whitespace-pre-wrap break-words"
                   >
                     <span className="invisible">{input}</span>
                     {dictating ? (
