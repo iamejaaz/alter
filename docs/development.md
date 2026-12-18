@@ -147,12 +147,15 @@ The same code builds for Linux and Windows. These are off there, on purpose:
 | --- | --- |
 | Automatic installation | Linux deb packages |
 | Dictation (the mic button is hidden) | Linux, Windows |
-| Keep awake while a chat runs (`caffeinate`) | Linux, Windows |
 | Messaging Claude Code sessions (`peers.rs`) | Windows |
 | Opening a terminal to install or sign in a CLI | Windows |
 | `fr assistant` handoff | Linux, Windows |
 
 The app data folder is `~/.local/share/com.ejaaz.alter` on Linux and `%APPDATA%\com.ejaaz.alter` on Windows (`data_dir` in `lib.rs`). On Windows, every tracked process is put in a job object that dies with Alter (`children_windows.rs`). `run_command` uses `bash` on Linux and PowerShell on Windows.
+
+Alter requests that the system stay awake during chats, scheduled completions and extension runs. The display can still turn off. The last job or chat to finish releases the request. macOS uses `caffeinate -i`, Windows uses `PowerRequestSystemRequired`, and Linux uses the logind `sleep` inhibitor over the system bus. Without logind or permission to inhibit sleep, chats still run but normal sleep policy applies. Alter retries failed requests every 15 seconds while busy.
+
+To check this on a desktop, start two chats that take longer than the idle sleep timeout. Check `powercfg /requests` in an elevated Windows terminal for Alter under SYSTEM or `systemd-inhibit --list` on Linux for Alter blocking sleep. Let the display turn off and verify both chats continue. Stop one chat and verify the request remains. Finish or cancel the last chat and check that the request disappears.
 
 On pull requests and pushes to `master`, `.github/workflows/checks.yml` runs the Node tests, TypeScript and Vite build, and locked Rust check on Linux. Pull requests do not package installers.
 

@@ -775,6 +775,7 @@ fn spawn_agent_run(
                 return;
             }
         };
+        let _awake = crate::awake::job();
         running.lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.clone(), child.id());
         // Drain stderr on its own thread so a full pipe can't deadlock stdout.
         let stderr_buf = Arc::new(Mutex::new(String::new()));
@@ -1078,6 +1079,7 @@ async fn run_completion(
     agent: bool,
     reg: Option<(&Mutex<std::collections::HashMap<String, u32>>, &str)>,
 ) -> Result<String, String> {
+    let _awake = crate::awake::job();
     if conn.is_claude_code() {
         let full = match system {
             Some(s) if !s.is_empty() => format!("{s}\n\n{prompt}"),
@@ -2646,6 +2648,7 @@ fn spawn_codex_run(
                 return;
             }
         };
+        let _awake = crate::awake::job();
         running.lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.clone(), child.id());
         let stderr_buf = Arc::new(Mutex::new(String::new()));
         if let Some(mut err) = child.stderr.take() {

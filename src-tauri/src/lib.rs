@@ -96,6 +96,7 @@ fn list_dir(path: String) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
+mod awake;
 mod bridge;
 mod agent_inbox;
 mod codex_follow_up;
@@ -502,6 +503,7 @@ async fn stream_chat(
     body: String,
     on_chunk: tauri::ipc::Channel<String>,
 ) -> Result<(), String> {
+    let _awake = awake::job();
     use futures_util::StreamExt;
     state.clear(&id);
     let client = http_client()?;
@@ -1265,55 +1267,10 @@ mod chat_storage_tests {
     }
 }
 
-static AWAKE: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
-
 #[tauri::command]
-fn keep_awake(app: tauri::AppHandle, on: bool) {
+fn keep_awake(on: bool) {
     updater::BUSY.store(on, std::sync::atomic::Ordering::SeqCst);
-    reconcile_awake(&app);
-}
-
-fn reconcile_awake(app: &tauri::AppHandle) {
-    let mut slot = AWAKE.lock().unwrap_or_else(|e| e.into_inner());
-    maintain_awake(&mut slot, updater::busy(app));
-}
-
-fn maintain_awake(slot: &mut Option<std::process::Child>, busy: bool) {
-    if busy {
-        if slot.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None))) {
-            return;
-        }
-        #[cfg(target_os = "macos")]
-        {
-            *slot = std::process::Command::new("/usr/bin/caffeinate")
-                .args(["-i", "-w", &std::process::id().to_string()])
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .ok();
-        }
-    } else if let Some(mut c) = slot.take() {
-        let _ = c.kill();
-        let _ = c.wait();
-    }
-}
-
-#[cfg(all(test, target_os = "macos"))]
-#[test]
-fn keep_awake_replaces_exited_helper_and_releases_when_idle() {
-    let mut slot = None;
-    maintain_awake(&mut slot, true);
-    let first = slot.as_ref().unwrap().id();
-    maintain_awake(&mut slot, true);
-    assert_eq!(slot.as_ref().unwrap().id(), first);
-    let child = slot.as_mut().unwrap();
-    child.kill().unwrap();
-    child.wait().unwrap();
-    maintain_awake(&mut slot, true);
-    assert_ne!(slot.as_ref().unwrap().id(), first);
-    maintain_awake(&mut slot, false);
-    assert!(slot.is_none());
+    awake::refresh();
 }
 
 // Generate a short chat title via a cheap Claude Code (haiku) call.
@@ -1352,6 +1309,7 @@ async fn complete_once(
     system: String,
     prompt: String,
 ) -> Result<String, String> {
+    let _awake = awake::job();
     if base_url.starts_with("claude-code") {
         let full = if system.is_empty() { prompt } else { format!("{system}\n\n{prompt}") };
         let mut command = agent_cmd(crate::local_cli::claude_bin());
@@ -1571,6 +1529,7 @@ async fn run_codex(
     alter_profile: Option<bool>,
     on_chunk: std::sync::Arc<local_runs::Run>,
 ) -> Result<bool, String> {
+    let _awake = awake::job();
     let cancel = app.state::<ChatCancel>();
     let interrupt = app.state::<ChatInterrupt>();
     let routes = app.state::<codex_follow_up::Routes>();
@@ -2422,6 +2381,7 @@ async fn run_claude(
     alter_profile: bool,
     on_chunk: std::sync::Arc<local_runs::Run>,
 ) -> Result<bool, String> {
+    let _awake = awake::job();
     let cancel = app.state::<ChatCancel>();
     let procs = app.state::<ClaudeState>();
     let replies = app.state::<AskReplies>();
@@ -3815,8 +3775,7 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(15)).await;
-                    #[cfg(target_os = "macos")]
-                    reconcile_awake(&ticker);
+                    awake::refresh();
                     let _ = ticker.emit("alter://tick", ());
                 }
             });
