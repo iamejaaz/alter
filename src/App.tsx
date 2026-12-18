@@ -2348,13 +2348,24 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   sendRef.current = send;
 
   const watchedChats = new Set(prMonitor.owners.values());
-  const stop = () => {
-    if (!activeId) return;
-    streamCtlsRef.current[activeId]?.abort();
-    abortsRef.current[activeId]?.abort();
-    updateConversation(activeId, c => c.queue?.length || watchedChats.has(c.id) ? { ...c, queueHeld: "stopped" } : c);
-    for (const ask of asks[activeId] ?? []) void answerAsk(activeId, ask, { behavior: "deny", message: "The user stopped the turn." });
-    setAsks((a) => ({ ...a, [activeId]: [] }));
+  const stopChat = (cid: string) => {
+    if (!cid) return;
+    streamCtlsRef.current[cid]?.abort();
+    abortsRef.current[cid]?.abort();
+    updateConversation(cid, c => c.queue?.length || watchedChats.has(c.id) ? { ...c, queueHeld: "stopped" } : c);
+    for (const ask of asks[cid] ?? []) respondOnce(cid, ask, { behavior: "deny", message: "The user stopped the turn." });
+    setAsks((a) => ({ ...a, [cid]: [] }));
+  };
+
+  const stop = () => { if (activeId) stopChat(activeId); };
+  const partner = active?.bridge && conversations.find(c => c.id === active.bridge?.other &&
+    c.id !== active.id && c.bridge?.other === active.id && c.bridge.room === active.bridge.room);
+  const stopPair = () => {
+    if (!active?.bridge || !partner) return;
+    bridgeRounds.current.delete(active.bridge.room);
+    setScheduled(prev => prev.filter(x => !x.resume || (x.convId !== active.id && x.convId !== partner.id)));
+    stopChat(partner.id);
+    stopChat(active.id);
   };
 
   const interrupt = (cid: string) => {
@@ -4186,12 +4197,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 Handed off from {conversations.find((c) => c.id === active.parentId)?.title}
               </button>
             )}
-            {active?.bridge && conversations.some(c => c.id === active.bridge?.other) && (
+            {active?.bridge && partner && (
+              <div className="flex items-center gap-2">
               <button className="mb-1 flex max-w-full items-center gap-1 rounded-md px-2 py-1 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
                 onClick={() => openChat(active.bridge!.other)}>
-                <span className="truncate">Bridge · Open {conversations.find(c => c.id === active.bridge?.other)?.title}</span>
+                <span className="truncate">Bridge · Open {partner.title}</span>
                 <IconChevronRight />
               </button>
+              {(activeStreaming || streamingIds.includes(partner.id)) && (
+                <button className="shrink-0 px-2 py-1 text-xs underline" onClick={stopPair}
+                  title="Stop Claude and Codex, pause their queues and cancel automatic retries">Stop both</button>
+              )}
+              </div>
             )}
             {active?.peer && (
               <div className="mb-2 flex w-fit max-w-full items-center gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] pl-2.5 pr-1 py-1 text-xs text-[var(--txt-dim)]">

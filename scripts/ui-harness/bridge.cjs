@@ -25,8 +25,8 @@ const assert = require("node:assert/strict");
     const claude = result => [[150, JSON.stringify({ type: "result", result })]];
     const replay = {
       static: { bridge_connector: { command: "node", script: "sample.mjs" } },
-      claude_code: [claude("Waiting for proposal."), claude("Review delivered."), claude("Follow-up review delivered.")],
-      codex_chat: [codex("Waiting for review."), codex("Addressed review."), codex("Addressed follow-up."), codex("Checked unread messages.")],
+      claude_code: [claude("Waiting for proposal."), claude("Review delivered."), claude("Follow-up review delivered."), [[2500, JSON.stringify({ type: "result", result: "Late review" })]]],
+      codex_chat: [codex("Waiting for review."), codex("Addressed review."), codex("Addressed follow-up."), codex("Checked unread messages."), [[2500, codex("Late work")[0][1]]]],
     };
     await page.route("**/@harness/boot.js", async route => {
       const response = await route.fetch();
@@ -59,6 +59,13 @@ const assert = require("node:assert/strict");
     await retry.click();
     await page.getByText("Checked unread messages.", { exact: true }).first().waitFor();
     await retry.waitFor({ state: "hidden" });
+    await box.fill("/bridge Check the second change");
+    await box.press("Enter");
+    const both = page.getByRole("button", { name: "Stop both", exact: true });
+    await page.waitForFunction(() => window.__HARNESS_LOG__.filter(x => ["codex_chat", "claude_code"].includes(x)).length === 9);
+    await both.click();
+    await both.waitFor({ state: "hidden" });
+    await page.getByLabel("Stop generating", { exact: true }).waitFor({ state: "hidden" });
     assert.deepEqual(errors, []);
     console.log("Passed two late reviews, no repeated wake for the same message and hidden routing instructions.");
   } finally {
