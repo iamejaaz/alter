@@ -514,7 +514,7 @@ async fn stream_chat(
     let _awake = awake::job();
     use futures_util::StreamExt;
     state.clear(&id);
-    let client = http_client()?;
+    let (client, api_key) = credentials::provider(api_key, &url).await?;
     let request = async {
         let resp = with_api_key(client.post(&url), &api_key)
             .header("content-type", "application/json")
@@ -1022,7 +1022,7 @@ fn notify(app: tauri::AppHandle, title: String, body: String) -> Result<(), Stri
 // Generate a short chat title from the first message (HTTP providers).
 #[tauri::command]
 async fn quick_complete(url: String, api_key: String, model: String, prompt: String) -> Result<String, String> {
-    let client = http_client()?;
+    let (client, api_key) = credentials::provider(api_key, &url).await?;
     let base = url.trim_end_matches('/');
     let body = serde_json::json!({
         "model": model,
@@ -1319,6 +1319,7 @@ async fn complete_once(
 ) -> Result<String, String> {
     let _awake = awake::job();
     if base_url.starts_with("claude-code") {
+        let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
         let full = if system.is_empty() { prompt } else { format!("{system}\n\n{prompt}") };
         let mut command = agent_cmd(crate::local_cli::claude_bin());
         local_cli::apply_profile(&mut command, alter_profile.unwrap_or(false), &api_key)?;
@@ -1345,8 +1346,8 @@ async fn complete_once(
             Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
         }
     } else {
-        let client = http_client()?;
         let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
+        let (client, api_key) = credentials::provider(api_key, &url).await?;
         let body = serde_json::json!({
             "model": model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
@@ -2413,6 +2414,7 @@ async fn run_claude(
     let mcp = if perm == "chat" { None } else { mcp };
     let mcp_key = mcp.as_ref().map(|m| m.to_string()).unwrap_or_default();
     let api_key = api_key.map(|k| k.trim().to_string()).unwrap_or_default();
+    let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
     let slot = procs.slot(&conv_id).await;
     let mut guard = slot.lock().await;
 
@@ -2703,8 +2705,8 @@ fn connection_test_requires_a_chat_reply() {
 
 #[tauri::command]
 async fn test_connection(url: String, api_key: String, model: String) -> Result<serde_json::Value, String> {
-    let client = http_client()?;
-    let base = url.trim_end_matches('/');
+    let (client, api_key) = credentials::provider(api_key, &url).await?;
+    let base = if url == credentials::CLAUDE { "https://api.anthropic.com/v1" } else { url.trim_end_matches('/') };
 
     // If a model is set, actually try a tiny chat completion — this catches
     // models that list fine but 404 / are unavailable on real requests.
@@ -2758,11 +2760,13 @@ fn with_api_key(request: reqwest::RequestBuilder, key: &str) -> reqwest::Request
 }
 
 fn http_client() -> Result<reqwest::Client, String> {
+    http_builder().build().map_err(|e| e.to_string())
+}
+
+fn http_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(10))
         .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36")
-        .build()
-        .map_err(|e| e.to_string())
 }
 
 fn decode_entities(s: &str) -> String {
@@ -3705,6 +3709,8 @@ pub fn run() {
             agent_reply,
             import_frappe_credentials,
             open_external,
+            credentials::store_api_key,
+            credentials::delete_api_key,
             dictation_start,
             dictation::transcribe_dictation,
             dictation_feed,

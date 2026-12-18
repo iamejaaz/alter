@@ -6,6 +6,16 @@ On first launch, Alter opens **Connections**. Choose a provider or **Custom**, e
 
 Change a connection’s name under **Settings → Connections** and select **Save**. The name stays after you restart Alter. The connection picker and command palette show your label alongside the local provider.
 
+## API key storage
+
+In **Settings → Connections**, each connection with an API key shows **Alter settings** or **System credential store**. By default the key stays in Alter settings on this device. An enabled background routine can also keep a copy in its schedule file.
+
+To move a key, open its connection, turn on **Use system credential store** and click **Save**. Alter verifies the new entry in macOS Keychain, Windows Credential Manager or the Linux Secret Service before replacing the saved key with a reference. If the store is locked or unavailable, unlock it and try again. This choice applies to one connection. If you entered the same key separately elsewhere, move each copy.
+
+Protected keys stay in the system account that saved them. An unattended routine may fail if that account’s store is locked. After changing system accounts, re-enter the key if Alter cannot find it. Use the provider’s direct URL because protected requests do not follow redirects. Changing the server, port or protocol requires a fresh key.
+
+To replace a protected key, enter the new value and save. To return to local settings, turn the switch off and re-enter the key. Duplicates share a reference until you replace a key. Alter removes the old entry when the last connection using it changes or is deleted.
+
 ## Separate sign-ins for Alter
 
 **Claude Code** and **Codex** share the sign-in you use in Terminal. To keep your terminal account unchanged, open **Settings → Connections**, choose **Claude Code (Alter profile)** or **Codex (Alter profile)**, select **Sign in**, then **Add connection**. You can keep both connections and switch from the model menu. Check the account shown on the connection before you send a message.

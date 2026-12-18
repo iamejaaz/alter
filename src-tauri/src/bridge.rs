@@ -1189,11 +1189,8 @@ async fn run_completion(
             Err(if err.is_empty() { "Codex returned no answer".into() } else { err })
         }
     } else {
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(120))
-            .build()
-            .map_err(|e| e.to_string())?;
         let base = conn.base_url.trim_end_matches('/');
+        let (client, api_key) = crate::credentials::provider(conn.api_key.clone(), base).await?;
         let mut messages = Vec::new();
         if let Some(s) = system {
             if !s.is_empty() {
@@ -1204,7 +1201,8 @@ async fn run_completion(
         let body = serde_json::json!({ "model": conn.model, "messages": messages, "stream": false });
         let resp = client
             .post(format!("{}/chat/completions", base))
-            .bearer_auth(&conn.api_key)
+            .timeout(std::time::Duration::from_secs(120))
+            .bearer_auth(&api_key)
             .json(&body)
             .send()
             .await

@@ -251,7 +251,13 @@ const NAV: { heading: string; items: { id: SettingsTab; label: string; icon: Rea
 ];
 
 
-export type ConnectionForm = Connection & { isNew: boolean; claudeApi: boolean; local: boolean };
+const isSystemKey = (value: string) => value.startsWith("alter-keyring:");
+const keyLocation = (value: string) => isSystemKey(value) ? "System credential store" : "Alter settings";
+function serverOrigin(value: string) {
+  try { return new URL(value).origin; } catch { return ""; }
+}
+
+export type ConnectionForm = Connection & { systemKey?: boolean; isNew: boolean; claudeApi: boolean; local: boolean };
 
 interface Props {
   connectionDraft: React.MutableRefObject<ConnectionForm | null>;
@@ -333,6 +339,8 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
   const [testing, setTesting] = useState<"models" | "chat" | "stream" | null>(null);
   const [foundModels, setFoundModels] = useState<string[] | null>(null);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string; fixUrl?: string } | null>(null);
+  const [savingKey, setSavingKey] = useState(false);
+  const [keyError, setKeyError] = useState<string | null>(null);
   const [form, setForm] = useState<ConnectionForm | null>(() => connectionDraft.current);
   React.useLayoutEffect(() => {
     content.current?.scrollTo(0, 0);
@@ -485,6 +493,10 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
     };
   }, [tab]);
   const editConnection = (next: typeof form, remember = true) => {
+    setKeyError(null);
+    if (form && next && next.id === form.id && next.systemKey && serverOrigin(next.baseUrl) !== serverOrigin(form.baseUrl)) {
+      next = { ...next, apiKey: "" };
+    }
     if (next?.id !== form?.id || next?.baseUrl !== form?.baseUrl || next?.apiKey !== form?.apiKey) setFoundModels(null);
     connectionDraft.current = remember ? next : null;
     testVersion.current++;
@@ -611,37 +623,74 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
     setDraft({ ...draft, connections: synced, activeConnectionId: id, defaultConnectionId: id, baseUrl: target.baseUrl, apiKey: target.apiKey, model: target.model });
     setTestResult(null);
   };
-  const openForm = (f: Connection, isNew: boolean) => {
-    editConnection({ ...f, isNew, local: isLocalAgentUrl(f.baseUrl), claudeApi: !f.alterProfile && isClaudeCodeUrl(f.baseUrl) && (!!f.apiKey || f.name === "Claude Code (API)") }, false);
+  const openForm = (f: Connection & { systemKey?: boolean }, isNew: boolean) => {
+    editConnection({ ...f, isNew, systemKey: isSystemKey(f.apiKey) || f.systemKey, local: isLocalAgentUrl(f.baseUrl), claudeApi: !f.alterProfile && isClaudeCodeUrl(f.baseUrl) && (!!f.apiKey || f.name === "Claude Code (API)") }, false);
   };
   const addConnection = () => openForm({ id: newId(), name: "", baseUrl: "", apiKey: "", model: "" }, true);
-  const saveForm = (makeDefault = false) => {
-    if (!form) return;
+  const discardKey = async (reference: string) => {
+    try {
+      await invoke("delete_api_key", { reference });
+    } catch {
+      setKeyError("An unused key could not be removed from the system credential store.");
+    }
+  };
+  const persistConnections = (next: Settings) => {
+    if (!storage.saveSettings(next)) {
+      setKeyError("Could not save settings. Your previous connections are unchanged.");
+      return false;
+    }
+    setDraft(next);
+    editConnection(null);
+    for (const key of new Set(conns.map(c => c.apiKey))) {
+      if (isSystemKey(key) && !next.connections?.some(c => c.apiKey === key)) void discardKey(key);
+    }
+    return true;
+  };
+  const saveForm = async (makeDefault = false) => {
+    if (!form || savingKey || connectionError(form)) return;
+    setKeyError(null);
     const conn = { id: form.id, alterProfile: form.alterProfile, name: form.name.trim() || form.model || "Connection", baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: form.model.trim() };
+    const version = testVersion.current;
+    let created: string | undefined;
+    if (form.systemKey && conn.apiKey && !isSystemKey(conn.apiKey)) {
+      setSavingKey(true);
+      try {
+        const reference = await invoke<string>("store_api_key", { url: conn.baseUrl, key: conn.apiKey });
+        if (!reference || !isSystemKey(reference)) throw new Error("The system credential store is unavailable.");
+        if (testVersion.current !== version) {
+          void discardKey(reference);
+          return;
+        }
+        created = conn.apiKey = reference;
+      } catch (error) {
+        if (testVersion.current === version) setKeyError(String(error));
+        return;
+      } finally {
+        setSavingKey(false);
+      }
+    }
     const synced = syncedConnections();
     const next = firstSetup ? [conn] : form.isNew ? [...synced, conn] : synced.map((c) => (c.id === conn.id ? { ...c, ...conn } : c));
     const top = firstSetup || makeDefault || conn.id === currentId ? conn : null;
-    if (firstSetup) setFirstSaved(true);
-    setDraft({
+    const saved = persistConnections({
       ...draft,
       connections: next,
       ...(top ? { activeConnectionId: top.id, baseUrl: top.baseUrl, apiKey: top.apiKey, model: top.model } : {}),
       ...(firstSetup || makeDefault ? { defaultConnectionId: conn.id } : {}),
     });
-    editConnection(null);
+    if (!saved && created) void discardKey(created);
+    if (saved && firstSetup) setFirstSaved(true);
   };
   const deleteConnection = async (id: string) => {
     const remaining = syncedConnections().filter((c) => c.id !== id);
     if (remaining.length === 0) return;
     if (!(await confirmDialog(`Delete the connection "${conns.find((c) => c.id === id)?.name ?? ""}"? Chats that used it keep their history.`))) return;
-    editConnection(null);
     const next = remaining[0];
     const defaultConnectionId = id === activeId ? next.id : draft.defaultConnectionId;
-    if (id !== currentId) {
-      setDraft({ ...draft, connections: remaining, defaultConnectionId });
-      return;
-    }
-    setDraft({ ...draft, connections: remaining, defaultConnectionId, activeConnectionId: next.id, baseUrl: next.baseUrl, apiKey: next.apiKey, model: next.model });
+    persistConnections({
+      ...draft, connections: remaining, defaultConnectionId,
+      ...(id === currentId ? { activeConnectionId: next.id, baseUrl: next.baseUrl, apiKey: next.apiKey, model: next.model } : {}),
+    });
   };
   // A preset spins up its own connection (or fills the current empty one) so it
   // never overwrites a configured connection like a gateway or Claude Code.
@@ -851,6 +900,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                         ? "Choose a connection to start chatting. Your first connection becomes the default."
                         : "Where Alter sends your messages. New chats use the default, and each chat remembers its own."}
                     </p>
+                    {keyError && <p role="alert" className="text-sm text-red-400">{keyError}</p>}
                     {firstSaved && <button className={action} onClick={onClose}>Go to chat</button>}
                     {!firstSetup && conns.map((c) => {
                       const on = c.id === activeId;
@@ -861,6 +911,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                             <span className="min-w-0 flex-1">
                               <span className="flex items-center gap-2">
                                 <span className="truncate text-sm text-[var(--txt)]">{c.name}</span>
+                                {c.apiKey && <span className="shrink-0 text-xs text-[var(--txt-dim)]">{keyLocation(c.apiKey)}</span>}
                                 {on && <span className="shrink-0 rounded-md bg-[var(--panel-2)] px-1.5 py-px text-xs text-[var(--txt-dim)]">Default</span>}
                               </span>
                               <span className="mt-0.5 block truncate text-xs text-[var(--txt-dim)]" title={base && `${c.model} · ${base}`}>
@@ -918,7 +969,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
               const isDefault = firstSetup || editing.id === activeId;
               const saved = syncedConnections().find((c) => c.id === editing.id);
               const dirty =
-                editing.isNew || !saved || saved.name !== editing.name || saved.baseUrl !== editing.baseUrl || saved.apiKey !== editing.apiKey || saved.model !== editing.model;
+                editing.isNew || !saved || saved.name !== editing.name || saved.baseUrl !== editing.baseUrl || saved.apiKey !== editing.apiKey || isSystemKey(saved.apiKey) !== !!editing.systemKey || saved.model !== editing.model;
               return (
                 <div>
                   <button
@@ -945,9 +996,9 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                             <input
                               type="password"
                               id="connection-key"
-                              value={editing.apiKey}
+                              value={isSystemKey(editing.apiKey) ? "" : editing.apiKey}
                               onChange={(e) => editConnection({ ...editing, apiKey: e.target.value })}
-                              placeholder="sk-ant-..."
+                              placeholder={isSystemKey(editing.apiKey) ? "Enter a replacement key" : "sk-ant-..."}
                               className={`${field} font-mono`}
                             />
                           }
@@ -1005,15 +1056,27 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                           <input
                             type="password"
                             id="connection-key"
-                            value={editing.apiKey}
+                            value={isSystemKey(editing.apiKey) ? "" : editing.apiKey}
                             onChange={(e) => editConnection({ ...editing, apiKey: e.target.value })}
-                            placeholder="sk-..."
+                            placeholder={isSystemKey(editing.apiKey) ? "Enter a replacement key" : "sk-..."}
                             className={`${field} font-mono`}
                           />
                         }
                       />
                     </>
                   )}
+                  {(!editing.local || editing.claudeApi) && (
+                    <Row
+                      title="Use system credential store"
+                      desc={savingKey ? "Saving and verifying key…" : isSystemKey(editing.apiKey)
+                        ? "Saved in the system credential store. Changing servers or turning this off requires re-entering the key."
+                        : editing.systemKey ? "Save to move the key to this account’s credential store."
+                        : "Keys are saved in Alter settings on this device."}
+                      control={<Switch title="Use system credential store" on={!!editing.systemKey}
+                        onChange={() => editConnection({ ...editing, systemKey: !editing.systemKey, apiKey: isSystemKey(editing.apiKey) ? "" : editing.apiKey })} />}
+                    />
+                  )}
+                  {keyError && <p role="alert" className="text-sm text-red-400">{keyError}</p>}
                   <Row
                     title={discovering ? "Available models" : "Test connection"}
                     desc={
@@ -1043,17 +1106,17 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     control={
                       <div className="flex flex-wrap gap-2">
                         {!editing.local && (
-                          <button onClick={() => runTest("models")} disabled={!!testing || !!testProblem} className={action}>
+                          <button onClick={() => runTest("models")} disabled={savingKey || !!testing || !!testProblem} className={action}>
                             {testing === "models" ? "Finding…" : "Find models"}
                           </button>
                         )}
                         {!discovering && (
-                          <button onClick={() => runTest("chat")} disabled={!!testing || !!problem} className={action}>
+                          <button onClick={() => runTest("chat")} disabled={savingKey || !!testing || !!problem} className={action}>
                             {testing === "chat" ? "Testing…" : "Test"}
                           </button>
                         )}
                         {!editing.local && !discovering && (
-                          <button onClick={() => runTest("stream")} disabled={!!testing || !!problem} className={action}>
+                          <button onClick={() => runTest("stream")} disabled={savingKey || !!testing || !!problem} className={action}>
                             {testing === "stream" ? "Streaming…" : "Test stream"}
                           </button>
                         )}
@@ -1067,7 +1130,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                       isDefault ? (
                         <span className="text-xs text-[var(--txt-dim)]">Default</span>
                       ) : (
-                        <button disabled={!!problem} onClick={() => (editing.isNew || dirty ? saveForm(true) : selectConnection(editing.id))} className={action}>
+                        <button disabled={savingKey || !!problem} onClick={() => (editing.isNew || dirty ? saveForm(true) : selectConnection(editing.id))} className={action}>
                           {editing.isNew || dirty ? "Save and make default" : "Make default"}
                         </button>
                       )
@@ -1102,7 +1165,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     <button onClick={() => editConnection(null)} className={cancelAction}>
                       Cancel
                     </button>
-                    <button onClick={() => saveForm()} disabled={!dirty || !!problem} className={`${action} bg-[var(--panel-2)]`}>
+                    <button onClick={() => saveForm()} disabled={savingKey || !dirty || !!problem} className={`${action} bg-[var(--panel-2)]`}>
                       {editing.isNew ? "Add connection" : "Save"}
                     </button>
                   </div>
