@@ -8,6 +8,8 @@ If your computer sleeps through several scheduled times while Alter is running, 
 
 Alter records each scheduled run before contacting the provider. If Alter quits during the request, it skips that occurrence on restart. Check the results before running the routine manually. If Alter cannot read or save the run history, it pauses scheduled requests to avoid sending duplicates.
 
+When clocks move forward past a scheduled time, a daily or weekly routine runs at the first available minute that day. For example, if clocks jump from 01:59 to 03:00, a 02:30 routine becomes due at 03:00. When clocks move back, the first occurrence counts.
+
 ## Check on Windows
 
 1. Enable an interval routine with a short interval. Leave **Background routines** off, close the window and wait past the interval. Check that no new result was written to `%APPDATA%\com.ejaaz.alter\results.json` and the timestamp in `runs.json` did not advance.

@@ -3225,6 +3225,20 @@ async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks:
     }
 }
 
+fn routine_target(
+    time: chrono::NaiveDateTime,
+    resolve: impl Fn(&chrono::NaiveDateTime) -> Option<u64>,
+) -> Option<u64> {
+    let mut minute = time;
+    while minute.date() == time.date() {
+        if let Some(at) = resolve(&minute) {
+            return Some(at);
+        }
+        minute = minute.checked_add_signed(chrono::Duration::minutes(1))?;
+    }
+    None
+}
+
 fn routine_due(sched: &serde_json::Value, every_minutes: u64, last: u64, now: u64, since: Option<u64>) -> bool {
     use chrono::{Datelike, Local, TimeZone};
     let kind = sched.get("kind").and_then(|k| k.as_str()).unwrap_or("");
@@ -3239,8 +3253,9 @@ fn routine_due(sched: &serde_json::Value, every_minutes: u64, last: u64, now: u6
         let mut date = today;
         for _ in 0..=7 {
             let Some(naive) = date.and_hms_opt(hh, mm, 0) else { return false };
-            if let Some(target) = Local.from_local_datetime(&naive).earliest() {
-                let target = target.timestamp_millis() as u64;
+            if let Some(target) = routine_target(naive, |minute| {
+                Local.from_local_datetime(minute).earliest().map(|dt| dt.timestamp_millis() as u64)
+            }) {
                 if target <= last || (date != today && target <= since.unwrap_or(now)) {
                     return false;
                 }
@@ -3280,6 +3295,19 @@ fn routine_claim_survives_restart_before_provider_result() {
     std::fs::write(&path, b"{").unwrap();
     assert!(routine_runs(&path).is_none());
     assert!(claim_routine(dir.path(), &mut runs, "third", 150_000).is_err());
+}
+
+#[test]
+fn routine_spring_gap_uses_first_real_minute_of_same_day() {
+    use chrono::{NaiveDate, Timelike};
+    let date = NaiveDate::from_ymd_opt(2026, 3, 8).unwrap();
+    let at = |hour, minute| date.and_hms_opt(hour, minute, 0).unwrap();
+    let gap = |time: &chrono::NaiveDateTime| {
+        (time.hour() != 2).then(|| time.time().num_seconds_from_midnight() as u64)
+    };
+    assert_eq!(routine_target(at(1, 59), gap), Some(7140));
+    assert_eq!(routine_target(at(2, 30), gap), Some(10800));
+    assert_eq!(routine_target(at(23, 58), |_| None), None);
 }
 
 #[test]
