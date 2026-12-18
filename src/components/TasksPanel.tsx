@@ -33,7 +33,7 @@ function Task({ task, expanded, onToggle, onClear, onStop, onMessage }: TaskProp
         type="button"
         aria-expanded={expanded}
         onClick={onToggle}
-        className="flex min-w-0 flex-1 items-start gap-2 rounded-lg p-2 text-left text-[0.8125rem] leading-5 transition-colors hover:bg-[var(--panel)] aria-expanded:bg-[var(--panel)]"
+        className="flex min-w-0 flex-1 items-start gap-2 rounded-lg p-2 text-left text-[length:var(--type-ui)] leading-5 transition-colors hover:bg-[var(--panel)] aria-expanded:bg-[var(--panel)]"
       >
         <span aria-hidden className="grid h-5 w-4 shrink-0 place-items-center">
           {task.status === "running" ? (
@@ -84,7 +84,7 @@ function Task({ task, expanded, onToggle, onClear, onStop, onMessage }: TaskProp
           <IconClose />
         </button>
       )}
-      {expanded && <div className="basis-full px-2 pb-2 text-[0.8125rem] leading-5">
+      {expanded && <div className="basis-full px-2 pb-2 text-[length:var(--type-ui)] leading-5">
         {task.instructions?.map((text, index) => (
           <p key={index} className="mb-1 whitespace-pre-wrap [overflow-wrap:anywhere]">You · {text}</p>
         ))}
@@ -136,7 +136,7 @@ export default function TasksPanel({ tasks, onClear, onStop, onMessage }: {
       if (!items.length) return null;
       return (
         <section key={status} className="mb-3 last:mb-0">
-          <div className="flex min-h-7 items-center justify-between gap-1 pl-2 pr-1 text-xs font-medium text-[var(--txt-dim)]">
+          <div className="flex min-h-7 items-center justify-between gap-1 pl-2 pr-1 text-[length:var(--type-meta)] leading-5 font-medium text-[var(--txt-dim)]">
             <h3 className="flex items-center gap-2">
               {label} <span className="tabular-nums text-[var(--txt-faint)]">{items.length}</span>
             </h3>

@@ -41,7 +41,7 @@ interface Props extends ComponentProps<typeof TasksPanel> {
   history?: ComponentProps<typeof RunsPanel>;
 }
 
-const entry = "w-full rounded-lg p-2 text-left text-sm hover:bg-[var(--panel)]";
+const entry = "w-full rounded-lg p-2 text-left text-[length:var(--type-ui)] leading-5 hover:bg-[var(--panel)]";
 
 export default function WorkPane({ prs, cwd, edits, checkpoints, onComment, onClose, routine, onRuns, history, ...tasks }: Props) {
   const [project, setProject] = useState<{ file?: string }>();
@@ -58,7 +58,7 @@ export default function WorkPane({ prs, cwd, edits, checkpoints, onComment, onCl
     window.addEventListener("focus", refresh);
     return () => { live = false; window.removeEventListener("focus", refresh); };
   }, [cwd, edits, project]);
-  const { width, startDrag } = useSideWidth("alter.tasksWidth", 312, 240, 480);
+  const { width, startDrag } = useSideWidth("alter.tasksWidth", 320, 240, 480);
   if (history) return <RunsPanel {...history} />;
   if (project && cwd) return <ProjectPane cwd={cwd} file={project.file} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} />;
   return (
@@ -74,21 +74,21 @@ export default function WorkPane({ prs, cwd, edits, checkpoints, onComment, onCl
       style={{ width, maxWidth: "50%" }}
     >
       <div onPointerDown={startDrag} title="Drag to resize" className="absolute left-0 top-0 z-10 h-full w-1.5 -translate-x-1/2 cursor-col-resize" />
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--bd-soft)] pl-4 pr-2" data-tauri-drag-region>
-        <h2 className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--txt)]">Work</h2>
+      <div className="flex h-[var(--header-height)] shrink-0 items-center gap-2 border-b border-[var(--bd-soft)] pl-4 pr-2" data-tauri-drag-region>
+        <h2 className="min-w-0 flex-1 truncate text-[length:var(--type-ui)] leading-5 font-medium text-[var(--txt)]">Work</h2>
         <PanelClose label="Close work" onClose={onClose} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        {tasks.tasks.length ? <TasksPanel {...tasks} /> : <p className="p-2 text-xs text-[var(--txt-dim)]">No background tasks</p>}
+        {tasks.tasks.length ? <TasksPanel {...tasks} /> : <p className="p-2 text-[length:var(--type-meta)] leading-5 text-[var(--txt-dim)]">No background tasks</p>}
         {routine && <button className={entry} onClick={onRuns}>Runs · {routine}</button>}
-        {prs.keys.length ? <PrChips {...prs} /> : <p className="p-2 text-xs text-[var(--txt-dim)]">No pull requests</p>}
+        {prs.keys.length ? <PrChips {...prs} /> : <p className="p-2 text-[length:var(--type-meta)] leading-5 text-[var(--txt-dim)]">No pull requests</p>}
         {prs.monitor.chatId && <Previews convId={prs.monitor.chatId} />}
         {files.length > 0 && <section aria-label="Changed files" className="mb-3">
-          <h3 className="border-b border-[var(--bd-soft)] px-2 py-1.5 text-xs font-medium text-[var(--txt-dim)]">Changed files · {files.length}</h3>
+          <h3 className="border-b border-[var(--bd-soft)] px-2 py-1.5 text-[length:var(--type-meta)] leading-5 font-medium text-[var(--txt-dim)]">Changed files · {files.length}</h3>
           {files.map(file => <button key={file} className={entry + " [overflow-wrap:anywhere]"} onClick={() => setProject({ file })}>{file}</button>)}
         </section>}
         {checkpoints && <Checkpoints {...checkpoints} />}
-        {cwd && <button className={entry} onClick={() => setProject({})}>Project changes and terminal</button>}
+        {cwd && <button className="w-full rounded-lg p-2 text-left text-[length:var(--type-meta)] leading-5 font-medium text-[var(--txt-dim)] hover:bg-[var(--panel)] hover:text-[var(--txt)]" onClick={() => setProject({})}>Project changes and terminal</button>}
       </div>
     </aside>
   );

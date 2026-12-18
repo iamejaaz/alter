@@ -164,7 +164,7 @@ export default function PrChips({
   const hidden = keys.length - visible.length;
 
   return (
-    <section aria-label="Pull requests" className="mb-3 flex flex-col divide-y divide-[var(--bd-soft)] text-xs">
+    <section aria-label="Pull requests" className="mb-3 flex flex-col divide-y divide-[var(--bd-soft)] text-[length:var(--type-meta)] leading-5">
       <h3 className="px-2 py-1.5 font-medium text-[var(--txt-dim)]">Pull requests · {keys.length}</h3>
       {visible.map((key) => {
         const p = byKey.get(key);
@@ -182,7 +182,7 @@ export default function PrChips({
         if (!p) return (
           <div key={key} className="flex items-center gap-1 p-2">
             {branch}
-            <button className="min-w-0 flex-1 truncate text-left" onClick={() => void invoke("open_external", { url: `https://github.com/${key.replace("#", "/pull/")}` }).catch(() => {})}>{key}</button>
+            <button className="min-w-0 flex-1 truncate text-left text-[length:var(--type-ui)] leading-5" onClick={() => void invoke("open_external", { url: `https://github.com/${key.replace("#", "/pull/")}` }).catch(() => {})}>{key}</button>
             {hide}
           </div>
         );
@@ -207,7 +207,7 @@ export default function PrChips({
                   <span className="truncate text-[var(--txt-dim)]" title={p.repo}>{p.repo}</span>
                   <span className="shrink-0 tabular-nums text-[var(--txt-faint)]">#{p.number}</span>
                 </span>
-                <span className="col-span-2 line-clamp-2 text-[0.84375rem] font-medium leading-[1.45] text-[var(--txt)] group-hover:underline [overflow-wrap:anywhere]">{p.title || p.branch}</span>
+                <span className="col-span-2 line-clamp-2 text-[length:var(--type-ui)] font-medium leading-[1.45] text-[var(--txt)] group-hover:underline [overflow-wrap:anywhere]">{p.title || p.branch}</span>
               </button>
               {hide}
             </div>
@@ -313,7 +313,7 @@ export default function PrChips({
       {keys.length > 2 && (
         <button
           onClick={() => setExpanded(!expanded)}
-          className="w-full px-2 py-2 text-left text-[0.8125rem] text-[var(--txt-faint)] hover:text-[var(--txt)]"
+          className="w-full px-2 py-2 text-left text-[length:var(--type-meta)] leading-5 text-[var(--txt-faint)] hover:text-[var(--txt)]"
         >
           {expanded ? "Show less" : `Show ${hidden} more`}
         </button>
