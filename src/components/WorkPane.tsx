@@ -1,6 +1,7 @@
 import { useEffect, useState, type ComponentProps } from "react";
 import { useSideWidth } from "../lib/useSideWidth";
 import { invoke } from "@tauri-apps/api/core";
+import { IconChevronRight } from "./Icons";
 import { Checkpoints } from "./Checkpoints";
 import Previews from "./Previews";
 import PanelClose from "./PanelClose";
@@ -88,7 +89,15 @@ export default function WorkPane({ prs, cwd, edits, checkpoints, onComment, onCl
           {files.map(file => <button key={file} className={entry + " [overflow-wrap:anywhere]"} onClick={() => setProject({ file })}>{file}</button>)}
         </section>}
         {checkpoints && <Checkpoints {...checkpoints} />}
-        {cwd && <button className="w-full rounded-lg p-2 text-left text-[length:var(--type-meta)] leading-5 font-medium text-[var(--txt-dim)] hover:bg-[var(--panel)] hover:text-[var(--txt)]" onClick={() => setProject({})}>Project changes and terminal</button>}
+        {cwd && (
+          <button
+            className="flex w-full items-center justify-between gap-2 rounded-lg p-2 text-left text-[length:var(--type-meta)] leading-5 font-medium text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+            onClick={() => setProject({})}
+          >
+            Project changes and terminal
+            <span aria-hidden className="shrink-0"><IconChevronRight /></span>
+          </button>
+        )}
       </div>
     </aside>
   );
