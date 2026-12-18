@@ -266,6 +266,7 @@ import {
 } from "./lib/store";
 
 interface Peer {
+  routeId?: string;
   pid: number;
   name: string;
   cwd: string;
@@ -973,9 +974,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setConversations((prev) => receivePeer(prev, payload, id, focused, streaming));
       setInfo(`Message from ${payload.fromName}`);
     }).then((u) => (gone ? u() : uns.push(u)));
-    void listen<{ origMsgId: string; status: string; fromPid: number | null }>("alter://peer-status", ({ payload }) => {
+    void listen<{ origMsgId: string; status: string; fromPid: number | null; routeId?: string }>("alter://peer-status", ({ payload }) => {
       if (gone || !payload.fromPid) return;
-      setConversations((prev) => prev.map((c) => peerStatus(c, payload.origMsgId, payload.status, false, payload.fromPid)));
+      setConversations((prev) => prev.map((c) => peerStatus(c, payload.origMsgId, payload.status, false, payload.fromPid, payload.routeId)));
     }).then((u) => (gone ? u() : uns.push(u)));
     return () => {
       gone = true;
@@ -2448,7 +2449,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setActiveId(cid);
     }
     const pairedPeer = conversations.find((c) => c.id === cid)?.peer;
-    const item: Scheduled = { id: newId(), convId: cid, text, at, createdChat: !activeId || scheduled.some(x => x.convId === cid && x.createdChat), peer: pairedPeer ? { pid: pairedPeer.pid, name: pairedPeer.name } : undefined };
+    const item: Scheduled = { id: newId(), convId: cid, text, at, createdChat: !activeId || scheduled.some(x => x.convId === cid && x.createdChat), peer: pairedPeer ? { pid: pairedPeer.pid, routeId: pairedPeer.routeId, name: pairedPeer.name } : undefined };
     setScheduled((prev) => [...prev, item].sort((a, b) => a.at - b.at));
     setInput("");
     setQuote(null);
@@ -3091,8 +3092,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setTimeout(() => composerRef.current?.focus(), 0);
   };
 
-  // "@" lists the Claude Code sessions running on this Mac; picking one binds
-  // the chat to it, so what you type next goes to that session.
   const showPeers = !pickerDismissed && input.startsWith("@") && !input.includes("\n");
   useEffect(() => {
     if (!showPeers) return;
@@ -3102,24 +3101,24 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const bindPeer = (p: Peer) => {
     setInput("");
     setPeerIdx(0);
-    const peer = { pid: p.pid, name: p.name };
+    const peer = { pid: p.pid, routeId: p.routeId, name: p.name };
     const current = activeId && view === "chat" ? conversations.find((c) => c.id === activeId) : undefined;
     const pin = { connectionId: settings.activeConnectionId, model: settings.model, effort: settings.effort };
     if (current?.messages.length) {
       cancelAutoReply(current.id);
       return updateConversation(current.id, (c) => ({ ...c, ...(!c.connectionId ? pin : {}), peer }));
     }
-    const existing = conversations.find((c) => c.peer?.pid === p.pid);
+    const existing = conversations.find((c) => c.peer?.pid === p.pid && c.peer.routeId === p.routeId);
     if (existing) return openChat(existing.id);
     if (current) return updateConversation(current.id, (c) => ({ ...c, ...(!c.connectionId ? pin : {}), peer }));
     const id = newId();
     setConversations((prev) => [{ id, title: p.name, messages: [], createdAt: Date.now(), ...pin, peer }, ...prev]);
     openChat(id);
   };
-  const sendToPeer = (convId: string, peer: { pid: number; name: string }, text: string, atts: Attachment[] = [], source?: Message) =>
+  const sendToPeer = (convId: string, peer: { pid: number; routeId?: string; name: string }, text: string, atts: Attachment[] = [], source?: Message) =>
     deliverPeer(
       (fn) => updateConversation(convId, fn), peer, conversations.find((c) => c.id === convId)?.title ?? "",
-      newId(), text, atts, !!abortsRef.current[convId], source
+      peer.routeId ? crypto.randomUUID() : newId(), text, atts, !!abortsRef.current[convId], source
     );
   const busy = streamingIds.length > 0;
   useEffect(() => {
@@ -3198,7 +3197,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const left = peer.left ?? AUTO_TURNS;
     const current = () => {
       const chat = convsRef.current.find((x) => x.id === c.id);
-      return !controller.signal.aborted && chat?.peer?.auto && chat.peer.pid === peer.pid &&
+      return !controller.signal.aborted && chat?.peer?.auto && chat.peer.pid === peer.pid && chat.peer.routeId === peer.routeId &&
         chat.connectionId === c.connectionId && chat.model === c.model && lastPeerInput(chat)?.peer?.msgId === incoming.peer?.msgId;
     };
     const stop = (why: string) => {
@@ -3221,7 +3220,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         });
       } else {
         const history = c.messages
-          .filter((m) => m.peer?.pid === peer.pid && m.content && !m.peer.status?.startsWith("failed"))
+          .filter((m) => m.peer?.pid === peer.pid && m.peer.routeId === peer.routeId && m.content && !m.peer.status?.startsWith("failed"))
           .map((m) => ({ role: m.peer!.dir === "in" ? "user" : "assistant", content: m.content }));
         const res = await streamChat(
           { ...settings, activeConnectionId: conn.id, baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: c.model || conn.model, effort: undefined },
@@ -3236,7 +3235,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!delivered) {
         setConvInfo(c.id, "Auto reply paused because the message could not be sent.");
       }
-      updateConversation(c.id, (x) => x.peer?.pid === peer.pid && x.peer.auto && !controller.signal.aborted
+      updateConversation(c.id, (x) => x.peer?.pid === peer.pid && x.peer.routeId === peer.routeId && x.peer.auto && !controller.signal.aborted
         ? { ...x, peer: { ...x.peer, left: left - 1, auto: delivered && left > 1 } } : x);
       if (delivered && left === 1) setConvInfo(c.id, `Auto reply paused after ${AUTO_TURNS} turns. Turn it on again to continue.`);
     } catch (e) {
@@ -4168,7 +4167,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             )}
             {active?.peer && (
               <div className="mb-2 flex w-fit max-w-full items-center gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] pl-2.5 pr-1 py-1 text-xs text-[var(--txt-dim)]">
-                <span className="min-w-0 truncate" title={active.peer.name}>→ {active.peer.name}</span>
+                <span className="min-w-0 truncate" title={active.peer.name}>→ {active.peer.name}{active.peer.routeId && ` · PID ${active.peer.pid}`}</span>
                 <button
                   disabled={!active.peer.pid}
                   onClick={() => {
@@ -4292,7 +4291,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       >
                         <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${p.status === "busy" ? "bg-amber-400" : "bg-green-500"}`} />
                         <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-[var(--txt)]">{p.name || `session ${p.pid}`}</span>
-                        <span className="truncate font-mono text-xs text-[var(--txt-faint)]">{p.cwd.replace(/^\/Users\/[^/]+/, "~")}</span>
+                        {p.routeId && <span className="shrink-0 text-xs text-[var(--txt-faint)]">PID {p.pid}</span>}
+                        <span className="max-w-[45%] truncate font-mono text-xs text-[var(--txt-faint)]">{p.cwd.replace(/^\/Users\/[^/]+/, "~")}</span>
                       </button>
                     ))}
                     {!peerMatches.length && (

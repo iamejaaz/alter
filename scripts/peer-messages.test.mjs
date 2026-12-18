@@ -136,3 +136,25 @@ for (const change of ["unpair", "disable", "rebind", "supersede"]) {
     assert.deepEqual(f.delivered, []);
   });
 }
+
+test("Windows replies and receipts stay with the selected session after a PID is reused", async () => {
+  const selected = { ...peer, routeId: "original" };
+  let state = { ...chat(), peer: selected };
+  const lib = setup(async (_, args) => {
+    assert.equal(args.routeId, selected.routeId);
+    assert.equal(args.pid, selected.pid);
+  });
+  await lib.deliverPeer(fn => { state = fn(state); }, selected, state.title, "m", "Status?", [], false);
+  assert.equal(state.messages.at(-1).peer.status, "sent");
+  for (const route of ["replacement", undefined]) {
+    assert.equal(lib.peerStatus(state, "m", "delivered", false, selected.pid, route), state);
+    const chats = lib.receivePeer([state], { ...event, routeId: route }, "new", null, new Set());
+    assert.equal(chats[0].id, "new");
+    assert.equal(chats[1], state);
+  }
+  state = lib.peerStatus(state, "m", "delivered", false, selected.pid, "original");
+  assert.equal(state.messages.at(-1).peer.status, "delivered");
+  const [chatWithReply] = lib.receivePeer([state], { ...event, routeId: "original" }, "new", null, new Set());
+  assert.equal(chatWithReply.id, state.id);
+  assert.equal(lib.lastPeerInput(chatWithReply).content, event.content);
+});

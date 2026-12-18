@@ -29,9 +29,9 @@ export interface Message {
   tool_call_id?: string;
   toolResults?: { id: string; name: string; output: string }[];
   attachments?: Attachment[];
-  peer?: { pid?: number; name: string; dir: "in" | "out"; status?: string; msgId?: string }; // exchanged with a Claude Code session, not the model
+  peer?: { pid?: number; routeId?: string; name: string; dir: "in" | "out"; status?: string; msgId?: string }; // exchanged with a Claude Code session, not the model
   peerPrompt?: boolean;
-  sentTo?: { pid?: number; name: string; status?: string; msgId?: string };
+  sentTo?: { pid?: number; routeId?: string; name: string; status?: string; msgId?: string };
   hidden?: boolean;
   failed?: string;
   summary?: string;
@@ -79,7 +79,7 @@ export interface Conversation {
   lastAt?: number;
   handoffDone?: boolean;
   muted?: boolean;
-  peer?: { pid: number; name: string; auto?: boolean; left?: number; sentAt?: number }; // the local session this chat is paired with, picked with @
+  peer?: { pid: number; routeId?: string; name: string; auto?: boolean; left?: number; sentAt?: number }; // the local session this chat is paired with, picked with @
 }
 
 export interface Scheduled {
@@ -90,7 +90,7 @@ export interface Scheduled {
   convId: string;
   text: string;
   at: number;
-  peer?: { pid: number; name: string };
+  peer?: { pid: number; routeId?: string; name: string };
 }
 
 export function whenLabel(at: number): string {

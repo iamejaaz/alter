@@ -245,7 +245,8 @@ The built-in [Alter Bridge](https://github.com/iamejaaz/alter-bridge) gives each
 ## Handoff and sessions
 
 - `/handoff <task>` starts a background chat that does the task and reports back into the current chat with a card. `/handoff-full` includes the recent conversation. If the task fails, select **Handoff failed** in the original chat to review the error and retry.
-- `@` lists running Claude Code sessions on this Mac. Picking one pairs the chat with it: what you type goes to that session and its replies land here. **Auto reply** lets this chat's model answer the session on its own, capped at 20 turns. Auto reply uses the chat’s selected connection in Chat only mode. Local agents keep their existing session context, so enable it only for a session you trust. Unpairing stops pending replies from going to that session. Direct exchanges stay out of ordinary HTTP model requests and summaries.
+- `@` lists running Claude Code sessions on this computer. Picking one pairs the chat with it: what you type goes to that session and its replies land here. **Auto reply** lets this chat's model answer the session on its own, capped at 20 turns. Auto reply uses the chat’s selected connection in Chat only mode. Local agents keep their existing session context, so enable it only for a session you trust. Unpairing stops pending replies from going to that session. Direct exchanges stay out of ordinary HTTP model requests and summaries.
+- On Windows, choose a session by its name, folder and process ID. Only native sessions with an available messaging pipe and authentication key appear. Messages support text only. **Sent** means Alter wrote to the pipe. **Delivered** or **Read** appears when the selected session confirms it. If that session closes or changes, choose it again with `@`.
 
 ## Agent browser
 
