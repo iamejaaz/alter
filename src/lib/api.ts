@@ -34,11 +34,17 @@ async function localContext(mode: string | null, room: string | undefined, role:
   if (role === "codex" && mode === "plan") {
     return { identity: ALTER_IDENTITY + " Inspect relevant files read-only if needed. Return a plan and wait for approval. Do not make changes or take external actions.", mcp: null };
   }
-  const servers = { ...chatMcp };
+  const reviewer = role === "claude" && room !== undefined;
+  const servers: Record<string, unknown> = reviewer ? {} : { ...chatMcp };
   if (room && mode !== "plan") {
     const { command, script } = await invoke<{ command: string; script: string }>("bridge_connector");
     servers["alter-bridge"] = { command, args: [script, role, room] };
   }
+  if (reviewer) return {
+    identity: ALTER_IDENTITY + " You are a read-only reviewer. Inspect files without making changes.",
+    mcp: mode === "plan" ? null : servers,
+    permissionMode: mode === "plan" ? "review-plan" : mode === "bypassPermissions" ? "review-auto" : "review-ask",
+  };
   return { identity: chatIdentity(), mcp: Object.keys(servers).length ? servers : null };
 }
 

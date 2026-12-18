@@ -377,3 +377,28 @@ check("claude", "late errors only mark their own tool once", [
   event("content_block_delta", { delta: { type: "input_json_delta", partial_json: '{"command":"true"}' } }),
   event("content_block_stop"), toolResult(true), toolResult(true), claude, result,
 ], "Hello", { steps: ["Failed · Bash: false", "Bash: true"] });
+
+test("Claude paired reviews isolate the room from other tools without changing ordinary chats", async () => {
+  const api = {};
+  const invoke = async (cmd, opts) => {
+    if (cmd === "bridge_connector") return { command: "node", script: "fixture" };
+    assert.equal(cmd, "claude_code");
+    calls.push(opts);
+    opts.onChunk.onmessage(JSON.stringify(result));
+  };
+  const calls = [];
+  loadApi(api, id => id === "@tauri-apps/api/core" ? { Channel: class {}, invoke } : id === "./tools" ? tools : {}, () => 1);
+  api.setChatMcp({ browser: { command: "browser" }, other: { command: "other" } });
+  const turn = (mode, room) => api.claudeCodeChat("review", [], "/project", "reviewer", null, null, null, mode,
+    () => {}, () => {}, new AbortController().signal, undefined, undefined, undefined, undefined, undefined, undefined, room);
+  for (const mode of ["bypassPermissions", "default", "plan", "chat"]) await turn(mode, "sample");
+  await turn("bypassPermissions");
+  assert.deepEqual(calls.map(c => c.permissionMode), ["review-auto", "review-ask", "review-plan", "chat", "bypassPermissions"]);
+  for (const c of calls.slice(0, 2)) {
+    assert.deepEqual(c.mcp, { "alter-bridge": { command: "node", args: ["fixture", "claude", "sample"] } });
+    assert.doesNotMatch(c.identity, /real Chrome window/);
+  }
+  assert.equal(calls[2].mcp, null);
+  assert.equal(calls[3].mcp, null);
+  assert.deepEqual(Object.keys(calls[4].mcp), ["browser", "other"]);
+});

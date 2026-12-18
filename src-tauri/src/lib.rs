@@ -2049,6 +2049,20 @@ mod local_turn_tests {
     use super::*;
 
     #[test]
+    fn paired_reviews_limit_files_and_room_permissions() {
+        let ask = reviewer_args("review-ask");
+        assert_eq!(ask, ["--permission-mode", "default", "--restricted", "--disable-slash-commands",
+            "--strict-mcp-config", "--tools", "Read,Glob,Grep"]);
+        assert_eq!(reviewer_args("review-plan"), ask);
+        let auto = reviewer_args("review-auto");
+        assert!(auto.starts_with(&ask));
+        assert_eq!(&auto[ask.len()..], &["--allowedTools", "mcp__alter-bridge__bridge_read,mcp__alter-bridge__bridge_send"]);
+        assert!(reviewer_mcp(None).is_err());
+        let unbound = serde_json::json!({"alter-bridge": {"args": ["fixture", "claude", "--inbox"]}});
+        assert!(reviewer_mcp(Some(&unbound)).is_err());
+    }
+
+    #[test]
     fn model_progress_resets_the_deadline_but_heartbeats_do_not() {
         for line in [": ping", "data: {}", r#"data: {"type":"ping"}"#,
             r#"data: {"choices":[{"delta":{"content":""},"finish_reason":null}]}"#] {
@@ -2354,6 +2368,27 @@ mod local_turn_tests {
     }
 }
 
+fn reviewer_args(mode: &str) -> Vec<&'static str> {
+    let mut args = vec![
+        "--permission-mode", "default", "--restricted", "--disable-slash-commands",
+        "--strict-mcp-config", "--tools", "Read,Glob,Grep",
+    ];
+    if mode == "review-auto" {
+        args.extend(["--allowedTools", "mcp__alter-bridge__bridge_read,mcp__alter-bridge__bridge_send"]);
+    }
+    args
+}
+
+fn reviewer_mcp(servers: Option<&serde_json::Value>) -> Result<serde_json::Value, String> {
+    let room = servers.and_then(|v| v["alter-bridge"]["args"][2].as_str())
+        .filter(|s| (3..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+        .ok_or("A paired review requires a valid bridge room.")?;
+    let connector = bridge_connector()?;
+    Ok(serde_json::json!({
+        "alter-bridge": { "command": connector["command"], "args": [connector["script"], "claude", room] }
+    }))
+}
+
 #[tauri::command]
 async fn claude_code(
     app: tauri::AppHandle,
@@ -2410,11 +2445,16 @@ async fn run_claude(
     let cwd = cwd.unwrap_or_default();
     let effort = effort.unwrap_or_default();
     let perm = match permission_mode.as_deref() {
-        Some(m @ ("default" | "acceptEdits" | "bypassPermissions" | "plan" | "chat")) => m.to_string(),
+        Some(m @ ("default" | "acceptEdits" | "bypassPermissions" | "plan" | "chat" |
+            "review-auto" | "review-ask" | "review-plan")) => m.to_string(),
         None => "bypassPermissions".to_string(),
         Some(_) => return Err("Unknown Claude permission mode.".into()),
     };
-    let mcp = if perm == "chat" { None } else { mcp };
+    let mcp = match perm.as_str() {
+        "chat" | "review-plan" => None,
+        "review-auto" | "review-ask" => Some(reviewer_mcp(mcp.as_ref())?),
+        _ => mcp,
+    };
     let mcp_key = mcp.as_ref().map(|m| m.to_string()).unwrap_or_default();
     let api_key = api_key.map(|k| k.trim().to_string()).unwrap_or_default();
     let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
@@ -2447,6 +2487,8 @@ async fn run_claude(
             .arg("--permission-prompt-tool").arg("stdio");
         if perm == "chat" {
             cmd.args(["--permission-mode", "default", "--tools", "", "--strict-mcp-config"]);
+        } else if perm.starts_with("review-") {
+            cmd.args(reviewer_args(&perm));
         } else {
             cmd.arg("--permission-mode").arg(&perm);
         }
@@ -2460,7 +2502,11 @@ async fn run_claude(
         if stop.stopped() {
             return Ok(true);
         }
-        if let Some(path) = agent_browser::claude_config(&mcp) {
+        if perm.starts_with("review-") {
+            if let Some(servers) = &mcp {
+                cmd.arg("--mcp-config").arg(serde_json::json!({ "mcpServers": servers }).to_string());
+            }
+        } else if let Some(path) = agent_browser::claude_config(&mcp) {
             cmd.arg("--mcp-config").arg(path);
         }
         if !api_key.is_empty() {
