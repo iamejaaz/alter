@@ -717,7 +717,8 @@ export async function codexChat(
   reattach = false,
   alterProfile = false,
   onReplay?: ReplayStage,
-  onPr?: (text: string) => void
+  onPr?: (text: string) => void,
+  onFiles?: (paths: string[]) => void
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number }> {
   let streamed = "";
   let base = "";
@@ -918,6 +919,9 @@ export async function codexChat(
             if (ev.method === "item/completed" && typeof item.text === "string") say(id, item.text, false);
             return;
           }
+          if (ev.method === "item/completed" && item.type === "fileChange" && item.status === "completed") {
+            onFiles?.(codexChanges(item).map(c => c.path));
+          }
           if (item.type === "commandExecution" && ev.method === "item/completed" && item.exitCode === 0 && /\bgh\b.*\bpr\b/.test(codexCommand(item))) {
             onPr?.(codexCommand(item) + "\n" + String(item.aggregatedOutput ?? ""));
           }
@@ -1099,7 +1103,8 @@ export async function claudeCodeChat(
   runId: string = crypto.randomUUID(),
   reattach = false,
   alterProfile = false,
-  onReplay?: ReplayStage
+  onReplay?: ReplayStage,
+  onFiles?: (paths: string[]) => void
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string }> {
   let streamed = ""; // text of the current segment (reset at each tool boundary)
   let result = ""; // authoritative final answer from the result event
@@ -1113,6 +1118,13 @@ export async function claudeCodeChat(
   // A PR the chat OPENED, not one it merely read about: only the output of a
   // `gh pr create` counts, so reviewing twenty PRs never fills the bar.
   const prCommands = new Map<string, string>();
+  const edits = new Map<string, string>();
+  const trackEdit = (id: string | undefined, name: string, input: Record<string, unknown>) => {
+    if (id && ["Write", "Edit", "MultiEdit", "NotebookEdit"].includes(name)) {
+      const path = input.file_path ?? input.notebook_path;
+      if (typeof path === "string") edits.set(id, path);
+    }
+  };
   let compacting = false;
   let interrupted = false;
   let failure = "Claude Code stopped before finishing the turn.";
@@ -1302,6 +1314,7 @@ export async function claudeCodeChat(
         } catch {
           /* partial/empty input */
         }
+        trackEdit(pending.id, pending.name, parsed);
         const label = toolLabel(pending.name, parsed, cwd);
         if (pending.id && /\bgh\b.*\bpr\b/.test(String(parsed.command))) prCommands.set(pending.id, String(parsed.command));
         const markFailed = onActivity(label, pending.id);
@@ -1312,13 +1325,20 @@ export async function claudeCodeChat(
         return;
       }
 
-      // What `gh pr create` printed: the URL of the PR that was just opened.
+      if (ev.type === "assistant" && Array.isArray(ev.message?.content)) {
+        for (const item of ev.message.content) {
+          if (item?.type === "tool_use" && item.input) trackEdit(item.id, item.name, item.input);
+        }
+      }
       if (ev.type === "user" && Array.isArray(ev.message?.content)) {
         for (const item of ev.message.content) {
           if (item?.type !== "tool_result") continue;
           const markFailed = failureLabels.get(item.tool_use_id);
           failureLabels.delete(item.tool_use_id);
           if (item.is_error === true) markFailed?.();
+          const path = edits.get(item.tool_use_id);
+          edits.delete(item.tool_use_id);
+          if (path && !item.is_error) onFiles?.([path]);
           const command = prCommands.get(item.tool_use_id);
           prCommands.delete(item.tool_use_id);
           if (!command || item.is_error) continue;

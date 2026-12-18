@@ -30,8 +30,15 @@ function lines(patch: string) {
 
 const action = "rounded-md px-2 py-1 text-sm text-[var(--txt-dim)] hover:bg-[var(--panel-2)] aria-pressed:bg-[var(--panel-2)] aria-pressed:text-[var(--txt)]";
 
-function DiffView({ cwd, onComment }: { cwd: string; onComment: (line: string) => void }) {
-  const [request, setRequest] = useState<{ file?: string }>({});
+interface DiffProps {
+  cwd: string;
+  file?: string;
+  scope?: string[];
+  onComment: (line: string) => void;
+}
+
+function DiffView({ cwd, onComment, file, scope }: DiffProps) {
+  const [request, setRequest] = useState<{ file?: string }>({ file });
   const [data, setData] = useState<Changes>();
   const [error, setError] = useState("");
   const rows = useMemo(() => lines(data?.patch ?? ""), [data]);
@@ -41,13 +48,19 @@ function DiffView({ cwd, onComment }: { cwd: string; onComment: (line: string) =
     setData(undefined);
     queueMicrotask(() => {
       if (closed) return;
-      void invoke<Changes>("project_diff", { cwd, file: request.file }).then(
-        result => { if (!closed) setData(result); },
+      void invoke<Changes>("project_diff", { cwd, file: request.file, scope }).then(
+        result => {
+          if (closed) return;
+          if (!scope) return setData(result);
+          const files = result.files.filter(f => scope.includes(f));
+          setData(result.file === request.file && files.includes(request.file ?? "")
+            ? { ...result, files } : { files, file: null, patch: "" });
+        },
         e => { if (!closed) setError(String(e)); }
       );
     });
     return () => { closed = true; };
-  }, [cwd, request]);
+  }, [cwd, request, scope]);
   return (
     <>
       <div className="flex items-center gap-2 border-b border-[var(--bd-soft)] px-3 py-2">
@@ -182,7 +195,7 @@ function Shell({ cwd, restart }: { cwd: string; restart: () => void }) {
   </>;
 }
 
-export default function ProjectPane({ cwd, onClose, onComment }: { cwd: string; onClose: () => void; onComment: (line: string) => void }) {
+export default function ProjectPane({ cwd, onClose, onComment, scope, file }: DiffProps & { onClose: () => void }) {
   const [shell, setShell] = useState(false);
   const [session, setSession] = useState(0);
   return (
@@ -194,7 +207,7 @@ export default function ProjectPane({ cwd, onClose, onComment }: { cwd: string; 
         <PanelClose onClose={onClose} label="Close project pane" hint={session ? "Close pane and stop terminal" : "Close pane"} />
       </div>
       <div className="truncate border-b border-[var(--bd-soft)] px-3 py-2 text-xs text-[var(--txt-dim)]" title={cwd}>{cwd}</div>
-      {!shell && <DiffView cwd={cwd} onComment={onComment} />}
+      {!shell && <DiffView cwd={cwd} file={file} scope={scope} onComment={onComment} />}
       {session > 0 && <div className={shell ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
         <Shell cwd={cwd} key={session} restart={() => setSession(session + 1)} />
       </div>}

@@ -206,7 +206,9 @@ On macOS and Linux, **Work → Previews** shows recognized development servers r
 
 ## Project changes and terminal
 
-With a folder attached, choose **Work → Project changes and terminal**. Check the path at the top of the pane before working.
+**Work → Changed files** lists pending Git changes that match successful file edits reported by this chat. Select a file for its current diff. A file can include edits by others in the same checkout. Shell commands that do not report file edits may be missing. Checkpoint review and undo are also in Work.
+
+For the entire folder, choose **Work → Project changes and terminal**. Check the path at the top of the pane before working.
 
 - **Changes** lists local changes below that folder relative to the latest Git commit, including staged edits and new files that Git does not ignore. Choose a file and click a line to append its path, line number and an excerpt to your draft. Add feedback and send when ready. Use **Refresh changes** to read the current files again. Previews stop at 512 KiB and 5,000 lines.
 - **Terminal** starts an interactive shell in the attached folder. Type commands directly or paste a single line, then press Enter. Switching to **Changes** keeps the shell running. Closing the pane, switching chats or changing the attached folder ends the terminal. Stop any work you want to finish before switching. The terminal keeps 3,000 lines of scrollback in memory.
@@ -215,7 +217,7 @@ With a folder attached, choose **Work → Project changes and terminal**. Check 
 
 Open the chat title menu and switch on **Git checkpoints** for the attached Git folder before sending a task. Alter starts with this on in a chat created with **New chat in worktree**. The switch applies to future turns in this folder for the current session.
 
-Select **Review checkpoints** below the chat title after a turn, then open a file to compare it with its contents before the turn. Choose **Undo file changes** and confirm **Restore file** to restore that one file. Earlier uncommitted edits stay in the restored version. If the file changed again after the turn, Alter leaves it alone. Use the comparison to undo individual changes manually. Restoring a file leaves the Git index and commits alone.
+Select **Review checkpoints** in **Work** after a turn, then open a file to compare it with its contents before the turn. Choose **Undo file changes** and confirm **Restore file** to restore that one file. Earlier uncommitted edits stay in the restored version. If the file changed again after the turn, Alter leaves it alone. Use the comparison to undo individual changes manually. Restoring a file leaves the Git index and commits alone.
 
 The comparison includes edits by anyone working in that folder during the turn. Use separate worktrees for parallel tasks. Checkpoints cover existing tracked UTF-8 text files under the attached folder, up to 512 KiB and 5,000 lines per file, 5,000 files and 24 MiB of contents per snapshot side. They skip new, removed, binary, linked and untracked files. They cannot undo commands, permission changes or other effects outside file contents.
 

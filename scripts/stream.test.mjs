@@ -28,7 +28,7 @@ const turn = (status, error) => ({ method: "turn/completed", params: { turn: { s
 const claude = { type: "assistant", message: { content: [{ type: "text", text: "Hello" }] } };
 const result = { type: "result", result: "Hello" };
 
-function check(provider, name, lines, expected, { painted, offline, cancelled, useTools = true, mode, phases, steps, delayed, readings, apiKey, limitMessage } = {}) {
+function check(provider, name, lines, expected, { painted, offline, cancelled, useTools = true, mode, phases, steps, delayed, readings, apiKey, limitMessage, files } = {}) {
   test(`${provider} · ${name}`, { timeout: 2000 }, async () => {
     const api = {};
     let lastText = "";
@@ -74,12 +74,14 @@ function check(provider, name, lines, expected, { painted, offline, cancelled, u
     };
     const local = [null, null, null, mode ?? null, paint, step, signal];
     const phase = (label) => progress.push(label);
+    const changed = [];
+    const onFiles = paths => changed.push(...paths);
     const reported = [];
     const limits = ({ readAt, session, weekly }) => reported.push([Number.isFinite(readAt), session, weekly]);
     const run = {
       http: () => api.streamChat({ baseUrl: "https://example.invalid", model: "sample", mode }, [], paint, signal, useTools),
-      codex: () => api.codexChat("", [], "/tmp/project", "chat", "run", ...local, undefined, undefined, undefined, undefined, phase, undefined, limits),
-      claude: () => api.claudeCodeChat("", [], "/tmp/project", "chat", ...local, undefined, undefined, undefined, undefined, apiKey, phase, undefined, limits),
+      codex: () => api.codexChat("", [], "/tmp/project", "chat", "run", ...local, undefined, undefined, undefined, undefined, phase, undefined, limits, undefined, undefined, undefined, undefined, undefined, onFiles),
+      claude: () => api.claudeCodeChat("", [], "/tmp/project", "chat", ...local, undefined, undefined, undefined, undefined, apiKey, phase, undefined, limits, undefined, undefined, undefined, undefined, undefined, onFiles),
     };
     if (expected instanceof RegExp) await assert.rejects(run[provider](), expected);
     else if (typeof expected === "string") {
@@ -93,6 +95,7 @@ function check(provider, name, lines, expected, { painted, offline, cancelled, u
     if (readings) assert.deepEqual(reported, readings);
     if (phases) assert.deepEqual(progress, phases);
     if (steps) assert.deepEqual(activity, steps);
+    if (files) assert.deepEqual(changed, files);
     if (painted !== undefined) assert.equal(lastText, painted);
   });
 }
@@ -402,3 +405,21 @@ test("Claude paired reviews isolate the room from other tools without changing o
   assert.equal(calls[3].mcp, null);
   assert.deepEqual(Object.keys(calls[4].mcp), ["browser", "other"]);
 });
+
+check("codex", "only completed file edits appear in Work", [
+  ...["failed", "completed"].map(status => ({ method: "item/completed", params: {
+    item: { id: status, type: "fileChange", status, changes: [{ path: status + ".ts" }] }
+  } })),
+  codex, turn("completed"),
+], "Hello", { files: ["completed.ts"] });
+
+check("claude", "matches successful edits to the correct tool result", [
+  { type: "assistant", message: { content: ["a", "b"].map(id => ({
+    type: "tool_use", id, name: "Edit", input: { file_path: id + ".ts" },
+  })) } },
+  { type: "user", message: { content: [
+    { type: "tool_result", tool_use_id: "b", is_error: true },
+    { type: "tool_result", tool_use_id: "a" },
+  ] } },
+  claude, result,
+], "Hello", { files: ["a.ts"] });

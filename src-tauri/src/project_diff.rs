@@ -49,7 +49,7 @@ pub struct Changes {
     patch: String,
 }
 
-fn changes(cwd: &Path, selected: Option<&str>) -> Result<Changes, String> {
+fn changes(cwd: &Path, selected: Option<&str>, scope: Option<&[String]>) -> Result<Changes, String> {
     if !cwd.is_absolute() || !cwd.is_dir() {
         return Err("Choose an existing project folder.".into());
     }
@@ -92,10 +92,12 @@ fn changes(cwd: &Path, selected: Option<&str>) -> Result<Changes, String> {
     files.extend(new.iter().cloned());
     files.sort();
     files.dedup();
-    let file = selected
-        .and_then(|name| files.iter().find(|f| *f == name))
-        .or(files.first())
-        .cloned();
+    if let Some(paths) = scope {
+        let allowed: std::collections::HashSet<_> = paths.iter().collect();
+        files.retain(|file| allowed.contains(file));
+    }
+    let file = selected.and_then(|name| files.iter().find(|f| *f == name))
+        .or_else(|| if scope.is_none() { files.first() } else { None }).cloned();
     let patch = match file.as_deref() {
         None => String::new(),
         Some(name) if new.iter().any(|f| f == name) => preview_new(cwd, name)
@@ -152,8 +154,8 @@ fn preview_new(cwd: &Path, name: &str) -> Option<String> {
 }
 
 #[tauri::command]
-pub async fn project_diff(cwd: String, file: Option<String>) -> Result<Changes, String> {
-    tauri::async_runtime::spawn_blocking(move || changes(Path::new(&cwd), file.as_deref()))
+pub async fn project_diff(cwd: String, file: Option<String>, scope: Option<Vec<String>>) -> Result<Changes, String> {
+    tauri::async_runtime::spawn_blocking(move || changes(Path::new(&cwd), file.as_deref(), scope.as_deref()))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -167,7 +169,7 @@ fn review_is_relative_to_the_attached_folder() {
     std::fs::write(root.path().join("outside"), "private").unwrap();
     std::fs::write(dir.join("first file"), "old\n").unwrap();
     git(&dir, &["add", "first file"]).unwrap();
-    assert!(changes(&dir, None).unwrap().patch.contains("+old"));
+    assert!(changes(&dir, None, None).unwrap().patch.contains("+old"));
     git(
         &dir,
         &[
@@ -184,12 +186,21 @@ fn review_is_relative_to_the_attached_folder() {
     .unwrap();
     std::fs::write(dir.join("first file"), "changed\n").unwrap();
     std::fs::write(dir.join("second"), "added\n").unwrap();
-    let diff = changes(&dir, Some("../outside")).unwrap();
+    let diff = changes(&dir, Some("../outside"), None).unwrap();
     assert_eq!(diff.files, ["first file", "second"]);
     assert!(diff.patch.contains("-old\n+changed"));
     assert_eq!(
-        changes(&dir, Some("second")).unwrap().patch,
+        changes(&dir, Some("second"), None).unwrap().patch,
         "@@ -0,0 +1,1 @@\n+added\n"
     );
+    let scope = ["second".to_string()];
+    let list = changes(&dir, None, Some(&scope)).unwrap();
+    assert_eq!(list.files, ["second"]);
+    assert!(list.patch.is_empty());
+    let selected = changes(&dir, Some("second"), Some(&scope)).unwrap();
+    assert!(selected.patch.contains("+added"));
+    std::fs::remove_file(dir.join("second")).unwrap();
+    let stale = changes(&dir, Some("second"), Some(&scope)).unwrap();
+    assert!(stale.files.is_empty() && stale.file.is_none() && stale.patch.is_empty());
     assert!(preview_new(&dir, "../outside").is_none());
 }

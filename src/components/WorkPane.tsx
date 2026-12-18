@@ -1,5 +1,7 @@
 import { useEffect, useState, type ComponentProps } from "react";
 import { useSideWidth } from "../lib/useSideWidth";
+import { invoke } from "@tauri-apps/api/core";
+import { Checkpoints } from "./Checkpoints";
 import Previews from "./Previews";
 import PanelClose from "./PanelClose";
 import PrChips from "./PrChips";
@@ -30,6 +32,8 @@ export function useWorkPanels() {
 interface Props extends ComponentProps<typeof TasksPanel> {
   prs: ComponentProps<typeof PrChips>;
   cwd: string | null;
+  edits?: string[];
+  checkpoints?: ComponentProps<typeof Checkpoints>;
   onComment: (line: string) => void;
   onClose: () => void;
   routine?: string;
@@ -39,11 +43,24 @@ interface Props extends ComponentProps<typeof TasksPanel> {
 
 const entry = "w-full rounded-lg p-2 text-left text-sm hover:bg-[var(--panel)]";
 
-export default function WorkPane({ prs, cwd, onComment, onClose, routine, onRuns, history, ...tasks }: Props) {
-  const [project, setProject] = useState(false);
+export default function WorkPane({ prs, cwd, edits, checkpoints, onComment, onClose, routine, onRuns, history, ...tasks }: Props) {
+  const [project, setProject] = useState<{ file?: string }>();
+  const [files, setFiles] = useState<string[]>([]);
+  useEffect(() => {
+    if (!cwd || !edits?.length || project) return;
+    let live = true;
+    const refresh = () => {
+      void invoke<{ files: string[] }>("project_diff", { cwd, scope: edits }).then(result => {
+        if (live) setFiles((result?.files ?? []).filter(file => edits.includes(file)));
+      }).catch(() => { if (live) setFiles([]); });
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => { live = false; window.removeEventListener("focus", refresh); };
+  }, [cwd, edits, project]);
   const { width, startDrag } = useSideWidth("alter.tasksWidth", 312, 240, 480);
   if (history) return <RunsPanel {...history} />;
-  if (project && cwd) return <ProjectPane cwd={cwd} onClose={() => setProject(false)} onComment={onComment} />;
+  if (project && cwd) return <ProjectPane cwd={cwd} file={project.file} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} />;
   return (
     <aside
       id="background-tasks"
@@ -66,7 +83,12 @@ export default function WorkPane({ prs, cwd, onComment, onClose, routine, onRuns
         {routine && <button className={entry} onClick={onRuns}>Runs · {routine}</button>}
         {prs.keys.length ? <PrChips {...prs} /> : <p className="p-2 text-xs text-[var(--txt-dim)]">No pull requests</p>}
         {prs.monitor.chatId && <Previews convId={prs.monitor.chatId} />}
-        {cwd && <button className={entry} onClick={() => setProject(true)}>Project changes and terminal</button>}
+        {files.length > 0 && <section aria-label="Changed files" className="mb-3">
+          <h3 className="border-b border-[var(--bd-soft)] px-2 py-1.5 text-xs font-medium text-[var(--txt-dim)]">Changed files · {files.length}</h3>
+          {files.map(file => <button key={file} className={entry + " [overflow-wrap:anywhere]"} onClick={() => setProject({ file })}>{file}</button>)}
+        </section>}
+        {checkpoints && <Checkpoints {...checkpoints} />}
+        {cwd && <button className={entry} onClick={() => setProject({})}>Project changes and terminal</button>}
       </div>
     </aside>
   );

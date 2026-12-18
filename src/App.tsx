@@ -11,7 +11,7 @@ import { routineState } from "./lib/routineState";
 import { continuation } from "./lib/continuation";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
-import { Checkpoints, useCheckpoints } from "./components/Checkpoints";
+import { useCheckpoints } from "./components/Checkpoints";
 import AskCard from "./components/AskCard";
 import SettingsPanel, { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
 import { CopyIconButton, messageAction } from "./components/CopyButton";
@@ -1565,6 +1565,20 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!opts?.background) setActiveId(convId);
     }
     const workDir = context.folder ?? null;
+    const recordFiles = (paths: string[]) => {
+      if (!workDir) return;
+      const root = workDir.replaceAll("\\", "/").replace(/\/$/, "") + "/";
+      const relative = paths.map(path => path.replaceAll("\\", "/"))
+        .map(path => path.startsWith(root) ? path.slice(root.length) : path.replace(/^\.\//, ""))
+        .filter(path => path && !/^(?:\/|[a-z]:)/i.test(path) && !path.split("/").includes(".."));
+      if (!relative.length) return;
+      updateConversation(convId!, c => {
+        if (c.folder !== workDir) return c;
+        const prior = c.edits?.folder === workDir ? c.edits.files : [];
+        const files = [...new Set([...prior, ...relative])];
+        return { ...c, edits: { folder: workDir, files } };
+      });
+    };
     const recordPr = (text: string) => {
       for (const match of text.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\b/g)) {
         const key = match[1] + "#" + match[2];
@@ -1958,7 +1972,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             recordTasks,
             progress,
             priorConv?.bridge?.room,
-            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr
+            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles
           );
           const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex",
             localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
@@ -1997,7 +2011,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           localConn?.apiKey,
           progress,
           priorConv?.bridge?.room,
-          recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage
+          recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: "claude", limitMessage,
           localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
@@ -2253,6 +2267,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             output = items.length ? "Plan shown to the user." : "Plan cleared.";
           } else {
             output = await executeTool(tc.function.name, args, mode, approveHere);
+          }
+          if (["edit_file", "write_file"].includes(tc.function.name) && !/^(Error:|User denied)/.test(output)) {
+            recordFiles([String(args.path ?? "")]);
           }
           if (tc.function.name === "run_command" && /\bgh\b.*\bpr\b/.test(String(args.command))) recordPr(String(args.command) + "\n" + output);
           payload.push({ role: "tool", content: output, tool_call_id: tc.id });
@@ -3583,8 +3600,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             </button>
           )}
         </header>
-        {active && cwd && <Checkpoints key={active.id} runs={checkpoints.runs.filter(run => run.chat === active.id && run.folder === cwd)}
-          busy={activeStreaming || conversations.some(chat => chat.folder === cwd && streamingIds.includes(chat.id))} restored={checkpoints.restored} />}
 
         {shared && <Companion key={shared.id} chat={shared} ask={asks[shared.id]?.[0]}
           onAnswer={(ask, allow) => respondOnce(shared.id, ask, allow
@@ -4577,6 +4592,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
       {(workOpen || selectedRoutine) && (
         <WorkPane key={JSON.stringify([draftKey, cwd, runsRoutineId])} cwd={cwd} tasks={tasks} onClear={clearTasks}
+          edits={active?.edits?.folder === cwd ? active.edits.files : undefined}
+          checkpoints={active && cwd ? {
+            runs: checkpoints.runs.filter(run => run.chat === active.id && run.folder === cwd),
+            busy: activeStreaming || conversations.some(chat => chat.folder === cwd && streamingIds.includes(chat.id)),
+            restored: checkpoints.restored,
+          } : undefined}
           routine={routine?.name} onRuns={() => routine && setRunsRoutineId(routine.id)}
           history={selectedRoutine && {
             routine: selectedRoutine,
