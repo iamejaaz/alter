@@ -148,8 +148,9 @@ The same code builds for Linux and Windows. These are off there, on purpose:
 | Automatic installation | Linux deb packages |
 | Dictation (the mic button is hidden) | Linux, Windows |
 | Messaging Claude Code sessions (`peers.rs`) | Windows |
-| Opening a terminal to install or sign in a CLI | Windows |
 | `fr assistant` handoff | Linux, Windows |
+
+On Windows, CLI installation, updates and shared-profile terminal sign-in open a new Windows PowerShell console. The launcher passes the executable path in the child environment. Test the command selection with `cargo test --manifest-path src-tauri/Cargo.toml --lib local_cli::powershell`. On Windows, check both providers from Settings → Connections and confirm that returning to Alter refreshes their status.
 
 The app data folder is `~/.local/share/com.ejaaz.alter` on Linux and `%APPDATA%\com.ejaaz.alter` on Windows (`data_dir` in `lib.rs`). On Windows, every tracked process is put in a job object that dies with Alter (`children_windows.rs`). `run_command` uses `bash` on Linux and PowerShell on Windows.
 

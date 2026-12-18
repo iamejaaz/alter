@@ -209,7 +209,7 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false }: { alterProfil
       {problem && (
         <p className="text-[0.8125rem] text-red-400">
           {problem}{" "}
-          {!alterProfile && <button onClick={() => void cliLoginTerminal(kind)} className="underline hover:text-red-300">
+          {!alterProfile && <button onClick={() => void cliLoginTerminal(kind).catch((e) => setProblem(e instanceof Error ? e.message : String(e)))} className="underline hover:text-red-300">
             Sign in from Terminal instead
           </button>}
         </p>

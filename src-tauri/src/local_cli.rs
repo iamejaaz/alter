@@ -34,6 +34,7 @@ fn shell_path() -> Option<String> {
     Some(out[start..end].to_string())
 }
 
+#[cfg(unix)]
 fn versioned_bins(dir: PathBuf, suffix: &str) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(&dir)
         .map(|rd| rd.flatten().map(|e| e.path().join(suffix)).filter(|p| p.is_dir()).collect())
@@ -43,6 +44,19 @@ fn versioned_bins(dir: PathBuf, suffix: &str) -> Vec<PathBuf> {
     v
 }
 
+#[cfg(windows)]
+fn extra_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(profile) = std::env::var_os("USERPROFILE") {
+        dirs.push(PathBuf::from(profile).join(".local/bin"));
+    }
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        dirs.push(PathBuf::from(appdata).join("npm"));
+    }
+    dirs
+}
+
+#[cfg(unix)]
 fn extra_dirs() -> Vec<PathBuf> {
     let h = home();
     let mut dirs: Vec<PathBuf> = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/opt/local/bin"].iter().map(PathBuf::from).collect();
@@ -54,9 +68,6 @@ fn extra_dirs() -> Vec<PathBuf> {
     dirs.extend(versioned_bins(h.join(".local/share/fnm/node-versions"), "installation/bin"));
     dirs.push(PathBuf::from("/usr/bin"));
     dirs.push(PathBuf::from("/bin"));
-    if let Some(appdata) = std::env::var_os("APPDATA") {
-        dirs.push(PathBuf::from(appdata).join("npm"));
-    }
     dirs
 }
 
@@ -210,6 +221,7 @@ pub fn find(name: &str) -> Option<PathBuf> {
     if let Some(p) = dirs.iter().flat_map(|d| exe_names(name).into_iter().map(move |n| d.join(n))).find(|p| p.is_file()) {
         return Some(p);
     }
+    if cfg!(windows) { return None; }
     match name {
         "codex" => find_in_apps("codex", &["codex", "chatgpt"]),
         "claude" => find_in_apps("claude", &["claude"]),
@@ -396,14 +408,15 @@ pub fn cli_status(kind: String, alter_profile: Option<bool>) -> CliStatus {
 }
 
 pub fn shell_path_arg(path: &std::path::Path) -> String {
+    if cfg!(windows) {
+        return format!("& '{}'", path.display().to_string().replace('\'', "''"));
+    }
     format!("'{}'", path.display().to_string().replace('\'', "'\\''"))
 }
 
+#[cfg(unix)]
 fn install_command(name: &str) -> Result<String, String> {
     if name == "claude" {
-        if cfg!(windows) {
-            return Ok("irm https://claude.ai/install.ps1 | iex".into());
-        }
         return Ok("curl -fsSL https://claude.ai/install.sh | bash".into());
     }
     if let Some(npm) = find("npm") {
@@ -415,6 +428,7 @@ fn install_command(name: &str) -> Result<String, String> {
     Err("Installing the Codex CLI needs Node (npm) or Homebrew, and neither was found. Install Node from nodejs.org, or the Codex app from openai.com/codex, then come back.".into())
 }
 
+#[cfg(unix)]
 fn update_command(name: &str) -> Result<String, String> {
     let brew = find("brew");
     if name == "claude" {
@@ -438,6 +452,7 @@ fn update_command(name: &str) -> Result<String, String> {
     install_command(name)
 }
 
+#[cfg(unix)]
 fn terminal_script(body: &str) -> Result<tempfile::NamedTempFile, String> {
     use std::io::Write;
     let mut file = tempfile::Builder::new().prefix("alter-terminal-").suffix(".sh").tempfile().map_err(|e| e.to_string())?;
@@ -445,13 +460,15 @@ fn terminal_script(body: &str) -> Result<tempfile::NamedTempFile, String> {
     Ok(file)
 }
 
-pub fn run_in_terminal(body: &str) -> Result<(), String> {
+#[cfg(unix)]
+fn run_in_terminal(body: &str) -> Result<(), String> {
     let file = terminal_script(body)?;
     open_terminal(file.path())?;
     file.keep().map_err(|e| e.to_string())?;
     Ok(())
 }
 
+#[cfg(unix)]
 fn open_terminal(script: &std::path::Path) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
@@ -479,15 +496,105 @@ fn open_terminal(script: &std::path::Path) -> Result<(), String> {
         }
         Err("No terminal app was found. Run the command shown in a terminal.".into())
     }
+}
+
+#[cfg(any(windows, test))]
+mod powershell {
+    use super::*;
+
+    const CLAUDE_INSTALL: &str = "irm https://claude.ai/install.ps1 | iex";
+
+    pub enum Action {
+        Install,
+        Update,
+        Login,
+    }
+
+    fn command(kind: &str, action: Action, lookup: impl Fn(&str) -> Option<PathBuf>) -> Result<(Command, String), String> {
+        let (program, args) = match (kind, action) {
+            ("claude", Action::Install) => (None, CLAUDE_INSTALL),
+            ("claude", Action::Update) => match lookup("claude") {
+                Some(bin) => (Some(bin), "update"),
+                None => (None, CLAUDE_INSTALL),
+            },
+            ("codex", action @ (Action::Install | Action::Update)) => {
+                let npm = lookup("npm").ok_or("Install Node.js with npm before installing Codex.")?;
+                let args = if matches!(action, Action::Update) { "install -g '@openai/codex@latest'" } else { "install -g '@openai/codex'" };
+                (Some(npm), args)
+            }
+            ("claude" | "codex", Action::Login) => {
+                let bin = lookup(kind).ok_or_else(|| format!("The {kind} CLI isn't installed."))?;
+                (Some(bin), if kind == "claude" { "auth login" } else { "login" })
+            }
+            _ => return Err("Unknown CLI.".into()),
+        };
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+        let mut cmd = Command::new(PathBuf::from(root).join("System32/WindowsPowerShell/v1.0/powershell.exe"));
+        cmd.args(["-NoLogo", "-NoProfile", "-Command"]);
+        let (script, display) = if let Some(bin) = program {
+            cmd.env("ALTER_CLI_PROGRAM", &bin);
+            (format!("& $env:ALTER_CLI_PROGRAM {args}"), format!("{} {args}", shell_path_arg(&bin)))
+        } else {
+            (args.to_string(), args.to_string())
+        };
+        cmd.arg(format!("{script}; Read-Host 'Press Enter to return to Alter'"));
+        Ok((cmd, display))
+    }
+
     #[cfg(windows)]
-    {
-        let _ = script;
-        Err("Opening a terminal from Alter is not available on Windows yet. Run the command shown in PowerShell.".into())
+    pub fn launch(kind: &str, action: Action) -> Result<String, String> {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE;
+
+        let (cmd, display) = command(kind, action, find)?;
+        let child = crate::own_group(cmd).creation_flags(CREATE_NEW_CONSOLE).spawn()
+            .map_err(|e| format!("Couldn't open Windows PowerShell ({e})"))?;
+        crate::children::track(child.id());
+        Ok(display)
+    }
+
+    #[test]
+    fn terminal_actions_keep_paths_out_of_powershell_code() {
+        let path = PathBuf::from(r"C:\User's files\$test; (example)\cli.cmd");
+        for (kind, action, tool, args) in [
+            ("claude", Action::Login, "claude", "auth login"),
+            ("codex", Action::Login, "codex", "login"),
+            ("claude", Action::Update, "claude", "update"),
+            ("codex", Action::Install, "npm", "install -g '@openai/codex'"),
+            ("codex", Action::Update, "npm", "install -g '@openai/codex@latest'"),
+        ] {
+            let (cmd, _) = command(kind, action, |name| (name == tool).then(|| path.clone())).unwrap();
+            assert!(cmd.get_envs().any(|(k, v)| k == "ALTER_CLI_PROGRAM" && v == Some(path.as_os_str())));
+            let expected = format!("& $env:ALTER_CLI_PROGRAM {args}; Read-Host 'Press Enter to return to Alter'");
+            assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["-NoLogo", "-NoProfile", "-Command", expected.as_str()]);
+        }
+    }
+
+    #[test]
+    fn terminal_actions_reject_unknown_tools_and_missing_programs() {
+        assert!(command("other", Action::Install, |_| None).is_err());
+        assert!(command("codex", Action::Install, |_| None).is_err());
+        assert!(command("claude", Action::Login, |_| None).is_err());
+        for action in [Action::Install, Action::Update] {
+            let (_, display) = command("claude", action, |_| None).unwrap();
+            assert_eq!(display, "irm https://claude.ai/install.ps1 | iex");
+        }
     }
 }
 
 #[tauri::command]
 pub fn cli_install_terminal(kind: String, update: Option<bool>) -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        use powershell::Action;
+        powershell::launch(&kind, if update.unwrap_or(false) { Action::Update } else { Action::Install })
+    }
+    #[cfg(unix)]
+    install_terminal(&kind, update)
+}
+
+#[cfg(unix)]
+fn install_terminal(kind: &str, update: Option<bool>) -> Result<String, String> {
     let name = if kind == "codex" { "codex" } else { "claude" };
     let updating = update.unwrap_or(false);
     let cmd = if updating { update_command(name)? } else { install_command(name)? };
@@ -503,6 +610,14 @@ pub fn cli_install_terminal(kind: String, update: Option<bool>) -> Result<String
 
 #[tauri::command]
 pub fn cli_login_terminal(kind: String) -> Result<(), String> {
+    #[cfg(windows)]
+    { powershell::launch(&kind, powershell::Action::Login).map(|_| ()) }
+    #[cfg(unix)]
+    login_terminal(&kind)
+}
+
+#[cfg(unix)]
+fn login_terminal(kind: &str) -> Result<(), String> {
     let name = if kind == "codex" { "codex" } else { "claude" };
     let bin = find(name).ok_or_else(|| format!("The {name} CLI isn't installed."))?;
     let sub = if name == "claude" { "auth login" } else { "login" };
