@@ -3109,6 +3109,24 @@ fn routine_allowed(state: &serde_json::Value, visible: bool) -> bool {
 
 type RoutineChecks = std::collections::HashMap<String, (serde_json::Value, u64)>;
 
+fn routine_runs(path: &std::path::Path) -> Option<std::collections::HashMap<String, u64>> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).ok(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Default::default()),
+        Err(_) => None,
+    }
+}
+
+fn claim_routine(
+    path: &std::path::Path,
+    runs: &mut std::collections::HashMap<String, u64>,
+    id: &str,
+    start: u64,
+) -> Result<(), String> {
+    runs.insert(id.to_owned(), start);
+    replace_storage_file(path, &serde_json::to_vec(runs).map_err(|e| e.to_string())?)
+}
+
 async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks: &mut RoutineChecks) {
     let previous = std::mem::take(checks);
     let Ok(state_path) = storage_file(dir.join("state.json")) else { return };
@@ -3143,8 +3161,7 @@ async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks:
         )
     };
 
-    let runs_raw = std::fs::read_to_string(&runs_path).unwrap_or_else(|_| "{}".into());
-    let mut runs: serde_json::Value = serde_json::from_str(&runs_raw).unwrap_or(serde_json::json!({}));
+    let Some(mut runs) = routine_runs(&runs_path) else { return };
     let now = now_millis();
 
     let routines = match state["routines"].as_array() {
@@ -3173,7 +3190,7 @@ async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks:
             continue;
         }
 
-        let last = runs[id].as_u64().unwrap_or(0);
+        let last = runs.get(id).copied().unwrap_or(0);
         let since = previous.get(id).filter(|(schedule, _)| schedule == &r["schedule"]).map(|(_, at)| *at);
         checks.insert(id.to_string(), (r["schedule"].clone(), now));
         if !routine_due(&r["schedule"], r["everyMinutes"].as_u64().unwrap_or(60), last, now, since) {
@@ -3184,6 +3201,9 @@ async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks:
             return;
         }
         let started_at = now_millis();
+        if claim_routine(&runs_path, &mut runs, id, started_at).is_err() {
+            return;
+        }
         let content = match complete_once(connection["alterProfile"].as_bool(), base_url.into(), api_key.into(), model.into(), system.clone(), prompt.into()).await {
             Ok(text) if !text.trim().is_empty() => text,
             Ok(_) => "(routine error: the model returned an empty response)".to_string(),
@@ -3191,7 +3211,6 @@ async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks:
         };
         let finished_at = now_millis();
         let _lock = ROUTINE_RESULTS.lock().unwrap_or_else(|e| e.into_inner());
-        runs[id] = serde_json::json!(now);
 
         let Ok(results_path) = storage_file(dir.join("results.json")) else { return };
         let results_raw = std::fs::read_to_string(&results_path).unwrap_or_else(|_| "[]".into());
@@ -3203,7 +3222,6 @@ async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks:
             }));
         }
         let _ = replace_storage_file(&results_path, results.to_string().as_bytes());
-        let _ = replace_storage_file(&runs_path, runs.to_string().as_bytes());
     }
 }
 
@@ -3245,6 +3263,23 @@ fn routine_due(sched: &serde_json::Value, every_minutes: u64, last: u64, now: u6
         .max(1);
         now.saturating_sub(last) >= every.saturating_mul(60_000)
     }
+}
+
+#[test]
+fn routine_claim_survives_restart_before_provider_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("runs.json");
+    let mut runs = routine_runs(&path).unwrap();
+    claim_routine(&path, &mut runs, "first", 100_000).unwrap();
+    claim_routine(&path, &mut runs, "second", 120_000).unwrap();
+    let saved = routine_runs(&path).unwrap();
+    assert_eq!(saved["second"], 120_000);
+    let schedule = serde_json::json!({"kind": "interval", "everyMinutes": 1});
+    assert!(!routine_due(&schedule, 60, saved["first"], 159_999, None));
+    assert!(routine_due(&schedule, 60, saved["first"], 160_000, None));
+    std::fs::write(&path, b"{").unwrap();
+    assert!(routine_runs(&path).is_none());
+    assert!(claim_routine(dir.path(), &mut runs, "third", 150_000).is_err());
 }
 
 #[test]

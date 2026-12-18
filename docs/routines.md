@@ -6,6 +6,8 @@ On Windows, closing the window pauses routine checks unless **Settings → Gener
 
 If your computer sleeps through several scheduled times while Alter is running, the next check runs each overdue routine once. This includes a daily or weekly time missed before midnight. When Alter starts or resumes checks after a pause, calendar routines only check today. Interval routines use the elapsed time since the last run. Opening another copy uses the same data folder lock, so a second scheduler cannot start.
 
+Alter records each scheduled run before contacting the provider. If Alter quits during the request, it skips that occurrence on restart. Check the results before running the routine manually. If Alter cannot read or save the run history, it pauses scheduled requests to avoid sending duplicates.
+
 ## Check on Windows
 
 1. Enable an interval routine with a short interval. Leave **Background routines** off, close the window and wait past the interval. Check that no new result was written to `%APPDATA%\com.ejaaz.alter\results.json` and the timestamp in `runs.json` did not advance.
