@@ -3,6 +3,7 @@ import { Conversation, IS_MAC, Project, Routine, routineLabels } from "../lib/st
 import { projectLabel, sidebarProject } from "../lib/chatProject";
 import { confirmDialog } from "../lib/confirm";
 import type { ToolAsk } from "../lib/api";
+import { useSideWidth } from "../lib/useSideWidth";
 import Logo from "./Logo";
 import SelectField from "./SelectField";
 import { IconCheck, IconClose, IconChevronRight, IconClock, IconFolder, IconFolderOpen, IconPlus, IconSearch } from "./Icons";
@@ -101,6 +102,7 @@ export default function Sidebar({
   onToggleMute,
   onOpenRuns,
 }: Props) {
+  const { width: listWidth, startDrag: startListDrag } = useSideWidth("alter.sidebarWidth", 272, 220, 440, "left");
   const navRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const nav = navRef.current;
@@ -471,7 +473,8 @@ export default function Sidebar({
   );
 
   return (
-    <aside style={hidden ? { display: "none" } : undefined} aria-label="Chat sidebar" className="chat-list shrink-0 flex flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
+    <aside style={hidden ? { display: "none" } : { width: listWidth }} aria-label="Chat sidebar" className="chat-list relative shrink-0 flex flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
+      <div onPointerDown={startListDrag} title="Drag to resize" className="absolute right-0 top-0 z-10 h-full w-1.5 translate-x-1/2 cursor-col-resize" />
       <div data-tauri-drag-region className="h-[var(--header-height)] shrink-0 flex items-center justify-center px-4">
         <div className="flex items-center gap-2 pointer-events-none">
           <Logo size={18} />
