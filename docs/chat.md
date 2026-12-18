@@ -18,6 +18,8 @@ When the provider reports that its session is nearly full, Alter can start a fre
 
 In existing chats, unsent text survives a reload in the same window. If you were editing an earlier message, reloading restores your original draft. Files, quotes and new chat drafts stay in memory only. Each project keeps its own new chat draft while Alter is open. Switch back to restore your text and files. If projects share a name, the project menu and **Move to project** show the folder too. Editing a project's folder updates a new chat started from its **+** button. Existing chats keep their own working folders.
 
+When you send a follow-up during a Claude or Codex run, Alter starts saving it immediately. If the window reloads before the agent confirms receipt, Alter checks the original run for confirmation and avoids sending the same instruction twice.
+
 ## Text size and navigation
 
 In a confirmation dialog, Tab and Shift+Tab switch between the two buttons. Enter activates the focused button and Escape cancels.

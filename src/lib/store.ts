@@ -407,7 +407,9 @@ function saveChatsFile(chats: Conversation[], report: typeof reportSave) {
   const previous = chatPending ?? [...chatSaved.values()];
   chatPending = chats;
   if (chatWriting) return;
-  if (previous.length !== chats.length || chats.some((c, i) => c.queue !== previous[i]?.queue || c.messages.length !== previous[i]?.messages.length)) {
+  if (previous.length !== chats.length || chats.some((c, i) =>
+    c.queue !== previous[i]?.queue || c.followUps !== previous[i]?.followUps || c.messages.length !== previous[i]?.messages.length
+  )) {
     void flushChats();
   } else if (chatTimer === undefined) {
     chatTimer = window.setTimeout(flushChats, 800);

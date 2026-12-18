@@ -1,6 +1,125 @@
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright-core");
 
+const commandStep = (codex, id, command) => codex
+  ? [{method:"item/started",params:{item:{type:"commandExecution",id,command}}}]
+  : [
+      {type:"stream_event",event:{type:"content_block_start",content_block:{type:"tool_use",name:"Bash",id}}},
+      {type:"stream_event",event:{type:"content_block_delta",delta:{type:"input_json_delta",partial_json:JSON.stringify({command})}}},
+      {type:"stream_event",event:{type:"content_block_stop"}},
+    ];
+
+async function reloadDuringCommand(browser, url, provider) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(10000);
+  const codex = provider === "codex";
+  const starts = [];
+  const attachments = [];
+  const followUps = [];
+  const errors = [];
+  let child, finished;
+  page.on("pageerror", e => errors.push(e.message));
+  await page.exposeFunction("startCommand", async run => {
+    starts.push(run);
+    if (child) throw new Error("Duplicate command");
+    child = require("node:child_process").spawn(process.execPath, ["-e", 'console.log("started"); process.stdin.resume()']);
+    finished = new Promise(resolve => child.on("exit", resolve));
+    await new Promise(resolve => child.stdout.once("data", resolve));
+  });
+  await page.exposeFunction("submitFollowUp", args => followUps.push(args));
+  await page.exposeFunction("attachCommand", run => {
+    attachments.push(run);
+    return finished;
+  });
+  try {
+    await page.route("**/@harness/boot.js", async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace("const CHATS =", `
+        const chat = window.__HARNESS_CHATS__[1];
+        if (${codex}) {
+          const settings = JSON.parse(localStorage.getItem("alter.settings"));
+          if (!settings.connections.some(c => c.id === "cx")) settings.connections.push({id:"cx",baseUrl:"codex://local",model:"codex",name:"Codex",apiKey:""});
+          localStorage.setItem("alter.settings", JSON.stringify(settings));
+          Object.assign(chat, {connectionId:"cx", model:"codex"});
+        }
+        if (sessionStorage.saved) Object.assign(chat, JSON.parse(sessionStorage.saved));
+        window.addEventListener("pagehide", e => e.stopImmediatePropagation(), true);
+        const CHATS =`).replace("log.push(cmd);", `
+          log.push(cmd);
+          if (cmd === "save_conversations") {
+            for (const [id,data] of args.changed) if (id === chat.id) sessionStorage.saved = data;
+          }
+          if (cmd === "local_runs") return ${JSON.stringify(starts)};
+          if (cmd === "claude_follow_up" || cmd === "codex_follow_up") {
+            await window.submitFollowUp(args);
+            window.submitted = true;
+            return true;
+          }
+          if (cmd === "claude_code" || cmd === "codex_chat" || cmd === "reattach_local_run") {
+            const {convId,runId} = args;
+            const send = callbacks.get(args.onChunk.id);
+            let index = 0;
+            const emit = message => send({message,index:index++});
+            const step = ${JSON.stringify(commandStep(codex, "cmd", "node check.js"))};
+            if (cmd !== "reattach_local_run") {
+              await window.startCommand({convId,runId,provider:"${provider}",startedAt:Date.now(),status:"running",canAttach:true});
+              for (const event of step) emit(JSON.stringify(event));
+              window.running = true;
+              return new Promise(() => {});
+            }
+            emit("alter_replay:" + JSON.stringify(step.map(event => JSON.stringify(event))));
+            const code = await window.attachCommand({convId,runId});
+            if (code !== 0) throw new Error("Command failed");
+            emit(JSON.stringify({type:"alter_follow_up",followUpId:${JSON.stringify(followUps[0]?.followUpId)}}));
+            if (${codex}) {
+              emit(JSON.stringify({method:"item/agentMessage/delta",params:{itemId:"m",delta:"Command finished."}}));
+              emit(JSON.stringify({method:"turn/completed",params:{turn:{status:"completed"}}}));
+            } else emit(JSON.stringify({type:"result",result:"Command finished."}));
+            emit("alter_stream_end");
+            return true;
+          }
+        `);
+      await route.fulfill({response,body});
+    });
+    const open = () => page.getByText("Weekly report draft", {exact:true}).first().click();
+    const box = page.getByLabel("Message Alter", {exact:true});
+    await page.goto(url, {timeout:60000});
+    await open();
+    await page.waitForFunction(id => JSON.parse(localStorage.getItem("alter.settings")).activeConnectionId === id, codex ? "cx" : "conn-cc");
+    await box.fill("Run the check.");
+    await box.press("Enter");
+    await page.waitForFunction(() => window.running);
+    await box.fill("Include the result.");
+    await page.getByRole("button", {name:"Send while running",exact:true}).click();
+    await page.waitForFunction(() => window.submitted);
+    await page.reload();
+    await open();
+    assert.equal(child.exitCode, null);
+    const pending = await page.evaluate(() => JSON.parse(sessionStorage.saved).followUps ?? []);
+    assert.deepEqual(pending.map(m => m.id), [followUps[0].followUpId], provider + " pending follow-up after reload");
+    await page.getByText(/Waiting for .* to read this/).waitFor();
+    child.stdin.end();
+    await page.getByText("Command finished.", {exact:true}).waitFor();
+    await page.waitForFunction(() => window.__HARNESS_LOG__.includes("acknowledge_local_run"));
+    const saved = await page.evaluate(() => JSON.parse(sessionStorage.saved));
+    assert.equal(starts.length,1);
+    assert.deepEqual(attachments,[{convId:starts[0].convId,runId:starts[0].runId}]);
+    assert.equal(followUps.length,1);
+    assert.equal(followUps[0].runId,starts[0].runId);
+    assert.equal(saved.activeRun,undefined);
+    assert.equal(saved.followUps.length,0);
+    for (const content of ["Run the check.", "Include the result.", "Command finished.", "▸ Bash: node check.js"]) {
+      assert.equal(saved.messages.filter(m => m.content === content).length,1,content);
+    }
+    assert.deepEqual(errors,[]);
+    console.log(provider,"reload during command passed");
+  } finally {
+    child?.stdin.end();
+    await finished;
+    await page.close();
+  }
+}
+
 (async () => {
   process.env.ALTER_HARNESS = "sample";
   delete process.env.ALTER_HARNESS_DIR;
@@ -13,6 +132,7 @@ const { chromium } = require("playwright-core");
   try {
     await server.listen();
     browser = await chromium.launch();
+    for (const provider of ["claude", "codex"]) await reloadDuringCommand(browser, server.resolvedUrls.local[0], provider);
     const authCases = {
       github: ["GitHub returned 401. Sign in to continue.", "GitHub needs authentication."],
       unknown: ["401 Unauthorized", "Authentication failed."],
@@ -55,13 +175,7 @@ const { chromium } = require("playwright-core");
         {role:"assistant",content:""},
       ];
       if (truncated) {
-        const step = (id, command) => codex
-          ? [{method:"item/started",params:{item:{type:"commandExecution",id,command}}}]
-          : [
-              {type:"stream_event",event:{type:"content_block_start",content_block:{type:"tool_use",name:"Bash",id}}},
-              {type:"stream_event",event:{type:"content_block_delta",delta:{type:"input_json_delta",partial_json:JSON.stringify({command})}}},
-              {type:"stream_event",event:{type:"content_block_stop"}},
-            ];
+        const step = (id, command) => commandStep(codex, id, command);
         const replay = [{type:"alter_follow_up",followUpId:"u1"}, ...step("old","echo compare"), ...step("again","echo compare"), ...step("new","echo finish")];
         if (!codex) events.unshift([20,"alter_replay_end"]);
         events.unshift([20,"alter_stream_truncated"], [20,"alter_replay:" + JSON.stringify(replay.map(e => JSON.stringify(e)))]);
