@@ -29,7 +29,7 @@ import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
 import RunsPanel from "./components/RunsPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
-import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconEye, IconFolder, IconGlobe, IconMic, IconPaperclip, IconPencil, IconPlus } from "./components/Icons";
+import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconEye, IconFolder, IconGlobe, IconPaperclip, IconPencil, IconPlus } from "./components/Icons";
 
 const compactAction = "grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
 
@@ -4549,27 +4549,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 })()}
                   </div>}
                 </ChatPopover>
-                {IS_MAC ? (
-                  <MicButton
-                    stopRef={micStopRef}
-                    onStart={() => composerRef.current?.focus()}
-                    onInterim={setDictating}
-                    onText={(t) => {
-                      setInput((cur) => (cur.trim() ? `${cur.replace(/\s+$/, "")} ${t}` : t));
-                      composerRef.current?.focus();
-                    }}
-                  />
-                ) : (
-                  <button
-                    disabled
-                    title="Dictation • Mac only for now"
-                    aria-label="Dictation • Mac only for now"
-                    className="flex h-8 shrink-0 items-center gap-1 px-2 text-xs text-[var(--txt-faint)]"
-                  >
-                    <IconMic />
-                    <span className="hidden [@container(min-width:34rem)]:inline">Mac only for now</span>
-                  </button>
-                )}
+                <MicButton
+                  key={draftKey}
+                  stopRef={micStopRef}
+                  onStart={() => composerRef.current?.focus()}
+                  onInterim={setDictating}
+                  onText={(t) => {
+                    setInput((cur) => cur + (cur && !/\s$/.test(cur) ? " " : "") + t);
+                    composerRef.current?.focus();
+                  }}
+                />
                 {!compactSplit && queueButton}
                 {activeStreaming ? (
                   <button

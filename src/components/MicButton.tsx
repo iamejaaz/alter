@@ -2,9 +2,11 @@ import { MutableRefObject, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { IconCheck, IconChevronRight, IconMic } from "./Icons";
+import { IS_MAC } from "../lib/store";
+import { DictationAudio, speechRate } from "../lib/dictation";
 import PanelClose from "./PanelClose";
 
-type State = "idle" | "recording" | "working";
+type State = "starting" | "idle" | "recording" | "working";
 
 interface Props {
   onInterim: (text: string) => void;
@@ -25,7 +27,8 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
   });
   const [menu, setMenu] = useState(false);
   const [problem, setProblem] = useState<{ text: string; pane?: "microphone" | "speech" } | null>(null);
-  const audio = useRef<{ stream: MediaStream; ctx: AudioContext } | null>(null);
+  const session = useRef(0);
+  const audio = useRef<{ stream: MediaStream; ctx?: AudioContext; recording?: DictationAudio } | null>(null);
   const latest = useRef("");
   const settle = useRef<number | null>(null);
 
@@ -70,17 +73,17 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
   };
 
   useEffect(() => {
+    if (!IS_MAC) return;
     let un: (() => void) | undefined;
     let gone = false;
     void listen<{ text?: string; final: boolean; error?: string }>("alter://dictation", (e) => {
+      if (gone || (!audio.current && !settle.current)) return;
       const p = e.payload;
+      if (p.final || p.error) release();
       if (p.error) {
-        if (latest.current.trim()) commit();
-        else {
-          onInterim("");
-          setState("idle");
-          if (!/no speech|canceled|cancelled/i.test(p.error)) setProblem({ text: p.error });
-        }
+        const hasText = latest.current.trim();
+        commit();
+        if (!hasText && !/no speech|canceled|cancelled/i.test(p.error)) setProblem({ text: p.error });
         return;
       }
       latest.current = p.text ?? "";
@@ -97,61 +100,102 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
     const a = audio.current;
     audio.current = null;
     a?.stream.getTracks().forEach((t) => t.stop());
-    void a?.ctx.close().catch(() => {});
-  };
-
-  const start = async () => {
-    setProblem(null);
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true });
-    } catch (e) {
-      const name = (e as { name?: string })?.name;
-      setProblem(
-        name === "NotAllowedError"
-          ? { text: "Alter can't use the microphone.", pane: "microphone" }
-          : name === "OverconstrainedError" || name === "NotFoundError"
-            ? { text: "That microphone isn't connected. Pick another one." }
-            : { text: String((e as Error)?.message || e) }
-      );
-      return;
-    }
-    void loadDevices();
-    const ctx = new AudioContext();
-    try {
-      await invoke("dictation_start", { sampleRate: ctx.sampleRate });
-    } catch (e) {
-      stream.getTracks().forEach((t) => t.stop());
-      void ctx.close();
-      const msg = String(e);
-      setProblem(msg.includes("SPEECH_DENIED") ? { text: "Alter needs Speech Recognition to turn your voice into text.", pane: "speech" } : { text: msg });
-      return;
-    }
-    const source = ctx.createMediaStreamSource(stream);
-    const proc = ctx.createScriptProcessor(4096, 1, 1);
-    proc.onaudioprocess = (e) => {
-      void invoke("dictation_feed", { samples: Array.from(e.inputBuffer.getChannelData(0)) });
-    };
-    source.connect(proc);
-    proc.connect(ctx.destination);
-    audio.current = { stream, ctx };
-    latest.current = "";
-    setState("recording");
-    onStart?.();
+    if (a?.ctx) void a.ctx.close().catch(() => {});
   };
 
   const stop = () => {
-    if (state !== "recording") return;
+    const current = audio.current;
+    if (!current) return;
     release();
     setState("working");
-    void invoke("dictation_stop", { cancel: false });
-    settle.current = window.setTimeout(commit, 4000);
+    const recording = current.recording;
+    if (recording) {
+      const id = session.current;
+      const finish = async () => {
+        try {
+          const text = await invoke<string>("transcribe_dictation", recording.wav());
+          if (session.current === id && text) onText(text);
+        } catch (e) {
+          if (session.current === id) setProblem({ text: e instanceof Error ? e.message : String(e) });
+        } finally {
+          if (session.current === id) setState("idle");
+        }
+      };
+      void finish();
+    } else {
+      void invoke("dictation_stop", { cancel: false });
+      settle.current = window.setTimeout(commit, 4000);
+    }
   };
+
+  const start = async () => {
+    const id = ++session.current;
+    setProblem(null);
+    setState("starting");
+    try {
+      if (!IS_MAC) await invoke("dictation_start", { sampleRate: speechRate });
+      if (session.current !== id) return;
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone capture is unavailable in this webview. Check system microphone permissions.");
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true });
+      if (session.current !== id) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
+      audio.current = { stream };
+      void loadDevices();
+      const ctx = new AudioContext(IS_MAC ? undefined : { sampleRate: speechRate });
+      audio.current.ctx = ctx;
+      if (ctx.state === "suspended") await ctx.resume();
+      if (session.current !== id) return;
+      if (IS_MAC) {
+        await invoke("dictation_start", { sampleRate: ctx.sampleRate });
+        if (session.current !== id) return;
+      } else if (ctx.sampleRate !== speechRate) {
+        throw new Error("This microphone does not support 16 kHz recording.");
+      }
+      const recording = IS_MAC ? undefined : new DictationAudio();
+      audio.current.recording = recording;
+      const source = ctx.createMediaStreamSource(stream);
+      const proc = ctx.createScriptProcessor(IS_MAC ? 4096 : 1024, 1, 1);
+      proc.onaudioprocess = (e) => {
+        if (audio.current?.ctx !== ctx) return;
+        const samples = e.inputBuffer.getChannelData(0);
+        if (!recording) void invoke("dictation_feed", { samples: Array.from(samples) });
+        else if (recording.add(samples)) stop();
+      };
+      for (const track of stream.getAudioTracks()) {
+        track.onended = () => { if (audio.current?.ctx === ctx) stop(); };
+      }
+      source.connect(proc);
+      proc.connect(ctx.destination);
+      latest.current = "";
+      setState("recording");
+      onStart?.();
+    } catch (e) {
+      if (session.current !== id) return;
+      release();
+      setState("idle");
+      const name = (e as { name?: string })?.name;
+      if (name === "NotAllowedError" || name === "SecurityError") {
+        setProblem(IS_MAC ? { text: "Alter can't use the microphone.", pane: "microphone" } : {
+          text: navigator.userAgent.includes("Windows")
+            ? "Allow desktop apps to use your microphone in Windows Settings under Privacy → Microphone, then try again."
+            : "Allow microphone access for Alter in system privacy settings and check your sound input, then try again.",
+        });
+      } else if (name === "OverconstrainedError" || name === "NotFoundError") {
+        setProblem({ text: "That microphone isn't connected. Pick another one." });
+      } else {
+        const msg = e instanceof Error ? e.message : String(e);
+        setProblem(msg.includes("SPEECH_DENIED") ? { text: "Alter needs Speech Recognition to turn your voice into text.", pane: "speech" } : { text: msg });
+      }
+    }
+  };
+
   stopRef.current = state === "recording" ? stop : null;
   useEffect(() => {
-    if (state !== "recording") return;
+    if (state === "idle") return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing || !(e.target instanceof HTMLTextAreaElement)) return;
       e.preventDefault();
       e.stopPropagation();
       stopRef.current?.();
@@ -162,8 +206,13 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
 
   useEffect(
     () => () => {
+      session.current++;
+      if (settle.current) window.clearTimeout(settle.current);
       release();
-      void invoke("dictation_stop", { cancel: true });
+      if (IS_MAC) {
+        onInterim("");
+        void invoke("dictation_stop", { cancel: true });
+      }
     },
     []
   );
@@ -171,6 +220,11 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
   const toggle = () => {
     if (state === "recording") stop();
     else if (state === "idle") void start();
+    else if (state === "starting") {
+      session.current++;
+      release();
+      setState("idle");
+    }
   };
 
   const choose = (id: string) => {
@@ -181,7 +235,7 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
     setMenu(false);
   };
 
-  const label = state === "recording" ? "Stop dictation" : state === "working" ? "Finishing" : "Dictate";
+  const label = state === "starting" ? "Cancel dictation" : state === "recording" ? "Stop dictation" : state === "working" ? "Finishing" : "Dictate";
 
   return (
     <div className="flex shrink-0 items-center">
@@ -201,7 +255,7 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
       >
         <IconMic />
       </button>
-      {devices.length > 1 && state === "idle" && (
+      {(deviceId || devices.length > 1) && state === "idle" && (
         <button
           onClick={(e) => {
             e.stopPropagation();
@@ -234,7 +288,7 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
         </div>
       )}
       {problem && !menu && (
-        <div className="absolute bottom-full right-0 z-30 mb-2 grid w-72 max-w-full grid-cols-[1fr_auto] items-start gap-x-2 rounded-xl border border-[var(--bd)] bg-[var(--modal)] p-1.5 text-[0.8125rem] text-[var(--txt-dim)] shadow-xl">
+        <div role="alert" className="absolute bottom-full right-0 z-30 mb-2 grid w-72 max-w-full grid-cols-[1fr_auto] items-start gap-x-2 rounded-xl border border-[var(--bd)] bg-[var(--modal)] p-1.5 text-[0.8125rem] text-[var(--txt-dim)] shadow-xl">
           <span className="min-w-0 pl-1.5 py-1 [overflow-wrap:anywhere]">{problem.text}</span>
           <PanelClose label="Dismiss" onClose={() => setProblem(null)} />
           {problem.pane && (

@@ -102,6 +102,8 @@ mod agent_inbox;
 mod codex_follow_up;
 mod claude_follow_up;
 mod local_cli;
+mod dictation;
+mod credentials;
 mod local_runs;
 mod browser;
 mod agent_browser;
@@ -743,7 +745,7 @@ async fn dictation_start(app: tauri::AppHandle, sample_rate: f64) -> Result<(), 
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (app, sample_rate);
-        Err("Dictation is only available on macOS.".into())
+        dictation::recognizer().map(|_| ())
     }
 }
 
@@ -3704,6 +3706,7 @@ pub fn run() {
             import_frappe_credentials,
             open_external,
             dictation_start,
+            dictation::transcribe_dictation,
             dictation_feed,
             dictation_stop,
             open_privacy_settings,

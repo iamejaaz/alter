@@ -4,9 +4,21 @@
 
 Download the [latest release](https://github.com/iamejaaz/alter/releases/latest) for your system. Choose a Mac disk image for Apple Silicon (`aarch64`) or Intel (`x64`, when available), a Windows x64 installer, or a Linux amd64 AppImage or Debian package. See [installation instructions](../README.md#install) for first launch. Downloaded copies do not need a Git checkout, Node, or Rust to open the app.
 
+## Dictation
+
+Click **Dictate** in the composer. Allow microphone access when prompted. Click **Stop dictation** or press Enter to append the words to your draft. Review the message before sending. On macOS, allow Speech Recognition too. The Mac shows a live preview as you speak.
+
+On Windows and Linux, set up offline transcription once.
+
+1. Install [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and put the folder containing `whisper-cli.exe` or `whisper-cli` on your PATH.
+2. Put the multilingual [ggml-base.bin model](https://huggingface.co/ggerganov/whisper.cpp/tree/main) in `%APPDATA%\com.ejaaz.alter` on Windows or `~/.local/share/com.ejaaz.alter` on Linux (under `$XDG_DATA_HOME` if set). Alternatively, set `ALTER_WHISPER_MODEL` to the model’s absolute file path.
+3. Restart Alter so it sees the new environment. Try a short sentence. Text appears after you stop. Recording stops automatically at two minutes. Switching chats discards pending dictation.
+
+Alter holds the recording in memory and pipes it to whisper-cli on this computer.
+
 ## Requirements for building from source
 
-- macOS, Linux or Windows. The background service is macOS only.
+- macOS, Linux or Windows.
 - Rust stable, Node 20.19 or 22.12+. On macOS, Xcode Command Line Tools (`xcode-select --install`). On Linux, `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`.
 - For Claude Code connections: the `claude` CLI on your PATH and signed in. See [connections.md](connections.md).
 - For browser agents: `gh` signed in, `fr` (frappectl) installed, a bench checkout. See [agents.md](agents.md).
