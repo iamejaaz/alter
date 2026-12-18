@@ -12,6 +12,7 @@ const groups = [
 ] as const;
 
 interface TaskProps {
+  onStop?: (id: string) => Promise<boolean>;
   onMessage?: (id: string, text: string) => Promise<boolean>;
   task: AgentRun;
   expanded: boolean;
@@ -19,7 +20,8 @@ interface TaskProps {
   onClear: (items: AgentRun[]) => void;
 }
 
-function Task({ task, expanded, onToggle, onClear, onMessage }: TaskProps) {
+function Task({ task, expanded, onToggle, onClear, onStop, onMessage }: TaskProps) {
+  const [stopping, setStopping] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -58,6 +60,20 @@ function Task({ task, expanded, onToggle, onClear, onMessage }: TaskProps) {
         </span>
         <span aria-hidden className={`grid h-5 shrink-0 place-items-center text-[var(--txt-faint)] ${expanded ? "rotate-90" : ""}`}><IconChevronRight /></span>
       </button>
+      {task.status === "running" && onStop && (
+        <button type="button" className="mt-2 rounded-md px-2 py-1 text-xs text-[var(--txt-dim)] hover:bg-[var(--panel-2)] disabled:opacity-50"
+          aria-label={`Stop ${title}`} disabled={stopping} onClick={async () => {
+            setStopping(true);
+            setError("");
+            try {
+              if (await onStop(task.id)) return;
+              setError("Task no longer available.");
+            } catch {
+              setError("Couldn’t confirm the stop request.");
+            }
+            setStopping(false);
+          }}>{stopping ? "Stopping…" : "Stop"}</button>
+      )}
       {task.status !== "running" && (
         <button
           type="button"
@@ -95,19 +111,20 @@ function Task({ task, expanded, onToggle, onClear, onMessage }: TaskProps) {
               {sending ? "Sending…" : "Send"}
             </button>
           </form>
-        ) : <p className="text-[var(--txt-dim)]">Read only · Send follow-ups in the main chat.</p>)}
-        {error && <p role="status">{error}</p>}
+        ) : <p className="text-[var(--txt-dim)]">Send follow-ups in the main chat.</p>)}
       </div>}
+      {error && <p role="status" className="basis-full px-2 text-xs">{error}</p>}
     </li>
   );
 }
 
-export default function TasksPanel({ label, tasks, onClose, onClear, onMessage, children }: {
+export default function TasksPanel({ label, tasks, onClose, onClear, onStop, onMessage, children }: {
   label: string;
   children: ReactNode;
   tasks: AgentRun[];
   onClose: () => void;
   onClear: TaskProps["onClear"];
+  onStop?: TaskProps["onStop"];
   onMessage?: TaskProps["onMessage"];
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -136,7 +153,6 @@ export default function TasksPanel({ label, tasks, onClose, onClear, onMessage, 
         <PanelClose label={`Close ${label.toLowerCase()}`} onClose={onClose} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        {children}
         {groups.map(([status, label]) => {
           const items = tasks.filter(task => task.status === status);
           if (!items.length) return null;
@@ -158,11 +174,12 @@ export default function TasksPanel({ label, tasks, onClose, onClear, onMessage, 
                 )}
               </div>
               <ul>{items.map(task => (
-                <Task key={task.id} task={task} onMessage={onMessage} expanded={expanded.has(task.id)} onToggle={() => toggle(task.id)} onClear={onClear} />
+                <Task key={task.id} task={task} onStop={onStop} onMessage={onMessage} expanded={expanded.has(task.id)} onToggle={() => toggle(task.id)} onClear={onClear} />
               ))}</ul>
             </section>
           );
         })}
+        {children}
       </div>
     </aside>
   );

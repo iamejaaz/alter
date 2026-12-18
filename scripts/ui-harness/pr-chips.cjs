@@ -42,9 +42,12 @@ const assert = require("node:assert/strict");
     });
     await page.goto(server.resolvedUrls.local[0]);
     await first.click();
-    const toggle = button("Pull requests");
-    const panel = page.getByRole("complementary", { name: "Pull requests" });
-    assert.equal(await page.getByLabel(/Hide pull request/).count(), 0);
+    const toggle = button("Work");
+    const panel = page.getByRole("complementary", { name: "Work" });
+    await panel.waitFor();
+    assert.equal(await page.locator("main").getByLabel(/Hide pull request/).count(), 0);
+    await toggle.press("Enter");
+    await panel.waitFor({ state: "detached" });
     await toggle.press("Enter");
     await panel.getByText("Merged").first().waitFor();
     assert.equal(await panel.getByLabel(/Hide pull request/).count(), 2);
@@ -63,8 +66,8 @@ const assert = require("node:assert/strict");
       await hide(n).click();
       await hide(n).waitFor({ state: "detached", timeout: 750 });
     }
-    await panel.waitFor({ state: "detached" });
-    assert.equal(await toggle.count(), 0);
+    assert.equal(await panel.getByLabel(/Hide pull request/).count(), 0);
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
     assert.deepEqual(errors, []);
     console.log("PR dismissal passed while GitHub refresh was blocked");
   } finally {

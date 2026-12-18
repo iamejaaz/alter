@@ -148,6 +148,7 @@ export default function PrChips({
 
   return (
     <section aria-label="Pull requests" className="mb-3 flex flex-col divide-y divide-[var(--bd-soft)] text-xs">
+      <h3 className="px-2 py-1.5 font-medium text-[var(--txt-dim)]">Pull requests · {keys.length}</h3>
       {visible.map((key) => {
         const p = byKey.get(key);
         const hide = chatId && (

@@ -281,6 +281,7 @@ pub struct ClaudeState {
 }
 
 struct ClaudeFollowUp {
+    stop: bool,
     id: String,
     text: String,
     reply: Option<tokio::sync::oneshot::Sender<bool>>,
@@ -321,6 +322,16 @@ async fn claude_follow_up(
     procs.follow_up(conv_id, run_id, follow_up_id, text).await
 }
 
+#[tauri::command]
+async fn claude_stop_task(
+    procs: tauri::State<'_, ClaudeState>,
+    conv_id: String,
+    run_id: String,
+    child: String,
+) -> Result<bool, String> {
+    procs.dispatch(conv_id, run_id, child, String::new(), true).await
+}
+
 #[derive(Default)]
 pub struct AskReplies(Mutex<std::collections::HashMap<String, Vec<String>>>);
 
@@ -350,17 +361,22 @@ impl ClaudeState {
     }
 
     async fn follow_up(&self, conv_id: String, run_id: String, id: String, text: String) -> Result<bool, String> {
+        self.dispatch(conv_id, run_id, id, text, false).await
+    }
+
+    async fn dispatch(&self, conv_id: String, run_id: String, id: String, text: String, stop: bool) -> Result<bool, String> {
         let tx = self.follow_ups.lock().ok().and_then(|m| m.get(&(conv_id, run_id)).cloned());
         let Some(tx) = tx else { return Ok(false) };
-        if text.trim().is_empty() || id.is_empty() {
+        if (!stop && text.trim().is_empty()) || id.is_empty() {
             return Ok(false);
         }
         let (reply, result) = tokio::sync::oneshot::channel();
-        if tx.try_send(ClaudeFollowUp { id, text, reply: Some(reply) }).is_err() {
+        if tx.try_send(ClaudeFollowUp { id, text, stop, reply: Some(reply) }).is_err() {
             return Ok(false);
         }
         match tokio::time::timeout(std::time::Duration::from_secs(10), result).await {
             Ok(Ok(written)) => Ok(written),
+            _ if stop => Err("Claude did not confirm the stop request.".into()),
             _ => Err(CLAUDE_UNCONFIRMED.to_string()),
         }
     }
@@ -1831,6 +1847,8 @@ struct ClaudeDelivery {
 
 #[derive(Default)]
 struct ClaudeTurn {
+    commands: HashSet<String>,
+    stops: std::collections::HashMap<String, tokio::sync::oneshot::Sender<bool>>,
     foreground: claude_follow_up::Foreground,
     session_id: Option<String>,
     initial_uuid: Option<String>,
@@ -1867,6 +1885,29 @@ impl ClaudeTurn {
 
     async fn send_follow_up(&mut self, mut message: ClaudeFollowUp, stdin: &mut (impl tokio::io::AsyncWrite + Unpin)) -> Result<(), String> {
         use tokio::io::AsyncWriteExt;
+        if message.stop {
+            if !self.background.contains(&message.id) && !self.commands.contains(&message.id) {
+                return Ok(());
+            }
+            let reply = message.reply.take().unwrap();
+            if reply.is_closed() { return Ok(()); }
+            let request_id = uuid::Uuid::new_v4().to_string();
+            let request = serde_json::json!({
+                "type": "control_request", "request_id": request_id,
+                "request": { "subtype": "stop_task", "task_id": message.id }
+            });
+            let line = format!("{request}\n");
+            let write = async {
+                stdin.write_all(line.as_bytes()).await?;
+                stdin.flush().await
+            };
+            if !matches!(tokio::time::timeout(std::time::Duration::from_secs(5), write).await, Ok(Ok(()))) {
+                return Err("Claude did not confirm the stop request.".into());
+            }
+            self.stops.retain(|_, tx| !tx.is_closed());
+            self.stops.insert(request_id, reply);
+            return Ok(());
+        }
         if self.delivered.contains(&message.id) {
             let _ = message.reply.take().unwrap().send(true);
             return Ok(());
@@ -1926,6 +1967,7 @@ impl ClaudeTurn {
     }
 
     fn finish_task(&mut self, id: &str) {
+        self.commands.remove(id);
         self.background.remove(id);
         self.finished.insert(id.to_string());
     }
@@ -1968,6 +2010,17 @@ impl ClaudeTurn {
                 }
                 self.result_seen = true;
                 return self.settled();
+            }
+            ("control_response", _) => {
+                let response = &v["response"];
+                if let Some(reply) = response["request_id"].as_str().and_then(|id| self.stops.remove(id)) {
+                    let _ = reply.send(response["subtype"] == "success");
+                }
+            }
+            ("system", "task_started" | "task_progress") if v["task_type"] == "local_bash" => {
+                if let Some(id) = task_id.filter(|id| !self.finished.contains(*id)) {
+                    self.commands.insert(id.to_string());
+                }
             }
             ("system", "task_started" | "task_progress") if v["task_type"] == "local_agent" || v["subagent_type"].is_string() => {
                 if let Some(id) = task_id.filter(|id| !self.finished.contains(*id)) {
@@ -2105,6 +2158,33 @@ mod local_turn_tests {
         assert!(!turn.event(RESULT));
         assert!(!turn.event(r#"{"type":"user","isReplay":true,"uuid":"prompt"}"#));
         assert!(turn.event(RESULT));
+    }
+
+    #[tokio::test]
+    async fn claude_stop_task_requires_live_task_and_matching_ack() {
+        for task_type in ["local_bash", "local_agent"] {
+            let state = ClaudeState::default();
+            let mut inbox = state.inbox("chat", "run".into());
+            let mut turn = ClaudeTurn::default();
+            let mut stdin = Vec::new();
+            let stop = |run: &str| state.dispatch("chat".into(), run.into(), "a".into(), String::new(), true);
+            assert_eq!(stop("old").await, Ok(false));
+            turn.event(&serde_json::json!({"type":"system","subtype":"task_started","task_type":task_type,"task_id":"a"}).to_string());
+            let (result, ()) = tokio::join!(biased; stop("run"), async {
+                turn.send_follow_up(inbox.rx.try_recv().unwrap(), &mut stdin).await.unwrap();
+                let request: serde_json::Value = serde_json::from_slice(&stdin).unwrap();
+                assert_eq!(request["request"], serde_json::json!({"subtype":"stop_task","task_id":"a"}));
+                turn.event(&serde_json::json!({"type":"control_response","response":{"request_id":request["request_id"],"subtype":"success"}}).to_string());
+            });
+            assert_eq!(result, Ok(true));
+            turn.event(FIRST);
+            stdin.clear();
+            let (result, ()) = tokio::join!(biased; stop("run"), async {
+                turn.send_follow_up(inbox.rx.try_recv().unwrap(), &mut stdin).await.unwrap();
+            });
+            assert_eq!(result, Ok(false));
+            assert!(stdin.is_empty());
+        }
     }
 
     #[tokio::test]
@@ -3819,6 +3899,7 @@ pub fn run() {
             codex_interrupt,
             codex_follow_up::codex_follow_up,
             codex_follow_up::message_worker,
+            codex_follow_up::stop_worker,
             local_cli::cli_status,
             local_cli::cli_login,
             local_cli::cli_login_terminal,
@@ -3846,6 +3927,7 @@ pub fn run() {
             test_connection,
             claude_code,
             claude_follow_up,
+            claude_stop_task,
             claude_close,
             claude_interrupt,
             agent_reply,

@@ -162,11 +162,14 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
     else if (m.createdAt) turnEnd = m.createdAt;
     if (m.hidden) return;
     if (m.role === "tool" && !m.handoff) {
+      const lines = m.content.split("\n").filter(Boolean).map(l => l.replace(/^▸\s*/, ""))
+        .filter(line => !/^(?:Failed · )?(?:Agent|Task)(?:[: ]|$)/.test(line));
+      if (!lines.length) return;
       if (!activity) {
         activity = { kind: "tools", lines: steps, key: `t${i}`, live: false };
         items.push(activity);
       }
-      steps.push(...m.content.split("\n").filter(Boolean).map((l) => l.replace(/^▸\s*/, "")));
+      steps.push(...lines);
       return;
     }
     if (m.role === "assistant" && !m.content && !m.peer && !m.handoff) return;
@@ -396,7 +399,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const toggleSidebar = () => {
     if (view === "settings") return closeSettings();
     if (compactSplit) {
-      if (tasksOpen) showTasks(false);
+      setProjectPanel(null);
+      showWork(false);
       setRunsRoutineId(null);
       setArtifact(null);
       setBrowserPane(false);
@@ -408,7 +412,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const [planOpen, setPlanOpen] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
-  const [taskPanels, setTaskPanels] = useState<Record<string, boolean>>({});
+  const [draftPanels, setDraftPanels] = useState<Record<string, boolean>>({});
   const [sharing, setSharing] = useState<string>();
   const answered = useRef(new WeakSet<ToolAsk>());
   function respondOnce(cid: string, ask: ToolAsk, response: Record<string, unknown>) {
@@ -499,7 +503,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return () => clearTimeout(t);
   }, [info]);
   const [memorySuggestions, setMemorySuggestions] = useState<Record<string, string[]>>({});
-  const [pr, setPr] = useState<{ number: number; title: string; url: string } | null>(null);
   const [folder, setFolder] = useState<string | null>(() => localStorage.getItem("alter.folder"));
   const newProjectId = draftProjectId ?? activeProjectId;
   const projectFolder = projects.find((p) => p.id === newProjectId)?.folder || null;
@@ -539,30 +542,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     });
   };
   const runningTasks = tasks.filter(task => task.status === "running").length;
-  const researchers = tasks.filter(t => !t.backgroundTask && t.desc);
-  const failedTasks = tasks.filter(task => task.status === "failed").length;
   const cwd = active ? active.folder || null : folder;
-  const prKeys = (() => {
-    const folderKey = pr?.url.match(/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/);
-    const all = [
-      ...(folderKey ? [`${folderKey[1]}#${folderKey[2]}`] : []),
-      ...(active?.prs ?? []),
-    ];
-    const hidden = new Set(active?.prsHidden ?? []);
-    return [...new Set(all)].filter((k) => !hidden.has(k));
-  })();
+  const prKeys = (active?.prs ?? []).filter(key => !active?.prsHidden?.includes(key));
   const panelToggle = useRef<HTMLButtonElement>(null);
-  const hasPanel = tasks.length > 0 || prKeys.length > 0;
-  const panelKey = activeId ?? `draft:${cwd}`;
-  const panelLabel = !tasks.length ? "Pull requests" : prKeys.length ? "Tasks and pull requests" : "Background tasks";
+  const hasPanel = view === "chat" && !!(active || cwd);
+  const panelKey = draftKey;
   const [projectPanel, setProjectPanel] = useState<string | null>(null);
   const projectKey = JSON.stringify([panelKey, cwd]);
   const projectOpen = projectPanel === projectKey && !!cwd && view === "chat" && !artifact && !browserPane && !selectedRoutine;
   useEffect(() => {
     if (!projectOpen) setProjectPanel(null);
   }, [projectOpen]);
-  const tasksOpen = hasPanel && !projectOpen && !artifact && !browserPane && !selectedRoutine && !!taskPanels[panelKey];
-  const showTasks = (open: boolean) => {
+  const workOpen = hasPanel && !projectOpen && !artifact && !browserPane && !selectedRoutine && (active ? active.workOpen !== false : draftPanels[panelKey] === true);
+  const showWork = (open: boolean) => {
     if (open) {
       setProjectPanel(null);
       setArtifact(null);
@@ -570,9 +562,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (browserPane) paneDismissed.current = true;
       setBrowserPane(false);
     }
-    setTaskPanels(prev => ({ ...prev, [panelKey]: open }));
+    if (active) updateConversation(active.id, c => ({ ...c, workOpen: open }));
+    else setDraftPanels(prev => ({ ...prev, [panelKey]: open }));
   };
-  const compactSplit = narrowSplit && !!(projectOpen || artifact || browserPane || selectedRoutine || tasksOpen);
+  const compactSplit = narrowSplit && !!(projectOpen || artifact || browserPane || selectedRoutine || workOpen);
   const hideSidebar = sidebarHidden || compactSplit;
   const paneDismissed = useRef(false);
   const closeBrowserPane = () => {
@@ -715,15 +708,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
-  useEffect(() => {
-    setPr(null);
-    if (!cwd) return;
-    let live = true;
-    void invoke<string>("git_pr", { cwd })
-      .then((raw) => { if (live && raw) setPr(JSON.parse(raw)); })
-      .catch(() => {});
-    return () => { live = false; };
-  }, [cwd]);
   useEffect(() => {
     if (!active) return;
     const nextFolder = active.worktree?.source ?? active.folder;
@@ -1578,6 +1562,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         model: settings.model,
         effort: settings.effort,
         ...context,
+        workOpen: useDraft ? draftPanels[draftKey] : undefined,
         routineId: opts?.routineId,
         parentId: opts?.parentId,
       };
@@ -1585,6 +1570,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!opts?.background) setActiveId(convId);
     }
     const workDir = context.folder ?? null;
+    const recordPr = (text: string) => {
+      for (const match of text.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\b/g)) {
+        const key = match[1] + "#" + match[2];
+        updateConversation(convId!, c => c.prs?.includes(key) ? c : { ...c, prs: [...(c.prs ?? []), key] });
+      }
+    };
 
     const cut = opts?.text === undefined && editAt ? editAt.idx : null;
     if (cut !== null && editAt) restoreDraft(editAt.original);
@@ -1649,7 +1640,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     let lastPhase = "";
     const progress = (detail: string, count = false) => {
       lastProgress.current.set(convId!, Date.now());
-      const step = activityLabel(detail);
+      const step = /^(?:Agent[: ]|Task[: ]|Running background task)/.test(detail) ? "Thinking" : activityLabel(detail);
       if (!count && lastPhase === step) return;
       lastPhase = step;
       setJobs((all) => {
@@ -1972,7 +1963,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             recordTasks,
             progress,
             priorConv?.bridge?.room,
-            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage
+            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr
           );
           const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex",
             localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
@@ -2005,15 +1996,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           controller.signal,
           (sid) => updateConversation(convId!, c => !sid && c.claudeSessionId !== prior ? c :
             { ...c, claudeSessionId: sid, claudeAlterProfile: alterProfile }),
-          (url) => {
-            const m = url.match(/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/);
-            if (!m) return;
-            const key = `${m[1]}#${m[2]}`;
-            updateConversation(convId!, (c) => ({
-              ...c,
-              prs: (c.prs ?? []).includes(key) ? c.prs : [...(c.prs ?? []), key],
-            }));
-          },
+          recordPr,
           recordTasks,
           onAsk,
           localConn?.apiKey,
@@ -2225,7 +2208,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             args = JSON.parse(tc.function.arguments);
           } catch {
             const output = "The tool arguments were incomplete. Retry with valid JSON in a smaller request.";
-            payload.push({ role: "tool", content: output, tool_call_id: tc.id });
+            if (tc.function.name === "run_command" && /\bgh\b.*\bpr\b/.test(String(args.command))) recordPr(String(args.command) + "\n" + output);
+          payload.push({ role: "tool", content: output, tool_call_id: tc.id });
             toolResults.push({ id: tc.id, name: tc.function.name, output });
             continue;
           }
@@ -2276,6 +2260,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           } else {
             output = await executeTool(tc.function.name, args, mode, approveHere);
           }
+          if (tc.function.name === "run_command" && /\bgh\b.*\bpr\b/.test(String(args.command))) recordPr(String(args.command) + "\n" + output);
           payload.push({ role: "tool", content: output, tool_call_id: tc.id });
           toolResults.push({ id: tc.id, name: tc.function.name, output: output.length <= 6000 ? output : output.slice(0, 1000) + "\n…\n" + output.slice(-5000) });
           const observation = sig + output.slice(-1200);
@@ -2851,7 +2836,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     dismissFileReminder(id);
     cancelAutoReply(id);
     autoSeenRef.current.delete(id);
-    setTaskPanels(({ [id]: _, ...rest }) => rest);
     // If it's mid-generation, stop that stream so it doesn't orphan.
     streamCtlsRef.current[id]?.abort();
     abortsRef.current[id]?.abort();
@@ -3569,40 +3553,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             <button
               type="button"
               ref={panelToggle}
-              aria-label={panelLabel}
-              aria-controls={tasksOpen ? "background-tasks" : undefined}
-              aria-expanded={tasksOpen}
-              title={[tasks.length && `${tasks.length} background ${tasks.length === 1 ? "task" : "tasks"} · ${runningTasks} running · ${failedTasks} failed`,
-                prKeys.length && `${prKeys.length} pull ${prKeys.length === 1 ? "request" : "requests"}`].filter(Boolean).join(" · ")}
+              aria-label="Work"
+              aria-controls={workOpen ? "background-tasks" : undefined}
+              aria-expanded={workOpen}
+              title="Show or hide work for this chat"
               onClick={event => {
-                showTasks(!tasksOpen);
-                if (!tasksOpen && event.detail === 0) {
+                showWork(!workOpen);
+                if (!workOpen && event.detail === 0) {
                   requestAnimationFrame(() => document.querySelector<HTMLButtonElement>("#background-tasks button")?.focus());
                 }
               }}
               className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[0.8125rem] font-medium text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:bg-[var(--panel-2)] aria-expanded:text-[var(--txt)]"
             >
-              {(runningTasks > 0 || failedTasks > 0) && (
-                <span className={`h-1.5 w-1.5 rounded-full ${runningTasks ? "bg-indigo-500 motion-safe:animate-pulse" : "bg-red-500"}`} />
-              )}
-              {tasks.length > 0 && "Tasks"}
-              {runningTasks > 0 && <span className="tabular-nums text-[var(--txt-dim)]">{runningTasks}</span>}
-              {prKeys.length > 0 && <span className="tabular-nums">{tasks.length > 0 && "· "}PRs {prKeys.length}</span>}
-            </button>
-          )}
-          {cwd && (
-            <button type="button" aria-label="Project changes and terminal" aria-pressed={projectOpen}
-              title="Review changes or open a terminal in this folder"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-mono text-sm text-[var(--txt-dim)] hover:bg-[var(--panel-2)] aria-pressed:bg-[var(--panel-2)] aria-pressed:text-[var(--txt)]"
-              onClick={() => {
-                if (projectOpen) return setProjectPanel(null);
-                paneDismissed.current = true;
-                setRunsRoutineId(null);
-                setBrowserPane(false);
-                setArtifact(null);
-                setProjectPanel(projectKey);
-              }}>
-              <span aria-hidden="true">&gt;_</span>
+              Work
             </button>
           )}
           {settings.agentBrowser !== false && (
@@ -3876,23 +3839,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     </div>
                   </div>
                 ))(item.m, item.i)
-              )}
-              {activeStreaming && !tasksOpen && researchers.some(t => t.status === "running") && (
-                <button type="button" aria-label="View agent progress" onClick={() => showTasks(true)}
-                  className="block w-full rounded-lg text-left text-[0.8125rem] leading-5 text-[var(--txt-dim)] hover:text-[var(--txt)]">
-                  <span role="status" className="block">
-                    {(["running", "completed", "failed", "stopped"] as const).map(status => {
-                      const count = researchers.filter(task => task.status === status).length;
-                      return count ? `${count} ${status}` : null;
-                    }).filter(Boolean).join(" · ")}
-                  </span>
-                  {researchers.filter(t => t.status === "running").slice(0, 3).map(t => (
-                    <span key={t.id} className="block truncate">
-                      {t.desc}{t.step && t.step !== "Working" && !/[|;\/]|^Bash:/.test(t.step) ? " · " + t.step : ""}
-                      {t.tools ? " · " + t.tools + (t.tools === 1 ? " step" : " steps") : ""}
-                    </span>
-                  ))}
-                </button>
               )}
               {active?.followUps?.map(m => {
                 const uncertain = m.uncertain || liveRun?.id !== m.runId;
@@ -4262,30 +4208,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               const ask = asks[active.id]?.[0];
               const status = ask ? (ask.questions ? "Waiting for your answer" : "Waiting for approval") : job?.step || "Thinking";
               const quiet = !ask && !runningTasks && now - (lastProgress.current.get(active.id) ?? job?.since ?? now) >= 15 * 60000;
-              const showRunning = !ask && runningTasks > 0 && /^(Thinking|Running background task|Agent working|(?:Task|Agent) (?:finished|stopped|failed))$/.test(status);
-              const running = showRunning && runningTasks === 1 ? tasks.find(t => t.status === "running") : undefined;
-              const description = running?.step || running?.desc || "";
-              const taskLabel = description && /^[\p{L}][\p{L}\p{N} ,.-]{2,68}$/u.test(description) && description.includes(" ")
-                ? description : `${runningTasks} ${runningTasks === 1 ? "task" : "tasks"} running`;
               const elapsed = Math.max(0, Math.floor((now - (job?.since ?? now)) / 1000));
               const duration = elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${String(elapsed % 60).padStart(2, "0")}s`;
               return (
                 <div className="mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-2 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
                   <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-indigo-500" />
                   <div className="min-w-0 flex-[1_1_8rem]">
-                    {showRunning ? (
-                      <button
-                        type="button"
-                        className="flex max-w-full items-center gap-1 rounded hover:text-[var(--txt)]"
-                        aria-label={tasksOpen ? "Hide task details" : "Show task details"}
-                        aria-expanded={tasksOpen}
-                        aria-controls={tasksOpen ? "background-tasks" : undefined}
-                        onClick={() => showTasks(!tasksOpen)}
-                      >
-                        <span className="truncate">{taskLabel}</span>
-                        <span aria-hidden="true" className={tasksOpen ? "rotate-90" : ""}><IconChevronRight /></span>
-                      </button>
-                    ) : quiet && active.activeRun ? (
+                    {quiet && active.activeRun ? (
                       <RunCheck key={active.activeRun.id} convId={active.id} runId={active.activeRun.id} phase={status} />
                     ) : status === "Compacting context" ? (
                       <div role="status" aria-live="polite">Compacting context <span className="text-[var(--txt-faint)]">· This can take a few minutes</span></div>
@@ -4649,8 +4578,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         </div>
       </main>
 
-      {tasksOpen && (
-        <TasksPanel key={panelKey} label={panelLabel} tasks={tasks} onClear={clearTasks}
+      {workOpen && (
+        <TasksPanel key={panelKey} label="Work" tasks={tasks} onClear={clearTasks}
+          onStop={activeId && liveRun && liveRun.id === active?.taskSnapshot?.runId ? async child => {
+            const codex = liveRun.provider === "codex";
+            const accepted = await invoke<boolean>(codex ? "stop_worker" : "claude_stop_task", { convId: activeId, runId: liveRun.id, child });
+            if (accepted && codex) updateConversation(activeId, c => {
+              const snapshot = c.taskSnapshot;
+              if (snapshot?.runId !== liveRun.id) return c;
+              return { ...c, taskSnapshot: { ...snapshot, tasks: snapshot.tasks.map(t =>
+                t.id === child && t.status === "running" ? { ...t, status: "stopped" } : t) } };
+            });
+            return accepted;
+          } : undefined}
           onMessage={activeId && canFollowUp && liveRun?.provider === "codex" && liveRun.id === active?.taskSnapshot?.runId
             ? async (child, text) => {
               const runId = liveRun.id;
@@ -4664,9 +4604,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               return accepted;
             } : undefined}
           onClose={() => {
-          showTasks(false);
+          showWork(false);
           panelToggle.current?.focus();
         }}>
+          {!tasks.length && !prKeys.length && <p className="p-2 text-sm text-[var(--txt-dim)]">No work yet</p>}
           {prKeys.length > 0 && (
             <PrChips
               onFixComments={(pr) => {
@@ -4683,6 +4624,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               onDismiss={dismissPr}
             />
           )}
+          {cwd && <button type="button" className="w-full rounded-lg p-2 text-left text-sm hover:bg-[var(--panel)]"
+            onClick={() => setProjectPanel(projectKey)}>Project changes and terminal</button>}
         </TasksPanel>
       )}
       {projectOpen && cwd && (

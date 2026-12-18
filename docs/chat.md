@@ -91,9 +91,9 @@ A chat keeps running when you switch to another chat or hide the window. Alter t
 
 - The composer shows the current action, step count and elapsed time. It flags a minute without a visible update and distinguishes questions and approvals from active work.
 - Reloading the window reconnects to the same Claude Code or Codex run while Alter is open. When a long run has more events than Alter can replay, Alter keeps the saved steps and follow-ups and merges them with the recent events. Steps that happened while disconnected may still be missing if they were never saved and are too old to replay. Quitting the app ends the process. On restart, Alter can ask the provider to continue once if it recorded an interruption and the connection, model, folder and mode still match. It skips automatic recovery after Stop or a pending approval. If you see an unconfirmed reply, check the last steps before retrying.
-- The number beside **Tasks** counts only running work. It disappears when all tasks finish. Choose **Tasks** in the chat header to show or hide background commands and agents on the right. It stays closed until you open it. Select a task for its latest step or result. Drag the left edge to resize. Use **×** beside a finished task to remove it, or **Clear** beside Completed, Failed or Stopped to clear that group. Running tasks and chat messages stay intact. Each chat keeps its latest task list across restarts until the next turn. Cleared results stay hidden. An interrupted job is marked stopped unless Alter reconnects to it.
+- **Work** opens on the right by default. Each chat remembers whether you closed it. Select a command or agent for its latest step or result. Stop targets just that running task. Drag the left edge to resize. Use **×** beside a finished task to remove it, or **Clear** beside Completed, Failed or Stopped to clear that group. Running tasks and chat messages stay intact. Each chat keeps its latest task list across restarts until the next turn. Cleared results stay hidden. An interrupted job is marked stopped unless Alter reconnects to it.
 - The sidebar shows the current step and elapsed time as soon as a chat starts. Press Enter in search to open the first match. Press F2 on a chat to rename it. Use arrow keys in the chat menu and Escape to close it.
-- Progress messages stay in the chat when the next command runs. While agents work, the chat shows their current activity and how many have finished. Select **Show steps** during a run or the step count after completion to inspect activity, newest first. The live status above the composer tracks the current action. Preparing a tool call or receiving output can update that status without adding a step. The list remains available after completion. Select **Show earlier steps** for another 50 entries.
+- Progress messages stay in the chat when the next command runs. Work groups agents by status. Select **Show steps** during a run or the step count after completion to inspect activity, newest first. The live status above the composer tracks the current action. Preparing a tool call or receiving output can update that status without adding a step. The list remains available after completion. Select **Show earlier steps** for another 50 entries.
 - Steps from connectors read as `<connector>: <tool>`. Browser steps read as plain actions: open, click, type, screenshot, read the page.
 - When it finishes and you are not looking at that chat, the chat is marked unread, and if it ran for 20 seconds or more Alter sends a notification with how long it took. Mute a chat from its row menu to stop the notification.
 
@@ -121,7 +121,7 @@ When Codex reports a retry, the chat shows **Codex is reconnecting**. A temporar
 
 After 15 minutes without a progress update in the open Claude Code or Codex chat, Alter checks the local run every minute. **Check status** checks again immediately. After 15 minutes of silence, Alter also asks the running Claude Code or Codex process for status without sending a chat message. A response confirms the process can answer, even if the model or a tool is still busy. After 30 seconds without a response, review the last steps before deciding whether to stop. A late response or new progress clears the warning. Alter never stops or repeats work just because it is quiet. While a background task runs or a question needs your answer, its controls stay visible instead.
 
-The status line and sidebar show short actions such as “Running a command”. Click the task name or running task count above the composer to open or close task details. The timer shows total elapsed time. Alter asks agents to batch file searches. If Claude exits while another process keeps its output open, the chat reports the interruption so you can resume. Expand the activity summary in chat to see the individual steps and command excerpts.
+The status line and sidebar show short actions such as “Running a command”. Open **Work** to see task details. The timer shows total elapsed time. Alter asks agents to batch file searches. If Claude exits while another process keeps its output open, the chat reports the interruption so you can resume. Expand the activity summary in chat to see the individual steps and command excerpts.
 
 When a local task is interrupted by a restart, pending messages wait for **Resume queue**. A scheduled usage retry still releases the queue when it succeeds.
 
@@ -200,7 +200,7 @@ Each chat row has a ⋮ menu: Pin, Rename, Mute notifications, Move to project, 
 
 ## Project changes and terminal
 
-With a folder attached, click **>_** in the chat header. Check the path at the top of the pane before working.
+With a folder attached, choose **Work → Project changes and terminal**. Check the path at the top of the pane before working.
 
 - **Changes** lists local changes below that folder relative to the latest Git commit, including staged edits and new files that Git does not ignore. Choose a file and click a line to append its path, line number and an excerpt to your draft. Add feedback and send when ready. Use **Refresh changes** to read the current files again. Previews stop at 512 KiB and 5,000 lines.
 - **Terminal** starts an interactive shell in the attached folder. Type commands directly or paste a single line, then press Enter. Switching to **Changes** keeps the shell running. Closing the pane, switching chats or changing the attached folder ends the terminal. Stop any work you want to finish before switching. The terminal keeps 3,000 lines of scrollback in memory.
@@ -309,7 +309,7 @@ When a reply mentions the path of an image (`png jpg jpeg gif webp svg`) or a vi
 
 ## Pull requests
 
-Open the right panel from the chat header to see linked pull requests, agents and tasks. The running count excludes completed tasks. Closing the panel leaves monitoring active.
+Open the right panel from the chat header to see linked pull requests, agents and tasks. PR links come from this chat’s GitHub CLI commands and their output. Sharing a folder does not share the list. Closing the panel leaves monitoring active.
 
 Each row shows the repository, PR number and title. Click the title to open GitHub. Expand the check status to see the full branch name, check counts and automation settings.
 
@@ -338,7 +338,7 @@ Switching chats closes the previous code preview. A deleted handoff keeps its su
 
 ### Message a running Codex worker
 
-Open Tasks and expand a running Codex agent. Send a short instruction there to target that worker. The panel keeps accepted instructions alongside its result. If Codex has no matching live worker turn, Alter leaves the text in place instead of forwarding it to the main chat. Other providers and background commands are read only here.
+Open Work and expand a running Codex agent. Send a short instruction there to target that worker. The panel keeps accepted instructions alongside its result. If Codex has no matching live worker turn, Alter leaves the text in place instead of forwarding it to the main chat. For other providers, send follow-ups in the main chat.
 
 ### Follow one chat from a second device
 

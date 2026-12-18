@@ -11,7 +11,7 @@ const UNCERTAIN: &str = "Codex didn’t confirm delivery. Check the chat before 
 
 struct Request {
     child: Option<String>,
-    text: String,
+    text: Option<String>,
     follow_up_id: String,
     claimed: Arc<AtomicBool>,
     receipt: Option<Receipt>,
@@ -44,6 +44,12 @@ impl Routes {
         if text.trim().is_empty() {
             return Err("Enter a follow-up message.".into());
         }
+        self.dispatch(key, Some(text), follow_up_id, child).await
+    }
+
+    async fn dispatch(&self, key: Key, text: Option<String>, follow_up_id: String, child: Option<String>) -> Result<bool, String> {
+        let stop = text.is_none();
+        if stop && child.is_none() { return Ok(false); }
         let (tx, rx) = oneshot::channel();
         let claimed = Arc::new(AtomicBool::new(false));
         {
@@ -57,6 +63,7 @@ impl Routes {
         match tokio::time::timeout(Duration::from_secs(30), rx).await {
             Ok(Ok(receipt)) => receipt,
             _ if !claimed.swap(true, Ordering::SeqCst) => Ok(false),
+            _ if stop => Err("Codex did not confirm the stop request.".into()),
             _ => Err(UNCERTAIN.into()),
         }
     }
@@ -84,7 +91,18 @@ pub async fn message_worker(
     routes.send((conv_id, run_id), text, String::new(), Some(child)).await
 }
 
+#[tauri::command]
+pub async fn stop_worker(
+    routes: tauri::State<'_, Routes>,
+    conv_id: String,
+    run_id: String,
+    child: String,
+) -> Result<bool, String> {
+    routes.dispatch((conv_id, run_id), None, String::new(), Some(child)).await
+}
+
 struct Pending {
+    stop: bool,
     turn: String,
     follow_up_id: String,
     receipt: Receipt,
@@ -138,10 +156,17 @@ impl Turn<'_> {
             let id = self.next_id;
             self.next_id += 1;
             self.pending.insert(id, Pending {
+                stop: request.text.is_none(),
                 turn: turn.to_string(),
                 follow_up_id: std::mem::take(&mut request.follow_up_id),
                 receipt,
             });
+            if request.text.is_none() {
+                return Some(json!({
+                    "id": id, "method": "turn/interrupt",
+                    "params": { "threadId": thread, "turnId": turn }
+                }));
+            }
             return Some(json!({
                 "id": id,
                 "method": "turn/steer",
@@ -161,7 +186,9 @@ impl Turn<'_> {
         }
         let Some(id) = event["id"].as_u64() else { return };
         let Some(pending) = self.pending.remove(&id) else { return };
-        let answer = if event["error"].is_null() && event["result"]["turnId"].as_str() == Some(pending.turn.as_str()) {
+        let answer = if pending.stop {
+            Ok(event["error"].is_null() && event["result"].is_object())
+        } else if event["error"].is_null() && event["result"]["turnId"].as_str() == Some(pending.turn.as_str()) {
             if !pending.follow_up_id.is_empty() {
                 notify(json!({ "type": "alter_follow_up", "followUpId": pending.follow_up_id }).to_string());
             }
@@ -199,6 +226,26 @@ mod tests {
 
     fn send(routes: &Routes) -> impl std::future::Future<Output = Result<bool, String>> + '_ {
         routes.send(("chat".into(), "run".into()), "Add tests".into(), "f1".into(), None)
+    }
+
+    #[tokio::test]
+    async fn stop_worker_only_interrupts_matching_live_child() {
+        let routes = Routes::default();
+        let mut t = routes.attach("chat", "run").unwrap();
+        let stop = |run: &str| routes.dispatch(("chat".into(), run.into()), None, String::new(), Some("child".into()));
+        let event = |method: &str| json!({"method":method,"params":{"threadId":"child","turn":{"id":"current"}}});
+        t.observe("main", &event("turn/started"));
+        assert_eq!(stop("old").await, Ok(false));
+        let (result, ()) = tokio::join!(biased; stop("run"), async {
+            let request = t.next("main", "parent").unwrap();
+            assert_eq!(request["method"], "turn/interrupt");
+            assert_eq!(request["params"], json!({"threadId":"child","turnId":"current"}));
+            t.acknowledge(&json!({"id":request["id"],"result":{}}), |_| panic!());
+        });
+        assert_eq!(result, Ok(true));
+        t.observe("main", &event("turn/completed"));
+        let (result, ()) = tokio::join!(biased; stop("run"), async { assert!(t.next("main","parent").is_none()) });
+        assert_eq!(result, Ok(false));
     }
 
     #[tokio::test]

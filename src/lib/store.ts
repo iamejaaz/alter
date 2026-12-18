@@ -72,6 +72,7 @@ export interface Conversation {
   projectId?: string | null;
   folder?: string; // working folder this chat started in, used to group the sidebar
   routineId?: string; // this chat is one run of that routine, grouped under it in the sidebar
+  workOpen?: boolean;
   prs?: string[];
   prsHidden?: string[];
   unread?: boolean;

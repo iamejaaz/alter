@@ -224,8 +224,8 @@ async function reloadDuringCommand(browser, url, provider) {
         if (attach) assert.equal(await page.getByText("Partial result.",{exact:true}).count(),0);
       } else {
         if (scenario !== "stopped") await page.getByText(/previous run ended/).waitFor();
-        await page.getByRole("button",{name:"Background tasks",exact:true}).click();
-        await page.getByRole("heading",{name:/Stopped/}).waitFor();
+        const pane = page.getByRole("complementary", { name: "Work" });
+        await pane.getByRole("heading", { name: /Stopped/ }).waitFor();
       }
       const commands = await page.evaluate(()=>window.__HARNESS_LOG__.filter(k=>["reattach_local_run","codex_chat","claude_code","stream_chat"].includes(k)));
       assert.deepEqual(commands,attach ? ["reattach_local_run"] : scenario === "restart" ? ["claude_code"] : []);

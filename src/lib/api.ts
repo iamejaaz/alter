@@ -716,7 +716,8 @@ export async function codexChat(
   onFollowUp?: (id: string) => void,
   reattach = false,
   alterProfile = false,
-  onReplay?: ReplayStage
+  onReplay?: ReplayStage,
+  onPr?: (text: string) => void
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number }> {
   let streamed = "";
   let base = "";
@@ -917,6 +918,9 @@ export async function codexChat(
             if (ev.method === "item/completed" && typeof item.text === "string") say(id, item.text, false);
             return;
           }
+          if (item.type === "commandExecution" && ev.method === "item/completed" && item.exitCode === 0 && /\bgh\b.*\bpr\b/.test(codexCommand(item))) {
+            onPr?.(codexCommand(item) + "\n" + String(item.aggregatedOutput ?? ""));
+          }
           const atStart = item.type === "commandExecution" || item.type === "mcpToolCall" || item.type === "webSearch";
           if (atStart !== (ev.method === "item/started")) return;
           if (item.status === "declined") return;
@@ -1108,7 +1112,7 @@ export async function claudeCodeChat(
   let pending: { id?: string; name: string; input: string } | null = null; // tool call being built
   // A PR the chat OPENED, not one it merely read about: only the output of a
   // `gh pr create` counts, so reviewing twenty PRs never fills the bar.
-  let sawCreate = false;
+  const prCommands = new Map<string, string>();
   let compacting = false;
   let interrupted = false;
   let failure = "Claude Code stopped before finishing the turn.";
@@ -1299,7 +1303,7 @@ export async function claudeCodeChat(
           /* partial/empty input */
         }
         const label = toolLabel(pending.name, parsed, cwd);
-        if (/\bgh\b[^\n]*\bpr\s+create\b/.test(String(parsed.command ?? ""))) sawCreate = true;
+        if (pending.id && /\bgh\b.*\bpr\b/.test(String(parsed.command))) prCommands.set(pending.id, String(parsed.command));
         const markFailed = onActivity(label, pending.id);
         if (pending.id && typeof markFailed === "function") failureLabels.set(pending.id, markFailed);
         pending = null;
@@ -1315,18 +1319,16 @@ export async function claudeCodeChat(
           const markFailed = failureLabels.get(item.tool_use_id);
           failureLabels.delete(item.tool_use_id);
           if (item.is_error === true) markFailed?.();
-          if (!sawCreate) continue;
+          const command = prCommands.get(item.tool_use_id);
+          prCommands.delete(item.tool_use_id);
+          if (!command || item.is_error) continue;
           const text =
             typeof item.content === "string"
               ? item.content
               : Array.isArray(item.content)
                 ? item.content.map((c: { text?: string }) => c.text ?? "").join("\n")
                 : "";
-          const m = text.match(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/);
-          if (m) {
-            sawCreate = false;
-            onPr?.(m[0]);
-          }
+          onPr?.(command + "\n" + text);
         }
       }
 

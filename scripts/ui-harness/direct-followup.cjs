@@ -113,12 +113,12 @@ const assert = require("node:assert/strict");
         await page.getByText(/can select multiple files for deletion/).waitFor();
         await button("Deny").click();
       }
-      const tasks = button("Background tasks");
+      const tasks = button("Work");
       await tasks.waitFor();
       if (await tasks.getAttribute("aria-expanded") !== "true") await tasks.click();
-      await page.getByRole("complementary", { name: "Background tasks" }).getByText("Review navigation").waitFor();
+      await page.getByRole("complementary", { name: "Work" }).getByText("Review navigation").waitFor();
       if (provider === "codex") {
-        const panel = page.getByRole("complementary", { name: "Background tasks" });
+        const panel = page.getByRole("complementary", { name: "Work" });
         await panel.getByText("Review navigation").click();
         const input = panel.getByPlaceholder("Message this worker");
         await input.fill("Check keyboard focus");
