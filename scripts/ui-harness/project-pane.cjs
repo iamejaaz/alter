@@ -1,0 +1,79 @@
+const { webkit } = require("playwright-core");
+const assert = require("node:assert/strict");
+
+(async () => {
+  process.env.ALTER_HARNESS = "sample";
+  delete process.env.ALTER_HARNESS_DIR;
+  const { createServer } = await import("vite");
+  const server = await createServer({
+    configFile: "scripts/ui-harness/vite.config.mjs",
+    server: { port: 53601, host: "127.0.0.1", hmr: false },
+    logLevel: "error",
+  });
+  let browser;
+  try {
+    await server.listen();
+    browser = await webkit.launch();
+    const page = await browser.newPage({ viewport: { width: 1400, height: 800 } });
+    page.setDefaultTimeout(8000);
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    const button = name => page.getByRole("button", { name, exact: true });
+    const box = page.getByLabel("Message Alter", { exact: true });
+    await page.route("**/@harness/boot.js", async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace("const CHATS =", `
+        window.__HARNESS_CHATS__[0].folder = "/projects/first test";
+        window.__HARNESS_CHATS__[1].folder = "/projects/second";
+        window.projectLog = [];
+        window.typed = "";
+        const CHATS =`).replace("log.push(cmd);", `
+        log.push(cmd);
+        if (cmd === "project_diff") {
+          window.projectLog.push(args.cwd);
+          return { files: ["app.js"], file: "app.js", patch: "@@ -10,2 +20,2 @@\\n-a\\n+b\\n tail\\n" };
+        }
+        if (cmd === "terminal_start") {
+          window.projectLog.push(args.cwd);
+          return "first-shell";
+        }
+        if (cmd === "terminal_close") window.projectLog.push(args.id);
+        if (cmd === "terminal_io") {
+          window.typed += args.input || "";
+          return args.input ? Array.from(new TextEncoder().encode(args.input)) : [];
+        }`);
+      await route.fulfill({ response, body });
+    });
+    await page.goto(server.resolvedUrls.local[0]);
+    const sidebar = page.getByLabel("Chat sidebar");
+    await sidebar.getByText("Fix the login redirect", { exact: true }).click();
+    await box.fill("Existing draft");
+    await button("Project changes and terminal").click();
+    await page.getByTitle("Comment on old line 10").click();
+    await page.getByTitle("Comment on new line 20").click();
+    assert.match(await box.inputValue(), /^Existing draft\napp.js:10 \(old line\) a\nFeedback: \napp.js:20 \(new line\) b/);
+    assert.deepEqual(await page.evaluate(() => window.projectLog), ["/projects/first test"]);
+    await button("Terminal").click();
+    await page.waitForFunction(() => document.activeElement?.classList.contains("xterm-helper-textarea"));
+    await page.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "x", keyCode: 88, bubbles: true,
+    })));
+    await page.keyboard.type("pwd");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => window.typed === "pwd\r");
+    await button("Changes").click();
+    await page.getByTitle("Comment on new line 20").waitFor();
+    await button("Terminal").click();
+    await sidebar.getByText("Weekly report draft", { exact: true }).click();
+    await page.waitForFunction(() => window.projectLog.includes("first-shell"));
+    await button("Project changes and terminal").click();
+    await page.getByTitle("Comment on new line 20").waitFor();
+    assert.deepEqual(await page.evaluate(() => window.projectLog), ["/projects/first test", "/projects/first test", "/projects/first test", "first-shell", "/projects/second"]);
+    assert.equal(await box.inputValue(), "");
+    assert.deepEqual(errors, []);
+    console.log("Passed Git feedback, terminal input, tab switching and project isolation");
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

@@ -29,7 +29,7 @@ function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean 
 
 type Line = { sign: " " | "-" | "+"; text: string };
 
-function diffLines(before: string, after: string): Line[] {
+export function diffLines(before: string, after: string): Line[] {
   const a = before.split("\n");
   const b = after.split("\n");
   let head = 0;
@@ -56,7 +56,7 @@ function editDiff(ask: ToolAsk): Line[] | null {
   return null;
 }
 
-function Diff({ lines }: { lines: Line[] }) {
+export function Diff({ lines }: { lines: Line[] }) {
   return (
     <pre className="mt-1.5 max-h-72 overflow-auto rounded-md bg-[var(--bg)] py-1.5 font-mono text-[0.8125rem] leading-[1.45]">
       {lines.map((l, k) => (

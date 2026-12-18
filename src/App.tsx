@@ -19,6 +19,7 @@ import SelectField from "./components/SelectField";
 import SendLater from "./components/SendLater";
 import MediaStrip from "./components/MediaStrip";
 import BrowserPane from "./components/BrowserPane";
+import ProjectPane from "./components/ProjectPane";
 import TasksPanel from "./components/TasksPanel";
 import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
@@ -539,9 +540,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const hasPanel = tasks.length > 0 || prKeys.length > 0;
   const panelKey = activeId ?? `draft:${cwd}`;
   const panelLabel = !tasks.length ? "Pull requests" : prKeys.length ? "Tasks and pull requests" : "Background tasks";
-  const tasksOpen = hasPanel && !artifact && !browserPane && !selectedRoutine && !!taskPanels[panelKey];
+  const [projectPanel, setProjectPanel] = useState<string | null>(null);
+  const projectKey = JSON.stringify([panelKey, cwd]);
+  const projectOpen = projectPanel === projectKey && !!cwd && view === "chat" && !artifact && !browserPane && !selectedRoutine;
+  useEffect(() => {
+    if (!projectOpen) setProjectPanel(null);
+  }, [projectOpen]);
+  const tasksOpen = hasPanel && !projectOpen && !artifact && !browserPane && !selectedRoutine && !!taskPanels[panelKey];
   const showTasks = (open: boolean) => {
     if (open) {
+      setProjectPanel(null);
       setArtifact(null);
       setRunsRoutineId(null);
       if (browserPane) paneDismissed.current = true;
@@ -549,7 +557,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     setTaskPanels(prev => ({ ...prev, [panelKey]: open }));
   };
-  const compactSplit = narrowSplit && !!(artifact || browserPane || selectedRoutine || tasksOpen);
+  const compactSplit = narrowSplit && !!(projectOpen || artifact || browserPane || selectedRoutine || tasksOpen);
   const hideSidebar = sidebarHidden || compactSplit;
   const paneDismissed = useRef(false);
   const closeBrowserPane = () => {
@@ -3459,6 +3467,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               {prKeys.length > 0 && <span className="tabular-nums">{tasks.length > 0 && "· "}PRs {prKeys.length}</span>}
             </button>
           )}
+          {cwd && (
+            <button type="button" aria-label="Project changes and terminal" aria-pressed={projectOpen}
+              title="Review changes or open a terminal in this folder"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-mono text-sm text-[var(--txt-dim)] hover:bg-[var(--panel-2)] aria-pressed:bg-[var(--panel-2)] aria-pressed:text-[var(--txt)]"
+              onClick={() => {
+                if (projectOpen) return setProjectPanel(null);
+                paneDismissed.current = true;
+                setRunsRoutineId(null);
+                setBrowserPane(false);
+                setArtifact(null);
+                setProjectPanel(projectKey);
+              }}>
+              <span aria-hidden="true">&gt;_</span>
+            </button>
+          )}
           {settings.agentBrowser !== false && (
             <button
               onClick={() => {
@@ -4537,6 +4560,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             />
           )}
         </TasksPanel>
+      )}
+      {projectOpen && cwd && (
+        <ProjectPane key={projectKey} cwd={cwd} onClose={() => setProjectPanel(null)}
+          onComment={line => {
+            setInput(current => current ? current + "\n" + line : line);
+            composerRef.current?.focus();
+          }} />
       )}
       {artifact && <ArtifactPanel artifact={artifact} onClose={() => setArtifact(null)} />}
       {browserPane && !artifact && (

@@ -106,6 +106,10 @@ mod local_runs;
 mod browser;
 mod agent_browser;
 mod browser_pane;
+mod project_terminal;
+mod project_diff;
+#[cfg(any(windows, test))]
+mod peer_registry;
 #[cfg(unix)]
 mod peers;
 #[cfg(windows)]
@@ -3731,6 +3735,10 @@ pub fn run() {
             app_version_info,
             agent_browser::media_allow,
             agent_browser::media_reveal,
+            project_diff::project_diff,
+            project_terminal::terminal_start,
+            project_terminal::terminal_io,
+            project_terminal::terminal_close,
             browser_pane::pane_snapshot,
             browser_pane::pane_new_tab,
             browser_pane::pane_click,
@@ -3756,6 +3764,7 @@ pub fn run() {
                     _ = term.recv() => {}
                     _ = hup.recv() => {}
                 }
+                project_terminal::stop();
                 agent_browser::stop();
                 children::kill_all();
                 std::process::exit(0);
@@ -3861,6 +3870,7 @@ pub fn run() {
 
 fn shutdown(app: &tauri::AppHandle) {
     bridge::kill_all_agents(app);
+    project_terminal::stop();
     peers::stop();
     agent_browser::stop();
     children::kill_all();

@@ -1,0 +1,205 @@
+use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use std::io::{Read, Write};
+use std::path::Path;
+use std::sync::{
+    mpsc::{sync_channel, Receiver, SyncSender, TryRecvError},
+    Mutex,
+};
+
+struct Terminal {
+    id: String,
+    output: Receiver<Vec<u8>>,
+    input: SyncSender<String>,
+    master: Box<dyn MasterPty + Send>,
+    child: Box<dyn Child + Send + Sync>,
+}
+
+static ACTIVE: Mutex<Option<Terminal>> = Mutex::new(None);
+
+fn size(cols: u16, rows: u16) -> PtySize {
+    PtySize {
+        cols: cols.clamp(2, 500),
+        rows: rows.clamp(1, 250),
+        ..Default::default()
+    }
+}
+
+impl Terminal {
+    fn open(cwd: &Path, cols: u16, rows: u16) -> Result<Self, String> {
+        if !cwd.is_absolute() || !cwd.is_dir() {
+            return Err("Choose an existing project folder.".into());
+        }
+        let pair = native_pty_system()
+            .openpty(size(cols, rows))
+            .map_err(|e| e.to_string())?;
+        let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+        let mut writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+        #[cfg(windows)]
+        let mut command = {
+            let root =
+                std::env::var_os("SystemRoot").ok_or("Windows system directory unavailable.")?;
+            CommandBuilder::new(
+                Path::new(&root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
+            )
+        };
+        #[cfg(all(unix, not(test)))]
+        let mut command = CommandBuilder::new_default_prog();
+        #[cfg(all(unix, test))]
+        let mut command = CommandBuilder::new("/bin/sh");
+        command.cwd(cwd);
+        command.env("TERM", "xterm-256color");
+        let child = pair
+            .slave
+            .spawn_command(command)
+            .map_err(|e| e.to_string())?;
+        drop(pair.slave);
+        #[cfg(not(test))]
+        if let Some(pid) = child.process_id() {
+            crate::children::track(pid);
+        }
+        let (send, output) = sync_channel(32);
+        let (input, recv) = sync_channel::<String>(128);
+        std::thread::spawn(move || {
+            let mut buf = [0; 8192];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 || send.send(buf[..n].to_vec()).is_err() {
+                    break;
+                }
+            }
+        });
+        std::thread::spawn(move || {
+            for text in recv {
+                if writer
+                    .write_all(text.as_bytes())
+                    .and_then(|_| writer.flush())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        Ok(Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            master: pair.master,
+            child,
+            output,
+            input,
+        })
+    }
+
+    fn read(&mut self) -> Option<Vec<u8>> {
+        let mut bytes = Vec::new();
+        while bytes.len() < 32 * 1024 {
+            match self.output.try_recv() {
+                Ok(chunk) => bytes.extend(chunk),
+                Err(TryRecvError::Disconnected) if bytes.is_empty() => return None,
+                Err(_) => break,
+            }
+        }
+        if bytes.is_empty() && self.child.try_wait().ok().flatten().is_some() {
+            return None;
+        }
+        Some(bytes)
+    }
+}
+
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            #[cfg(unix)]
+            if let Some(group) = self.master.process_group_leader().filter(|p| *p > 1) {
+                unsafe {
+                    libc::kill(-group, libc::SIGHUP);
+                }
+            }
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn terminal_start(cwd: String, cols: u16, rows: u16) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = ACTIVE.lock().map_err(|e| e.to_string())?;
+        let shell = Terminal::open(Path::new(&cwd), cols, rows)?;
+        let id = shell.id.clone();
+        *guard = Some(shell);
+        Ok(id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn terminal_io(
+    id: String,
+    input: Option<String>,
+    resize: Option<(u16, u16)>,
+) -> Result<Option<Vec<u8>>, String> {
+    let mut guard = ACTIVE.lock().map_err(|e| e.to_string())?;
+    let shell = guard
+        .as_mut()
+        .filter(|t| t.id == id)
+        .ok_or("Terminal closed.")?;
+    if let Some(text) = input {
+        if text.len() > 65536 {
+            return Err("Paste up to 64 KB at a time.".into());
+        }
+        shell
+            .input
+            .try_send(text)
+            .map_err(|_| "Terminal input is full or closed.")?;
+    }
+    if let Some((cols, rows)) = resize {
+        shell
+            .master
+            .resize(size(cols, rows))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(shell.read())
+}
+
+#[tauri::command]
+pub async fn terminal_close(id: String) {
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.as_ref().is_some_and(|t| t.id == id) {
+            guard.take();
+        }
+    })
+    .await;
+}
+
+pub fn stop() {
+    ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).take();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_requires_an_existing_absolute_folder() {
+        assert!(Terminal::open(Path::new("."), 80, 24).is_err());
+        assert_eq!(size(0, 0).rows, 1);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn shell_starts_in_project_and_accepts_input() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("test-data"), "terminal-ok\n").unwrap();
+        let mut shell = Terminal::open(dir.path(), 80, 24).unwrap();
+        shell.input.send("cat test-data\r".into()).unwrap();
+        let mut output = Vec::new();
+        for _ in 0..250 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            output.extend(shell.read().unwrap_or_default());
+            if String::from_utf8_lossy(&output).contains("terminal-ok") {
+                return;
+            }
+        }
+        panic!("Terminal did not show the project file.");
+    }
+}
