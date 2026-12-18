@@ -43,6 +43,7 @@ const assert = require("node:assert/strict");
         Object.defineProperty(navigator, "clipboard", { value: { writeText: text => { window.copied = text; } } });
       });
       await page.goto(server.resolvedUrls.local[0], { waitUntil: "domcontentloaded", timeout: 60000 });
+      await button("Close work").click();
       await first.click();
       await box.fill("demo stream");
       await box.press("Enter");

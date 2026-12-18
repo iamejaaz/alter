@@ -64,7 +64,7 @@ const assert = require("node:assert/strict");
       console.log(width, stats);
       assert.equal(stats.overflow,false);
       assert.equal(stats.font,scale * 0.9375);
-      assert.equal(stats.line,scale * 1.5);
+      assert.equal(stats.line,scale * 1.3125);
       assert.equal(stats.headerGap,scale * 1.25);
       assert.equal(stats.firstGap,scale * 1.75);
       const table = page.locator(".prose-alter table").first();

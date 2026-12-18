@@ -3678,7 +3678,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </button>
                 </div>
               )}
-            <div className="chat-flow max-w-3xl mx-auto px-5 py-5">
+            <div className="chat-flow mx-auto">
               {renderItems.map((item) =>
                 item.kind === "tools" ? (
                   <ToolSteps key={item.key} lines={item.lines} live={item.live} start={item.start} end={item.end} />
@@ -3730,7 +3730,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         </div>
                       )}
                       {(m.content || m.quote) && (
-                        <div className="ml-auto w-fit max-w-full rounded-xl bg-[var(--user-bubble)] px-4 py-2.5 text-[0.9375rem] leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere]">
+                        <div className="ml-auto w-fit max-w-full chat-bubble whitespace-pre-wrap [overflow-wrap:anywhere]">
                           {m.resume && <div className="mb-1 text-xs text-[var(--txt-dim)]">{m.resume.source === "automatic" ? "Automatic retry after usage reset" : "Manual retry"}</div>}
                           {m.quote && (
                             <div className={`${m.content ? "mb-2 " : ""}line-clamp-3 border-l-2 border-[var(--bd)] pl-2.5 text-[0.8125rem] text-[var(--txt-dim)]`}>{m.quote}</div>
