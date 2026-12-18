@@ -570,6 +570,20 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [jobs, setJobs] = useState<Record<string, { since: number; step?: string; steps?: number }>>({});
   const lastProgress = useRef(new Map<string, number>());
   const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const sleeping = conversations.filter(c => c.snoozedUntil);
+    if (!sleeping.length) return;
+    const wake = () => {
+      const time = Date.now();
+      const ready = (c: Conversation) => c.snoozedUntil && (c.snoozedUntil <= time || asks[c.id]?.length || convErrors[c.id]);
+      if (sleeping.some(ready)) setConversations(prev => prev.map(c => ready(c)
+        ? { ...c, snoozedUntil: undefined, unread: c.id !== activeId, lastAt: time } : c));
+    };
+    wake();
+    const timer = window.setTimeout(wake, Math.max(1, Math.min(...sleeping.map(c => c.snoozedUntil!)) - Date.now() + 1));
+    window.addEventListener("focus", wake);
+    return () => { clearTimeout(timer); window.removeEventListener("focus", wake); };
+  }, [conversations, asks, convErrors, activeId]);
   const dragDepth = useRef(0);
   const [preview, setPreview] = useState<string | null>(null);
   const [pickerDismissed, setPickerDismissed] = useState(false);
@@ -3418,6 +3432,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }}
         onDelete={deleteConversation}
         onRename={(id, title) => updateConversation(id, (c) => ({ ...c, title }))}
+        onSnooze={(id, until) => updateConversation(id, c => ({ ...c, snoozedUntil: until }))}
         onTogglePin={(id) => updateConversation(id, (c) => ({ ...c, pinned: !c.pinned }))}
         onToggleMute={(id) => updateConversation(id, (c) => ({ ...c, muted: !c.muted }))}
         onOpenRuns={(id) => {

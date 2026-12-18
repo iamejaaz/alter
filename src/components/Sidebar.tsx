@@ -27,6 +27,7 @@ interface Props {
   onNewIn?: (projectId: string | null, folder?: string) => void;
   onDelete: (id: string) => void;
   onRename: (id: string, title: string) => void;
+  onSnooze: (id: string, until?: number) => void;
   onTogglePin: (id: string) => void;
   onToggleMute: (id: string) => void;
   onOpenRuns: (routineId: string) => void;
@@ -95,6 +96,7 @@ export default function Sidebar({
   onNewIn,
   onDelete,
   onRename,
+  onSnooze,
   onTogglePin,
   onToggleMute,
   onOpenRuns,
@@ -182,10 +184,12 @@ export default function Sidebar({
   const routineOf = (c: Conversation) =>
     routines.find((r) => (c.routineId ? r.id === c.routineId : c.title === `⏱ ${r.name}`)) ?? null;
   const runsByRoutine = new Map<string, Conversation[]>();
+  const snoozed: Conversation[] = [];
   const loose: Conversation[] = [];
   for (const c of scoped) {
     const r = routineOf(c);
     if (r) runsByRoutine.set(r.id, [...(runsByRoutine.get(r.id) ?? []), c]);
+    else if (c.snoozedUntil && !asks[c.id]?.length) snoozed.push(c);
     else loose.push(c);
   }
   const pinned = loose.filter((c) => c.pinned);
@@ -217,6 +221,7 @@ export default function Sidebar({
   const chatSections = [
     ...(pinned.length ? [{ key: "pinned", label: "Pinned", items: pinned }] : []),
     ...(activeProjectId || !groups.length ? flat : grouped),
+    ...(snoozed.length ? [{ key: "snoozed", label: "Snoozed", items: snoozed }] : []),
   ];
   const sections: Section[] = q
     ? [{ key: "results", label: `Results (${filtered.length})`, items: filtered }]
@@ -431,6 +436,12 @@ export default function Sidebar({
                 <button onClick={() => { startRename(c); setMenu(null); }} className={`${menuItem} text-[var(--txt)]`}>
                   Rename
                 </button>
+                {!routineOf(c) && !asks[c.id]?.length && (
+                  <button onClick={() => { onSnooze(c.id, c.snoozedUntil ? undefined : Date.now() + 3600000); setMenu(null); }}
+                    className={`${menuItem} text-[var(--txt)]`}>
+                    {c.snoozedUntil ? "Wake now" : "Snooze for 1 hour"}
+                  </button>
+                )}
                 <button onClick={() => { onToggleMute(c.id); setMenu(null); }} className={`${menuItem} text-[var(--txt)]`}>
                   {c.muted ? "Unmute notifications" : "Mute notifications"}
                 </button>

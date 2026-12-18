@@ -65,6 +65,7 @@ export interface Conversation {
   model?: string; // resolved model for this chat (e.g. Claude Code sub-model)
   effort?: Effort;
   pinned?: boolean;
+  snoozedUntil?: number;
   costUsd?: number; // cumulative Claude Code spend for this chat
   lastTokens?: number; // context tokens reported on the last turn
   httpUsage?: { connectionId: string; model: string; tokens: import("./api").HttpTokens; readAt: number };
