@@ -1802,9 +1802,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (retry && (retry.corrected || !confirmed || !cap.resetsAt ||
             lastRequest !== userMsg.createdAt || now - retry.scheduledAt > 60000 ||
             cap.resetsAt <= now || at - retry.scheduledAt > 120000)) return;
+        const pendingIds = !onCodex ? convsRef.current.find(c => c.id === convId)?.followUps
+          ?.filter(m => m.runId === runId || (retry && destination?.followUps?.some(f => f.id === m.id)))
+          .map(m => m.id) : undefined;
         const item: Scheduled = {
           id: newId(), convId: convId!, at, text: "Continue from where you stopped.",
-          resume: { ...context, corrected: retry ? true : undefined, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId, model: settings.model, userAt: lastRequest, mode },
+          resume: { ...context, pendingIds: pendingIds?.length ? pendingIds : undefined, corrected: retry ? true : undefined, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId, model: settings.model, userAt: lastRequest, mode },
         };
         setScheduled(prev => prev.some(x => x.convId === item.convId && (x.resume || (x.text === item.text && Math.abs(x.at - at) < 120000)))
           ? prev : [...prev, item].sort((a, b) => a.at - b.at));
@@ -2514,9 +2517,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!connection || connection.apiKey || !isLocalAgentUrl(connection.baseUrl) || !conv) return false;
     const codex = isCodexUrl(connection.baseUrl);
     const profile = info.alterProfile ?? !!(codex ? conv.codexAlterProfile : conv.claudeAlterProfile);
+    const pending = codex ? [] : info.pendingIds ?? [];
     return (!info.provider || info.provider === (codex ? "codex" : "claude")) &&
       profile === !!connection.alterProfile && !conv.peer && !conv.bridge &&
-      (!conv.queue?.length || conv.queueHeld === "limit") && !conv.followUps?.length &&
+      (!conv.queue?.length || conv.queueHeld === "limit") &&
+      (conv.followUps?.length ?? 0) === pending.length && !conv.followUps?.some((m, i) => m.id !== pending[i]) &&
       conv.folder === info.folder && conv.projectId === info.projectId &&
       conv.connectionId === info.connection && selected.activeConnectionId === info.connection &&
       selected.model === info.model &&
@@ -3895,7 +3900,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <div className="max-w-[80%] whitespace-pre-wrap rounded-xl bg-[var(--panel-2)] px-4 py-2.5 text-sm [overflow-wrap:anywhere]">{m.quote && <blockquote className="mb-1 truncate border-l-2 pl-2 text-xs text-[var(--txt-dim)]">{m.quote}</blockquote>}{m.text}</div>
                   {!uncertain && <span role="status" className="text-xs text-[var(--txt-dim)]">Waiting for {liveRun?.provider === "codex" ? "Codex" : "Claude"} to read this…</span>}
                   {uncertain && <div className="flex items-center gap-2 text-xs text-[var(--txt-dim)]" role="status">
-                    Delivery unconfirmed. Check the reply before resending.
+                    {scheduled.some(x => x.convId === active.id && x.resume?.pendingIds?.includes(m.id))
+                      ? "Delivery unconfirmed. Only the original task will resume. Dismissing this message cancels the retry."
+                      : "Delivery unconfirmed. Check the reply before resending."}
                     <button className="underline" onClick={() => updateConversation(active.id, c => ({
                       ...c, followUps: c.followUps?.filter(f => f.id !== m.id)
                     }))}>Dismiss</button>

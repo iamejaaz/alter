@@ -109,6 +109,8 @@ The task count includes independent jobs. A foreground command inside a Claude a
 
 When Claude Code or Codex stops at a confirmed five-hour limit with a reset time, Alter schedules one attempt to continue the task in the same chat. Claude Code can report the reset time separately from the final limit message. Alter uses that time when Claude confirms a five-hour rejection. If the computer sleeps through the reset, Alter checks again when it wakes. Keep Alter running or reopen it within 24 hours of the reset. You can cancel the scheduled message with **×**. Sending a new request or changing the connection, model or working folder cancels the retry. Changing the global permission mode pauses the retry until you switch back within those 24 hours. Other chats can stay active.
 
+If Claude reaches the five-hour limit before confirming a follow-up, Alter keeps the message visible. The retry continues the last confirmed task without resending that message. If the follow-up changes or stops the original task, cancel the retry and send your revised instructions. Dismissing the unconfirmed message also cancels the pending retry.
+
 Queued work waits while the provider is at its limit. A successful continuation releases it. The chat labels automatic and manual retries. Changing the selected login profile cancels a pending retry. Alter uses the provider’s time zone when it gives one.
 
 If the provider immediately confirms the same five-hour limit and moves its reset by up to two minutes, Alter waits for the corrected time and tries once more. If the provider gives no reliable time or the limit persists, use **Resume task** or **Retry** once you have capacity. Alter won't automatically retry weekly limits, routines or messages between agents.

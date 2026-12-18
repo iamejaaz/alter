@@ -86,7 +86,7 @@ export interface Conversation {
 export interface Scheduled {
   editDraft?: string;
   createdChat?: boolean;
-  resume?: { corrected?: boolean; provider?: "claude" | "codex"; alterProfile?: boolean; folder?: string; projectId?: string | null; connection: string; model: string; userAt: number; mode: Settings["mode"] };
+  resume?: { pendingIds?: string[]; corrected?: boolean; provider?: "claude" | "codex"; alterProfile?: boolean; folder?: string; projectId?: string | null; connection: string; model: string; userAt: number; mode: Settings["mode"] };
   id: string;
   convId: string;
   text: string;

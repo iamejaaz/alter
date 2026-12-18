@@ -14,6 +14,7 @@ const assert = require("node:assert/strict");
     await server.listen();
     browser = await chromium.launch();
     for (const scenario of [
+      "follow-reload", "follow-change-reload", "follow",
       "claude-delay", "codex-delay", "claude-delay-again",
       "claude-rejected", "claude", "codex", "claude-reload", "codex-reload", "claude-text", "claude-partial", "claude-weekly", "codex-no-reset",
       "cancel", "switch", "manual", "send-now", "wake", "expired", "mode", "second-limit", "nearby",
@@ -27,6 +28,7 @@ const assert = require("node:assert/strict");
       page.on("pageerror", error => errors.push(error.message));
       const codex = scenario.startsWith("codex");
       const reload = scenario.endsWith("-reload");
+      const follow = scenario.startsWith("follow");
       const queued = scenario === "queue-reload" || scenario === "stop-reload";
       const changeProfile = scenario.endsWith("profile-reload");
       const cmd = codex ? "codex_chat" : "claude_code";
@@ -80,7 +82,7 @@ const assert = require("node:assert/strict");
           if (!window.calls.length) localStorage.setItem("alter.scheduled", JSON.stringify(${scenario === "nearby" ? JSON.stringify([reminder]) : "[]"}));
           window.__HARNESS_REPLAY__ = ${JSON.stringify(replay)};
           window.__HARNESS_REPLAY__["${cmd}"].splice(0, window.calls.length);
-          if (${queued} && !window.calls.length) {
+          if (${queued || follow} && !window.calls.length) {
             window.__HARNESS_REPLAY__["${cmd}"][0][1][0] = new Promise(resolve => window.release = resolve);
           }
           const settings = JSON.parse(localStorage.getItem("alter.settings"));
@@ -94,6 +96,7 @@ const assert = require("node:assert/strict");
           if (sessionStorage.savedChat) window.__HARNESS_CHATS__[1] = JSON.parse(sessionStorage.savedChat);
           const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
+          if (cmd === "claude_follow_up" && ${follow}) return true;
           if (cmd === "plugin:event|listen" && args.event === "alter://tick") window.tick = callbacks.get(args.handler);
           if (cmd === "save_conversations") {
             for (const [id, data] of args.changed) if (id === window.__HARNESS_CHATS__[1].id) sessionStorage.savedChat = data;
@@ -114,6 +117,14 @@ const assert = require("node:assert/strict");
       await page.waitForFunction(() => window.__HARNESS_LOG__.includes("claude_models"));
       await page.getByRole("button", {name:"Model and reasoning"}).filter({hasText:codex ? /codex/i : /claude/i}).waitFor();
       await send("Research this.");
+      const instruction = "Check navigation too.";
+      if (follow) {
+        await box.fill(instruction);
+        await page.getByRole("button", { name: "Send while running" }).click();
+        await page.getByText(/Waiting for Claude to read/).waitFor();
+        await page.evaluate(() => window.release());
+        await page.getByText(/Delivery unconfirmed/).first().waitFor();
+      }
       if (queued) {
         await box.fill("Next task.");
         await page.getByRole("button", { name: "Send while running" }).click();
@@ -180,6 +191,23 @@ const assert = require("node:assert/strict");
       assert.equal(plan.resume.userAt, original.createdAt);
       assert.equal(plan.convId, (await requests())[0].convId);
       assert.ok(plan.at >= resetsAt * 1000 && plan.at <= resetsAt * 1000 + 60000);
+      if (scenario === "follow-change-reload") {
+        await page.evaluate(() => {
+          const chat = JSON.parse(sessionStorage.savedChat);
+          chat.followUps[0].id = "different";
+          sessionStorage.savedChat = JSON.stringify(chat);
+        });
+        await page.reload();
+        await go("Weekly report draft");
+        await tickAt(plan.at);
+        await page.getByText(/Automatic retry cancelled/).first().waitFor();
+        assert.equal((await requests()).length, 1);
+        assert.deepEqual(await scheduled(), []);
+        assert.deepEqual(errors, []);
+        await page.close();
+        console.log(scenario, "passed");
+        continue;
+      }
       if (reload) {
         await page.reload();
         await go("Weekly report draft");
@@ -188,6 +216,10 @@ const assert = require("node:assert/strict");
       }
       await tickAt(plan.at - 1);
       assert.equal((await requests()).length, 1);
+      if (follow) {
+        await planned.or(page.getByText(/Automatic retry cancelled/)).first().waitFor();
+        assert.equal((await scheduled()).length, 1, "pending follow-up cancelled retry");
+      }
       assert.equal(await indicator.count(), 0);
       if (scenario === "cancel") await page.getByLabel("Remove scheduled message").click();
       if (scenario === "manual") await send("Change the task.");
@@ -271,6 +303,11 @@ const assert = require("node:assert/strict");
         if (scenario === "send-now") assert.equal(retry.at, plan.at - 1);
         else assert.ok(retry.at >= plan.at);
         assert.ok(retry.prompt.includes(plan.text));
+        if (follow) {
+          assert.ok(!retry.prompt.includes(instruction));
+          assert.deepEqual((await saved()).followUps.map(m => m.text), [instruction]);
+          await page.getByText(instruction, { exact: true }).waitFor();
+        }
         if (reload) assert.equal(retry.sessionId, sessionId);
         else assert.ok(retry.prompt.includes("Research this."), scenario + " lost the original request");
         if (scenario !== "second-limit") {
