@@ -3961,7 +3961,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           )}
         </div>
 
-        <div className="px-4 pb-4 pt-1">
+        <div className="px-4 pt-1">
           <div className="relative max-w-3xl mx-auto">
             {farFromBottom && view === "chat" && (
               <button
@@ -4237,7 +4237,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 </div>
               );
             })()}
-            <div className="chat-composer relative rounded-[20px] border border-[var(--bd)] bg-[var(--composer)] transition-colors">
+            <div className="chat-composer relative rounded-[0.9375rem] border border-[var(--bd)] bg-[var(--composer)] transition-colors">
               {readingFiles > 0 && <p role="status" className="px-4 pt-2 text-[0.8125rem] text-[var(--txt-dim)]">Reading attachment…</p>}
               {attachments.length > 0 && (
                 <div className="flex max-h-[24vh] flex-wrap gap-3 overflow-y-auto px-4 pt-4 pb-1">
@@ -4326,118 +4326,154 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     ))}
                   </div>
                 )}
-                {(dictating || nextHint) && (
-                  <div
-                    ref={overlayRef}
-                    aria-hidden
-                    className="pointer-events-none absolute inset-0 overflow-hidden px-4 pt-3.5 pb-1 text-sm leading-[1.5] whitespace-pre-wrap break-words"
-                  >
-                    <span className="invisible">{input}</span>
-                    {dictating ? (
-                      <>
-                        <span className="italic text-[var(--txt-faint)]">{`${input.trim() && !/\s$/.test(input) ? " " : ""}${dictating}`}</span>
-                        <span className="ml-px inline-block h-[1.15em] w-px animate-pulse bg-[var(--txt)] align-text-bottom" />
-                      </>
-                    ) : (
-                      <span className="text-[var(--txt-faint)]">
-                        {nextHint}
-                        <span className="ml-2 rounded border border-[var(--bd)] px-1 text-xs">Tab</span>
-                      </span>
+                <div className="flex items-end gap-1 px-1.5 py-[0.3125rem]">
+                  <ChatPopover trigger={<IconPlus />} position="left" label="Attach or schedule">
+                    {(close) => <>
+                      <button onClick={() => { close(); fileInputRef.current?.click(); }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--panel)]">
+                        <IconPaperclip /> Attach images or files
+                      </button>
+                      <SendLater
+                        disabled={!!editAt || !input.trim() || attachments.length > 0 || !!readingFiles}
+                        title={editAt ? "Edits cannot be scheduled" : attachments.length || readingFiles ? "Attachments cannot be scheduled" : !input.trim() ? "Type a message first" : "Send later"}
+                        onPick={(at) => { close(); scheduleSend(at); }}
+                      />
+                    </>}
+                  </ChatPopover>
+                  <div className="relative min-w-0 flex-1">
+                    {(dictating || nextHint) && (
+                      <div
+                        ref={overlayRef}
+                        aria-hidden
+                        className="pointer-events-none absolute inset-0 overflow-hidden composer-text whitespace-pre-wrap break-words"
+                      >
+                        <span className="invisible">{input}</span>
+                        {dictating ? (
+                          <>
+                            <span className="italic text-[var(--txt-faint)]">{`${input.trim() && !/\s$/.test(input) ? " " : ""}${dictating}`}</span>
+                            <span className="ml-px inline-block h-[1.15em] w-px animate-pulse bg-[var(--txt)] align-text-bottom" />
+                          </>
+                        ) : (
+                          <span className="text-[var(--txt-faint)]">
+                            {nextHint}
+                            <span className="ml-2 rounded border border-[var(--bd)] px-1 text-xs">Tab</span>
+                          </span>
+                        )}
+                      </div>
                     )}
+                    <textarea
+                    ref={composerRef}
+                    value={input}
+                    style={dictating ? { caretColor: "transparent" } : undefined}
+                    onSelect={(e) => setSlashCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : 0)}
+                    onChange={(e) => {
+                      setSlashCaret(e.target.selectionStart);
+                      setInput(e.target.value);
+                      setSlashIdx(0);
+                    }}
+                    onPaste={handlePaste}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+                      if (e.key === "Enter" && e.shiftKey) return;
+                      if (showPeers) {
+                        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                          e.preventDefault();
+                          const n = Math.max(peerMatches.length, 1);
+                          setPeerIdx((i) => (e.key === "ArrowDown" ? i + 1 : i - 1 + n) % n);
+                          return;
+                        }
+                        if ((e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) && peerMatches.length) {
+                          e.preventDefault();
+                          bindPeer(peerMatches[peerIdx % peerMatches.length]);
+                          return;
+                        }
+                        if (e.key === "Escape") {
+                          e.preventDefault();
+                          setPickerDismissed(true);
+                          return;
+                        }
+                      }
+                      if (nextHint && ((e.key === "Tab" && !e.shiftKey) || e.key === "ArrowRight")) {
+                        e.preventDefault();
+                        setInput(nextHint);
+                        return;
+                      }
+                      if (slashMatches.length > 0) {
+                        if (e.key === "ArrowDown") {
+                          e.preventDefault();
+                          setSlashIdx((i) => (i + 1) % slashMatches.length);
+                          return;
+                        }
+                        if (e.key === "ArrowUp") {
+                          e.preventDefault();
+                          setSlashIdx((i) => (i - 1 + slashMatches.length) % slashMatches.length);
+                          return;
+                        }
+                        if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) {
+                          e.preventDefault();
+                          runSlash(slashMatches[slashIdx % slashMatches.length]);
+                          return;
+                        }
+                        if (e.key === "Escape") {
+                          e.preventDefault();
+                          setPickerDismissed(true);
+                          return;
+                        }
+                      }
+                      if (e.key === "Escape" && activeStreaming && activeId) {
+                        e.preventDefault();
+                        stop();
+                        return;
+                      }
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        send();
+                      }
+                    }}
+                    rows={1}
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    placeholder={dictating || nextHint ? "" : active?.peer ? `Message ${active.peer.name}` : activeStreaming ? "Add a follow-up…" : "Ask Alter anything…"}
+                    aria-label="Message Alter"
+                    title="Type / for commands or @ for a Claude Code session"
+                    className="relative block w-full resize-none bg-transparent composer-text focus:outline-none placeholder:text-[var(--txt-faint)]"
+                  />
                   </div>
-                )}
-                <textarea
-                ref={composerRef}
-                value={input}
-                style={dictating ? { caretColor: "transparent" } : undefined}
-                onSelect={(e) => setSlashCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : 0)}
-                onChange={(e) => {
-                  setSlashCaret(e.target.selectionStart);
-                  setInput(e.target.value);
-                  setSlashIdx(0);
-                }}
-                onPaste={handlePaste}
-                onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
-                  if (e.key === "Enter" && e.shiftKey) return;
-                  if (showPeers) {
-                    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                      e.preventDefault();
-                      const n = Math.max(peerMatches.length, 1);
-                      setPeerIdx((i) => (e.key === "ArrowDown" ? i + 1 : i - 1 + n) % n);
-                      return;
-                    }
-                    if ((e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) && peerMatches.length) {
-                      e.preventDefault();
-                      bindPeer(peerMatches[peerIdx % peerMatches.length]);
-                      return;
-                    }
-                    if (e.key === "Escape") {
-                      e.preventDefault();
-                      setPickerDismissed(true);
-                      return;
-                    }
-                  }
-                  if (nextHint && ((e.key === "Tab" && !e.shiftKey) || e.key === "ArrowRight")) {
-                    e.preventDefault();
-                    setInput(nextHint);
-                    return;
-                  }
-                  if (slashMatches.length > 0) {
-                    if (e.key === "ArrowDown") {
-                      e.preventDefault();
-                      setSlashIdx((i) => (i + 1) % slashMatches.length);
-                      return;
-                    }
-                    if (e.key === "ArrowUp") {
-                      e.preventDefault();
-                      setSlashIdx((i) => (i - 1 + slashMatches.length) % slashMatches.length);
-                      return;
-                    }
-                    if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) {
-                      e.preventDefault();
-                      runSlash(slashMatches[slashIdx % slashMatches.length]);
-                      return;
-                    }
-                    if (e.key === "Escape") {
-                      e.preventDefault();
-                      setPickerDismissed(true);
-                      return;
-                    }
-                  }
-                  if (e.key === "Escape" && activeStreaming && activeId) {
-                    e.preventDefault();
-                    stop();
-                    return;
-                  }
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    send();
-                  }
-                }}
-                rows={1}
-                autoCorrect="off"
-                autoCapitalize="off"
-                placeholder={dictating || nextHint ? "" : active?.peer ? `Message ${active.peer.name}` : activeStreaming ? "Add a follow-up…" : "Ask Alter anything…"}
-                aria-label="Message Alter"
-                title="Type / for commands or @ for a Claude Code session"
-                className="relative w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-sm leading-[1.5] focus:outline-none placeholder:text-[var(--txt-faint)]"
-              />
-              </div>
-              <div className="flex min-w-0 items-center gap-0.5 px-2 pb-2 text-[0.8125rem] [container-type:inline-size]">
-                <ChatPopover trigger={<IconPlus />} position="left" label="Attach or schedule">
-                  {(close) => <>
-                    <button onClick={() => { close(); fileInputRef.current?.click(); }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--panel)]">
-                      <IconPaperclip /> Attach images or files
+                  <MicButton
+                    key={draftKey}
+                    stopRef={micStopRef}
+                    onStart={() => composerRef.current?.focus()}
+                    onInterim={setDictating}
+                    onText={(t) => {
+                      setInput((cur) => cur + (cur && !/\s$/.test(cur) ? " " : "") + t);
+                      composerRef.current?.focus();
+                    }}
+                  />
+                  {!compactSplit && queueButton}
+                  {activeStreaming ? (
+                    <button
+                      onClick={stop}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--txt)] text-[var(--bg)] hover:opacity-80 transition-opacity ml-0.5"
+                      title="Stop and pause queue (Esc)"
+                      aria-label="Stop generating"
+                    >
+                      <span className="h-2.5 w-2.5 rounded-[2px] bg-current" />
                     </button>
-                    <SendLater
-                      disabled={!!editAt || !input.trim() || attachments.length > 0 || !!readingFiles}
-                      title={editAt ? "Edits cannot be scheduled" : attachments.length || readingFiles ? "Attachments cannot be scheduled" : !input.trim() ? "Type a message first" : "Send later"}
-                      onPick={(at) => { close(); scheduleSend(at); }}
-                    />
-                  </>}
-                </ChatPopover>
+                  ) : (
+                    <button
+                      onClick={() => send()}
+                      disabled={!!readingFiles || (!input.trim() && attachments.length === 0)}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--txt)] text-[var(--bg)] hover:opacity-80 disabled:opacity-25 transition-opacity ml-0.5"
+                      title="Send"
+                      aria-label="Send message"
+                    >
+                      <IconArrowUp />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="composer-controls flex h-10 min-w-0 items-center gap-0.5 px-2 text-[length:var(--type-meta)] [container-type:inline-size]">
                 <SelectField variant="composer" className="max-w-[220px] shrink-0"
                   value={settings.mode ?? "auto"}
                   onChange={(v) => {
@@ -4553,38 +4589,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 })()}
                   </div>}
                 </ChatPopover>
-                <MicButton
-                  key={draftKey}
-                  stopRef={micStopRef}
-                  onStart={() => composerRef.current?.focus()}
-                  onInterim={setDictating}
-                  onText={(t) => {
-                    setInput((cur) => cur + (cur && !/\s$/.test(cur) ? " " : "") + t);
-                    composerRef.current?.focus();
-                  }}
-                />
-                {!compactSplit && queueButton}
-                {activeStreaming ? (
-                  <button
-                    onClick={stop}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--txt)] text-[var(--bg)] hover:opacity-80 transition-opacity ml-0.5"
-                    title="Stop and pause queue (Esc)"
-                    aria-label="Stop generating"
-                  >
-                    <span className="h-2.5 w-2.5 rounded-[2px] bg-current" />
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => send()}
-                    disabled={!!readingFiles || (!input.trim() && attachments.length === 0)}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--txt)] text-[var(--bg)] hover:opacity-80 disabled:opacity-25 transition-opacity ml-0.5"
-                    title="Send"
-                    aria-label="Send message"
-                  >
-                    <IconArrowUp />
-                  </button>
-                )}
-              </div>
             </div>
           </div>
         </div>

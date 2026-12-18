@@ -194,13 +194,20 @@ const assert = require("node:assert/strict");
     await checkDropdown(modelButton);
     const mode = page.getByLabel("How Alter uses tools / permissions");
     await checkDropdown(mode);
-    const toolbar = [button("Attach or schedule"), mode, modelButton, button("Send message")];
-    if (await button("Dictate").count()) toolbar.push(button("Dictate"));
-    const toolbarBounds = await Promise.all(toolbar.map((el) => el.boundingBox()));
-    for (const rect of toolbarBounds) {
-      assert.equal(rect.height, toolbarBounds[0].height);
-      assert.equal(rect.y, toolbarBounds[0].y);
+    const fieldActions = [button("Attach or schedule"), button("Send message")];
+    if (await button("Dictate").count()) fieldActions.push(button("Dictate"));
+    for (const row of [fieldActions, [mode, modelButton]]) {
+      const bounds = await Promise.all(row.map((el) => el.boundingBox()));
+      for (const rect of bounds) {
+        assert.equal(rect.height, bounds[0].height);
+        assert.equal(rect.y, bounds[0].y);
+      }
     }
+    const field = await page.locator(".chat-composer").boundingBox();
+    const controls = await page.locator(".composer-controls").boundingBox();
+    assert.equal(field.height, 44);
+    assert.equal(controls.height, 40);
+    assert.equal(controls.y, field.y + field.height);
     const modelMenu = page.getByRole("group", { name: "Model and reasoning" });
     const connection = modelMenu.getByRole("combobox", { name: "Connection" });
     await modelButton.getByText("Codex", { exact: true }).waitFor();

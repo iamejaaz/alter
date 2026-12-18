@@ -213,6 +213,12 @@ input {
   }
 }
 
+.composer-text {
+  padding: 0.3125rem 0;
+  font-size: var(--type-body);
+  line-height: 1.375rem;
+}
+
 .chat-composer {
   box-shadow: 0 2px 5px rgb(0 0 0 / 4%), 0 8px 22px rgb(0 0 0 / 4%);
 }
@@ -300,9 +306,9 @@ input {
   color: var(--txt);
   background: var(--panel-2);
 }
-.chat-list svg, .chat-composer svg, .alter-shell header svg {
-  max-width: 15px;
-  max-height: 15px;
+.chat-list svg, .chat-composer svg, .composer-controls svg, .alter-shell header svg {
+  max-width: var(--action-icon);
+  max-height: var(--action-icon);
 }
 .rail-hint {
   display: none;
