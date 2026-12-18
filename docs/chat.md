@@ -198,6 +198,8 @@ Skills live in Settings, under Customize. The command palette (Cmd K, Open skill
 
 Each chat row has a ⋮ menu: Pin, Rename, Mute notifications, Move to project, Delete. Delete asks first.
 
+Choose **Work** in a routine chat to open its run history. Closing history returns to the chat’s work.
+
 ## Project changes and terminal
 
 With a folder attached, choose **Work → Project changes and terminal**. Check the path at the top of the pane before working.

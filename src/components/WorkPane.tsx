@@ -1,0 +1,71 @@
+import { useEffect, useState, type ComponentProps } from "react";
+import { useSideWidth } from "../lib/useSideWidth";
+import PanelClose from "./PanelClose";
+import PrChips from "./PrChips";
+import TasksPanel from "./TasksPanel";
+import ProjectPane from "./ProjectPane";
+import RunsPanel from "./RunsPanel";
+
+const storageKey = "alter.workPanels";
+
+export function useWorkPanels() {
+  const [panels, setPanels] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
+      return saved && typeof saved === "object" ? saved : {};
+    } catch { return {}; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem(storageKey, JSON.stringify(panels)); } catch {}
+  }, [panels]);
+  const forget = (key: string, to?: string) => setPanels(prev => {
+    if (!(key in prev)) return prev;
+    const { [key]: value, ...rest } = prev;
+    return to ? { ...rest, [to]: value } : rest;
+  });
+  return { panels, forget, set: (key: string, open: boolean) => setPanels(prev => ({ ...prev, [key]: open })) };
+}
+
+interface Props extends ComponentProps<typeof TasksPanel> {
+  prs: ComponentProps<typeof PrChips>;
+  cwd: string | null;
+  onComment: (line: string) => void;
+  onClose: () => void;
+  routine?: string;
+  onRuns: () => void;
+  history?: ComponentProps<typeof RunsPanel>;
+}
+
+const entry = "w-full rounded-lg p-2 text-left text-sm hover:bg-[var(--panel)]";
+
+export default function WorkPane({ prs, cwd, onComment, onClose, routine, onRuns, history, ...tasks }: Props) {
+  const [project, setProject] = useState(false);
+  const { width, startDrag } = useSideWidth("alter.tasksWidth", 312, 240, 480);
+  if (history) return <RunsPanel {...history} />;
+  if (project && cwd) return <ProjectPane cwd={cwd} onClose={() => setProject(false)} onComment={onComment} />;
+  return (
+    <aside
+      id="background-tasks"
+      aria-label="Work"
+      onKeyDown={event => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        onClose();
+      }}
+      className="relative flex shrink-0 flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]"
+      style={{ width, maxWidth: "50%" }}
+    >
+      <div onPointerDown={startDrag} title="Drag to resize" className="absolute left-0 top-0 z-10 h-full w-1.5 -translate-x-1/2 cursor-col-resize" />
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--bd-soft)] pl-4 pr-2" data-tauri-drag-region>
+        <h2 className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--txt)]">Work</h2>
+        <PanelClose label="Close work" onClose={onClose} />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        {tasks.tasks.length ? <TasksPanel {...tasks} /> : <p className="p-2 text-xs text-[var(--txt-dim)]">No background tasks</p>}
+        {routine && <button className={entry} onClick={onRuns}>Runs · {routine}</button>}
+        {prs.keys.length ? <PrChips {...prs} /> : <p className="p-2 text-xs text-[var(--txt-dim)]">No pull requests</p>}
+        {cwd && <button className={entry} onClick={() => setProject(true)}>Project changes and terminal</button>}
+      </div>
+    </aside>
+  );
+}

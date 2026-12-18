@@ -21,14 +21,12 @@ import SelectField from "./components/SelectField";
 import SendLater from "./components/SendLater";
 import MediaStrip from "./components/MediaStrip";
 import BrowserPane from "./components/BrowserPane";
-import ProjectPane from "./components/ProjectPane";
-import TasksPanel from "./components/TasksPanel";
+import WorkPane, { useWorkPanels } from "./components/WorkPane";
 import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
 import { contextWindowFor, fmtTokens } from "./lib/models";
 import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
-import RunsPanel from "./components/RunsPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
 import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconEye, IconFolder, IconGlobe, IconPaperclip, IconPencil, IconPlus } from "./components/Icons";
 
@@ -277,7 +275,7 @@ interface Peer {
   status: string;
   sessionId: string;
 }
-import PrChips, { usePrMonitor } from "./components/PrChips";
+import { usePrMonitor } from "./components/PrChips";
 import ConfirmHost from "./components/ConfirmHost";
 import UsageDialog from "./components/UsageDialog";
 
@@ -383,6 +381,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   draftKeyRef.current = draftKey;
   const [newChatKey, setNewChatKey] = useState(0);
   const openChat = (id: string | null) => {
+    setRunsRoutineId(null);
     if (id === null) setNewChatKey((n) => n + 1);
     setDraftProjectId(null);
     setActiveId(id);
@@ -399,7 +398,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const toggleSidebar = () => {
     if (view === "settings") return closeSettings();
     if (compactSplit) {
-      setProjectPanel(null);
       showWork(false);
       setRunsRoutineId(null);
       setArtifact(null);
@@ -412,7 +410,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const [planOpen, setPlanOpen] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
-  const [draftPanels, setDraftPanels] = useState<Record<string, boolean>>({});
+  const work = useWorkPanels();
   const [sharing, setSharing] = useState<string>();
   const answered = useRef(new WeakSet<ToolAsk>());
   function respondOnce(cid: string, ask: ToolAsk, response: Record<string, unknown>) {
@@ -546,26 +544,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const prKeys = (active?.prs ?? []).filter(key => !active?.prsHidden?.includes(key));
   const panelToggle = useRef<HTMLButtonElement>(null);
   const hasPanel = view === "chat" && !!(active || cwd);
-  const panelKey = draftKey;
-  const [projectPanel, setProjectPanel] = useState<string | null>(null);
-  const projectKey = JSON.stringify([panelKey, cwd]);
-  const projectOpen = projectPanel === projectKey && !!cwd && view === "chat" && !artifact && !browserPane && !selectedRoutine;
-  useEffect(() => {
-    if (!projectOpen) setProjectPanel(null);
-  }, [projectOpen]);
-  const workOpen = hasPanel && !projectOpen && !artifact && !browserPane && !selectedRoutine && (active ? active.workOpen !== false : draftPanels[panelKey] === true);
+  const routine = routines.find(r => r.id === active?.routineId);
+  const workOpen = hasPanel && !artifact && !browserPane && !selectedRoutine && (work.panels[draftKey] ?? !!active);
   const showWork = (open: boolean) => {
     if (open) {
-      setProjectPanel(null);
       setArtifact(null);
       setRunsRoutineId(null);
       if (browserPane) paneDismissed.current = true;
       setBrowserPane(false);
     }
-    if (active) updateConversation(active.id, c => ({ ...c, workOpen: open }));
-    else setDraftPanels(prev => ({ ...prev, [panelKey]: open }));
+    work.set(draftKey, open);
   };
-  const compactSplit = narrowSplit && !!(projectOpen || artifact || browserPane || selectedRoutine || workOpen);
+  const compactSplit = narrowSplit && !!(artifact || browserPane || selectedRoutine || workOpen);
   const hideSidebar = sidebarHidden || compactSplit;
   const paneDismissed = useRef(false);
   const closeBrowserPane = () => {
@@ -1553,6 +1543,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const freshConv = !convId;
     if (!convId) {
       convId = newId();
+      if (useDraft) work.forget(draftKey, convId);
       const conv: Conversation = {
         id: convId,
         title: opts?.title ?? shown.slice(0, 40),
@@ -1562,7 +1553,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         model: settings.model,
         effort: settings.effort,
         ...context,
-        workOpen: useDraft ? draftPanels[draftKey] : undefined,
         routineId: opts?.routineId,
         parentId: opts?.parentId,
       };
@@ -2855,6 +2845,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setStreamingIds((ids) => ids.filter((x) => x !== id));
     setScheduled((prev) => prev.filter((x) => x.convId !== id));
     setConversations((prev) => prev.filter((c) => c.id !== id));
+    work.forget(id);
     if (activeId === id) setActiveId(null);
   };
 
@@ -3462,13 +3453,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (runsRoutineId === id) return setRunsRoutineId(null);
           setArtifact(null);
           setBrowserPane(false);
-          setRunsRoutineId(id);
           setView("chat");
           // Opening a routine also opens its latest run, so the panel and the
           // page agree: the list on the right is what you are reading.
           const name = routines.find((r) => r.id === id)?.name;
           const runs = conversations.filter((c) => (c.routineId ? c.routineId === id : c.title === `⏱ ${name}`));
           if (runs.length && !runs.some((c) => c.id === activeId)) openChat(runs[0].id);
+          setRunsRoutineId(id);
         }}
       />
 
@@ -4578,8 +4569,23 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         </div>
       </main>
 
-      {workOpen && (
-        <TasksPanel key={panelKey} label="Work" tasks={tasks} onClear={clearTasks}
+      {(workOpen || selectedRoutine) && (
+        <WorkPane key={JSON.stringify([draftKey, cwd, runsRoutineId])} cwd={cwd} tasks={tasks} onClear={clearTasks}
+          routine={routine?.name} onRuns={() => routine && setRunsRoutineId(routine.id)}
+          history={selectedRoutine && {
+            routine: selectedRoutine,
+            runs: conversations.filter(c => c.routineId ? c.routineId === selectedRoutine.id : c.title === `⏱ ${selectedRoutine.name}`),
+            streamingIds, activeId, onSelect: openChat, onDelete: deleteConversation,
+            onOpenRoutines: () => {
+              setRunsRoutineId(null);
+              openSettings("routines", selectedRoutine.id);
+            },
+            onClose: () => setRunsRoutineId(null),
+          }}
+          onComment={line => {
+            setInput(current => current ? current + "\n" + line : line);
+            composerRef.current?.focus();
+          }}
           onStop={activeId && liveRun && liveRun.id === active?.taskSnapshot?.runId ? async child => {
             const codex = liveRun.provider === "codex";
             const accepted = await invoke<boolean>(codex ? "stop_worker" : "claude_stop_task", { convId: activeId, runId: liveRun.id, child });
@@ -4604,13 +4610,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               return accepted;
             } : undefined}
           onClose={() => {
-          showWork(false);
-          panelToggle.current?.focus();
-        }}>
-          {!tasks.length && !prKeys.length && <p className="p-2 text-sm text-[var(--txt-dim)]">No work yet</p>}
-          {prKeys.length > 0 && (
-            <PrChips
-              onFixComments={(pr) => {
+            showWork(false);
+            panelToggle.current?.focus();
+          }}
+          prs={{
+            keys: prKeys, monitor: prMonitor, onDismiss: dismissPr,
+            onFixComments: pr => {
                 const cid = activeId;
                 if (!cid) return;
                 if (streamingIds.includes(cid)) {
@@ -4618,49 +4623,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   return;
                 }
                 void send({ targetConvId: cid, display: `Fix the review comments on ${pr.repo}#${pr.number}`, text: fixCommentsPrompt(pr) });
-              }}
-              keys={prKeys}
-              monitor={prMonitor}
-              onDismiss={dismissPr}
-            />
-          )}
-          {cwd && <button type="button" className="w-full rounded-lg p-2 text-left text-sm hover:bg-[var(--panel)]"
-            onClick={() => setProjectPanel(projectKey)}>Project changes and terminal</button>}
-        </TasksPanel>
-      )}
-      {projectOpen && cwd && (
-        <ProjectPane key={projectKey} cwd={cwd} onClose={() => setProjectPanel(null)}
-          onComment={line => {
-            setInput(current => current ? current + "\n" + line : line);
-            composerRef.current?.focus();
-          }} />
+            },
+          }}
+        />
       )}
       {artifact && <ArtifactPanel artifact={artifact} onClose={() => setArtifact(null)} />}
       {browserPane && !artifact && (
         <BrowserPane onClose={closeBrowserPane} />
       )}
-      {(() => {
-        const routine = selectedRoutine;
-        if (!routine) return null;
-        return (
-          <RunsPanel
-            routine={routine}
-            runs={conversations.filter((c) =>
-              c.routineId ? c.routineId === routine.id : c.title === `⏱ ${routine.name}`
-            )}
-            streamingIds={streamingIds}
-            activeId={activeId}
-            onSelect={openChat}
-            onDelete={deleteConversation}
-            onOpenRoutines={() => {
-              setRunsRoutineId(null);
-              openSettings("routines", routine.id);
-            }}
-            onClose={() => setRunsRoutineId(null)}
-          />
-        );
-      })()}
-
       </div>
       {view === "settings" && (
         <SettingsPanel

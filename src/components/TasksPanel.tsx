@@ -1,8 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import type { AgentRun } from "../lib/api";
-import { useSideWidth } from "../lib/useSideWidth";
 import { IconCheck, IconChevronRight, IconClose } from "./Icons";
-import PanelClose, { panelAction } from "./PanelClose";
+import { panelAction } from "./PanelClose";
 
 const groups = [
   ["running", "Running"],
@@ -118,11 +117,8 @@ function Task({ task, expanded, onToggle, onClear, onStop, onMessage }: TaskProp
   );
 }
 
-export default function TasksPanel({ label, tasks, onClose, onClear, onStop, onMessage, children }: {
-  label: string;
-  children: ReactNode;
+export default function TasksPanel({ tasks, onClear, onStop, onMessage }: {
   tasks: AgentRun[];
-  onClose: () => void;
   onClear: TaskProps["onClear"];
   onStop?: TaskProps["onStop"];
   onMessage?: TaskProps["onMessage"];
@@ -134,53 +130,32 @@ export default function TasksPanel({ label, tasks, onClose, onClear, onStop, onM
     else next.add(id);
     return next;
   });
-  const { width, startDrag } = useSideWidth("alter.tasksWidth", 312, 240, 480);
-  return (
-    <aside
-      id="background-tasks"
-      aria-label={label}
-      onKeyDown={event => {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        onClose();
-      }}
-      className="relative flex shrink-0 flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]"
-      style={{ width, maxWidth: "50%" }}
-    >
-      <div onPointerDown={startDrag} title="Drag to resize" className="absolute left-0 top-0 z-10 h-full w-1.5 -translate-x-1/2 cursor-col-resize" />
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--bd-soft)] pl-4 pr-2" data-tauri-drag-region>
-        <h2 className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--txt)]">{label}</h2>
-        <PanelClose label={`Close ${label.toLowerCase()}`} onClose={onClose} />
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        {groups.map(([status, label]) => {
-          const items = tasks.filter(task => task.status === status);
-          if (!items.length) return null;
-          return (
-            <section key={status} className="mb-3 last:mb-0">
-              <div className="flex min-h-7 items-center justify-between gap-1 pl-2 pr-1 text-xs font-medium text-[var(--txt-dim)]">
-                <h3 className="flex items-center gap-2">
-                  {label} <span className="tabular-nums text-[var(--txt-faint)]">{items.length}</span>
-                </h3>
-                {status !== "running" && (
-                  <button
-                    type="button"
-                    aria-label={`Clear ${status} tasks`}
-                    onClick={() => onClear(items)}
-                    className="h-7 rounded-md px-1.5 hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-              <ul>{items.map(task => (
-                <Task key={task.id} task={task} onStop={onStop} onMessage={onMessage} expanded={expanded.has(task.id)} onToggle={() => toggle(task.id)} onClear={onClear} />
-              ))}</ul>
-            </section>
-          );
-        })}
-        {children}
-      </div>
-    </aside>
-  );
+  return <>
+    {groups.map(([status, label]) => {
+      const items = tasks.filter(task => task.status === status);
+      if (!items.length) return null;
+      return (
+        <section key={status} className="mb-3 last:mb-0">
+          <div className="flex min-h-7 items-center justify-between gap-1 pl-2 pr-1 text-xs font-medium text-[var(--txt-dim)]">
+            <h3 className="flex items-center gap-2">
+              {label} <span className="tabular-nums text-[var(--txt-faint)]">{items.length}</span>
+            </h3>
+            {status !== "running" && (
+              <button
+                type="button"
+                aria-label={`Clear ${status} tasks`}
+                onClick={() => onClear(items)}
+                className="h-7 rounded-md px-1.5 hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          <ul>{items.map(task => (
+            <Task key={task.id} task={task} onStop={onStop} onMessage={onMessage} expanded={expanded.has(task.id)} onToggle={() => toggle(task.id)} onClear={onClear} />
+          ))}</ul>
+        </section>
+      );
+    })}
+  </>;
 }

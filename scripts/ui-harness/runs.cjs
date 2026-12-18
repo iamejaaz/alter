@@ -35,6 +35,7 @@ const { pathToFileURL } = require("node:url");
     });
     await page.goto(server.resolvedUrls.local[0], { timeout: 90000 });
     const button = name => page.getByRole("button", { name, exact: true });
+    await button("Close work").click();
     await page.getByText("Digest (16)", { exact: true }).click();
     const panel = page.locator("aside").filter({ has: button("Details") });
     const remove = panel.getByTitle("Delete run");
