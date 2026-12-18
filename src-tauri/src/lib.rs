@@ -3730,6 +3730,7 @@ pub fn run() {
             agent_browser::media_allow,
             agent_browser::media_reveal,
             browser_pane::pane_snapshot,
+            browser_pane::pane_new_tab,
             browser_pane::pane_click,
             browser_pane::pane_type,
             browser_pane::pane_key,

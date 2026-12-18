@@ -406,10 +406,16 @@ const assert = require("node:assert/strict");
       const bridge = window.__TAURI_INTERNALS__;
       const invoke = bridge.invoke.bind(bridge);
       window.browserActions = [];
+      window.browserTabs = [{ id: "preview", title: "Local preview", url: "http://localhost:3000/" }];
       bridge.invoke = async (cmd, args) => {
         if (cmd === "pane_snapshot" && window.browserActions.length) {
-          return { title: "Local preview", url: "http://localhost:3000/", width: 800, height: 800,
+          const tab = window.browserTabs.find(t => t.id === args.selected) ?? window.browserTabs[0];
+          return { ...tab, target: tab.id, tabs: window.browserTabs.slice(), width: 800, height: 800,
             image: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" };
+        }
+        if (cmd === "pane_new_tab") {
+          window.browserTabs.push({ id: "blank", title: "", url: "about:blank" });
+          return "blank";
         }
         if (["agent_browser_open", "pane_navigate", "pane_click", "pane_type", "pane_key"].includes(cmd)) {
           if (cmd === "pane_navigate" && args.url === "localhost:3001/dashboard/new") throw new Error("Could not navigate to this page");
@@ -438,8 +444,9 @@ const assert = require("node:assert/strict");
     await page.waitForFunction(() => window.browserActions.length >= 7);
     const actions = await page.evaluate(() => window.browserActions);
     assert.deepEqual(actions[0], ["agent_browser_open", { embedded: true }]);
-    assert.deepEqual(actions[1], ["pane_navigate", { action: "open", url: "localhost:3000" }]);
+    assert.deepEqual(actions[1], ["pane_navigate", { target: "preview", action: "open", url: "localhost:3000" }]);
     assert.equal(actions[2][0], "pane_click");
+    assert.ok(actions.slice(2).every(([, args]) => args.target === "preview"));
     assert.deepEqual(actions.slice(3).map(([, args]) => args.text ?? args.key), ["a", "b", "c", "Enter"]);
     await page.evaluate(() => {
       const bridge = window.__TAURI_INTERNALS__;
@@ -464,6 +471,24 @@ const assert = require("node:assert/strict");
     await page.evaluate(() => window.finishOldFrame());
     await page.getByAltText("Dialog open").waitFor({ timeout: 700 });
     await page.evaluate(() => window.restorePreview());
+    const tabs = page.getByRole("group", { name: "Browser tabs" });
+    await button("Open new tab", tabs).click();
+    await page.waitForFunction(() => document.activeElement?.ariaLabel === "Browser address" && document.activeElement.value === "");
+    await address.fill("example.org");
+    await page.evaluate(() => window.browserTabs.unshift({ id: "agent", title: "Agent page", url: "https://example.net/" }));
+    await button("Agent page", tabs).waitFor();
+    assert.equal(await button("New tab", tabs).getAttribute("aria-pressed"), "true");
+    await address.press("Enter");
+    await page.waitForFunction(() => window.browserActions.at(-1)[1].url === "example.org");
+    assert.equal(await page.evaluate(() => window.browserActions.at(-1)[1].target), "blank");
+    await button("Agent page", tabs).click();
+    await page.getByAltText("Agent page").waitFor();
+    await button("Local preview", tabs).click();
+    await page.getByAltText("Local preview").waitFor();
+    await button("Agent page", tabs).click();
+    await page.getByAltText("Agent page").waitFor();
+    await page.evaluate(() => window.browserTabs.shift());
+    await page.getByAltText("Local preview").waitFor();
     await page.setViewportSize({ width: 1360, height: 800 });
     await page.waitForTimeout(150);
     const divider = page.getByRole("separator", { name: "Resize browser" });
@@ -525,7 +550,7 @@ const assert = require("node:assert/strict");
     await listbox.waitFor({ state: "hidden" });
     assert.equal(await customModel.inputValue(), "company/my-own-model");
     assert.deepEqual(errors, []);
-    console.log("Passed navigation, sidebar alignment, code previews, settings, composer, narrow panels and draft retention");
+    console.log("Passed navigation, browser tabs, sidebar alignment, code previews, settings, composer, narrow panels and draft retention");
   } finally {
     await browser?.close();
     await server.close();

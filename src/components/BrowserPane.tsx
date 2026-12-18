@@ -1,10 +1,12 @@
 import ResizablePane from "./ResizablePane";
-import { IconChevronRight, IconReload } from "./Icons";
+import { IconChevronRight, IconPlus, IconReload } from "./Icons";
 import PanelClose from "./PanelClose";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 interface Shot {
+  target: string;
+  tabs: { id: string; title: string; url: string }[];
   url: string;
   title: string;
   image: string;
@@ -26,6 +28,10 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const [starting, setStarting] = useState(false);
   const afterInput = useRef<(() => void) | null>(null);
   const actions = useRef(Promise.resolve());
+  const selected = useRef<string | null>(null);
+  const newTab = useRef<string | null>(null);
+  const activeTab = useRef<HTMLButtonElement>(null);
+  const [creating, setCreating] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
 
   useEffect(() => {
@@ -44,8 +50,15 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
       }
       busy = true;
       try {
-        const s = await invoke<Shot>("pane_snapshot");
-        if (closed) return;
+        const target = selected.current;
+        const s = await invoke<Shot>("pane_snapshot", { selected: target });
+        if (closed || target !== selected.current) return;
+        if (target && target !== s.target) {
+          selected.current = null;
+          newTab.current = null;
+          addressRef.current?.blur();
+          setActError(null);
+        }
         setShot(s);
         setState("live");
         setError("");
@@ -85,10 +98,38 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     if (!editing && shot) setAddress(shot.url === "about:blank" ? "" : shot.url);
   }, [shot, editing]);
 
+  useEffect(() => {
+    activeTab.current?.scrollIntoView({ inline: "nearest", block: "nearest" });
+    if (shot && shot.target === newTab.current) {
+      newTab.current = null;
+      addressRef.current?.focus();
+    }
+  }, [shot?.target]);
+
+  const selectTab = (id: string) => {
+    selected.current = id;
+    wheel.current = null;
+    setActError(null);
+    afterInput.current?.();
+  };
+
+  const createTab = async () => {
+    setCreating(true);
+    try {
+      const id = await invoke<string>("pane_new_tab");
+      newTab.current = id;
+      selectTab(id);
+    } catch (e) {
+      setActError({ message: String(e) });
+    } finally {
+      setCreating(false);
+    }
+  };
+
   const act = (cmd: string, args: Record<string, unknown> = {}) => {
     const pending = actions.current.then(async () => {
       try {
-        await invoke(cmd, args);
+        await invoke(cmd, cmd.startsWith("pane_") ? { target: shot?.target, ...args } : args);
         setActError(null);
       } catch (e) {
         setActError({
@@ -109,10 +150,11 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     return { x: ((e.clientX - r.left) / r.width) * shot.width, y: ((e.clientY - r.top) / r.height) * shot.height };
   };
 
-  const wheel = useRef<{ x: number; y: number; dy: number } | null>(null);
+  const wheel = useRef<{ x: number; y: number; dy: number; target: string } | null>(null);
   const scrolling = useRef(false);
   const scroll = async (x: number, y: number, dy: number) => {
-    wheel.current = { x, y, dy: dy + (wheel.current?.dy ?? 0) };
+    if (!shot) return;
+    wheel.current = { x, y, target: shot.target, dy: dy + (wheel.current?.target === shot.target ? wheel.current.dy : 0) };
     if (scrolling.current) return;
     scrolling.current = true;
     while (wheel.current) {
@@ -159,6 +201,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
           value={address}
           disabled={state !== "live"}
           onFocus={(e) => {
+            if (shot) selected.current = shot.target;
             setEditing(true);
             e.target.select();
           }}
@@ -187,12 +230,38 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         </button>
         <PanelClose onClose={onClose} label="Close browser pane" hint="Close the browser. If a chat is still running, it closes when the chat is done." />
       </div>
+      {state === "live" && shot && (
+        <div role="group" aria-label="Browser tabs" className="flex shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2 py-1">
+          <div className="flex min-w-0 gap-1 overflow-x-auto">
+            {shot.tabs.map(tab => {
+              const active = tab.id === shot.target;
+              const label = tab.url === "about:blank" ? "New tab" : tab.title || tab.url || "Untitled";
+              return (
+                <button
+                  key={tab.id}
+                  ref={active ? activeTab : undefined}
+                  aria-pressed={active}
+                  title={tab.url}
+                  onClick={() => selectTab(tab.id)}
+                  className={`h-7 max-w-40 shrink-0 truncate rounded-md px-2 text-xs hover:bg-[var(--panel-2)] ${active ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <button className={`${nav} shrink-0`} aria-label="Open new tab" title="Open new tab" disabled={creating} onClick={() => void createTab()}>
+            <IconPlus />
+          </button>
+        </div>
+      )}
       <div className="relative min-h-0 flex-1 overflow-auto bg-[var(--panel)]">
         {state === "live" && shot && (
           <div
+            key={shot.target}
             aria-label="Interactive browser page"
             tabIndex={0}
-            onFocus={() => setFocused(true)}
+            onFocus={() => { selected.current = shot.target; setFocused(true); }}
             onBlur={() => setFocused(false)}
             onKeyDown={(e) => void onKey(e)}
             onWheel={(e) => {
