@@ -347,3 +347,5 @@ Select **Follow chat on another device** in the command palette. This experiment
 Use your own SSH client on the second device. Replace PORT in `ssh -N -L 127.0.0.1:PORT:127.0.0.1:PORT user@host` with the displayed port on both sides. Open the displayed loopback address there and enter the private pairing code within five minutes. Never publish the port or share the code. Sharing ends after four hours or when you select **Stop sharing**. This view cannot start a new chat or move execution to another computer.
 
 Use **Snooze for 1 hour** in a chat menu to move it to **Snoozed** without stopping its work. Choose **Wake now** to bring it back early. Questions, approval requests and errors bring it back immediately.
+
+Interrupts received during startup apply only to the specified chat, provider and run. A later turn can start normally.

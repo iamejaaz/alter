@@ -237,25 +237,6 @@ impl Drop for LocalTurnCancel<'_> {
     }
 }
 
-#[derive(Default)]
-pub struct ChatInterrupt(pub Mutex<std::collections::HashMap<String, String>>);
-
-impl ChatInterrupt {
-    fn request(&self, id: &str, run_id: &str) {
-        if let Ok(mut s) = self.0.lock() {
-            s.insert(id.to_string(), run_id.to_string());
-        }
-    }
-    fn clear(&self, id: &str) {
-        if let Ok(mut s) = self.0.lock() {
-            s.remove(id);
-        }
-    }
-    fn requested(&self, id: &str, run_id: &str) -> bool {
-        self.0.lock().map(|s| s.get(id).is_some_and(|active| active == run_id)).unwrap_or(false)
-    }
-}
-
 // One warm, long-lived Claude Code process per conversation, keyed by conv id.
 // Kept alive between messages so follow-up turns skip the cold start + cache rebuild.
 // Each conversation has its own slot lock, so two chats can stream at the same time
@@ -463,9 +444,8 @@ fn cancel_chat(registry: tauri::State<'_, local_runs::Registry>, state: tauri::S
 }
 
 #[tauri::command]
-fn codex_interrupt(registry: tauri::State<'_, local_runs::Registry>, state: tauri::State<ChatInterrupt>, conv_id: String, run_id: String) {
+fn codex_interrupt(registry: tauri::State<'_, local_runs::Registry>, conv_id: String, run_id: String) {
     registry.stop(&conv_id, Some(&run_id), Some("codex"));
-    state.request(&conv_id, &run_id);
 }
 
 #[derive(Debug, PartialEq)]
@@ -1545,7 +1525,6 @@ async fn run_codex(
 ) -> Result<bool, String> {
     let _awake = awake::job();
     let cancel = app.state::<ChatCancel>();
-    let interrupt = app.state::<ChatInterrupt>();
     let routes = app.state::<codex_follow_up::Routes>();
     let replies = app.state::<AskReplies>();
     use tokio::io::{AsyncBufReadExt, BufReader};
@@ -1553,7 +1532,6 @@ async fn run_codex(
     if stop.stopped() {
         return Ok(true);
     }
-    interrupt.clear(&conv_id);
     let mut follow_ups = routes.attach(&conv_id, &run_id)?;
     replies.take(&conv_id);
     let bin = local_cli::find("codex").ok_or("Codex isn't installed. Settings, Connections, Codex has an Install button.")?;
@@ -1685,7 +1663,7 @@ async fn run_codex(
             if turn_id.is_none() && requested_at.elapsed().as_secs() >= 60 {
                 return Err("Codex did not acknowledge the turn within a minute.".into());
             }
-            if interrupt_sent.is_none() && interrupt.requested(&conv_id, &run_id) {
+            if interrupt_sent.is_none() && on_chunk.interrupt_requested() {
                 if let Some(id) = turn_id.as_ref() {
                     codex_send(
                         &mut stdin,
@@ -3811,7 +3789,6 @@ pub fn run() {
         .manage(browser::BrowserState::default())
         .manage(local_runs::Registry::open(data_dir().join("local-runs")))
         .manage(ChatCancel::default())
-        .manage(ChatInterrupt::default())
         .manage(codex_follow_up::Routes::default())
         .manage(companion::Companion::default())
         .manage(ClaudeState::default())

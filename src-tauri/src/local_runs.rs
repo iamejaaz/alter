@@ -212,6 +212,11 @@ impl Run {
         self: Arc<Self>,
         work: impl Future<Output = Result<bool, String>> + Send + 'static,
     ) -> Result<bool, String> {
+        if self.interrupt_requested() {
+            self.send(r#"{"type":"alter_interrupted"}"#.to_string());
+            self.complete(Ok(false));
+            return Ok(true);
+        }
         let owner = self.clone();
         tokio::spawn(async move {
             let result = std::panic::AssertUnwindSafe(work)
@@ -331,6 +336,7 @@ impl Run {
 pub struct Registry {
     dir: PathBuf,
     runs: Mutex<HashMap<String, Arc<Run>>>,
+    pending: Mutex<VecDeque<(String, String, String)>>,
 }
 
 impl Registry {
@@ -375,6 +381,7 @@ impl Registry {
         Self {
             dir,
             runs: Mutex::new(runs),
+            pending: Mutex::default(),
         }
     }
 
@@ -423,18 +430,40 @@ impl Registry {
             }),
             done: watch::channel(false).0,
         });
+        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = pending
+            .iter()
+            .position(|(chat, id, kind)| chat == conv_id && id == run_id && kind == provider)
+        {
+            pending.remove(i);
+            run.mark_stopped(Some(run_id), Some(provider));
+        }
         runs.insert(conv_id.to_owned(), run.clone());
         Ok(run)
     }
 
     pub fn stop(&self, conv_id: &str, run_id: Option<&str>, provider: Option<&str>) {
-        if let Some(run) = self
-            .runs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(conv_id)
-        {
-            run.mark_stopped(run_id, provider);
+        let runs = self.runs.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(run) = runs.get(conv_id) {
+            let matches = run_id.is_none_or(|id| {
+                run.stream
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .receipt
+                    .run_id
+                    == id
+            });
+            if matches {
+                run.mark_stopped(run_id, provider);
+                return;
+            }
+        }
+        if let (Some(id), Some(kind)) = (run_id, provider) {
+            let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+            if pending.len() >= 128 {
+                pending.pop_front();
+            }
+            pending.push_back((conv_id.into(), id.into(), kind.into()));
         }
     }
 
@@ -619,6 +648,32 @@ mod tests {
         assert!(restart.runs.lock().unwrap()["one"]
             .attach("a", sink())
             .is_err());
+    }
+
+    #[tokio::test]
+    async fn early_interrupt_skips_only_the_requested_provider_turn() {
+        for provider in ["claude", "codex"] {
+            let dir = tempfile::tempdir().unwrap();
+            let registry = Registry::open(dir.path().to_owned());
+            registry.stop("one", Some("first"), Some(provider));
+            let run = registry
+                .start("one", "first", provider, false, sink())
+                .unwrap();
+            assert!(run.interrupt_requested());
+            let called = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let sent = called.clone();
+            run.execute(async move {
+                sent.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(true)
+            })
+            .await
+            .unwrap();
+            assert!(!called.load(std::sync::atomic::Ordering::SeqCst));
+            let next = registry
+                .start("one", "second", provider, false, sink())
+                .unwrap();
+            assert!(!next.interrupt_requested());
+        }
     }
 
     #[test]
