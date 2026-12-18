@@ -236,6 +236,7 @@ Each of these comes from a bug that already happened.
 - Render every message through `components/Markdown.tsx`. Code blocks have a fixed header with Copy, wrap long lines and collapse past about 20 lines; keep it that way.
 - One reply per turn. While running, show a single live status line; no step rows after the turn.
 - Use `SelectField` for desktop choices. It shares the menu implementation and styling in `extension/choice.js` and `extension/choice.css` with the browser extension.
+- Chat typography and spacing scale with the text size using the shared rem values in `src/index.css`. Check both themes and narrow split views when changing these values.
 - Use the CSS tokens (`var(--txt)`, `var(--panel)`, `var(--bd)`, ...) and existing components (`SelectField`, `SettingsRow`, `Switch`). No new colors, no inline styles.
 - Settings that write as you type save on change. There is no Save button to forget.
 
