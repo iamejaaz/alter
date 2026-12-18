@@ -196,6 +196,31 @@ Skills live in Settings, under Customize. The command palette (Cmd K, Open skill
 
 Each chat row has a ⋮ menu: Pin, Rename, Mute notifications, Move to project, Delete. Delete asks first.
 
+## Project changes and terminal
+
+With a folder attached, click **>_** in the chat header. Check the path at the top of the pane before working.
+
+- **Changes** lists local changes below that folder relative to the latest Git commit, including staged edits and new files that Git does not ignore. Choose a file and click a line to append its path, line number and an excerpt to your draft. Add feedback and send when ready. Use **Refresh changes** to read the current files again. Previews stop at 512 KiB and 5,000 lines.
+- **Terminal** starts an interactive shell in the attached folder. Type commands directly or paste a single line, then press Enter. Switching to **Changes** keeps the shell running. Closing the pane, switching chats or changing the attached folder ends the terminal. Stop any work you want to finish before switching. The terminal keeps 3,000 lines of scrollback in memory.
+
+## Review and undo a turn
+
+Open the chat title menu and switch on **Git checkpoints** for the attached Git folder before sending a task. Alter starts with this on in a chat created with **New chat in worktree**. The switch applies to future turns in this folder for the current session.
+
+Select **Review checkpoints** below the chat title after a turn, then open a file to compare it with its contents before the turn. Choose **Undo file changes** and confirm **Restore file** to restore that one file. Earlier uncommitted edits stay in the restored version. If the file changed again after the turn, Alter leaves it alone. Use the comparison to undo individual changes manually. Restoring a file leaves the Git index and commits alone.
+
+The comparison includes edits by anyone working in that folder during the turn. Use separate worktrees for parallel tasks. Checkpoints cover existing tracked UTF-8 text files under the attached folder, up to 512 KiB and 5,000 lines per file, 5,000 files and 24 MiB of contents per snapshot side. They skip new, removed, binary, linked and untracked files. They cannot undo commands, permission changes or other effects outside file contents.
+
+Alter holds up to eight checkpoints in memory across chats. Older ones expire when space is needed. Quitting or reloading ends the review session. A reconnected turn cannot start a new checkpoint for work already underway.
+
+## Separate Git worktrees
+
+Attach a folder in a Git checkout, open the chat title menu and choose **New chat in worktree**. Confirm **Create worktree**. Alter opens a new chat in the matching tracked folder on its own `alter/task-…` branch. Repeat the action for each parallel task. The header shows the branch. Hover over it for the path.
+
+Git checks out the current commit. Uncommitted changes and untracked files stay in the source folder. Alter keeps the original folder as the default for ordinary new chats. Worktrees share Git history, remotes and references. Tools can still access other folders.
+
+Closing, detaching or deleting a chat leaves its worktree, unfinished files and branch on disk. Run `git worktree list` in the original repository to find them again. Review and commit any work you want to keep before removing a worktree yourself.
+
 ## Routines
 
 Settings, Routines. A routine is a name, a prompt, a schedule and the connection it runs on. Choose a connection under **Run on**. **Fill in** uses that connection to turn your description into a schedule, even when a different chat is open. Enter intervals in whole minutes. Routine, skill and connector drafts survive tab switches until you close Settings.

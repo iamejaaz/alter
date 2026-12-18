@@ -116,6 +116,8 @@ mod peers;
 #[path = "peers_windows.rs"]
 mod peers;
 mod updater;
+mod worktree;
+mod checkpoint;
 #[cfg(unix)]
 mod children;
 #[cfg(windows)]
@@ -3716,6 +3718,12 @@ pub fn run() {
             save_conversations,
             complete_once,
             git_pr,
+            checkpoint::checkpoint_start,
+            checkpoint::checkpoint_finish,
+            checkpoint::checkpoint_review,
+            checkpoint::checkpoint_restore,
+            worktree::new_worktree,
+            worktree::worktree_branch,
             pr_meta,
             pr_auto_merge,
             bridge::bridge_info,

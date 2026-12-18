@@ -10,6 +10,7 @@ import { routineState } from "./lib/routineState";
 import { continuation } from "./lib/continuation";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
+import { Checkpoints, useCheckpoints } from "./components/Checkpoints";
 import AskCard from "./components/AskCard";
 import SettingsPanel, { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
 import { CopyIconButton, messageAction } from "./components/CopyButton";
@@ -602,6 +603,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const bottomRef = useRef<HTMLDivElement>(null);
 
+  const checkpoints = useCheckpoints();
+  const [creatingWorktree, setCreatingWorktree] = useState(false);
+  const [taskBranch, setTaskBranch] = useState<{ folder: string; name: string } | null>(null);
   const folderProject = cwd && projects.find(project => project.folder === cwd);
   const folderInSidebar = !hideSidebar && sidebarShowsFolder(active, projects, activeProjectId, cwd);
   const activeStreaming = !!activeId && streamingIds.includes(activeId);
@@ -693,11 +697,24 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [cwd]);
   useEffect(() => {
     if (!active) return;
-    setFolder(active.folder || null);
-    if (active.folder) localStorage.setItem("alter.folder", active.folder);
+    const nextFolder = active.worktree?.source ?? active.folder;
+    setFolder(nextFolder || null);
+    if (nextFolder) localStorage.setItem("alter.folder", nextFolder);
     else localStorage.removeItem("alter.folder");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
+  useEffect(() => {
+    if (!active?.worktree || !cwd) return;
+    let live = true;
+    const refresh = () => {
+      void invoke<string>("worktree_branch", { cwd })
+        .then(name => { if (live && name) setTaskBranch({ folder: cwd, name }); })
+        .catch(() => { if (live) setTaskBranch({ folder: cwd, name: "Worktree unavailable" }); });
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => { live = false; window.removeEventListener("focus", refresh); };
+  }, [active?.worktree, cwd, activeStreaming]);
   // Open http(s) links in the default browser, never inside the app webview.
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
@@ -1606,7 +1623,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     };
     setJobs((j) => ({ ...j, [convId!]: { since: j[convId!]?.since ?? startedAt } }));
     let outcome: TurnOutcome = "failed";
-    const endStream = () => {
+    let checkpointId: string | undefined;
+    const endStream = async () => {
+      if (checkpointId && workDir) {
+        try {
+          const skipped = await checkpoints.finish(checkpointId, convId!, workDir, startedAt);
+          if (skipped) setConvInfo(convId!, `Checkpoint skipped ${skipped} files. Only existing tracked text files within size limits are included.`);
+        } catch (e) {
+          setConvInfo(convId!, `Could not finish checkpoint. ${String(e)}`);
+        }
+      }
       lastProgress.current.delete(convId!);
       if (controller.signal.aborted || interruptsRef.current[convId!]) outcome = "stopped";
       if (room && (controller.signal.aborted || interruptsRef.current[convId!])) bridgeRounds.current.delete(room);
@@ -1649,7 +1675,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const reason = "Couldn’t load the saved image. Edit this message and attach it again.";
         setConvError(convId, reason);
         markFailed(convId, reason);
-        endStream();
+        await endStream();
         return;
       }
     }
@@ -1676,9 +1702,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         progress("Thinking");
       }
     }
+    if (workDir && !opts?.reattach && (useTools || isLocalAgentUrl(settings.baseUrl)) &&
+        checkpoints.on(workDir, !!destination?.worktree) && !controller.signal.aborted) {
+      try {
+        checkpointId = await invoke<string>("checkpoint_start", { cwd: workDir });
+      } catch (e) {
+        const reason = `Could not start checkpoint. ${String(e)} Turn off checkpoints in the folder menu to continue without one.`;
+        setConvError(convId, reason);
+        markFailed(convId, reason);
+        await endStream();
+        return;
+      }
+    }
     if (controller.signal.aborted || interruptsRef.current[convId]) {
       updateConversation(convId, (c) => ({ ...c, messages: c.messages.slice(0, -1) }));
-      endStream();
+      await endStream();
       return;
     }
     const history = buildHistory(priorMessages, useTools);
@@ -1976,7 +2014,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }
       } finally {
         setAsks((a) => ({ ...a, [convId!]: [] }));
-        endStream();
+        await endStream();
       }
       return;
     }
@@ -2277,7 +2315,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         markFailed(convId, humanizeError(msg, activeSettings));
       }
     } finally {
-      endStream();
+      await endStream();
     }
   };
 
@@ -2583,13 +2621,35 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   };
 
+  const newWorktreeChat = async () => {
+    if (!cwd || creatingWorktree) return;
+    if (!(await confirmDialog(`Start a new chat from the latest commit in ${cwd}? Uncommitted changes stay in the original folder. Deleting the chat keeps the worktree and branch.`, { confirmLabel: "Create worktree" }))) return;
+    setCreatingWorktree(true);
+    try {
+      const [path, branch] = await invoke<[string, string]>("new_worktree", { cwd });
+      const id = newId();
+      const projectId = active ? sidebarProject(active, projects)?.id ?? active.projectId : draftProjectId ?? activeProjectId ?? undefined;
+      const task: Conversation = {
+        id, title: branch, createdAt: Date.now(), messages: [], projectId,
+        connectionId: settings.activeConnectionId, model: settings.model, effort: settings.effort,
+        folder: path, worktree: { source: active?.worktree?.source ?? cwd, branch },
+      };
+      setConversations(chats => [task, ...chats]);
+      if (draftKeyRef.current === draftKey) openChat(id);
+    } catch (error) {
+      setError(`Could not create a Git worktree. ${String(error)}`);
+    } finally {
+      setCreatingWorktree(false);
+    }
+  };
+
   const chooseFolder = async () => {
     try {
       const dir = await pickFolder();
       if (dir) {
         setFolder(dir);
         localStorage.setItem("alter.folder", dir);
-        if (active) updateConversation(active.id, (c) => ({ ...c, folder: dir }));
+        if (active) updateConversation(active.id, (c) => ({ ...c, folder: dir, worktree: undefined }));
       }
     } catch {
       setError("Folder picker is only available in the desktop app (npm run dev).");
@@ -2597,7 +2657,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const clearFolder = () => {
-    if (active) return updateConversation(active.id, (c) => ({ ...c, folder: undefined }));
+    if (active) return updateConversation(active.id, (c) => ({ ...c, folder: undefined, worktree: undefined }));
     setFolder(null);
     localStorage.removeItem("alter.folder");
   };
@@ -3417,6 +3477,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               <button onClick={() => { close(); void chooseFolder(); }} title={cwd ?? "Attach a working folder"} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
                 <IconFolder /><span className="truncate">{cwd ? "Change folder" : "Attach folder"}</span>
               </button>
+              {cwd && <button role="switch" aria-checked={checkpoints.on(cwd, !!active?.worktree)} aria-label="Git checkpoints" onClick={() => checkpoints.toggle(cwd, !!active?.worktree)}
+                className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]" title="Review tracked text files changed during future turns in this Git folder">
+                Git checkpoints <span className="text-[var(--txt-dim)]">{checkpoints.on(cwd, !!active?.worktree) ? "On" : "Off"}</span>
+              </button>}
+              {cwd && <button disabled={creatingWorktree} onClick={() => { close(); void newWorktreeChat(); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)] disabled:opacity-60">
+                <IconPlus /><span>{creatingWorktree ? "Creating worktree…" : "New chat in worktree"}</span>
+              </button>}
               {cwd && <button onClick={() => { clearFolder(); close(); }} title={cwd} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
                 <IconClose /><span className="truncate">Detach {cwd.split("/").pop()}</span>
               </button>}
@@ -3438,7 +3505,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               </label>}
             </>}
           </ChatPopover>
-          {cwd && !compactSplit && !folderInSidebar && <span className="flex max-[900px]:hidden min-w-0 max-w-[30%] items-center gap-1.5 text-[0.8125rem] text-[var(--txt-faint)] pointer-events-none">
+          {cwd && active?.worktree && <span title={cwd} className="max-w-[30%] truncate text-xs text-[var(--txt-dim)]">
+            {taskBranch?.folder === cwd ? taskBranch.name : active.worktree.branch}
+          </span>}
+          {cwd && !active?.worktree && !compactSplit && !folderInSidebar && <span className="flex max-[900px]:hidden min-w-0 max-w-[30%] items-center gap-1.5 text-[0.8125rem] text-[var(--txt-faint)] pointer-events-none">
             <IconFolder /><span className="truncate">{cwd.split("/").pop()}</span>
           </span>}
           <div className="flex-1" />
@@ -3500,6 +3570,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             </button>
           )}
         </header>
+        {active && cwd && <Checkpoints key={active.id} runs={checkpoints.runs.filter(run => run.chat === active.id && run.folder === cwd)}
+          busy={activeStreaming || conversations.some(chat => chat.folder === cwd && streamingIds.includes(chat.id))} restored={checkpoints.restored} />}
 
         {finding && active && view === "chat" && <FindInChat container={scrollRef} onClose={() => {
           setFinding(false);
