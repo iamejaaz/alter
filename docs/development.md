@@ -100,6 +100,8 @@ npm run ui-harness         # example chats and settings from scripts/ui-harness/
 npm run ui-harness:mine    # your own chats and settings, API keys replaced (exported to scripts/ui-harness/data, git ignored)
 ```
 
+Run `node scripts/ui-harness/credentials.cjs` for simulated system key migration, failed writes, account switches, routine snapshots, duplicate connections and replacement. Run `cargo test --manifest-path src-tauri/Cargo.toml --lib credentials::tests` for mock credential origin checks. The `apiKey` field holds an opaque `alter-keyring:` reference for protected keys. Resolve it only in Rust at the point of use.
+
 Run `node scripts/ui-harness/reconnect.cjs` to test a reload with a pending follow-up and no pagehide event. The harness uses a Node subprocess and simulates provider and Tauri events.
 
 Run `node scripts/ui-harness/bridge.cjs` with Playwright Chromium to replay a delayed paired review. The connector comes from the `alter-bridge` package, installed from GitHub at the commit pinned in `package.json`. The app extracts bridge.mjs, notify.mjs and inbox.mjs for paired chats. Bridge 1.8.10 checks longer Codex transcripts for idle status. Direct Desktop delivery uses the standalone installation with its own WebSocket dependency. Keep the extraction directory version in `bridge_connector` in sync with the pinned package. Named contacts in the standalone connector check the destination before storing the first message. Missing or expired named routes reject follow-ups before storage. Reconnect by verified chat name only when the send explicitly reports that nothing was stored. To update the bridge, change the commit in `package.json` and run `npm install`. To try local bridge changes in dev mode, run `npm link` in your alter-bridge folder and `npm link alter-bridge` here.
@@ -110,7 +112,9 @@ Run `node scripts/ui-harness/tables.cjs` to check scrolling during a streamed re
 
 Run `node scripts/ui-harness/runs.cjs` to check routine history, the link to the selected routine’s editor and the extension popup’s start time in Chromium.
 
-Run `node scripts/ui-harness/chat-drafts.cjs` to check chat switching, edit cancellation, queued attachments and scheduled messages.
+Run `node scripts/ui-harness/project-pane.cjs` for diff comments, terminal input and folder switching. Run `node scripts/ui-harness/windows-peers.cjs` to check session selection and receipts with sample data. The project terminal uses portable-pty to create a separate terminal session and registers the shell with `children::track`. Run `cargo test --manifest-path src-tauri/Cargo.toml --lib project_` to test Git previews and Unix shell interaction in disposable folders.
+
+Run `node scripts/ui-harness/chat-drafts.cjs` to check chat switching, edit cancellation, queued attachments and scheduled messages. The test holds the sample reply open until the queued attachment is visible and the user has switched chats.
 
 Run `node scripts/ui-harness/long-session.cjs` with `playwright-core` and WebKit installed to simulate 125 file reads, an interrupted reply and repeated provider failures. It verifies that recovery keeps the partial answer, avoids extra reads, opens the browser pane on an API browser call and shows an error after two failed retries. The test uses disposable sample data.
 
@@ -146,9 +150,12 @@ The same code builds for Linux and Windows. These are off there, on purpose:
 | Off | Where |
 | --- | --- |
 | Automatic installation | Linux deb packages |
-| Dictation (disabled mic with “Mac only for now” on hover in narrow chats) | Linux, Windows |
-| Messaging Claude Code sessions (`peers.rs`) | Windows |
+| Claude Code session attachments | Windows |
 | `fr assistant` handoff | Linux, Windows |
+
+Run `node scripts/ui-harness/dictation.cjs` to check simulated microphone permissions, PCM capture, draft edits and chat switching in Chromium. On each desktop, follow [dictation setup](setup.md#dictation). Deny microphone access once and check the guidance, then enable it. Start with a typed draft, dictate a phrase and stop with Enter. Verify the mic turns off, the phrase appears after the draft and the message stays unsent.
+
+Windows session messaging uses authenticated local named pipes in `peers_windows.rs`. Run `cargo test --manifest-path src-tauri/Cargo.toml --lib peer` for registry checks and native transport tests.
 
 On Windows, CLI installation, updates and shared-profile terminal sign-in open a new Windows PowerShell console. The launcher passes the executable path in the child environment. Test the command selection with `cargo test --manifest-path src-tauri/Cargo.toml --lib local_cli::powershell`. On Windows, check both providers from Settings → Connections and confirm that returning to Alter refreshes their status.
 
@@ -165,6 +172,10 @@ A `v*` tag or manual run starts `.github/workflows/release.yml`. It reuses succe
 ## Signed update test
 
 On Apple Silicon, run `cargo test --manifest-path src-tauri/Cargo.toml --features updater-test --test update_probe` after npm ci. This uses a loopback server, a temporary signing key and a disposable test bundle.
+
+## Debian upgrade test
+
+Run `node scripts/ui-harness/updates.cjs` with Playwright Chromium to check the download URL, APT command and saved profile across a simulated version change. For a real upgrade, install the previous amd64 package in a disposable Debian or Ubuntu desktop. Save a chat with a unique message and change Text size. Quit and reopen Alter to verify both, then follow the [APT upgrade steps](setup.md) using the newer package. Reopen as the same user, check the installed version, open the saved chat and verify the message and Text size. The package manager handles installation outside Alter.
 
 ## Shipping
 

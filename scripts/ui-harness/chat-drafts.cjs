@@ -55,6 +55,9 @@ const assert = require("node:assert/strict");
             }
           }
           if (cmd === "stream_chat") (window.requests ??= []).push(JSON.parse(args.body).messages.at(-1));
+        `).replace("await sleep(at.delay ?? 60);", `
+          if (key === "stream" && !window.streamReleased) await new Promise(resolve => window.releaseStream = resolve);
+          else if (key !== "stream") await sleep(at.delay ?? 60);
         `);
       await route.fulfill({ response, body });
     });
@@ -154,6 +157,7 @@ const assert = require("node:assert/strict");
     await button("Queue").click();
     await button("Remove queued message").waitFor();
     await second.click();
+    await page.evaluate(() => { window.streamReleased = true; window.releaseStream(); });
     await page.waitForFunction(() => window.requests?.length >= 2, null, { timeout: 25000 });
     assert.equal(await box.inputValue(), "An unrelated follow-up");
     const sent = await page.evaluate(() => window.requests.map(r => r.content));

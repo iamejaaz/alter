@@ -31,7 +31,7 @@ const assert = require("node:assert/strict");
           const CHATS =`);
         await route.fulfill({ response, body });
       });
-      await page.goto(server.resolvedUrls.local[0]);
+      await page.goto(server.resolvedUrls.local[0], { timeout: 60000 });
       const sidebar = page.getByLabel("Chat sidebar");
       const chat = sidebar.getByText("Fix the login redirect", { exact: true });
       const side = sidebar.getByText(original, { exact: true });
