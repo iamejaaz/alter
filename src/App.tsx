@@ -275,7 +275,7 @@ interface Peer {
   status: string;
   sessionId: string;
 }
-import { usePrMonitor } from "./components/PrChips";
+import { useBranchPr, usePrMonitor } from "./components/PrChips";
 import ConfirmHost from "./components/ConfirmHost";
 import UsageDialog from "./components/UsageDialog";
 
@@ -541,7 +541,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const runningTasks = tasks.filter(task => task.status === "running").length;
   const cwd = active ? active.folder || null : folder;
+  const sharedFolder = cwd && conversations.some(c => c.id !== activeId && c.folder === cwd);
+  const branchKey = useBranchPr(sharedFolder ? null : cwd, activeId);
   const prKeys = (active?.prs ?? []).filter(key => !active?.prsHidden?.includes(key));
+  if (branchKey && !active?.prsHidden?.includes(branchKey) && !conversations.some(c => c.prs?.includes(branchKey))) {
+    prKeys.push(branchKey);
+  }
   const panelToggle = useRef<HTMLButtonElement>(null);
   const hasPanel = view === "chat" && !!(active || cwd);
   const routine = routines.find(r => r.id === active?.routineId);
@@ -2198,8 +2203,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             args = JSON.parse(tc.function.arguments);
           } catch {
             const output = "The tool arguments were incomplete. Retry with valid JSON in a smaller request.";
-            if (tc.function.name === "run_command" && /\bgh\b.*\bpr\b/.test(String(args.command))) recordPr(String(args.command) + "\n" + output);
-          payload.push({ role: "tool", content: output, tool_call_id: tc.id });
+            payload.push({ role: "tool", content: output, tool_call_id: tc.id });
             toolResults.push({ id: tc.id, name: tc.function.name, output });
             continue;
           }
@@ -3547,7 +3551,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               aria-label="Work"
               aria-controls={workOpen ? "background-tasks" : undefined}
               aria-expanded={workOpen}
-              title="Show or hide work for this chat"
+              title={runningTasks ? `${runningTasks} running · Open Work for details` : "Show or hide work for this chat"}
               onClick={event => {
                 showWork(!workOpen);
                 if (!workOpen && event.detail === 0) {
@@ -3556,6 +3560,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               }}
               className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[0.8125rem] font-medium text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:bg-[var(--panel-2)] aria-expanded:text-[var(--txt)]"
             >
+              {!workOpen && runningTasks > 0 && <span role="status" aria-label={`${runningTasks} running`}
+                className="h-2 w-2 rounded-full bg-indigo-500 motion-safe:animate-pulse" />}
               Work
             </button>
           )}
@@ -4614,7 +4620,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             panelToggle.current?.focus();
           }}
           prs={{
-            keys: prKeys, monitor: prMonitor, onDismiss: dismissPr,
+            keys: prKeys, branchKey, monitor: prMonitor, onDismiss: dismissPr,
             onFixComments: pr => {
                 const cid = activeId;
                 if (!cid) return;

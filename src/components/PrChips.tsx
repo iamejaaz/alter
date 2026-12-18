@@ -129,10 +129,27 @@ export function usePrMonitor(
   return { metas, watch, setFlag, chatId, owners };
 }
 
+export function useBranchPr(cwd: string | null, chat: string | null) {
+  const [branch, setBranch] = useState<{ cwd: string; chat: string; key: string }>();
+  useEffect(() => {
+    setBranch(undefined);
+    if (!cwd || !chat) return;
+    let live = true;
+    void invoke<string>("git_pr", { cwd }).then(raw => {
+      if (!live || !raw) return;
+      const match = String(JSON.parse(raw).url).match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\b/);
+      if (match) setBranch({ cwd, chat, key: match[1] + "#" + match[2] });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [cwd, chat]);
+  return branch && branch.cwd === cwd && branch.chat === chat ? branch.key : undefined;
+}
+
 export default function PrChips({
-  keys, onDismiss, onFixComments, monitor,
+  keys, branchKey, onDismiss, onFixComments, monitor,
 }: {
   keys: string[];
+  branchKey?: string;
   onDismiss: (key: string) => void;
   onFixComments: (pr: PrMeta) => void;
   monitor: ReturnType<typeof usePrMonitor>;
@@ -151,6 +168,7 @@ export default function PrChips({
       <h3 className="px-2 py-1.5 font-medium text-[var(--txt-dim)]">Pull requests · {keys.length}</h3>
       {visible.map((key) => {
         const p = byKey.get(key);
+        const branch = key === branchKey && <span className="text-xs text-[var(--txt-dim)]">This branch</span>;
         const hide = chatId && (
           <button
             onClick={() => onDismiss(key)}
@@ -163,6 +181,7 @@ export default function PrChips({
         );
         if (!p) return (
           <div key={key} className="flex items-center gap-1 p-2">
+            {branch}
             <button className="min-w-0 flex-1 truncate text-left" onClick={() => void invoke("open_external", { url: `https://github.com/${key.replace("#", "/pull/")}` }).catch(() => {})}>{key}</button>
             {hide}
           </div>
@@ -171,6 +190,7 @@ export default function PrChips({
         const done = CLOSED_STYLE[p.state];
         return (
           <div key={p.key} className="relative px-2 py-3 first:pt-1.5">
+            {branch}
             <div className="flex items-start gap-1">
               <button
                 onClick={() => void invoke("open_external", { url: p.url }).catch(() => {})}

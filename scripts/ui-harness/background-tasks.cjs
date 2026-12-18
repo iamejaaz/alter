@@ -98,6 +98,7 @@ const turn = [
     await button("Close work").click();
     await pane.waitFor({ state: "hidden" });
     assert.equal(await page.locator("main").getByText("Check output", { exact: true }).count(), 0);
+    await tasks.getByLabel("1 running").waitFor();
     assert.equal(await button("View agent progress").count(), 0);
     assert.equal(await button("Show task details").count(), 0);
     await tasks.click();
