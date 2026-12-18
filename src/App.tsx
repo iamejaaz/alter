@@ -27,7 +27,7 @@ import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
 import RunsPanel from "./components/RunsPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
-import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconEye, IconFolder, IconGlobe, IconPaperclip, IconPencil, IconPlus } from "./components/Icons";
+import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconEye, IconFolder, IconGlobe, IconMic, IconPaperclip, IconPencil, IconPlus } from "./components/Icons";
 
 const compactAction = "grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
 
@@ -4317,7 +4317,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 className="relative w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-sm leading-[1.5] focus:outline-none placeholder:text-[var(--txt-faint)]"
               />
               </div>
-              <div className="flex min-w-0 items-center gap-0.5 px-2 pb-2 text-[0.8125rem]">
+              <div className="flex min-w-0 items-center gap-0.5 px-2 pb-2 text-[0.8125rem] [container-type:inline-size]">
                 <ChatPopover trigger={<IconPlus />} position="left" label="Attach or schedule">
                   {(close) => <>
                     <button onClick={() => { close(); fileInputRef.current?.click(); }}
@@ -4446,7 +4446,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 })()}
                   </div>}
                 </ChatPopover>
-                {IS_MAC && (
+                {IS_MAC ? (
                   <MicButton
                     stopRef={micStopRef}
                     onStart={() => composerRef.current?.focus()}
@@ -4456,6 +4456,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       composerRef.current?.focus();
                     }}
                   />
+                ) : (
+                  <button
+                    disabled
+                    title="Dictation • Mac only for now"
+                    aria-label="Dictation • Mac only for now"
+                    className="flex h-8 shrink-0 items-center gap-1 px-2 text-xs text-[var(--txt-faint)]"
+                  >
+                    <IconMic />
+                    <span className="hidden [@container(min-width:34rem)]:inline">Mac only for now</span>
+                  </button>
                 )}
                 {!compactSplit && queueButton}
                 {activeStreaming ? (

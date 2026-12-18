@@ -146,7 +146,7 @@ The same code builds for Linux and Windows. These are off there, on purpose:
 | Off | Where |
 | --- | --- |
 | Automatic installation | Linux deb packages |
-| Dictation (the mic button is hidden) | Linux, Windows |
+| Dictation (disabled mic with “Mac only for now” on hover in narrow chats) | Linux, Windows |
 | Messaging Claude Code sessions (`peers.rs`) | Windows |
 | `fr assistant` handoff | Linux, Windows |
 
