@@ -617,6 +617,8 @@ fn app_version_info() -> serde_json::Value {
         "version": env!("CARGO_PKG_VERSION"),
         "releases": releases && !auto,
         "autoSupported": auto,
+        "windows": cfg!(windows),
+        "debPackage": cfg!(target_arch = "x86_64") && updater::signed::deb_package(),
         "autoEnabled": updater::signed::enabled(),
     })
 }

@@ -355,7 +355,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
   const [browserNote, setBrowserNote] = useState<string | null>(null);
   const [openingBrowser, setOpeningBrowser] = useState(false);
   const [browserApp, setBrowserApp] = useState<string | null>(null);
-  type VersionInfo = { root: string; head: string; version: string; releases: boolean; autoSupported: boolean; autoEnabled: boolean };
+  type VersionInfo = { windows?: boolean; root: string; head: string; version: string; releases: boolean; autoSupported: boolean; autoEnabled: boolean; debPackage: boolean };
   const [version, setVersion] = useState<VersionInfo | null>(null);
   const [updating, setUpdating] = useState(false);
   const [savingAuto, setSavingAuto] = useState(false);
@@ -374,7 +374,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
       setSavingAuto(false);
     }
   };
-  const [updateNote, setUpdateNote] = useState<{ ok: boolean; text: string; url?: string } | null>(null);
+  const [updateNote, setUpdateNote] = useState<{ ok: boolean; text: string; url?: string; deb?: string } | null>(null);
   const [updatePhase, setUpdatePhase] = useState("idle");
   useEffect(() => {
     void invoke<VersionInfo>("app_version_info").then(setVersion).catch(() => {});
@@ -426,7 +426,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
     setUpdateNote(null);
     try {
       if (version?.releases) {
-        setUpdateNote(await checkRelease(version.version));
+        setUpdateNote(await checkRelease(version.version, version.debPackage));
         return;
       }
       const installed = await invoke<string>("update_now");
@@ -766,6 +766,8 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                       <>
                         {version.autoSupported ? (
                           <>Installed version {version.version}.</>
+                        ) : version.debPackage ? (
+                          <>Installed version {version.version} (.deb). Check for a new package and upgrade with APT to keep your chats and settings.</>
                         ) : version.releases ? (
                           <>Installed version {version.version}. Updates are installed manually from GitHub.</>
                         ) : (
@@ -774,13 +776,14 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                         {updateNote && (
                           <span role="status" className={`mt-1 block ${updateNote.ok ? "text-[var(--txt-dim)]" : "text-red-400"}`}>
                             {updateNote.text}{" "}
+                            {updateNote.deb && <code className="my-1 block select-text break-all">sudo apt install ./{updateNote.deb}</code>}
                             {updateNote.url && (
                               <button
                                 className="text-[var(--txt)] underline underline-offset-2"
                                 onClick={() => void invoke("open_external", { url: updateNote.url })
                                   .catch(() => setUpdateNote({ ...updateNote, ok: false, text: `Open this link in your browser: ${updateNote.url}` }))}
                               >
-                                {updateNote.ok ? "Get installer" : "Open GitHub"}
+                                {updateNote.deb ? "Download .deb" : updateNote.ok ? "Get installer" : "Open GitHub"}
                               </button>
                             )}
                           </span>

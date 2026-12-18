@@ -8,18 +8,28 @@ function versionParts(version: string) {
   return parts;
 }
 
-export async function checkRelease(installed: string) {
+export async function checkRelease(installed: string, debPackage = false) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   try {
     const response = await fetch(latest, { credentials: "omit", cache: "no-store", signal: controller.signal });
     if (!response.ok) throw new Error("Release unavailable");
-    const { tag_name } = await response.json();
+    const { tag_name, assets } = await response.json();
     if (typeof tag_name !== "string") throw new Error("Missing version");
     const version = tag_name.replace(/^v/, "");
     const current = versionParts(installed);
     const difference = versionParts(version).map((part, i) => part - current[i]).find(Boolean);
     if (difference && difference > 0) {
+      if (debPackage) {
+        const deb = `Alter_${version}_amd64.deb`;
+        if (!Array.isArray(assets) || !assets.some(asset => asset?.name === deb)) {
+          return { ok: false, text: `No amd64 .deb found for version ${version}.`, url: `${releases}/tag/${tag_name}` };
+        }
+        return {
+          ok: true, deb, url: `${releases}/download/${tag_name}/${deb}`,
+          text: `Download version ${version} and copy this command. When work finishes, quit Alter, run it in the download folder and reopen Alter.`,
+        };
+      }
       return { ok: true, text: `Version ${version} is available.`, url: `${releases}/tag/${tag_name}` };
     }
     return { ok: true, text: "No newer release available." };

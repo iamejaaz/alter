@@ -18,17 +18,9 @@ const assert = require("node:assert/strict");
       const chat = await browser.newPage({ userAgent: `Mozilla/5.0 (${platform})` });
       chat.setDefaultTimeout(10000);
       await chat.goto(server.resolvedUrls.local[0]);
-      if (platform === "Macintosh") {
-        await chat.getByRole("button", { name: "Dictate", exact: true }).waitFor();
-      } else {
-        const mic = chat.getByRole("button", { name: /Dictation.*Mac only for now/ });
-        await mic.getByText("Mac only for now").waitFor();
-        assert.ok(await mic.isDisabled());
-        await chat.setViewportSize({ width: 720, height: 600 });
-        await mic.getByText("Mac only for now").waitFor({ state: "hidden" });
-        assert.match(await mic.getAttribute("title"), /Mac only for now/);
-        await chat.getByRole("button", { name: "Send message" }).waitFor();
-      }
+      await chat.setViewportSize({ width: 720, height: 600 });
+      await chat.getByRole("button", { name: "Dictate", exact: true }).waitFor();
+      await chat.getByRole("button", { name: "Send message" }).waitFor();
       await chat.close();
     }
     const page = await browser.newPage({ viewport: { width: 720, height: 600 } });
@@ -39,6 +31,19 @@ const assert = require("node:assert/strict");
       const response = await route.fetch();
       const body = (await response.text()).replace("log.push(cmd);", `
         log.push(cmd);
+        if (cmd === "open_external") window.openedUrl = args.url;
+        if (location.search === "?deb") {
+          if (cmd === "app_version_info") return {
+            version: localStorage.getItem("debVersion") || "0.2.9", debPackage: true, releases: true, autoSupported: false,
+          };
+          if (cmd === "load_conversations") return localStorage.getItem("debChats") || CHATS;
+          if (cmd === "save_conversations") {
+            const chats = new Map(JSON.parse(localStorage.getItem("debChats") || CHATS).map(c => [c.id, c]));
+            for (const [id, raw] of args.changed) chats.set(id, JSON.parse(raw));
+            localStorage.setItem("debChats", JSON.stringify(args.order.map(id => chats.get(id))));
+            return;
+          }
+        }
         if (cmd === "app_version_info") return {
           version: "0.2.9", autoSupported: location.search === "?signed", releases: location.search === "?manual",
           autoEnabled: localStorage.getItem("updates") !== "false", root: "/sample",
@@ -62,7 +67,7 @@ const assert = require("node:assert/strict");
     const button = name => page.getByRole("button", { name, exact: true }).first();
     const toggle = page.getByRole("switch", { name: "Update automatically" });
     await page.addInitScript(() => {
-      const platform = { "?signed": "Windows NT 10.0", "?manual": "X11; Linux x86_64", "?source": "Macintosh" };
+      const platform = { "?signed": "Windows NT 10.0", "?manual": "X11; Linux x86_64", "?deb": "X11; Linux x86_64", "?source": "Macintosh" };
       Object.defineProperty(navigator, "userAgent", { value: `Mozilla/5.0 (${platform[location.search]})` });
     });
     const open = async mode => {
@@ -102,12 +107,33 @@ const assert = require("node:assert/strict");
     await button("Check for updates").click();
     await button("Get installer").click();
     assert.ok(await page.evaluate(() => window.__HARNESS_LOG__.includes("open_external")));
+    await page.route("https://api.github.com/**", route => route.fulfill({ json: {
+      tag_name: "v0.2.10", assets: [{ name: "Alter_0.2.10_amd64.deb" }],
+    } }));
+    await open("deb");
+    assert.equal(await toggle.count(), 0);
+    await page.getByRole("switch", { name: "Frappe developer tools" }).click();
+    await page.waitForFunction(() => localStorage.getItem("debChats"));
+    const profile = () => page.evaluate(() => [localStorage.getItem("debChats"), localStorage.getItem("alter.settings")]);
+    const before = await profile();
+    assert.ok(JSON.parse(before[0])[0].messages.length);
+    await button("Check for updates").click();
+    await page.getByText("sudo apt install ./Alter_0.2.10_amd64.deb", { exact: true }).waitFor();
+    await button("Download .deb").click();
+    assert.equal(await page.evaluate(() => window.openedUrl), "https://github.com/iamejaaz/alter/releases/download/v0.2.10/Alter_0.2.10_amd64.deb");
+    assert.ok(!await page.evaluate(() => window.__HARNESS_LOG__.some(cmd => ["update_now", "app_update", "run_command"].includes(cmd))));
+    await page.evaluate(() => localStorage.setItem("debVersion", "0.2.10"));
+    await open("deb");
+    await page.getByText(/Installed version 0.2.10 \(.deb\)/).waitFor();
+    await button("Check for updates").click();
+    await page.getByText("No newer release available.").waitFor();
+    assert.deepEqual(await profile(), before);
     await open("source");
     assert.equal(await toggle.count(), 0);
     await button("Update").waitFor();
     await page.getByText("/sample", { exact: true }).waitFor();
     assert.deepEqual(errors, []);
-    console.log("Dictation availability, signed updates, preference persistence and failure, manual downloads and source builds passed.");
+    console.log("Dictation, signed updates, preferences, manual downloads, simulated .deb upgrades and source builds passed.");
   } finally {
     await browser?.close();
     await server.close();

@@ -8,6 +8,13 @@ static MANUAL: AtomicBool = AtomicBool::new(false);
 static STAGED: Mutex<Option<(Update, Vec<u8>)>> = Mutex::new(None);
 static INSTALLING: AtomicBool = AtomicBool::new(false);
 
+pub fn deb_package() -> bool {
+    matches!(
+        tauri::utils::platform::bundle_type(),
+        Some(tauri::utils::config::BundleType::Deb)
+    )
+}
+
 pub fn supported() -> bool {
     if cfg!(debug_assertions) || !super::use_releases() {
         return false;
@@ -17,6 +24,7 @@ pub fn supported() -> bool {
     }
     cfg!(windows)
         || (cfg!(target_os = "linux")
+            && !deb_package()
             && std::env::var_os("APPIMAGE").is_some_and(|p| !p.is_empty()))
 }
 
