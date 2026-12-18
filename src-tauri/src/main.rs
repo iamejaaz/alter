@@ -55,7 +55,6 @@ fn own_privacy_prompts() {
     exec_disclaimed(exe.as_os_str(), std::env::args_os().collect());
 }
 
-#[cfg(target_os = "macos")]
 fn claim_instance(dir: &std::path::Path, retries: u8) -> std::io::Result<Option<std::fs::File>> {
     use std::fs::{OpenOptions, TryLockError};
 
@@ -72,7 +71,7 @@ fn claim_instance(dir: &std::path::Path, retries: u8) -> std::io::Result<Option<
     Ok(None)
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 #[test]
 fn concurrent_launch_waits_for_the_previous_instance_to_exit() {
     let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
@@ -92,7 +91,6 @@ fn concurrent_launch_waits_for_the_previous_instance_to_exit() {
 fn main() {
     #[cfg(target_os = "macos")]
     own_privacy_prompts();
-    #[cfg(target_os = "macos")]
     let _instance = match claim_instance(&alter_lib::data_dir(), 40) {
         Ok(Some(file)) => file,
         Ok(None) => return,

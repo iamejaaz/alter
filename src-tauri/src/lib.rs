@@ -3051,10 +3051,17 @@ fn take_routine_results(app: tauri::AppHandle) -> Result<String, String> {
     Ok(content)
 }
 
-async fn run_due_routines(dir: &std::path::Path) {
+fn routine_allowed(state: &serde_json::Value, visible: bool) -> bool {
+    visible || state["backgroundRoutines"].as_bool() == Some(true)
+}
+
+type RoutineChecks = std::collections::HashMap<String, (serde_json::Value, u64)>;
+
+async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks: &mut RoutineChecks) {
+    let previous = std::mem::take(checks);
     let Ok(state_path) = storage_file(dir.join("state.json")) else { return };
     let Ok(runs_path) = storage_file(dir.join("runs.json")) else { return };
-    let state_raw = match std::fs::read_to_string(state_path) {
+    let state_raw = match std::fs::read_to_string(&state_path) {
         Ok(s) => s,
         Err(_) => return,
     };
@@ -3062,6 +3069,13 @@ async fn run_due_routines(dir: &std::path::Path) {
         Ok(v) => v,
         Err(_) => return,
     };
+    let allowed = || {
+        !cfg!(windows) || routine_allowed(&state, app.get_webview_window("main")
+            .and_then(|w| w.is_visible().ok()).unwrap_or(false))
+    };
+    if !allowed() {
+        return;
+    }
     let settings = &state["settings"];
     let connections = settings["connections"].as_array().cloned().unwrap_or_default();
     let memory_facts: Vec<String> = state["memories"]
@@ -3108,10 +3122,15 @@ async fn run_due_routines(dir: &std::path::Path) {
         }
 
         let last = runs[id].as_u64().unwrap_or(0);
-        if !routine_due(&r["schedule"], r["everyMinutes"].as_u64().unwrap_or(60), last, now) {
+        let since = previous.get(id).filter(|(schedule, _)| schedule == &r["schedule"]).map(|(_, at)| *at);
+        checks.insert(id.to_string(), (r["schedule"].clone(), now));
+        if !routine_due(&r["schedule"], r["everyMinutes"].as_u64().unwrap_or(60), last, now, since) {
             continue;
         }
 
+        if !allowed() || std::fs::read_to_string(&state_path).ok().as_ref() != Some(&state_raw) {
+            return;
+        }
         let started_at = now_millis();
         let content = match complete_once(connection["alterProfile"].as_bool(), base_url.into(), api_key.into(), model.into(), system.clone(), prompt.into()).await {
             Ok(text) if !text.trim().is_empty() => text,
@@ -3136,9 +3155,7 @@ async fn run_due_routines(dir: &std::path::Path) {
     }
 }
 
-// Is a routine due now? interval → elapsed since last; daily/weekly → local
-// wall-clock time reached today and not already run since today's target.
-fn routine_due(sched: &serde_json::Value, every_minutes: u64, last: u64, now: u64) -> bool {
+fn routine_due(sched: &serde_json::Value, every_minutes: u64, last: u64, now: u64, since: Option<u64>) -> bool {
     use chrono::{Datelike, Local, TimeZone};
     let kind = sched.get("kind").and_then(|k| k.as_str()).unwrap_or("");
     if kind == "daily" || kind == "weekly" {
@@ -3148,25 +3165,25 @@ fn routine_due(sched: &serde_json::Value, every_minutes: u64, last: u64, now: u6
             Some(d) => d,
             None => return false,
         };
-        if kind == "weekly" {
-            let wd = now_dt.weekday().num_days_from_sunday() as u64; // 0=Sun
-            let ok = sched
-                .get("days")
-                .and_then(|d| d.as_array())
-                .map(|arr| arr.iter().any(|x| x.as_u64() == Some(wd)))
-                .unwrap_or(false);
-            if !ok {
-                return false;
+        let today = now_dt.date_naive();
+        let mut date = today;
+        for _ in 0..=7 {
+            let Some(naive) = date.and_hms_opt(hh, mm, 0) else { return false };
+            if let Some(target) = Local.from_local_datetime(&naive).earliest() {
+                let target = target.timestamp_millis() as u64;
+                if target <= last || (date != today && target <= since.unwrap_or(now)) {
+                    return false;
+                }
+                let weekday = date.weekday().num_days_from_sunday() as u64;
+                if target <= now && (kind == "daily" || sched["days"].as_array()
+                    .is_some_and(|days| days.iter().any(|day| day.as_u64() == Some(weekday)))) {
+                    return true;
+                }
             }
+            let Some(yesterday) = date.pred_opt() else { break };
+            date = yesterday;
         }
-        let target = match now_dt.date_naive().and_hms_opt(hh, mm, 0) {
-            Some(naive) => match Local.from_local_datetime(&naive).single() {
-                Some(t) => t.timestamp_millis() as u64,
-                None => return false,
-            },
-            None => return false,
-        };
-        now >= target && last < target
+        false
     } else {
         let every = if kind == "interval" {
             sched.get("everyMinutes").and_then(|e| e.as_u64()).unwrap_or(every_minutes)
@@ -3175,6 +3192,36 @@ fn routine_due(sched: &serde_json::Value, every_minutes: u64, last: u64, now: u6
         }
         .max(1);
         now.saturating_sub(last) >= every.saturating_mul(60_000)
+    }
+}
+
+#[test]
+fn routine_background_requires_consent_when_hidden() {
+    use serde_json::json;
+    assert!(routine_allowed(&json!({}), true));
+    assert!(!routine_allowed(&json!({}), false));
+    assert!(routine_allowed(&json!({"backgroundRoutines": true}), false));
+    assert!(!routine_allowed(&json!({"backgroundRoutines": false}), false));
+}
+
+#[test]
+fn routine_wake_coalesces_missed_runs_and_skips_repeats() {
+    use chrono::{Local, TimeZone};
+    use serde_json::json;
+    let at = |day, hour| Local.with_ymd_and_hms(2026, 1, day, hour, 0, 0).single().unwrap().timestamp_millis() as u64;
+    let sleep = at(5, 8);
+    let wake = at(7, 7);
+    for sched in [
+        json!({"kind": "daily", "time": "09:00"}),
+        json!({"kind": "weekly", "time": "09:00", "days": [1]}),
+        json!({"kind": "interval", "everyMinutes": 30}),
+    ] {
+        assert!(routine_due(&sched, 60, sleep, wake, Some(sleep)));
+        assert!(!routine_due(&sched, 60, wake, wake + 60_000, Some(wake)));
+        if sched["kind"] != "interval" {
+            assert!(!routine_due(&sched, 60, 0, wake, None));
+            assert!(routine_due(&sched, 60, 0, at(5, 10), None));
+        }
     }
 }
 
@@ -3795,9 +3842,11 @@ pub fn run() {
             }
             if let Ok(dir) = app.path().app_data_dir() {
                 let _ = std::fs::create_dir_all(&dir);
+                let scheduler = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
+                    let mut checks = RoutineChecks::new();
                     loop {
-                        run_due_routines(&dir).await;
+                        run_due_routines(&scheduler, &dir, &mut checks).await;
                         tokio::time::sleep(std::time::Duration::from_secs(60)).await;
                     }
                 });

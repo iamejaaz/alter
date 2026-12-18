@@ -1,7 +1,42 @@
 #!/usr/bin/env bash
 # Install Alter as an always-on background service so scheduled routines
-# keep running even after you quit the app. macOS only.
+# keep running even after you quit the app.
 set -euo pipefail
+
+if [[ $(uname -s) == Linux ]]; then
+  bin=${1:-$(command -v alter || true)}
+  if [[ $bin != /* || ! -f $bin || ! -x $bin || $bin == *[[:cntrl:]]* ]]; then
+    echo "Pass the absolute path to the installed Alter executable or AppImage." >&2
+    exit 1
+  fi
+  dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+  unit=com.ejaaz.alter.service
+  mkdir -p "$dir"
+  tmp=$(mktemp "$dir/$unit.XXXXXX")
+  trap 'rm -f "$tmp"' EXIT
+  bin=${bin//\\/\\\\}
+  bin=${bin//\"/\\\"}
+  bin=${bin//%/%%}
+  cat > "$tmp" <<EOF
+[Unit]
+Description=Alter background routines
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+ExecStart=:"$bin" --background
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
+EOF
+  mv "$tmp" "$dir/$unit"
+  systemctl --user daemon-reload
+  systemctl --user enable --now "$unit"
+  echo "Installed for this desktop session. Remove with ./scripts/uninstall-service.sh"
+  exit 0
+fi
 
 APP="${1:-/Applications/Alter.app}"
 BIN="$APP/Contents/MacOS/Alter"

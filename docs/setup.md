@@ -42,7 +42,7 @@ The `.app` and `.dmg` land in `src-tauri/target/release/bundle/`. A Mac app inst
 
 ## Updating
 
-On macOS, only one copy of Alter can use your data folder at a time. A replacement waits briefly for the previous copy to exit during an update.
+Only one copy of Alter can use your data folder at a time. A replacement waits briefly for the previous copy to exit during an update.
 
 In **Settings → General**, supported macOS, Windows and Linux AppImage builds show the installed version and an **Update automatically** switch. It starts on. Alter verifies the signature of each update before installation. Automatic installation waits until work has finished and you close the window or quit. Turn the switch off to choose when to install. You can always click **Update** to install the latest release and restart Alter once work finishes.
 
@@ -69,7 +69,26 @@ The dev build and the installed app keep web storage apart (`~/Library/WebKit/al
 
 ## Background service
 
-Routines and scheduled messages run only while Alter is open, including when it sits in the menu bar. To keep them running after you quit:
+Closing the window leaves Alter in the tray. Open it again from the tray icon. See [routine scheduling](routines.md) for wake and pause behavior.
+
+### Windows
+
+Turn on **Settings → General → Background routines** to run enabled routines while the window is closed. This starts off. Turn on **Launch at login** separately if you want Alter to start in the tray when you sign in. Choosing **Quit** from the tray stops Alter.
+
+### Linux
+
+Use a desktop session that starts the systemd user target `graphical-session.target`. Turn off **Launch at login** first to avoid two startup requests. Wait for work to finish and quit Alter. From this checkout, run the following as your own user. Pass the absolute path to your installed executable or AppImage, or omit it if `alter` is on your PATH.
+
+```sh
+./scripts/install-service.sh /usr/bin/alter
+systemctl --user status com.ejaaz.alter.service
+```
+
+The unit in `$XDG_CONFIG_HOME/systemd/user` (normally `~/.config/systemd/user`) starts Alter hidden now and at desktop login. It restarts Alter even after **Quit**. To stop it and remove the unit, wait for work to finish and run `./scripts/uninstall-service.sh`. Remove it before changing the executable path.
+
+### macOS
+
+To keep Alter running after you quit, install its launch agent.
 
 ```sh
 npm run tauri build
@@ -81,7 +100,7 @@ This writes `~/Library/LaunchAgents/com.ejaaz.alter.plist` and loads it. Remove 
 
 ## Launch at login and tray
 
-Settings, General, Launch at login uses the Tauri autostart plugin. Closing the window hides Alter to the menu bar. Quit from the menu bar icon or with Cmd Q.
+Settings, General, Launch at login uses the Tauri autostart plugin. Closing the window hides Alter to the menu bar. Quit from the tray icon or with Cmd Q on macOS.
 
 ## Related
 

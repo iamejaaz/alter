@@ -9,6 +9,7 @@ export function routineState(settings: Settings, memories: MemoryItem[], routine
   const { baseUrl, apiKey, model } = settings;
   const legacy = enabled.some((r) => !r.connectionId) && !baseUrl.startsWith("codex://");
   return {
+    ...(settings.backgroundRoutines === true ? { backgroundRoutines: true } : {}),
     settings: { connections, ...(legacy ? { baseUrl, apiKey, model } : {}) },
     memories: connections.length || legacy ? memories.map(({ text }) => ({ text })) : [],
     routines: enabled,

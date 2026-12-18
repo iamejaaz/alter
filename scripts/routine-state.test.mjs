@@ -31,3 +31,9 @@ test("legacy schedules get only the default connection fields", () => {
   assert.deepEqual(api.routineState(settings, memories, [{ enabled: true }]).settings,
     { connections: [], apiKey: "default-key", baseUrl: "https://example.invalid", model: "model" });
 });
+test("background routines require explicit opt-in and can be switched off", () => {
+  for (const value of [undefined, false, "true", true, false]) {
+    const state = api.routineState({ ...settings, backgroundRoutines: value }, memories, [active]);
+    assert.equal(state.backgroundRoutines, value === true ? true : undefined);
+  }
+});

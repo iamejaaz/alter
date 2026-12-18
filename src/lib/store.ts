@@ -159,6 +159,7 @@ export function connectionLabel(c: Connection) {
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface Settings {
+  backgroundRoutines?: boolean;
   baseUrl: string;
   apiKey: string;
   model: string;

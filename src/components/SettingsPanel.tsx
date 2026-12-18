@@ -815,12 +815,19 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                 )}
                 <Row title="Light theme" control={<Switch title="Light theme" on={light} onChange={toggleTheme} />} />
                 <TextSize />
+                {version?.windows && (
+                  <Row
+                    title="Background routines"
+                    desc="Run enabled routines while Alter is hidden in the system tray. Turning this off lets the current run finish."
+                    control={<Switch title="Background routines" on={!!draft.backgroundRoutines} onChange={() => setDraft({ ...draft, backgroundRoutines: !draft.backgroundRoutines })} />}
+                  />
+                )}
                 {autostart !== null && (
                   <Row
                     title="Launch at login"
                     desc={
                       <>
-                        Start Alter in the background so routines and scheduled messages keep running.
+                        {version?.windows ? "Start Alter in the system tray when you sign in." : "Start Alter in the background so routines and scheduled messages keep running."}
                         {autostartError && <span className="mt-1 block text-red-400">{autostartError}</span>}
                       </>
                     }

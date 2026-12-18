@@ -1,0 +1,13 @@
+# Scheduled routines
+
+Each enabled routine runs on its interval or at its daily or weekly local time. Results appear in separate chats. The scheduler checks about once a minute while Alter is running. See [setup](setup.md#background-service) to keep it running in the background.
+
+On Windows, closing the window pauses routine checks unless **Settings → General → Background routines** is on. Turning it off prevents new runs while hidden. A run already in progress can finish. To pause a routine even when the window is open, disable it in **Routines**.
+
+If your computer sleeps through several scheduled times while Alter is running, the next check runs each overdue routine once. This includes a daily or weekly time missed before midnight. When Alter starts or resumes checks after a pause, calendar routines only check today. Interval routines use the elapsed time since the last run. Opening another copy uses the same data folder lock, so a second scheduler cannot start.
+
+## Check on Windows
+
+1. Enable an interval routine with a short interval. Leave **Background routines** off, close the window and wait past the interval. Check that no new result was written to `%APPDATA%\com.ejaaz.alter\results.json` and the timestamp in `runs.json` did not advance.
+2. Reopen Alter from the tray, switch **Background routines** on and close it. Let the computer sleep through two intervals. Wake it and check the new result before another interval elapses.
+3. Launch Alter again and check that only one run appeared for the missed intervals. Reopen it from the tray, turn the switch off, close it and repeat the first check.

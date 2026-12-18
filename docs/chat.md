@@ -229,10 +229,10 @@ Settings, Routines. A routine is a name, a prompt, a schedule and the connection
 - Routines with the same name get numbers in Settings and the sidebar. Settings also shows their instructions so you can check which one to run. The last run time updates after a manual or scheduled run.
 - Select a routine in the sidebar to see its running, failed and completed runs. **Details** opens that routine for editing. If you pause a routine, scheduled runs wait until you resume it.
 - Scheduled runs use Claude Code or a configured API. Codex is available for manual runs only. If a saved connection is removed, the routine waits until you choose a replacement. It cannot send its prompt to a different connection automatically.
-- Runs happen in the Rust backend once a minute while Alter is open, including in the menu bar. Results are written to `results.json` in the app data folder and picked up by the window within 20 seconds as a new chat titled `⏱ <name>`, listed under the routine in the sidebar.
+- Alter checks schedules about once a minute. On Windows, turn on **Settings → General → Background routines** to continue checks in the tray. Results are written to `results.json` in the app data folder and picked up by the window within 20 seconds as a new chat titled `⏱ <name>`, listed under the routine in the sidebar.
 - **Run now** starts one immediately in a new chat. **Fill in** turns a plain sentence into name, prompt and schedule.
 - A daily or weekly run can still start later on its scheduled day when Alter opens. Earlier days are skipped.
-- To run with Alter quit, install the background service, see [setup.md](setup.md#background-service).
+- See [setup](setup.md#background-service) for login options and [routine scheduling](routines.md) for missed runs after sleep.
 
 ## Codex and Claude collaboration
 

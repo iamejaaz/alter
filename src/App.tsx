@@ -2751,7 +2751,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     void invoke("save_routine_state", {
       state: JSON.stringify(routineState(settings, memories, routines)),
-    }).catch(() => {});
+    }).catch(() => setError("Could not update background routines. Previously saved settings and keys may still be in the routine file."));
   }, [settings, memories, routines]);
 
   const routinesRef = useRef(routines);
