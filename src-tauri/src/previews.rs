@@ -44,6 +44,19 @@ pub struct Preview {
     host: String,
 }
 
+fn bench_serve<'a>(mut args: impl Iterator<Item = &'a str>) -> bool {
+    while let Some(arg) = args.next() {
+        match arg {
+            "frappe" => continue,
+            "--site" | "--bench-path" => { args.next(); }
+            "serve" => return true,
+            flag if flag.starts_with('-') => continue,
+            _ => return false,
+        }
+    }
+    false
+}
+
 fn server(command: &str) -> bool {
     let mut args = command.split_whitespace();
     let name = |s: &str| s.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
@@ -59,13 +72,7 @@ fn server(command: &str) -> bool {
         match args.next() {
             Some("-m") => match args.next() {
                 Some("http.server" | "uvicorn") => return true,
-                Some("frappe.utils.bench_helper") => {
-                    return match args.next() {
-                        Some("frappe") => args.next() == Some("serve"),
-                        Some("serve") => true,
-                        _ => false,
-                    };
-                }
+                Some("frappe.utils.bench_helper") => return bench_serve(args),
                 Some("gunicorn") => "gunicorn".to_string(),
                 _ => return false,
             },
@@ -75,7 +82,7 @@ fn server(command: &str) -> bool {
         }
     } else { exe };
     match program.as_str() {
-        "bench" => args.next() == Some("serve"),
+        "bench" => bench_serve(args),
         "gunicorn" => args.any(|arg| arg == "frappe.app:application"),
         "gunicorn:" => args.next() == Some("master") && args.next() == Some("[frappe.app:application]"),
         "vite" | "vite.js" | "next-server" | "webpack-dev-server" | "http-server" | "uvicorn" | "parcel" | "serve" => true,
@@ -214,6 +221,9 @@ mod tests {
     fn bench_web_and_socketio_listeners_only() {
         for cmd in [
             "bench serve --port 8000",
+            "bench --site demo.local serve --port 8000",
+            "python -m frappe.utils.bench_helper frappe --site demo.local serve",
+            "python -m frappe.utils.bench_helper --site demo.local serve",
             "python3 /opt/homebrew/bin/bench serve",
             "/bench/env/bin/python -m frappe.utils.bench_helper frappe serve --port 8000",
             "python3.13 -m frappe.utils.bench_helper serve",
@@ -225,7 +235,7 @@ mod tests {
             assert!(server(cmd), "{cmd}");
         }
         for cmd in [
-            "bench start", "honcho start", "bench worker --queue short",
+            "bench --site serve worker", "bench --site demo.local worker", "bench start", "honcho start", "bench worker --queue short",
             "python -m frappe.utils.bench_helper frappe worker", "python -m other serve",
             "gunicorn other:app", "gunicorn: worker [frappe.app:application]",
             "node apps/other/socketio.js", "node notapps/frappe/socketio.js",
