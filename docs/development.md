@@ -112,6 +112,8 @@ Run `node scripts/ui-harness/tables.cjs` to check scrolling during a streamed re
 
 Run `node scripts/ui-harness/runs.cjs` to check routine history, the link to the selected routine’s editor and the extension popup’s start time in Chromium.
 
+Run `node scripts/ui-harness/work-pane.cjs` with Chromium to verify two chats sharing one folder, worker and preview controls, CI, file isolation and pane visibility across reloads. Set `ALTER_WORK_SHOT` to a PNG path for a sample screenshot.
+
 Run `node scripts/ui-harness/project-pane.cjs` for diff comments, terminal input and folder switching. Run `node scripts/ui-harness/windows-peers.cjs` to check session selection and receipts with sample data. The project terminal uses portable-pty to create a separate terminal session and registers the shell with `children::track`. Run `cargo test --manifest-path src-tauri/Cargo.toml --lib project_` to test Git previews and Unix shell interaction in disposable folders.
 
 Run `node scripts/ui-harness/chat-drafts.cjs` to check chat switching, edit cancellation, queued attachments and scheduled messages. The test holds the sample reply open until the queued attachment is visible and the user has switched chats.
