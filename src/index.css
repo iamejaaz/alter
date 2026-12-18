@@ -260,7 +260,13 @@ input {
 }
 
 .alter-shell {
-  --rail-width: 46px;
+  --rail-width: 40px;
+  --list-inset: 0.625rem;
+  --list-width: max(207px, 12.9375rem);
+  --selected-row: #45464b;
+}
+[data-theme="light"] .alter-shell {
+  --selected-row: var(--panel-2);
 }
 .navigation-rail {
   display: flex;
@@ -276,14 +282,14 @@ input {
   display: grid;
   place-items: center;
   position: relative;
-  width: 38px;
-  height: 38px;
+  width: 34px;
+  height: 34px;
   border-radius: 10px;
   color: var(--txt-dim);
 }
 .rail-action svg {
-  width: 17px;
-  height: 17px;
+  width: var(--action-icon);
+  height: var(--action-icon);
   stroke: currentColor;
   stroke-width: 1.75;
   stroke-linejoin: round;
@@ -323,7 +329,23 @@ input {
   display: flex;
 }
 .chat-list {
-  width: clamp(228px, 24vw, 17rem);
+  width: var(--list-width);
+  font-size: var(--type-ui);
+}
+.chat-list .chat-row {
+  min-height: var(--row-height);
+  padding-inline-start: var(--list-inset);
+}
+.chat-list .chat-row.nested {
+  padding-inline-start: calc(var(--list-inset) + var(--space-4) + var(--space-2));
+}
+.chat-list .chat-group {
+  padding: var(--space-3) var(--space-2) var(--space-1) var(--list-inset);
+  font-size: var(--type-label);
+}
+.chat-list svg {
+  max-width: var(--action-icon);
+  max-height: var(--action-icon);
 }
 
 .chat-list nav::-webkit-scrollbar {

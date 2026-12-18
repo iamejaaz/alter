@@ -23,7 +23,7 @@ export default function NavigationRail({ active, hidden, toggle, create, switchC
   );
   return (
     <nav className="navigation-rail" aria-label="Workspace">
-      <div data-tauri-drag-region className="h-12 w-full shrink-0" />
+      <div data-tauri-drag-region className="h-[var(--header-height)] w-full shrink-0" />
       {active ? item("Back to workspace", <svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></svg>, toggle, "\\")
         : item(hidden ? "Show sidebar" : "Hide sidebar", <IconSidebar />, toggle, "\\", !hidden)}
       {hidden && item("New chat", <svg viewBox="0 0 24 24"><path d="M13 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-7M10 14l1-4 8-8 3 3-8 8-4 1Z" /></svg>, create, "N")}

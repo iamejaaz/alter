@@ -58,7 +58,7 @@ function GroupHeader({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="group flex items-center gap-1.5 px-2 pt-2.5 pb-1 text-[0.8125rem] font-medium leading-5 text-[var(--txt-dim)]">
+    <div className="chat-group group flex items-center gap-1.5 font-medium leading-5 text-[var(--txt-dim)]">
       <button onClick={onToggle} className="flex min-h-6 min-w-0 flex-1 items-center gap-1 text-left hover:text-[var(--txt)]" title={title || label} aria-expanded={!folded}>
         {isProject && (
           <span className="mr-1 flex w-4 shrink-0 justify-center [&_svg]:h-4 [&_svg]:w-4" aria-hidden>
@@ -248,7 +248,7 @@ export default function Sidebar({
     return (
       <div key={s.key}>
         {q ? (
-          <p role="status" className="px-2 pb-1 pt-3 text-[0.8125rem] font-medium text-[var(--txt-dim)]">{s.label}</p>
+          <p role="status" className="chat-group font-medium text-[var(--txt-dim)]">{s.label}</p>
         ) : (
           <GroupHeader
             label={s.label}
@@ -293,9 +293,9 @@ export default function Sidebar({
   const renderChat = (c: Conversation, nested: boolean) => (
     <div
       key={c.id}
-      className={`group relative flex min-h-8 items-center rounded-lg pr-1 ${nested ? "pl-8" : "pl-2"} py-0.5 text-sm cursor-pointer transition-colors ${
+      className={`chat-row group relative flex items-center rounded-lg pr-1 ${nested ? "nested" : ""} py-0.5 cursor-pointer transition-colors ${
         c.id === activeId
-          ? "bg-[var(--panel-2)] text-[var(--txt)]"
+          ? "bg-[var(--selected-row)] text-[var(--txt)]"
           : "text-[var(--chat-title)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
       }`}
     >
@@ -470,10 +470,10 @@ export default function Sidebar({
 
   return (
     <aside style={hidden ? { display: "none" } : undefined} aria-label="Chat sidebar" className="chat-list shrink-0 flex flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
-      <div data-tauri-drag-region className="h-12 shrink-0 flex items-center justify-center px-4">
+      <div data-tauri-drag-region className="h-[var(--header-height)] shrink-0 flex items-center justify-center px-4">
         <div className="flex items-center gap-2 pointer-events-none">
           <Logo size={18} />
-          <span className="text-[0.9375rem] font-semibold tracking-tight text-[var(--txt)]">Alter</span>
+          <span className="text-[length:var(--type-ui)] font-semibold tracking-tight text-[var(--txt)]">Alter</span>
         </div>
       </div>
 
@@ -552,7 +552,7 @@ export default function Sidebar({
                     key={routine.id}
                     className={`group flex h-8 w-full items-center rounded-lg px-2 text-left text-sm cursor-pointer transition-colors ${
                       activeHere
-                        ? "bg-[var(--panel-2)] text-[var(--txt)]"
+                        ? "bg-[var(--selected-row)] text-[var(--txt)]"
                         : "text-[var(--chat-title)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
                     }`}
                     onClick={() => onOpenRuns(routine.id)}

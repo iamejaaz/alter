@@ -389,9 +389,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const [input, setInput] = useState("");
   const [sidebarHidden, setSidebarHidden] = useState(() => localStorage.getItem("alter.sidebarHidden") === "1");
-  const [narrowSplit, setNarrowSplit] = useState(() => window.innerWidth < 1200);
+  const [narrowSplit, setNarrowSplit] = useState(() => window.innerWidth < 1024);
   useEffect(() => {
-    const resize = () => setNarrowSplit(window.innerWidth < 1200);
+    const resize = () => setNarrowSplit(window.innerWidth < 1024);
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, []);

@@ -72,6 +72,7 @@ const assert = require("node:assert/strict");
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("alter.settings")).defaultConnectionId), "conn-api");
     assert.equal(await button("Skills", rail).count(), 0);
     assert.equal(await sidebar.getByText("PR reviews", { exact: true }).count(), 0);
+    assert.equal((await sidebar.boundingBox()).width + (await rail.boundingBox()).width, 247);
     const longFolder = button("ERP v15 with a very long folder name for testing", sidebar);
     await longFolder.waitFor();
     assert.ok(await sidebar.evaluate((el) => el.scrollWidth <= el.clientWidth));
