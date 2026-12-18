@@ -1575,6 +1575,10 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Err(e) => (500, serde_json::json!({ "error": e }).to_string()),
             }
         }
+        (tiny_http::Method::Get, "/browser/next") => (200, crate::tab_control::next_command().to_string()),
+        (tiny_http::Method::Post, "/browser/result") => crate::tab_control::put_result(body),
+        (tiny_http::Method::Post, "/mcp") => crate::tab_control::mcp(body),
+        (tiny_http::Method::Get, "/mcp") => (405, String::new()),
         (tiny_http::Method::Get, "/ext-version") => {
             let v = git_out(&repo_root(), &["log", "-1", "--format=%h", "--", "extension/"]).unwrap_or_default();
             (200, serde_json::json!({ "version": v }).to_string())

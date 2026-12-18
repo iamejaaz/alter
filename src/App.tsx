@@ -841,20 +841,28 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const connectorsKey = JSON.stringify(settings.connectors ?? []);
   useEffect(() => {
     const on = settings.agentBrowser !== false;
-    const extra = connectorServers(settings.connectors);
+    let extra = connectorServers(settings.connectors);
     setSharedBrowser(on);
     setChatMcp(extra);
-    if (!on) {
-      setBrowserPane(false);
-      return;
-    }
     let cancelled = false;
-    invoke<Record<string, unknown>>("agent_browser_mcp")
-      .then(browser => { if (!cancelled) setChatMcp({ browser, ...extra }); })
-      .catch(() => {});
+    const tabs = settings.userBrowser === false
+      ? Promise.resolve(null)
+      : invoke<Record<string, unknown>>("tab_control_mcp").catch(() => null);
+    void tabs.then((t) => {
+      if (cancelled) return;
+      if (t) extra = { tabs: t, ...extra };
+      setChatMcp(extra);
+      if (!on) {
+        setBrowserPane(false);
+        return;
+      }
+      invoke<Record<string, unknown>>("agent_browser_mcp")
+        .then(browser => { if (!cancelled) setChatMcp({ browser, ...extra }); })
+        .catch(() => {});
+    });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings.agentBrowser, connectorsKey]);
+  }, [settings.agentBrowser, settings.userBrowser, connectorsKey]);
   useEffect(() => {
     if (localStorage.getItem("alter.folderBackfill")) return;
     localStorage.setItem("alter.folderBackfill", "1");

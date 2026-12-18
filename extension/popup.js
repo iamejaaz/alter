@@ -18,6 +18,11 @@ async function refresh() {
 
 $("settings").addEventListener("click", () => chrome.runtime.openOptionsPage());
 
+$("share-tab").addEventListener("click", async () => {
+  const r = await send({ type: "share-tab" });
+  $("share-tab").textContent = r && r.ok ? "Alter can use this tab" : (r && r.error) || "Couldn't share this tab";
+});
+
 $("update").addEventListener("click", async () => {
   const btn = $("update");
   const note = $("update-note");

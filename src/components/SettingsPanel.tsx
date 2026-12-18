@@ -451,6 +451,13 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
       setUpdating(false);
     }
   };
+  const [tabsLinked, setTabsLinked] = useState(false);
+  useEffect(() => {
+    const check = () => void invoke<{ connected: boolean }>("tab_control_status").then((s) => setTabsLinked(s.connected)).catch(() => {});
+    check();
+    const t = window.setInterval(check, 5000);
+    return () => window.clearInterval(t);
+  }, []);
   useEffect(() => {
     void invoke<{ browser: string | null }>("agent_browser_status")
       .then((s) => setBrowserApp(s.browser))
@@ -834,6 +841,18 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     control={<Switch title="Launch at login" on={!!autostart} onChange={() => void toggleAutostart()} />}
                   />
                 )}
+                <Row
+                  title="Your browser"
+                  desc={
+                    <>
+                      Lets Claude and Codex chats read and click pages in your own Brave or Chrome, where you are already signed in. They only use tabs in the "Alter" tab group: tabs they open, or a tab you share from the Alter extension button. Needs the Alter extension, from the extension folder of this app's repository.
+                      <span className={`mt-1 block ${tabsLinked ? "text-green-400" : "text-[var(--txt-faint)]"}`}>
+                        {tabsLinked ? "Extension connected." : "Extension not connected. Open Brave or Chrome with the Alter extension turned on."}
+                      </span>
+                    </>
+                  }
+                  control={<Switch title="Your browser" on={draft.userBrowser !== false} onChange={() => setDraft({ ...draft, userBrowser: draft.userBrowser === false })} />}
+                />
                 <Row
                   title="Agent browser"
                   desc={

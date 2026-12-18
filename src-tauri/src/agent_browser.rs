@@ -416,6 +416,8 @@ fn toml_str(s: &str) -> String {
     serde_json::Value::String(s.to_string()).to_string()
 }
 
+pub const BRIDGE_TOKEN_ENV: &str = "ALTER_BRIDGE_TOKEN";
+
 pub fn codex_overrides(mcp: &Option<serde_json::Value>) -> Vec<String> {
     let mut out = Vec::new();
     let Some(map) = mcp.as_ref().and_then(|m| m.as_object()) else { return out };
@@ -423,6 +425,9 @@ pub fn codex_overrides(mcp: &Option<serde_json::Value>) -> Vec<String> {
         let key: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
         if let Some(url) = s["url"].as_str() {
             out.push(format!("mcp_servers.{key}.url={}", toml_str(url)));
+            if url.starts_with(&format!("http://127.0.0.1:{}/", crate::bridge::BRIDGE_PORT)) {
+                out.push(format!("mcp_servers.{key}.bearer_token_env_var={}", toml_str(BRIDGE_TOKEN_ENV)));
+            }
             continue;
         }
         let Some(command) = s["command"].as_str() else { continue };

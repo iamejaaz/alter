@@ -9,7 +9,10 @@
     "scripting",
     "contextMenus",
     "alarms",
-    "notifications"
+    "notifications",
+    "debugger",
+    "tabs",
+    "tabGroups"
   ],
   "optional_host_permissions": [
     "https://*/*"

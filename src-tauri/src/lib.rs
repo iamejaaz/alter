@@ -108,6 +108,7 @@ mod credentials;
 mod local_runs;
 mod browser;
 mod agent_browser;
+mod tab_control;
 mod browser_pane;
 mod project_terminal;
 mod project_diff;
@@ -1595,6 +1596,9 @@ async fn run_codex(
     }
     let mut cmd = agent_cmd(&bin);
     local_cli::apply_cli_profile(&mut cmd, "codex", alter_profile.unwrap_or(false))?;
+    if let Some(state) = app.try_state::<bridge::BridgeState>() {
+        cmd.env(agent_browser::BRIDGE_TOKEN_ENV, state.token.lock().unwrap_or_else(|e| e.into_inner()).clone());
+    }
     let mut child = tokio::process::Command::from(own_group(cmd))
         .args(["app-server", "--enable", "default_mode_request_user_input"])
         .args(&overrides)
@@ -3863,6 +3867,8 @@ pub fn run() {
             browser_pane::pane_scroll,
             browser_pane::pane_navigate,
             agent_browser::agent_browser_status,
+            tab_control::tab_control_mcp,
+            tab_control::tab_control_status,
             agent_browser::agent_browser_mcp
         ])
         .setup(|app| {

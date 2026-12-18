@@ -18,6 +18,8 @@ async function bridge(path, opts = {}) {
   return { ok: res.ok, status: res.status, body };
 }
 
+importScripts("tabs.js");
+
 // Right-click "Fix grammar with Alter" — the browser hands us the exact
 // selection (info.selectionText), so this works in any editor GitHub uses,
 // shadow DOM or not, with no selection-detection guesswork.
@@ -32,6 +34,11 @@ function createMenus() {
       id: "alter-fix-grammar",
       title: "Fix grammar with Alter",
       contexts: ["editable"],
+    });
+    chrome.contextMenus.create({
+      id: "alter-share-tab",
+      title: "Let Alter use this tab",
+      contexts: ["page"],
     });
   });
 }
@@ -87,6 +94,7 @@ function grammarBadgeInPage(show) {
 }
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === "alter-share-tab" && tab && tab.id != null) return void shareTab(tab.id);
   if (info.menuItemId !== "alter-fix-grammar") return;
   const text = (info.selectionText || "").trim();
   if (!text || !tab) return;
@@ -191,7 +199,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         setTimeout(() => chrome.runtime.reload(), 300);
         return;
       }
-      if (msg.type === "support-start" || msg.type === "support-prompt") {
+      if (msg.type === "share-tab") {
+        const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        if (!tab || !/^https?:/.test(tab.url || "")) sendResponse({ ok: false, error: "Open a web page first." });
+        else {
+          await shareTab(tab.id);
+          sendResponse({ ok: true });
+        }
+      } else if (msg.type === "support-start" || msg.type === "support-prompt") {
         const r = await bridge("/support", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
