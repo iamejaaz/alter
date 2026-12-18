@@ -519,7 +519,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const readingFiles = fileReads[draftKey] ?? 0;
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dropping, setDropping] = useState(false);
-  const [browserPane, setBrowserPane] = useState(false);
+  const [browserPaneChat, setBrowserPaneChat] = useState<string | null>(null);
+  const browserPane = browserPaneChat === draftKey;
+  const setBrowserPane = (on: boolean) => setBrowserPaneChat(on ? draftKeyRef.current : null);
   const [artifact, setArtifact] = useState<ArtifactType | null>(null);
   const selectedRoutine = routines.find((r) => r.id === runsRoutineId);
   const shared = sharing && conversations.find(c => c.id === sharing);
