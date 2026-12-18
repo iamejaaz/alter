@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alter companion</title>
+<style>
+:root {color-scheme:light dark;font:16px/1.55 system-ui} body{margin:3rem auto;max-width:40rem;padding:0 1.2rem;overflow-wrap:anywhere}h1{font-size:1.4rem}small{color:GrayText}input,button{padding:.7rem;font:inherit;border:1px solid GrayText;border-radius:.65rem;max-width:100%;box-sizing:border-box}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}section{border-top:1px solid GrayText}button{cursor:pointer}#deny{margin-left:.5rem}
+</style>
+<small>Alter companion</small><h1 id="title">Follow a chat</h1>
+<form id="pair"><input id="code" type="password" autocomplete="off" placeholder="One-time pairing code" aria-label="Pairing code" required> <button>Connect</button></form>
+<p role="status" id="status"></p>
+<pre id="tasks"></pre><pre id="answer"></pre>
+<section id="request" hidden><h2>Permission requested</h2><pre id="details"></pre><button id="allow">Allow once</button><button id="deny">Deny</button></section>
+<script src="/app.js"></script></html>

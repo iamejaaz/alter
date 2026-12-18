@@ -100,6 +100,7 @@ mod awake;
 mod bridge;
 mod agent_inbox;
 mod codex_follow_up;
+mod companion;
 mod claude_follow_up;
 mod local_cli;
 mod dictation;
@@ -3698,6 +3699,7 @@ pub fn run() {
         .manage(ChatCancel::default())
         .manage(ChatInterrupt::default())
         .manage(codex_follow_up::Routes::default())
+        .manage(companion::Companion::default())
         .manage(ClaudeState::default())
         .manage(AskReplies::default())
         .manage(browser_pane::PaneState::default())
@@ -3798,6 +3800,8 @@ pub fn run() {
             agent_browser::agent_browser_close,
             claude_mcp_servers,
             app_update,
+            companion::start_companion,
+            companion::sync_companion,
             app_version_info,
             agent_browser::media_allow,
             agent_browser::media_reveal,

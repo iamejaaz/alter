@@ -1,3 +1,4 @@
+import Companion from "./components/Companion";
 import { reconcileReplay } from "./lib/reconcileReplay";
 import { activityLabel, stepSummary } from "./lib/activity";
 import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeRound } from "./lib/agentBridge";
@@ -408,6 +409,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [planOpen, setPlanOpen] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [taskPanels, setTaskPanels] = useState<Record<string, boolean>>({});
+  const [sharing, setSharing] = useState<string>();
+  const answered = useRef(new WeakSet<ToolAsk>());
+  function respondOnce(cid: string, ask: ToolAsk, response: Record<string, unknown>) {
+    if (!asks[cid]?.includes(ask) || answered.current.has(ask)) return;
+    answered.current.add(ask);
+    lastProgress.current.set(cid, Date.now());
+    void answerAsk(cid, ask, response);
+    setAsks(a => ({ ...a, [cid]: (a[cid] ?? []).filter(x => x !== ask) }));
+  }
   const [asks, setAsks] = useState<Record<string, ToolAsk[]>>({});
   const [streamingIds, setStreamingIds] = useState<string[]>([]); // conversations currently generating
   useEffect(() => {
@@ -512,6 +522,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [browserPane, setBrowserPane] = useState(false);
   const [artifact, setArtifact] = useState<ArtifactType | null>(null);
   const selectedRoutine = routines.find((r) => r.id === runsRoutineId);
+  const shared = sharing && conversations.find(c => c.id === sharing);
   const active = conversations.find((c) => c.id === activeId) ?? null;
   const tasks = active?.taskSnapshot?.tasks ?? [];
   const clearTasks = (items: AgentRun[]) => {
@@ -3353,6 +3364,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "folder", label: "Attach a working folder", section: "Actions", run: () => void chooseFolder() },
     ...(active
       ? [
+          { id: "companion", label: "Follow chat on another device…", section: "Actions", run: () => setSharing(active.id) },
           { id: "export", label: "Export chat as Markdown…", section: "Actions", run: () => void exportConversation() },
           { id: "copymd", label: "Copy chat as Markdown", section: "Actions", run: () => void copyConversation() },
         ]
@@ -3587,6 +3599,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         {active && cwd && <Checkpoints key={active.id} runs={checkpoints.runs.filter(run => run.chat === active.id && run.folder === cwd)}
           busy={activeStreaming || conversations.some(chat => chat.folder === cwd && streamingIds.includes(chat.id))} restored={checkpoints.restored} />}
 
+        {shared && <Companion key={shared.id} chat={shared} ask={asks[shared.id]?.[0]}
+          onAnswer={(ask, allow) => respondOnce(shared.id, ask, allow
+            ? { behavior: "allow", updatedInput: ask.input }
+            : { behavior: "deny", message: "Denied from paired device." })}
+          onClose={() => setSharing(undefined)} />}
         {finding && active && view === "chat" && <FindInChat container={scrollRef} onClose={() => {
           setFinding(false);
           composerRef.current?.focus({ preventScroll: true });
@@ -4106,11 +4123,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 <AskCard
                   key={ask.id}
                   ask={ask}
-                  onAnswer={(response) => {
-                    lastProgress.current.set(active.id, Date.now());
-                    void answerAsk(active.id, ask, response);
-                    setAsks((a) => ({ ...a, [active.id]: (a[active.id] ?? []).filter((x) => x.id !== ask.id) }));
-                  }}
+                  onAnswer={(response) => respondOnce(active.id, ask, response)}
                 />
               ))}
             {!!active?.plan?.length && (streamingIds.includes(active.id) || active.plan.some((p) => p.status !== "done")) && (() => {
