@@ -7,7 +7,7 @@ fn file() -> Option<PathBuf> {
     Some(crate::data_dir().join("children.txt"))
 }
 
-fn start_times(pids: &[u32]) -> Vec<(u32, String)> {
+pub(crate) fn start_times(pids: &[u32]) -> Vec<(u32, String)> {
     if pids.is_empty() {
         return Vec::new();
     }

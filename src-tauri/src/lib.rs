@@ -122,6 +122,7 @@ mod peers;
 mod updater;
 mod worktree;
 mod checkpoint;
+mod previews;
 #[cfg(unix)]
 mod children;
 #[cfg(windows)]
@@ -249,6 +250,7 @@ struct ImageAttachment {
 }
 
 struct ClaudeProc {
+    _previews: previews::Root,
     session_id: Option<String>,
     model: String,
     cwd: String,
@@ -1607,6 +1609,7 @@ async fn run_codex(
     if let Some(pid) = child.id() {
         children::track(pid);
     }
+    let _previews = previews::Root::new(&conv_id, child.id(), &dir);
     let mut stdin = child.stdin.take().ok_or("Codex gave no input stream")?;
     let stdout = child.stdout.take().ok_or("Codex gave no output stream")?;
     if let Some(e) = child.stderr.take() {
@@ -2618,6 +2621,7 @@ async fn run_claude(
             }
         });
         *guard = Some(ClaudeProc {
+            _previews: previews::Root::new(&conv_id, child.id(), &cwd),
             session_id: session_id.clone(),
             model: model.clone(),
             cwd: cwd.clone(),
@@ -3521,6 +3525,7 @@ async fn run_command(
     command: String,
     cwd: Option<String>,
     command_id: Option<String>,
+    conv_id: Option<String>,
     timeout_seconds: Option<u64>,
     on_progress: tauri::ipc::Channel<usize>,
 ) -> Result<String, String> {
@@ -3535,7 +3540,7 @@ async fn run_command(
     #[cfg(windows)]
     cmd.args(["-NoProfile", "-Command", &command]);
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-    if let Some(d) = cwd.filter(|d| !d.is_empty()) {
+    if let Some(d) = cwd.as_ref().filter(|d| !d.is_empty()) {
         cmd.current_dir(d);
     }
     let watch = command.split_whitespace().any(|part| part == "--watch")
@@ -3545,6 +3550,7 @@ async fn run_command(
     if let Some(pid) = child.id() {
         children::track(pid);
     }
+    let _previews = previews::Root::new(conv_id.as_deref().unwrap_or_default(), child.id(), cwd.as_deref().unwrap_or_default());
     let result = collect_command(child, std::time::Duration::from_secs(seconds),
         || command_id.as_ref().is_some_and(|id| state.is_cancelled(id)),
         |bytes| {
@@ -3580,6 +3586,7 @@ mod command_tests {
         let state = ClaudeState::default();
         let slot = state.slot("helper").await;
         *slot.lock().await = Some(ClaudeProc {
+            _previews: previews::Root::new("helper", None, ""),
             session_id: None,
             stdin: child.stdin.take().unwrap(),
             child,
@@ -3950,6 +3957,8 @@ pub fn run() {
             load_conversations,
             save_conversations,
             complete_once,
+            previews::chat_previews,
+            previews::stop_preview,
             git_pr,
             checkpoint::checkpoint_start,
             checkpoint::checkpoint_finish,

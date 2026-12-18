@@ -2227,7 +2227,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             if (!args.cwd) args.cwd = (here ? here.folder : workDir) || undefined;
             const label = describeToolCall(tc.function.name, tc.function.arguments);
             output = await executeTool(tc.function.name, args, mode, approveHere, {
-              signal: streamController.signal,
+              convId, signal: streamController.signal,
               onProgress: (bytes) => progress(`${Math.ceil(bytes / 1024)} KB received · ${label}`),
             });
           } else if (tc.function.name === "use_skill") {

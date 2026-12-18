@@ -200,6 +200,10 @@ Each chat row has a ⋮ menu: Pin, Rename, Mute notifications, Move to project, 
 
 Choose **Work** in a routine chat to open its run history. Closing history returns to the chat’s work.
 
+## Local previews
+
+On macOS and Linux, **Work → Previews** shows recognized development servers running under the chat’s local agent or shell command. **Open** uses the loopback address in your browser. **Stop** targets that server only. Closing Work leaves it running. Detached processes and servers started outside the chat are excluded. Alter never changes which network interfaces the server listens on.
+
 ## Project changes and terminal
 
 With a folder attached, choose **Work → Project changes and terminal**. Check the path at the top of the pane before working.

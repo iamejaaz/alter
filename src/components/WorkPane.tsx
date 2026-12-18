@@ -1,5 +1,6 @@
 import { useEffect, useState, type ComponentProps } from "react";
 import { useSideWidth } from "../lib/useSideWidth";
+import Previews from "./Previews";
 import PanelClose from "./PanelClose";
 import PrChips from "./PrChips";
 import TasksPanel from "./TasksPanel";
@@ -64,6 +65,7 @@ export default function WorkPane({ prs, cwd, onComment, onClose, routine, onRuns
         {tasks.tasks.length ? <TasksPanel {...tasks} /> : <p className="p-2 text-xs text-[var(--txt-dim)]">No background tasks</p>}
         {routine && <button className={entry} onClick={onRuns}>Runs · {routine}</button>}
         {prs.keys.length ? <PrChips {...prs} /> : <p className="p-2 text-xs text-[var(--txt-dim)]">No pull requests</p>}
+        {prs.monitor.chatId && <Previews convId={prs.monitor.chatId} />}
         {cwd && <button className={entry} onClick={() => setProject(true)}>Project changes and terminal</button>}
       </div>
     </aside>

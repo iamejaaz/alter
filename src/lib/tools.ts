@@ -291,7 +291,7 @@ export async function executeTool(
   args: Record<string, unknown>,
   mode: "auto" | "ask" | "plan" | "chat" = "auto",
   approve?: (tool: string, input: Record<string, unknown>, description: string) => Promise<boolean>,
-  commandRun?: { signal: AbortSignal; onProgress: (bytes: number) => void }
+  commandRun?: { convId: string; signal: AbortSignal; onProgress: (bytes: number) => void }
 ): Promise<string> {
   if (mode !== "auto" && mode !== "ask") return "Error: Tools are disabled in this mode.";
   if (!executableTools.has(name)) return "Error: Unknown tool.";
@@ -355,7 +355,7 @@ export async function executeTool(
       signal.addEventListener("abort", stop, { once: true });
       try {
         return await invoke<string>(name, {
-          command: args.command, cwd: args.cwd, commandId, timeoutSeconds: args.timeout_seconds, onProgress: channel,
+          command: args.command, cwd: args.cwd, commandId, convId: commandRun.convId, timeoutSeconds: args.timeout_seconds, onProgress: channel,
         });
       } finally {
         signal.removeEventListener("abort", stop);
