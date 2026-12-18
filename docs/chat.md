@@ -202,7 +202,9 @@ Choose **Work** in a routine chat to open its run history. Closing history retur
 
 ## Local previews
 
-On macOS and Linux, **Work → Previews** shows recognized development servers running under the chat’s local agent or shell command. **Open** uses the loopback address in your browser. **Stop** targets that server only. Closing Work leaves it running. Detached processes and servers started outside the chat are excluded. Alter never changes which network interfaces the server listens on.
+On macOS and Linux, **Work → Previews** shows recognized development servers running under the chat’s local agent or shell command. **Open** uses the loopback address in your browser. **Stop** targets that server only. Closing Work leaves it running. Servers started outside the chat and detached servers that lose their link to the chat process are excluded. Alter never changes which network interfaces the server listens on.
+
+When you run `bench start`, Work can show the Frappe web and Socket.IO ports separately. Open the web port for Desk. Stopping a service may cause the Bench supervisor to shut down the rest of the stack.
 
 ## Project changes and terminal
 
@@ -217,7 +219,7 @@ For the entire folder, choose **Work → Project changes and terminal**. Check t
 
 Open the chat title menu and switch on **Git checkpoints** for the attached Git folder before sending a task. Alter starts with this on in a chat created with **New chat in worktree**. The switch applies to future turns in this folder for the current session.
 
-Select **Review checkpoints** in **Work** after a turn, then open a file to compare it with its contents before the turn. Choose **Undo file changes** and confirm **Restore file** to restore that one file. Earlier uncommitted edits stay in the restored version. If the file changed again after the turn, Alter leaves it alone. Use the comparison to undo individual changes manually. Restoring a file leaves the Git index and commits alone.
+If the pane is closed, reopen **Work** to access restore controls. Select **Review checkpoints** after a turn, then open a file to compare it with its contents before the turn. Choose **Undo file changes** and confirm **Restore file** to restore that one file. Earlier uncommitted edits stay in the restored version. If the file changed again after the turn, Alter leaves it alone. Use the comparison to undo individual changes manually. Restoring a file leaves the Git index and commits alone.
 
 The comparison includes edits by anyone working in that folder during the turn. Use separate worktrees for parallel tasks. Checkpoints cover existing tracked UTF-8 text files under the attached folder, up to 512 KiB and 5,000 lines per file, 5,000 files and 24 MiB of contents per snapshot side. They skip new, removed, binary, linked and untracked files. They cannot undo commands, permission changes or other effects outside file contents.
 

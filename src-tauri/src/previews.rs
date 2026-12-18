@@ -49,16 +49,35 @@ fn server(command: &str) -> bool {
     let name = |s: &str| s.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
     let exe = name(args.next().unwrap_or(""));
     let program = if matches!(exe.as_str(), "node" | "nodejs" | "bun" | "deno") {
-        name(args.next().unwrap_or(""))
+        let path = args.next().unwrap_or("");
+        if matches!(exe.as_str(), "node" | "nodejs")
+            && (path == "apps/frappe/socketio.js" || path.ends_with("/apps/frappe/socketio.js")) {
+            return true;
+        }
+        name(path)
     } else if exe.starts_with("python") && exe[6..].chars().all(|c| c.is_ascii_digit() || c == '.') {
-        return match args.next() {
-            Some("-m") => matches!(args.next(), Some("http.server" | "uvicorn")),
-            Some(path) if name(path) == "manage.py" => args.next() == Some("runserver"),
-            Some(path) => name(path) == "uvicorn",
-            None => false,
-        };
+        match args.next() {
+            Some("-m") => match args.next() {
+                Some("http.server" | "uvicorn") => return true,
+                Some("frappe.utils.bench_helper") => {
+                    return match args.next() {
+                        Some("frappe") => args.next() == Some("serve"),
+                        Some("serve") => true,
+                        _ => false,
+                    };
+                }
+                Some("gunicorn") => "gunicorn".to_string(),
+                _ => return false,
+            },
+            Some(path) if name(path) == "manage.py" => return args.next() == Some("runserver"),
+            Some(path) if matches!(name(path).as_str(), "uvicorn" | "bench" | "gunicorn") => name(path),
+            _ => return false,
+        }
     } else { exe };
     match program.as_str() {
+        "bench" => args.next() == Some("serve"),
+        "gunicorn" => args.any(|arg| arg == "frappe.app:application"),
+        "gunicorn:" => args.next() == Some("master") && args.next() == Some("[frappe.app:application]"),
         "vite" | "vite.js" | "next-server" | "webpack-dev-server" | "http-server" | "uvicorn" | "parcel" | "serve" => true,
         "next" | "astro" | "nuxt" | "nuxi" | "svelte-kit" => matches!(args.next(), Some("dev" | "start" | "preview")),
         _ => false,
@@ -189,6 +208,30 @@ mod tests {
         tree.insert(3, (1, "new".into()));
         assert!(owner_of(3, &tree, &roots).is_none());
         assert!(owner_of(6, &tree, &roots).is_none());
+    }
+
+    #[test]
+    fn bench_web_and_socketio_listeners_only() {
+        for cmd in [
+            "bench serve --port 8000",
+            "python3 /opt/homebrew/bin/bench serve",
+            "/bench/env/bin/python -m frappe.utils.bench_helper frappe serve --port 8000",
+            "python3.13 -m frappe.utils.bench_helper serve",
+            "python /bench/env/bin/gunicorn -b 127.0.0.1:8000 frappe.app:application",
+            "gunicorn: master [frappe.app:application]",
+            "/opt/homebrew/bin/node apps/frappe/socketio.js",
+            "node /bench/apps/frappe/socketio.js",
+        ] {
+            assert!(server(cmd), "{cmd}");
+        }
+        for cmd in [
+            "bench start", "honcho start", "bench worker --queue short",
+            "python -m frappe.utils.bench_helper frappe worker", "python -m other serve",
+            "gunicorn other:app", "gunicorn: worker [frappe.app:application]",
+            "node apps/other/socketio.js", "node notapps/frappe/socketio.js",
+        ] {
+            assert!(!server(cmd), "{cmd}");
+        }
     }
 
     #[test]
