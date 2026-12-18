@@ -209,18 +209,16 @@ const assert = require("node:assert/strict");
     await checkDropdown(mode);
     const fieldActions = [button("Attach or schedule"), button("Send message")];
     if (await button("Dictate").count()) fieldActions.push(button("Dictate"));
-    for (const row of [fieldActions, [mode, modelButton]]) {
-      const bounds = await Promise.all(row.map((el) => el.boundingBox()));
-      for (const rect of bounds) {
-        assert.equal(rect.height, bounds[0].height);
-        assert.equal(rect.y, bounds[0].y);
-      }
+    const actionBounds = await Promise.all([...fieldActions, mode, modelButton].map(el => el.boundingBox()));
+    for (const rect of actionBounds) {
+      assert.equal(rect.height, actionBounds[0].height);
+      assert.equal(rect.y, actionBounds[0].y);
     }
     const field = await page.locator(".chat-composer").boundingBox();
     const controls = await page.locator(".composer-controls").boundingBox();
-    assert.equal(field.height, 44);
+    assert.equal(field.height, 84);
     assert.equal(controls.height, 40);
-    assert.equal(controls.y, field.y + field.height);
+    assert.equal(controls.y + controls.height, field.y + field.height - 1);
     const modelMenu = page.getByRole("group", { name: "Model and reasoning" });
     const connection = modelMenu.getByRole("combobox", { name: "Connection" });
     await modelButton.getByText("Codex", { exact: true }).waitFor();

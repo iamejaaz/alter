@@ -44,7 +44,7 @@ Use **Cmd F** to find text in the current chat. Enter moves forward, Shift Enter
 
 ## Modes
 
-The composer has a mode menu. It is a global setting and applies to the next turn of any chat.
+The mode menu sits beside the attachment button below the message field. It is a global setting and applies to the next turn of any chat.
 
 | Mode | HTTP connections | Claude Code | Codex |
 | --- | --- | --- | --- |
