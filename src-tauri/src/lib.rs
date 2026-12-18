@@ -1075,6 +1075,7 @@ fn replace_storage_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), Stri
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or("Missing storage directory")?)
         .map_err(|e| e.to_string())?;
     tmp.write_all(bytes).map_err(|e| e.to_string())?;
+    tmp.as_file().sync_all().map_err(|e| e.to_string())?;
     tmp.persist(path).map_err(|e| e.to_string())?;
     Ok(())
 }
