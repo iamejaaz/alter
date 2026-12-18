@@ -130,6 +130,7 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
 
   const start = async () => {
     const id = ++session.current;
+    release();
     setProblem(null);
     setState("starting");
     try {
@@ -145,11 +146,20 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
       void loadDevices();
       const ctx = new AudioContext(IS_MAC ? undefined : { sampleRate: speechRate });
       audio.current.ctx = ctx;
+      const abandon = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        void ctx.close().catch(() => {});
+        if (audio.current?.stream === stream) audio.current = null;
+      };
       if (ctx.state === "suspended") await ctx.resume();
-      if (session.current !== id) return;
+      if (session.current !== id) return abandon();
       if (IS_MAC) {
         await invoke("dictation_start", { sampleRate: ctx.sampleRate });
-        if (session.current !== id) return;
+        if (session.current !== id) {
+          abandon();
+          void invoke("dictation_stop", { cancel: true });
+          return;
+        }
       } else if (ctx.sampleRate !== speechRate) {
         throw new Error("This microphone does not support 16 kHz recording.");
       }
