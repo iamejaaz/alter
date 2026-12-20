@@ -102,7 +102,7 @@ export default function Sidebar({
   onToggleMute,
   onOpenRuns,
 }: Props) {
-  const { width: listWidth, startDrag: startListDrag } = useSideWidth("alter.sidebarWidth", 272, 220, 440, "left");
+  const { width: listWidth, separator } = useSideWidth("alter.sidebarWidth", 272, 220, 440, "left");
   const navRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const nav = navRef.current;
@@ -507,8 +507,8 @@ export default function Sidebar({
   );
 
   return (
-    <aside style={hidden ? { display: "none" } : { width: listWidth }} aria-label="Chat sidebar" className="chat-list relative pr-1 shrink-0 flex flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
-      <div onPointerDown={startListDrag} title="Drag to resize" className="absolute right-0 top-0 z-10 h-full w-1 cursor-col-resize touch-none" />
+    <aside style={hidden ? { display: "none" } : { width: listWidth }} aria-label="Chat sidebar" className="chat-list relative pr-2 min-w-[220px] flex flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
+      <div {...separator} aria-label="Resize chat list" className="pane-grip right-0" />
       <div data-tauri-drag-region className="h-[var(--header-height)] shrink-0 flex items-center justify-center px-4">
         <div className="flex items-center gap-2 pointer-events-none">
           <Logo size={18} />

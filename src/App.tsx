@@ -3515,7 +3515,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       />
 
       <main
-        className="relative flex-1 flex flex-col min-w-0"
+        className="relative flex-[1_0_360px] flex flex-col min-w-[360px]"
         onDragEnter={(e) => {
           if (!Array.from(e.dataTransfer.types).includes("Files")) return;
           e.preventDefault();

@@ -243,11 +243,17 @@ input {
   color: var(--txt);
 }
 
-@media (max-width: 850px) {
-  .alter-shell main + aside {
-    min-width: 0;
-    width: 42%;
-  }
+.pane-grip {
+  position: absolute;
+  inset-block: 0;
+  z-index: 10;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.pane-grip:is(:hover, :focus-visible, :active) {
+  background: linear-gradient(var(--txt-dim), var(--txt-dim)) center / 2px 100% no-repeat;
 }
 
 .chat-match {
@@ -372,6 +378,12 @@ input {
   }
   .browser-controls input + button {
     margin-left: auto;
+  }
+}
+
+@container (max-width: 20rem) {
+  .browser-destination {
+    display: none;
   }
 }
 

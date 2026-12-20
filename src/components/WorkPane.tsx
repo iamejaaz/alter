@@ -59,7 +59,7 @@ export default function WorkPane({ prs, cwd, edits, checkpoints, onComment, onCl
     window.addEventListener("focus", refresh);
     return () => { live = false; window.removeEventListener("focus", refresh); };
   }, [cwd, edits, project]);
-  const { width, startDrag } = useSideWidth("alter.tasksWidth", 320, 240, 480);
+  const { width, separator } = useSideWidth("alter.tasksWidth", 320, 240, 480);
   if (history) return <RunsPanel {...history} />;
   if (project && cwd) return <ProjectPane cwd={cwd} file={project.file} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} />;
   return (
@@ -71,10 +71,10 @@ export default function WorkPane({ prs, cwd, edits, checkpoints, onComment, onCl
         event.preventDefault();
         onClose();
       }}
-      className="relative flex shrink-0 flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]"
+      className="relative flex min-w-[240px] flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]"
       style={{ width, maxWidth: "50%" }}
     >
-      <div onPointerDown={startDrag} title="Drag to resize" className="absolute left-0 top-0 z-10 h-full w-1.5 -translate-x-1/2 cursor-col-resize" />
+      <div {...separator} aria-label="Resize work" className="pane-grip left-0 -translate-x-1/2" />
       <div className="flex h-[var(--header-height)] shrink-0 items-center gap-2 border-b border-[var(--bd-soft)] pl-4 pr-2" data-tauri-drag-region>
         <h2 className="min-w-0 flex-1 truncate text-[length:var(--type-ui)] leading-5 font-medium text-[var(--txt)]">Work</h2>
         <PanelClose label="Close work" onClose={onClose} />

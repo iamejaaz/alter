@@ -224,9 +224,10 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
           disabled={!shot || !/^https?:/.test(shot.url)}
           onClick={() => shot && void act("open_external", { url: shot.url })}
           className="h-7 rounded-md px-2 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] disabled:opacity-50"
+          aria-label="Open in browser"
           title="Open this page in your default browser. The agent keeps using its own browser."
         >
-          Open in browser
+          Open<span className="browser-destination"> in browser</span>
         </button>
         <PanelClose onClose={onClose} label="Close browser pane" hint="Close the browser. If a chat is still running, it closes when the chat is done." />
       </div>

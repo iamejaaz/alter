@@ -11,15 +11,17 @@ export default function ResizablePane({ name, className, children }: {
   useLayoutEffect(() => {
     const panel = pane.current!;
     const main = panel.parentElement!.querySelector("main")!;
-    const measure = () => setAvailable(Math.round(panel.getBoundingClientRect().right - main.getBoundingClientRect().left));
+    const measure = () => setAvailable(Math.round(window.innerWidth - main.getBoundingClientRect().left));
     const observer = new ResizeObserver(measure);
     observer.observe(main);
-    observer.observe(panel);
+    const sidebar = panel.parentElement!.querySelector(".chat-list");
+    if (sidebar) observer.observe(sidebar);
+    observer.observe(panel.closest(".alter-shell") ?? panel);
     measure();
     return () => observer.disconnect();
   }, []);
   const min = Math.min(300, Math.floor(available * 0.45));
-  const max = Math.max(min, available - 340);
+  const max = Math.max(min, available - 360);
   const clamp = (n: number) => Math.max(min, Math.min(max, Math.round(n)));
   const width = clamp(preferred || available * 0.5);
   const save = (value: number) => {

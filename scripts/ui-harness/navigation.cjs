@@ -94,7 +94,27 @@ const assert = require("node:assert/strict");
     const work = page.getByRole("complementary", { name: "Work" });
     await work.waitFor();
     await resize(work, page.viewportSize().width - 380, 380);
-    await resize(work, page.viewportSize().width - 320, 320);
+    const workGrip = work.getByRole("separator", { name: "Resize work" });
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await handle.press("End");
+    await workGrip.press("End");
+    for (const width of [1200, 1024, 720, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForFunction(w => (document.querySelector(".chat-list").offsetWidth === 0) === (w < 1024), width);
+      const main = await page.locator("main").boundingBox();
+      assert.ok(main.width >= 360);
+      assert.ok(await button("Send message").evaluate(el => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }));
+    }
+    assert.equal((await sidebar.boundingBox()).width, 440);
+    assert.equal((await work.boundingBox()).width, 480);
+    await handle.press("Enter");
+    await workGrip.press("Enter");
+    assert.equal((await sidebar.boundingBox()).width, 272);
+    assert.equal((await work.boundingBox()).width, 320);
+    await page.setViewportSize({ width: 1200, height: 800 });
     await page.keyboard.press("Meta+n");
     await selectedConnection("conn-api");
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("alter.settings")).defaultConnectionId), "conn-api");

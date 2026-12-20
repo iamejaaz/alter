@@ -49,7 +49,7 @@ export default function RunsPanel({
   onOpenRoutines,
   onClose,
 }: Props) {
-  const { width, startDrag } = useSideWidth("alter.runsWidth", 250, MIN_W, MAX_W);
+  const { width, separator } = useSideWidth("alter.runsWidth", 250, MIN_W, MAX_W);
 
   const rows = runs.map((c) => ({ run: c, status: statusOf(c, streamingIds.includes(c.id)) }));
   const groups = [
@@ -60,14 +60,11 @@ export default function RunsPanel({
 
   return (
     <aside
-      className="relative shrink-0 flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]"
+      className="relative min-w-[220px] flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]"
       style={{ width, maxWidth: "42%" }}
     >
       <div
-        onPointerDown={startDrag}
-        className="absolute left-0 top-0 z-10 h-full w-1.5 -translate-x-1/2 cursor-col-resize"
-        title="Drag to resize"
-      />
+        {...separator} aria-label="Resize runs" className="pane-grip left-0 -translate-x-1/2" />
       <div className="flex h-12 shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] pl-4 pr-2">
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--txt)]">{routine.name}</span>
         <button
