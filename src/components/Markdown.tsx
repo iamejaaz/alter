@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import { setupCopyIcon } from "./CopyButton";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
@@ -61,7 +61,7 @@ function Markdown({ text }: { text: string }) {
     });
   }, [html]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
     try {

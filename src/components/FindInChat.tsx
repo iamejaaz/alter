@@ -22,8 +22,9 @@ function messageMatch(el: HTMLElement, term: string) {
   return [];
 }
 
-export default function FindInChat({ container, onClose }: {
+export default function FindInChat({ container, onSearch, onClose }: {
   container: RefObject<HTMLDivElement>;
+  onSearch: () => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -78,7 +79,12 @@ export default function FindInChat({ container, onClose }: {
       }}>
       <IconSearch />
       <input aria-label="Find in chat" autoFocus type="text" placeholder="Find in chat" value={query}
-        onChange={(e) => { setQuery(e.target.value); setIndex(0); }}
+        onChange={(e) => {
+          const value = e.target.value;
+          if (value.trim()) onSearch();
+          setQuery(value);
+          setIndex(0);
+        }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.key !== "Enter") return;
           event.preventDefault();

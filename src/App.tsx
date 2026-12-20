@@ -126,6 +126,8 @@ type TurnOutcome = "finished" | "stopped" | "limited" | "failed";
 
 const plainReply = (m: Message) => m.role === "assistant" && !m.peer && !m.handoff && !m.summary && !m.needsClaudeCode && !m.sentTo;
 
+const historyPageSize = 80;
+
 function groupMessages(messages: Message[], streaming = false): RenderItem[] {
   const items: RenderItem[] = [];
   let steps: string[] = [];
@@ -603,7 +605,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [showPalette, setShowPalette] = useState(false);
   const [quickSwitch, setQuickSwitch] = useState(false);
   const [finding, setFinding] = useState(false);
-  const scrollPositions = useRef(new Map<string, number>());
+  const scrollPositions = useRef(new Map<string, { top: number; start: number }>());
+  const [historyPage, setHistoryPage] = useState<{ chat: string; start: number }>();
   const recentChats = useRef<string[]>([]);
   const showCommands = (chatsOnly = false) => {
     setQuickSwitch(chatsOnly);
@@ -637,6 +640,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     liveRun.model === settings.model && liveRun.mode === (settings.mode ?? "auto") &&
     !attachments.length && !editAt && !active?.queue?.some(q => !q.autoFixPr) && !active?.peer;
   const renderItems = useMemo(() => active ? groupMessages(active.messages, activeStreaming) : [], [active?.messages, activeStreaming]);
+  const latestStart = Math.max(0, renderItems.length - historyPageSize);
+  const historyStart = Math.min(latestStart, historyPage?.chat === draftKey
+    ? historyPage.start : scrollPositions.current.get(draftKey)?.start ?? latestStart);
+  const earlierRef = useRef<HTMLButtonElement>(null);
+  const loadEarlier = (start: number) => {
+    const el = scrollRef.current;
+    if (!el || historyStart === start) return;
+    const anchor = earlierRef.current?.nextElementSibling;
+    const top = anchor?.getBoundingClientRect().top;
+    atBottomRef.current = el.scrollHeight - el.clientHeight - el.scrollTop < 50;
+    flushSync(() => setHistoryPage({ chat: draftKey, start }));
+    if (anchor?.isConnected && top !== undefined && !atBottomRef.current) {
+      el.scrollTop += anchor.getBoundingClientRect().top - top;
+    }
+  };
   useEffect(() => {
     if (active && activeProjectId && sidebarProject(active, projects)?.id !== activeProjectId) {
       setActiveProjectId(null);
@@ -1118,7 +1136,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     delete draftsRef.current[next];
     restoreDraft(saved);
     setSelMenu(null);
-    const top = scrollPositions.current.get(next);
+    const top = scrollPositions.current.get(next)?.top;
+    setHistoryPage(undefined);
     atBottomRef.current = top === undefined;
     const el = scrollRef.current;
     if (el) {
@@ -1128,8 +1147,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [draftKey]);
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (el && atBottomRef.current) el.scrollTop = el.scrollHeight;
-  }, [active?.messages]);
+    if (el && atBottomRef.current) {
+      if (!finding && historyPage) setHistoryPage(undefined);
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [active?.messages, historyStart, finding]);
 
   const updateConversation = (id: string, fn: (c: Conversation) => Conversation) => {
     setConversations((prev) => prev.map((c) => (c.id === id ? fn(c) : c)));
@@ -3636,7 +3658,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             ? { behavior: "allow", updatedInput: ask.input }
             : { behavior: "deny", message: "Denied from paired device." })}
           onClose={() => setSharing(undefined)} />}
-        {finding && active && view === "chat" && <FindInChat container={scrollRef} onClose={() => {
+        {finding && active && view === "chat" && <FindInChat container={scrollRef} onSearch={() => loadEarlier(0)} onClose={() => {
           setFinding(false);
           composerRef.current?.focus({ preventScroll: true });
         }} />}
@@ -3656,8 +3678,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
             atBottomRef.current = gap < 50;
             if (activeId) {
-              if (atBottomRef.current) scrollPositions.current.delete(activeId);
-              else scrollPositions.current.set(activeId, el.scrollTop);
+              if (atBottomRef.current) {
+                scrollPositions.current.delete(activeId);
+                if (!finding) setHistoryPage(undefined);
+              } else {
+                scrollPositions.current.set(activeId, { top: el.scrollTop, start: historyStart });
+                if (historyPage?.chat !== activeId || historyPage.start !== historyStart)
+                  setHistoryPage({ chat: activeId, start: historyStart });
+              }
             }
             setFarFromBottom(!atBottomRef.current);
           }}
@@ -3709,7 +3737,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 </div>
               )}
             <div className="chat-flow mx-auto">
-              {renderItems.map((item) =>
+              {historyStart > 0 && (
+                <button ref={earlierRef} type="button" className="mx-auto block rounded-lg px-3 py-2 text-sm text-[var(--txt-dim)] hover:bg-[var(--panel)] hover:text-[var(--txt)]" onClick={() => loadEarlier(Math.max(0, historyStart - historyPageSize))}>
+                  Show earlier messages
+                </button>
+              )}
+              {renderItems.slice(historyStart).map((item) =>
                 item.kind === "tools" ? (
                   <ToolSteps key={item.key} lines={item.lines} live={item.live} start={item.start} end={item.end} />
                 ) : item.kind === "stopped" ? (
@@ -3999,7 +4032,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   const el = scrollRef.current;
                   if (!el) return;
                   atBottomRef.current = true;
-                  el.scrollTo({ top: el.scrollHeight, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+                  const instant = latestStart > 0 || activeStreaming || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                  el.scrollTo({ top: el.scrollHeight, behavior: instant ? "instant" : "smooth" });
                 }}
                 className="absolute -top-11 left-1/2 z-10 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-[var(--bd)] bg-[var(--panel)] text-sm text-[var(--txt-dim)] shadow-md hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
                 title="Scroll to the latest message"

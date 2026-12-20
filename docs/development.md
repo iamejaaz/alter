@@ -120,6 +120,8 @@ Run `node scripts/ui-harness/project-pane.cjs` for diff comments, terminal input
 
 Run `node scripts/ui-harness/chat-drafts.cjs` to check chat switching, edit cancellation, queued attachments and scheduled messages. The test holds the sample reply open until the queued attachment is visible and the user has switched chats.
 
+Run `node scripts/ui-harness/long-history.cjs` in WebKit for a 1,000-message sample with code blocks. It measures opening and typing, checks scrolling during a streamed answer, then checks paging and full-history search.
+
 Run `node scripts/ui-harness/long-session.cjs` with `playwright-core` and WebKit installed to simulate 125 file reads, an interrupted reply and repeated provider failures. It verifies that recovery keeps the partial answer, avoids extra reads, opens the browser pane on an API browser call and shows an error after two failed retries. The test uses disposable sample data.
 
 Run `node scripts/ui-harness/navigation.cjs` with `playwright-core` and its WebKit browser installed to check rail navigation, routine drafts, project folders, chat menu alignment, retired review settings and narrow split views. It checks keyboard project filtering, custom model names, disabled options and nested menu dismissal. It also measures dropdown arrow insets, composer button heights, sidebar columns, tab and switch alignment, weekday widths, interval fields and panel controls. It checks code block height, copy feedback and slash suggestions as well. The narrow pass uses the minimum 720 × 560 window at Extra large text size. It uses disposable sample data and closes its own Vite server and browser.
