@@ -47,7 +47,7 @@ export interface PlanItem {
 
 export interface Conversation {
   worktree?: { source: string; branch: string };
-  activeRun?: { id: string; start: number; mode: Mode; retry: boolean; connection?: string; model: string; folder?: string; waiting?: boolean };
+  activeRun?: { id: string; start: number; mode: Mode; retry: boolean; connection?: string; model: string; folder?: string; checkpointId?: string; waiting?: boolean };
   taskSnapshot?: { runId: string; tasks: import("./api").AgentRun[]; cleared?: [string, string][] };
   bridge?: { room: string; other: string };
   followUps?: { id: string; runId: string; text: string; quote?: string; createdAt: number; uncertain?: boolean }[];

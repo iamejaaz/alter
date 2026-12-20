@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import Companion from "./components/Companion";
 import { reconcileReplay } from "./lib/reconcileReplay";
 import { activityLabel, stepSummary } from "./lib/activity";
@@ -1660,7 +1661,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     };
     setJobs((j) => ({ ...j, [convId!]: { since: j[convId!]?.since ?? startedAt } }));
     let outcome: TurnOutcome = "failed";
-    let checkpointId: string | undefined;
+    let checkpointId = restore?.checkpointId;
     const endStream = async () => {
       if (checkpointId && workDir) {
         try {
@@ -1743,6 +1744,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         checkpoints.on(workDir, !!destination?.worktree) && !controller.signal.aborted) {
       try {
         checkpointId = await invoke<string>("checkpoint_start", { cwd: workDir });
+        if (isLocalAgentUrl(settings.baseUrl)) {
+          flushSync(() => updateConversation(convId!, c => c.activeRun?.id === runId
+            ? { ...c, activeRun: { ...c.activeRun, checkpointId } }
+            : c));
+          await storage.saveBeforeRestart();
+        }
       } catch (e) {
         const reason = `Could not start checkpoint. ${String(e)} Turn off checkpoints in the folder menu to continue without one.`;
         setConvError(convId, reason);
