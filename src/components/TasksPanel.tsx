@@ -1,3 +1,4 @@
+import WorkSection from "./WorkSection";
 import { useState } from "react";
 import type { AgentRun } from "../lib/api";
 import { IconCheck, IconChevronRight, IconClose } from "./Icons";
@@ -135,26 +136,21 @@ export default function TasksPanel({ tasks, onClear, onStop, onMessage }: {
       const items = tasks.filter(task => task.status === status);
       if (!items.length) return null;
       return (
-        <section key={status} className="mb-3 last:mb-0">
-          <div className="flex min-h-7 items-center justify-between gap-1 pl-2 pr-1 text-[length:var(--type-meta)] leading-5 font-medium text-[var(--txt-dim)]">
-            <h3 className="flex items-center gap-2">
-              {label} <span className="tabular-nums text-[var(--txt-faint)]">{items.length}</span>
-            </h3>
-            {status !== "running" && (
-              <button
-                type="button"
-                aria-label={`Clear ${status} tasks`}
-                onClick={() => onClear(items)}
-                className="h-7 rounded-md px-1.5 hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
-              >
-                Clear
-              </button>
-            )}
-          </div>
+        <WorkSection key={status} label={label} count={items.length}
+          action={status !== "running" && (
+            <button
+              type="button"
+              aria-label={`Clear ${status} tasks`}
+              onClick={() => onClear(items)}
+              className="h-7 rounded-md px-1.5 hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+            >
+              Clear
+            </button>
+          )}>
           <ul>{items.map(task => (
             <Task key={task.id} task={task} onStop={onStop} onMessage={onMessage} expanded={expanded.has(task.id)} onToggle={() => toggle(task.id)} onClear={onClear} />
           ))}</ul>
-        </section>
+        </WorkSection>
       );
     })}
   </>;

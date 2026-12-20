@@ -133,6 +133,13 @@ export const IconSidebar = () => (
   </svg>
 );
 
+export const IconWork = () => (
+  <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" {...s} strokeWidth={1.5}>
+    <rect x="2" y="3" width="16" height="14" rx="3" />
+    <path d="M13 6v8" />
+  </svg>
+);
+
 export const IconGlobe = () => (
   <svg viewBox="0 0 24 24" className="h-4 w-4" {...s} strokeWidth={1.8}>
     <circle cx="12" cy="12" r="9" />

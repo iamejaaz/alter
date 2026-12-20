@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { IconChevronRight } from "./Icons";
 import { Checkpoints } from "./Checkpoints";
 import Previews from "./Previews";
-import PanelClose from "./PanelClose";
+import WorkSection, { WorkChat } from "./WorkSection";
 import PrChips from "./PrChips";
 import TasksPanel from "./TasksPanel";
 import ProjectPane from "./ProjectPane";
@@ -31,6 +31,7 @@ export function useWorkPanels() {
 }
 
 interface Props extends ComponentProps<typeof TasksPanel> {
+  chatKey: string;
   prs: ComponentProps<typeof PrChips>;
   cwd: string | null;
   edits?: string[];
@@ -44,7 +45,7 @@ interface Props extends ComponentProps<typeof TasksPanel> {
 
 const entry = "w-full rounded-lg p-2 text-left text-[length:var(--type-ui)] leading-5 hover:bg-[var(--panel)]";
 
-export default function WorkPane({ prs, cwd, edits, checkpoints, onComment, onClose, routine, onRuns, history, ...tasks }: Props) {
+export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onClose, routine, onRuns, history, ...tasks }: Props) {
   const [project, setProject] = useState<{ file?: string }>();
   const [files, setFiles] = useState<string[]>([]);
   useEffect(() => {
@@ -71,33 +72,35 @@ export default function WorkPane({ prs, cwd, edits, checkpoints, onComment, onCl
         event.preventDefault();
         onClose();
       }}
-      className="relative flex min-w-[240px] flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]"
+      tabIndex={-1}
+      className="relative flex min-w-[240px] flex-col bg-[var(--bg)]"
       style={{ width, maxWidth: "50%" }}
     >
       <div {...separator} aria-label="Resize work" className="pane-grip left-0 -translate-x-1/2" />
-      <div className="flex h-[var(--header-height)] shrink-0 items-center gap-2 border-b border-[var(--bd-soft)] pl-4 pr-2" data-tauri-drag-region>
-        <h2 className="min-w-0 flex-1 truncate text-[length:var(--type-ui)] leading-5 font-medium text-[var(--txt)]">Work</h2>
-        <PanelClose label="Close work" onClose={onClose} />
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        {tasks.tasks.length ? <TasksPanel {...tasks} /> : <p className="p-2 text-[length:var(--type-meta)] leading-5 text-[var(--txt-dim)]">No background tasks</p>}
-        {routine && <button className={entry} onClick={onRuns}>Runs · {routine}</button>}
-        {prs.keys.length ? <PrChips {...prs} /> : <p className="p-2 text-[length:var(--type-meta)] leading-5 text-[var(--txt-dim)]">No pull requests</p>}
-        {prs.monitor.chatId && <Previews convId={prs.monitor.chatId} />}
-        {files.length > 0 && <section aria-label="Changed files" className="mb-3">
-          <h3 className="border-b border-[var(--bd-soft)] px-2 py-1.5 text-[length:var(--type-meta)] leading-5 font-medium text-[var(--txt-dim)]">Changed files · {files.length}</h3>
-          {files.map(file => <button key={file} className={entry + " [overflow-wrap:anywhere]"} onClick={() => setProject({ file })}>{file}</button>)}
-        </section>}
-        {checkpoints && <Checkpoints {...checkpoints} />}
-        {cwd && (
-          <button
-            className="flex w-full items-center justify-between gap-2 rounded-lg p-2 text-left text-[length:var(--type-meta)] leading-5 font-medium text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
-            onClick={() => setProject({})}
-          >
-            Project changes and terminal
-            <span aria-hidden className="shrink-0"><IconChevronRight /></span>
-          </button>
-        )}
+      <div className="h-[var(--header-height)] shrink-0" data-tauri-drag-region />
+      <div className="min-h-0 overflow-y-auto p-2">
+        <WorkChat.Provider value={chatKey}>
+          <div className="work-card">
+            <TasksPanel {...tasks} />
+            {routine && <button className={entry} onClick={onRuns}>Runs · {routine}</button>}
+            {prs.keys.length > 0 && <PrChips {...prs} />}
+            {prs.monitor.chatId && <Previews convId={prs.monitor.chatId} />}
+            {files.length > 0 && <WorkSection label="Changed files" count={files.length}>
+              {files.map(file => <button key={file} className={entry + " [overflow-wrap:anywhere]"} onClick={() => setProject({ file })}>{file}</button>)}
+            </WorkSection>}
+            {checkpoints && <Checkpoints {...checkpoints} />}
+            {cwd && (
+              <button
+                className="flex w-full items-center justify-between gap-2 rounded-lg p-2 text-left text-[length:var(--type-meta)] leading-5 font-medium text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+                onClick={() => setProject({})}
+              >
+                Project changes and terminal
+                <span aria-hidden className="shrink-0"><IconChevronRight /></span>
+              </button>
+            )}
+            <p className="only:block hidden px-1.5 py-3 text-[var(--txt-dim)]">No activity in this chat yet</p>
+          </div>
+        </WorkChat.Provider>
       </div>
     </aside>
   );

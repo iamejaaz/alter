@@ -1,3 +1,4 @@
+import WorkSection from "./WorkSection";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { IconArrowUp, IconChevronRight, IconClose } from "./Icons";
@@ -164,8 +165,7 @@ export default function PrChips({
   const hidden = keys.length - visible.length;
 
   return (
-    <section aria-label="Pull requests" className="mb-3 flex flex-col divide-y divide-[var(--bd-soft)] text-[length:var(--type-meta)] leading-5">
-      <h3 className="px-2 py-1.5 font-medium text-[var(--txt-dim)]">Pull requests · {keys.length}</h3>
+    <WorkSection label="Pull requests" count={keys.length} divided>
       {visible.map((key) => {
         const p = byKey.get(key);
         const branch = key === branchKey && <span className="text-xs text-[var(--txt-dim)]">This branch</span>;
@@ -318,6 +318,6 @@ export default function PrChips({
           {expanded ? "Show less" : `Show ${hidden} more`}
         </button>
       )}
-    </section>
+    </WorkSection>
   );
 }

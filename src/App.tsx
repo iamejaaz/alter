@@ -29,7 +29,7 @@ import { contextWindowFor, fmtTokens } from "./lib/models";
 import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
-import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconEye, IconFolder, IconGlobe, IconPaperclip, IconPencil, IconPlus } from "./components/Icons";
+import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconEye, IconFolder, IconGlobe, IconWork, IconPaperclip, IconPencil, IconPlus } from "./components/Icons";
 
 const compactAction = "grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
 
@@ -3591,27 +3591,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             <IconFolder /><span className="truncate">{cwd.split("/").pop()}</span>
           </span>}
           <div className="flex-1" />
-          {hasPanel && (
-            <button
-              type="button"
-              ref={panelToggle}
-              aria-label="Work"
-              aria-controls={workOpen ? "background-tasks" : undefined}
-              aria-expanded={workOpen}
-              title={runningTasks ? `${runningTasks} running · Open Work for details` : "Show or hide work for this chat"}
-              onClick={event => {
-                showWork(!workOpen);
-                if (!workOpen && event.detail === 0) {
-                  requestAnimationFrame(() => document.querySelector<HTMLButtonElement>("#background-tasks button")?.focus());
-                }
-              }}
-              className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[0.8125rem] font-medium text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:bg-[var(--panel-2)] aria-expanded:text-[var(--txt)]"
-            >
-              {!workOpen && runningTasks > 0 && <span role="status" aria-label={`${runningTasks} running`}
-                className="h-2 w-2 rounded-full bg-indigo-500 motion-safe:animate-pulse" />}
-              Work
-            </button>
-          )}
           {settings.agentBrowser !== false && (
             <button
               onClick={() => {
@@ -3627,6 +3606,27 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               aria-label="Browser"
             >
               <span aria-hidden="true"><IconGlobe /></span>
+            </button>
+          )}
+          {hasPanel && (
+            <button
+              type="button"
+              ref={panelToggle}
+              aria-label="Work"
+              aria-controls={workOpen ? "background-tasks" : undefined}
+              aria-expanded={workOpen}
+              title={workOpen ? "Hide Work" : runningTasks ? `${runningTasks} running · Open Work for details` : "Show Work"}
+              onClick={event => {
+                showWork(!workOpen);
+                if (!workOpen && event.detail === 0) {
+                  requestAnimationFrame(() => document.getElementById("background-tasks")?.focus({ preventScroll: true }));
+                }
+              }}
+              className="work-toggle relative grid h-8 w-8 shrink-0 place-items-center rounded-full text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:text-[var(--txt)]"
+            >
+              {!workOpen && runningTasks > 0 && <span role="status" aria-label={`${runningTasks} running`}
+                className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-indigo-500 motion-safe:animate-pulse" />}
+              <IconWork />
             </button>
           )}
         </header>
@@ -4627,7 +4627,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       </main>
 
       {(workOpen || selectedRoutine) && (
-        <WorkPane key={JSON.stringify([draftKey, cwd, runsRoutineId])} cwd={cwd} tasks={tasks} onClear={clearTasks}
+        <WorkPane chatKey={draftKey} key={JSON.stringify([draftKey, cwd, runsRoutineId])} cwd={cwd} tasks={tasks} onClear={clearTasks}
           edits={active?.edits?.folder === cwd ? active.edits.files : undefined}
           checkpoints={active && cwd ? {
             runs: checkpoints.runs.filter(run => run.chat === active.id && run.folder === cwd),

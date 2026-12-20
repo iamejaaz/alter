@@ -1,3 +1,4 @@
+import WorkSection from "./WorkSection";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -72,9 +73,8 @@ export default function Previews({ convId }: { convId: string }) {
     };
   }, [convId, revision]);
   if (!servers.length) return null;
-  return <section aria-label="Previews" className="mb-3 text-[length:var(--type-meta)] leading-5">
-    <h3 className="border-b border-[var(--bd-soft)] px-2 py-1.5 font-medium text-[var(--txt-dim)]">Previews · {servers.length}</h3>
+  return <WorkSection label="Previews" count={servers.length}>
     <ul>{servers.map(server => <Preview key={`${server.pid}:${server.started}:${server.port}`}
       server={server} convId={convId} refresh={() => setRevision(v => v + 1)} />)}</ul>
-  </section>;
+  </WorkSection>;
 }

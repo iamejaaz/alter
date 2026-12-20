@@ -75,7 +75,8 @@ const turn = [
     const box = page.getByLabel("Message Alter", { exact: true });
     await box.fill("Review keyboard navigation and run the tests.");
     await box.press("Enter");
-    assert.equal(await tasks.textContent(), "Work");
+    assert.equal(await tasks.textContent(), "");
+    assert.equal(await tasks.locator("svg").count(), 1);
     assert.equal(await tasks.getAttribute("aria-expanded"), "true");
     await pane.getByText("Waiting for system load to drop", { exact: true }).waitFor();
     assert.equal(await page.locator("main").getByText("Waiting for system load to drop").count(), 0);
@@ -95,7 +96,7 @@ const turn = [
     await button("Clear failed tasks").click();
     assert.equal(await pane.getByText("Check the configuration").count(), 0);
     assert(await pane.getByText("Check output", { exact: true }).isVisible());
-    await button("Close work").click();
+    await button("Work").click();
     await pane.waitFor({ state: "hidden" });
     assert.equal(await page.locator("main").getByText("Check output", { exact: true }).count(), 0);
     await tasks.getByLabel("1 running").waitFor();
@@ -129,7 +130,7 @@ const turn = [
     assert(Math.abs(main.x + main.width - panel.x) < 1);
     assert(panel.x + panel.width <= 721);
     assert(await box.isVisible());
-    await button("Close work").click();
+    await button("Work").click();
     await pane.waitFor({ state: "hidden" });
     await tasks.click();
     await pane.waitFor();

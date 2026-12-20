@@ -41,6 +41,7 @@ const assert = require("node:assert/strict");
     const sidebar = page.getByLabel("Chat sidebar");
     const origin = sidebar.getByText("Fix the login redirect", { exact: true });
     const button = name => page.getByRole("button", { name, exact: true });
+    if (await sidebar.isHidden()) await button("Work").click();
     await origin.click();
     await button("Show more").waitFor();
     await page.keyboard.press("Control+f");
