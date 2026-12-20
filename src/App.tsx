@@ -421,6 +421,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     void answerAsk(cid, ask, response);
     setAsks(a => ({ ...a, [cid]: (a[cid] ?? []).filter(x => x !== ask) }));
   }
+  const snoozedAsks = useRef(new WeakSet<ToolAsk>());
   const [asks, setAsks] = useState<Record<string, ToolAsk[]>>({});
   const [streamingIds, setStreamingIds] = useState<string[]>([]); // conversations currently generating
   useEffect(() => {
@@ -575,14 +576,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     const sleeping = conversations.filter(c => c.snoozedUntil);
     if (!sleeping.length) return;
+    let timer: number;
     const wake = () => {
+      clearTimeout(timer);
       const time = Date.now();
-      const ready = (c: Conversation) => c.snoozedUntil && (c.snoozedUntil <= time || asks[c.id]?.length || convErrors[c.id]);
+      const ready = (c: Conversation) => c.snoozedUntil && (c.snoozedUntil <= time ||
+        asks[c.id]?.some(ask => !snoozedAsks.current.has(ask)) || convErrors[c.id]);
       if (sleeping.some(ready)) setConversations(prev => prev.map(c => ready(c)
         ? { ...c, snoozedUntil: undefined, unread: c.id !== activeId, lastAt: time } : c));
+      else timer = window.setTimeout(wake, Math.min(2147483647, Math.min(...sleeping.map(c => c.snoozedUntil!)) - time));
     };
     wake();
-    const timer = window.setTimeout(wake, Math.max(1, Math.min(...sleeping.map(c => c.snoozedUntil!)) - Date.now() + 1));
     window.addEventListener("focus", wake);
     return () => { clearTimeout(timer); window.removeEventListener("focus", wake); };
   }, [conversations, asks, convErrors, activeId]);
@@ -3360,10 +3364,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     "Search the web for today's news",
   ];
 
+  const nextWaiting = active && asks[active.id]?.length === 1
+    ? conversations.find(c => c.id !== active.id && !c.snoozedUntil && asks[c.id]?.length)
+    : undefined;
   const paletteCommands: Command[] = !showPalette ? [] : quickSwitch ? conversations.map((c) => {
     const recent = recentChats.current.indexOf(c.id);
-    const section = asks[c.id]?.length ? "Needs input" : jobs[c.id] ? "Running" : c.unread ? "Unread" : c.pinned ? "Pinned" : "Chats";
-    const rank = c.id === activeId ? 6 : ["Needs input", "Running", "Unread", "Pinned", "Chats"].indexOf(section);
+    const section = c.snoozedUntil ? "Snoozed" : asks[c.id]?.length ? "Needs input" : jobs[c.id] ? "Running" : c.unread ? "Unread" : c.pinned ? "Pinned" : "Chats";
+    const rank = c.id === activeId ? 6 : ["Needs input", "Running", "Unread", "Pinned", "Chats", "Snoozed"].indexOf(section);
     return {
       id: c.id,
       label: c.title,
@@ -3474,7 +3481,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }}
         onDelete={deleteConversation}
         onRename={(id, title) => updateConversation(id, (c) => ({ ...c, title }))}
-        onSnooze={(id, until) => updateConversation(id, c => ({ ...c, snoozedUntil: until }))}
+        onSnooze={(id, until) => {
+          if (until) asks[id]?.forEach(ask => snoozedAsks.current.add(ask));
+          updateConversation(id, c => ({ ...c, snoozedUntil: until }));
+        }}
         onTogglePin={(id) => updateConversation(id, (c) => ({ ...c, pinned: !c.pinned }))}
         onToggleMute={(id) => updateConversation(id, (c) => ({ ...c, muted: !c.muted }))}
         onOpenRuns={(id) => {
@@ -4115,9 +4125,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             {!!active &&
               (asks[active.id] ?? []).map((ask) => (
                 <AskCard
-                  key={ask.id}
+                  key={JSON.stringify([active.id, ask.id])}
                   ask={ask}
-                  onAnswer={(response) => respondOnce(active.id, ask, response)}
+                  nextTitle={nextWaiting?.title}
+                  onAnswer={(response, advance) => {
+                    respondOnce(active.id, ask, response);
+                    if (advance && nextWaiting) openChat(nextWaiting.id);
+                  }}
                 />
               ))}
             {!!active?.plan?.length && (streamingIds.includes(active.id) || active.plan.some((p) => p.status !== "done")) && (() => {

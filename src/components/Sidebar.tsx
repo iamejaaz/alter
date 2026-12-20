@@ -129,11 +129,11 @@ export default function Sidebar({
   }, [running, hidden]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
-  const [menu, setMenu] = useState<{ id: string; x: number; y: number; up: boolean; moving: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number; up: boolean; moving: boolean; snoozing?: boolean } | null>(null);
   useEffect(() => { if (hidden) setMenu(null); }, [hidden]);
   useEffect(() => {
     if (!menu) return;
-    menuRef.current?.querySelector("button")?.focus();
+    menuRef.current?.querySelector<HTMLElement>(menu.snoozing ? "input" : "button")?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
@@ -191,7 +191,7 @@ export default function Sidebar({
   for (const c of scoped) {
     const r = routineOf(c);
     if (r) runsByRoutine.set(r.id, [...(runsByRoutine.get(r.id) ?? []), c]);
-    else if (c.snoozedUntil && !asks[c.id]?.length) snoozed.push(c);
+    else if (c.snoozedUntil) snoozed.push(c);
     else loose.push(c);
   }
   const pinned = loose.filter((c) => c.pinned);
@@ -346,6 +346,11 @@ export default function Sidebar({
             {q && !c.title.toLowerCase().includes(q) && (
               <span className="block truncate pb-0.5 text-xs leading-tight text-[var(--txt-faint)]">{snippet(c)}</span>
             )}
+            {c.snoozedUntil && (
+              <span className="block truncate text-xs text-[var(--txt-dim)]">
+                Until {new Date(c.snoozedUntil).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}
+              </span>
+            )}
             {needsInput(c) ? (
               <span className="block pb-1 text-xs font-medium leading-4 text-[var(--txt)]">
                 {asks[c.id][0].questions ? "Waiting for your answer" : "Waiting for approval"}
@@ -400,6 +405,7 @@ export default function Sidebar({
             role="group"
             aria-label={menu.moving ? "Move to project" : "Chat actions"}
             onKeyDown={(e) => {
+              if (menu.snoozing) return;
               if (e.key === "Tab") {
                 setMenu(null);
                 trigger.current?.focus();
@@ -411,11 +417,34 @@ export default function Sidebar({
               const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
               buttons[(index + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
             }}
-            className="fixed z-40 w-48 overflow-y-auto -translate-x-full rounded-lg border border-[var(--bd)] bg-[var(--modal)] py-1 shadow-2xl"
-            style={{ left: menu.x, [menu.up ? "bottom" : "top"]: menu.y, maxHeight: `calc(100vh - ${menu.y + 8}px)` }}
+            className={`fixed z-40 ${menu.snoozing ? "w-60" : "w-48"} overflow-y-auto -translate-x-full rounded-lg border border-[var(--bd)] bg-[var(--modal)] py-1 shadow-2xl`}
+            style={{ left: menu.snoozing ? `max(15rem, ${menu.x}px)` : menu.x, [menu.up ? "bottom" : "top"]: menu.y, maxHeight: `calc(100vh - ${menu.y + 8}px)` }}
             onClick={(e) => e.stopPropagation()}
           >
-            {menu.moving ? (
+            {menu.snoozing ? (
+              <form className="space-y-2 p-2 text-sm" onSubmit={event => {
+                event.preventDefault();
+                const input = event.currentTarget.querySelector("input")!;
+                const until = new Date(input.value).getTime();
+                if (!(until > Date.now())) {
+                  input.setCustomValidity("Choose a future time.");
+                  input.reportValidity();
+                  return;
+                }
+                onSnooze(c.id, until);
+                setMenu(null);
+              }}>
+                <label className="block">
+                  Snooze until
+                  <input type="datetime-local" required onInput={e => e.currentTarget.setCustomValidity("")}
+                    className="mt-1 block w-full rounded border border-[var(--bd)] bg-[var(--panel)] p-1" />
+                </label>
+                <div className="flex justify-end gap-3">
+                  <button type="button" onClick={() => setMenu(null)}>Cancel</button>
+                  <button className="rounded bg-[var(--txt)] px-2 py-1 text-[var(--bg)]">Snooze</button>
+                </div>
+              </form>
+            ) : menu.moving ? (
               <>
                 <button onClick={() => setMenu({ ...menu, moving: false })} className={`${menuItem} text-[var(--txt-dim)]`}>
                   <span className="flex items-center gap-1.5"><span aria-hidden className="rotate-180"><IconChevronRight /></span>Move to project</span>
@@ -440,10 +469,15 @@ export default function Sidebar({
                 <button onClick={() => { startRename(c); setMenu(null); }} className={`${menuItem} text-[var(--txt)]`}>
                   Rename
                 </button>
-                {!routineOf(c) && !asks[c.id]?.length && (
+                {!routineOf(c) && (
                   <button onClick={() => { onSnooze(c.id, c.snoozedUntil ? undefined : Date.now() + 3600000); setMenu(null); }}
                     className={`${menuItem} text-[var(--txt)]`}>
                     {c.snoozedUntil ? "Wake now" : "Snooze for 1 hour"}
+                  </button>
+                )}
+                {!routineOf(c) && !c.snoozedUntil && (
+                  <button onClick={() => setMenu({ ...menu, snoozing: true })} className={menuItem}>
+                    Snooze until…
                   </button>
                 )}
                 <button onClick={() => { onToggleMute(c.id); setMenu(null); }} className={`${menuItem} text-[var(--txt)]`}>

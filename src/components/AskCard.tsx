@@ -229,10 +229,22 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
   );
 }
 
-export default function AskCard({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => void }) {
+export default function AskCard({ ask, nextTitle, onAnswer }: {
+  ask: ToolAsk;
+  nextTitle?: string;
+  onAnswer: (a: Answer, advance: boolean) => void;
+}) {
+  const [advance, setAdvance] = useState(false);
+  const send = (answer: Answer) => onAnswer(answer, !!nextTitle && advance);
   return (
     <div className="mb-2 flex max-h-[55vh] flex-col overflow-y-auto overscroll-contain break-words rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-2.5">
-      {ask.questions?.length ? <Questions ask={ask} onAnswer={onAnswer} /> : <Permission ask={ask} onAnswer={onAnswer} />}
+      {nextTitle && (
+        <label className="mb-2 flex items-center gap-2 text-[length:var(--type-meta)] text-[var(--txt-dim)]">
+          <input type="checkbox" checked={advance} onChange={e => setAdvance(e.target.checked)} />
+          <span className="truncate" title={nextTitle}>Send and next · {nextTitle}</span>
+        </label>
+      )}
+      {ask.questions?.length ? <Questions ask={ask} onAnswer={send} /> : <Permission ask={ask} onAnswer={send} />}
     </div>
   );
 }
