@@ -1,0 +1,58 @@
+import { useLayoutEffect, useRef } from "react";
+import { localTurnContext, type UsageReading } from "../lib/api";
+import { connectionLabel, isCodexUrl, type Attachment, type Connection, type Conversation, type Message } from "../lib/store";
+import { ProviderLimits } from "./UsageDialog";
+
+export function localSession(chat: Conversation | undefined, codex: boolean, profile: boolean) {
+  if (!!(codex ? chat?.codexAlterProfile : chat?.claudeAlterProfile) !== profile) return null;
+  return (codex ? chat?.codexThreadId : chat?.claudeSessionId) ?? null;
+}
+
+export function attachedText(files: Attachment[]) {
+  return files.filter(a => a.kind === "text")
+    .map(a => `\n\n--- Attached file: ${a.name}${a.excerpt ? ` (${a.excerpt})` : ""} ---\n${a.text}`).join("");
+}
+
+export default function ProviderSwitch({ target, chat, history, text, files, reading, retry, scheduled, cancel, confirm }: {
+  target: Connection;
+  chat: Conversation;
+  history: Message[];
+  text: string;
+  files: Attachment[];
+  reading?: UsageReading;
+  retry: boolean;
+  scheduled: boolean;
+  cancel: () => void;
+  confirm: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => { dialog.current?.showModal(); }, []);
+  const codex = isCodexUrl(target.baseUrl);
+  const session = localSession(chat, codex, !!target.alterProfile && !target.apiKey);
+  const { prior, earlier } = localTurnContext(history, codex ? "codex" : "claude", session,
+    target.model, text + attachedText(files), files.filter(f => f.kind === "image").length,
+    !chat.bridge && !chat.taskSnapshot?.tasks.some(t => t.status === "running"));
+  const previous = history.flatMap(m => m.role === "user" && !m.hidden && !m.peer && !m.peerPrompt && !m.sentTo
+    ? m.attachments?.map(a => a.name) ?? [] : []);
+  return (
+    <dialog ref={dialog} aria-labelledby="switch-title" onClose={cancel} onKeyDown={event => event.stopPropagation()}
+      className="m-auto max-h-[88vh] w-[30rem] max-w-[92vw] overflow-y-auto rounded-2xl border border-[var(--bd)] bg-[var(--modal)] p-5 text-sm text-[var(--txt)] shadow-2xl backdrop:bg-black/50">
+      <h2 id="switch-title" className="break-words text-base font-semibold">Switch to {connectionLabel(target)}?</h2>
+      <p className="mt-2">{prior ? "Resume the existing session." : session ? "Start a fresh session because the previous one is nearly full." : "Start a fresh session."}</p>
+      <p className="mt-1 text-[var(--txt-dim)]">{retry ? "Switching resends the request." : "The next message uses this connection. Editing the draft or receiving more replies can change the excerpt."}</p>
+      {earlier ? <details className="mt-3 rounded-lg bg-[var(--panel)] p-3">
+        <summary className="cursor-pointer font-medium">Review chat text to include</summary>
+        <pre className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-sans text-[length:var(--type-meta)]">{earlier}</pre>
+      </details> : <p className="mt-3">No additional chat history will be sent.</p>}
+      <p className="mt-3 break-words">Files to send · {files.map(f => f.name).join(", ") || "None"}</p>
+      {!!previous.length && <p className="mt-1 break-words text-[var(--txt-dim)]">Earlier files are not resent automatically. Reattach as needed · {previous.join(", ")}</p>}
+      {target.apiKey ? <p className="mt-3">Account limits unavailable for API keys.</p>
+        : <ProviderLimits name="Account limits" reading={reading} />}
+      {scheduled && <p className="mt-3">Switching cancels this chat’s automatic retry.</p>}
+      <div className="mt-5 flex justify-end gap-2">
+        <button onClick={cancel} className="rounded-lg px-3 py-2 hover:bg-[var(--panel)]">Cancel</button>
+        <button onClick={confirm} className="rounded-lg bg-[var(--txt)] px-3 py-2 text-[var(--bg)]">{retry ? "Switch and retry" : "Switch connection"}</button>
+      </div>
+    </dialog>
+  );
+}

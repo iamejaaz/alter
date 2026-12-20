@@ -9,7 +9,7 @@ const timestamp = (time: number) => new Date(time).toLocaleString(undefined, {
 
 type Provider = { name: string; reading?: UsageReading };
 
-function ProviderLimits({ name, reading }: Provider) {
+export function ProviderLimits({ name, reading }: Provider) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const resets = [reading?.session?.resetsAt, reading?.weekly?.resetsAt]

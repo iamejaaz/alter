@@ -278,6 +278,7 @@ interface Peer {
 }
 import { useBranchPr, usePrMonitor } from "./components/PrChips";
 import ConfirmHost from "./components/ConfirmHost";
+import ProviderSwitch, { attachedText, localSession } from "./components/ProviderSwitch";
 import UsageDialog from "./components/UsageDialog";
 
 function RunCheck({ convId, runId, phase }: { convId: string; runId: string; phase: string }) {
@@ -311,6 +312,7 @@ function RunCheck({ convId, runId, phase }: { convId: string; runId: string; pha
 
 export default function App() {
   const [settings, setSettings] = useState<Settings>(() => storage.loadSettings());
+  const [pendingSwitch, setPendingSwitch] = useState<{ chat: string; id: string; retry?: Message }>();
   const [showUsage, setShowUsage] = useState(false);
   const [codexUsage, setCodexUsage] = useSavedUsage("codex");
   const [claudeUsage, setClaudeUsage] = useSavedUsage("claude");
@@ -1352,6 +1354,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     };
   };
 
+  const composeText = (raw: string, q: string | null | undefined, expand: boolean) => {
+    const command = expand
+      ? raw.match(/^\/([\p{L}\p{N}\p{M}_-]+)(?:\s+([\s\S]*))?$/u) : null;
+    const skill = command && skills[commands.indexOf(command[1].toLowerCase().normalize())];
+    const typed = skill
+      ? `Use the "${skill.name}" skill. Follow these instructions exactly:\n\n${skill.instructions}\n\nRequest: ${command[2]?.trim() || "(no details given — ask if you need them)"}`
+      : raw;
+    const text = q ? `> ${q.replace(/\n/g, "\n> ")}\n\n${typed}` : typed;
+    return { skill, typed, text };
+  };
+
   const send = async (opts?: {
     text?: string;
     retry?: boolean;
@@ -1385,20 +1398,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (opts?.reattach && !isLocalAgentUrl(settings.baseUrl)) return;
     if (opts?.text === undefined && readingFiles) return;
     const raw = (opts?.text ?? input).trim();
-    const command = (opts?.text === undefined && !active?.peer) || opts?.retry
-      ? raw.match(/^\/([\p{L}\p{N}\p{M}_-]+)(?:\s+([\s\S]*))?$/u) : null;
-    const skill = command && skills[commands.indexOf(command[1].toLowerCase().normalize())];
-    const typed = skill
-      ? `Use the "${skill.name}" skill. Follow these instructions exactly:\n\n${skill.instructions}\n\nRequest: ${command[2]?.trim() || "(no details given — ask if you need them)"}`
-      : raw;
+    const q = opts?.text === undefined ? quote : opts.quote;
+    const { skill, typed, text } = composeText(raw, q, (opts?.text === undefined && !active?.peer) || !!opts?.retry);
     if (opts?.text === undefined && typed.toLowerCase() === "/usage") {
       setInput("");
       setSlashIdx(0);
       setShowUsage(true);
       return;
     }
-    const q = opts?.text === undefined ? quote : opts.quote;
-    const text = q ? `> ${q.replace(/\n/g, "\n> ")}\n\n${typed}` : typed;
     const display = skill ? raw : opts?.display;
     const shown = display ?? typed;
     const atts = opts?.attachments ?? (opts?.text !== undefined ? [] : attachments);
@@ -1635,12 +1642,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         ? `\n\nThe user's attached working folder is: ${workDir}\nThis is "this folder" / "this project" / "here". When asked about it, immediately call list_tree on it and read key files (README, package.json, main source) to answer — do not ask the user to confirm the path.`
         : "");
 
-    const textFiles = atts
-      .filter((a) => a.kind === "text")
-      .map((a) => `\n\n--- Attached file: ${a.name}${a.excerpt ? ` (${a.excerpt})` : ""} ---\n${a.text}`)
-      .join("");
     const images = atts.filter((a) => a.kind === "image");
-    const apiText = text + textFiles;
+    const apiText = text + attachedText(atts);
     // One AbortController per conversation so multiple chats can generate at once.
     const controller = new AbortController();
     abortsRef.current[convId] = controller;
@@ -1794,7 +1797,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         : (alterProfile ? setAlterClaudeUsage : setClaudeUsage);
       const recordUsage = (value: UsageReading) => {
         reading = value;
-        saveUsage(value);
+        if (!localConn?.apiKey) saveUsage(value);
       };
       let lastRequest = userMsg.createdAt!;
       const scheduleRecovery = (notice: string, providerError: boolean) => {
@@ -1875,8 +1878,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         runningProviders.current[convId!] = { id: runId, codex: onCodex };
         progress("Thinking");
         const here = conversations.find((c) => c.id === convId);
-        const sameProfile = !!(onCodex ? here?.codexAlterProfile : here?.claudeAlterProfile) === alterProfile;
-        const session = sameProfile ? (onCodex ? here?.codexThreadId : here?.claudeSessionId) ?? null : null;
+        const session = localSession(here, onCodex, alterProfile);
         // Teach-once: inject Alter's remembered facts into a new Claude Code session,
         // so what you told Alter applies here too (Claude Code already loads its own
         // CLAUDE.md + memory automatically).
@@ -2888,10 +2890,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const apiUsage = usageConnection && !isLocalAgentUrl(usageConnection.baseUrl) &&
     active?.httpUsage?.connectionId === usageConnection.id && active.httpUsage.model === (active.model ?? usageConnection.model)
     ? active.httpUsage : undefined;
-  const usageProvider = !usageConnection || usageConnection.apiKey ? undefined
-    : isClaudeCodeUrl(usageConnection.baseUrl) ? { name: "Claude Code", reading: usageConnection.alterProfile ? alterClaudeUsage : claudeUsage }
-    : isCodexUrl(usageConnection.baseUrl) ? { name: "Codex", reading: usageConnection.alterProfile ? alterCodexUsage : codexUsage }
+  const switchTarget = pendingSwitch?.chat === activeId ? connections.find(c => c.id === pendingSwitch?.id) : undefined;
+  const providerReading = (conn: typeof usageConnection) => !conn || conn.apiKey ? undefined
+    : isClaudeCodeUrl(conn.baseUrl) ? { name: "Claude Code", reading: conn.alterProfile ? alterClaudeUsage : claudeUsage }
+    : isCodexUrl(conn.baseUrl) ? { name: "Codex", reading: conn.alterProfile ? alterCodexUsage : codexUsage }
     : undefined;
+  const usageProvider = providerReading(usageConnection);
   const setupNeeded = isLocalAgentUrl(settings.baseUrl)
     ? null
     : !settings.apiKey && !isLoopbackEndpoint(settings.baseUrl)
@@ -2905,12 +2909,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const retryOnClaudeCode = (msgIndex: number) => {
     if (!ccConn || !active) return;
     const ask = active.messages.slice(0, msgIndex).reverse().find((m) => m.role === "user" && (m.content || m.attachments?.length));
-    switchConnection(ccConn.id);
-    if (ask) setTimeout(() => void sendRef.current({ text: ask.content, attachments: ask.attachments, targetConvId: active.id }), 0);
+    switchConnection(ccConn.id, ask);
   };
-  const switchConnection = (id: string) => {
-    const conn = connections.find((c) => c.id === id);
+  const switchConnection = (id: string, retry?: Message) => {
+    const conn = connections.find(c => c.id === id);
     if (!conn) return;
+    if (active && usageConnection && isLocalAgentUrl(usageConnection.baseUrl) && isLocalAgentUrl(conn.baseUrl) &&
+        isCodexUrl(conn.baseUrl) !== isCodexUrl(usageConnection.baseUrl)) {
+      setPendingSwitch({ chat: active.id, id, retry });
+      return;
+    }
+    applyConnection(conn, retry);
+  };
+  const applyConnection = (conn: typeof connections[number], retry?: Message) => {
+    const id = conn.id;
+    if (active && retry) setTimeout(() => void sendRef.current({ text: retry.content, attachments: retry.attachments, targetConvId: active.id }), 0);
     if (active && id !== (active.connectionId ?? settings.activeConnectionId) &&
         active.messages.some(m => m.role === "user" && !m.hidden && !m.peer && m.attachments?.length)) {
       setFileReminders(prev => ({ ...prev, [active.id]: true }));
@@ -4750,6 +4763,20 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         />
       )}
 
+      {active && pendingSwitch && switchTarget && (
+        <ProviderSwitch
+          chat={active} target={switchTarget} reading={providerReading(switchTarget)?.reading}
+          history={editAt && !pendingSwitch.retry ? active.messages.slice(0, editAt.idx) : active.messages}
+          text={pendingSwitch.retry?.content.trim() ?? composeText(input.trim(), quote, !active.peer).text}
+          files={pendingSwitch.retry ? pendingSwitch.retry.attachments ?? [] : attachments}
+          retry={!!pendingSwitch.retry} scheduled={scheduled.some(x => x.convId === active.id && !!x.resume)}
+          cancel={() => setPendingSwitch(undefined)}
+          confirm={() => {
+            applyConnection(switchTarget, pendingSwitch.retry);
+            setPendingSwitch(undefined);
+          }}
+        />
+      )}
       {showUsage && (
         <UsageDialog provider={usageProvider} apiUsage={apiUsage} onClose={() => setShowUsage(false)} />
       )}

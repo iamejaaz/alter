@@ -225,9 +225,13 @@ const assert = require("node:assert/strict");
       if (scenario === "manual") await send("Change the task.");
       if (scenario === "send-now") await page.getByRole("button", {name:"Send now",exact:true}).click();
       if (scenario === "switch") {
+        assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("alter.settings")).activeConnectionId), "conn-cc");
         await page.getByRole("button", {name:"Model and reasoning"}).click();
         await page.getByRole("combobox", {name:"Connection",exact:true}).click();
         await page.getByRole("option", {name:"Codex",exact:true}).click();
+        await page.getByText(/Switching cancels this chat/).waitFor();
+        assert.equal((await scheduled()).length, 1);
+        await page.getByRole("button", { name: "Switch connection", exact: true }).click();
       }
       if (["switch", "manual", "cancel"].includes(scenario)) await planned.waitFor({state:"hidden"});
       await go("Fix the login redirect");
