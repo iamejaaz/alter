@@ -473,8 +473,8 @@ export default function Sidebar({
   );
 
   return (
-    <aside style={hidden ? { display: "none" } : { width: listWidth }} aria-label="Chat sidebar" className="chat-list relative shrink-0 flex flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
-      <div onPointerDown={startListDrag} title="Drag to resize" className="absolute right-0 top-0 z-10 h-full w-1.5 translate-x-1/2 cursor-col-resize" />
+    <aside style={hidden ? { display: "none" } : { width: listWidth }} aria-label="Chat sidebar" className="chat-list relative pr-1 shrink-0 flex flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
+      <div onPointerDown={startListDrag} title="Drag to resize" className="absolute right-0 top-0 z-10 h-full w-1 cursor-col-resize touch-none" />
       <div data-tauri-drag-region className="h-[var(--header-height)] shrink-0 flex items-center justify-center px-4">
         <div className="flex items-center gap-2 pointer-events-none">
           <Logo size={18} />

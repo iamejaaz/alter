@@ -12,13 +12,15 @@ export function startColumnDrag(e: ReactPointerEvent<HTMLElement>, move: (x: num
   body.cursor = "col-resize";
   body.userSelect = "none";
   body.webkitUserSelect = "none";
-  let x = e.clientX;
+  const initialX = e.clientX;
+  let x = initialX;
+  let applied = false;
   let frame = 0;
   let done = false;
   const onMove = (ev: PointerEvent) => {
     if (ev.pointerId !== id) return;
     x = ev.clientX;
-    if (!frame) frame = requestAnimationFrame(() => { frame = 0; move(x); });
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; applied = true; move(x); });
   };
   const finish = (ev: PointerEvent) => {
     if (ev.pointerId !== id || done) return;
@@ -32,6 +34,8 @@ export function startColumnDrag(e: ReactPointerEvent<HTMLElement>, move: (x: num
     body.userSelect = before.select;
     body.webkitUserSelect = before.webkit;
     if (ev.type === "pointerup") x = ev.clientX;
+    if (!applied && x === initialX) return;
+    move(x);
     end(x);
   };
   el.addEventListener("pointermove", onMove);
