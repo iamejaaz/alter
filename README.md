@@ -67,13 +67,9 @@ Download the installer for your system from [Releases](https://github.com/iameja
 - Windows (x64): the `.msi` or the `-setup.exe`
 - Linux (amd64): the `.AppImage` or the `.deb`
 
-The installers aren't signed yet, so your system warns you the first time.
+**macOS.** Open the DMG, drag Alter to Applications and open Alter from Applications. Ad hoc builds are signed locally and Apple has not notarized them. If macOS cannot verify Alter, choose **Done**. After confirming the download source and checksum, double-click **Privacy & Security** in the disk image or open **System Settings → Privacy & Security**. Under Security, choose **Open Anyway** beside Alter and confirm. Eject the disk image after setup. See [Apple’s guidance](https://support.apple.com/en-us/102445).
 
-**macOS.** Open the `.dmg` and drag Alter to Applications. Open Alter, and when macOS says it can't verify the app, click **Done**. Then open **System Settings > Privacy & Security**, scroll down to the message about Alter, click **Open Anyway** and confirm. If macOS says the app is damaged, run this once and open it again:
-
-```sh
-xattr -dr com.apple.quarantine /Applications/Alter.app
-```
+If macOS says the app is **damaged**, stop. The original 0.2.50 Mac installers have a signing defect. Use a corrected build and leave Gatekeeper enabled.
 
 **Windows.** Run the installer. If SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**.
 

@@ -1,0 +1,96 @@
+name: Publish tested installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Successful tag build run ID with the tested installers
+        required: true
+        type: string
+      mac_tested:
+        description: I verified both browser downloads and native launches, including Open Anyway for ad hoc builds
+        required: true
+        type: boolean
+        default: false
+
+jobs:
+  draft:
+    if: inputs.mac_tested && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    concurrency: alter-release
+    steps:
+      - name: Require the tested tag build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.build_run }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" | jq -e '
+            .path == ".github/workflows/release.yml" and .event == "push" and
+            .head_sha == env.GITHUB_SHA and .head_branch == env.GITHUB_REF_NAME and
+            .conclusion == "success" and .status == "completed"'
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build_run }}
+          pattern: alter-*
+          path: installers
+          merge-multiple: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build_run }}
+          pattern: verified-macos-*
+          path: verified
+          merge-multiple: true
+      - name: Require exactly the Mac files tested on both runners
+        working-directory: installers
+        run: |
+          cat ../verified/verified-macos-latest.sha256 ../verified/verified-macos-15-intel.sha256 | LC_ALL=C sort > ../expected.sha256
+          sha256sum dmg/*.dmg macos/*.app.tar.gz macos/*.app.tar.gz.sig | LC_ALL=C sort > ../actual.sha256
+          diff -u ../expected.sha256 ../actual.sha256
+      - name: Install update signature verifier
+        run: sudo apt-get update && sudo apt-get install -y minisign
+      - name: Verify installers and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          tag="v$version"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$tag" ]]; then
+            echo "Expected tag $tag, got $GITHUB_REF_NAME"
+            exit 1
+          fi
+          if git show-ref --verify --quiet "refs/tags/$tag" && [[ $(git rev-list -1 "refs/tags/$tag") != "$GITHUB_SHA" ]]; then
+            echo "$tag already points to a different commit"
+            exit 1
+          fi
+          existing=$(gh release list --limit 100 --json tagName --jq '.[].tagName')
+          if grep -Fxq "$tag" <<< "$existing"; then
+            echo "A release already exists for $tag. Review it before building another version."
+            exit 1
+          fi
+          node scripts/update-manifest.mjs installers > release-files.txt
+          mapfile -t files < release-files.txt
+          for f in "${files[@]}"; do
+            name=$(basename "$f")
+            case "$name" in
+              *.dmg|*.AppImage|*.deb|*.exe|*.msi)
+                stable="$(dirname "$f")/${name/_${version}_/_}"
+                cp "$f" "$stable"
+                files+=("$stable")
+                ;;
+            esac
+          done
+          gh release create "$tag" "${files[@]}" --draft --target "$GITHUB_SHA" --title "Alter $tag" --generate-notes
+          gh release edit "$tag" --draft=false --latest

@@ -173,7 +173,23 @@ To check this on a desktop, start two chats that take longer than the idle sleep
 
 On pull requests and pushes to `master`, `.github/workflows/checks.yml` runs the Node tests, TypeScript and Vite build, and locked Rust check on Linux. Pull requests do not package installers.
 
-A `v*` tag or manual run starts `.github/workflows/release.yml`. It reuses successful Checks from a push to `master` only for the exact release commit. For a simultaneous push and tag it waits up to ten minutes for Checks. If that result is unavailable or unsuccessful, the release runs Checks once before packaging. Each runner rebuilds the frontend assets with Vite and compiles the native app. The macOS messaging test and Windows startup check still run. Manual runs produce test installers without signing or creating a release. A release tag must point to a commit on `master` and match the app version. Windows SmartScreen may still warn because updater signatures are separate from Windows code signing.
+A `v*` tag or manual run starts `.github/workflows/release.yml`. It reuses successful Checks from a push to `master` only for the exact release commit. For a simultaneous push and tag it waits up to ten minutes for Checks. If that result is unavailable or unsuccessful, the release runs Checks once before packaging. Each runner rebuilds the frontend assets with Vite and compiles the native app. The macOS messaging test and Windows startup check still run. Manual runs on master sign and test Mac installers without creating a release or signing updater archives. A release tag must point to a commit on `master` and match the app version. Windows SmartScreen may still warn because updater signatures are separate from Windows code signing.
+
+## macOS installer verification
+
+The default `MAC_SIGNING_MODE` is `adhoc`. Tauri signs the complete application with the local identity `-` before creating updater archives. No paid certificate is needed. Do not change Finder attributes on the app after signing. In particular, setting the extension-hidden bit can break strict signature verification.
+
+For notarized builds only, set the repository variable `MAC_SIGNING_MODE` to `developer-id`. Use the repository [Actions secrets](https://github.com/iamejaaz/alter/settings/secrets/actions) for these values. Keep them out of the checkout, command output and chat.
+
+- `APPLE_CERTIFICATE` holds a base64 `.p12` export of a Developer ID Application certificate with its private key. Set `APPLE_CERTIFICATE_PASSWORD` to the export password.
+- `APPLE_SIGNING_IDENTITY` is the complete name from `security find-identity -v -p codesigning`, including the team in parentheses. Set `APPLE_TEAM_ID` to that team ID.
+- `APPLE_ID` and `APPLE_PASSWORD` are the Apple Account email and an app-specific password for notarization. The Tauri updater uses its own key.
+
+Run Build manually on master before tagging. Fresh Mac runners download the artifacts, check the image and Finder metadata, copy Alter into Applications, eject the image, verify the app signature, start Alter and require its own bridge to respond before quitting. Developer ID builds additionally require notarization tickets and Gatekeeper acceptance. The tag run also verifies that the updater archive contains the same app.
+
+CI downloads do not reproduce browser quarantine. For each Mac architecture, download the candidate artifact in a browser on a clean test Mac, compare the DMG digest with the verified build and check the quarantine attribute. Open it in Finder, drag Alter into Applications. Verify the installed bundle with `codesign --verify --deep --strict /Applications/Alter.app`. Confirm quarantine is intact. For ad hoc signing, verify that first launch offers Done, then use the Privacy & Security shortcut on the disk image to check for Open Anyway. Confirm locally, check that the app opens, eject the disk image and relaunch it. A damage warning, a missing approval option or a failed launch blocks publication. Never remove quarantine for this test.
+
+For a local layout check, install `dmgbuild==1.6.7 ds-store==1.3.4 mac-alias==2.2.4` in an isolated Python 3.12 environment. From the repo root run `bash scripts/macos/build-dmg.sh /path/to/Alter.app /tmp/Alter-layout.dmg`. Open the image in Finder. Check the two icons and arrow, run `python scripts/macos/check-layout.py /Volumes/Alter` using the actual mount point, then eject. Use an already signed app. This step creates the disk image only. Use a clean GitHub-hosted Mac for the installed launch check.
 
 ## Signed update test
 
@@ -189,7 +205,8 @@ Commit to `master` and push right away. After every fix, publish a new GitHub re
 
 1. Bump the patch version in package.json, package-lock.json, src-tauri/Cargo.toml, src-tauri/Cargo.lock and src-tauri/tauri.conf.json. Run the checks above.
 2. Commit the version change and push the matching `vX.Y.Z` tag with `master`.
-3. Wait for all four builds. Verify that the draft matches the tagged commit and contains 14 assets. These include six installers (two DMGs, AppImage, deb, MSI and exe), two Mac update archives, five signatures and `latest.json`. Publish it as latest and check the public download links.
+3. Wait for all builds and the two Mac verification jobs. The tag leaves artifacts for manual testing. Complete the browser checks above on these exact downloads.
+4. Run **Publish tested installers** against the same tag with the successful Build run ID and the Mac test confirmation. The workflow checks the tag, commit, run status and the SHA-256 digests of both Mac installers, updater archives and signatures before creating a release. Check the public download links.
 
 ### Downloaded builds
 

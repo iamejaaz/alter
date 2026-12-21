@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 600 400">
+  <rect width="600" height="400" fill="#f6f6fa"/>
+  <text x="300" y="34" font-family="Helvetica Neue" font-size="17" font-weight="bold" text-anchor="middle" fill="#262638">Drag Alter into Applications</text>
+  <path d="M267 115H333M312 94L333 115L312 136" stroke="#6966db" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <rect x="20" y="216" width="560" height="165" rx="16" fill="#eaeaf4"/>
+  <g font-family="Helvetica Neue" fill="#262638" font-size="14">
+    <text x="44" y="250" font-size="17" font-weight="bold">Opening Alter for the first time</text>
+    <text x="44" y="279">1. Open Alter from Applications.</text>
+    <text x="44" y="303">2. If Apple can’t verify Alter, click Done.</text>
+    <text x="44" y="327">3. Double-click the shortcut on the right.</text>
+    <text x="44" y="351">4. Click Open Anyway next to Alter and confirm.</text>
+  </g>
+</svg>
