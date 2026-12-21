@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       mac_tested:
-        description: I verified both browser downloads and native launches, including Open Anyway for ad hoc builds
+        description: I verified both browser downloads and native launch results and approve publishing these artifacts
         required: true
         type: boolean
         default: false

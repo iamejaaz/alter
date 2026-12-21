@@ -205,7 +205,7 @@ Commit to `master` and push right away. After every fix, publish a new GitHub re
 
 1. Bump the patch version in package.json, package-lock.json, src-tauri/Cargo.toml, src-tauri/Cargo.lock and src-tauri/tauri.conf.json. Run the checks above.
 2. Commit the version change and push the matching `vX.Y.Z` tag with `master`.
-3. Wait for all builds and the two Mac verification jobs. The tag leaves artifacts for manual testing. Complete the browser checks above on these exact downloads.
+3. Wait for all builds and the two Mac verification jobs. The tag leaves artifacts for manual testing. Verify the exact browser downloads and both native launch results. For a release approved for website testing, record which Open Anyway checks were performed on a prior candidate and which remain for the public download.
 4. Run **Publish tested installers** against the same tag with the successful Build run ID and the Mac test confirmation. The workflow checks the tag, commit, run status and the SHA-256 digests of both Mac installers, updater archives and signatures before creating a release. Check the public download links.
 
 ### Downloaded builds
