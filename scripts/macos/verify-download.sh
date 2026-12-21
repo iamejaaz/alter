@@ -46,7 +46,7 @@ verify_app() {
     *) exit 1 ;;
   esac
   test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist")" = "$version"
-  lipo -verify_arch "$(uname -m)" "$1/Contents/MacOS/alter"
+  lipo "$1/Contents/MacOS/alter" -verify_arch "$(uname -m)"
 }
 verify_app "$installed"
 if [[ "$GITHUB_EVENT_NAME" == push ]]; then
@@ -61,7 +61,10 @@ for _ in {1..30}; do
   if [[ $(curl --max-time 2 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/) == 401 ]]; then
     pid=$(lsof -nP -t -iTCP:8765 -sTCP:LISTEN)
     test "$(ps -ww -p "$pid" -o comm=)" = "$installed/Contents/MacOS/alter"
-    osascript -e 'tell application id "com.ejaaz.alter" to quit'
+    swift -e 'import AppKit
+      guard let pid = Int32(CommandLine.arguments.last!),
+            let app = NSRunningApplication(processIdentifier: pid),
+            app.bundleIdentifier == "com.ejaaz.alter", app.terminate() else { exit(1) }' "$pid"
     for _ in {1..15}; do
       if ! kill -0 "$pid" 2>/dev/null; then exit 0; fi
       sleep 1
