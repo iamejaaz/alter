@@ -21,6 +21,11 @@ import Switch from "./Switch";
 import { confirmDialog } from "../lib/confirm";
 import { useEscapeHold } from "../lib/escape";
 
+function signedInLabel(account = "") {
+  const identity = account.trim().replace(/^logged in(?: using| with)?(?:\s+|$)/i, "");
+  return identity ? `Signed in · ${identity}` : "Signed in";
+}
+
 function LoginStatus({ kind, alterProfile = false }: { alterProfile?: boolean; kind: "claude" | "codex" }) {
   const [status, setStatus] = useState<CliStatus | null>();
   useEffect(() => {
@@ -39,8 +44,13 @@ function LoginStatus({ kind, alterProfile = false }: { alterProfile?: boolean; k
     : !status.installed ? "Install or locate"
     : status.signedIn === false ? "Sign in"
     : status.signedIn !== true ? "Check sign-in"
-    : status.account ? `Signed in · ${status.account}` : "Signed in";
-  return <span className="block truncate text-xs text-[var(--txt-dim)]" title={label}>{label}</span>;
+    : signedInLabel(status.account);
+  return (
+    <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--txt-dim)]" title={label}>
+      {status?.installed && status.signedIn && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-emerald-500" />}
+      <span className="truncate">{label}</span>
+    </span>
+  );
 }
 
 function LocalAgentCard({ kind, claudeApi, alterProfile = false }: { alterProfile?: boolean; kind: "claude" | "codex"; claudeApi: boolean }) {
@@ -178,9 +188,7 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false }: { alterProfil
                   ? "Checking the login…"
                   : status.signedIn !== true
                     ? "Couldn’t confirm sign-in"
-                    : status.account
-                    ? `Signed in · ${status.account}`
-                    : "Signed in"}
+                    : signedInLabel(status.account)}
           </span>
           {" · "}
           {status.version}
@@ -215,7 +223,7 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false }: { alterProfil
         </p>
       )}
       {!claudeApi && <p className="text-[0.8125rem] text-[var(--txt-dim)]">
-        {alterProfile ? "This sign-in is only for Alter. Your terminal keeps its own account." : "This connection shares your terminal sign-in. Choose an Alter profile to use a separate account."}
+        {alterProfile ? "This sign-in is only for Alter. Your terminal keeps its own account." : "This connection uses your terminal account. Choose Alter profile to sign in separately."}
       </p>}
     </div>
   );
@@ -283,7 +291,97 @@ interface Props {
   projectsInitialId?: string | null;
 }
 
-const QUICK_ADD_HIDDEN = ["Gemini", "Claude API", "OpenRouter"];
+const connectionProviders = [
+  { name: "Claude Code", detail: "Terminal account, Alter profile or API key", kind: "claude", matches: isClaudeCodeUrl },
+  { name: "Codex", detail: "Terminal account or Alter profile", kind: "codex", matches: isCodexUrl },
+  { name: "Custom API", detail: "OpenAI-compatible API or local model" },
+] as const;
+
+function ConnectionPicker({ connections, applyPreset, addConnection }: {
+  connections: Connection[];
+  applyPreset: (name: string) => void;
+  addConnection: () => void;
+}) {
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const first = !connections.length;
+  const row = "flex w-full min-w-0 items-center gap-3 px-4 text-left hover:bg-[var(--panel-2)] focus-visible:outline-offset-[-2px]";
+  const arrow = <span aria-hidden className="shrink-0 text-[var(--txt-dim)]"><IconChevronRight /></span>;
+  const hasDeepSeek = connections.some(c => c.baseUrl.replace(/\/(v1\/?)?$/, "") === PROVIDER_PRESETS.DeepSeek.baseUrl);
+  return (
+    <div className="mt-3">
+      {!first && (
+        <button className={action} aria-expanded={adding} onClick={() => { setAdding(!adding); setExpanded(null); }}>
+          {adding ? "Cancel" : "Add a connection"}
+        </button>
+      )}
+      {(first || adding) && (
+        <div className="mt-3 divide-y divide-[var(--bd-soft)] overflow-hidden rounded-xl border border-[var(--bd)]">
+          {connectionProviders.map(provider => {
+            const { name, detail } = provider;
+            const open = expanded === name;
+            const saved = "kind" in provider ? connections.filter(c => provider.matches(c.baseUrl)) : [];
+            const terminal = saved.some(c => !c.alterProfile && (name === "Codex" || !c.apiKey));
+            const profile = saved.some(c => c.alterProfile);
+            const api = saved.some(c => c.apiKey);
+            if (terminal && profile && (name === "Codex" || api)) return null;
+            return (
+              <div key={name}>
+                <button className={row + " py-3"} aria-label={name} aria-expanded={open} onClick={() => setExpanded(open ? null : name)}>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium">{name}</span>
+                    <span className="mt-0.5 block text-[0.8125rem] text-[var(--txt-dim)]">{saved.length ? "Add another sign-in method" : detail}</span>
+                  </span>
+                  <span className={open ? "rotate-90" : ""}>{arrow}</span>
+                </button>
+                {open && (
+                  <div className="bg-[var(--panel)] px-2 pb-2 pt-1">
+                    {"kind" in provider ? (
+                      <>
+                        <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))]">
+                          {[false, true].map(isProfile => {
+                            const added = isProfile ? profile : terminal;
+                            const label = isProfile ? "Alter profile" : "Terminal account";
+                            const id = isProfile ? "alter-profile" : "terminal-account";
+                            return (
+                              <button key={label} aria-labelledby={id} aria-describedby={id + "-info"} disabled={added}
+                                className="min-w-0 rounded-lg border border-[var(--bd)] p-3 text-left enabled:hover:bg-[var(--panel-2)] disabled:text-[var(--txt-dim)]"
+                                onClick={() => applyPreset(name + (isProfile ? " (Alter profile)" : " (local)"))}>
+                                <span id={id} className="block text-sm font-medium">{label}</span>
+                                <span id={id + "-info"} className="block">
+                                  <span className="my-1 block text-xs text-[var(--txt-dim)]">
+                                    {isProfile ? "Sign in separately for Alter." : "Share your terminal sign-in."}
+                                  </span>
+                                  {added ? <span className="block text-xs">Already added</span> : <LoginStatus kind={provider.kind} alterProfile={isProfile} />}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {provider.kind === "claude" && !api && (
+                          <button className="mt-1 w-full rounded-lg px-3 py-2 text-left text-[0.8125rem] hover:bg-[var(--panel-2)]" onClick={() => applyPreset("Claude Code (API)")}>
+                            Use a Claude API key
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      ["Enter a URL", "DeepSeek", "Ollama", "LM Studio"].map(option => option === "DeepSeek" && hasDeepSeek ? null : (
+                        <button key={option} className={row + " justify-between rounded-lg py-2 text-sm"} onClick={option === "Enter a URL" ? addConnection : () => applyPreset(option)}>
+                          {option}{arrow}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const apiModels = [...new Set(Object.values(PROVIDER_PRESETS).filter(p => !isLocalAgentUrl(p.baseUrl)).flatMap(p => p.models))];
 
 function chatEndpoint(value: string): { base?: string; problem?: string; suggestion?: string } {
@@ -926,7 +1024,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   <div>
                     <p className="pb-2 text-[0.8125rem] text-[var(--txt-dim)]">
                       {firstSetup
-                        ? "Choose a connection to start chatting. Your first connection becomes the default."
+                        ? "Choose a provider. Your first connection becomes the default."
                         : "Where Alter sends your messages. New chats use the default, and each chat remembers its own."}
                     </p>
                     {keyError && <p role="alert" className="text-sm text-red-400">{keyError}</p>}
@@ -962,32 +1060,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                         </div>
                       );
                     })}
-                    <Row title="Add a connection" desc="Choose a provider or use Custom for an OpenAI Chat Completions endpoint.">
-                      <div className="flex flex-wrap gap-2">
-                        {Object.keys(PROVIDER_PRESETS)
-                          .filter((name) => !QUICK_ADD_HIDDEN.includes(name))
-                          .filter((name) => {
-                            const preset = PROVIDER_PRESETS[name];
-                            const have = (c: Connection) =>
-                              preset.alterProfile ? c.baseUrl === preset.baseUrl && !!c.alterProfile
-                              : c.alterProfile ? false
-                              : name === "Claude Code (local)" ? isClaudeCodeUrl(c.baseUrl) && !c.apiKey
-                              : name === "Claude Code (API)" ? isClaudeCodeUrl(c.baseUrl) && !!c.apiKey
-                              : name === "Codex (local)" ? isCodexUrl(c.baseUrl)
-                              : name === "DeepSeek" && !firstSetup && c.baseUrl.replace(/\/(v1\/?)?$/, "") === PROVIDER_PRESETS.DeepSeek.baseUrl;
-                            return !conns.some(have);
-                          })
-                          .map((name) => (
-                          <button key={name} onClick={() => applyPreset(name)} className={`${action} max-w-full text-left`} aria-label={name.replace(/ \(local\)$/, "")}>
-                            {name.replace(/ \(local\)$/, "")}
-                            {(name.endsWith("(local)") || PROVIDER_PRESETS[name].alterProfile) && <LoginStatus alterProfile={PROVIDER_PRESETS[name].alterProfile} kind={name.startsWith("Codex ") ? "codex" : "claude"} />}
-                          </button>
-                        ))}
-                        <button onClick={addConnection} className={action}>
-                          Custom
-                        </button>
-                      </div>
-                    </Row>
+                    <ConnectionPicker connections={firstSetup ? [] : conns} applyPreset={applyPreset} addConnection={addConnection} />
                   </div>
                 );
               const problem = connectionError(editing);

@@ -30,11 +30,38 @@ const assert = require("node:assert/strict");
     await page.route("**/@harness/boot.js", async route => {
       const response = await route.fetch();
       const body = (await response.text()).replace("const LS =", "window.__HARNESS_CHATS__=[];window.__HARNESS_LS__={};const LS =");
-      await route.fulfill({ response, body });
+      await route.fulfill({ response, body: body.replace('account: "user@example.com"', 'account: a.kind === "codex" ? "Logged in using ChatGPT" : "user@example.com"') });
     });
     await page.goto(server.resolvedUrls.local[0]);
-    await button("DeepSeek").waitFor();
+    await button("Claude Code").waitFor();
+    for (const label of ["Claude Code", "Codex", "Custom API"]) {
+      assert.equal(await button(label).getAttribute("aria-expanded"), "false");
+    }
+    for (const label of ["DeepSeek", "LM Studio", "Ollama", "Alter profile", "Terminal account"]) {
+      assert.equal(await button(label).count(), 0);
+    }
+    const custom = async () => {
+      if (await button("Add a connection").isVisible()) await button("Add a connection").click();
+      await button("Custom API").click();
+    };
+    for (const provider of ["Claude Code", "Codex"]) {
+      await button(provider).click();
+      await button("Alter profile").waitFor();
+      if (provider === "Codex") {
+        await button("Terminal account").getByText("Signed in · ChatGPT", { exact: true }).waitFor();
+        assert.equal(await button("Use a Claude API key").count(), 0);
+      }
+      await button("Terminal account").click();
+      assert.equal(await name.inputValue(), provider);
+      await button("Cancel").click();
+    }
+    await button("Claude Code").click();
+    await button("Use a Claude API key").click();
+    assert.equal(await name.inputValue(), "Claude Code (API)");
+    await api.waitFor();
+    await button("Cancel").click();
     for (const [provider, port] of [["Ollama", 11434], ["LM Studio", 1234]]) {
+      await custom();
       await button(provider).click();
       assert.equal(await url.inputValue(), `http://localhost:${port}/v1`);
       assert.equal(await api.inputValue(), "");
@@ -73,7 +100,8 @@ const assert = require("node:assert/strict");
       assert.ok(await button("Add connection").isDisabled());
       await button("Cancel").click();
     }
-    await button("Custom").click();
+    await custom();
+    await button("Enter a URL").click();
     for (const id of ["codex", "claude-code"]) {
       await model.fill(id);
       assert.equal(await page.getByRole("option", { name: id, exact: true }).count(), 0);
@@ -197,28 +225,31 @@ const assert = require("node:assert/strict");
     await button("Save").click();
     await page.getByText(/remote-a · api.example.com/).waitFor();
     assert.equal((await saved()).defaultConnectionId, original.defaultConnectionId);
+    await custom();
     await button("DeepSeek").click();
     assert.equal(await url.inputValue(), "https://api.deepseek.com");
     assert.match(await model.inputValue(), /deepseek/i);
     await name.fill("Second");
     await api.fill("test-key");
     await button("Add connection").click();
-    await button("Custom").waitFor();
+    await button("Add a connection").waitFor();
+    await custom();
     assert.equal(await button("DeepSeek").count(), 0);
-    await button("Custom").click();
+    await button("Enter a URL").click();
     await name.fill("Discard me");
     await button("Back to workspace").click();
     await reopen();
     assert.equal(await name.inputValue(), "Discard me");
     await button("All connections").click();
     await button("Discard").click();
-    await button("Custom").click();
+    await custom();
+    await button("Enter a URL").click();
     assert.equal(await name.inputValue(), "");
     await name.fill("Cancel me");
     await button("Cancel").click();
     await button("Close settings").click();
     await reopen();
-    await button("Custom").waitFor();
+    await button("Add a connection").waitFor();
     assert.deepEqual(errors, []);
     console.log("Passed connection setup, API model choices, field labels, draft retention and discard checks");
   } finally {

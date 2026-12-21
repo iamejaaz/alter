@@ -2,9 +2,9 @@
 
 A connection is where Alter sends a chat. Settings, Connections lists them. The selected one is used for new chats, and each chat remembers its own connection, model and effort.
 
-On first launch, Alter opens **Connections**. Choose a provider or **Custom**, enter the required details, then select **Add connection**. The first connection becomes the default. Choose **Go to chat** to send your first message. If you closed setup early, **Connect a model** brings you back here.
+On first launch, Alter opens **Connections**. Choose **Claude Code**, **Codex** or **Custom API**, enter the required details, then select **Add connection**. The first connection becomes the default. Choose **Go to chat** to send your first message. If you closed setup early, **Connect a model** brings you back here.
 
-Change a connection’s name under **Settings → Connections** and select **Save**. The name stays after you restart Alter. The connection picker and command palette show your label alongside the local provider.
+To connect another account or provider, select **Add a connection** below your saved connections. Change a connection’s name under **Settings → Connections** and select **Save**. The name stays after you restart Alter. The connection picker and command palette show your label alongside the local provider.
 
 ## API key storage
 
@@ -18,19 +18,19 @@ To replace a protected key, enter the new value and save. To return to local set
 
 ## Separate sign-ins for Alter
 
-**Claude Code** and **Codex** share the sign-in you use in Terminal. To keep your terminal account unchanged, open **Settings → Connections**, choose **Claude Code (Alter profile)** or **Codex (Alter profile)**, select **Sign in**, then **Add connection**. You can keep both connections and switch from the model menu. Check the account shown on the connection before you send a message.
+Choose **Claude Code** or **Codex**. **Terminal account** shares your command-line sign-in. To keep a separate account just for Alter, choose **Alter profile**, select **Sign in**, then **Add connection**. You can keep both connections and switch from the model menu. Check the account shown on the connection before you send a message.
 
 Switching profiles in a chat starts a new provider session and sends earlier chat context to the selected account. Start a new chat if you want to keep those conversations separate. Each profile has its own usage readings. Terminal sign-in fallback and the browser extension are available only for the shared profiles.
 
 ## 1. OpenAI compatible endpoint
 
-**Custom** uses OpenAI Chat Completions. For example, entering `https://api.example.com/v1` previews `https://api.example.com/v1/chat/completions`. If you paste the full request URL, select the suggested base URL to remove the suffix. The preview and suggestion omit embedded credentials, query parameters and fragments. Put the key in **API key**. OpenAI Responses and Anthropic Messages require different protocols. Ask your provider for a Chat Completions endpoint if it offers one.
+**Custom API → Enter a URL** uses OpenAI Chat Completions. For example, entering `https://api.example.com/v1` previews `https://api.example.com/v1/chat/completions`. If you paste the full request URL, select the suggested base URL to remove the suffix. The preview and suggestion omit embedded credentials, query parameters and fragments. Put the key in **API key**. OpenAI Responses and Anthropic Messages require different protocols. Ask your provider for a Chat Completions endpoint if it offers one.
 
-The DeepSeek shortcut fills the URL and model. It stays available until you add DeepSeek. **Custom** opens a form for any compatible endpoint. For remote servers, enter an HTTP or HTTPS URL, model and API key to save it. Type in Model to filter API model suggestions or enter your own model ID. Use the arrow keys and Enter to pick a suggestion, or Escape to dismiss the list. Editing connection details clears the previous test result.
+Under **Custom API**, the DeepSeek shortcut fills the URL and model. It stays available until you add DeepSeek. **Enter a URL** opens a form for any compatible endpoint. For remote servers, enter an HTTP or HTTPS URL, model and API key to save it. Type in Model to filter API model suggestions or enter your own model ID. Use the arrow keys and Enter to pick a suggestion, or Escape to dismiss the list. Editing connection details clears the previous test result.
 
 Click **Find models** on a new or saved connection to request the server’s model list from `<Base URL>/models`. Open **Model** to browse the results, or type to filter them. Refreshing the list leaves your current model in place. If the server doesn't list models, enter the ID manually. Changing the URL or API key clears the results.
 
-For **Ollama** (`http://localhost:11434/v1`) or **LM Studio** (`http://localhost:1234/v1`), start the local server before choosing **Find models**. The API key is optional on localhost, 127.0.0.1 and ::1 unless your server requires authentication.
+Under **Custom API**, for **Ollama** (`http://localhost:11434/v1`) or **LM Studio** (`http://localhost:1234/v1`), start the local server before choosing **Find models**. The API key is optional on localhost, 127.0.0.1 and ::1 unless your server requires authentication.
 
 If you close Settings while editing a connection, return to **Connections** to resume your draft. Unsaved changes stay in memory until you save, cancel or quit Alter. Choose **All connections** to go back and confirm whether to discard your edits.
 
@@ -44,7 +44,7 @@ If you close Settings while editing a connection, return to **Connections** to r
 
 A connection with base URL `claude-code://local`. Alter runs the `claude` CLI with your Claude subscription. No key or URL.
 
-Choose **Claude Code (API)** to use API credits instead. This option requires a Claude API key even if the CLI is signed in to your subscription. If checking the installed CLI fails, select **Retry**.
+Choose **Claude Code → Use a Claude API key** to use API credits instead. This option requires a Claude API key even if the CLI is signed in to your subscription. If checking the installed CLI fails, select **Retry**.
 
 **How Alter finds the CLI:** an app opened from Finder or the Dock only gets the bare system PATH. So at startup Alter asks your login shell (`$SHELL -ilc`, 5 second limit) for the PATH Terminal uses and adds the usual install folders: Homebrew, `~/.local/bin`, `~/.claude/local`, `~/.npm-global/bin`, every Node version under `~/.nvm` and fnm, Volta, Bun, pnpm, Yarn, asdf and mise shims, `~/.cargo/bin`. Every program Alter starts (`claude`, `codex`, `gh`, `fr`, `git`, `npx`) is found through that PATH (`fix_path` and `find` in `src-tauri/src/local_cli.rs`).
 
