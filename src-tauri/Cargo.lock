@@ -45,7 +45,7 @@ dependencies = [
 
 [[package]]
 name = "alter"
-version = "0.2.51"
+version = "0.2.52"
 dependencies = [
  "block2",
  "chrono",
