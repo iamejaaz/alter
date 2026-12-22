@@ -23,8 +23,8 @@ export function useWorkPanels() {
     try { localStorage.setItem(storageKey, JSON.stringify(panels)); } catch {}
   }, [panels]);
   const forget = (key: string, to?: string) => setPanels(prev => {
-    if (!(key in prev)) return prev;
-    const { [key]: value, ...rest } = prev;
+    if (!to && !(key in prev)) return prev;
+    const { [key]: value = false, ...rest } = prev;
     return to ? { ...rest, [to]: value } : rest;
   });
   return { panels, forget, set: (key: string, open: boolean) => setPanels(prev => ({ ...prev, [key]: open })) };

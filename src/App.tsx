@@ -10,7 +10,7 @@ import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "
 import FindInChat from "./components/FindInChat";
 import { routineState } from "./lib/routineState";
 import { continuation } from "./lib/continuation";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
 import { useCheckpoints } from "./components/Checkpoints";
 import AskCard from "./components/AskCard";
@@ -420,7 +420,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setActiveId(id);
     setView("chat");
   };
-  const [input, setInput] = useState("");
+  const inputRef = useRef("");
+  const input = inputRef.current;
+  const [inputRevision, refreshInput] = useReducer((n: number) => n + 1, 0);
+  const setInput = (value: React.SetStateAction<string>) => {
+    inputRef.current = typeof value === "function" ? value(inputRef.current) : value;
+    refreshInput();
+  };
   const [sidebarHidden, setSidebarHidden] = useState(() => localStorage.getItem("alter.sidebarHidden") === "1");
   const [narrowSplit, setNarrowSplit] = useState(() => window.innerWidth < 1024);
   useEffect(() => {
@@ -1447,7 +1453,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       : current;
     if (opts?.reattach && !isLocalAgentUrl(settings.baseUrl)) return;
     if (opts?.text === undefined && readingFiles) return;
-    const raw = (opts?.text ?? input).trim();
+    const raw = (opts?.text ?? inputRef.current).trim();
     const q = opts?.text === undefined ? quote : opts.quote;
     const { skill, typed, text } = composeText(raw, q, (opts?.text === undefined && !active?.peer) || !!opts?.retry);
     if (opts?.text === undefined && typed.toLowerCase() === "/usage") {
@@ -2538,12 +2544,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const composerBusy = !!(input || attachments.length || readingFiles || quote || editAt);
   const scheduleSend = (at: number) => {
-    const typed = input.trim();
+    const typed = inputRef.current.trim();
     if (!typed) return;
     const text = quote ? `> ${quote.replace(/\n/g, "\n> ")}\n\n${typed}` : typed;
     let cid = activeId;
     if (!cid) {
       cid = newId();
+      work.forget(draftKey, cid);
       const conv: Conversation = {
         id: cid,
         title: typed.slice(0, 40),
@@ -2687,7 +2694,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!active || activeStreaming) return;
     const m = active.messages[idx];
     if (m.role !== "user") return;
-    setEditAt({ idx, original: editAt?.original ?? { input, attachments, quote } });
+    setEditAt({ idx, original: editAt?.original ?? { input: inputRef.current, attachments, quote } });
     setQuote(m.quote ?? null);
     setInput(m.content);
     setTimeout(() => composerRef.current?.focus(), 0);
@@ -2769,7 +2776,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const clearFolder = () => {
-    if (active) return updateConversation(active.id, (c) => ({ ...c, folder: undefined, worktree: undefined }));
+    if (active) updateConversation(active.id, (c) => ({ ...c, folder: undefined, worktree: undefined }));
     setFolder(null);
     localStorage.removeItem("alter.folder");
   };
@@ -3387,7 +3394,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   }, [conversations, streamingIds, autoBusy]);
   const nextHint = active && !input && !activeStreaming && !dictating ? nextHints[active.id] ?? "" : "";
-  useLayoutEffect(resizeComposer, [resizeComposer, input, dictating, nextHint]);
+  useLayoutEffect(() => {
+    const field = composerRef.current;
+    if (field && field.value !== inputRef.current) field.value = inputRef.current;
+    resizeComposer();
+  }, [resizeComposer, inputRevision, dictating, nextHint, view]);
+  const tracksCaret = (text: string) => /(?:^|\s)\//.test(text);
   const pendingCaret = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (pendingCaret.current === null) return;
@@ -3640,12 +3652,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               </label>}
             </>}
           </ChatPopover>
-          {cwd && active?.worktree && <span title={cwd} className="max-w-[30%] truncate text-xs text-[var(--txt-dim)]">
-            {taskBranch?.folder === cwd ? taskBranch.name : active.worktree.branch}
-          </span>}
-          {cwd && !active?.worktree && !compactSplit && !folderInSidebar && <span className="flex max-[900px]:hidden min-w-0 max-w-[30%] items-center gap-1.5 text-[0.8125rem] text-[var(--txt-faint)] pointer-events-none">
-            <IconFolder /><span className="truncate">{cwd.split("/").pop()}</span>
-          </span>}
+          {cwd && (active?.worktree || (!compactSplit && !folderInSidebar)) && (
+            <button
+              type="button"
+              onClick={clearFolder}
+              title={`Detach folder · ${cwd}`}
+              aria-label={`Detach folder ${cwd.split("/").pop() || cwd}`}
+              className={`flex h-8 min-w-0 max-w-[30%] items-center gap-1.5 rounded-lg px-2 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] ${active?.worktree ? "" : "max-[900px]:hidden"}`}
+            >
+              <IconFolder />
+              <span className="truncate">{active?.worktree ? (taskBranch?.folder === cwd ? taskBranch.name : active.worktree.branch) : cwd.split("/").pop() || cwd}</span>
+              <IconClose />
+            </button>
+          )}
           <div className="flex-1" />
           {settings.agentBrowser !== false && (
             <button
@@ -4451,13 +4470,25 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   )}
                   <textarea
                   ref={composerRef}
-                  value={input}
+                  defaultValue={input}
                   style={dictating ? { caretColor: "transparent" } : undefined}
-                  onSelect={(e) => setSlashCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : 0)}
+                  onSelect={(e) => {
+                    const field = e.currentTarget;
+                    if (tracksCaret(field.value)) setSlashCaret(field.selectionStart === field.selectionEnd ? field.selectionStart : 0);
+                  }}
                   onChange={(e) => {
-                    setSlashCaret(e.target.selectionStart);
-                    setInput(e.target.value);
-                    setSlashIdx(0);
+                    const { value, selectionStart } = e.currentTarget;
+                    const previous = inputRef.current;
+                    if (dictating || pendingSwitch || previous.startsWith("@") || value.startsWith("@") ||
+                        tracksCaret(previous) || tracksCaret(value) || !previous !== !value || !previous.trim() !== !value.trim()) {
+                      setSlashCaret(selectionStart);
+                      setInput(value);
+                      setSlashIdx(0);
+                    } else {
+                      inputRef.current = value;
+                      liveDraftRef.current.input = value;
+                      resizeComposer();
+                    }
                   }}
                   onPaste={handlePaste}
                   onKeyDown={(e) => {

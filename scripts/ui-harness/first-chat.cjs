@@ -15,7 +15,7 @@ const assert = require("node:assert/strict");
     await server.listen();
     for (const engine of [webkit, chromium]) {
       browser = await engine.launch();
-      for (const provider of ["Claude Code", "Codex"]) {
+      for (const [provider, profile] of [["Claude Code", false], ["Claude Code", true], ["Codex", false], ["Codex", true]]) {
         const page = await browser.newPage({ viewport: { width: 1100, height: 760 }, colorScheme: "dark" });
         page.setDefaultTimeout(8000);
         const errors = [];
@@ -26,7 +26,7 @@ const assert = require("node:assert/strict");
           const response = await route.fetch();
           const body = (await response.text()).replace("const LS =", `
             window.__HARNESS_CHATS__ = [];
-            window.__HARNESS_LS__ = {};
+            window.__HARNESS_LS__ = { "alter.folder": "/projects/sample" };
             const event = data => [10, JSON.stringify(data)];
             window.__HARNESS_REPLAY__ = {
               claude_code: [[event({ type: "result", session_id: "sample", result: "First reply" })]],
@@ -38,8 +38,13 @@ const assert = require("node:assert/strict");
             };
             const LS =`).replace("log.push(cmd);", `
             log.push(cmd);
-            if (cmd === "cli_status") return { installed: true, version: "demo", signedIn: !window.signedOut && (args.kind === "claude" && !args.alterProfile || !!localStorage.profileLogin), account: args.kind === "claude" ? "user@example.com" : "Logged in using ChatGPT" };
-            if (cmd === "cli_login") { localStorage.profileLogin = "yes"; return; }
+            if (cmd === "cli_status") return { installed: true, version: "demo", signedIn: !window.signedOut && (!args.alterProfile || !!localStorage.profileLogin), account: args.kind === "claude" ? "user@example.com" : "Logged in using ChatGPT" };
+            if (cmd === "cli_login") {
+              window.dispatchEvent(new Event("focus"));
+              await new Promise(resolve => setTimeout(resolve, 150));
+              localStorage.profileLogin = "yes";
+              return;
+            }
           `);
           await route.fulfill({ response, body });
         });
@@ -48,11 +53,12 @@ const assert = require("node:assert/strict");
           const settings = page.getByRole("region", { name: "Settings" });
           assert.doesNotMatch(await settings.innerText(), /signed in|user@example.com|ChatGPT/i);
         };
-        await button("Claude Code").getByText(/Not connected to chat/).waitFor();
-        await button("Codex").getByText(/Sign in required/).waitFor();
+        await button("Claude Code").waitFor();
+        assert.equal(await page.getByText("Not connected to chat").count(), 0);
         await assertUnconnected();
+        assert.equal(await page.evaluate(() => window.__HARNESS_LOG__.includes("cli_status")), false);
         await button("Claude Code").click();
-        await button("Terminal account").getByText("Not connected to chat").waitFor();
+        await button("Terminal account").getByText("Available").waitFor();
         await assertUnconnected();
         await button("Close settings").click();
         await button("Connect an account or API").waitFor();
@@ -60,25 +66,39 @@ const assert = require("node:assert/strict");
         assert.equal(await page.getByText("deepseek-chat").count(), 0);
         await button("Connect an account or API").click();
         await button(provider).click();
-        await button(codex ? "Alter profile" : "Terminal account").click();
-        const connect = button("Connect and open chat");
-        if (codex) {
+        await button(profile ? "Alter profile" : "Terminal account").click();
+        const connect = button("Connect");
+        if (profile) {
           await button("Sign in").waitFor();
-          assert.ok(await connect.isDisabled());
+          assert.equal(await connect.count(), 0);
           await button("Sign in").click();
         }
-        await page.getByText(/Ready to connect/).first().waitFor();
+        if (!profile) await connect.click();
+        await page.getByText(codex ? "Connected · ChatGPT" : "Connected · user@example.com", { exact: true }).waitFor();
+        await button("Add connection").waitFor();
+        assert.equal(await connect.count(), 0);
+        assert.equal(await button("Connect and open chat").count(), 0);
+        await page.getByText("Default", { exact: true }).first().waitFor();
+        assert.equal(await button("Custom API").count(), 0);
         assert.doesNotMatch(await page.getByRole("region", { name: "Settings" }).innerText(), /signed in/i);
-        await connect.click();
+        for (const action of ["Make default", "Save and make default", "Sign in again", "Test"]) {
+          assert.equal(await button(action).count(), 0);
+        }
+        assert.doesNotMatch(await page.getByRole("region", { name: "Settings" }).innerText(), /on this Mac|terminal keeps|default for new chats|demo|usr\/local/);
+        await button("Close settings").click();
         const menu = button("Model and reasoning");
         await menu.waitFor();
         const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("alter.settings")));
         assert.equal(saved.connections.length, 1);
         assert.equal(saved.activeConnectionId, saved.connections[0].id);
         assert.equal(saved.defaultConnectionId, saved.activeConnectionId);
-        assert.equal(!!saved.connections[0].alterProfile, codex);
+        assert.equal(!!saved.connections[0].alterProfile, profile);
+        await button("Detach folder sample").click();
+        assert.equal(await page.evaluate(() => localStorage.getItem("alter.folder")), null);
+        assert.equal(await page.evaluate(() => window.__HARNESS_LOG__.includes("codex_check")), false);
         await page.reload();
         await menu.click();
+        assert.equal(await button("Detach folder sample").count(), 0);
         await page.getByRole("combobox", { name: provider + " model", exact: true }).click();
         const option = codex ? "GPT-6.1 Sol" : "Opus 5.5";
         await page.getByRole("option", { name: option, exact: true }).click();
@@ -88,6 +108,7 @@ const assert = require("node:assert/strict");
         await box.fill("Hello");
         await box.press("Enter");
         await page.getByText("First reply", { exact: true }).first().waitFor();
+        assert.equal(await button("Work").getAttribute("aria-expanded"), "false");
         await page.evaluate(() => { window.signedOut = true; window.dispatchEvent(new Event("focus")); });
         await menu.waitFor({ state: "hidden" });
         await button("Check sign-in").waitFor();
@@ -103,7 +124,7 @@ const assert = require("node:assert/strict");
         await page.getByRole("combobox", { name: "Connection", exact: true }).click();
         assert.deepEqual(await page.getByRole("option").allTextContents(), [saved.connections[0].name]);
         assert.deepEqual(errors, []);
-        console.log(engine.name(), provider, "first setup, model choice, reload, reply, logout, reconnect and incomplete API filtering passed");
+        console.log(engine.name(), provider, profile ? "profile" : "terminal", "first setup, model choice, reload, reply, logout, reconnect and incomplete API filtering passed");
         await page.close();
       }
       await browser.close();
