@@ -10,6 +10,8 @@ To connect another account or provider, select **Add connection** below your sav
 
 Open a saved Claude Code or Codex connection to **Switch account** or **Disconnect**. Switching uses an Alter profile and leaves your terminal login alone. If the profile is already connected, you can use that connection instead. Switching keeps chats, scheduled messages and routines linked to the replacement account. It starts a fresh provider session and cancels automatic retries for the old account. Disconnecting removes the connection from Alter, including your last one. It keeps your chats and leaves the provider signed in. After disconnecting, choose another connection to continue an affected chat or routine.
 
+To refresh the same login, open the saved connection and select **Account options → Sign in again**. A terminal account shares its login with the terminal. An Alter profile refreshes separately.
+
 ## API key storage
 
 In **Settings → Connections**, each connection with an API key shows **Alter settings** or **System credential store**. By default the key stays in Alter settings on this device. An enabled background routine can also keep a copy in its schedule file.

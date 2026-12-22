@@ -22,7 +22,7 @@ import { confirmDialog } from "../lib/confirm";
 import { useEscapeHold } from "../lib/escape";
 
 function accountLabel(account = "", prefix = "Connected") {
-  const identity = account.trim().replace(/^logged in(?: using| with)?(?:\s+|$)/i, "");
+  const identity = (account ?? "").trim().replace(/^logged in(?: using| with)?(?:\s+|$)/i, "");
   return [prefix, identity].filter(Boolean).join(" · ");
 }
 
@@ -72,7 +72,7 @@ function LoginStatus({ kind, alterProfile = false, context = "saved" }: {
 }
 
 function LocalAgentCard({
-  kind, claudeApi, alterProfile = false, isNew, onReady, onConnected, onSwitched, existingProfile, busy,
+  kind, claudeApi, alterProfile = false, isNew, onReady, onConnected, onSwitched, onIdentityChange, existingProfile, busy,
 }: {
   kind: "claude" | "codex";
   claudeApi: boolean;
@@ -83,6 +83,7 @@ function LocalAgentCard({
   onReady: (ready: boolean) => void;
   onConnected: () => void;
   onSwitched: () => void;
+  onIdentityChange: () => void;
 }) {
   const [status, setStatus] = useState<CliStatus | null>(null);
   const [checkFailed, setCheckFailed] = useState(false);
@@ -129,6 +130,10 @@ function LocalAgentCard({
         : "Sign in to a different " + name + " account for Alter?";
       if (!await confirmDialog(prompt + " Your terminal login stays unchanged. Existing chats, scheduled messages and routines will use the new account. Automatic retries will be cancelled.", { confirmLabel: "Switch account" })) return;
     }
+    if (!change && !isNew && status?.signedIn) {
+      const scope = alterProfile ? "This refreshes your Alter profile only." : "This refreshes the login shared with your terminal.";
+      if (!await confirmDialog("Sign in again with the same " + name + " account? " + scope, { confirmLabel: "Sign in again" })) return;
+    }
     switching.current = change;
     setSwitchError(change);
     setSigning(true);
@@ -147,7 +152,9 @@ function LocalAgentCard({
       }
       if (before !== request.current) return;
       const login = await load(true);
-      if (isNew && login?.installed && login.signedIn === true) connected.current();
+      if (!login?.installed || login.signedIn !== true) return;
+      if (isNew) connected.current();
+      else if (status?.account && login.account && status.account !== login.account) onIdentityChange();
     } catch (e) {
       setProblem(e instanceof Error ? e.message : String(e));
     } finally {
@@ -271,9 +278,17 @@ function LocalAgentCard({
           </button>}
         </p>
       )}
-      {!isNew && status?.installed && !claudeApi && !signing && (
+      {!isNew && status?.installed && !claudeApi && (
         busy ? <p className="mt-2 text-xs text-[var(--txt-dim)]">Finish active chats before switching accounts.</p>
-          : <button className={action + " mt-2"} onClick={() => void signIn(true)}>Switch account</button>
+          : <>
+            <button disabled={signing} className={action + " mt-2 disabled:opacity-50"} onClick={() => void signIn(true)}>Switch account</button>
+            {signedIn && (
+              <details className="pt-2 text-[0.8125rem] text-[var(--txt-dim)]">
+                <summary className="cursor-pointer">Account options</summary>
+                <button disabled={signing} className={action + " mt-2 disabled:opacity-50"} onClick={() => void signIn()}>Sign in again</button>
+              </details>
+            )}
+          </>
       )}
     </div>
   );
@@ -1176,6 +1191,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                         onReady={setAgentReady}
                         onConnected={() => void saveForm()}
                         onSwitched={switchAccount}
+                        onIdentityChange={() => onAccountSwitch(editing, editing)}
                       />
                       {editing.claudeApi && (
                         <Row

@@ -54,6 +54,7 @@ const assert = require("node:assert/strict");
           }
           if (cmd === "claude_code" || cmd === "codex_chat") window.sends.push([cmd, args.alterProfile, args.sessionId ?? null]);
           if (cmd === "cli_login") {
+            if (window.failLogin) throw new Error("Browser login cancelled");
             window.profileCalls.push([args.kind, args.alterProfile]);
             return true;
           }
@@ -73,9 +74,26 @@ const assert = require("node:assert/strict");
       for (const account of (merge ? ["shared"] : ["shared", "private"])) {
         const old = (await settings()).defaultConnectionId;
         await page.getByText("Connected · " + account + "@example.test", { exact: true }).first().click();
+        if (!merge) {
+          await page.getByText("Account options", { exact: true }).click();
+          await button("Sign in again").click();
+          await confirm("Cancel");
+          assert.deepEqual(await page.evaluate(() => window.profileCalls), []);
+          await page.evaluate(() => { window.failLogin = true; });
+          await button("Sign in again").click();
+          await confirm("Sign in again");
+          await page.getByText("Browser login cancelled", { exact: false }).first().waitFor();
+          await page.evaluate(() => { window.failLogin = false; });
+          await button("Sign in again").click();
+          await confirm("Sign in again");
+          await button("Switch account").waitFor();
+          assert.equal((await settings()).defaultConnectionId, old);
+          assert.deepEqual(await page.evaluate(() => window.profileCalls.splice(0)), [[kind, account === "private"]]);
+        }
         await button("Switch account").click();
         await confirm("Switch account");
         await button("Add connection").waitFor();
+        assert.deepEqual(await page.evaluate(() => window.profileCalls.splice(0)), merge ? [] : [[kind, true]]);
         const next = await settings();
         assert.equal(next.connections.length, 1);
         assert.equal(next.connections[0].alterProfile, true);
@@ -83,7 +101,6 @@ const assert = require("node:assert/strict");
         assert.equal(next.defaultConnectionId, merge ? "profile" : old);
         assert.equal(next.activeConnectionId, next.defaultConnectionId);
       }
-      assert.deepEqual(await page.evaluate(() => window.profileCalls), merge ? [] : [[kind, true], [kind, true]]);
       await page.waitForFunction(({ id, key }) => {
         const saved = JSON.parse(sessionStorage.getItem("savedChat"));
         return saved?.connectionId === id && !saved[key] && JSON.parse(localStorage.getItem("alter.routines"))[0]?.connectionId === id;

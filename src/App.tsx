@@ -3009,9 +3009,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (merged) {
       setRoutines(items => items.map(r => r.connectionId === previous.id ? { ...r, connectionId: next.id } : r));
     } else {
-      const key = codex ? "codex-alter" : "claude-alter";
-      localStorage.removeItem("alter.usage." + key);
-      (codex ? setAlterCodexUsage : setAlterClaudeUsage)(undefined);
+      const key = (codex ? "codex" : "claude") + (next.alterProfile ? "-alter" : "");
+      try { localStorage.removeItem("alter.usage." + key); } catch {}
+      const clearUsage = next.alterProfile
+        ? (codex ? setAlterCodexUsage : setAlterClaudeUsage)
+        : (codex ? setCodexUsage : setClaudeUsage);
+      clearUsage(undefined);
     }
     setScheduled(items => items.filter(item => item.resume?.connection !== previous.id));
   };
