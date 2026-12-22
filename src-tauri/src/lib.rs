@@ -4019,7 +4019,6 @@ pub fn run() {
                     _ = hup.recv() => {}
                 }
                 project_terminal::stop();
-                agent_browser::stop();
                 children::kill_all();
                 std::process::exit(0);
             });
@@ -4128,6 +4127,6 @@ fn shutdown(app: &tauri::AppHandle) {
     bridge::kill_all_agents(app);
     project_terminal::stop();
     peers::stop();
-    agent_browser::stop();
+    // Browser processes are tracked too. Never wait for a CDP reply on the UI thread.
     children::kill_all();
 }

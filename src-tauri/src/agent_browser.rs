@@ -240,12 +240,6 @@ pub fn stop_headless() {
     }
 }
 
-pub fn stop() {
-    if is_up() {
-        stop_running();
-    }
-}
-
 #[tauri::command]
 pub fn agent_browser_close(app: tauri::AppHandle) {
     if !crate::updater::busy(&app) {
@@ -305,39 +299,21 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
     let exe = chrome.join("Contents/MacOS").join(chrome.file_stem().unwrap_or_default());
     #[cfg(not(target_os = "macos"))]
     let exe = chrome.clone();
-    if front && cfg!(not(target_os = "macos")) {
-        let child = crate::own_group(std::process::Command::new(&exe))
-            .args(&args)
-            .arg("about:blank")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map_err(|e| format!("Couldn't start the agent browser ({e})"))?;
-        crate::children::track(child.id());
-    } else if front {
-        std::process::Command::new("open")
-            .arg("-n")
-            .arg("-a")
-            .arg(&chrome)
-            .arg("--args")
-            .args(&args)
-            .arg("about:blank")
-            .spawn()
-            .map_err(|e| format!("Couldn't start the agent browser ({e})"))?;
-    } else {
-        let child = crate::own_group(std::process::Command::new(&exe))
-            .args(&args)
-            .arg("--headless=new")
-            .arg("--window-size=1280,900")
-            .arg("about:blank")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map_err(|e| format!("Couldn't start the agent browser ({e})"))?;
-        crate::children::track(child.id());
+    // Keep the PID for visible browsers too. LaunchServices' open command
+    // returns the launcher's PID, leaving no owned process to stop at quit.
+    let mut command = crate::own_group(std::process::Command::new(&exe));
+    command.args(&args);
+    if !front {
+        command.args(["--headless=new", "--window-size=1280,900"]);
     }
+    let child = command
+        .arg("about:blank")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Couldn't start the agent browser ({e})"))?;
+    crate::children::track(child.id());
     for _ in 0..40 {
         if is_up() {
             return Ok(());
