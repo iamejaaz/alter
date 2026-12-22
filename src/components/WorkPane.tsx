@@ -73,7 +73,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
         onClose();
       }}
       tabIndex={-1}
-      className="relative flex min-w-[240px] flex-col bg-[var(--bg)]"
+      className="relative flex min-w-[240px] flex-col border-l border-[var(--bd)] bg-[var(--sidebar)]"
       style={{ width, maxWidth: "50%" }}
     >
       <div {...separator} aria-label="Resize work" className="pane-grip left-0 -translate-x-1/2" />

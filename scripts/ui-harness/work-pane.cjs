@@ -88,6 +88,12 @@ const assert = require("node:assert/strict");
     await select(a);
     await checkFirst();
     assert.equal((await pane.boundingBox()).width, 320);
+    const edge = await pane.evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.borderLeftWidth, style.borderLeftStyle, style.backgroundColor];
+    });
+    assert.deepEqual(edge.slice(0, 2), ["1px", "solid"]);
+    assert.notEqual(edge[2], await page.locator("main").first().evaluate(el => getComputedStyle(el).backgroundColor));
     const toggle = button("Work");
     const verifyToggle = async (expanded) => {
       assert.equal(await toggle.getAttribute("aria-expanded"), String(expanded));
