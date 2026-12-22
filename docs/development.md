@@ -205,8 +205,8 @@ Commit to `master` and push right away. After every fix, publish a new GitHub re
 
 1. Bump the patch version in package.json, package-lock.json, src-tauri/Cargo.toml, src-tauri/Cargo.lock and src-tauri/tauri.conf.json. Run the checks above.
 2. Commit the version change and push the matching `vX.Y.Z` tag with `master`.
-3. Wait for all builds and the two Mac verification jobs. The tag leaves artifacts for manual testing. Verify the exact browser downloads and both native launch results. For a release approved for website testing, record which Open Anyway checks were performed on a prior candidate and which remain for the public download.
-4. Run **Publish tested installers** against the same tag with the successful Build run ID and the Mac test confirmation. The workflow checks the tag, commit, run status and the SHA-256 digests of both Mac installers, updater archives and signatures before creating a release. Check the public download links.
+3. Wait for all builds and the Intel Mac verification job. Both Mac builds run on Intel runners: the Apple Silicon one is cross-compiled because GitHub often has no free Apple Silicon runner. On an Apple Silicon Mac, run `scripts/macos/verify-local.sh <Build run ID>`. It downloads the Apple Silicon artifact, installs it with the same checks as CI (layout, signature, updater archive, native launch and quit) and prints the publish command with its SHA-256 digests. The tag leaves artifacts for manual testing. Verify the exact browser downloads and both native launch results. For a release approved for website testing, record which Open Anyway checks were performed on a prior candidate and which remain for the public download.
+4. Run **Publish tested installers** against the same tag with the successful Build run ID, the Mac test confirmation and the Apple Silicon digests from step 3. The workflow checks the tag, commit, run status and the SHA-256 digests of both Mac installers, updater archives and signatures before creating a release. Check the public download links.
 
 ### Downloaded builds
 

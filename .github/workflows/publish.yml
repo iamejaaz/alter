@@ -12,6 +12,10 @@ on:
         required: true
         type: boolean
         default: false
+      arm_sha256:
+        description: Output of scripts/macos/verify-local.sh from the Apple Silicon Mac that tested this build
+        required: true
+        type: string
 
 jobs:
   draft:
@@ -53,10 +57,14 @@ jobs:
           pattern: verified-macos-*
           path: verified
           merge-multiple: true
-      - name: Require exactly the Mac files tested on both runners
+      - name: Require exactly the Mac files tested on both Macs
         working-directory: installers
+        env:
+          ARM_SHA256: ${{ inputs.arm_sha256 }}
         run: |
-          cat ../verified/verified-macos-latest.sha256 ../verified/verified-macos-15-intel.sha256 | LC_ALL=C sort > ../expected.sha256
+          printf '%s\n' "$ARM_SHA256" | sed '/^[[:space:]]*$/d' > ../verified/verified-macos-aarch64.sha256
+          grep -Eq '^[0-9a-f]{64}  dmg/Alter_[0-9.]+_aarch64\.dmg$' ../verified/verified-macos-aarch64.sha256
+          cat ../verified/verified-macos-aarch64.sha256 ../verified/verified-macos-x64.sha256 | LC_ALL=C sort > ../expected.sha256
           sha256sum dmg/*.dmg macos/*.app.tar.gz macos/*.app.tar.gz.sig | LC_ALL=C sort > ../actual.sha256
           diff -u ../expected.sha256 ../actual.sha256
       - name: Install update signature verifier

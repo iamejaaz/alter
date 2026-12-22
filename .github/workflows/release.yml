@@ -65,15 +65,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          - os: macos-15-intel
+            artifact: macos-aarch64
+            target: aarch64-apple-darwin
             bundles: app
           - os: macos-15-intel
+            artifact: macos-x64
             bundles: app
           - os: ubuntu-22.04
             bundles: appimage,deb
           - os: windows-latest
             bundles: msi,nsis
     runs-on: ${{ matrix.os }}
+    env:
+      MAC_ARCH: ${{ matrix.target == 'aarch64-apple-darwin' && 'aarch64' || 'x64' }}
+      TARGET_ARGS: ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+      BUNDLE: src-tauri/target/${{ matrix.target && format('{0}/', matrix.target) || '' }}release/bundle
     steps:
       - uses: actions/checkout@v4
 
@@ -89,6 +96,10 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+
+      - name: Add the Apple Silicon Rust target
+        if: matrix.target
+        run: rustup target add ${{ matrix.target }}
 
       - uses: swatinem/rust-cache@v2
         with:
@@ -118,14 +129,8 @@ jobs:
           fi
           printf '{"build":{"beforeBuildCommand":"npx vite build"},"bundle":{"createUpdaterArtifacts":%s}}' "$signed" > packaging.json
           if [[ "$RUNNER_OS" == macOS && "$MAC_SIGNING_MODE" == adhoc ]]; then
-            npm run tauri build -- --config packaging.json --config scripts/macos/adhoc.json --bundles app
-            case "$RUNNER_ARCH" in
-              ARM64) arch=aarch64 ;;
-              X64) arch=x64 ;;
-              *) exit 1 ;;
-            esac
-            bundle=src-tauri/target/release/bundle
-            bash scripts/macos/build-dmg.sh "$bundle/macos/Alter.app" "$bundle/dmg/Alter_${version}_$arch.dmg"
+            npm run tauri build -- --config packaging.json --config scripts/macos/adhoc.json --bundles app $TARGET_ARGS
+            bash scripts/macos/build-dmg.sh "$BUNDLE/macos/Alter.app" "$BUNDLE/dmg/Alter_${version}_$MAC_ARCH.dmg"
           elif [[ "$RUNNER_OS" == macOS ]]; then
             test "$MAC_SIGNING_MODE" = developer-id
           else
@@ -150,20 +155,16 @@ jobs:
         shell: bash
         run: |
           version=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          case "$RUNNER_ARCH" in
-            ARM64) arch=aarch64 ;;
-            X64) arch=x64 ;;
-            *) exit 1 ;;
-          esac
-          cd src-tauri/target/release/bundle/macos
-          mv Alter.app.tar.gz "Alter_${version}_$arch.app.tar.gz"
-          mv Alter.app.tar.gz.sig "Alter_${version}_$arch.app.tar.gz.sig"
+          cd "$BUNDLE/macos"
+          mv Alter.app.tar.gz "Alter_${version}_$MAC_ARCH.app.tar.gz"
+          mv Alter.app.tar.gz.sig "Alter_${version}_$MAC_ARCH.app.tar.gz.sig"
 
       - name: Check idle sleep requests
+        if: ${{ !matrix.target }}
         run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --lib "awake::"
 
       - name: Check two-way session messaging
-        if: runner.os == 'macOS' || runner.os == 'Windows'
+        if: ${{ !matrix.target && (runner.os == 'macOS' || runner.os == 'Windows') }}
         run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --lib peer
 
       - name: Start and close the app
@@ -180,28 +181,24 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: alter-${{ matrix.os }}
+          name: alter-${{ matrix.artifact || matrix.os }}
           path: |
-            src-tauri/target/release/bundle/dmg/*.dmg
-            src-tauri/target/release/bundle/appimage/*.AppImage
-            src-tauri/target/release/bundle/deb/*.deb
-            src-tauri/target/release/bundle/msi/*.msi
-            src-tauri/target/release/bundle/nsis/*.exe
-            src-tauri/target/release/bundle/macos/*.app.tar.gz
-            src-tauri/target/release/bundle/macos/*.app.tar.gz.sig
-            src-tauri/target/release/bundle/appimage/*.AppImage.sig
-            src-tauri/target/release/bundle/msi/*.msi.sig
-            src-tauri/target/release/bundle/nsis/*.exe.sig
+            ${{ env.BUNDLE }}/dmg/*.dmg
+            ${{ env.BUNDLE }}/appimage/*.AppImage
+            ${{ env.BUNDLE }}/deb/*.deb
+            ${{ env.BUNDLE }}/msi/*.msi
+            ${{ env.BUNDLE }}/nsis/*.exe
+            ${{ env.BUNDLE }}/macos/*.app.tar.gz
+            ${{ env.BUNDLE }}/macos/*.app.tar.gz.sig
+            ${{ env.BUNDLE }}/appimage/*.AppImage.sig
+            ${{ env.BUNDLE }}/msi/*.msi.sig
+            ${{ env.BUNDLE }}/nsis/*.exe.sig
           if-no-files-found: error
 
   verify-mac:
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, macos-15-intel]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -209,7 +206,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: alter-${{ matrix.os }}
+          name: alter-macos-x64
           path: download
       - uses: actions/setup-python@v5
         with:
@@ -220,11 +217,11 @@ jobs:
       - name: Record the tested Mac downloads
         if: github.event_name == 'push'
         working-directory: download
-        run: shasum -a 256 dmg/*.dmg macos/*.app.tar.gz macos/*.app.tar.gz.sig > ../verified-${{ matrix.os }}.sha256
+        run: shasum -a 256 dmg/*.dmg macos/*.app.tar.gz macos/*.app.tar.gz.sig > ../verified-macos-x64.sha256
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'
         with:
-          name: verified-${{ matrix.os }}
-          path: verified-${{ matrix.os }}.sha256
+          name: verified-macos-x64
+          path: verified-macos-x64.sha256
           if-no-files-found: error
           overwrite: true

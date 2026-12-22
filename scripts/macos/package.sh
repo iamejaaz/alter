@@ -12,11 +12,7 @@ done
   exit 1
 }
 [[ "${GITHUB_ACTIONS:-}" == true && "$RUNNER_OS" == macOS ]]
-case "$RUNNER_ARCH" in
-  ARM64) arch=aarch64 ;;
-  X64) arch=x64 ;;
-  *) exit 1 ;;
-esac
+arch=${MAC_ARCH:?}
 
 umask 077
 temp=$(mktemp -d)
@@ -39,10 +35,10 @@ security find-identity -v -p codesigning "$keychain" | grep -Fq "\"$APPLE_SIGNIN
 umask 022
 
 version=$(node -p "require('./src-tauri/tauri.conf.json').version")
-bundle=src-tauri/target/release/bundle
+bundle=${BUNDLE:?}
 app="$bundle/macos/Alter.app"
 image="$bundle/dmg/Alter_${version}_$arch.dmg"
-npm run tauri build -- --config packaging.json --bundles app
+npm run tauri build -- --config packaging.json --bundles app ${TARGET_ARGS:-}
 codesign --verify --deep --strict "$app"
 xcrun stapler validate "$app"
 spctl --assess --type execute -vv "$app"
