@@ -71,7 +71,19 @@ function LoginStatus({ kind, alterProfile = false, context = "saved" }: {
   );
 }
 
-function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady, onConnected, onSwitched, existingProfile }: { existingProfile: boolean; onSwitched: () => void; onConnected: () => void; isNew: boolean; onReady: (ready: boolean) => void; alterProfile?: boolean; kind: "claude" | "codex"; claudeApi: boolean }) {
+function LocalAgentCard({
+  kind, claudeApi, alterProfile = false, isNew, onReady, onConnected, onSwitched, existingProfile, busy,
+}: {
+  kind: "claude" | "codex";
+  claudeApi: boolean;
+  alterProfile?: boolean;
+  isNew: boolean;
+  busy: boolean;
+  existingProfile: boolean;
+  onReady: (ready: boolean) => void;
+  onConnected: () => void;
+  onSwitched: () => void;
+}) {
   const [status, setStatus] = useState<CliStatus | null>(null);
   const [checkFailed, setCheckFailed] = useState(false);
   const connected = useRef(onConnected);
@@ -111,12 +123,11 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady,
   }, [kind, alterProfile]);
   const signIn = async (change = false) => {
     if (signingRef.current) return;
+    const reuse = change && !alterProfile && existingProfile;
     if (change) {
-      const reuse = !alterProfile && existingProfile;
       const prompt = reuse ? "Use the connected Alter profile instead of this terminal connection?"
         : "Sign in to a different " + name + " account for Alter?";
-      if (!await confirmDialog(prompt + " Your terminal login stays unchanged. Existing chats keep their history. Choose a connection to continue them.", { confirmLabel: "Switch account" })) return;
-      if (reuse) return onSwitched();
+      if (!await confirmDialog(prompt + " Your terminal login stays unchanged. Existing chats, scheduled messages and routines will use the new account. Automatic retries will be cancelled.", { confirmLabel: "Switch account" })) return;
     }
     switching.current = change;
     setSwitchError(change);
@@ -126,11 +137,11 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady,
     setLoginUrl(null);
     try {
       const before = request.current;
-      await cliLogin(kind, change || alterProfile);
+      if (!reuse) await cliLogin(kind, change || alterProfile);
       if (change) {
         const next = await checkLogin(kind, true, true);
         if (request.current !== before) return;
-        if (!next?.installed || next.signedIn !== true) throw new Error("Couldn’t verify the new account. Try again.");
+        if (!next?.installed || next.signedIn !== true) throw new Error(reuse ? "Sign in to the saved Alter profile first." : "Couldn’t verify the new account. Try again.");
         onSwitched();
         return;
       }
@@ -261,7 +272,8 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady,
         </p>
       )}
       {!isNew && status?.installed && !claudeApi && !signing && (
-        <button className={action + " mt-2"} onClick={() => void signIn(true)}>Switch account</button>
+        busy ? <p className="mt-2 text-xs text-[var(--txt-dim)]">Finish active chats before switching accounts.</p>
+          : <button className={action + " mt-2"} onClick={() => void signIn(true)}>Switch account</button>
       )}
     </div>
   );
@@ -312,6 +324,8 @@ interface Props {
   projects: Project[];
   onProjectsChange: (projects: Project[]) => void;
   onSave: (s: Settings) => void;
+  onAccountSwitch: (previous: Connection, next: Connection) => void;
+  busyConnections: Set<string>;
   onDeleteMemory: (id: string) => void;
   onAddMemory: (text: string) => void;
   onEditMemory: (id: string, text: string) => void;
@@ -469,7 +483,7 @@ function connectionFailure(raw: string, finding: boolean) {
   return `The server rejected the request${status ? ` (HTTP ${status})` : ""}. Check the connection details.`;
 }
 
-export default function SettingsPanel({ connectionDraft, settings, memories, projects, onProjectsChange, onSave, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitialId, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId }: Props) {
+export default function SettingsPanel({ connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitialId, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Settings>(settings);
   const [newMemory, setNewMemory] = useState("");
@@ -832,10 +846,10 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
   };
   const replaceConnection = (id: string, replacement?: Connection) => {
     const synced = syncedConnections();
-    const reuse = replacement && synced.some(c => c.id === replacement.id);
+    const reuse = replacement && id !== replacement.id && synced.some(c => c.id === replacement.id);
     const remaining = synced.flatMap(c => c.id !== id ? [c] : replacement && !reuse ? [replacement] : []);
     const next = replacement ?? remaining.find(c => c.id === activeId) ?? remaining[0];
-    persistConnections({
+    return persistConnections({
       ...draft, connections: remaining,
       defaultConnectionId: id === activeId ? next?.id : draft.defaultConnectionId,
       ...(id === currentId || !remaining.length ? {
@@ -1125,9 +1139,10 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
               const switchAccount = () => {
                 const provider = isCodexUrl(editing.baseUrl) ? "Codex" : "Claude Code";
                 const name = editing.name === provider ? provider + " (Alter profile)" : editing.name;
-                replaceConnection(editing.id, !editing.alterProfile && profile ? profile : {
-                  id: newId(), name, baseUrl: editing.baseUrl, apiKey: "", model: editing.model, alterProfile: true,
-                });
+                const next = !editing.alterProfile && profile ? profile : {
+                  id: editing.id, name, baseUrl: editing.baseUrl, apiKey: "", model: editing.model, alterProfile: true,
+                };
+                if (replaceConnection(editing.id, next)) onAccountSwitch(editing, next);
               };
               const needsLogin = editing.isNew && agent && !agentReady;
               const saved = syncedConnections().find((c) => c.id === editing.id);
@@ -1150,7 +1165,18 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   />
                   {editing.local ? (
                     <>
-                      <LocalAgentCard existingProfile={!!profile} onSwitched={switchAccount} key={editing.id} isNew={editing.isNew} onReady={setAgentReady} onConnected={() => void saveForm()} alterProfile={editing.alterProfile} kind={isCodexUrl(editing.baseUrl) ? "codex" : "claude"} claudeApi={editing.claudeApi} />
+                      <LocalAgentCard
+                        key={editing.id}
+                        kind={isCodexUrl(editing.baseUrl) ? "codex" : "claude"}
+                        claudeApi={editing.claudeApi}
+                        alterProfile={editing.alterProfile}
+                        isNew={editing.isNew}
+                        busy={busyConnections.has(editing.id)}
+                        existingProfile={!!profile}
+                        onReady={setAgentReady}
+                        onConnected={() => void saveForm()}
+                        onSwitched={switchAccount}
+                      />
                       {editing.claudeApi && (
                         <Row
                           title={<label htmlFor="connection-key">API key</label>}

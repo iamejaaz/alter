@@ -244,6 +244,7 @@ import { confirmDialog } from "./lib/confirm";
 import {
   Attachment,
   connectionLabel,
+  Connection,
   Conversation,
   MemoryItem,
   Message,
@@ -2991,6 +2992,29 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const ask = active.messages.slice(0, msgIndex).reverse().find((m) => m.role === "user" && (m.content || m.attachments?.length));
     switchConnection(ccConn.id, ask);
   };
+  const switchAccount = (previous: Connection, next: Connection) => {
+    const codex = isCodexUrl(previous.baseUrl);
+    const merged = previous.id !== next.id;
+    setConversations(chats => chats.map(chat => {
+      const linked = chat.connectionId === previous.id;
+      const stale = previous.alterProfile && (codex ? chat.codexAlterProfile : chat.claudeAlterProfile);
+      if (!linked && !stale) return chat;
+      return {
+        ...chat,
+        ...(linked ? { connectionId: next.id } : {}),
+        ...(codex ? { codexThreadId: undefined, codexAlterProfile: undefined }
+          : { claudeSessionId: undefined, claudeAlterProfile: undefined }),
+      };
+    }));
+    if (merged) {
+      setRoutines(items => items.map(r => r.connectionId === previous.id ? { ...r, connectionId: next.id } : r));
+    } else {
+      const key = codex ? "codex-alter" : "claude-alter";
+      localStorage.removeItem("alter.usage." + key);
+      (codex ? setAlterCodexUsage : setAlterClaudeUsage)(undefined);
+    }
+    setScheduled(items => items.filter(item => item.resume?.connection !== previous.id));
+  };
   const switchConnection = (id: string, retry?: Message) => {
     const conn = connections.find(c => c.id === id);
     if (!conn) return;
@@ -4834,6 +4858,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       </div>
       {view === "settings" && (
         <SettingsPanel
+          onAccountSwitch={switchAccount}
+          busyConnections={new Set(conversations
+            .filter(c => c.activeRun || streamingIds.includes(c.id) || recovering.includes(c.id))
+            .map(c => c.connectionId ?? settings.activeConnectionId ?? ""))}
           connectionDraft={connectionDraft}
           settings={settings}
           memories={memories}
