@@ -8,6 +8,8 @@ For **Custom API** or a Claude API key, enter the connection details, choose **S
 
 To connect another account or provider, select **Add connection** below your saved connections. Change a connection’s name under **Settings → Connections** and select **Save**. The name stays after you restart Alter. The connection picker and command palette show your label alongside the local provider.
 
+Open a saved Claude Code or Codex connection to **Switch account** or **Disconnect**. Switching uses an Alter profile and leaves your terminal login alone. If the profile is already connected, you can use that connection instead. Disconnecting removes the connection from Alter, including your last one. It keeps your chats and leaves the provider signed in. Choose a connection before continuing an affected chat.
+
 ## API key storage
 
 In **Settings → Connections**, each connection with an API key shows **Alter settings** or **System credential store**. By default the key stays in Alter settings on this device. An enabled background routine can also keep a copy in its schedule file.

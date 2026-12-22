@@ -434,14 +434,14 @@ function save(key: string, value: unknown): boolean {
 
 export const storage = {
   loadSettings: () => {
-    const s = load<Settings>("alter.settings", DEFAULT_SETTINGS);
+    const s = load<Settings>("alter.settings", { ...DEFAULT_SETTINGS });
     const old = s as Settings & { reviewServerUrl?: string; reviewServerKey?: string; reviewServerSecret?: string; reviewServerProfile?: string; reviewServerSite?: string };
     delete old.reviewServerUrl;
     delete old.reviewServerKey;
     delete old.reviewServerSecret;
     delete old.reviewServerProfile;
     delete old.reviewServerSite;
-    if (!s.connections || s.connections.length === 0) {
+    if (!s.connections) {
       const conn: Connection = {
         id: newId(),
         name: "Default",
@@ -452,6 +452,7 @@ export const storage = {
       s.connections = [conn];
       s.activeConnectionId = conn.id;
     }
+    if (!s.connections.length) return { ...s, activeConnectionId: undefined, defaultConnectionId: undefined, baseUrl: "", model: "", apiKey: "" };
     if (!s.activeConnectionId || !s.connections.some((c) => c.id === s.activeConnectionId)) {
       s.activeConnectionId = s.connections[0].id;
     }

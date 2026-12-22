@@ -23,7 +23,7 @@ import { useEscapeHold } from "../lib/escape";
 
 function accountLabel(account = "", prefix = "Connected") {
   const identity = account.trim().replace(/^logged in(?: using| with)?(?:\s+|$)/i, "");
-  return identity ? `${prefix} · ${identity}` : prefix;
+  return [prefix, identity].filter(Boolean).join(" · ");
 }
 
 const loginChecks = new Map<string, Promise<CliStatus | null>>();
@@ -71,16 +71,18 @@ function LoginStatus({ kind, alterProfile = false, context = "saved" }: {
   );
 }
 
-function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady, onConnected }: { onConnected: () => void; isNew: boolean; onReady: (ready: boolean) => void; alterProfile?: boolean; kind: "claude" | "codex"; claudeApi: boolean }) {
+function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady, onConnected, onSwitched, existingProfile }: { existingProfile: boolean; onSwitched: () => void; onConnected: () => void; isNew: boolean; onReady: (ready: boolean) => void; alterProfile?: boolean; kind: "claude" | "codex"; claudeApi: boolean }) {
   const [status, setStatus] = useState<CliStatus | null>(null);
   const [checkFailed, setCheckFailed] = useState(false);
   const connected = useRef(onConnected);
   connected.current = onConnected;
   const [signing, setSigning] = useState(false);
+  const [switchError, setSwitchError] = useState(false);
   const [loginUrl, setLoginUrl] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const name = kind === "claude" ? "Claude Code" : "Codex";
   const signingRef = useRef(false);
+  const switching = useRef(false);
   const request = useRef(0);
   const load = async (fresh = false) => {
     const current = ++request.current;
@@ -99,7 +101,7 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady,
     window.addEventListener("focus", onFocus);
     let un: (() => void) | undefined;
     void listen<{ kind: string; url: string; alterProfile?: boolean }>("alter://cli-login-url", (e) => {
-      if (e.payload.kind === kind && !!e.payload.alterProfile === alterProfile) setLoginUrl(e.payload.url);
+      if (e.payload.kind === kind && !!e.payload.alterProfile === (switching.current || alterProfile)) setLoginUrl(e.payload.url);
     }).then((u) => (un = u));
     return () => {
       request.current++;
@@ -107,14 +109,31 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady,
       un?.();
     };
   }, [kind, alterProfile]);
-  const signIn = async () => {
+  const signIn = async (change = false) => {
+    if (signingRef.current) return;
+    if (change) {
+      const reuse = !alterProfile && existingProfile;
+      const prompt = reuse ? "Use the connected Alter profile instead of this terminal connection?"
+        : "Sign in to a different " + name + " account for Alter?";
+      if (!await confirmDialog(prompt + " Your terminal login stays unchanged. Existing chats keep their history. Choose a connection to continue them.", { confirmLabel: "Switch account" })) return;
+      if (reuse) return onSwitched();
+    }
+    switching.current = change;
+    setSwitchError(change);
     setSigning(true);
     signingRef.current = true;
     setProblem(null);
     setLoginUrl(null);
     try {
       const before = request.current;
-      await cliLogin(kind, alterProfile);
+      await cliLogin(kind, change || alterProfile);
+      if (change) {
+        const next = await checkLogin(kind, true, true);
+        if (request.current !== before) return;
+        if (!next?.installed || next.signedIn !== true) throw new Error("Couldn’t verify the new account. Try again.");
+        onSwitched();
+        return;
+      }
       if (before !== request.current) return;
       const login = await load(true);
       if (isNew && login?.installed && login.signedIn === true) connected.current();
@@ -123,6 +142,7 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady,
     } finally {
       setSigning(false);
       signingRef.current = false;
+      switching.current = false;
     }
   };
   const [installing, setInstalling] = useState<string | null>(null);
@@ -179,7 +199,7 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady,
         )}
         {status?.installed && !claudeApi && !signedIn && (
           <button
-            onClick={signIn}
+            onClick={() => void signIn()}
             disabled={signing}
             className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
           >
@@ -202,13 +222,13 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady,
         </p>
       ) : claudeApi ? (
         <p className="text-[0.8125rem] text-[var(--txt-dim)]">{name} installed</p>
-      ) : (
+      ) : isNew && signedIn && !status.account?.trim() ? null : (
         <p className="text-[0.8125rem] text-[var(--txt-dim)]">
           <span className={signedIn ? (isNew || !ready ? "text-[var(--txt-dim)]" : "text-green-400") : "text-red-400"}>
             {status.signedIn === false
               ? "Sign in required"
               : !signedIn ? "Couldn’t confirm sign-in"
-              : isNew ? accountLabel(status.account, "Use this account")
+              : isNew ? accountLabel(status.account, "")
               : accountLabel(status.account)}
           </span>
         </p>
@@ -235,16 +255,13 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady,
       {problem && (
         <p className="text-[0.8125rem] text-red-400">
           {problem}{" "}
-          {!alterProfile && <button onClick={() => void cliLoginTerminal(kind).catch((e) => setProblem(e instanceof Error ? e.message : String(e)))} className="underline hover:text-red-300">
+          {!alterProfile && !switchError && <button onClick={() => void cliLoginTerminal(kind).catch((e) => setProblem(e instanceof Error ? e.message : String(e)))} className="underline hover:text-red-300">
             Sign in from Terminal instead
           </button>}
         </p>
       )}
-      {!isNew && ready && !claudeApi && (
-        <details className="pt-2 text-[0.8125rem] text-[var(--txt-dim)]">
-          <summary className="cursor-pointer">Account options</summary>
-          <button className={action + " mt-2"} onClick={signIn}>Sign in again</button>
-        </details>
+      {!isNew && status?.installed && !claudeApi && !signing && (
+        <button className={action + " mt-2"} onClick={() => void signIn(true)}>Switch account</button>
       )}
     </div>
   );
@@ -813,16 +830,24 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
     }, firstSetup && (!form.local || !!form.claudeApi));
     if (!saved && created) void discardKey(created);
   };
-  const deleteConnection = async (id: string) => {
-    const remaining = syncedConnections().filter((c) => c.id !== id);
-    if (remaining.length === 0) return;
-    if (!(await confirmDialog(`Delete the connection "${conns.find((c) => c.id === id)?.name ?? ""}"? Chats that used it keep their history.`))) return;
-    const next = remaining[0];
-    const defaultConnectionId = id === activeId ? next.id : draft.defaultConnectionId;
+  const replaceConnection = (id: string, replacement?: Connection) => {
+    const synced = syncedConnections();
+    const reuse = replacement && synced.some(c => c.id === replacement.id);
+    const remaining = synced.flatMap(c => c.id !== id ? [c] : replacement && !reuse ? [replacement] : []);
+    const next = replacement ?? remaining.find(c => c.id === activeId) ?? remaining[0];
     persistConnections({
-      ...draft, connections: remaining, defaultConnectionId,
-      ...(id === currentId ? { activeConnectionId: next.id, baseUrl: next.baseUrl, apiKey: next.apiKey, model: next.model } : {}),
+      ...draft, connections: remaining,
+      defaultConnectionId: id === activeId ? next?.id : draft.defaultConnectionId,
+      ...(id === currentId || !remaining.length ? {
+        activeConnectionId: next?.id, baseUrl: next?.baseUrl ?? "", apiKey: next?.apiKey ?? "", model: next?.model ?? "",
+      } : {}),
     });
+  };
+  const deleteConnection = async (connection: Connection, agent: boolean) => {
+    const verb = agent ? "Disconnect" : "Delete";
+    const message = agent ? 'Disconnect "' + connection.name + '" from Alter? Your chats and terminal login stay intact.'
+      : 'Delete the connection "' + connection.name + '"? Chats that used it keep their history.';
+    if (await confirmDialog(message, { confirmLabel: verb, destructive: true })) replaceConnection(connection.id);
   };
   // A preset spins up its own connection (or fills the current empty one) so it
   // never overwrites a configured connection like a gateway or Claude Code.
@@ -1096,6 +1121,14 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
               const discovering = !editing.local && !editing.model.trim();
               const testProblem = connectionError(editing, false);
               const agent = editing.local && !editing.claudeApi;
+              const profile = syncedConnections().find(c => c.alterProfile && c.baseUrl === editing.baseUrl);
+              const switchAccount = () => {
+                const provider = isCodexUrl(editing.baseUrl) ? "Codex" : "Claude Code";
+                const name = editing.name === provider ? provider + " (Alter profile)" : editing.name;
+                replaceConnection(editing.id, !editing.alterProfile && profile ? profile : {
+                  id: newId(), name, baseUrl: editing.baseUrl, apiKey: "", model: editing.model, alterProfile: true,
+                });
+              };
               const needsLogin = editing.isNew && agent && !agentReady;
               const saved = syncedConnections().find((c) => c.id === editing.id);
               const dirty =
@@ -1117,7 +1150,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   />
                   {editing.local ? (
                     <>
-                      <LocalAgentCard key={editing.id} isNew={editing.isNew} onReady={setAgentReady} onConnected={() => void saveForm()} alterProfile={editing.alterProfile} kind={isCodexUrl(editing.baseUrl) ? "codex" : "claude"} claudeApi={editing.claudeApi} />
+                      <LocalAgentCard existingProfile={!!profile} onSwitched={switchAccount} key={editing.id} isNew={editing.isNew} onReady={setAgentReady} onConnected={() => void saveForm()} alterProfile={editing.alterProfile} kind={isCodexUrl(editing.baseUrl) ? "codex" : "claude"} claudeApi={editing.claudeApi} />
                       {editing.claudeApi && (
                         <Row
                           title={<label htmlFor="connection-key">API key</label>}
@@ -1260,7 +1293,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                       }
                     />
                   )}
-                  {!editing.isNew && !isCodexUrl(editing.baseUrl) && (
+                  {!editing.isNew && !editing.local && (
                     <Row
                       title="Duplicate connection"
                       desc="A new connection with the same URL and key, to try another model."
@@ -1274,13 +1307,13 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                       }
                     />
                   )}
-                  {!editing.isNew && conns.length > 1 && (
+                  {!editing.isNew && (
                     <Row
-                      title="Delete connection"
+                      title={agent ? "Disconnect account" : "Delete connection"}
                       desc="Chats that used it keep their history."
                       control={
-                        <button onClick={() => void deleteConnection(editing.id)} className={`${action} text-red-400`}>
-                          Delete
+                        <button onClick={() => void deleteConnection(editing, agent)} className={`${action} text-red-400`}>
+                          {agent ? "Disconnect" : "Delete"}
                         </button>
                       }
                     />
@@ -1289,7 +1322,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     <button onClick={() => editConnection(null)} className={cancelAction}>
                       Cancel
                     </button>
-                    <button onClick={() => saveForm()} hidden={needsLogin} disabled={savingKey || needsLogin || !dirty || !!problem} className={editing.isNew ? "rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50" : `${action} bg-[var(--panel-2)]`}>
+                    <button onClick={() => saveForm()} hidden={needsLogin || (agent && !dirty)} disabled={savingKey || needsLogin || !dirty || !!problem} className={editing.isNew ? "rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50" : `${action} bg-[var(--panel-2)]`}>
                       {editing.isNew && agent ? "Connect" : firstSetup ? "Start chat" : editing.isNew ? "Add connection" : "Save"}
                     </button>
                   </div>
