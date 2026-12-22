@@ -709,13 +709,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const overlayRef = useRef<HTMLDivElement>(null);
+  const nativeSizing = CSS.supports("field-sizing", "content");
   const resizeComposer = useCallback(() => {
     const el = composerRef.current;
     if (!el) return;
+    if (nativeSizing && !overlayRef.current) {
+      el.style.removeProperty("height");
+      return;
+    }
     el.style.height = "auto";
     el.style.height = Math.min(Math.max(el.scrollHeight, overlayRef.current?.scrollHeight ?? 0), 200) + "px";
     if (overlayRef.current) overlayRef.current.scrollTop = overlayRef.current.scrollHeight;
-  }, []);
+  }, [nativeSizing]);
+  const resizeFrame = useRef<number | null>(null);
   useLayoutEffect(() => {
     const el = composerRef.current;
     if (!el) return;
@@ -729,7 +735,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     });
     observer.observe(el);
     const unsubscribe = subscribeSize(resizeComposer);
-    return () => { observer.disconnect(); cancelAnimationFrame(frame); unsubscribe(); };
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      if (resizeFrame.current !== null) cancelAnimationFrame(resizeFrame.current);
+      unsubscribe();
+    };
   }, [resizeComposer]);
   useEffect(() => {
     localStorage.setItem("alter.theme", theme);
@@ -3233,12 +3244,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setTimeout(() => composerRef.current?.focus(), 0);
   };
 
-  const showPeers = !pickerDismissed && input.startsWith("@") && !input.includes("\n");
+  const peerQuery = (text: string) => text.startsWith("@") && !text.includes("\n");
+  const showPeers = !pickerDismissed && peerQuery(input);
   useEffect(() => {
     if (!showPeers) return;
     void invoke<Peer[]>("peers_list").then(setPeers).catch(() => setPeers([]));
   }, [showPeers]);
-  const peerMatches = showPeers ? peers.filter((p) => p.name.toLowerCase().includes(input.slice(1).trim().toLowerCase())) : [];
+  const matchingPeers = (text: string) => {
+    const query = text.slice(1).trim().toLowerCase();
+    return peers.filter(p => p.name.toLowerCase().includes(query));
+  };
+  const peerMatches = showPeers ? matchingPeers(input) : [];
   const bindPeer = (p: Peer) => {
     setInput("");
     setPeerIdx(0);
@@ -3405,7 +3421,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (field && field.value !== inputRef.current) field.value = inputRef.current;
     resizeComposer();
   }, [resizeComposer, inputRevision, dictating, nextHint, view]);
-  const tracksCaret = (text: string) => /(?:^|\s)\//.test(text);
+  const slashAt = (text: string, pos: number) => {
+    if (!text.includes("/") || (pos < text.length && !/\s/.test(text[pos]))) return;
+    return /(?:^|\s)(\/[\p{L}\p{N}\p{M}_.:-]*)$/u.exec(text.slice(0, pos))?.[1];
+  };
   const pendingCaret = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (pendingCaret.current === null) return;
@@ -3414,9 +3433,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     pendingCaret.current = null;
   }, [input]);
   const caret = Math.min(slashCaret ?? input.length, input.length);
-  const slash = /(?:^|\s)(\/[\p{L}\p{N}\p{M}_.:-]*)$/u.exec(input.slice(0, caret))?.[1];
+  const slash = slashAt(input, caret);
   const slashStart = caret - (slash?.length ?? 0);
-  const slashMatches = !pickerDismissed && slash && (caret === input.length || /\s/.test(input[caret]))
+  const slashMatches = !pickerDismissed && slash
     ? slashCommands.filter(c => ((!slashStart && caret === input.length) || c.skill) && c.cmd.toLowerCase().normalize().startsWith(slash.toLowerCase().normalize()))
     : [];
   const runSlash = (c: (typeof slashCommands)[number]) => {
@@ -4480,20 +4499,28 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   style={dictating ? { caretColor: "transparent" } : undefined}
                   onSelect={(e) => {
                     const field = e.currentTarget;
-                    if (tracksCaret(field.value)) setSlashCaret(field.selectionStart === field.selectionEnd ? field.selectionStart : 0);
+                    const pos = field.selectionStart === field.selectionEnd ? field.selectionStart : 0;
+                    if (slash || slashAt(field.value, pos)) setSlashCaret(pos);
                   }}
                   onChange={(e) => {
                     const { value, selectionStart } = e.currentTarget;
                     const previous = inputRef.current;
-                    if (dictating || pendingSwitch || previous.startsWith("@") || value.startsWith("@") ||
-                        tracksCaret(previous) || tracksCaret(value) || !previous !== !value || !previous.trim() !== !value.trim()) {
+                    const peersChanged = peerQuery(value) !== showPeers ||
+                      (showPeers && (peerMatches.length > 0 || matchingPeers(value).length > 0));
+                    if (dictating || pendingSwitch || peersChanged || slash || slashAt(value, selectionStart) ||
+                        !previous !== !value || !previous.trim() !== !value.trim()) {
                       setSlashCaret(selectionStart);
                       setInput(value);
                       setSlashIdx(0);
                     } else {
                       inputRef.current = value;
                       liveDraftRef.current.input = value;
-                      resizeComposer();
+                      if (!nativeSizing && resizeFrame.current === null) {
+                        resizeFrame.current = requestAnimationFrame(() => {
+                          resizeFrame.current = null;
+                          resizeComposer();
+                        });
+                      }
                     }
                   }}
                   onPaste={handlePaste}

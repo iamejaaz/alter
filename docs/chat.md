@@ -20,6 +20,8 @@ When you switch a chat between Claude Code and Codex, open **Review chat text to
 
 When the provider reports that its session is nearly full, Alter can start a fresh session in the same chat on your next message. It reserves space for your request, images and the agent's work. A notice tells you when this happens. Without a reliable context reading, Alter keeps the native session. Earlier attachments, hidden prompts and private peer messages stay out of the excerpt. Reattach any files the new session needs.
 
+The composer grows as you type, up to 200 pixels. You can keep typing after a file path without opening the command menu.
+
 In existing chats, unsent text survives a reload in the same window. If you were editing an earlier message, reloading restores your original draft. Files, quotes and new chat drafts stay in memory only. Each project keeps its own new chat draft while Alter is open. Switch back to restore your text and files. If projects share a name, the project menu and **Move to project** show the folder too. Editing a project's folder updates a new chat started from its **+** button. Existing chats keep their own working folders.
 
 When you send a follow-up during a Claude or Codex run, Alter starts saving it immediately. If the window reloads before the agent confirms receipt, Alter checks the original run for confirmation and avoids sending the same instruction twice.

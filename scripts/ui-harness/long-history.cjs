@@ -41,12 +41,33 @@ const assert = require("node:assert/strict");
     const open = Date.now() - start;
     assert.equal(await rows.count(), 80);
     await box.focus();
+    const initialHeight = (await box.boundingBox()).height;
+    for (const prefix of ["Check /tmp/project and ", "@nobody please review "]) {
+      await box.fill(prefix);
+      await box.evaluate(el => {
+        window.heightReads = 0;
+        const get = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight").get;
+        Object.defineProperty(el, "scrollHeight", { configurable: true, get() {
+          window.heightReads++;
+          return get.call(this);
+        } });
+      });
+      const phrase = "this example ".repeat(12);
+      await page.keyboard.type(phrase);
+      assert.equal(await box.inputValue(), prefix + phrase);
+      await page.waitForFunction(height => document.querySelector('textarea[aria-label="Message Alter"]').clientHeight > height, initialHeight);
+      assert.ok(await page.evaluate(() => window.heightReads < 80));
+      await box.evaluate(el => { delete el.scrollHeight; });
+    }
+    await box.fill("");
+    await page.waitForFunction(height => document.querySelector('textarea[aria-label="Message Alter"]').clientHeight <= height, initialHeight);
     const before = Date.now();
     await page.keyboard.type("demo stream");
     assert.equal(await box.inputValue(), "demo stream");
     console.log({ open, typing: Date.now() - before, rows: await rows.count(), nodes: await page.locator(".chat-flow *").count() });
     await box.press("Enter");
     await page.getByText(/Here is a longer answer/).first().waitFor();
+    assert.equal(await page.evaluate(() => window.sentHistory.at(-1).content), "demo stream");
     assert.ok(await page.evaluate(() => window.sentHistory.some(m => m.content === "Inspect file number 0")));
     const viewport = page.locator("main > .overflow-y-auto").last();
     const scroll = await viewport.evaluate(async el => {

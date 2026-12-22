@@ -219,6 +219,12 @@ input {
   line-height: 1.375rem;
 }
 
+textarea.composer-text {
+  field-sizing: content;
+  min-height: 2.625rem;
+  max-height: 200px;
+}
+
 .chat-composer {
   box-shadow: 0 2px 5px rgb(0 0 0 / 4%), 0 8px 22px rgb(0 0 0 / 4%);
 }
