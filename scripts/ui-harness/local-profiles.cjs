@@ -54,13 +54,13 @@ const assert = require("node:assert/strict");
       await page.getByText("Weekly report draft", { exact: true }).first().click();
       await button("Settings").click();
       await button("Connections").click();
-      await page.getByText("Signed in · shared@example.test", { exact: true }).first().waitFor();
+      await page.getByText("Connected to chat · shared@example.test", { exact: true }).first().waitFor();
       await button("Add a connection").click();
       await button(shared).click();
       assert.equal(await button("Terminal account").isDisabled(), true);
       await button("Alter profile").click();
       await button("Sign in").click();
-      await page.getByText("Signed in · alter@example.test", { exact: true }).first().waitFor();
+      await page.getByText("Ready to connect · alter@example.test", { exact: true }).first().waitFor();
       await button("Add connection").click();
       await button("Close settings").click();
       const select = async name => {

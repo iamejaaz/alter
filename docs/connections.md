@@ -2,9 +2,9 @@
 
 A connection is where Alter sends a chat. Settings, Connections lists them. The selected one is used for new chats, and each chat remembers its own connection, model and effort.
 
-On first launch, **Connections** shows whether Claude Code and Codex are signed in through Terminal. Choose **Terminal account** to use that login or **Alter profile** for a separate login. Sign in if prompted, then choose **Connect and open chat**. Opening the list alone never selects an account. The first connection becomes your default.
+On first launch, **Connections** shows **Not connected to chat** even if you already use Claude Code or Codex in Terminal. Choose **Terminal account** to use that login or **Alter profile** for a separate login. Sign in if prompted. Review the account under **Ready to connect**, then choose **Connect and open chat**. Opening the list alone never selects an account. The first connection becomes your default.
 
-For **Custom API** or a Claude API key, enter the connection details, choose **Add connection**, then **Go to chat**. If you leave setup early, select **Choose a connection** in chat. The model selector appears once a connection is available. Select the provider name in the composer to change models.
+For **Custom API** or a Claude API key, enter the connection details, choose **Add connection**, then **Go to chat**. If you leave setup early, select **Connect an account or API** in chat. The model selector appears once a connection is available. Select the provider name in the composer to change models.
 
 To connect another account or provider, select **Add a connection** below your saved connections. Change a connection’s name under **Settings → Connections** and select **Save**. The name stays after you restart Alter. The connection picker and command palette show your label alongside the local provider.
 
@@ -50,7 +50,7 @@ Choose **Claude Code → Use a Claude API key** to use API credits instead. This
 
 **How Alter finds the CLI:** an app opened from Finder or the Dock only gets the bare system PATH. So at startup Alter asks your login shell (`$SHELL -ilc`, 5 second limit) for the PATH Terminal uses and adds the usual install folders: Homebrew, `~/.local/bin`, `~/.claude/local`, `~/.npm-global/bin`, every Node version under `~/.nvm` and fnm, Volta, Bun, pnpm, Yarn, asdf and mise shims, `~/.cargo/bin`. Every program Alter starts (`claude`, `codex`, `gh`, `fr`, `git`, `npx`) is found through that PATH (`fix_path` and `find` in `src-tauri/src/local_cli.rs`).
 
-**Status:** Settings runs `claude auth status --json` and shows `Signed in · <email>` with the version, or `Not signed in`.
+**Status:** Settings runs `claude auth status --json` and shows `Connected to chat · <email>` for a saved, authenticated account or `Sign in required` when signed out.
 
 **Sign in:** the button runs `claude auth login --claudeai` in the background, opens the login URL in your browser, and waits up to 5 minutes. If the browser did not open, click **Open the sign in page**. For the shared profile, **Sign in from Terminal instead** opens Terminal on the same command.
 

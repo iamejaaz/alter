@@ -48,7 +48,7 @@ const assert = require("node:assert/strict");
       await button(provider).click();
       await button("Alter profile").waitFor();
       if (provider === "Codex") {
-        await button("Terminal account").getByText("Signed in · ChatGPT", { exact: true }).waitFor();
+        await button("Terminal account").getByText("Not connected to chat", { exact: true }).waitFor();
         assert.equal(await button("Use a Claude API key").count(), 0);
       }
       await button("Terminal account").click();

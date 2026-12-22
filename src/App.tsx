@@ -2954,11 +2954,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     : checkingAccount ? "Checking account…"
     : usageConnection && isLocalAgentUrl(usageConnection.baseUrl) ? "Check sign-in"
     : usageConnection && (usageConnection.apiKey || isLoopbackEndpoint(usageConnection.baseUrl)) ? "Pick a model"
-    : "Choose a connection";
+    : "Connect an account or API";
   const setupMessage = checkingAccount ? "Checking your sign-in…"
     : available.length ? "Choose a connected account from the model menu below."
     : usageConnection && isLocalAgentUrl(usageConnection.baseUrl) ? "Check your account in Connections to continue."
-    : "Connect an account or API in Settings to start chatting.";
+    : "Connect Claude Code, Codex or a custom API to start chatting.";
   const claudeConnections = connections.filter(c => isClaudeCodeUrl(c.baseUrl));
   const ccConn = claudeConnections.find(c => c.id === settings.defaultConnectionId && !c.apiKey)
     ?? claudeConnections.find(c => !c.apiKey) ?? claudeConnections[0];

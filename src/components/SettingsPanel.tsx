@@ -21,7 +21,7 @@ import Switch from "./Switch";
 import { confirmDialog } from "../lib/confirm";
 import { useEscapeHold } from "../lib/escape";
 
-function signedInLabel(account = "", prefix = "Signed in") {
+function accountLabel(account = "", prefix = "Connected to chat") {
   const identity = account.trim().replace(/^logged in(?: using| with)?(?:\s+|$)/i, "");
   return identity ? `${prefix} · ${identity}` : prefix;
 }
@@ -48,7 +48,7 @@ function LoginStatus({ kind, alterProfile = false, context = "saved" }: {
     : !status.installed ? "Install or locate"
     : status.signedIn === false ? (context === "terminal" ? "Terminal · Sign in required" : "Sign in required")
     : status.signedIn !== true ? "Check sign-in"
-    : signedInLabel(status.account, context === "terminal" ? "Signed in via Terminal" : "Signed in");
+    : context === "saved" ? accountLabel(status.account) : "Not connected to chat";
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--txt-dim)]" title={label}>
       {context === "saved" && status?.installed && status.signedIn && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-emerald-500" />}
@@ -57,7 +57,7 @@ function LoginStatus({ kind, alterProfile = false, context = "saved" }: {
   );
 }
 
-function LocalAgentCard({ kind, claudeApi, alterProfile = false, onReady }: { onReady: (ready: boolean) => void; alterProfile?: boolean; kind: "claude" | "codex"; claudeApi: boolean }) {
+function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady }: { isNew: boolean; onReady: (ready: boolean) => void; alterProfile?: boolean; kind: "claude" | "codex"; claudeApi: boolean }) {
   const [status, setStatus] = useState<CliStatus | null>(null);
   const [checkFailed, setCheckFailed] = useState(false);
   const [live, setLive] = useState<{ ok: boolean; msg: string } | "checking" | null>(null);
@@ -192,16 +192,16 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, onReady }: { on
         <p className="text-[0.8125rem] text-[var(--txt-dim)]">Installed · {status.version}</p>
       ) : (
         <p className="text-[0.8125rem] text-[var(--txt-dim)]">
-          <span className={signedIn ? (live === "checking" ? "text-[var(--txt-dim)]" : "text-green-400") : "text-red-400"}>
+          <span className={signedIn ? (isNew || !ready ? "text-[var(--txt-dim)]" : "text-green-400") : "text-red-400"}>
             {status.signedIn === false
-              ? "Not signed in"
+              ? "Sign in required"
               : expired
                 ? "Couldn’t verify the login"
                 : live === "checking"
                   ? "Checking the login…"
                   : status.signedIn !== true
                     ? "Couldn’t confirm sign-in"
-                    : signedInLabel(status.account)}
+                    : !ready ? "Checking account…" : accountLabel(status.account, isNew ? "Ready to connect" : "Connected to chat")}
           </span>
           {" · "}
           {status.version}
@@ -368,7 +368,7 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
                                     {isProfile ? "Sign in separately for Alter." : "Use your terminal sign-in."}
                                   </span>
                                   {added ? <span className="block text-xs">Already added</span> : <LoginStatus kind={provider.kind} alterProfile={isProfile} context="choice" />}
-                                  {!added && <span className="mt-2 flex items-center gap-1 text-[0.8125rem] font-medium">Set up for chat {arrow}</span>}
+                                  {!added && <span className="mt-2 flex items-center gap-1 text-[0.8125rem] font-medium">Review and connect {arrow}</span>}
                                 </span>
                               </button>
                             );
@@ -1046,7 +1046,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   <div>
                     <p className="pb-2 text-[0.8125rem] text-[var(--txt-dim)]">
                       {firstSetup
-                        ? "Choose an account to connect to chat. Your first connection becomes the default."
+                        ? "No account is connected to chat yet. Choose a provider to get started."
                         : "Where Alter sends your messages. New chats use the default, and each chat remembers its own."}
                     </p>
                     {keyError && <p role="alert" className="text-sm text-red-400">{keyError}</p>}
@@ -1114,7 +1114,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   />
                   {editing.local ? (
                     <>
-                      <LocalAgentCard key={editing.id} onReady={setAgentReady} alterProfile={editing.alterProfile} kind={isCodexUrl(editing.baseUrl) ? "codex" : "claude"} claudeApi={editing.claudeApi} />
+                      <LocalAgentCard key={editing.id} isNew={editing.isNew} onReady={setAgentReady} alterProfile={editing.alterProfile} kind={isCodexUrl(editing.baseUrl) ? "codex" : "claude"} claudeApi={editing.claudeApi} />
                       {editing.claudeApi && (
                         <Row
                           title={<label htmlFor="connection-key">API key</label>}
@@ -1252,7 +1252,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   />
                   {firstAgent ? (
                     <p className="pt-4 text-[0.8125rem] text-[var(--txt-dim)]">
-                      {agentReady ? "Connect this account to start chatting. You can choose a model in the chat composer." : "Finish signing in before connecting this account."}
+                      {agentReady ? "This account will be your default for new chats. You can choose a model in chat." : "Verify your account to continue."}
                     </p>
                   ) : <Row
                     title="Default"
