@@ -364,7 +364,13 @@ pub struct CliStatus {
 }
 
 #[tauri::command]
-pub fn cli_status(kind: String, alter_profile: Option<bool>) -> CliStatus {
+pub async fn cli_status(kind: String, alter_profile: Option<bool>, skip_version: Option<bool>) -> Result<CliStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || read_cli_status(kind, alter_profile, skip_version.unwrap_or(false)))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn read_cli_status(kind: String, alter_profile: Option<bool>, skip_version: bool) -> CliStatus {
     let name = if kind == "codex" { "codex" } else { "claude" };
     let alter_profile = alter_profile.unwrap_or(false);
     let Some(bin) = profile_binary(name, alter_profile) else {
@@ -378,7 +384,11 @@ pub fn cli_status(kind: String, alter_profile: Option<bool>) -> CliStatus {
             login_command: String::new(),
         };
     };
-    let version = profile_output(name, &bin, &["--version"], alter_profile).map(|(_, t)| t.lines().next().unwrap_or("").to_string()).unwrap_or_default();
+    let version = if skip_version {
+        String::new()
+    } else {
+        profile_output(name, &bin, &["--version"], alter_profile).map(|(_, t)| t.lines().next().unwrap_or("").to_string()).unwrap_or_default()
+    };
     let (signed_in, account, login) = if name == "claude" {
         let v = profile_output(name, &bin, &["auth", "status", "--json"], alter_profile)
             .and_then(|(_, t)| serde_json::from_str::<serde_json::Value>(&t).ok());

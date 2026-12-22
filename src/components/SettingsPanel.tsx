@@ -8,7 +8,7 @@ import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
 import { storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
-import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, codexCheck, streamChat, testConnection } from "../lib/api";
+import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, streamChat, testConnection } from "../lib/api";
 import { IconBlocks, IconChevronRight, IconClose, IconBookmark, IconClock, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
 import SkillsPage from "./SkillsPage";
 import SelectField from "./SelectField";
@@ -21,22 +21,36 @@ import Switch from "./Switch";
 import { confirmDialog } from "../lib/confirm";
 import { useEscapeHold } from "../lib/escape";
 
-function accountLabel(account = "", prefix = "Connected to chat") {
+function accountLabel(account = "", prefix = "Connected") {
   const identity = account.trim().replace(/^logged in(?: using| with)?(?:\s+|$)/i, "");
   return identity ? `${prefix} · ${identity}` : prefix;
+}
+
+const loginChecks = new Map<string, Promise<CliStatus | null>>();
+
+function checkLogin(kind: "claude" | "codex", profile: boolean, fresh = false) {
+  const key = kind + (profile ? "-profile" : "-terminal");
+  const pending = loginChecks.get(key);
+  if (pending && !fresh) return pending;
+  const check = cliStatus(kind, profile, true).catch(() => null);
+  loginChecks.set(key, check);
+  void check.finally(() => {
+    if (loginChecks.get(key) === check) loginChecks.delete(key);
+  });
+  return check;
 }
 
 function LoginStatus({ kind, alterProfile = false, context = "saved" }: {
   alterProfile?: boolean;
   kind: "claude" | "codex";
-  context?: "saved" | "terminal" | "choice";
+  context?: "saved" | "choice";
 }) {
   const [status, setStatus] = useState<CliStatus | null>();
   useEffect(() => {
     let version = 0;
     const refresh = async () => {
       const id = ++version;
-      const next = await cliStatus(kind, alterProfile).catch(() => null);
+      const next = await checkLogin(kind, alterProfile);
       if (id === version) setStatus(next);
     };
     void refresh();
@@ -46,9 +60,9 @@ function LoginStatus({ kind, alterProfile = false, context = "saved" }: {
   const label = status === undefined ? "Checking…"
     : !status ? "Check unavailable"
     : !status.installed ? "Install or locate"
-    : status.signedIn === false ? (context === "terminal" ? "Terminal · Sign in required" : "Sign in required")
+    : status.signedIn === false ? "Sign in required"
     : status.signedIn !== true ? "Check sign-in"
-    : context === "saved" ? accountLabel(status.account) : "Not connected to chat";
+    : context === "saved" ? accountLabel(status.account) : "Available";
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--txt-dim)]" title={label}>
       {context === "saved" && status?.installed && status.signedIn && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-emerald-500" />}
@@ -57,30 +71,25 @@ function LoginStatus({ kind, alterProfile = false, context = "saved" }: {
   );
 }
 
-function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady }: { isNew: boolean; onReady: (ready: boolean) => void; alterProfile?: boolean; kind: "claude" | "codex"; claudeApi: boolean }) {
+function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady, onConnected }: { onConnected: () => void; isNew: boolean; onReady: (ready: boolean) => void; alterProfile?: boolean; kind: "claude" | "codex"; claudeApi: boolean }) {
   const [status, setStatus] = useState<CliStatus | null>(null);
   const [checkFailed, setCheckFailed] = useState(false);
-  const [live, setLive] = useState<{ ok: boolean; msg: string } | "checking" | null>(null);
+  const connected = useRef(onConnected);
+  connected.current = onConnected;
   const [signing, setSigning] = useState(false);
   const [loginUrl, setLoginUrl] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const name = kind === "claude" ? "Claude Code" : "Codex";
   const signingRef = useRef(false);
   const request = useRef(0);
-  const load = async () => {
+  const load = async (fresh = false) => {
     const current = ++request.current;
     setCheckFailed(false);
-    const s = await cliStatus(kind, alterProfile).catch(() => null);
+    const s = await checkLogin(kind, alterProfile, fresh);
     if (current !== request.current) return;
     setStatus(s);
     setCheckFailed(!s);
-    if (kind === "codex" && s?.installed && s.signedIn !== false) {
-      setLive("checking");
-      const result = await codexCheck(alterProfile)
-        .then(msg => ({ ok: true, msg }))
-        .catch(e => ({ ok: false, msg: e instanceof Error ? e.message : String(e) }));
-      if (current === request.current) setLive(result);
-    }
+    return s;
   };
   useEffect(() => {
     void load();
@@ -93,6 +102,7 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady 
       if (e.payload.kind === kind && !!e.payload.alterProfile === alterProfile) setLoginUrl(e.payload.url);
     }).then((u) => (un = u));
     return () => {
+      request.current++;
       window.removeEventListener("focus", onFocus);
       un?.();
     };
@@ -103,8 +113,11 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady 
     setProblem(null);
     setLoginUrl(null);
     try {
+      const before = request.current;
       await cliLogin(kind, alterProfile);
-      await load();
+      if (before !== request.current) return;
+      const login = await load(true);
+      if (isNew && login?.installed && login.signedIn === true) connected.current();
     } catch (e) {
       setProblem(e instanceof Error ? e.message : String(e));
     } finally {
@@ -124,14 +137,13 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady 
     try {
       await cliSetPath(kind, picked);
       setInstalling(null);
-      await load();
+      await load(true);
     } catch (e) {
       setProblem(e instanceof Error ? e.message : String(e));
     }
   };
-  const expired = kind === "codex" && live !== "checking" && live !== null && !live.ok;
-  const signedIn = status?.signedIn === true && !expired;
-  const ready = !!status?.installed && signedIn && !signing && (kind !== "codex" || (live !== "checking" && !!live?.ok));
+  const signedIn = status?.signedIn === true;
+  const ready = !!status?.installed && signedIn && !signing;
   useEffect(() => {
     onReady(ready);
     return () => onReady(false);
@@ -139,7 +151,7 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady 
   return (
     <div className="space-y-1 border-b border-[var(--bd-soft)] py-4">
       <div className="flex items-center gap-6">
-        <p className="flex-1 text-sm text-[var(--txt)]">{name} on this Mac</p>
+        <p className="flex-1 text-sm text-[var(--txt)]">{claudeApi ? name : alterProfile ? "Alter profile" : "Terminal account"}</p>
         {status && !status.installed && (
           <>
             <button
@@ -165,13 +177,13 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady 
             </button>
           </>
         )}
-        {status?.installed && !claudeApi && (
+        {status?.installed && !claudeApi && !signedIn && (
           <button
             onClick={signIn}
             disabled={signing}
-            className={`${action} ${signedIn ? "" : "border-[var(--txt-dim)] bg-[var(--panel-2)]"}`}
+            className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
           >
-            {signing ? "Waiting for your browser…" : signedIn ? "Sign in again" : "Sign in"}
+            {signing ? "Waiting for your browser…" : "Sign in"}
           </button>
         )}
       </div>
@@ -189,22 +201,16 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady 
           </span>
         </p>
       ) : claudeApi ? (
-        <p className="text-[0.8125rem] text-[var(--txt-dim)]">Installed · {status.version}</p>
+        <p className="text-[0.8125rem] text-[var(--txt-dim)]">{name} installed</p>
       ) : (
         <p className="text-[0.8125rem] text-[var(--txt-dim)]">
           <span className={signedIn ? (isNew || !ready ? "text-[var(--txt-dim)]" : "text-green-400") : "text-red-400"}>
             {status.signedIn === false
               ? "Sign in required"
-              : expired
-                ? "Couldn’t verify the login"
-                : live === "checking"
-                  ? "Checking the login…"
-                  : status.signedIn !== true
-                    ? "Couldn’t confirm sign-in"
-                    : !ready ? "Checking account…" : accountLabel(status.account, isNew ? "Ready to connect" : "Connected to chat")}
+              : !signedIn ? "Couldn’t confirm sign-in"
+              : isNew ? accountLabel(status.account, "Use this account")
+              : accountLabel(status.account)}
           </span>
-          {" · "}
-          {status.version}
         </p>
       )}
       {installing && status && !status.installed && (
@@ -212,7 +218,6 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady 
           Installing in Terminal with <code className="text-xs">{installing}</code>. When it finishes, come back here. Alter checks again when you switch to it.
         </p>
       )}
-      {status?.installed && status.path && <p className="truncate font-mono text-xs text-[var(--txt-dim)]" title={status.path}>{status.path}</p>}
       {signing && (
         <p className="text-[0.8125rem] text-[var(--txt-dim)]">
           Finish signing in in your browser, then come back here.
@@ -235,9 +240,12 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false, isNew, onReady 
           </button>}
         </p>
       )}
-      {!claudeApi && <p className="text-[0.8125rem] text-[var(--txt-dim)]">
-        {alterProfile ? "This sign-in is only for Alter. Your terminal keeps its own account." : "This connection uses your terminal account. Choose Alter profile to sign in separately."}
-      </p>}
+      {!isNew && ready && !claudeApi && (
+        <details className="pt-2 text-[0.8125rem] text-[var(--txt-dim)]">
+          <summary className="cursor-pointer">Account options</summary>
+          <button className={action + " mt-2"} onClick={signIn}>Sign in again</button>
+        </details>
+      )}
     </div>
   );
 }
@@ -325,7 +333,7 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
     <div className="mt-3">
       {!first && (
         <button className={action} aria-expanded={adding} onClick={() => { setAdding(!adding); setExpanded(null); }}>
-          {adding ? "Cancel" : "Add a connection"}
+          {adding ? "Cancel" : "Add connection"}
         </button>
       )}
       {(first || adding) && (
@@ -344,7 +352,7 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium">{name}</span>
                     <span id={"kind" in provider ? provider.kind + "-detail" : "api-detail"} className="mt-0.5 block text-[0.8125rem] text-[var(--txt-dim)]">
-                      {first && !open && "kind" in provider ? <LoginStatus kind={provider.kind} context="terminal" /> : saved.length ? "Add another sign-in method" : detail}
+                      {saved.length ? "Add another sign-in method" : detail}
                     </span>
                   </span>
                   <span className={open ? "rotate-90" : ""}>{arrow}</span>
@@ -381,8 +389,8 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
                         )}
                       </>
                     ) : (
-                      ["Enter a URL", "DeepSeek", "Ollama", "LM Studio"].map(option => option === "DeepSeek" && hasDeepSeek ? null : (
-                        <button key={option} className={row + " justify-between rounded-lg py-2 text-sm"} onClick={option === "Enter a URL" ? addConnection : () => applyPreset(option)}>
+                      ["DeepSeek", "Ollama", "LM Studio", "Other"].map(option => option === "DeepSeek" && hasDeepSeek ? null : (
+                        <button key={option} className={row + " justify-between rounded-lg py-2 text-sm"} onClick={option === "Other" ? addConnection : () => applyPreset(option)}>
                           {option}{arrow}
                         </button>
                       ))
@@ -460,7 +468,6 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
     content.current?.scrollTo(0, 0);
   }, [tab, form?.id]);
   const [agentReady, setAgentReady] = useState(false);
-  const [firstSaved, setFirstSaved] = useState(false);
   useEscapeHold(form !== null && tab === "connections");
   const [bridge, setBridge] = useState<{ port: number; token: string } | null>(null);
   const [importing, setImporting] = useState(false);
@@ -672,7 +679,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
           : "No models found. Enter a model ID manually.";
         setTestResult({ ok: true, msg });
       } else {
-        setTestResult({ ok: true, msg: result });
+        setTestResult({ ok: true, msg: result.replace(/^Connected\b/, "Test passed") });
       }
     } catch (e) {
       const raw = e instanceof Error ? e.message : String(e);
@@ -738,11 +745,11 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
       c.id === currentId ? { ...c, baseUrl: draft.baseUrl, apiKey: draft.apiKey, model: draft.model } : c
     );
 
-  const selectConnection = (id: string) => {
+  const makeDefault = (id: string) => {
     const synced = syncedConnections();
     const target = synced.find((c) => c.id === id);
     if (!target) return;
-    setDraft({ ...draft, connections: synced, activeConnectionId: id, defaultConnectionId: id, baseUrl: target.baseUrl, apiKey: target.apiKey, model: target.model });
+    persistConnections({ ...draft, connections: synced, activeConnectionId: id, defaultConnectionId: id, baseUrl: target.baseUrl, apiKey: target.apiKey, model: target.model });
     setTestResult(null);
   };
   const openForm = (f: Connection & { systemKey?: boolean }, isNew: boolean) => {
@@ -772,7 +779,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
     }
     return true;
   };
-  const saveForm = async (makeDefault = false) => {
+  const saveForm = async () => {
     if (!form || savingKey || connectionError(form)) return;
     setKeyError(null);
     const conn = { id: form.id, alterProfile: form.alterProfile, name: form.name.trim() || form.model || "Connection", baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: form.model.trim() };
@@ -797,16 +804,14 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
     }
     const synced = syncedConnections();
     const next = firstSetup ? [conn] : form.isNew ? [...synced, conn] : synced.map((c) => (c.id === conn.id ? { ...c, ...conn } : c));
-    const top = firstSetup || makeDefault || conn.id === currentId ? conn : null;
-    const openChat = firstSetup && form.local && !form.claudeApi;
+    const top = firstSetup || conn.id === currentId ? conn : null;
     const saved = persistConnections({
       ...draft,
       connections: next,
       ...(top ? { activeConnectionId: top.id, baseUrl: top.baseUrl, apiKey: top.apiKey, model: top.model } : {}),
-      ...(firstSetup || makeDefault ? { defaultConnectionId: conn.id } : {}),
-    }, openChat);
+      ...(firstSetup ? { defaultConnectionId: conn.id } : {}),
+    }, firstSetup && (!form.local || !!form.claudeApi));
     if (!saved && created) void discardKey(created);
-    if (saved && firstSetup && !openChat) setFirstSaved(true);
   };
   const deleteConnection = async (id: string) => {
     const remaining = syncedConnections().filter((c) => c.id !== id);
@@ -1046,13 +1051,13 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   <div>
                     <p className="pb-2 text-[0.8125rem] text-[var(--txt-dim)]">
                       {firstSetup
-                        ? "No account is connected to chat yet. Choose a provider to get started."
-                        : "Where Alter sends your messages. New chats use the default, and each chat remembers its own."}
+                        ? "Choose a provider to add your first connection."
+                        : "New chats use your default connection."}
                     </p>
                     {keyError && <p role="alert" className="text-sm text-red-400">{keyError}</p>}
-                    {firstSaved && <button className={action} onClick={onClose}>Go to chat</button>}
                     {!firstSetup && conns.map((c) => {
                       const on = c.id === activeId;
+                      const incomplete = !!connectionError(c);
                       const base = isLocalAgentUrl(c.baseUrl) ? undefined : chatEndpoint(c.baseUrl).base;
                       return (
                         <div key={c.id} className="group flex items-center gap-3 border-b border-[var(--bd-soft)] last:border-b-0">
@@ -1072,10 +1077,10 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                           </button>
                           {!on && (
                             <button
-                              onClick={() => connectionError(c) ? openForm(c, false) : selectConnection(c.id)}
-                              className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] focus:opacity-100 group-hover:opacity-100"
+                              onClick={() => incomplete ? openForm(c, false) : makeDefault(c.id)}
+                              className={action}
                             >
-                              Make default
+                              {incomplete ? "Finish setup" : "Make default"}
                             </button>
                           )}
                           <span aria-hidden className="shrink-0 text-[var(--txt-dim)] group-hover:text-[var(--txt)]"><IconChevronRight /></span>
@@ -1090,10 +1095,8 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
               const loopback = isLoopbackEndpoint(editing.baseUrl);
               const discovering = !editing.local && !editing.model.trim();
               const testProblem = connectionError(editing, false);
-              const isDefault = firstSetup || editing.id === activeId;
               const agent = editing.local && !editing.claudeApi;
               const needsLogin = editing.isNew && agent && !agentReady;
-              const firstAgent = firstSetup && agent;
               const saved = syncedConnections().find((c) => c.id === editing.id);
               const dirty =
                 editing.isNew || !saved || saved.name !== editing.name || saved.baseUrl !== editing.baseUrl || saved.apiKey !== editing.apiKey || isSystemKey(saved.apiKey) !== !!editing.systemKey || saved.model !== editing.model;
@@ -1114,7 +1117,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   />
                   {editing.local ? (
                     <>
-                      <LocalAgentCard key={editing.id} isNew={editing.isNew} onReady={setAgentReady} alterProfile={editing.alterProfile} kind={isCodexUrl(editing.baseUrl) ? "codex" : "claude"} claudeApi={editing.claudeApi} />
+                      <LocalAgentCard key={editing.id} isNew={editing.isNew} onReady={setAgentReady} onConnected={() => void saveForm()} alterProfile={editing.alterProfile} kind={isCodexUrl(editing.baseUrl) ? "codex" : "claude"} claudeApi={editing.claudeApi} />
                       {editing.claudeApi && (
                         <Row
                           title={<label htmlFor="connection-key">API key</label>}
@@ -1204,69 +1207,59 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     />
                   )}
                   {keyError && <p role="alert" className="text-sm text-red-400">{keyError}</p>}
-                  <Row
-                    title={discovering ? "Available models" : "Test connection"}
-                    desc={
-                      (endpoint?.problem ? "Check the Base URL above." : testProblem) || (testResult ? (
-                        <>
-                          <span role={testResult.ok ? "status" : "alert"} className={testResult.ok ? "text-[var(--txt)]" : "text-red-400"}>{testResult.msg}</span>
-                          {testResult.fixUrl && (
-                            <button
-                              onClick={() => {
-                                editConnection({ ...editing, baseUrl: testResult.fixUrl! });
-                                setTestResult({ ok: false, msg: `Base URL changed to ${testResult.fixUrl}. Test again, then Save.` });
-                              }}
-                              className="mt-1.5 block text-left text-xs text-[var(--txt)] underline"
-                            >
-                              Use {testResult.fixUrl}
+                  {!agent && (
+                    <Row
+                      title={editing.local ? "API check" : "Available models"}
+                      desc={
+                        (endpoint?.problem ? "Check the Base URL above." : testProblem) || (testResult ? (
+                          <>
+                            <span role={testResult.ok ? "status" : "alert"} className={testResult.ok ? "text-[var(--txt)]" : "text-red-400"}>{testResult.msg}</span>
+                            {testResult.fixUrl && (
+                              <button
+                                onClick={() => {
+                                  editConnection({ ...editing, baseUrl: testResult.fixUrl! });
+                                  setTestResult({ ok: false, msg: `Base URL changed to ${testResult.fixUrl}. Test again, then Save.` });
+                                }}
+                                className="mt-1.5 block text-left text-xs text-[var(--txt)] underline"
+                              >
+                                Use {testResult.fixUrl}
+                              </button>
+                            )}
+                          </>
+                        ) : discovering ? (
+                          "List available models from this server."
+                        ) : !editing.local ? (
+                          "Optional tests may use API credits."
+                        ) : (
+                          "Optional. Testing uses API credits."
+                        ))
+                      }
+                      control={
+                        <div className="flex flex-wrap gap-2">
+                          {!editing.local && (
+                            <button onClick={() => runTest("models")} disabled={savingKey || !!testing || !!testProblem} className={action}>
+                              {testing === "models" ? "Finding…" : "Find models"}
                             </button>
                           )}
-                        </>
-                      ) : discovering ? (
-                        "List available models from this server."
-                      ) : !editing.local ? (
-                        "Each test sends a ping to the model and may use API credits."
-                      ) : (
-                        "Sends one small request to check it answers."
-                      ))
-                    }
-                    control={
-                      <div className="flex flex-wrap gap-2">
-                        {!editing.local && (
-                          <button onClick={() => runTest("models")} disabled={savingKey || !!testing || !!testProblem} className={action}>
-                            {testing === "models" ? "Finding…" : "Find models"}
-                          </button>
-                        )}
-                        {!discovering && (
-                          <button onClick={() => runTest("chat")} disabled={savingKey || !!testing || !!problem} className={action}>
-                            {testing === "chat" ? "Testing…" : "Test"}
-                          </button>
-                        )}
-                        {!editing.local && !discovering && (
-                          <button onClick={() => runTest("stream")} disabled={savingKey || !!testing || !!problem} className={action}>
-                            {testing === "stream" ? "Streaming…" : "Test stream"}
-                          </button>
-                        )}
-                      </div>
-                    }
-                  />
-                  {firstAgent ? (
-                    <p className="pt-4 text-[0.8125rem] text-[var(--txt-dim)]">
-                      {agentReady ? "This account will be your default for new chats. You can choose a model in chat." : "Verify your account to continue."}
-                    </p>
-                  ) : <Row
-                    title="Default"
-                    desc={isDefault ? "New chats use this connection." : "Use this connection for new chats."}
-                    control={
-                      isDefault ? (
-                        <span className="text-xs text-[var(--txt-dim)]">Default</span>
-                      ) : (
-                        <button disabled={savingKey || needsLogin || !!problem} onClick={() => (editing.isNew || dirty ? saveForm(true) : selectConnection(editing.id))} className={action}>
-                          {editing.isNew || dirty ? "Save and make default" : "Make default"}
-                        </button>
-                      )
-                    }
-                  />}
+                          {!discovering && (
+                            <details className="text-[0.8125rem]">
+                              <summary className="cursor-pointer py-1 text-[var(--txt-dim)]">Diagnostics</summary>
+                              <div className="flex flex-wrap gap-2">
+                                <button onClick={() => runTest("chat")} disabled={savingKey || !!testing || !!problem} className={action}>
+                                  {testing === "chat" ? "Testing…" : "Test"}
+                                </button>
+                                {!editing.local && (
+                                  <button onClick={() => runTest("stream")} disabled={savingKey || !!testing || !!problem} className={action}>
+                                    {testing === "stream" ? "Streaming…" : "Test stream"}
+                                  </button>
+                                )}
+                              </div>
+                            </details>
+                          )}
+                        </div>
+                      }
+                    />
+                  )}
                   {!editing.isNew && !isCodexUrl(editing.baseUrl) && (
                     <Row
                       title="Duplicate connection"
@@ -1296,8 +1289,8 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     <button onClick={() => editConnection(null)} className={cancelAction}>
                       Cancel
                     </button>
-                    <button onClick={() => saveForm()} disabled={savingKey || needsLogin || !dirty || !!problem} className={firstAgent ? "rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50" : `${action} bg-[var(--panel-2)]`}>
-                      {firstAgent ? "Connect and open chat" : editing.isNew ? "Add connection" : "Save"}
+                    <button onClick={() => saveForm()} hidden={needsLogin} disabled={savingKey || needsLogin || !dirty || !!problem} className={editing.isNew ? "rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50" : `${action} bg-[var(--panel-2)]`}>
+                      {editing.isNew && agent ? "Connect" : firstSetup ? "Start chat" : editing.isNew ? "Add connection" : "Save"}
                     </button>
                   </div>
                 </div>

@@ -432,7 +432,7 @@ export interface CliStatus {
   loginCommand: string;
 }
 
-export const cliStatus = (kind: "claude" | "codex", alterProfile = false) => invoke<CliStatus>("cli_status", { kind, alterProfile });
+export const cliStatus = (kind: "claude" | "codex", alterProfile = false, skipVersion = false) => invoke<CliStatus>("cli_status", { kind, alterProfile, skipVersion });
 export const cliInstallTerminal = (kind: "claude" | "codex", update = false) => invoke<string>("cli_install_terminal", { kind, update });
 export const cliSetPath = (kind: "claude" | "codex", path: string | null) => invoke<string>("cli_set_path", { kind, path });
 export const cliLogin = (kind: "claude" | "codex", alterProfile = false) => invoke<string>("cli_login", { kind, alterProfile });

@@ -323,7 +323,7 @@ function useChatConnections(connections: NonNullable<Settings["connections"]>, i
       const current = ++version;
       for (const account of accounts) {
         const kind = isCodexUrl(account.baseUrl) ? "codex" : "claude";
-        void cliStatus(kind, account.alterProfile).catch(() => null).then(status => {
+        void cliStatus(kind, account.alterProfile, true).catch(() => null).then(status => {
           if (current !== version) return;
           const ready = !!status?.installed && status.signedIn === true;
           setLogins(prev => prev[account.id] === ready ? prev : { ...prev, [account.id]: ready });
@@ -1297,7 +1297,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (/\bgitlab\b/i.test(raw)) return "GitLab needs authentication. Check your GitLab sign-in and project access, then retry.";
     if (/\b(mcp|connector|tool)\b/i.test(raw)) return "A tool needs authentication. Check the tool’s connection, then retry.";
     if (target.apiKey) return "Authentication failed. Check the API key for this connection in Settings.";
-    const status = await cliStatus(isCodexUrl(target.baseUrl) ? "codex" : "claude", alterProfile).catch(() => null);
+    const status = await cliStatus(isCodexUrl(target.baseUrl) ? "codex" : "claude", alterProfile, true).catch(() => null);
     if (status?.installed && status.signedIn === false) return loginError(target.baseUrl);
     return "Authentication failed. Check the service used in the last step and its connection, then retry.";
   };

@@ -41,14 +41,14 @@ const assert = require("node:assert/strict");
       assert.equal(await button(label).count(), 0);
     }
     const custom = async () => {
-      if (await button("Add a connection").isVisible()) await button("Add a connection").click();
+      if (await button("Add connection").isVisible()) await button("Add connection").click();
       await button("Custom API").click();
     };
     for (const provider of ["Claude Code", "Codex"]) {
       await button(provider).click();
       await button("Alter profile").waitFor();
       if (provider === "Codex") {
-        await button("Terminal account").getByText("Not connected to chat", { exact: true }).waitFor();
+        await button("Terminal account").getByText("Available", { exact: true }).waitFor();
         assert.equal(await button("Use a Claude API key").count(), 0);
       }
       await button("Terminal account").click();
@@ -66,7 +66,7 @@ const assert = require("node:assert/strict");
       assert.equal(await url.inputValue(), `http://localhost:${port}/v1`);
       assert.equal(await api.inputValue(), "");
       assert.equal(await model.inputValue(), "");
-      assert.ok(await button("Add connection").isDisabled());
+      assert.ok(await button("Start chat").isDisabled());
       await model.click();
       assert.equal(await page.getByRole("option").count(), 0);
       await button("Find models").click();
@@ -81,9 +81,10 @@ const assert = require("node:assert/strict");
         await page.getByRole("option", { name: "local-b" }).click();
         assert.equal(await model.inputValue(), "local-b");
       }
-      assert.ok(await button("Add connection").isEnabled());
+      assert.ok(await button("Start chat").isEnabled());
+      await page.getByText("Diagnostics", { exact: true }).click();
       await button("Test").click();
-      await page.getByText("Connected · 1.2 s").waitFor();
+      await page.getByText("Test passed · 1.2 s").waitFor();
       await api.fill("test-key");
       await model.click();
       assert.equal(await page.getByRole("option").count(), 0);
@@ -93,15 +94,17 @@ const assert = require("node:assert/strict");
       await button("Find models").click();
       await page.getByText("No models found. Enter a model ID manually.").waitFor();
       await model.fill("manual-id");
-      assert.ok(await button("Add connection").isEnabled());
+      assert.ok(await button("Start chat").isEnabled());
       await url.fill("https://localhost.example.com/v1");
       assert.ok(await button("Find models").isDisabled());
+      await page.getByText("Diagnostics", { exact: true }).click();
       assert.ok(await button("Test").isDisabled());
-      assert.ok(await button("Add connection").isDisabled());
+      assert.ok(await button("Start chat").isDisabled());
       await button("Cancel").click();
     }
     await custom();
-    await button("Enter a URL").click();
+    await button("Other").click();
+    assert.equal(await url.inputValue(), "");
     for (const id of ["codex", "claude-code"]) {
       await model.fill(id);
       assert.equal(await page.getByRole("option", { name: id, exact: true }).count(), 0);
@@ -116,11 +119,12 @@ const assert = require("node:assert/strict");
     await name.fill("Sample");
     await api.fill("sample-only");
     const route = page.locator("#connection-route");
+    await page.getByText("Diagnostics", { exact: true }).click();
     const base = "https://api.example.com/v1";
     for (const [path, protocol] of [["responses", "OpenAI Responses"], ["messages", "Anthropic Messages"]]) {
       await url.fill(`${base}/${path}/`);
       assert.ok((await route.innerText()).includes(protocol));
-      for (const action of ["Find models", "Test", "Test stream", "Add connection"]) {
+      for (const action of ["Find models", "Test", "Test stream", "Start chat"]) {
         assert.ok(await button(action).isDisabled());
       }
     }
@@ -147,10 +151,16 @@ const assert = require("node:assert/strict");
     await page.keyboard.press("Escape");
     await button("Discard").waitFor({ state: "hidden" });
     assert.equal(await name.inputValue(), "Sample");
-    await button("Add connection").click();
-    await page.getByText("Sample", { exact: true }).click();
+    await button("Start chat").click();
+    await button("Model and reasoning").waitFor();
+    await reopen();
+    await page.getByRole("region", { name: "Settings" }).getByText("Sample", { exact: true }).click();
+    await page.getByText("Diagnostics", { exact: true }).click();
     const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("alter.settings")));
     const original = await saved();
+    assert.equal(original.defaultConnectionId, original.connections[0].id);
+    assert.equal(await button("Make default").count(), 0);
+    assert.equal(await button("Save and make default").count(), 0);
     await button("Test").click();
     const failure = page.getByRole("alert").filter({ hasText: "HTTP 403" });
     await failure.waitFor();
@@ -171,7 +181,7 @@ const assert = require("node:assert/strict");
     await model.click();
     await page.getByRole("option", { name: "remote-a" }).click();
     await button("Test").click();
-    await page.getByText("Connected · 1.2 s").waitFor();
+    await page.getByText("Test passed · 1.2 s").waitFor();
     await page.evaluate(() => {
       const bridge = window.__TAURI_INTERNALS__;
       const invoke = bridge.invoke;
@@ -232,10 +242,20 @@ const assert = require("node:assert/strict");
     await name.fill("Second");
     await api.fill("test-key");
     await button("Add connection").click();
-    await button("Add a connection").waitFor();
+    await button("Add connection").waitFor();
+    const second = (await saved()).connections.find(c => c.name === "Second");
+    assert.equal((await saved()).defaultConnectionId, original.defaultConnectionId);
+    const makeDefault = button("Make default");
+    assert.equal(await makeDefault.evaluate(el => getComputedStyle(el).opacity), "1");
+    await makeDefault.click();
+    assert.equal((await saved()).defaultConnectionId, second.id);
+    await page.reload();
+    await reopen();
+    await button("Make default").waitFor();
+    assert.equal((await saved()).defaultConnectionId, second.id);
     await custom();
     assert.equal(await button("DeepSeek").count(), 0);
-    await button("Enter a URL").click();
+    await button("Other").click();
     await name.fill("Discard me");
     await button("Back to workspace").click();
     await reopen();
@@ -243,13 +263,13 @@ const assert = require("node:assert/strict");
     await button("All connections").click();
     await button("Discard").click();
     await custom();
-    await button("Enter a URL").click();
+    await button("Other").click();
     assert.equal(await name.inputValue(), "");
     await name.fill("Cancel me");
     await button("Cancel").click();
     await button("Close settings").click();
     await reopen();
-    await button("Add a connection").waitFor();
+    await button("Add connection").waitFor();
     assert.deepEqual(errors, []);
     console.log("Passed connection setup, API model choices, field labels, draft retention and discard checks");
   } finally {
