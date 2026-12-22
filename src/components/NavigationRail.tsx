@@ -8,11 +8,12 @@ type Props = {
   toggle: () => void;
   create: () => void;
   switchChat: () => void;
+  usage: () => void;
   commands: () => void;
   settings: (tab: "general" | "routines") => void;
 };
 
-export default function NavigationRail({ active, hidden, toggle, create, switchChat, commands, settings }: Props) {
+export default function NavigationRail({ active, hidden, toggle, create, switchChat, usage, commands, settings }: Props) {
   const section = active === "routines" ? "Routines" : active ? "Settings" : null;
   const mod = IS_MAC ? "⌘" : "Ctrl+";
   const item = (label: string, icon: ReactNode, onClick: () => void, shortcut?: string, pressed?: boolean) => (
@@ -31,6 +32,7 @@ export default function NavigationRail({ active, hidden, toggle, create, switchC
       <div className="my-1.5 w-6 border-t border-[var(--bd)]" />
       {item("Routines", <IconClock />, () => settings("routines"))}
       <div data-tauri-drag-region className="w-full flex-1" />
+      {item("Usage", <svg viewBox="0 0 24 24"><path d="M3.5 18a10 10 0 1 1 17 0H3.5ZM12 14l5-6" /><circle cx="12" cy="14" r="1" /></svg>, usage)}
       {item("Command palette", <svg viewBox="0 0 24 24"><path d="M9 9H6a3 3 0 1 1 3-3v12a3 3 0 1 1-3-3h12a3 3 0 1 1-3 3V6a3 3 0 1 1 3 3H9Z" /></svg>, commands, "K")}
       {item("Settings", <IconSettings />, () => settings("general"))}
     </nav>

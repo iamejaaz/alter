@@ -14,7 +14,7 @@ const assert = require("node:assert/strict");
   try {
     await server.listen();
     browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 720, height: 560 } });
+    const page = await browser.newPage({ viewport: { width: 1250, height: 780 } });
     page.setDefaultTimeout(6000);
     const errors = [];
     page.on("pageerror", e => errors.push(e.message));
@@ -87,6 +87,18 @@ const assert = require("node:assert/strict");
       await send("Please reply.");
       await page.getByText(name + " finished.", { exact: true }).first().waitFor();
     }
+    const composer = page.getByLabel("Message Alter", { exact: true });
+    await composer.fill("Unsaved draft");
+    await page.getByRole("button", { name: "Usage", exact: true }).click();
+    await dialog.waitFor();
+    assert.equal(await dialog.locator("section").count(), 2);
+    for (const [label, percent] of [["Codex", 37], ["Claude Code", 12]]) {
+      const section = dialog.locator("section").filter({ hasText: label });
+      assert((await section.innerText()).includes(percent + "% used"));
+    }
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(await composer.inputValue(), "Unsaved draft");
     await page.keyboard.press("Control+=");
     await page.keyboard.press("Control+=");
     await page.getByLabel("Message Alter", { exact: true }).fill("/usage");
@@ -97,7 +109,10 @@ const assert = require("node:assert/strict");
     assert.doesNotMatch(text, /Claude Code|12% used|18% used|API-equivalent cost|context tokens/);
     assert.equal(await dialog.getByText("No reading yet").count(), 1);
     assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await page.setViewportSize({ width: 720, height: 560 });
+    assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
     if (process.env.ALTER_USAGE_SHOT) await page.screenshot({ path: process.env.ALTER_USAGE_SHOT });
+    await page.setViewportSize({ width: 1250, height: 780 });
     await dialog.getByLabel("Close usage").click();
     await dialog.waitFor({ state: "hidden" });
     assert.equal(await page.locator("[data-chat-message]").getByText(/API-equivalent cost/).count(), 0);

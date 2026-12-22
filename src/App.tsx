@@ -343,7 +343,7 @@ function useChatConnections(connections: NonNullable<Settings["connections"]>, i
 export default function App() {
   const [settings, setSettings] = useState<Settings>(() => storage.loadSettings());
   const [pendingSwitch, setPendingSwitch] = useState<{ chat: string; id: string; retry?: Message }>();
-  const [showUsage, setShowUsage] = useState(false);
+  const [showUsage, setShowUsage] = useState<"all" | "chat" | null>(null);
   const [codexUsage, setCodexUsage] = useSavedUsage("codex");
   const [claudeUsage, setClaudeUsage] = useSavedUsage("claude");
   const [alterCodexUsage, setAlterCodexUsage] = useSavedUsage("codex-alter");
@@ -1459,7 +1459,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (opts?.text === undefined && typed.toLowerCase() === "/usage") {
       setInput("");
       setSlashIdx(0);
-      setShowUsage(true);
+      setShowUsage("chat");
       return;
     }
     const display = skill ? raw : opts?.display;
@@ -2942,7 +2942,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const tokenEstimate = useMemo(() => active ? estimateTokens(active.messages) : 0, [active?.messages]);
   const connections = settings.connections ?? [];
-  const { available, logins } = useChatConnections(connections, view === "chat");
+  const { available, logins } = useChatConnections(connections, view === "chat" || showUsage === "all");
   const currentConnectionId = active?.connectionId ?? settings.activeConnectionId;
   const missingConnection = !available.some(c => c.id === currentConnectionId);
   const usageConnection = connections.find(c => c.id === currentConnectionId);
@@ -2955,6 +2955,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     : isCodexUrl(conn.baseUrl) ? { name: "Codex", reading: conn.alterProfile ? alterCodexUsage : codexUsage }
     : undefined;
   const usageProvider = providerReading(usageConnection);
+  const usageProviders = showUsage === "all" ? available.flatMap(conn => {
+    const provider = providerReading(conn);
+    if (!provider) return [];
+    const profile = conn.alterProfile ? "Alter profile" : "Terminal";
+    return [{ ...provider, name: provider.name + " · " + profile }];
+  }) : usageProvider ? [usageProvider] : [];
   const checkingAccount = usageConnection && isLocalAgentUrl(usageConnection.baseUrl) &&
     !usageConnection.apiKey && logins[usageConnection.id] === undefined;
   const setupNeeded = !missingConnection ? null
@@ -3159,7 +3165,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { cmd: "/bridge", desc: "Start two chats with Codex leading and Claude reviewing", run: () => setInput("/bridge ") },
     { cmd: "/handoff", desc: "Hand a task to a background chat (task only)", run: () => setInput("/handoff ") },
     { cmd: "/handoff-full", desc: "Hand a task to a background chat with this conversation", run: () => setInput("/handoff-full ") },
-    { cmd: "/usage", desc: "See limits and reset times for this connection", run: () => setShowUsage(true) },
+    { cmd: "/usage", desc: "See limits and reset times for this connection", run: () => setShowUsage("chat") },
     { cmd: "/compact", desc: "Summarize this chat and continue from the summary", run: () => void compactChat() },
     { cmd: "/auto", desc: "Auto: act freely, ask only before risky or outward actions", run: () => applyMode("auto") },
     { cmd: "/ask", desc: "Ask before every action", run: () => applyMode("ask") },
@@ -3535,7 +3541,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       )}
       <div className="contents" {...(showPalette ? { inert: "" } : {})}>
       <NavigationRail active={view === "settings" ? settingsTab : null} hidden={hideSidebar} toggle={toggleSidebar} create={() => openChat(null)}
-        switchChat={() => showCommands(true)} commands={() => showCommands()} settings={openSettings} />
+        switchChat={() => showCommands(true)} usage={() => setShowUsage("all")} commands={() => showCommands()} settings={openSettings} />
       <div className="contents" {...(view === "settings" ? { inert: "" } : {})}>
       <Sidebar hidden={hideSidebar}
         conversations={conversations}
@@ -4882,7 +4888,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         />
       )}
       {showUsage && (
-        <UsageDialog provider={usageProvider} apiUsage={apiUsage} onClose={() => setShowUsage(false)} />
+        <UsageDialog providers={usageProviders} apiUsage={apiUsage} onClose={() => setShowUsage(null)} />
       )}
       <ConfirmHost />
 

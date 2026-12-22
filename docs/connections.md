@@ -2,11 +2,11 @@
 
 A connection is where Alter sends a chat. Settings, Connections lists them. The selected one is used for new chats, and each chat remembers its own connection, model and effort.
 
-On first launch, **Connections** shows **Not connected to chat** even if you already use Claude Code or Codex in Terminal. Choose **Terminal account** to use that login or **Alter profile** for a separate login. Sign in if prompted. Review the account under **Ready to connect**, then choose **Connect and open chat**. Opening the list alone never selects an account. The first connection becomes your default.
+When the list is empty, choose Claude Code, Codex or Custom API. Choose **Terminal account** to use a terminal login or **Alter profile** for a separate account. For an available login, check the identity and select **Connect**. If prompted to sign in, completing sign-in saves the connection automatically. The list shows **Connected** and your account. Your first saved connection becomes the default. Click **Make default** on another row to change it. Existing chats keep their own connection.
 
-For **Custom API** or a Claude API key, enter the connection details, choose **Add connection**, then **Go to chat**. If you leave setup early, select **Connect an account or API** in chat. The model selector appears once a connection is available. Select the provider name in the composer to change models.
+For **Custom API** or a Claude API key, enter the connection details, choose **Start chat** for your first connection. If you leave setup early, select **Connect an account or API** in chat. The model selector appears once a connection is available. Select the provider name in the composer to change models.
 
-To connect another account or provider, select **Add a connection** below your saved connections. Change a connection’s name under **Settings → Connections** and select **Save**. The name stays after you restart Alter. The connection picker and command palette show your label alongside the local provider.
+To connect another account or provider, select **Add connection** below your saved connections. Change a connection’s name under **Settings → Connections** and select **Save**. The name stays after you restart Alter. The connection picker and command palette show your label alongside the local provider.
 
 ## API key storage
 
@@ -20,15 +20,15 @@ To replace a protected key, enter the new value and save. To return to local set
 
 ## Separate sign-ins for Alter
 
-Choose **Claude Code** or **Codex**. **Terminal account** shares your command-line sign-in. To keep a separate account just for Alter, choose **Alter profile**, select **Sign in**, then **Connect and open chat** for your first account or **Add connection** for another account. You can keep both connections and switch from the model menu. Check the account shown on the connection before you send a message.
+Choose **Claude Code** or **Codex**. **Terminal account** shares your command-line sign-in. To keep a separate account just for Alter, choose **Alter profile**, select **Sign in** if needed. You can keep both connections and switch from the model menu. Check the account shown on the connection before you send a message.
 
 Switching profiles in a chat starts a new provider session and sends earlier chat context to the selected account. Start a new chat if you want to keep those conversations separate. Each profile has its own usage readings. Terminal sign-in fallback and the browser extension are available only for the shared profiles.
 
 ## 1. OpenAI compatible endpoint
 
-**Custom API → Enter a URL** uses OpenAI Chat Completions. For example, entering `https://api.example.com/v1` previews `https://api.example.com/v1/chat/completions`. If you paste the full request URL, select the suggested base URL to remove the suffix. The preview and suggestion omit embedded credentials, query parameters and fragments. Put the key in **API key**. OpenAI Responses and Anthropic Messages require different protocols. Ask your provider for a Chat Completions endpoint if it offers one.
+**Custom API → Other** uses OpenAI Chat Completions. For example, entering `https://api.example.com/v1` previews `https://api.example.com/v1/chat/completions`. If you paste the full request URL, select the suggested base URL to remove the suffix. The preview and suggestion omit embedded credentials, query parameters and fragments. Put the key in **API key**. OpenAI Responses and Anthropic Messages require different protocols. Ask your provider for a Chat Completions endpoint if it offers one.
 
-Under **Custom API**, the DeepSeek shortcut fills the URL and model. It stays available until you add DeepSeek. **Enter a URL** opens a form for any compatible endpoint. For remote servers, enter an HTTP or HTTPS URL, model and API key to save it. Type in Model to filter API model suggestions or enter your own model ID. Use the arrow keys and Enter to pick a suggestion, or Escape to dismiss the list. Editing connection details clears the previous test result.
+Under **Custom API**, the DeepSeek shortcut fills the URL and model. It stays available until you add DeepSeek. **Other** opens a form for any compatible endpoint. For remote servers, enter an HTTP or HTTPS URL, model and API key to save it. Type in Model to filter API model suggestions or enter your own model ID. Use the arrow keys and Enter to pick a suggestion, or Escape to dismiss the list. Editing connection details clears the previous test result.
 
 Click **Find models** on a new or saved connection to request the server’s model list from `<Base URL>/models`. Open **Model** to browse the results, or type to filter them. Refreshing the list leaves your current model in place. If the server doesn't list models, enter the ID manually. Changing the URL or API key clears the results.
 
@@ -37,7 +37,7 @@ Under **Custom API**, for **Ollama** (`http://localhost:11434/v1`) or **LM Studi
 If you close Settings while editing a connection, return to **Connections** to resume your draft. Unsaved changes stay in memory until you save, cancel or quit Alter. Choose **All connections** to go back and confirm whether to discard your edits.
 
 - Keys are stored only on this device, in the app's web storage.
-- **Test** sends a short request without streaming. If the server denies access (HTTP 403), check your API key or use **Find models** to choose another ID. Test the new model before saving, since the server may list models your account can't use.
+- Under **Diagnostics**, **Test** sends a short request without streaming. If the server denies access (HTTP 403), check your API key or use **Find models** to choose another ID. Test the new model before saving, since the server may list models your account can't use.
 - **Test stream** sends only `ping` and waits up to 30 seconds for streamed text and a complete response. It sends no chat history, attachments, tools or reasoning effort. A regular reply can pass **Test** while failing **Test stream**. Both tests may use API credits.
 - Gemini models run without tools, because the OpenAI format cannot carry the thought signature Gemini needs for tool round trips.
 - A temporary failure retries the selected connection. Alter never tries a different saved account on its own.
@@ -50,7 +50,7 @@ Choose **Claude Code → Use a Claude API key** to use API credits instead. This
 
 **How Alter finds the CLI:** an app opened from Finder or the Dock only gets the bare system PATH. So at startup Alter asks your login shell (`$SHELL -ilc`, 5 second limit) for the PATH Terminal uses and adds the usual install folders: Homebrew, `~/.local/bin`, `~/.claude/local`, `~/.npm-global/bin`, every Node version under `~/.nvm` and fnm, Volta, Bun, pnpm, Yarn, asdf and mise shims, `~/.cargo/bin`. Every program Alter starts (`claude`, `codex`, `gh`, `fr`, `git`, `npx`) is found through that PATH (`fix_path` and `find` in `src-tauri/src/local_cli.rs`).
 
-**Status:** Settings runs `claude auth status --json` and shows `Connected to chat · <email>` for a saved, authenticated account or `Sign in required` when signed out.
+**Status:** Settings runs `claude auth status --json` and shows `Connected · <email>` for a saved, authenticated account or `Sign in required` when signed out.
 
 **Sign in:** the button runs `claude auth login --claudeai` in the background, opens the login URL in your browser, and waits up to 5 minutes. If the browser did not open, click **Open the sign in page**. For the shared profile, **Sign in from Terminal instead** opens Terminal on the same command.
 
@@ -70,7 +70,7 @@ A connection with base URL `codex://local`. Alter runs `codex app-server` over s
 
 On Windows, **Install** and **Sign in from Terminal instead** open Windows PowerShell. Codex installation requires Node.js with npm. Follow the prompts, then press Enter to close the console. Alter checks the CLI again when you switch back.
 
-**Status:** Settings runs `codex login status`, then makes one real request (`codex exec` with a read only sandbox, up to 90 seconds) because Codex can report signed in after its login expired. `Login expired` means that request failed.
+**Status:** Settings uses `codex login status` without sending a message. Connected indicates a saved local login. If the provider rejects an expired session when you send a message, use **Account options** to sign in again.
 
 **Sign in:** the button runs `codex login` and waits for the browser flow, same as Claude Code.
 
@@ -97,7 +97,7 @@ Settings, Connections, Delete connection. Chats that used it keep their history.
 
 ## Usage and limits
 
-Type `/usage` to see the latest five-hour and weekly limits for the selected Claude Code or Codex subscription. Reset times use your local clock. When a reset time passes, that percentage disappears until the provider sends a new reading. **No reading yet** means the provider hasn’t reported that limit yet. Alter keeps the last reading after a restart and shows when it was read. Some accounts only report a weekly limit.
+Click **Usage** above the command palette to see all connected Claude Code and Codex subscriptions together. Terminal and Alter profiles have separate readings. Type `/usage` to see the latest five-hour and weekly limits for the selected Claude Code or Codex subscription. Reset times use your local clock. When a reset time passes, that percentage disappears until the provider sends a new reading. **No reading yet** means the provider hasn’t reported that limit yet. Alter keeps the last reading after a restart and shows when it was read. Some accounts only report a weekly limit.
 
 For an OpenAI-compatible connection, `/usage` shows input, output and cached input tokens reported for the last completed request in this chat. One turn can include several requests when tools run. The counts cover only the latest request and omit values the server did not report.
 

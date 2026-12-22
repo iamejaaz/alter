@@ -64,7 +64,7 @@ function ApiTokens({ model, tokens, readAt }: NonNullable<Conversation["httpUsag
   );
 }
 
-export default function UsageDialog({ provider, apiUsage, onClose }: { provider?: Provider; apiUsage?: Conversation["httpUsage"]; onClose: () => void }) {
+export default function UsageDialog({ providers, apiUsage, onClose }: { providers: Provider[]; apiUsage?: Conversation["httpUsage"]; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   return (
@@ -83,12 +83,12 @@ export default function UsageDialog({ provider, apiUsage, onClose }: { provider?
           <h2 id="usage-title" className="font-semibold">Usage</h2>
           <PanelClose label="Close usage" onClose={() => dialog.current?.close()} />
         </div>
-        {provider ? (
-          <>
-            <ProviderLimits {...provider} />
-            <p className="mt-3 text-xs leading-5 text-[var(--txt-dim)]">Limits update when {provider.name} reports usage during a chat.</p>
-          </>
-        ) : apiUsage ? <ApiTokens {...apiUsage} /> : (
+        {apiUsage && <ApiTokens {...apiUsage} />}
+        {providers.map(provider => <ProviderLimits key={provider.name} {...provider} />)}
+        {providers.length > 0 && (
+          <p className="mt-3 text-xs leading-5 text-[var(--txt-dim)]">Limits update when a provider reports usage during a chat.</p>
+        )}
+        {!providers.length && !apiUsage && (
           <p className="mt-3 text-sm text-[var(--txt-dim)]">Usage limits are unavailable for this connection.</p>
         )}
       </div>
