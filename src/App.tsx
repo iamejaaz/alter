@@ -315,30 +315,34 @@ function RunCheck({ convId, runId, phase }: { convId: string; runId: string; pha
 
 function useChatConnections(connections: NonNullable<Settings["connections"]>, inChat: boolean) {
   const [logins, setLogins] = useState<Record<string, boolean>>({});
+  const checks = useRef(new Map<string, { background: boolean }>());
+  const checkLogin = useCallback(async (account: Connection, background = false) => {
+    if (background && checks.current.get(account.id)?.background === false) return;
+    const token = { background };
+    checks.current.set(account.id, token);
+    const kind = isCodexUrl(account.baseUrl) ? "codex" : "claude";
+    const status = await cliStatus(kind, account.alterProfile, true).catch(() => null);
+    if (checks.current.get(account.id) !== token) return;
+    checks.current.delete(account.id);
+    const ready = !!status?.installed && status.signedIn === true;
+    setLogins(prev => prev[account.id] === ready ? prev : { ...prev, [account.id]: ready });
+    return status;
+  }, []);
   useEffect(() => {
     if (!inChat) return;
     const accounts = connections.filter(c => isLocalAgentUrl(c.baseUrl) && !c.apiKey);
     if (!accounts.length) return;
-    let version = 0;
     const refresh = () => {
-      const current = ++version;
-      for (const account of accounts) {
-        const kind = isCodexUrl(account.baseUrl) ? "codex" : "claude";
-        void cliStatus(kind, account.alterProfile, true).catch(() => null).then(status => {
-          if (current !== version) return;
-          const ready = !!status?.installed && status.signedIn === true;
-          setLogins(prev => prev[account.id] === ready ? prev : { ...prev, [account.id]: ready });
-        });
-      }
+      for (const account of accounts) void checkLogin(account, true);
     };
     refresh();
     window.addEventListener("focus", refresh);
-    return () => { version++; window.removeEventListener("focus", refresh); };
-  }, [connections, inChat]);
+    return () => { checks.current.clear(); window.removeEventListener("focus", refresh); };
+  }, [connections, inChat, checkLogin]);
   const available = connections.filter(c => isLocalAgentUrl(c.baseUrl)
     ? !!c.apiKey || logins[c.id]
     : c.model && (c.apiKey || isLoopbackEndpoint(c.baseUrl)));
-  return { available, logins };
+  return { available, logins, checkLogin };
 }
 
 export default function App() {
@@ -1308,14 +1312,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   // Turn raw provider errors into plain-English guidance.
   const errText = (e: unknown) => humanizeError(e instanceof Error ? e.message : String(e).replace(/^Error:\s*/, ""));
   const loginError = (url: string) => `${isCodexUrl(url) ? "Codex" : "Claude Code"} isn't signed in. Sign in to continue.`;
-  const localError = async (raw: string, target: Settings, alterProfile: boolean) => {
+  const localError = async (raw: string, target: Settings, account?: Connection) => {
     if (!/\/login|not (signed|logged) in|isn't signed in|sign in|log in|invalid api key|oauth|access token|\b401\b|unauthor|authentication/i.test(raw))
       return humanizeError(raw, target);
     if (/\bgithub\b|\bgh auth\b/i.test(raw)) return "GitHub needs authentication. Check your GitHub sign-in and repository access, then retry.";
     if (/\bgitlab\b/i.test(raw)) return "GitLab needs authentication. Check your GitLab sign-in and project access, then retry.";
     if (/\b(mcp|connector|tool)\b/i.test(raw)) return "A tool needs authentication. Check the tool’s connection, then retry.";
     if (target.apiKey) return "Authentication failed. Check the API key for this connection in Settings.";
-    const status = await cliStatus(isCodexUrl(target.baseUrl) ? "codex" : "claude", alterProfile, true).catch(() => null);
+    const status = account && await checkLogin(account);
     if (status?.installed && status.signedIn === false) return loginError(target.baseUrl);
     return "Authentication failed. Check the service used in the last step and its connection, then retry.";
   };
@@ -2118,7 +2122,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             outcome = "limited";
             scheduleRecovery(msg.trim(), true);
           }
-          const explanation = await localError(msg, settings, alterProfile);
+          const explanation = await localError(msg, settings, localConn);
           if (controller.signal.aborted || interruptsRef.current[convId]) return;
           setConvError(convId, explanation);
           if (room) bridgeRounds.current.delete(room);
@@ -2954,7 +2958,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const tokenEstimate = useMemo(() => active ? estimateTokens(active.messages) : 0, [active?.messages]);
   const connections = settings.connections ?? [];
-  const { available, logins } = useChatConnections(connections, view === "chat" || showUsage === "all");
+  const { available, logins, checkLogin } = useChatConnections(connections, view === "chat" || showUsage === "all");
   const currentConnectionId = active?.connectionId ?? settings.activeConnectionId;
   const missingConnection = !available.some(c => c.id === currentConnectionId);
   const usageConnection = connections.find(c => c.id === currentConnectionId);
@@ -4197,7 +4201,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       const kind = isCodexUrl(usageConnection.baseUrl) ? "codex" : "claude";
                       setSigningIn(true);
                       try {
-                        await cliLogin(kind, !!usageConnection?.alterProfile);
+                        await cliLogin(kind, !!usageConnection.alterProfile);
+                        const status = await checkLogin(usageConnection);
+                        if (!status?.installed || status.signedIn !== true) return;
                         if (activeId) setConvError(activeId, null);
                         setError(null);
                         setInfo(`${kind === "codex" ? "Codex" : "Claude Code"} is signed in. Send your message again.`);

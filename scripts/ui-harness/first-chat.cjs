@@ -38,10 +38,20 @@ const assert = require("node:assert/strict");
             };
             const LS =`).replace("log.push(cmd);", `
             log.push(cmd);
+            if (window.signedOut && (cmd === "claude_code" || cmd === "codex_chat")) {
+              await new Promise(resolve => setTimeout(resolve, 75));
+              throw new Error(cmd === "claude_code" ? "Not logged in. Please run /login" : "401 Unauthorized");
+            }
+            if (cmd === "cli_status" && window.focusDuringCheck) {
+              window.focusDuringCheck = false;
+              window.dispatchEvent(new Event("focus"));
+            }
             if (cmd === "cli_status") return { installed: true, version: "demo", signedIn: !window.signedOut && (!args.alterProfile || !!localStorage.profileLogin), account: args.kind === "claude" ? "user@example.com" : "Logged in using ChatGPT" };
             if (cmd === "cli_login") {
               window.dispatchEvent(new Event("focus"));
               await new Promise(resolve => setTimeout(resolve, 150));
+              window.focusDuringCheck = window.signedOut;
+              window.signedOut = false;
               localStorage.profileLogin = "yes";
               return;
             }
@@ -109,6 +119,16 @@ const assert = require("node:assert/strict");
         await box.press("Enter");
         await page.getByText("First reply", { exact: true }).first().waitFor();
         assert.equal(await button("Work").getAttribute("aria-expanded"), "false");
+        await page.evaluate(() => { window.signedOut = true; });
+        await box.fill("Continue");
+        await box.press("Enter");
+        await button("Sign in").waitFor();
+        assert.equal(await menu.isVisible(), false, provider + " still available after sign-in failure");
+        await button("Check sign-in").waitFor();
+        await button("Sign in").click();
+        await menu.waitFor();
+        await page.getByText(provider + " is signed in. Send your message again.", { exact: true }).waitFor();
+        await menu.getByText(option).waitFor();
         await page.evaluate(() => { window.signedOut = true; window.dispatchEvent(new Event("focus")); });
         await menu.waitFor({ state: "hidden" });
         await button("Check sign-in").waitFor();
