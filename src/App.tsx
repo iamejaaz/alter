@@ -312,6 +312,34 @@ function RunCheck({ convId, runId, phase }: { convId: string; runId: string; pha
   );
 }
 
+function useChatConnections(connections: NonNullable<Settings["connections"]>, inChat: boolean) {
+  const [logins, setLogins] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    if (!inChat) return;
+    const accounts = connections.filter(c => isLocalAgentUrl(c.baseUrl) && !c.apiKey);
+    if (!accounts.length) return;
+    let version = 0;
+    const refresh = () => {
+      const current = ++version;
+      for (const account of accounts) {
+        const kind = isCodexUrl(account.baseUrl) ? "codex" : "claude";
+        void cliStatus(kind, account.alterProfile).catch(() => null).then(status => {
+          if (current !== version) return;
+          const ready = !!status?.installed && status.signedIn === true;
+          setLogins(prev => prev[account.id] === ready ? prev : { ...prev, [account.id]: ready });
+        });
+      }
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => { version++; window.removeEventListener("focus", refresh); };
+  }, [connections, inChat]);
+  const available = connections.filter(c => isLocalAgentUrl(c.baseUrl)
+    ? !!c.apiKey || logins[c.id]
+    : c.model && (c.apiKey || isLoopbackEndpoint(c.baseUrl)));
+  return { available, logins };
+}
+
 export default function App() {
   const [settings, setSettings] = useState<Settings>(() => storage.loadSettings());
   const [pendingSwitch, setPendingSwitch] = useState<{ chat: string; id: string; retry?: Message }>();
@@ -2907,8 +2935,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const tokenEstimate = useMemo(() => active ? estimateTokens(active.messages) : 0, [active?.messages]);
   const connections = settings.connections ?? [];
-  const missingConnection = !!active?.connectionId && !connections.some((c) => c.id === active.connectionId);
-  const usageConnection = connections.find((c) => c.id === (active?.connectionId ?? settings.activeConnectionId));
+  const { available, logins } = useChatConnections(connections, view === "chat");
+  const currentConnectionId = active?.connectionId ?? settings.activeConnectionId;
+  const missingConnection = !available.some(c => c.id === currentConnectionId);
+  const usageConnection = connections.find(c => c.id === currentConnectionId);
   const apiUsage = usageConnection && !isLocalAgentUrl(usageConnection.baseUrl) &&
     active?.httpUsage?.connectionId === usageConnection.id && active.httpUsage.model === (active.model ?? usageConnection.model)
     ? active.httpUsage : undefined;
@@ -2918,13 +2948,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     : isCodexUrl(conn.baseUrl) ? { name: "Codex", reading: conn.alterProfile ? alterCodexUsage : codexUsage }
     : undefined;
   const usageProvider = providerReading(usageConnection);
-  const setupNeeded = isLocalAgentUrl(settings.baseUrl)
-    ? null
-    : !settings.apiKey && !isLoopbackEndpoint(settings.baseUrl)
-      ? "Connect a model"
-      : !settings.model
-        ? "Pick a model"
-        : null;
+  const checkingAccount = usageConnection && isLocalAgentUrl(usageConnection.baseUrl) &&
+    !usageConnection.apiKey && logins[usageConnection.id] === undefined;
+  const setupNeeded = !missingConnection ? null
+    : checkingAccount ? "Checking account…"
+    : usageConnection && isLocalAgentUrl(usageConnection.baseUrl) ? "Check sign-in"
+    : usageConnection && (usageConnection.apiKey || isLoopbackEndpoint(usageConnection.baseUrl)) ? "Pick a model"
+    : "Choose a connection";
+  const setupMessage = checkingAccount ? "Checking your sign-in…"
+    : available.length ? "Choose a connected account from the model menu below."
+    : usageConnection && isLocalAgentUrl(usageConnection.baseUrl) ? "Check your account in Connections to continue."
+    : "Connect an account or API in Settings to start chatting.";
   const claudeConnections = connections.filter(c => isClaudeCodeUrl(c.baseUrl));
   const ccConn = claudeConnections.find(c => c.id === settings.defaultConnectionId && !c.apiKey)
     ?? claudeConnections.find(c => !c.apiKey) ?? claudeConnections[0];
@@ -3454,14 +3488,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       section: "Theme",
       run: () => setTheme(t),
     })),
-    ...connections.map((c) => ({
+    ...available.map((c) => ({
       id: `conn-${c.id}`,
       label: connectionLabel(c),
       hint: c.id === settings.activeConnectionId ? "current" : undefined,
       section: "Connections",
       run: () => switchConnection(c.id),
     })),
-    ...(claudeCodeActive
+    ...(claudeCodeActive && !missingConnection
       ? CLAUDE_MODELS.map((m) => ({
           id: `cm-${m.id}`,
           label: `Claude model: ${m.label}`,
@@ -3696,7 +3730,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               <Logo size={32} />
               <h1 className="mt-5 max-w-full [overflow-wrap:anywhere] text-[1.75rem] font-semibold tracking-tight text-[var(--txt)]">{cwd ? `Work in ${cwd.split("/").pop()}` : "What would you like to work on?"}</h1>
               <p className="mt-2 text-sm text-[var(--txt-faint)] max-w-md [overflow-wrap:anywhere] leading-relaxed">
-                {setupNeeded ? "Connect a model to start your first chat." : cwd ? cwd : "Attach a folder to work with local files, or start a chat below."}
+                {setupNeeded ? setupMessage : cwd ? cwd : "Attach a folder to work with local files, or start a chat below."}
               </p>
               {!setupNeeded ? (
                 <div className="mt-7 flex flex-wrap justify-center gap-2 max-w-lg">
@@ -3710,7 +3744,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     </button>
                   ))}
                 </div>
-              ) : (
+              ) : !checkingAccount && !available.length && (
                 <button
                   onClick={() => openSettings("connections")}
                   className="mt-7 rounded-xl text-white bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 text-[0.8125rem] font-medium shadow-lg shadow-indigo-950/40 transition-colors"
@@ -4526,7 +4560,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
                 <div className="flex-1" />
 
-                <ChatPopover label="Model and reasoning" position="right" trigger={<>
+                {!available.length && active?.messages.length && setupNeeded && !checkingAccount ? (
+                  <button className="truncate text-[0.8125rem] text-[var(--txt-dim)] hover:text-[var(--txt)]" onClick={() => openSettings("connections")}>
+                    {setupNeeded}
+                  </button>
+                ) : null}
+                {available.length > 0 && !checkingAccount && <ChatPopover label="Model and reasoning" position="right" trigger={<>
                   <span title={composerModel} className="max-w-[190px] truncate font-medium">{composerModel}</span>
                   <Chevron />
                 </>}>
@@ -4535,8 +4574,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 <SelectField variant="composer" className="max-w-[220px]"
                   value={missingConnection ? "" : settings.activeConnectionId ?? ""}
                   onChange={switchConnection}
-                  title={missingConnection ? "This chat’s connection was removed. Choose another." : "Connection"}
-                  options={[...(missingConnection ? [{ value: "", label: "Choose connection" }] : []), ...connections.map((c) => ({
+                  title={missingConnection ? "This chat’s connection is unavailable. Choose another." : "Connection"}
+                  options={[...(missingConnection ? [{ value: "", label: "Choose connection" }] : []), ...available.map((c) => ({
                     value: c.id, label: connectionLabel(c),
                   }))]}
                 />
@@ -4622,7 +4661,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   );
                 })()}
                   </div>}
-                </ChatPopover>
+                </ChatPopover>}
                 <MicButton
                   key={draftKey}
                   stopRef={micStopRef}

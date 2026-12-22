@@ -2,7 +2,9 @@
 
 A connection is where Alter sends a chat. Settings, Connections lists them. The selected one is used for new chats, and each chat remembers its own connection, model and effort.
 
-On first launch, Alter opens **Connections**. Choose **Claude Code**, **Codex** or **Custom API**, enter the required details, then select **Add connection**. The first connection becomes the default. Choose **Go to chat** to send your first message. If you closed setup early, **Connect a model** brings you back here.
+On first launch, **Connections** shows whether Claude Code and Codex are signed in through Terminal. Choose **Terminal account** to use that login or **Alter profile** for a separate login. Sign in if prompted, then choose **Connect and open chat**. Opening the list alone never selects an account. The first connection becomes your default.
+
+For **Custom API** or a Claude API key, enter the connection details, choose **Add connection**, then **Go to chat**. If you leave setup early, select **Choose a connection** in chat. The model selector appears once a connection is available. Select the provider name in the composer to change models.
 
 To connect another account or provider, select **Add a connection** below your saved connections. Change a connection’s name under **Settings → Connections** and select **Save**. The name stays after you restart Alter. The connection picker and command palette show your label alongside the local provider.
 
@@ -18,7 +20,7 @@ To replace a protected key, enter the new value and save. To return to local set
 
 ## Separate sign-ins for Alter
 
-Choose **Claude Code** or **Codex**. **Terminal account** shares your command-line sign-in. To keep a separate account just for Alter, choose **Alter profile**, select **Sign in**, then **Add connection**. You can keep both connections and switch from the model menu. Check the account shown on the connection before you send a message.
+Choose **Claude Code** or **Codex**. **Terminal account** shares your command-line sign-in. To keep a separate account just for Alter, choose **Alter profile**, select **Sign in**, then **Connect and open chat** for your first account or **Add connection** for another account. You can keep both connections and switch from the model menu. Check the account shown on the connection before you send a message.
 
 Switching profiles in a chat starts a new provider session and sends earlier chat context to the selected account. Start a new chat if you want to keep those conversations separate. Each profile has its own usage readings. Terminal sign-in fallback and the browser extension are available only for the shared profiles.
 

@@ -21,12 +21,16 @@ import Switch from "./Switch";
 import { confirmDialog } from "../lib/confirm";
 import { useEscapeHold } from "../lib/escape";
 
-function signedInLabel(account = "") {
+function signedInLabel(account = "", prefix = "Signed in") {
   const identity = account.trim().replace(/^logged in(?: using| with)?(?:\s+|$)/i, "");
-  return identity ? `Signed in · ${identity}` : "Signed in";
+  return identity ? `${prefix} · ${identity}` : prefix;
 }
 
-function LoginStatus({ kind, alterProfile = false }: { alterProfile?: boolean; kind: "claude" | "codex" }) {
+function LoginStatus({ kind, alterProfile = false, context = "saved" }: {
+  alterProfile?: boolean;
+  kind: "claude" | "codex";
+  context?: "saved" | "terminal" | "choice";
+}) {
   const [status, setStatus] = useState<CliStatus | null>();
   useEffect(() => {
     let version = 0;
@@ -42,18 +46,18 @@ function LoginStatus({ kind, alterProfile = false }: { alterProfile?: boolean; k
   const label = status === undefined ? "Checking…"
     : !status ? "Check unavailable"
     : !status.installed ? "Install or locate"
-    : status.signedIn === false ? "Sign in"
+    : status.signedIn === false ? (context === "terminal" ? "Terminal · Sign in required" : "Sign in required")
     : status.signedIn !== true ? "Check sign-in"
-    : signedInLabel(status.account);
+    : signedInLabel(status.account, context === "terminal" ? "Signed in via Terminal" : "Signed in");
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--txt-dim)]" title={label}>
-      {status?.installed && status.signedIn && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-emerald-500" />}
+      {context === "saved" && status?.installed && status.signedIn && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-emerald-500" />}
       <span className="truncate">{label}</span>
     </span>
   );
 }
 
-function LocalAgentCard({ kind, claudeApi, alterProfile = false }: { alterProfile?: boolean; kind: "claude" | "codex"; claudeApi: boolean }) {
+function LocalAgentCard({ kind, claudeApi, alterProfile = false, onReady }: { onReady: (ready: boolean) => void; alterProfile?: boolean; kind: "claude" | "codex"; claudeApi: boolean }) {
   const [status, setStatus] = useState<CliStatus | null>(null);
   const [checkFailed, setCheckFailed] = useState(false);
   const [live, setLive] = useState<{ ok: boolean; msg: string } | "checking" | null>(null);
@@ -62,16 +66,20 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false }: { alterProfil
   const [problem, setProblem] = useState<string | null>(null);
   const name = kind === "claude" ? "Claude Code" : "Codex";
   const signingRef = useRef(false);
+  const request = useRef(0);
   const load = async () => {
+    const current = ++request.current;
     setCheckFailed(false);
     const s = await cliStatus(kind, alterProfile).catch(() => null);
+    if (current !== request.current) return;
     setStatus(s);
     setCheckFailed(!s);
     if (kind === "codex" && s?.installed && s.signedIn !== false) {
       setLive("checking");
-      await codexCheck(alterProfile)
-        .then((msg) => setLive({ ok: true, msg }))
-        .catch((e) => setLive({ ok: false, msg: e instanceof Error ? e.message : String(e) }));
+      const result = await codexCheck(alterProfile)
+        .then(msg => ({ ok: true, msg }))
+        .catch(e => ({ ok: false, msg: e instanceof Error ? e.message : String(e) }));
+      if (current === request.current) setLive(result);
     }
   };
   useEffect(() => {
@@ -123,6 +131,11 @@ function LocalAgentCard({ kind, claudeApi, alterProfile = false }: { alterProfil
   };
   const expired = kind === "codex" && live !== "checking" && live !== null && !live.ok;
   const signedIn = status?.signedIn === true && !expired;
+  const ready = !!status?.installed && signedIn && !signing && (kind !== "codex" || (live !== "checking" && !!live?.ok));
+  useEffect(() => {
+    onReady(ready);
+    return () => onReady(false);
+  }, [ready, onReady]);
   return (
     <div className="space-y-1 border-b border-[var(--bd-soft)] py-4">
       <div className="flex items-center gap-6">
@@ -327,10 +340,12 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
             if (terminal && profile && (name === "Codex" || api)) return null;
             return (
               <div key={name}>
-                <button className={row + " py-3"} aria-label={name} aria-expanded={open} onClick={() => setExpanded(open ? null : name)}>
+                <button className={row + " py-3"} aria-label={name} aria-describedby={"kind" in provider ? provider.kind + "-detail" : "api-detail"} aria-expanded={open} onClick={() => setExpanded(open ? null : name)}>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium">{name}</span>
-                    <span className="mt-0.5 block text-[0.8125rem] text-[var(--txt-dim)]">{saved.length ? "Add another sign-in method" : detail}</span>
+                    <span id={"kind" in provider ? provider.kind + "-detail" : "api-detail"} className="mt-0.5 block text-[0.8125rem] text-[var(--txt-dim)]">
+                      {first && !open && "kind" in provider ? <LoginStatus kind={provider.kind} context="terminal" /> : saved.length ? "Add another sign-in method" : detail}
+                    </span>
                   </span>
                   <span className={open ? "rotate-90" : ""}>{arrow}</span>
                 </button>
@@ -350,9 +365,10 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
                                 <span id={id} className="block text-sm font-medium">{label}</span>
                                 <span id={id + "-info"} className="block">
                                   <span className="my-1 block text-xs text-[var(--txt-dim)]">
-                                    {isProfile ? "Sign in separately for Alter." : "Share your terminal sign-in."}
+                                    {isProfile ? "Sign in separately for Alter." : "Use your terminal sign-in."}
                                   </span>
-                                  {added ? <span className="block text-xs">Already added</span> : <LoginStatus kind={provider.kind} alterProfile={isProfile} />}
+                                  {added ? <span className="block text-xs">Already added</span> : <LoginStatus kind={provider.kind} alterProfile={isProfile} context="choice" />}
+                                  {!added && <span className="mt-2 flex items-center gap-1 text-[0.8125rem] font-medium">Set up for chat {arrow}</span>}
                                 </span>
                               </button>
                             );
@@ -443,6 +459,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
   React.useLayoutEffect(() => {
     content.current?.scrollTo(0, 0);
   }, [tab, form?.id]);
+  const [agentReady, setAgentReady] = useState(false);
   const [firstSaved, setFirstSaved] = useState(false);
   useEscapeHold(form !== null && tab === "connections");
   const [bridge, setBridge] = useState<{ port: number; token: string } | null>(null);
@@ -739,13 +756,17 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
       setKeyError("An unused key could not be removed from the system credential store.");
     }
   };
-  const persistConnections = (next: Settings) => {
+  const persistConnections = (next: Settings, openChat = false) => {
     if (!storage.saveSettings(next)) {
       setKeyError("Could not save settings. Your previous connections are unchanged.");
       return false;
     }
     setDraft(next);
     editConnection(null);
+    if (openChat) {
+      onSave(next);
+      onClose();
+    }
     for (const key of new Set(conns.map(c => c.apiKey))) {
       if (isSystemKey(key) && !next.connections?.some(c => c.apiKey === key)) void discardKey(key);
     }
@@ -777,14 +798,15 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
     const synced = syncedConnections();
     const next = firstSetup ? [conn] : form.isNew ? [...synced, conn] : synced.map((c) => (c.id === conn.id ? { ...c, ...conn } : c));
     const top = firstSetup || makeDefault || conn.id === currentId ? conn : null;
+    const openChat = firstSetup && form.local && !form.claudeApi;
     const saved = persistConnections({
       ...draft,
       connections: next,
       ...(top ? { activeConnectionId: top.id, baseUrl: top.baseUrl, apiKey: top.apiKey, model: top.model } : {}),
       ...(firstSetup || makeDefault ? { defaultConnectionId: conn.id } : {}),
-    });
+    }, openChat);
     if (!saved && created) void discardKey(created);
-    if (saved && firstSetup) setFirstSaved(true);
+    if (saved && firstSetup && !openChat) setFirstSaved(true);
   };
   const deleteConnection = async (id: string) => {
     const remaining = syncedConnections().filter((c) => c.id !== id);
@@ -1024,7 +1046,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   <div>
                     <p className="pb-2 text-[0.8125rem] text-[var(--txt-dim)]">
                       {firstSetup
-                        ? "Choose a provider. Your first connection becomes the default."
+                        ? "Choose an account to connect to chat. Your first connection becomes the default."
                         : "Where Alter sends your messages. New chats use the default, and each chat remembers its own."}
                     </p>
                     {keyError && <p role="alert" className="text-sm text-red-400">{keyError}</p>}
@@ -1069,6 +1091,9 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
               const discovering = !editing.local && !editing.model.trim();
               const testProblem = connectionError(editing, false);
               const isDefault = firstSetup || editing.id === activeId;
+              const agent = editing.local && !editing.claudeApi;
+              const needsLogin = editing.isNew && agent && !agentReady;
+              const firstAgent = firstSetup && agent;
               const saved = syncedConnections().find((c) => c.id === editing.id);
               const dirty =
                 editing.isNew || !saved || saved.name !== editing.name || saved.baseUrl !== editing.baseUrl || saved.apiKey !== editing.apiKey || isSystemKey(saved.apiKey) !== !!editing.systemKey || saved.model !== editing.model;
@@ -1089,7 +1114,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   />
                   {editing.local ? (
                     <>
-                      <LocalAgentCard key={editing.id} alterProfile={editing.alterProfile} kind={isCodexUrl(editing.baseUrl) ? "codex" : "claude"} claudeApi={editing.claudeApi} />
+                      <LocalAgentCard key={editing.id} onReady={setAgentReady} alterProfile={editing.alterProfile} kind={isCodexUrl(editing.baseUrl) ? "codex" : "claude"} claudeApi={editing.claudeApi} />
                       {editing.claudeApi && (
                         <Row
                           title={<label htmlFor="connection-key">API key</label>}
@@ -1225,19 +1250,23 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                       </div>
                     }
                   />
-                  <Row
+                  {firstAgent ? (
+                    <p className="pt-4 text-[0.8125rem] text-[var(--txt-dim)]">
+                      {agentReady ? "Connect this account to start chatting. You can choose a model in the chat composer." : "Finish signing in before connecting this account."}
+                    </p>
+                  ) : <Row
                     title="Default"
                     desc={isDefault ? "New chats use this connection." : "Use this connection for new chats."}
                     control={
                       isDefault ? (
                         <span className="text-xs text-[var(--txt-dim)]">Default</span>
                       ) : (
-                        <button disabled={savingKey || !!problem} onClick={() => (editing.isNew || dirty ? saveForm(true) : selectConnection(editing.id))} className={action}>
+                        <button disabled={savingKey || needsLogin || !!problem} onClick={() => (editing.isNew || dirty ? saveForm(true) : selectConnection(editing.id))} className={action}>
                           {editing.isNew || dirty ? "Save and make default" : "Make default"}
                         </button>
                       )
                     }
-                  />
+                  />}
                   {!editing.isNew && !isCodexUrl(editing.baseUrl) && (
                     <Row
                       title="Duplicate connection"
@@ -1267,8 +1296,8 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     <button onClick={() => editConnection(null)} className={cancelAction}>
                       Cancel
                     </button>
-                    <button onClick={() => saveForm()} disabled={savingKey || !dirty || !!problem} className={`${action} bg-[var(--panel-2)]`}>
-                      {editing.isNew ? "Add connection" : "Save"}
+                    <button onClick={() => saveForm()} disabled={savingKey || needsLogin || !dirty || !!problem} className={firstAgent ? "rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50" : `${action} bg-[var(--panel-2)]`}>
+                      {firstAgent ? "Connect and open chat" : editing.isNew ? "Add connection" : "Save"}
                     </button>
                   </div>
                 </div>
