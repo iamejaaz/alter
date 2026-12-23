@@ -358,6 +358,7 @@ impl AskReplies {
 // Upper bound on idle warm processes; the least recently used idle one is killed
 // when a new conversation needs a slot beyond this.
 const MAX_WARM_PROCS: usize = 4;
+const WARM_IDLE: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 impl ClaudeState {
     fn inbox(&self, conv_id: &str, run_id: String) -> ClaudeInbox<'_> {
@@ -393,6 +394,17 @@ impl ClaudeState {
     async fn slot(&self, conv_id: &str) -> ClaudeSlot {
         let mut map = self.slots.lock().await;
         map.entry(conv_id.to_string()).or_default().clone()
+    }
+
+    async fn close_stale(&self) {
+        let slots: Vec<ClaudeSlot> = self.slots.lock().await.values().cloned().collect();
+        for slot in slots {
+            if let Ok(mut guard) = slot.try_lock() {
+                if guard.as_ref().is_some_and(|p| p.last_used.elapsed() >= WARM_IDLE) {
+                    close_claude(&mut guard).await;
+                }
+            }
+        }
     }
 
     // Kill the oldest idle process(es) so at most MAX_WARM_PROCS stay warm.
@@ -4086,6 +4098,7 @@ pub fn run() {
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(15)).await;
                     awake::refresh();
+                    ticker.state::<ClaudeState>().close_stale().await;
                     let _ = ticker.emit("alter://tick", ());
                 }
             });
