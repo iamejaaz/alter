@@ -30,7 +30,7 @@ When you send a follow-up during a Claude or Codex run, Alter starts saving it i
 
 In a confirmation dialog, Tab and Shift+Tab switch between the two buttons. Enter activates the focused button and Escape cancels.
 
-On Windows and Linux, press `Ctrl+N` to start a new chat and `Ctrl+\` to toggle the sidebar. On Mac, use `⌘N` and `⌘\`.
+On Windows and Linux, press `Ctrl+N` to start a new chat and `Ctrl+\` to toggle the sidebar. On Mac, use `⌘N` and `⌘\`, and `⌘,` to open Settings.
 
 In **Settings → General → Theme**, choose System, Light or Dark. System follows your computer.
 

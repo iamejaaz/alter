@@ -1091,6 +1091,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         setShowPalette(false);
         openChat(null);
       }
+      if (IS_MAC && e.metaKey && e.key === ",") {
+        e.preventDefault();
+        setShowPalette(false);
+        openSettings();
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
         e.preventDefault();
         toggleSidebar();

@@ -386,7 +386,7 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
   return (
     <div className="mt-3">
       {!first && (
-        <button className={action} aria-expanded={adding} onClick={() => { setAdding(!adding); setExpanded(null); }}>
+        <button data-add-connection className={action} aria-expanded={adding} onClick={() => { setAdding(!adding); setExpanded(null); }}>
           {adding ? "Cancel" : "Add connection"}
         </button>
       )}
@@ -529,6 +529,18 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
     content.current?.scrollTo(0, 0);
   }, [tab, form?.id]);
   const [agentReady, setAgentReady] = useState(false);
+  const editedId = useRef<string | null>(null);
+  useEffect(() => {
+    if (tab !== "connections") return;
+    if (form) {
+      editedId.current = form.id;
+      document.getElementById("connection-name")?.focus();
+    } else if (editedId.current) {
+      const target = content.current?.querySelector<HTMLElement>(`[data-connection="${editedId.current}"], [data-add-connection]`);
+      editedId.current = null;
+      target?.focus();
+    }
+  }, [tab, form?.id]);
   const [justConnected, setJustConnected] = useState(false);
   useEscapeHold(form !== null && tab === "connections");
   const [bridge, setBridge] = useState<{ port: number; token: string } | null>(null);
@@ -1132,7 +1144,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                       const base = isLocalAgentUrl(c.baseUrl) ? undefined : chatEndpoint(c.baseUrl).base;
                       return (
                         <div key={c.id} className="group flex items-center gap-3 border-b border-[var(--bd-soft)] last:border-b-0">
-                          <button onClick={() => openForm(syncedConnections().find((x) => x.id === c.id) ?? c, false)} className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left">
+                          <button data-connection={c.id} onClick={() => openForm(syncedConnections().find((x) => x.id === c.id) ?? c, false)} className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left">
                             <span className="min-w-0 flex-1">
                               <span className="flex items-center gap-2">
                                 <span className="truncate text-sm text-[var(--txt)]">{c.name}</span>
@@ -1188,8 +1200,13 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                 if (connectionDraft.current && dirty && !(await confirmDialog("Discard your changes to this connection?", { confirmLabel: "Discard", destructive: true }))) return;
                 editConnection(null);
               };
+              const canSave = !savingKey && !needsLogin && !needsCli && dirty && !problem;
               return (
-                <div>
+                <div onKeyDown={(e) => {
+                  if (e.key !== "Enter" || e.nativeEvent.isComposing || !canSave || !(e.target instanceof HTMLInputElement) || !["connection-name", "connection-url", "connection-key"].includes(e.target.id)) return;
+                  e.preventDefault();
+                  void saveForm();
+                }}>
                   <button
                     onClick={() => void leaveForm()}
                     className="mt-1 flex min-h-7 items-center gap-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)] transition-colors"
@@ -1386,7 +1403,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     <button onClick={() => void leaveForm()} className={cancelAction}>
                       Cancel
                     </button>
-                    <button onClick={() => saveForm()} hidden={needsLogin || (agent && !dirty)} disabled={savingKey || needsLogin || needsCli || !dirty || !!problem} className={editing.isNew ? "rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50" : `${action} bg-[var(--panel-2)]`}>
+                    <button onClick={() => saveForm()} hidden={needsLogin || (agent && !dirty)} disabled={!canSave} className={editing.isNew ? "rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50" : `${action} bg-[var(--panel-2)]`}>
                       {editing.isNew && agent ? "Connect" : firstSetup ? "Start chat" : editing.isNew ? "Add connection" : "Save"}
                     </button>
                   </div>
