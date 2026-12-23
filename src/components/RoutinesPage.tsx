@@ -159,6 +159,8 @@ export default function RoutinesPage({
     if (!ready) return;
     const schedule = buildSchedule(draft);
     const conn = connections.find((c) => c.id === draft.connectionId);
+    const old = routines.find((r) => r.id === draft.id);
+    const same = old && JSON.stringify(schedule) === JSON.stringify(buildSchedule(editDraft(old, "")));
     const routine: Routine = {
       id: draft.id ?? newId(),
       name: draft.name.trim(),
@@ -167,14 +169,15 @@ export default function RoutinesPage({
       schedule,
       connectionId: draft.connectionId || undefined,
       model: draft.model || conn?.model,
-      lastRun: routines.find((r) => r.id === draft.id)?.lastRun ?? null,
-      enabled: routines.find((r) => r.id === draft.id)?.enabled ?? true,
+      lastRun: old?.lastRun ?? null,
+      since: same ? old.since : Date.now(),
+      enabled: old?.enabled ?? true,
     };
     onChange(draft.id ? routines.map((r) => (r.id === draft.id ? routine : r)) : [...routines, routine]);
     setCreating(false);
   };
 
-  const toggle = (id: string) => onChange(routines.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r)));
+  const toggle = (id: string) => onChange(routines.map((r) => (r.id === id ? { ...r, enabled: !r.enabled, ...(r.enabled ? {} : { since: Date.now() }) } : r)));
   const remove = async (r: Routine) => {
     if (!(await confirmDialog(`Delete routine "${labels.get(r.id) ?? r.name}"?`))) return false;
     onChange(routines.filter((x) => x.id !== r.id));

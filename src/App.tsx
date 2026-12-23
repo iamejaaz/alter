@@ -1454,6 +1454,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       connectionId: settings.activeConnectionId,
       model: settings.model || conn?.model,
       lastRun: null,
+      since: Date.now(),
       enabled: true,
     };
     setRoutines((prev) => [...prev, r]);

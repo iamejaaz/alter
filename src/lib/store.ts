@@ -255,6 +255,7 @@ export interface Routine {
   connectionId?: string; // run on the connection it was created with
   model?: string;
   lastRun: number | null;
+  since?: number;
   enabled: boolean;
 }
 

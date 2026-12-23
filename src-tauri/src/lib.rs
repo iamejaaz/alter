@@ -3252,7 +3252,7 @@ async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks:
             continue;
         }
 
-        let last = runs.get(id).copied().unwrap_or(0);
+        let last = runs.get(id).copied().unwrap_or(0).max(r["since"].as_u64().unwrap_or(0));
         let since = previous.get(id).filter(|(schedule, _)| schedule == &r["schedule"]).map(|(_, at)| *at);
         checks.insert(id.to_string(), (r["schedule"].clone(), now));
         if !routine_due(&r["schedule"], r["everyMinutes"].as_u64().unwrap_or(60), last, now, since) {
