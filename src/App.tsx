@@ -4763,11 +4763,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     storage.saveSettings(s);
                   }}
                   options={[
-                    { value: "auto", label: "Auto" },
-                    { value: "ask", label: "Ask first" },
+                    { value: "auto", label: "Auto", description: "Runs tools without asking" },
+                    { value: "ask", label: "Ask first", description: "Asks before changes and commands" },
                     ...(settings.mode === "plan" ? [{ value: "plan", label: "Plan" }] : []),
-                    { value: "chat", label: "Chat only" },
+                    { value: "chat", label: "Chat only", description: "No files, commands or web" },
                   ]}
+                  note="Applies to all chats"
                   title="How Alter uses tools / permissions"
                 />
 

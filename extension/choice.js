@@ -70,7 +70,17 @@ globalThis.attachAlterChoice = function (trigger, read, pick) {
       el.setAttribute("aria-selected", String(option.value === value));
       if (option.disabled) el.setAttribute("aria-disabled", "true");
       if (option.action) el.dataset.action = "";
-      el.textContent = option.label;
+      if (option.description) {
+        const text = document.createElement("span");
+        const label = document.createElement("span");
+        const note = document.createElement("small");
+        label.textContent = option.label;
+        note.textContent = option.description;
+        text.append(label, note);
+        el.append(text);
+        el.setAttribute("aria-label", option.label);
+        el.setAttribute("aria-description", option.description);
+      } else el.textContent = option.label;
       el.onpointermove = () => { if (!option.disabled) highlight(i, false); };
       el.onclick = event => {
         event.preventDefault();
@@ -80,6 +90,12 @@ globalThis.attachAlterChoice = function (trigger, read, pick) {
       menu.append(el);
       return { ...option, el };
     });
+    if (read().note) {
+      const note = document.createElement("small");
+      note.className = "alter-choice-note";
+      note.textContent = read().note;
+      menu.append(note);
+    }
     const rect = trigger.getBoundingClientRect();
     anchor = rect;
     const below = innerHeight - rect.bottom - 14;

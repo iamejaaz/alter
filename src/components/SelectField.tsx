@@ -3,7 +3,7 @@ import { Chevron, IconFolder } from "./Icons";
 import "../../extension/choice.js";
 import "../../extension/choice.css";
 
-type Option = { value: string; label: string; disabled?: boolean; action?: boolean };
+type Option = { value: string; label: string; description?: string; disabled?: boolean; action?: boolean };
 
 interface Props {
   value: string;
@@ -14,12 +14,13 @@ interface Props {
   variant?: "field" | "compact" | "composer" | "project";
   placeholder?: string;
   showAllOnOpen?: boolean;
+  note?: string;
 }
 
 declare global {
   function attachAlterChoice(
     trigger: HTMLElement,
-    read: () => Pick<Props, "options" | "value" | "showAllOnOpen">,
+    read: () => Pick<Props, "options" | "value" | "showAllOnOpen" | "note">,
     pick: (value: string) => void,
   ): () => void;
 }
