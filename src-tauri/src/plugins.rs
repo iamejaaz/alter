@@ -125,6 +125,9 @@ fn install(root: &Path, home: &Path, source: &str) -> Result<Plugin, String> {
     let dir = root.join(&name);
     std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
     if dir.join(".git").exists() {
+        if git(&dir, &["remote", "get-url", "origin"])?.trim_end_matches('/').trim_end_matches(".git") != source.trim_end_matches('/').trim_end_matches(".git") {
+            return Err(format!("Another plugin named {name} is already installed. Remove it first."));
+        }
         git(&dir, &["fetch", "--depth", "1", "origin"])?;
         git(&dir, &["reset", "--hard", "FETCH_HEAD"])?;
     } else {
