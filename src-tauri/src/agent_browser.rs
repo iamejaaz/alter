@@ -304,7 +304,7 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
     let mut command = crate::own_group(std::process::Command::new(&exe));
     command.args(&args);
     if !front {
-        command.args(["--headless=new", "--window-size=1280,900"]);
+        command.args(["--headless=new", "--window-size=1280,900", "--force-device-scale-factor=2"]);
     }
     let mut child = command
         .arg("about:blank")
