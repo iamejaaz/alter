@@ -140,6 +140,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     let closed = false;
     let timer: number | undefined;
     const start = () => {
+      if (document.hidden) return;
       const frames = new Channel<string>();
       frames.onmessage = frame => {
         if (closed || !imgRef.current) return;
@@ -160,8 +161,15 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
       timer = window.setTimeout(start, 150);
     });
     resized.observe(view);
+    const shown = () => {
+      if (!document.hidden) return start();
+      streaming.current = "";
+      void invoke("pane_stream_stop").catch(() => {});
+    };
+    document.addEventListener("visibilitychange", shown);
     return () => {
       closed = true;
+      document.removeEventListener("visibilitychange", shown);
       restream.current = null;
       streaming.current = "";
       size.current = null;

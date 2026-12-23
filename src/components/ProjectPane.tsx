@@ -154,7 +154,7 @@ function Shell({ cwd, restart }: { cwd: string; restart: () => void }) {
             return;
           }
           if (bytes.length) await new Promise<void>(resolve => terminal.write(Uint8Array.from(bytes), resolve));
-          if (!closed) timer = window.setTimeout(poll, pending || resize || bytes.length ? 0 : 50);
+          if (!closed) timer = window.setTimeout(poll, pending || resize || bytes.length ? 0 : document.hidden ? 1000 : 50);
         } catch (e) {
           if (!closed) setMessage(String(e));
           close();
@@ -181,7 +181,9 @@ function Shell({ cwd, restart }: { cwd: string; restart: () => void }) {
         void poll();
       };
       root.addEventListener("paste", paste, true);
-      dispose = () => { root.removeEventListener("paste", paste, true); observer.disconnect(); terminal.dispose(); };
+      const shown = () => { if (!document.hidden) void poll(); };
+      document.addEventListener("visibilitychange", shown);
+      dispose = () => { document.removeEventListener("visibilitychange", shown); root.removeEventListener("paste", paste, true); observer.disconnect(); terminal.dispose(); };
       if (root.clientWidth) terminal.focus();
       void poll();
     }

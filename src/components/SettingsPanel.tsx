@@ -114,10 +114,12 @@ function LocalAgentCard({
     };
     window.addEventListener("focus", onFocus);
     let un: (() => void) | undefined;
+    let gone = false;
     void listen<{ kind: string; url: string; alterProfile?: boolean }>("alter://cli-login-url", (e) => {
       if (e.payload.kind === kind && !!e.payload.alterProfile === (switching.current || alterProfile)) setLoginUrl(e.payload.url);
-    }).then((u) => (un = u));
+    }).then((u) => (gone ? u() : (un = u)));
     return () => {
+      gone = true;
       request.current++;
       window.removeEventListener("focus", onFocus);
       un?.();
