@@ -8,7 +8,6 @@ import WorkSection, { WorkChat } from "./WorkSection";
 import PrChips from "./PrChips";
 import TasksPanel from "./TasksPanel";
 import ProjectPane from "./ProjectPane";
-import RunsPanel from "./RunsPanel";
 
 const storageKey = "alter.workPanels";
 
@@ -40,12 +39,12 @@ interface Props extends ComponentProps<typeof TasksPanel> {
   onClose: () => void;
   routine?: string;
   onRuns: () => void;
-  history?: ComponentProps<typeof RunsPanel>;
+  hidden: boolean;
 }
 
 const entry = "w-full rounded-lg p-2 text-left text-[length:var(--type-ui)] leading-5 hover:bg-[var(--panel)]";
 
-export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onClose, routine, onRuns, history, ...tasks }: Props) {
+export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onClose, routine, onRuns, hidden, ...tasks }: Props) {
   const [project, setProject] = useState<{ file?: string }>();
   const [files, setFiles] = useState<string[]>([]);
   useEffect(() => {
@@ -61,8 +60,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
     return () => { live = false; window.removeEventListener("focus", refresh); };
   }, [cwd, edits, project]);
   const { width, separator } = useSideWidth("alter.tasksWidth", 320, 240, 480);
-  if (history) return <RunsPanel {...history} />;
-  if (project && cwd) return <ProjectPane cwd={cwd} file={project.file} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} />;
+  if (project && cwd) return <ProjectPane hidden={hidden} cwd={cwd} file={project.file} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} />;
   return (
     <aside
       id="background-tasks"
@@ -74,7 +72,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
       }}
       tabIndex={-1}
       className="relative flex min-w-[240px] flex-col border-l border-[var(--bd)] bg-[var(--sidebar)]"
-      style={{ width, maxWidth: "50%" }}
+      style={{ width, maxWidth: "50%", display: hidden ? "none" : undefined }}
     >
       <div {...separator} aria-label="Resize work" className="pane-grip left-0 -translate-x-1/2" />
       <div className="h-[var(--header-height)] shrink-0" data-tauri-drag-region />

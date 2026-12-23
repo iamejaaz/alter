@@ -22,6 +22,7 @@ import SelectField from "./components/SelectField";
 import SendLater from "./components/SendLater";
 import MediaStrip from "./components/MediaStrip";
 import BrowserPane from "./components/BrowserPane";
+import RunsPanel from "./components/RunsPanel";
 import WorkPane, { useWorkPanels } from "./components/WorkPane";
 import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
@@ -594,9 +595,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     prKeys.push(branchKey);
   }
   const panelToggle = useRef<HTMLButtonElement>(null);
-  const hasPanel = view === "chat" && !!(active || cwd);
+  const hasPanel = !!(active || cwd);
   const routine = routines.find(r => r.id === active?.routineId);
-  const workOpen = hasPanel && !artifact && !browserPane && !selectedRoutine && (work.panels[draftKey] ?? !!active);
+  const workMounted = hasPanel && (work.panels[draftKey] ?? !!active);
+  const workOpen = workMounted && !artifact && !browserPane && !selectedRoutine;
   const showWork = (open: boolean) => {
     if (open) {
       setArtifact(null);
@@ -4803,8 +4805,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         </div>
       </main>
 
-      {(workOpen || selectedRoutine) && (
-        <WorkPane chatKey={draftKey} key={JSON.stringify([draftKey, cwd, runsRoutineId])} cwd={cwd} tasks={tasks} onClear={clearTasks}
+      {selectedRoutine && (
+        <RunsPanel key={selectedRoutine.id} routine={selectedRoutine}
+          runs={conversations.filter(c => c.routineId ? c.routineId === selectedRoutine.id : c.title === `⏱ ${selectedRoutine.name}`)}
+          streamingIds={streamingIds} activeId={activeId} onSelect={openChat} onDelete={deleteConversation}
+          onOpenRoutines={() => {
+            setRunsRoutineId(null);
+            openSettings("routines", selectedRoutine.id);
+          }}
+          onClose={() => setRunsRoutineId(null)}
+        />
+      )}
+      {workMounted && (
+        <WorkPane hidden={!workOpen} chatKey={draftKey} key={JSON.stringify([draftKey, cwd])} cwd={cwd} tasks={tasks} onClear={clearTasks}
           edits={active?.edits?.folder === cwd ? active.edits.files : undefined}
           checkpoints={active && cwd ? {
             runs: checkpoints.runs.filter(run => run.chat === active.id && run.folder === cwd),
@@ -4812,16 +4825,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             restored: checkpoints.restored,
           } : undefined}
           routine={routine?.name} onRuns={() => routine && setRunsRoutineId(routine.id)}
-          history={selectedRoutine && {
-            routine: selectedRoutine,
-            runs: conversations.filter(c => c.routineId ? c.routineId === selectedRoutine.id : c.title === `⏱ ${selectedRoutine.name}`),
-            streamingIds, activeId, onSelect: openChat, onDelete: deleteConversation,
-            onOpenRoutines: () => {
-              setRunsRoutineId(null);
-              openSettings("routines", selectedRoutine.id);
-            },
-            onClose: () => setRunsRoutineId(null),
-          }}
           onComment={line => {
             setInput(current => current ? current + "\n" + line : line);
             composerRef.current?.focus();

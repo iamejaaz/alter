@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { startColumnDrag } from "../lib/columnDrag";
 
-export default function ResizablePane({ name, className, children }: {
-  name: string; className: string; children: ReactNode;
+export default function ResizablePane({ name, className, hidden, children }: {
+  name: string; className: string; hidden?: boolean; children: ReactNode;
 }) {
   const key = "alter.paneWidth." + name;
   const pane = useRef<HTMLElement>(null);
@@ -31,7 +31,7 @@ export default function ResizablePane({ name, className, children }: {
   };
 
   return (
-    <aside ref={pane} className={`relative shrink-0 ${className}`} style={{ width }}>
+    <aside ref={pane} className={`relative shrink-0 ${className}`} style={{ width, display: hidden ? "none" : undefined }}>
       <div
         role="separator" aria-orientation="vertical" aria-label={`Resize ${name}`}
         aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} aria-valuetext={`${width} pixels`}
