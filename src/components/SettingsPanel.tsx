@@ -1323,7 +1323,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                         ))
                       }
                       control={
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-wrap items-start gap-2">
                           {!editing.local && (
                             <button onClick={() => runTest("models")} disabled={savingKey || !!testing || !!testProblem} className={action}>
                               {testing === "models" ? "Finding…" : "Find models"}
