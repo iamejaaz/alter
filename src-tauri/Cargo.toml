@@ -1,6 +1,6 @@
 [package]
 name = "alter"
-version = "0.2.67"
+version = "0.2.68"
 description = "Alter — your second self"
 edition = "2021"
 
