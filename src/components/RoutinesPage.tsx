@@ -216,7 +216,7 @@ export default function RoutinesPage({
               disabled={!!problemFor(r.connectionId) && !connections.some((c) => c.id === r.connectionId && isCodexUrl(c.baseUrl))}
               title={problemFor(r.connectionId) || undefined}
               onClick={() => onRunNow(r)}
-              className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-not-allowed"
+              className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] disabled:cursor-not-allowed disabled:opacity-40"
             >
               Run now
             </button>
