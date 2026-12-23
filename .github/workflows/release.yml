@@ -77,6 +77,9 @@ jobs:
           - os: windows-latest
             bundles: msi,nsis
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: ${{ startsWith(matrix.os, 'macos') && format('mac-{0}', github.run_id) || format('{0}-{1}', matrix.os, github.run_id) }}
+      cancel-in-progress: false
     env:
       MAC_ARCH: ${{ matrix.target == 'aarch64-apple-darwin' && 'aarch64' || 'x64' }}
       TARGET_ARGS: ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
