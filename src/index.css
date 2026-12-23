@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 @layer base {
-  ::placeholder { color: var(--txt-faint); opacity: 1; }
+  input::placeholder, textarea::placeholder { color: var(--txt-faint); opacity: 1; }
 }
 
 :root {
