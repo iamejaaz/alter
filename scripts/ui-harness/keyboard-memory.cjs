@@ -40,18 +40,19 @@ const assert = require("node:assert/strict");
     assert.equal(await page.getByRole("dialog").count(), 0);
     await composer.fill("");
     console.log("Passed #22 Shift+Tab preserves the slash command and moves focus");
-    const search = page.getByLabel("Search chats", { exact: true });
-    const sidebar = page.getByLabel("Chat sidebar");
+    await button("Switch chat").click();
+    const found = page.getByRole("dialog", { name: "Switch chat" });
+    const search = found.getByRole("textbox");
     for (const q of ["tokeninside", "valueBetween", "<TokenInside>"]) {
       await search.fill(q);
-      await sidebar.getByText("Weekly report draft").waitFor();
-      assert.match(await sidebar.innerText(), /<TokenInside>|valueBetween/);
+      await found.getByText("Weekly report draft").waitFor();
+      assert.match(await found.innerText(), /<TokenInside>|valueBetween/);
     }
     for (const q of ["HiddenSecret", "UnshownTag"]) {
       await search.fill(q);
-      await sidebar.getByText("No chats match").waitFor();
+      await found.getByText("No matches.").waitFor();
     }
-    await search.fill("");
+    await search.press("Escape");
     console.log("Passed #23 search preserves typed brackets and hides hidden messages");
     await button("Settings").click();
     await button("Memory").click();

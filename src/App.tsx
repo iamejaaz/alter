@@ -1,6 +1,7 @@
 import { flushSync } from "react-dom";
 import Companion from "./components/Companion";
 import { reconcileReplay } from "./lib/reconcileReplay";
+import { messageSnippet } from "./lib/chatSearch";
 import { activityLabel, stepSummary } from "./lib/activity";
 import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeRound } from "./lib/agentBridge";
 import { chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
@@ -441,11 +442,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const draftKey = activeId ?? `new:${draftProjectId ?? activeProjectId ?? ""}`;
   const draftKeyRef = useRef(draftKey);
   draftKeyRef.current = draftKey;
-  const [newChatKey, setNewChatKey] = useState(0);
-  const [searchFor, setSearchFor] = useState<{ text: string }>();
   const openChat = (id: string | null) => {
     setRunsRoutineId(null);
-    if (id === null) setNewChatKey((n) => n + 1);
     setDraftProjectId(null);
     setActiveId(id);
     setView("chat");
@@ -3769,7 +3767,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         onSelectProject={selectProject}
         onNewProject={newProject}
         onMoveToProject={(id, projectId) => updateConversation(id, (c) => ({ ...c, projectId }))}
-        newChatKey={newChatKey} searchFor={searchFor}
         onSelect={openChat}
         onNew={() => openChat(null)}
         onNewIn={(projectId, dir) => {
@@ -5134,11 +5131,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         <CommandPalette
           key={quickSwitch ? "chats" : "all"}
           chatsOnly={quickSwitch}
-          onSearchInside={text => {
-            if (view === "settings") closeSettings();
-            else if (hideSidebar) toggleSidebar();
-            setSearchFor({ text });
-          }}
+          findInside={q => conversations.flatMap(c => {
+            const hint = c.title.toLowerCase().includes(q) ? "" : messageSnippet(c, q);
+            return hint ? [{ id: `inside-${c.id}`, label: c.title, hint, section: "Messages", run: () => openChat(c.id) }] : [];
+          })}
           commands={paletteCommands}
           onClose={() => setShowPalette(false)}
         />

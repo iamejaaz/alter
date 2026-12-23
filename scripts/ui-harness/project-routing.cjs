@@ -15,7 +15,7 @@ const assert = require("node:assert/strict");
     await server.listen();
     browser = await webkit.launch();
     const failures = [];
-    for (const scenario of ["search", "twins", "edit", "edit-unfiltered", "draft", "move"]) {
+    for (const scenario of ["twins", "edit", "edit-unfiltered", "draft", "move"]) {
       const p = await browser.newPage({ viewport: { width: 1280, height: 820 } });
       p.setDefaultTimeout(4000);
       try {
@@ -41,13 +41,7 @@ const assert = require("node:assert/strict");
         };
         const origin = sidebar.getByText("Fix the login redirect", { exact: true });
         await origin.click();
-        if (scenario === "search") {
-          const search = sidebar.getByPlaceholder("Search chats…");
-          await search.fill("does not exist");
-          await search.press("ControlOrMeta+n");
-          await origin.waitFor();
-          assert.equal(await search.inputValue(), "");
-        } else if (scenario === "twins") {
+        if (scenario === "twins") {
           await select("Docs (/alpha/web)");
           assert.equal(await p.evaluate(() => localStorage.getItem("alter.folder")), "/alpha/web");
           await select("Docs (/beta/web)");

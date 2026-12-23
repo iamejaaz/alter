@@ -128,9 +128,8 @@ const assert = require("node:assert/strict");
     const icon = project.locator("svg").first();
     const expanded = await icon.innerHTML();
     assert.ok(Math.abs((await chat.boundingBox()).x - (await project.getByText("Demo").boundingBox()).x) < 2);
-    const search = sidebar.getByPlaceholder("Search chats…");
     const sidebarColumns = async () => {
-      const controls = [button("New chat", sidebar), search, sidebar.getByTitle("Project", { exact: true }), button("Daily checks", sidebar)];
+      const controls = [button("New chat", sidebar), sidebar.getByTitle("Project", { exact: true }), button("Daily checks", sidebar)];
       const bounds = await Promise.all(controls.map((control) => control.boundingBox()));
       for (const { x, width } of bounds) {
         assert.equal(x, bounds[0].x);
@@ -163,11 +162,14 @@ const assert = require("node:assert/strict");
     await listbox.waitFor({ state: "hidden" });
     const other = button("Other chats", sidebar);
     await other.click();
-    await search.fill("Photos session");
-    await search.press("Enter");
+    const find = async (text) => {
+      await button("Switch chat").click();
+      const box = page.getByRole("dialog", { name: "Switch chat" }).getByRole("textbox");
+      await box.fill(text);
+      await box.press("Enter");
+    };
+    await find("Photos session");
     await sidebar.getByText("Photos session", { exact: true }).waitFor();
-    assert.equal(await search.inputValue(), "Photos session");
-    await search.fill("");
     await sidebar.locator('button[aria-expanded="true"]', { hasText: "Other chats" }).waitFor();
     const longTitle = sidebar.getByTitle("Complete MadaniERP Pull Request", { exact: true });
     const dimensions = async () => ({
@@ -213,11 +215,7 @@ const assert = require("node:assert/strict");
     assert.equal(await project.getAttribute("aria-expanded"), "false");
     assert.notEqual(await icon.innerHTML(), expanded);
     assert.ok(await chat.isHidden());
-    await search.fill("login redirect");
-    assert.equal(await search.inputValue(), "login redirect");
-    await chat.waitFor();
-    await search.press("Enter");
-    await search.fill("");
+    await find("login redirect");
     await chat.waitFor();
     assert.equal(await project.getAttribute("aria-expanded"), "true");
     const folderLabel = page.locator("main header").getByText("demo", { exact: true });

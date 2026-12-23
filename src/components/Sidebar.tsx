@@ -6,14 +6,12 @@ import type { ToolAsk } from "../lib/api";
 import { useSideWidth } from "../lib/useSideWidth";
 import Logo from "./Logo";
 import SelectField from "./SelectField";
-import { IconBellOff, IconCheck, IconClose, IconChevronRight, IconClock, IconFolder, IconFolderOpen, IconPlus, IconSearch } from "./Icons";
+import { IconBellOff, IconCheck, IconChevronRight, IconClock, IconFolder, IconFolderOpen, IconPlus } from "./Icons";
 
 interface Props {
   hidden: boolean;
   conversations: Conversation[];
   activeId: string | null;
-  newChatKey?: number;
-  searchFor?: { text: string };
   routines: Routine[];
   streamingIds: string[];
   scheduledIds?: string[];
@@ -85,8 +83,6 @@ export default function Sidebar({
   hidden,
   conversations,
   activeId,
-  newChatKey,
-  searchFor,
   routines,
   streamingIds,
   scheduledIds = [],
@@ -120,16 +116,8 @@ export default function Sidebar({
     syncGutter();
     return () => observer.disconnect();
   }, []);
-  const searchRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
-  const [query, setQuery] = useState("");
-  useEffect(() => setQuery(""), [newChatKey]);
-  useEffect(() => {
-    if (!searchFor) return;
-    setQuery(searchFor.text);
-    searchRef.current?.focus();
-  }, [searchFor]);
   const [, setTick] = useState(0);
   const running = Object.keys(jobs).length > 0;
   useEffect(() => {
@@ -169,7 +157,6 @@ export default function Sidebar({
     }
     setEditingId(null);
   };
-  const q = query.trim().toLowerCase();
   const usedAt = new Map(conversations.map((c) => {
     let i = c.messages.length - 1;
     while (i >= 0 && (c.messages[i].role !== "user" || c.messages[i].hidden)) i--;
@@ -179,22 +166,7 @@ export default function Sidebar({
   const scoped = activeProjectId
     ? recent.filter((c) => sidebarProject(c, projects)?.id === activeProjectId)
     : recent;
-  const typedText = (m: Conversation["messages"][number]) => (m.hidden ? "" : (m.content ?? "").replace(/\s+/g, " "));
-  const visibleText = (m: Conversation["messages"][number]) => typedText(m).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
-  const snippet = (c: Conversation) => {
-    for (const m of c.messages) {
-      for (const text of m.role === "user" ? [visibleText(m), typedText(m)] : [visibleText(m)]) {
-        const at = text.toLowerCase().indexOf(q);
-        if (at >= 0) return (at > 20 ? "…" : "") + text.slice(Math.max(0, at - 20), at + q.length + 60);
-      }
-    }
-    return "";
-  };
-  const matches = (c: Conversation) =>
-    c.title.toLowerCase().includes(q) ||
-    c.messages.some((m) => visibleText(m).toLowerCase().includes(q) || (m.role === "user" && typedText(m).toLowerCase().includes(q)));
-  const matched = q ? scoped.filter(matches) : scoped;
-  const filtered = [...matched].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+  const filtered = [...scoped].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
   // A routine's runs belong under the routine, not loose in Recent — one row per
   // routine instead of one per run. Chats made before `routineId` existed are
   // matched by the "⏱ <name>" title they were given.
@@ -247,9 +219,7 @@ export default function Sidebar({
     ...(activeProjectId || !filled.length ? flat : grouped),
     ...(snoozed.length ? [{ key: "snoozed", label: "Snoozed", items: snoozed }] : []),
   ];
-  const sections: Section[] = q
-    ? [{ key: "results", label: `Results (${filtered.length})`, items: filtered }]
-    : chatSections;
+  const sections: Section[] = chatSections;
   const [collapsed, setCollapsed] = useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.getItem("alter.collapsedGroups") || "[]");
@@ -267,14 +237,11 @@ export default function Sidebar({
     });
   const needsInput = (c: Conversation) => !!asks[c.id]?.length;
   const renderSection = (s: Section) => {
-    const folded = !q && collapsed.includes(s.key);
+    const folded = collapsed.includes(s.key);
     const isProject = s.folder !== undefined;
     return (
       <div key={s.key}>
-        {q ? (
-          <p role="status" className="chat-group font-medium text-[var(--txt-dim)]">{s.label}</p>
-        ) : (
-          <GroupHeader
+        <GroupHeader
             label={s.label}
             title={s.folder || s.label}
             folded={folded}
@@ -298,14 +265,13 @@ export default function Sidebar({
               </button>
             )}
           </GroupHeader>
-        )}
         {!folded && <div className="space-y-0.5">{s.items.map((c) => renderChat(c, isProject))}</div>}
       </div>
     );
   };
   const revealed = useRef(activeId);
   useEffect(() => {
-    if (!activeId || hidden || q) return;
+    if (!activeId || hidden) return;
     if (revealed.current !== activeId) {
       revealed.current = activeId;
       const key = chatSections.find((s) => s.items.some((c) => c.id === activeId))?.key;
@@ -314,7 +280,7 @@ export default function Sidebar({
     const frame = requestAnimationFrame(() =>
       navRef.current?.querySelector(`[data-chat="${activeId}"]`)?.scrollIntoView({ block: "nearest" }));
     return () => cancelAnimationFrame(frame);
-  }, [activeId, hidden, !q]);
+  }, [activeId, hidden]);
   // Every routine shows, even with no run yet, so the sidebar is the routine list.
   const labels = routineLabels(routines);
   const routineRows = routines.map((r) => ({ routine: r, runs: runsByRoutine.get(r.id) ?? [] }));
@@ -379,9 +345,6 @@ export default function Sidebar({
               {c.pinned && <span className="mr-1.5 text-[var(--txt-faint)]">★</span>}
               {c.title}
             </span>
-            {q && !c.title.toLowerCase().includes(q) && (
-              <span className="block truncate pb-0.5 text-xs leading-tight text-[var(--txt-faint)]">{snippet(c)}</span>
-            )}
             {c.snoozedUntil && (
               <span className="block truncate text-xs text-[var(--txt-dim)]">
                 Until {new Date(c.snoozedUntil).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}
@@ -425,7 +388,7 @@ export default function Sidebar({
         }}
         className={`ml-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] transition-opacity ${
           menu?.id === c.id ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus:opacity-100 group-has-[:focus-visible]:opacity-100"
-        } ${!q && !needsInput(c) && !streamingIds.includes(c.id) && menu?.id !== c.id ?
+        } ${!needsInput(c) && !streamingIds.includes(c.id) && menu?.id !== c.id ?
           "absolute right-1 group-hover:static focus:static group-has-[:focus-visible]:static" : ""
         }`}
         title="More"
@@ -560,48 +523,13 @@ export default function Sidebar({
 
       <div className="flex flex-col gap-0.5 px-2 pt-2">
         <button
-          onClick={() => { setQuery(""); onNew(); }}
+          onClick={onNew}
           className="flex h-[var(--row-height)] w-full items-center gap-2 rounded-lg px-2 text-sm text-[var(--txt)] transition-colors hover:bg-[var(--panel-2)]"
         >
           <span className="flex w-4 justify-center"><IconPlus /></span>
           New chat
           <kbd aria-hidden="true" className="ml-auto font-sans text-xs font-normal text-[var(--txt-dim)]">{IS_MAC ? "⌘N" : "Ctrl+N"}</kbd>
         </button>
-        <div className="relative">
-          <span className="pointer-events-none absolute left-2 top-1/2 flex w-4 -translate-y-1/2 justify-center text-[var(--txt-faint)]">
-            <IconSearch />
-          </span>
-          <input
-            ref={searchRef}
-            aria-label="Search chats"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
-              if (e.key === "Enter" && q && filtered.length) {
-                e.preventDefault();
-                openChat(filtered[0].id);
-              }
-              if (e.key === "Escape" && query) {
-                e.preventDefault();
-                e.stopPropagation();
-                setQuery("");
-              }
-            }}
-            placeholder="Search chats…"
-            className="h-[var(--row-height)] w-full rounded-lg bg-transparent border border-transparent hover:bg-[var(--panel-2)] focus:bg-[var(--panel)] pl-8 pr-8 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none focus:border-[var(--bd)]"
-          />
-          {query && (
-            <button
-              onClick={() => { setQuery(""); searchRef.current?.focus(); }}
-              className="absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded hover:bg-[var(--panel-2)] text-[var(--txt-faint)] hover:text-[var(--txt)]"
-              title="Clear search"
-              aria-label="Clear search"
-            >
-              <IconClose />
-            </button>
-          )}
-        </div>
         <div className="relative border-b border-[var(--bd-soft)] pb-1.5">
           <SelectField variant="project" title="Project" value={activeProjectId ?? ""}
             options={[
@@ -610,7 +538,6 @@ export default function Sidebar({
               { value: "__new__", label: "＋ New project…", action: true },
             ]}
             onChange={value => {
-              setQuery("");
               if (value === "__new__") onNewProject();
               else onSelectProject(value || null);
             }}
@@ -620,7 +547,7 @@ export default function Sidebar({
 
       <nav ref={navRef} aria-label="Chats" className="flex-1 overflow-y-scroll pl-2 pb-4">
         {sections.filter((s) => s.key === "pinned").map(renderSection)}
-        {!q && routineRows.length > 0 && (
+        {routineRows.length > 0 && (
           <div>
             <GroupHeader label="Routines" needsInput={routineRows.some(({ runs }) => runs.some(needsInput))}
               unread={routineRows.reduce((n, { runs }) => n + runs.filter((c) => c.unread && c.id !== activeId).length, 0)} folded={collapsed.includes("routines")} onToggle={() => toggleGroup("routines")} />
@@ -660,10 +587,7 @@ export default function Sidebar({
         {conversations.length === 0 && <p className="px-2 py-6 text-center text-[0.8125rem] text-[var(--txt-faint)]">No chats yet</p>}
         {conversations.length > 0 && filtered.length === 0 && (
           <div className="px-2 py-6 text-center text-[0.8125rem] text-[var(--txt-faint)]">
-            <p>{!q ? "No chats here yet" : activeProjectId ? "No chats match in this project" : "No chats match"}</p>
-            {q && activeProjectId && conversations.some(matches) && (
-              <button onClick={() => onSelectProject(null)} className="mt-1 text-[var(--txt)] underline underline-offset-2">Search all chats</button>
-            )}
+            <p>No chats here yet</p>
           </div>
         )}
       </nav>

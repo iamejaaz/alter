@@ -11,11 +11,11 @@ export interface Command {
 interface Props {
   commands: Command[];
   chatsOnly?: boolean;
-  onSearchInside: (query: string) => void;
+  findInside: (query: string) => Command[];
   onClose: () => void;
 }
 
-export default function CommandPalette({ commands, onClose, chatsOnly, onSearchInside }: Props) {
+export default function CommandPalette({ commands, onClose, chatsOnly, findInside }: Props) {
   const [query, setQuery] = useState("");
   const [idx, setIdx] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -24,9 +24,7 @@ export default function CommandPalette({ commands, onClose, chatsOnly, onSearchI
   const filtered = useMemo(() => {
     if (!q) return commands;
     const found = commands.filter((c) => (c.label + " " + (c.hint ?? "")).toLowerCase().includes(q));
-    return chatsOnly
-      ? [...found, { id: "search-inside", label: `Search inside chats for “${query.trim()}”`, section: "Messages", run: () => onSearchInside(query.trim()) }]
-      : found;
+    return chatsOnly ? [...found, ...findInside(q)] : found;
   }, [commands, q]);
 
   useEffect(() => setIdx(0), [q]);
