@@ -10,6 +10,7 @@ interface Shot {
   url: string;
   title: string;
   image: string;
+  streaming?: boolean;
   width: number;
   height: number;
 }
@@ -44,6 +45,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const [starting, setStarting] = useState(false);
   const afterInput = useRef<(() => void) | null>(null);
   const actions = useRef(Promise.resolve());
+  const restream = useRef<(() => void) | null>(null);
   const selected = useRef<string | null>(null);
   const newTab = useRef<string | null>(null);
   const activeTab = useRef<HTMLButtonElement>(null);
@@ -79,6 +81,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
           addressRef.current?.blur();
           setActError(null);
         }
+        if (streaming.current === s.target && s.streaming === false) restream.current?.();
         setShot(s);
         setState("live");
         setError("");
@@ -139,6 +142,10 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         .catch(() => {});
     };
     start();
+    restream.current = () => {
+      streaming.current = "";
+      start();
+    };
     const resized = new ResizeObserver(() => {
       window.clearTimeout(timer);
       timer = window.setTimeout(start, 150);
@@ -146,6 +153,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     resized.observe(view);
     return () => {
       closed = true;
+      restream.current = null;
       streaming.current = "";
       size.current = null;
       window.clearTimeout(timer);

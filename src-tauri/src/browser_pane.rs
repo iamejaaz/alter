@@ -164,6 +164,7 @@ pub async fn pane_snapshot(
             "url": t.get_url(),
             "title": t.get_title().unwrap_or_default(),
             "image": crate::bridge::base64_encode(&img),
+            "streaming": STREAM.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|(tab, _)| Arc::ptr_eq(tab, &t)),
             "width": size.first().copied().unwrap_or(0.0),
             "height": size.get(1).copied().unwrap_or(0.0),
         }))
