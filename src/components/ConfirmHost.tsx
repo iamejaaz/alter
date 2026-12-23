@@ -20,6 +20,7 @@ export default function ConfirmHost() {
     const previous = document.activeElement;
     okRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey) return e.stopImmediatePropagation();
       if (e.key !== "Escape" && e.key !== "Enter" && e.key !== "Tab") return;
       e.preventDefault();
       e.stopImmediatePropagation();
