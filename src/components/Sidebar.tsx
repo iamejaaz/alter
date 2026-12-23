@@ -150,6 +150,8 @@ export default function Sidebar({
     setEditingId(c.id);
     setDraftTitle(c.title);
   };
+  const focusChat = (id: string) => requestAnimationFrame(() =>
+    navRef.current?.querySelector<HTMLElement>(`[data-chat="${id}"]`)?.focus());
   const commitRename = () => {
     if (editingId) {
       const t = draftTitle.trim();
@@ -310,17 +312,23 @@ export default function Sidebar({
           onClick={(e) => e.stopPropagation()}
           onBlur={commitRename}
           onKeyDown={(e) => {
-            if (e.key === "Enter") commitRename();
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Enter") {
+              commitRename();
+              focusChat(c.id);
+            }
             if (e.key === "Escape") {
               e.preventDefault();
               e.stopPropagation();
               setEditingId(null);
+              focusChat(c.id);
             }
           }}
           className="flex-1 min-w-0 bg-transparent border-b border-[var(--bd)] focus:border-zinc-500 text-[var(--txt)] focus:outline-none"
         />
       ) : (
         <button
+          data-chat={c.id}
           className="flex min-h-6 min-w-0 flex-1 items-center rounded-md text-left"
           aria-current={activeId === c.id ? "page" : undefined}
           onClick={() => openChat(c.id)}
@@ -492,6 +500,7 @@ export default function Sidebar({
                 <button
                   onClick={async () => {
                     setMenu(null);
+                    trigger.current?.focus();
                     if (await confirmDialog(`Delete "${c.title}"?${streamingIds.includes(c.id) ? " It is still working and will be stopped." : ""} This can't be undone.`, { destructive: true, confirmLabel: "Delete" })) onDelete(c.id);
                   }}
                   className={`${menuItem} text-red-400`}

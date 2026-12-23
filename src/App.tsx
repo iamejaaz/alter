@@ -4824,7 +4824,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             setRunsRoutineId(null);
             openSettings("routines", selectedRoutine.id);
           }}
-          onClose={() => setRunsRoutineId(null)}
+          onClose={() => {
+            setRunsRoutineId(null);
+            panelToggle.current?.focus();
+          }}
         />
       )}
       {workMounted && (
@@ -4885,9 +4888,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }}
         />
       )}
-      {artifact && <ArtifactPanel artifact={artifact} onClose={() => setArtifact(null)} />}
+      {artifact && <ArtifactPanel artifact={artifact} onClose={() => {
+        setArtifact(null);
+        panelToggle.current?.focus();
+      }} />}
       {browserPane && !artifact && (
-        <BrowserPane onClose={closeBrowserPane} />
+        <BrowserPane onClose={() => {
+          closeBrowserPane();
+          panelToggle.current?.focus();
+        }} />
       )}
       </div>
       {view === "settings" && (
