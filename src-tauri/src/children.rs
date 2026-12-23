@@ -30,7 +30,7 @@ fn save(list: &[(u32, String)]) {
     }
 }
 
-fn group_left(pid: u32) -> bool {
+pub(crate) fn group_left(pid: u32) -> bool {
     std::process::Command::new("kill").args(["-0", "--", &format!("-{pid}")]).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success())
 }
 

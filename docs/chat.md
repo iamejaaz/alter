@@ -220,7 +220,7 @@ Choose **Work** in a routine chat to open its run history. Closing history retur
 
 ## Local previews
 
-On macOS and Linux, **Work → Previews** shows recognized development servers running under the chat’s local agent or shell command. **Open** uses the loopback address in your browser. **Stop** targets that server only. Closing Work leaves it running. Servers started outside the chat and detached servers that lose their link to the chat process are excluded. Alter never changes which network interfaces the server listens on.
+On macOS and Linux, **Work → Previews** shows recognized development servers running under the chat’s local agent or shell command. **Open** uses the loopback address in your browser. **Stop** targets that server only. Closing Work leaves it running. A server that a shell command left running in the background stays listed after the command returns, so you can still stop it here, and it stops when Alter quits. Servers started outside the chat and servers that detach into their own session are excluded. Alter never changes which network interfaces the server listens on.
 
 When you run `bench start`, Work can show the Frappe web and Socket.IO ports separately. Open the web port for Desk. Stopping a service may cause the Bench supervisor to shut down the rest of the stack.
 

@@ -1,7 +1,9 @@
 #[cfg(unix)]
-use crate::children::start_times;
+use crate::children::{group_left, start_times};
 #[cfg(not(unix))]
 fn start_times(_: &[u32]) -> Vec<(u32, String)> { Vec::new() }
+#[cfg(not(unix))]
+fn group_left(_: u32) -> bool { false }
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -30,7 +32,7 @@ impl Root {
 impl Drop for Root {
     fn drop(&mut self) {
         if let Some(owner) = &self.0 {
-            ROOTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|r| !Arc::ptr_eq(r, owner));
+            ROOTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|r| (!Arc::ptr_eq(r, owner) && Arc::strong_count(r) > 1) || group_left(r.pid));
         }
     }
 }
@@ -126,6 +128,10 @@ fn owner_of(mut pid: u32, tree: &Tree, roots: &[Arc<Owner>]) -> Option<Arc<Owner
     None
 }
 
+fn left_behind(group: Option<&u32>, tree: &Tree, roots: &[Arc<Owner>]) -> Option<Arc<Owner>> {
+    roots.iter().find(|r| Some(&r.pid) == group && tree.get(&r.pid).is_none_or(|(_, started)| started == &r.started)).cloned()
+}
+
 fn output(command: &str, args: &[&str]) -> String {
     std::process::Command::new(command).args(args).output()
         .map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).unwrap_or_default()
@@ -134,13 +140,17 @@ fn output(command: &str, args: &[&str]) -> String {
 fn scan(chat: &str) -> Vec<(Preview, Arc<Owner>)> {
     let roots = ROOTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if !roots.iter().any(|r| r.chat == chat) { return Vec::new(); }
-    let tree: Tree = output("ps", &["-axo", "pid=,ppid=,lstart="]).lines().filter_map(|line| {
+    let mut groups = HashMap::new();
+    let tree: Tree = output("ps", &["-axo", "pid=,ppid=,pgid=,lstart="]).lines().filter_map(|line| {
         let (pid, rest) = line.trim().split_once(char::is_whitespace)?;
-        let (parent, start) = rest.trim().split_once(char::is_whitespace)?;
-        Some((pid.parse().ok()?, (parent.parse().ok()?, start.trim().to_owned())))
+        let (parent, rest) = rest.trim().split_once(char::is_whitespace)?;
+        let (group, start) = rest.trim().split_once(char::is_whitespace)?;
+        let pid = pid.parse().ok()?;
+        groups.insert(pid, group.parse::<u32>().ok()?);
+        Some((pid, (parent.parse().ok()?, start.trim().to_owned())))
     }).collect();
     let owned: HashMap<_, _> = tree.keys().filter_map(|&pid| {
-        owner_of(pid, &tree, &roots).filter(|r| r.chat == chat).map(|r| (pid, r))
+        owner_of(pid, &tree, &roots).or_else(|| left_behind(groups.get(&pid), &tree, &roots)).filter(|r| r.chat == chat).map(|r| (pid, r))
     }).collect();
     if owned.is_empty() { return Vec::new(); }
     let list = owned.keys().map(u32::to_string).collect::<Vec<_>>().join(",");
@@ -204,6 +214,32 @@ mod tests {
         stop_preview("test-a".into(), p.pid, p.port, p.started).await.unwrap();
         tokio::time::timeout(std::time::Duration::from_secs(4), child.wait()).await.unwrap().unwrap();
         assert!(scan("test-a").is_empty());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    #[ignore = "requires python3 and lsof"]
+    async fn server_left_by_a_finished_command() {
+        let mut cmd = crate::own_group(std::process::Command::new("/bin/sh"));
+        cmd.args(["-c", "python3 -m http.server 0 --bind 127.0.0.1 >/dev/null 2>&1 &"]);
+        let mut child = tokio::process::Command::from(cmd).spawn().unwrap();
+        let group = child.id().unwrap();
+        let root = Root::new("test-left", Some(group), "/sample");
+        child.wait().await.unwrap();
+        drop(root);
+        let mut found = Vec::new();
+        for _ in 0..40 {
+            found = scan("test-left");
+            if !found.is_empty() { break; }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+        let (p, _) = found.pop().expect("server left running");
+        stop_preview("test-left".into(), p.pid, p.port, p.started).await.unwrap();
+        for _ in 0..40 {
+            if !group_left(group) { break; }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert!(scan("test-left").is_empty());
     }
 
     #[test]
