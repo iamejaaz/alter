@@ -1082,30 +1082,31 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || sizeShortcut(e)) return;
-      if ((e.metaKey || e.ctrlKey) && e.key === "p") {
+      const mod = IS_MAC ? e.metaKey : e.ctrlKey;
+      if (mod && e.key === "p") {
         e.preventDefault();
         showCommands(true);
       }
-      if ((e.metaKey || e.ctrlKey) && e.key === "f" && view === "chat" && activeId && !showPalette) {
+      if (mod && e.key === "f" && view === "chat" && activeId && !showPalette) {
         e.preventDefault();
         setFinding(true);
         scrollRef.current?.parentElement?.querySelector<HTMLInputElement>('input[aria-label="Find in chat"]')?.select();
       }
-      if ((e.metaKey || e.ctrlKey) && e.key === "n") {
+      if (mod && e.key === "n") {
         e.preventDefault();
         setShowPalette(false);
         openChat(null);
       }
-      if (IS_MAC && e.metaKey && e.key === ",") {
+      if (IS_MAC && mod && e.key === ",") {
         e.preventDefault();
         setShowPalette(false);
         openSettings();
       }
-      if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
+      if (mod && e.key === "\\") {
         e.preventDefault();
         toggleSidebar();
       }
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+      if (mod && e.key === "k") {
         e.preventDefault();
         if (showPalette && !quickSwitch) setShowPalette(false);
         else showCommands();

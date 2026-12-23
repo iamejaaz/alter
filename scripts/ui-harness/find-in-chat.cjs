@@ -44,7 +44,7 @@ const assert = require("node:assert/strict");
     if (await sidebar.isHidden()) await button("Work").click();
     await origin.click();
     await button("Show more").waitFor();
-    await page.keyboard.press("Control+f");
+    await page.keyboard.press("ControlOrMeta+f");
     const find = page.getByLabel("Find in chat", { exact: true });
     await find.fill("firstNeedle");
     await page.locator(".chat-match").waitFor();

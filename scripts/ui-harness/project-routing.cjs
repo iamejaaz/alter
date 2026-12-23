@@ -44,7 +44,7 @@ const assert = require("node:assert/strict");
         if (scenario === "search") {
           const search = sidebar.getByPlaceholder("Search chats…");
           await search.fill("does not exist");
-          await search.press("Control+n");
+          await search.press("ControlOrMeta+n");
           await origin.waitFor();
           assert.equal(await search.inputValue(), "");
         } else if (scenario === "twins") {

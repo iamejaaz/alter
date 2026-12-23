@@ -599,7 +599,7 @@ const assert = require("node:assert/strict");
     assert.equal(closeRuns.x, closeBrowser.x);
     assert.ok(Math.abs(closeRuns.y - closeBrowser.y) < 1);
     assert.ok(await button("Close runs").isHidden());
-    await page.keyboard.press("Control+f");
+    await page.keyboard.press("ControlOrMeta+f");
     for (const label of ["Previous message", "Next message", "Close search"]) {
       const bounds = await button(label).boundingBox();
       assert.equal(bounds.width, bounds.height);
