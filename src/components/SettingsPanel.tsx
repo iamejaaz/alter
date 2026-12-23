@@ -482,7 +482,14 @@ function chatEndpoint(value: string): { base?: string; problem?: string; suggest
   }
 }
 
-function connectionFailure(raw: string, finding: boolean) {
+function connectionFailure(raw: string, finding: boolean, baseUrl: string) {
+  if (/error sending request/i.test(raw)) {
+    let host = "";
+    try { host = new URL(baseUrl).host; } catch {}
+    if (!isLoopbackEndpoint(baseUrl)) return `Alter couldn't reach ${host || "the server"}. Check the Base URL and your internet connection.`;
+    const app = ["Ollama", "LM Studio"].find((name) => serverOrigin(PROVIDER_PRESETS[name].baseUrl) === serverOrigin(baseUrl));
+    return `Nothing is running at ${host}. Start ${app ?? "your local server"}, then try again.`;
+  }
   const status = raw.match(/^HTTP (\d{3})\b/)?.[1];
   if (status === "401") return "The server rejected the API key (HTTP 401). Check the key and Base URL.";
   if (status === "403") return finding
@@ -733,7 +740,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
       }
     } catch (e) {
       const raw = e instanceof Error ? e.message : String(e);
-      const msg = form.local ? raw : connectionFailure(raw, finding);
+      const msg = form.local ? raw : connectionFailure(raw, finding, settings.baseUrl);
       const hinted = raw.match(/use\s+(\/[\w./-]*?)\/chat\/completions/i)?.[1];
       let fixUrl: string | undefined;
       try {
