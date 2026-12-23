@@ -44,6 +44,8 @@ The `.app` and `.dmg` land in `src-tauri/target/release/bundle/`. A Mac app inst
 
 Only one copy of Alter can use your data folder at a time. A replacement waits briefly for the previous copy to exit during an update.
 
+When a newer version exists, an **Update** button appears at the top right of the window. Click it to download and install the update once work finishes. Where Alter can't install it for you, the button opens **Settings → General** with the download.
+
 In **Settings → General**, supported macOS, Windows and Linux AppImage builds show the installed version and an **Update automatically** switch. It starts on. Alter verifies the signature of each update before installation. Automatic installation waits until work has finished and you close the window or quit. Turn the switch off to choose when to install. You can always click **Update** to install the latest release and restart Alter once work finishes.
 
 For **Debian and Ubuntu (.deb, amd64)**, choose **Settings → General → Check for updates** and select **Download .deb**. Copy the APT command shown in Settings. Wait for work to finish, quit Alter and run the command in the folder containing the download. Check that the filename matches the package you downloaded from the official release. Review APT’s proposed upgrade before confirming. Reopen Alter with the same Linux account and check the version in Settings. You can also open the downloaded package with your system’s software installer. There is no need to uninstall Alter or remove your chats and preferences.

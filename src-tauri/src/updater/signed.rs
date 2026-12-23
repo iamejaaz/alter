@@ -88,9 +88,11 @@ async fn check(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
         })
     };
     let Some(mut update) = builder.build()?.check().await? else {
+        super::set_available("");
         finished(app, "idle", "Alter is up to date.");
         return Ok(());
     };
+    super::set_available(&update.version);
     if !wanted() {
         status(
             app,

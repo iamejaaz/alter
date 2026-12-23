@@ -53,16 +53,25 @@ fn log_path(app: &AppHandle) -> Option<PathBuf> {
 }
 
 static LAST: Mutex<(&'static str, String)> = Mutex::new(("idle", String::new()));
+static AVAILABLE: Mutex<String> = Mutex::new(String::new());
+
+fn available() -> String {
+    AVAILABLE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn set_available(version: &str) {
+    *AVAILABLE.lock().unwrap_or_else(|e| e.into_inner()) = version.to_string();
+}
 
 fn status(app: &AppHandle, phase: &'static str, text: &str) {
     *LAST.lock().unwrap_or_else(|e| e.into_inner()) = (phase, text.to_string());
-    let _ = app.emit("alter://update", serde_json::json!({ "text": text, "phase": phase }));
+    let _ = app.emit("alter://update", serde_json::json!({ "text": text, "phase": phase, "version": available() }));
 }
 
 #[tauri::command]
 pub fn update_status() -> serde_json::Value {
     let (phase, text) = LAST.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    serde_json::json!({ "phase": phase, "text": text })
+    serde_json::json!({ "phase": phase, "text": text, "version": available() })
 }
 
 pub fn busy(app: &AppHandle) -> bool {
