@@ -47,6 +47,7 @@ function GroupHeader({
   isProject = false,
   running,
   needsInput,
+  unread = 0,
   onToggle,
   children,
 }: {
@@ -56,6 +57,7 @@ function GroupHeader({
   isProject?: boolean;
   running?: boolean;
   needsInput?: boolean;
+  unread?: number;
   onToggle: () => void;
   children?: React.ReactNode;
 }) {
@@ -68,7 +70,8 @@ function GroupHeader({
           </span>
         )}
         <span className="truncate">{label}</span>
-        {folded && needsInput ? <span className="shrink-0 text-xs font-medium text-[var(--txt)]">Needs input</span> : folded && running && <span className="ml-1 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-500" role="img" aria-label="Running" />}
+        {folded && needsInput ? <span className="shrink-0 text-xs font-medium text-[var(--txt)]">Needs input</span> : folded && running ? <span className="ml-1 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-500" role="img" aria-label="Running" />
+          : folded && unread > 0 && <span className="shrink-0 text-xs font-medium tabular-nums text-[var(--txt)]" title={`${unread} new ${unread === 1 ? "reply" : "replies"}`}>{unread} new</span>}
         <span className={`shrink-0 transition-transform [&_svg]:h-3 [&_svg]:w-3 ${folded ? "" : "rotate-90 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`} aria-hidden>
           <IconChevronRight />
         </span>
@@ -273,6 +276,7 @@ export default function Sidebar({
             isProject={isProject}
             needsInput={folded && s.items.some(needsInput)}
             running={folded && s.items.some((c) => streamingIds.includes(c.id))}
+            unread={s.items.filter((c) => c.unread && c.id !== activeId).length}
             onToggle={() => toggleGroup(s.key)}
           >
             {isProject && onNewIn && (
@@ -608,7 +612,8 @@ export default function Sidebar({
         {sections.filter((s) => s.key === "pinned").map(renderSection)}
         {!q && routineRows.length > 0 && (
           <div>
-            <GroupHeader label="Routines" needsInput={routineRows.some(({ runs }) => runs.some(needsInput))} folded={collapsed.includes("routines")} onToggle={() => toggleGroup("routines")} />
+            <GroupHeader label="Routines" needsInput={routineRows.some(({ runs }) => runs.some(needsInput))}
+              unread={routineRows.reduce((n, { runs }) => n + runs.filter((c) => c.unread && c.id !== activeId).length, 0)} folded={collapsed.includes("routines")} onToggle={() => toggleGroup("routines")} />
             {!collapsed.includes("routines") && <div className="space-y-0.5">
               {routineRows.map(({ routine, runs }) => {
                 const activeHere = runs.some((x) => x.id === activeId);
