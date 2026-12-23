@@ -33,6 +33,12 @@
   --composer: #303030;
   --modal: #242424;
   --input: #303030;
+  --danger: #f87171;
+  --danger-bg: rgba(248, 113, 113, 0.12);
+  --danger-bd: rgba(248, 113, 113, 0.35);
+  --warn: #fbbf24;
+  --ok: #4ade80;
+  --link: #a5b4fc;
   --code-bg: #151515;
   --code-txt: #e6edf3;
   --hl-comment: #8b949e;
@@ -45,6 +51,12 @@
 }
 
 :root[data-theme="light"] {
+  --danger: #b91c1c;
+  --danger-bg: rgba(185, 28, 28, 0.07);
+  --danger-bd: rgba(185, 28, 28, 0.35);
+  --warn: #b45309;
+  --ok: #15803d;
+  --link: #4338ca;
   --code-bg: #f6f8fa;
   --code-txt: #24292f;
   --hl-comment: #6e7781;

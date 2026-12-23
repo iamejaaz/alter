@@ -48,7 +48,7 @@ const CI_LABEL: Record<string, string> = {
 
 const CLOSED_STYLE: Record<string, { ink: string; label: string }> = {
   MERGED: { ink: "text-violet-400 [[data-theme=light]_&]:text-violet-700", label: "Merged" },
-  CLOSED: { ink: "text-red-400 [[data-theme=light]_&]:text-red-700", label: "Closed" },
+  CLOSED: { ink: "text-[var(--danger)]", label: "Closed" },
 };
 
 const loadWatch = (): Record<string, Watch> => {
@@ -199,7 +199,7 @@ export default function PrChips({
                 className="group grid min-w-0 flex-1 grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1 text-left"
                 title={p.title || p.branch}
               >
-                <svg aria-hidden="true" viewBox="0 0 24 24" className={`h-4 w-4 shrink-0 fill-none stroke-current stroke-2 ${done ? done.ink : p.isDraft ? "text-[var(--txt-faint)]" : "text-green-500"}`}>
+                <svg aria-hidden="true" viewBox="0 0 24 24" className={`h-4 w-4 shrink-0 fill-none stroke-current stroke-2 ${done ? done.ink : p.isDraft ? "text-[var(--txt-faint)]" : "text-[var(--ok)]"}`}>
                   <circle cx="6" cy="6" r="2.5" />
                   <circle cx="6" cy="18" r="2.5" />
                   <circle cx="18" cy="18" r="2.5" />
@@ -230,8 +230,8 @@ export default function PrChips({
                   </button>
                   {p.isDraft && <span className="text-[var(--txt-faint)]">Draft</span>}
                   <span className="flex items-center gap-1.5 tabular-nums">
-                    <span className="text-green-400 [[data-theme=light]_&]:text-green-700">+{p.additions}</span>
-                    <span className="text-red-400 [[data-theme=light]_&]:text-red-700">−{p.deletions}</span>
+                    <span className="text-[var(--ok)]">+{p.additions}</span>
+                    <span className="text-[var(--danger)]">−{p.deletions}</span>
                   </span>
                 </>
               )}
@@ -252,11 +252,11 @@ export default function PrChips({
                   </button>
                 </div>
                 {w.autoFix && !w.chatId && !monitor.owners.has(p.key) && (
-                  <button className="px-2 text-xs text-amber-500" onClick={() => chatId && setFlag(p.key, { chatId })}>
+                  <button className="px-2 text-xs text-[var(--warn)]" onClick={() => chatId && setFlag(p.key, { chatId })}>
                     Use this chat for Auto-fix
                   </button>
                 )}
-                {p.feedbackOk === false && <p className="px-2 text-xs text-amber-500">Couldn’t load comments. Retrying automatically.</p>}
+                {p.feedbackOk === false && <p className="px-2 text-xs text-[var(--warn)]">Couldn’t load comments. Retrying automatically.</p>}
                 {chatId && p.threads > 0 && (
                   <button
                     onClick={() => {
@@ -306,7 +306,7 @@ export default function PrChips({
                     <span className="text-[var(--txt)]">{label}</span>
                   </label>
                 ))}
-                {mergeErr[p.key] && <p className="px-2 pb-1 text-xs text-red-400">Auto-merge: {mergeErr[p.key]}</p>}
+                {mergeErr[p.key] && <p className="px-2 pb-1 text-xs text-[var(--danger)]">Auto-merge: {mergeErr[p.key]}</p>}
               </div>
             )}
           </div>

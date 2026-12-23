@@ -226,13 +226,13 @@ function LocalAgentCard({
         )}
       </div>
       {checkFailed ? (
-        <p className="text-[0.8125rem] text-red-400">
+        <p className="text-[0.8125rem] text-[var(--danger)]">
           Couldn’t check {name}. <button className="underline" onClick={() => void load()}>Retry</button>
         </p>
       ) : !status ? (
         <p className="text-[0.8125rem] text-[var(--txt-dim)]">Checking…</p>
       ) : !status.installed ? (
-        <p className="text-[0.8125rem] text-red-400">
+        <p className="text-[0.8125rem] text-[var(--danger)]">
           {name} isn't installed, or Alter can't find it. It looked in your shell's PATH, the usual install folders and inside {kind === "codex" ? "Codex and ChatGPT" : "Claude"} apps in Applications.{" "}
           {!problem && <span className="text-[var(--txt-dim)]">
             Install opens Terminal on {kind === "claude" ? "Anthropic's installer" : "npm install -g @openai/codex"}. If it is installed somewhere else, use Locate and pick the {kind} file or the app.
@@ -242,7 +242,7 @@ function LocalAgentCard({
         <p className="text-[0.8125rem] text-[var(--txt-dim)]">{name} installed</p>
       ) : isNew && signedIn && !status.account?.trim() ? null : (
         <p className="text-[0.8125rem] text-[var(--txt-dim)]">
-          <span className={signedIn ? (isNew || !ready ? "text-[var(--txt-dim)]" : "text-green-400") : "text-red-400"}>
+          <span className={signedIn ? (isNew || !ready ? "text-[var(--txt-dim)]" : "text-[var(--ok)]") : "text-[var(--danger)]"}>
             {status.signedIn === false
               ? "Sign in required"
               : !signedIn ? "Couldn’t confirm sign-in"
@@ -271,12 +271,12 @@ function LocalAgentCard({
         </p>
       )}
       {problem && (
-        <p className="text-[0.8125rem] text-red-400">
+        <p className="text-[0.8125rem] text-[var(--danger)]">
           {problem}{" "}
-          {status && !status.installed && kind === "codex" && <button onClick={() => void invoke("open_external", { url: "https://openai.com/codex" })} className="underline hover:text-red-300">
+          {status && !status.installed && kind === "codex" && <button onClick={() => void invoke("open_external", { url: "https://openai.com/codex" })} className="underline hover:opacity-80">
             Get the Codex app
           </button>}
-          {status?.installed && !alterProfile && !switchError && <button onClick={() => void cliLoginTerminal(kind).catch((e) => setProblem(e instanceof Error ? e.message : String(e)))} className="underline hover:text-red-300">
+          {status?.installed && !alterProfile && !switchError && <button onClick={() => void cliLoginTerminal(kind).catch((e) => setProblem(e instanceof Error ? e.message : String(e)))} className="underline hover:opacity-80">
             Sign in from Terminal instead
           </button>}
         </p>
@@ -994,7 +994,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                           <>Updates from <code className="text-xs">{version.root}</code>{version.head ? ` (checkout ${version.head})` : ""}.</>
                         )}
                         {updateNote && (
-                          <span role="status" className={`mt-1 block ${updateNote.ok ? "text-[var(--txt-dim)]" : "text-red-400"}`}>
+                          <span role="status" className={`mt-1 block ${updateNote.ok ? "text-[var(--txt-dim)]" : "text-[var(--danger)]"}`}>
                             {updateNote.text}{" "}
                             {updateNote.deb && <code className="my-1 block select-text break-all">sudo apt install ./{updateNote.deb}</code>}
                             {updateNote.url && (
@@ -1023,7 +1023,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     desc={
                       <>
                         Install verified updates when the window is closed and work has finished. You can still select Update when this is off.
-                        {autoError && <span role="alert" className="mt-1 block text-red-400">Couldn’t save your preference. Try again.</span>}
+                        {autoError && <span role="alert" className="mt-1 block text-[var(--danger)]">Couldn’t save your preference. Try again.</span>}
                       </>
                     }
                     control={
@@ -1056,7 +1056,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     desc={
                       <>
                         {version?.windows ? "Start Alter in the system tray when you sign in." : "Start Alter in the background so routines and scheduled messages keep running."}
-                        {autostartError && <span className="mt-1 block text-red-400">{autostartError}</span>}
+                        {autostartError && <span className="mt-1 block text-[var(--danger)]">{autostartError}</span>}
                       </>
                     }
                     control={<Switch title="Launch at login" on={!!autostart} onChange={() => void toggleAutostart()} />}
@@ -1067,7 +1067,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   desc={
                     <>
                       Lets Claude and Codex chats read and click pages in your own Brave or Chrome, where you are already signed in. They only use tabs in the "Alter" tab group: tabs they open, or a tab you share from the Alter extension button.
-                      <span className={`mt-1 block ${tabsLinked ? "text-green-400" : "text-[var(--txt-faint)]"}`}>
+                      <span className={`mt-1 block ${tabsLinked ? "text-[var(--ok)]" : "text-[var(--txt-faint)]"}`}>
                         {tabsLinked ? "Extension connected." : "Extension not connected."}
                         {!tabsLinked && <button onClick={() => setTab("extension")} className="ml-1 text-[var(--txt)] underline">Set up the extension</button>}
                       </span>
@@ -1080,7 +1080,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   desc={
                     <>
                       A {browserApp ?? "Chrome"} window Alter's agents can drive, with its own profile that stays signed in. It uses Playwright's Chromium, separate from your own browser. Sign in to a site there once, then ask a chat to work on it. Agents never type passwords.
-                      {browserNote && <span className="mt-1 block text-red-400">{browserNote}</span>}
+                      {browserNote && <span className="mt-1 block text-[var(--danger)]">{browserNote}</span>}
                     </>
                   }
                   control={
@@ -1156,7 +1156,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                         ? "Choose a provider to add your first connection."
                         : "New chats use your default connection."}
                     </p>
-                    {keyError && <p role="alert" className="text-sm text-red-400">{keyError}</p>}
+                    {keyError && <p role="alert" className="text-sm text-[var(--danger)]">{keyError}</p>}
                     {!firstSetup && conns.map((c) => {
                       const on = c.id === activeId;
                       const incomplete = !!connectionError(c);
@@ -1339,14 +1339,14 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                         onChange={() => editConnection({ ...editing, systemKey: !editing.systemKey, apiKey: isSystemKey(editing.apiKey) ? "" : editing.apiKey })} />}
                     />
                   )}
-                  {keyError && <p role="alert" className="text-sm text-red-400">{keyError}</p>}
+                  {keyError && <p role="alert" className="text-sm text-[var(--danger)]">{keyError}</p>}
                   {!agent && (
                     <Row
                       title={editing.local ? "API check" : "Available models"}
                       desc={
                         (endpoint?.problem ? "Check the Base URL above." : testProblem) || (testResult ? (
                           <>
-                            <span role={testResult.ok ? "status" : "alert"} className={testResult.ok ? "text-[var(--txt)]" : "text-red-400"}>{testResult.msg}</span>
+                            <span role={testResult.ok ? "status" : "alert"} className={testResult.ok ? "text-[var(--txt)]" : "text-[var(--danger)]"}>{testResult.msg}</span>
                             {testResult.fixUrl && (
                               <button
                                 onClick={() => {
@@ -1412,7 +1412,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                       title={agent ? "Disconnect account" : "Delete connection"}
                       desc="Chats that used it keep their history."
                       control={
-                        <button onClick={() => void deleteConnection(editing, agent)} className={`${action} text-red-400`}>
+                        <button onClick={() => void deleteConnection(editing, agent)} className={`${action} text-[var(--danger)]`}>
                           {agent ? "Disconnect" : "Delete"}
                         </button>
                       }
@@ -1489,7 +1489,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     </button>
                   }
                 >
-                  {importMsg && <p className={`mb-2 text-xs ${importMsg.ok ? "text-emerald-500" : "text-red-400"}`}>{importMsg.text}</p>}
+                  {importMsg && <p className={`mb-2 text-xs ${importMsg.ok ? "text-[var(--ok)]" : "text-[var(--danger)]"}`}>{importMsg.text}</p>}
                   <label className="block text-[0.8125rem] text-[var(--txt-dim)]">Site</label>
                   <input
                     value={draft.frappeSite ?? ""}

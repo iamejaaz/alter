@@ -24,7 +24,7 @@ export function setupCopyIcon(button: HTMLButtonElement, label: string, text: ()
     button.title = state === "idle" ? label : state === "copied" ? "Copied" : "Copy failed";
     button.setAttribute("aria-label", button.title);
     button.classList.toggle("!opacity-100", state !== "idle");
-    button.classList.toggle("!text-red-500", state === "failed");
+    button.classList.toggle("!text-[var(--danger)]", state === "failed");
   };
   show("idle");
   button.onclick = async () => {
@@ -75,7 +75,7 @@ export default function CopyButton({ text, label, className }: { text: string; l
       >
         {state === "copied" ? "Copied" : label}
       </button>
-      {state === "failed" && <p role="alert" className="absolute right-0 z-30 mt-1 w-44 rounded-lg border border-[var(--bd)] bg-[var(--modal)] p-2 text-left text-xs text-red-500 shadow-lg">Copy failed. Select the text to copy it.</p>}
+      {state === "failed" && <p role="alert" className="absolute right-0 z-30 mt-1 w-44 rounded-lg border border-[var(--bd)] bg-[var(--modal)] p-2 text-left text-xs text-[var(--danger)] shadow-lg">Copy failed. Select the text to copy it.</p>}
     </div>
   );
 }

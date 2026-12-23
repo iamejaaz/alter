@@ -50,7 +50,7 @@ function FileReview({ run, file, busy, restored }: { run: Snapshot; file: string
         <Diff lines={diffLines(...preview)} />
         <button className="mt-2 rounded-lg border border-[var(--bd)] px-2 py-1 hover:bg-[var(--panel)] disabled:opacity-50" disabled={busy || saving} onClick={() => void undo()}>Undo file changes</button>
       </>}
-      {error && <p role="alert" className="mt-1 text-red-400">{error}</p>}
+      {error && <p role="alert" className="mt-1 text-[var(--danger)]">{error}</p>}
     </details>
   );
 }

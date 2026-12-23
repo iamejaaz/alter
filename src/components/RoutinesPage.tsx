@@ -194,7 +194,7 @@ export default function RoutinesPage({
             <button onClick={() => openEdit(r)} className="min-w-0 flex-1 text-left">
               <span className={`block [overflow-wrap:anywhere] text-sm ${r.enabled ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}>{labels.get(r.id) ?? r.name}</span>
               {labels.has(r.id) && <span title={r.prompt} className="mt-0.5 line-clamp-2 text-[0.8125rem] text-[var(--txt-dim)] [overflow-wrap:anywhere]">{r.prompt}</span>}
-              {problemFor(r.connectionId) && <span className="mt-0.5 block text-xs text-red-400">{problemFor(r.connectionId)}</span>}
+              {problemFor(r.connectionId) && <span className="mt-0.5 block text-xs text-[var(--danger)]">{problemFor(r.connectionId)}</span>}
               <span className="mt-0.5 block text-[0.8125rem] text-[var(--txt-dim)]">
                 {scheduleLabel(r)}
                 {r.enabled ? "" : " · paused"}
@@ -234,7 +234,7 @@ export default function RoutinesPage({
             {generating ? "Filling in…" : "Fill in"}
           </button>
         </div>
-        {genError && <p className="mt-2 text-xs text-red-400">{genError}</p>}
+        {genError && <p className="mt-2 text-xs text-[var(--danger)]">{genError}</p>}
       </Row>
       <Row
         title="Name"
@@ -314,7 +314,7 @@ export default function RoutinesPage({
           }
         />
       )}
-      {!connections.length && <p role="alert" className="mt-2 text-xs text-red-400">{problem}</p>}
+      {!connections.length && <p role="alert" className="mt-2 text-xs text-[var(--danger)]">{problem}</p>}
       {draft.id && (
         <Row
           title="Delete routine"
@@ -325,7 +325,7 @@ export default function RoutinesPage({
                 const r = routines.find((x) => x.id === draft.id);
                 if (r && (await remove(r))) setCreating(false);
               }}
-              className={`${action} text-red-400`}
+              className={`${action} text-[var(--danger)]`}
             >
               Delete
             </button>

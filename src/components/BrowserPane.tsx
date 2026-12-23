@@ -305,9 +305,9 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         )}
-        {state === "error" && <p className="p-6 text-center text-sm text-red-400">{error}</p>}
+        {state === "error" && <p className="p-6 text-center text-sm text-[var(--danger)]">{error}</p>}
       </div>
-      <p className={`shrink-0 border-t border-[var(--bd-soft)] px-3 py-1.5 text-xs ${actError ? "text-red-400" : "text-[var(--txt-faint)]"}`}>
+      <p className={`shrink-0 border-t border-[var(--bd-soft)] px-3 py-1.5 text-xs ${actError ? "text-[var(--danger)]" : "text-[var(--txt-faint)]"}`}>
         {actError?.message || (state === "live" ? "Click the page to type or scroll. Shift + Tab returns to the toolbar." : "Live view of the agent browser.")}
         {actError?.address && state === "live" && (
           <button

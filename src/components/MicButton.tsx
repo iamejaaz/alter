@@ -254,7 +254,7 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
         disabled={state === "working"}
         className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
           state === "recording"
-            ? "animate-pulse bg-red-500/15 text-red-400"
+            ? "animate-pulse bg-red-500/15 text-[var(--danger)]"
             : state === "working"
               ? "text-[var(--txt-faint)] opacity-60"
               : "text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"

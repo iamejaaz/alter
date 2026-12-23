@@ -63,7 +63,7 @@ export default function ConnectorsPage({ active, connectors, onChange, browserOn
         </div>
         <Row
           title="Name"
-          desc={clash ? <span className="text-red-400">That name is already used.</span> : "Short and unique. Tools show up to the model under this name."}
+          desc={clash ? <span className="text-[var(--danger)]">That name is already used.</span> : "Short and unique. Tools show up to the model under this name."}
           control={<input value={e.name} onChange={(ev) => set({ name: ev.target.value })} placeholder="github" className={field} autoFocus />}
         />
         <Row
@@ -115,7 +115,7 @@ export default function ConnectorsPage({ active, connectors, onChange, browserOn
                   onChange(connectors.filter((x) => x.id !== saved.id));
                   setEditing(null);
                 }}
-                className={`${action} text-red-400`}
+                className={`${action} text-[var(--danger)]`}
               >
                 Delete
               </button>

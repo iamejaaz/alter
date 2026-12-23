@@ -64,7 +64,7 @@ export function Diff({ lines }: { lines: Line[] }) {
         <div
           key={k}
           className={`whitespace-pre-wrap break-words px-2 ${
-            l.sign === "-" ? "bg-red-500/10 text-red-400" : l.sign === "+" ? "bg-green-500/10 text-green-500" : "text-[var(--txt-faint)]"
+            l.sign === "-" ? "bg-red-500/10 text-[var(--danger)]" : l.sign === "+" ? "bg-green-500/10 text-[var(--ok)]" : "text-[var(--txt-faint)]"
           }`}
         >
           <span className="mr-2 select-none opacity-60">{l.sign}</span>

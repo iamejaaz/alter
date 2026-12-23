@@ -168,7 +168,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, embedded 
           <p className="mt-0.5 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">
             Copy the skills Claude Code has on this Mac, or pick a SKILL.md file.
           </p>
-          {note && <p className={`mt-1 text-xs ${/^(Imported|Found)/.test(note) ? "text-[var(--txt-dim)]" : "text-red-400"}`}>{note}</p>}
+          {note && <p className={`mt-1 text-xs ${/^(Imported|Found)/.test(note) ? "text-[var(--txt-dim)]" : "text-[var(--danger)]"}`}>{note}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={() => void scanClaudeCode().finally(() => setScanning(false))} disabled={scanning} className={`${action} disabled:opacity-60`}>
@@ -205,7 +205,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, embedded 
         <label htmlFor="skill-name" className="text-[0.8125rem] text-[var(--txt-dim)]">Name</label>
         <input id="skill-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Commit messages" className={`${input} mt-1`} />
         {name.trim() && !duplicate && preview && <p role="status" className="mt-1 text-xs text-[var(--txt-dim)]">{slugify(name) && preview !== slugify(name) ? `/${slugify(name)} is already in use. ` : ""}Run this skill with /{preview}.</p>}
-        {duplicate && <p role="alert" className="mt-1 text-xs text-red-400">Another skill already uses /{slugify(name)}. Choose a different name.</p>}
+        {duplicate && <p role="alert" className="mt-1 text-xs text-[var(--danger)]">Another skill already uses /{slugify(name)}. Choose a different name.</p>}
       </div>
       <div>
         <label htmlFor="skill-description" className="text-[0.8125rem] text-[var(--txt-dim)]">

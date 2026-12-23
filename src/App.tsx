@@ -3992,10 +3992,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         </p>
                       )}
                       {m.failed && (
-                        <p className="mt-1 flex justify-end gap-2 text-right text-xs text-red-400">
+                        <p className="mt-1 flex justify-end gap-2 text-right text-xs text-[var(--danger)]">
                           <span className="min-w-0">Failed · {m.failed}</span>
                           {!activeStreaming && i === active.messages.map((x) => x.role === "user" && !x.hidden).lastIndexOf(true) && (
-                            <button onClick={() => retryFailed(i)} className="shrink-0 underline hover:text-red-300">
+                            <button onClick={() => retryFailed(i)} className="shrink-0 underline hover:opacity-80">
                               {active.messages.length > i + 1 ? "Resume" : "Retry"}
                             </button>
                           )}
@@ -4257,19 +4257,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               );
             })()}
             {((activeId && convErrors[activeId]) || error) && (
-              <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-red-900/60 bg-red-950/50 pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-red-300">
+              <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--danger-bd)] bg-[var(--danger-bg)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--danger)]">
                 <span className="min-w-0 flex-[1_1_10rem] [overflow-wrap:anywhere]">{(activeId && convErrors[activeId]) || error}</span>
                 {activeId && (
                   <ResumeButton
                     convId={activeId}
                     text={(activeId && convErrors[activeId]) || error || ""}
-                    cls="shrink-0 rounded-md border border-red-800 px-2.5 py-1 text-red-200 hover:bg-red-900/40"
+                    cls="shrink-0 rounded-md border border-[var(--danger-bd)] px-2.5 py-1 text-[var(--danger)] hover:bg-[var(--danger-bg)]"
                   />
                 )}
                 {/claude update|or newer is required|update the claude/i.test((activeId && convErrors[activeId]) || error || "") && (
                   <button
                     onClick={() => void cliInstallTerminal("claude", true).then(() => setInfo("Updating Claude Code in Terminal. Send again when it finishes.")).catch((e) => setError(String(e)))}
-                    className="shrink-0 rounded-md border border-red-800 px-2.5 py-1 text-red-200 hover:bg-red-900/40"
+                    className="shrink-0 rounded-md border border-[var(--danger-bd)] px-2.5 py-1 text-[var(--danger)] hover:bg-[var(--danger-bg)]"
                   >
                     Update Claude Code
                   </button>
@@ -4277,7 +4277,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 {/out of credits \(HTTP 402\)/.test((activeId && convErrors[activeId]) || error || "") && topUpUrl(settings.baseUrl) && (
                   <button
                     onClick={() => void invoke("open_external", { url: topUpUrl(settings.baseUrl) })}
-                    className="shrink-0 rounded-md border border-red-800 px-2.5 py-1 text-red-200 hover:bg-red-900/40"
+                    className="shrink-0 rounded-md border border-[var(--danger-bd)] px-2.5 py-1 text-[var(--danger)] hover:bg-[var(--danger-bg)]"
                   >
                     Top up
                   </button>
@@ -4301,14 +4301,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         setSigningIn(false);
                       }
                     }}
-                    className="shrink-0 rounded-md border border-red-800 px-2.5 py-1 text-red-200 hover:bg-red-900/40 disabled:opacity-60"
+                    className="shrink-0 rounded-md border border-[var(--danger-bd)] px-2.5 py-1 text-[var(--danger)] hover:bg-[var(--danger-bg)] disabled:opacity-60"
                   >
                     {signingIn ? "Finish in your browser…" : "Sign in"}
                   </button>
                 )}
                 <button
                   onClick={() => (activeId && convErrors[activeId] ? setConvError(activeId, null) : setError(null))}
-                  className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-red-200 hover:bg-red-900/40"
+                  className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--danger)] hover:bg-[var(--danger-bg)]"
                   title="Dismiss"
                 >
                   <IconClose />
@@ -4395,7 +4395,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       <span className="shrink-0 text-[var(--txt)]">
                         Plan · {done}/{plan.length}
                       </span>
-                      {blocked > 0 && <span className="shrink-0 text-amber-400">{blocked} blocked</span>}
+                      {blocked > 0 && <span className="shrink-0 text-[var(--warn)]">{blocked} blocked</span>}
                       {now && done < plan.length && (
                         <span className="truncate text-[var(--txt-dim)]">
                           {now.status === "in_progress" ? "Now" : "Next"}: {now.text}
@@ -4419,7 +4419,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             p.status === "done"
                               ? "text-[var(--txt-faint)] line-through"
                               : p.status === "blocked"
-                                ? "text-amber-400"
+                                ? "text-[var(--warn)]"
                                 : p.status === "in_progress"
                                   ? "text-[var(--txt)]"
                                   : "text-[var(--txt-dim)]"
@@ -4842,7 +4842,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   const hot = pct != null && pct >= 80;
                   return (
                     <div className="model-option border-t border-[var(--bd-soft)]"><span>Context</span><span
-                      className={`ml-1 min-w-0 pr-2 text-right text-xs tabular-nums ${hot ? "text-amber-500" : "text-[var(--txt-faint)]"}`}
+                      className={`ml-1 min-w-0 pr-2 text-right text-xs tabular-nums ${hot ? "text-[var(--warn)]" : "text-[var(--txt-faint)]"}`}
                       title={window ? `${used.toLocaleString()} of ${window.toLocaleString()} context tokens` : "Context tokens"}
                     >
                       {active.lastTokens ? "" : "~"}

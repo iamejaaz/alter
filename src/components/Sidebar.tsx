@@ -536,7 +536,7 @@ export default function Sidebar({
                     trigger.current?.focus();
                     if (await confirmDialog(`Delete "${c.title}"?${streamingIds.includes(c.id) ? " It is still working and will be stopped." : ""} This can't be undone.`, { destructive: true, confirmLabel: "Delete" })) onDelete(c.id);
                   }}
-                  className={`${menuItem} text-red-400`}
+                  className={`${menuItem} text-[var(--danger)]`}
                 >
                   Delete
                 </button>

@@ -40,9 +40,9 @@ function Task({ task, expanded, onToggle, onClear, onStop, onMessage }: TaskProp
           {task.status === "running" ? (
             <span className="h-2 w-2 rounded-full bg-indigo-500 motion-safe:animate-pulse" />
           ) : task.status === "completed" ? (
-            <span className="text-emerald-500"><IconCheck /></span>
+            <span className="text-[var(--ok)]"><IconCheck /></span>
           ) : task.status === "failed" ? (
-            <span className="text-red-500"><IconClose /></span>
+            <span className="text-[var(--danger)]"><IconClose /></span>
           ) : (
             <span className="h-2 w-2 rounded-sm bg-[var(--txt-faint)]" />
           )}

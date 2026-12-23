@@ -117,7 +117,7 @@ export default function ProjectsEditor({ projects, onChange, initialSelectedId }
         title="Delete project"
         desc="Its chats are kept."
         control={
-          <button onClick={() => void remove(editing)} className={`${action} text-red-400`}>
+          <button onClick={() => void remove(editing)} className={`${action} text-[var(--danger)]`}>
             Delete
           </button>
         }

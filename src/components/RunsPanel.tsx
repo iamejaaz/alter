@@ -101,7 +101,7 @@ export default function RunsPanel({
                     {status === "running" ? (
                       <span className="mx-auto block h-1.5 w-1.5 rounded-full bg-[var(--txt-dim)] animate-pulse" />
                     ) : status === "failed" ? (
-                      <span className="text-red-400"><IconClose /></span>
+                      <span className="text-[var(--danger)]"><IconClose /></span>
                     ) : (
                       <span className="text-[var(--txt-faint)]"><IconCheck /></span>
                     )}
