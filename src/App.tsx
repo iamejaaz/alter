@@ -10,7 +10,7 @@ import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "
 import FindInChat from "./components/FindInChat";
 import { routineState } from "./lib/routineState";
 import { continuation } from "./lib/continuation";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
 import { useCheckpoints } from "./components/Checkpoints";
 import AskCard from "./components/AskCard";
@@ -130,6 +130,7 @@ type TurnOutcome = "finished" | "stopped" | "limited" | "failed";
 const plainReply = (m: Message) => m.role === "assistant" && !m.peer && !m.handoff && !m.summary && !m.needsClaudeCode && !m.sentTo;
 
 const historyPageSize = 80;
+const firstPaintChars = 9000;
 
 function groupMessages(messages: Message[], streaming = false): RenderItem[] {
   const items: RenderItem[] = [];
@@ -715,7 +716,28 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     !attachments.length && !editAt && !active?.queue?.some(q => !q.autoFixPr) && !active?.peer;
   const renderItems = useMemo(() => active ? groupMessages(active.messages, activeStreaming) : [], [active?.messages, activeStreaming]);
   const latestStart = Math.max(0, renderItems.length - historyPageSize);
-  const historyStart = Math.min(latestStart, historyPage?.chat === draftKey
+  const filledFor = useRef(draftKey);
+  const [, fill] = useReducer((n: number) => n + 1, 0);
+  const firstStart = useMemo(() => {
+    let size = 0;
+    for (let i = renderItems.length - 1; i > latestStart; i--) {
+      const item = renderItems[i];
+      size += item.kind === "msg" ? item.m.content.length : 400;
+      if (size >= firstPaintChars) return i;
+    }
+    return latestStart;
+  }, [renderItems, latestStart]);
+  const filling = filledFor.current !== draftKey && !finding && !historyPage &&
+    !scrollPositions.current.has(draftKey) && firstStart > latestStart;
+  useEffect(() => {
+    if (filledFor.current === draftKey) return;
+    const timer = setTimeout(() => startTransition(() => {
+      filledFor.current = draftKey;
+      fill();
+    }), 80);
+    return () => clearTimeout(timer);
+  }, [draftKey]);
+  const historyStart = filling ? firstStart : Math.min(latestStart, historyPage?.chat === draftKey
     ? historyPage.start : scrollPositions.current.get(draftKey)?.start ?? latestStart);
   const earlierRef = useRef<HTMLButtonElement>(null);
   const loadEarlier = (start: number) => {
@@ -3988,7 +4010,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 </div>
               )}
             <div className="chat-flow mx-auto">
-              {historyStart > 0 && (
+              {historyStart > 0 && !filling && (
                 <button ref={earlierRef} type="button" className="mx-auto block rounded-lg px-3 py-2 text-sm text-[var(--txt-dim)] hover:bg-[var(--panel)] hover:text-[var(--txt)]" onClick={() => loadEarlier(Math.max(0, historyStart - historyPageSize))}>
                   Show earlier messages
                 </button>
