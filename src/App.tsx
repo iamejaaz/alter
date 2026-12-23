@@ -2889,10 +2889,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const readFiles = async (files: File[], report: (message: string) => void) => {
     const next: Attachment[] = [];
+    const problems: string[] = [];
     for (const f of files) {
       if (f.type.startsWith("image/")) {
         if (f.size > 8_000_000) {
-          report(`${f.name} is too large (max 8 MB).`);
+          problems.push(`${f.name} is too large (max 8 MB).`);
           continue;
         }
         const dataUrl = await new Promise<string>((res, rej) => {
@@ -2909,9 +2910,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       } else {
         try {
           const pdf = f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
-          const { text, excerpt } = pdf ? await extractPdfText(f) : { text: await f.text(), excerpt: undefined };
+          const head = new Uint8Array(await f.slice(0, 8192).arrayBuffer());
+          const utf16 = head[0] === 0xff && head[1] === 0xfe ? "utf-16le" : head[0] === 0xfe && head[1] === 0xff ? "utf-16be" : "";
+          if (!pdf && !utf16 && head.includes(0)) {
+            problems.push(`${f.name} isn’t a text file. Attach text, a PDF or an image instead.`);
+            continue;
+          }
+          const { text, excerpt } = pdf ? await extractPdfText(f)
+            : { text: utf16 ? new TextDecoder(utf16).decode(await f.arrayBuffer()) : await f.text(), excerpt: undefined };
           if (pdf && !text.trim()) {
-            report(`No readable text in ${f.name}. Attach screenshots of the pages instead.`);
+            problems.push(`No readable text in ${f.name}. Attach screenshots of the pages instead.`);
             continue;
           }
           const limit = 200_000;
@@ -2920,10 +2928,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             excerpt: text.length > limit ? "First 200,000 characters only" : excerpt,
           });
         } catch {
-          report(`Could not read ${f.name}.`);
+          problems.push(`Could not read ${f.name}.`);
         }
       }
     }
+    if (problems.length) report(problems.join(" "));
     return next;
   };
 
