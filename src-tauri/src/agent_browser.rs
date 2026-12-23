@@ -306,7 +306,7 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
     if !front {
         command.args(["--headless=new", "--window-size=1280,900"]);
     }
-    let child = command
+    let mut child = command
         .arg("about:blank")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -314,6 +314,7 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("Couldn't start the agent browser ({e})"))?;
     crate::children::track(child.id());
+    std::thread::spawn(move || { let _ = child.wait(); });
     for _ in 0..40 {
         if is_up() {
             return Ok(());
