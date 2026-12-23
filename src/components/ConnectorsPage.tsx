@@ -5,7 +5,7 @@ import { confirmDialog } from "../lib/confirm";
 import Row, { action, cancelAction, field, segment, SettingsBack, SettingsHeading } from "./SettingsRow";
 import Switch from "./Switch";
 import { useEscapeHold } from "../lib/escape";
-import { confirmDiscard, heldForm, useHeldForm } from "../lib/settingsForm";
+import { confirmDiscard, heldForm, useHeldForm, useReturnFocus } from "../lib/settingsForm";
 
 interface Props {
   active: boolean;
@@ -29,6 +29,7 @@ export default function ConnectorsPage({ active, connectors, onChange, browserOn
   const [editing, setEditing] = useState<Connector | null>(kept?.editing ?? null);
   const [start, setStart] = useState<Connector | null>(kept?.start ?? null);
   const dirty = !!editing && JSON.stringify(editing) !== JSON.stringify(start);
+  useReturnFocus(editing?.id ?? null);
   useHeldForm("connector", dirty && { editing, start });
   const openForm = (c: Connector) => {
     setEditing(c);
@@ -159,7 +160,7 @@ export default function ConnectorsPage({ active, connectors, onChange, browserOn
       />
       {connectors.map((c) => (
         <div key={c.id} className="flex items-center gap-4 border-b border-[var(--bd-soft)] py-3.5">
-          <button onClick={() => openForm(c)} className="min-w-0 flex-1 text-left">
+          <button data-item={c.id} onClick={() => openForm(c)} className="min-w-0 flex-1 text-left">
             <span className={`block truncate text-sm ${c.enabled ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}>{c.name}</span>
             <span className="mt-0.5 block truncate font-mono text-xs text-[var(--txt-dim)]" title={what(c)}>{what(c)}</span>
           </button>
@@ -168,8 +169,8 @@ export default function ConnectorsPage({ active, connectors, onChange, browserOn
       ))}
       <Row title="Add a connector" desc="Start from one of these, then fill in the details.">
         <div className="flex flex-wrap gap-2">
-          {PRESETS.map((p) => (
-            <button key={p.name} onClick={() => openForm({ ...p.c, id: newId(), enabled: true })} className={action}>
+          {PRESETS.map((p, i) => (
+            <button key={p.name} data-new-item={i ? undefined : true} onClick={() => openForm({ ...p.c, id: newId(), enabled: true })} className={action}>
               {p.name}
             </button>
           ))}

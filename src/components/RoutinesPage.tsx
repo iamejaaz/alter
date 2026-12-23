@@ -5,7 +5,7 @@ import SelectField from "./SelectField";
 import Switch from "./Switch";
 import Row, { action, cancelAction, field, segment, SettingsBack, SettingsHeading } from "./SettingsRow";
 import { useEscapeHold } from "../lib/escape";
-import { confirmDiscard, heldForm, useHeldForm } from "../lib/settingsForm";
+import { confirmDiscard, heldForm, useHeldForm, useReturnFocus } from "../lib/settingsForm";
 
 interface Props {
   active: boolean;
@@ -74,6 +74,7 @@ export default function RoutinesPage({
   const [start, setStart] = useState(kept?.start ?? draft);
   const [desc, setDesc] = useState(kept?.desc ?? "");
   const dirty = creating && (!!desc.trim() || JSON.stringify(draft) !== JSON.stringify(start));
+  useReturnFocus(creating ? draft.id ?? "new" : null);
   useHeldForm("routine", dirty && { draft, start, desc });
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState("");
@@ -185,7 +186,7 @@ export default function RoutinesPage({
       <div>
         <div className="mb-2 flex items-center gap-2">
           <SettingsHeading>Routines</SettingsHeading>
-          <button onClick={openNew} className={action}>
+          <button data-new-item onClick={openNew} className={action}>
             New routine
           </button>
         </div>
@@ -195,7 +196,7 @@ export default function RoutinesPage({
         {routines.length === 0 && <p className="py-8 text-center text-[0.8125rem] text-[var(--txt-dim)]">No routines yet.</p>}
         {routines.map((r) => (
           <div key={r.id} className="group flex items-center gap-4 border-b border-[var(--bd-soft)] py-3.5 last:border-b-0">
-            <button onClick={() => openEdit(r)} className="min-w-0 flex-1 text-left">
+            <button data-item={r.id} onClick={() => openEdit(r)} className="min-w-0 flex-1 text-left">
               <span className={`block [overflow-wrap:anywhere] text-sm ${r.enabled ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}>{labels.get(r.id) ?? r.name}</span>
               {labels.has(r.id) && <span title={r.prompt} className="mt-0.5 line-clamp-2 text-[0.8125rem] text-[var(--txt-dim)] [overflow-wrap:anywhere]">{r.prompt}</span>}
               {problemFor(r.connectionId) && <span className="mt-0.5 block text-xs text-[var(--danger)]">{problemFor(r.connectionId)}</span>}
@@ -228,6 +229,7 @@ export default function RoutinesPage({
       <Row title="Describe it" desc={problem || !selected ? "Choose Claude Code or an API under Run on to fill in the schedule." : `${selected.name} will turn your description into a schedule. You can edit it before saving.`}>
         <div className="flex gap-2">
           <input
+            autoFocus={!draft.id}
             value={desc}
             onChange={(e) => setDesc(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && generate()}
@@ -243,7 +245,7 @@ export default function RoutinesPage({
       <Row
         title="Name"
         desc={nameTaken ? "Another routine has this name. Pick a different name to tell them apart." : undefined}
-        control={<input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Daily ticket digest" className={field} />}
+        control={<input autoFocus={!!draft.id} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Daily ticket digest" className={field} />}
       />
       <Row title="Instructions" desc="What Alter should do on each run.">
         <textarea value={draft.prompt} onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} rows={5} placeholder="Summarize my open support tickets and flag anything waiting on me." className={`${field} resize-none leading-[1.5]`} />

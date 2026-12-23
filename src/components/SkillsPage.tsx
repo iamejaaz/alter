@@ -6,7 +6,7 @@ import { action, cancelAction, field as input, SettingsBack, SettingsHeading } f
 import { Skill, newId, slugify, skillCommands } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
 import { useEscapeHold } from "../lib/escape";
-import { confirmDiscard, heldForm, useHeldForm } from "../lib/settingsForm";
+import { confirmDiscard, focusItem, heldForm, useHeldForm, useReturnFocus } from "../lib/settingsForm";
 
 interface Props {
   active: boolean;
@@ -49,6 +49,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, embedded 
   const [instructions, setInstructions] = useState(kept?.now.instructions ?? "");
   const [start, setStart] = useState<Found>(kept?.start ?? { name, description, instructions });
   const dirty = editing !== null && (name !== start.name || description !== start.description || instructions !== start.instructions);
+  useReturnFocus(editing);
   useHeldForm("skill", dirty && { editing, now: { name, description, instructions }, start });
   const [found, setFound] = useState<Found[] | null>(null);
   useEffect(() => {
@@ -150,7 +151,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, embedded 
   const remove = async (s: Skill) => {
     if (await confirmDialog(`Delete skill "${s.name}"?`)) {
       onChange(skills.filter((x) => x.id !== s.id));
-      if (editing === s.id) setEditing(null);
+      focusItem(skills[skills.indexOf(s) + 1]?.id);
     }
   };
 
@@ -160,7 +161,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, embedded 
     <>
       <div className="mb-2 flex items-center gap-2">
         <SettingsHeading>Skills</SettingsHeading>
-        <button onClick={openNew} className={action}>
+        <button data-new-item onClick={openNew} className={action}>
           New skill
         </button>
       </div>
@@ -187,7 +188,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, embedded 
       {skills.length === 0 && <p className="py-8 text-center text-[0.8125rem] text-[var(--txt-dim)]">No skills yet.</p>}
       {skills.map((s, i) => (
         <div key={s.id} className="group flex items-center gap-3 border-b border-[var(--bd-soft)] py-3 last:border-b-0">
-          <button onClick={() => openEdit(s)} className="min-w-0 flex-1 text-left">
+          <button data-item={s.id} onClick={() => openEdit(s)} className="min-w-0 flex-1 text-left">
             <p className="truncate text-sm text-[var(--txt)]">{s.name}{commands[i] !== slugify(s.name) && <span className="ml-2 text-xs text-[var(--txt-dim)]">/{commands[i]}</span>}</p>
             {s.description && <p className="mt-0.5 line-clamp-2 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">{s.description}</p>}
           </button>
@@ -208,7 +209,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, embedded 
       </div>
       <div>
         <label htmlFor="skill-name" className="text-[0.8125rem] text-[var(--txt-dim)]">Name</label>
-        <input id="skill-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Commit messages" className={`${input} mt-1`} />
+        <input id="skill-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Commit messages" className={`${input} mt-1`} />
         {name.trim() && !duplicate && preview && <p role="status" className="mt-1 text-xs text-[var(--txt-dim)]">{slugify(name) && preview !== slugify(name) ? `/${slugify(name)} is already in use. ` : ""}Run this skill with /{preview}.</p>}
         {duplicate && <p role="alert" className="mt-1 text-xs text-[var(--danger)]">Another skill already uses /{slugify(name)}. Choose a different name.</p>}
       </div>
