@@ -2980,11 +2980,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const routinesRef = useRef(routines);
   routinesRef.current = routines;
+  const routineError = (raw: string, id?: string) => {
+    const conn = settings.connections?.find((c) => c.id === id);
+    return humanizeError(raw, conn ? { ...settings, activeConnectionId: conn.id, baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: conn.model } : settings) || "The run failed.";
+  };
+  const routineErrorRef = useRef(routineError);
+  routineErrorRef.current = routineError;
   useEffect(() => {
     const timer = setInterval(async () => {
       try {
         const raw = await invoke<string>("take_routine_results");
-        const results: { routineId?: string; name: string; prompt: string; content: string; at: number; startedAt?: number; finishedAt?: number }[] = JSON.parse(raw);
+        const results: { routineId?: string; name: string; prompt: string; content: string; failed?: boolean; at: number; startedAt?: number; finishedAt?: number }[] = JSON.parse(raw);
         if (!results.length) return;
         setRoutines((prev) =>
           prev.map((x) => {
@@ -3003,8 +3009,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               model: rt?.model,
               routineId: r.routineId ?? rt?.id,
               messages: [
-                { role: "user", content: r.prompt, createdAt: r.startedAt } as Message,
-                { role: "assistant", content: r.content, createdAt: r.finishedAt } as Message,
+                { role: "user", content: r.prompt, createdAt: r.startedAt, ...(r.failed ? { failed: routineErrorRef.current(r.content, rt?.connectionId) } : {}) } as Message,
+                ...(r.failed ? [] : [{ role: "assistant", content: r.content, createdAt: r.finishedAt } as Message]),
               ],
             };
           }),

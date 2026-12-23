@@ -1346,7 +1346,8 @@ async fn complete_once(
         if out.status.success() {
             Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
         } else {
-            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+            let text = |bytes: &[u8]| Some(String::from_utf8_lossy(bytes).trim().to_string()).filter(|s| !s.is_empty());
+            Err(text(&out.stderr).or_else(|| text(&out.stdout)).unwrap_or_else(|| "Claude Code stopped without an answer.".into()))
         }
     } else {
         let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
@@ -3266,10 +3267,10 @@ async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks:
         if claim_routine(&runs_path, &mut runs, id, started_at).is_err() {
             return;
         }
-        let content = match complete_once(connection["alterProfile"].as_bool(), base_url.into(), api_key.into(), model.into(), system.clone(), prompt.into()).await {
-            Ok(text) if !text.trim().is_empty() => text,
-            Ok(_) => "(routine error: the model returned an empty response)".to_string(),
-            Err(e) => format!("(routine error: {e})"),
+        let (content, failed) = match complete_once(connection["alterProfile"].as_bool(), base_url.into(), api_key.into(), model.into(), system.clone(), prompt.into()).await {
+            Ok(text) if !text.trim().is_empty() => (text, false),
+            Ok(_) => ("The model returned an empty answer.".to_string(), true),
+            Err(e) => (e, true),
         };
         let finished_at = now_millis();
         let _lock = ROUTINE_RESULTS.lock().unwrap_or_else(|e| e.into_inner());
@@ -3279,7 +3280,7 @@ async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks:
         let mut results: serde_json::Value = serde_json::from_str(&results_raw).unwrap_or(serde_json::json!([]));
         if let Some(arr) = results.as_array_mut() {
             arr.push(serde_json::json!({
-                "routineId": id, "name": name, "prompt": prompt, "content": content, "at": now,
+                "routineId": id, "name": name, "prompt": prompt, "content": content, "failed": failed, "at": now,
                 "startedAt": started_at, "finishedAt": finished_at
             }));
         }
