@@ -120,6 +120,9 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
 
   const target = state === "live" ? shot?.target : undefined;
   useEffect(() => {
+    if (shot?.image && imgRef.current) imgRef.current.src = `data:image/jpeg;base64,${shot.image}`;
+  }, [shot?.image, target]);
+  useEffect(() => {
     const view = viewRef.current;
     if (!target || !view) return;
     let closed = false;
@@ -400,7 +403,6 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
           >
             <img
               ref={imgRef}
-              src={`data:image/jpeg;base64,${shot.image}`}
               alt={shot.title || "Agent browser"}
               draggable={false}
               onPointerDown={(e) => {
