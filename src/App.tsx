@@ -1557,6 +1557,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return sendToPeer(activeId, paired, text, atts);
     }
 
+    const waitingAsk = opts?.text === undefined && activeId && asks[activeId]?.length === 1 ? asks[activeId][0] : undefined;
+    if (activeId && waitingAsk?.questions?.length === 1 && !atts.length && !q && !editAt && !typed.startsWith("/")) {
+      clearDraft();
+      respondOnce(activeId, waitingAsk, { behavior: "allow", updatedInput: { ...waitingAsk.input, answers: { [waitingAsk.questions[0].question]: typed } } });
+      return;
+    }
+
+    if (opts?.text === undefined && /^\/handoff(-full)?(\s|$)/i.test(text) && (!active || !/^\S+\s+\S/.test(text)))
+      return setError(active ? "Describe the task after /handoff." : "Use /handoff inside a chat. It reports back there.");
     const hand = !opts?.text ? text.match(/^\/handoff(-full)?\s+([\s\S]+)$/i) : null;
     if (hand && active) {
       clearDraft();
@@ -4677,7 +4686,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   rows={1}
                   autoCorrect="off"
                   autoCapitalize="off"
-                  placeholder={dictating || nextHint ? "" : active?.peer ? `Message ${active.peer.name}` : activeStreaming ? "Add a follow-up…" : "Ask Alter anything…"}
+                  placeholder={dictating || nextHint ? "" : active?.peer ? `Message ${active.peer.name}` : activeId && asks[activeId]?.length === 1 && asks[activeId][0].questions?.length === 1 ? "Type your answer…" : activeStreaming ? "Add a follow-up…" : "Ask Alter anything…"}
                   aria-label="Message Alter"
                   title="Type / for commands or @ for a Claude Code session"
                   className="relative block w-full resize-none bg-transparent composer-text focus:outline-none placeholder:text-[var(--txt-faint)]"
