@@ -943,11 +943,6 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
 
             {tab === "general" && (
               <div>
-                <Row
-                  title="Frappe developer tools"
-                  desc="For people who work on Frappe itself: the support agent, the browser extension, repro benches and the Frappe skills."
-                  control={<Switch title="Frappe developer tools" on={!!draft.frappeTools} onChange={() => setDraft({ ...draft, frappeTools: !draft.frappeTools })} />}
-                />
                 {version && (
                   <Row
                     title="Update Alter"
@@ -1075,6 +1070,11 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                       <Switch title="Agent browser" on={draft.agentBrowser !== false} onChange={() => setDraft({ ...draft, agentBrowser: draft.agentBrowser === false })} />
                     </div>
                   }
+                />
+                <Row
+                  title="Frappe developer tools"
+                  desc="For people who work on Frappe itself: the support agent, the browser extension, repro benches and the Frappe skills."
+                  control={<Switch title="Frappe developer tools" on={!!draft.frappeTools} onChange={() => setDraft({ ...draft, frappeTools: !draft.frappeTools })} />}
                 />
                 {draft.frappeTools && (
                   <Row
