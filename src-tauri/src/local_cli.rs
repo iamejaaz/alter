@@ -674,7 +674,7 @@ pub async fn cli_login(app: tauri::AppHandle, kind: String, alter_profile: Optio
     loop {
         match tokio::time::timeout_at(deadline, rx.recv()).await {
             Err(_) => {
-                let _ = child.kill().await;
+                crate::stop_group(&mut child).await;
                 return Err("Sign in timed out after 5 minutes. Try again.".into());
             }
             Ok(None) => break,

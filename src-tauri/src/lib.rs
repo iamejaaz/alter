@@ -38,20 +38,38 @@ pub fn own_group(mut cmd: std::process::Command) -> std::process::Command {
     cmd
 }
 
-async fn stop_group(child: &mut tokio::process::Child) {
+pub(crate) fn kill_tree(pid: u32) {
+    #[cfg(unix)]
+    {
+        let started = children::descendants(pid);
+        unsafe { libc::kill(-(pid as i32), libc::SIGKILL); }
+        for pid in started {
+            unsafe { libc::kill(pid as i32, libc::SIGKILL); }
+        }
+    }
+    #[cfg(windows)]
+    let _ = std::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).status();
+}
+
+pub(crate) async fn stop_group(child: &mut tokio::process::Child) {
     if let Some(pid) = child.id() {
         #[cfg(unix)]
-        {
-            let started = children::descendants(pid);
-            unsafe { libc::kill(-(pid as i32), libc::SIGKILL); }
-            for pid in started {
-                unsafe { libc::kill(pid as i32, libc::SIGKILL); }
-            }
-        }
+        kill_tree(pid);
         #[cfg(windows)]
         let _ = tokio::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).status().await;
     }
     let _ = child.kill().await;
+}
+
+pub(crate) async fn output_within(child: tokio::process::Child, seconds: u64) -> Option<std::io::Result<std::process::Output>> {
+    let pid = child.id();
+    let wait = child.wait_with_output();
+    tokio::pin!(wait);
+    let out = tokio::time::timeout(std::time::Duration::from_secs(seconds), &mut wait).await.ok();
+    if let (None, Some(pid)) = (&out, pid) {
+        kill_tree(pid);
+    }
+    out
 }
 
 pub fn data_dir() -> std::path::PathBuf {
@@ -1359,9 +1377,9 @@ async fn complete_once(
         if let Some(pid) = child.id() {
             children::track(pid);
         }
-        let out = tokio::time::timeout(std::time::Duration::from_secs(300), child.wait_with_output())
+        let out = output_within(child, 300)
             .await
-            .map_err(|_| "Claude Code timed out after five minutes.")?
+            .ok_or("Claude Code timed out after five minutes.")?
             .map_err(|e| e.to_string())?;
         if out.status.success() {
             Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
@@ -3568,17 +3586,35 @@ async fn collect_command(
     loop {
         tokio::select! {
             count = out.read(&mut a), if out_open => {
-                let n = count.map_err(|e| e.to_string())?;
+                let n = match count {
+                    Ok(n) => n,
+                    Err(e) => {
+                        stop_group(&mut child).await;
+                        return Err(e.to_string());
+                    }
+                };
                 out_open = n != 0;
                 stdout.push(&a[..n]);
             }
             count = err.read(&mut b), if err_open => {
-                let n = count.map_err(|e| e.to_string())?;
+                let n = match count {
+                    Ok(n) => n,
+                    Err(e) => {
+                        stop_group(&mut child).await;
+                        return Err(e.to_string());
+                    }
+                };
                 err_open = n != 0;
                 stderr.push(&b[..n]);
             }
             status = child.wait(), if finished.is_none() => {
-                let status = status.map_err(|e| e.to_string())?;
+                let status = match status {
+                    Ok(status) => status,
+                    Err(e) => {
+                        stop_group(&mut child).await;
+                        return Err(e.to_string());
+                    }
+                };
                 head = format!("exit code {}", status.code().unwrap_or(-1));
                 finished = Some(tokio::time::Instant::now());
             }
@@ -3708,6 +3744,17 @@ mod command_tests {
         let run = collect_command(shell("sleep 3 & echo ready; echo error >&2"), Duration::from_secs(30), || false, |_| {});
         let result = tokio::time::timeout(Duration::from_secs(2), run).await.unwrap().unwrap();
         assert_eq!(result, "exit code 0\nready\n[stderr]\nerror");
+    }
+
+    #[tokio::test]
+    async fn a_timeout_stops_the_whole_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pid");
+        let child = shell(&format!("sleep 300 & echo $! > '{}'; wait", file.display()));
+        assert!(output_within(child, 1).await.is_none());
+        let pid: i32 = std::fs::read_to_string(file).unwrap().trim().parse().unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_ne!(unsafe { libc::kill(pid, 0) }, 0);
     }
 
     #[test]

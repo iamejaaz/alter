@@ -46,17 +46,15 @@ pub async fn transcribe_dictation(request: tauri::ipc::Request<'_>) -> Result<St
         .stdin
         .take()
         .ok_or("Cannot send audio to whisper-cli.")?;
-    let transcribe = async {
-        let write = async {
-            stdin.write_all(audio).await?;
-            drop(stdin);
-            Ok::<_, std::io::Error>(())
-        };
-        tokio::try_join!(write, child.wait_with_output())
+    let write = async {
+        stdin.write_all(audio).await?;
+        drop(stdin);
+        Ok::<_, std::io::Error>(())
     };
-    let (_, output) = tokio::time::timeout(std::time::Duration::from_secs(120), transcribe)
-        .await
-        .map_err(|_| "Dictation timed out. Try a shorter recording.")?
+    let (written, output) = tokio::join!(write, crate::output_within(child, 120));
+    let output = output
+        .ok_or("Dictation timed out. Try a shorter recording.")?
+        .and_then(|output| written.map(|_| output))
         .map_err(|e| format!("Cannot transcribe audio with whisper-cli. {e}"))?;
     if !output.status.success() {
         return Err("Dictation failed. Check your whisper.cpp installation and model.".into());
