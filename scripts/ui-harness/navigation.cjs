@@ -26,7 +26,7 @@ const assert = require("node:assert/strict");
       await button(label, rail).click();
       await page.getByRole("heading", { name: label === "Settings" ? "General" : label, exact: true }).waitFor();
       assert.equal(await button(label, rail).getAttribute("aria-current"), "page");
-      for (const name of ["Back to workspace", "Routines", "Settings", "Switch chat", "Command palette"]) {
+      for (const name of ["Back to workspace", "Routines", "Settings", "Search chats", "Command palette"]) {
         await button(name, rail).click({ trial: true });
       }
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), page.viewportSize().width);
@@ -163,8 +163,8 @@ const assert = require("node:assert/strict");
     const other = button("Other chats", sidebar);
     await other.click();
     const find = async (text) => {
-      await button("Switch chat").click();
-      const box = page.getByRole("dialog", { name: "Switch chat" }).getByRole("textbox");
+      await button("Search chats").click();
+      const box = page.getByRole("dialog", { name: "Search chats" }).getByRole("textbox");
       await box.fill(text);
       await box.press("Enter");
     };
@@ -413,8 +413,8 @@ const assert = require("node:assert/strict");
     await page.keyboard.press("Escape");
     await button("Close settings").waitFor({ state: "hidden" });
     await open("Settings");
-    await button("Switch chat", rail).click();
-    await page.getByPlaceholder("Switch chat…").waitFor();
+    await button("Search chats", rail).click();
+    await page.getByPlaceholder("Search chats…").waitFor();
     await page.keyboard.press("Escape");
     await button("Close settings").click();
     assert.equal(await box.inputValue(), draft);

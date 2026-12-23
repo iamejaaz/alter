@@ -1,7 +1,7 @@
 import { flushSync } from "react-dom";
 import Companion from "./components/Companion";
 import { reconcileReplay } from "./lib/reconcileReplay";
-import { messageSnippet } from "./lib/chatSearch";
+import { hasWords, messageSnippet } from "./lib/chatSearch";
 import { activityLabel, stepSummary } from "./lib/activity";
 import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeRound } from "./lib/agentBridge";
 import { chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
@@ -3679,7 +3679,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       run: () => openChat(c.id),
     };
   }).sort((a, b) => a.rank - b.rank || a.recent - b.recent) : [
-    { id: "switch", label: "Switch chat", hint: IS_MAC ? "⌘P" : "Ctrl+P", section: "Actions", run: () => showCommands(true) },
+    { id: "switch", label: "Search chats", hint: IS_MAC ? "⌘P" : "Ctrl+P", section: "Actions", run: () => showCommands(true) },
     ...(active && view === "chat" ? [{ id: "find", label: "Find in chat", hint: IS_MAC ? "⌘F" : "Ctrl+F", section: "Actions", run: () => setFinding(true) }] : []),
     { id: "new", label: "New chat", hint: IS_MAC ? "⌘N" : "Ctrl+N", section: "Actions", run: () => openChat(null) },
     { id: "settings", label: "Open settings", section: "Actions", run: () => openSettings() },
@@ -5133,7 +5133,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           key={quickSwitch ? "chats" : "all"}
           chatsOnly={quickSwitch}
           findInside={q => conversations.flatMap(c => {
-            const hint = c.title.toLowerCase().includes(q) ? "" : messageSnippet(c, q);
+            const hint = hasWords(c.title, q) ? "" : messageSnippet(c, q);
             return hint ? [{ id: `inside-${c.id}`, label: c.title, hint, section: "Messages", run: () => openChat(c.id) }] : [];
           })}
           commands={paletteCommands}

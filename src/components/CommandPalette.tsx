@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { hasWords } from "../lib/chatSearch";
 
 export interface Command {
   id: string;
@@ -21,11 +22,12 @@ export default function CommandPalette({ commands, onClose, chatsOnly, findInsid
   const listRef = useRef<HTMLDivElement>(null);
 
   const q = query.trim().toLowerCase();
+  const slow = useDeferredValue(q);
+  const inside = useMemo(() => (chatsOnly && slow ? findInside(slow) : []), [chatsOnly, slow]);
   const filtered = useMemo(() => {
     if (!q) return commands;
-    const found = commands.filter((c) => (c.label + " " + (c.hint ?? "")).toLowerCase().includes(q));
-    return chatsOnly ? [...found, ...findInside(q)] : found;
-  }, [commands, q]);
+    return [...commands.filter((c) => hasWords(c.label + " " + (c.hint ?? ""), q)), ...inside];
+  }, [commands, q, inside]);
 
   useEffect(() => setIdx(0), [q]);
   useEffect(() => {
@@ -45,7 +47,7 @@ export default function CommandPalette({ commands, onClose, chatsOnly, findInsid
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={chatsOnly ? "Switch chat" : "Command palette"}
+        aria-label={chatsOnly ? "Search chats" : "Command palette"}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
           if (e.key === "Escape") {
@@ -78,8 +80,8 @@ export default function CommandPalette({ commands, onClose, chatsOnly, findInsid
               run(filtered[idx]);
             }
           }}
-          aria-label={chatsOnly ? "Switch chat" : "Command palette"}
-          placeholder={chatsOnly ? "Switch chat…" : "Search chats, models, actions…"}
+          aria-label={chatsOnly ? "Search chats" : "Command palette"}
+          placeholder={chatsOnly ? "Search chats…" : "Search chats, models, actions…"}
           className="w-full shrink-0 border-b border-[var(--bd-soft)] bg-transparent px-4 py-3 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none"
         />
         <div ref={listRef} className="min-h-0 max-h-80 overflow-y-auto overscroll-contain py-1">
