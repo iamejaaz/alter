@@ -716,7 +716,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setFolder(p?.folder || null);
     if (p?.folder) localStorage.setItem("alter.folder", p.folder);
     else localStorage.removeItem("alter.folder");
-    setActiveId(null);
+    if (id) setActiveId(null);
   };
 
   const overlayRef = useRef<HTMLDivElement>(null);

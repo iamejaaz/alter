@@ -198,7 +198,7 @@ Skills live in Settings, under Customize. The command palette (Cmd K, Open skill
 ## Projects and folders
 
 - A project has a name, a working folder and instructions. Only chats assigned to the project use its instructions. Switching to a chat outside the selected filter clears the filter. Matching folders also appear in the filtered list without inheriting instructions.
-- Selecting a project in the sidebar dropdown filters the sidebar to it, sets the working folder and starts new chats inside it.
+- Selecting a project in the sidebar dropdown filters the sidebar to it, sets the working folder and starts new chats inside it. Choosing **All chats** keeps the open chat open.
 - Handoffs keep the parent chat’s project and folder. Manual routine runs start without inheriting an unrelated chat’s folder or project. Every new chat records the folder it started in. The sidebar groups chats by project, then by folder name, then "Other chats". Clicking a group name folds it, the + on a group starts a chat there.
 - Old chats were sorted once by the first project folder path mentioned inside them (`alter.folderBackfill`). Use the row menu, Move to project, to correct one.
 
