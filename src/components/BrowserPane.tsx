@@ -37,6 +37,11 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const [shot, setShot] = useState<Shot | null>(null);
   const [icons, setIcons] = useState<Record<string, string>>({});
   const asked = useRef(new Set<string>());
+  const order = useRef<string[]>([]);
+  const inOrder = (tabs: Shot["tabs"]) => {
+    order.current = [...order.current.filter(id => tabs.some(t => t.id === id)), ...tabs.map(t => t.id).filter(id => !order.current.includes(id))];
+    return [...tabs].sort((a, b) => order.current.indexOf(a.id) - order.current.indexOf(b.id));
+  };
   useEffect(() => {
     for (const { icon } of shot?.tabs ?? []) {
       if (!icon || asked.current.has(icon)) continue;
@@ -329,7 +334,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
           {state === "live" && shot && (
             <>
               <div className="flex min-w-0 gap-1 overflow-x-auto">
-                {shot.tabs.map(tab => {
+                {inOrder(shot.tabs).map(tab => {
                   const active = tab.id === shot.target;
                   const label = tab.url === "about:blank" ? "New tab" : tab.title || tab.url || "Untitled";
                   return (
@@ -432,7 +437,8 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
           >
             <img
               ref={imgRef}
-              alt={shot.title || "Agent browser"}
+              alt=""
+              aria-label={shot.title || "Agent browser"}
               draggable={false}
               onPointerDown={(e) => {
                 e.currentTarget.parentElement?.focus({ preventScroll: true });
