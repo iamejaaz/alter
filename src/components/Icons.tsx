@@ -77,6 +77,12 @@ export const IconPuzzle = () => (
   </svg>
 );
 
+export const IconBellOff = () => (
+  <svg viewBox="0 0 24 24" className="h-4 w-4" {...s}>
+    <path d="M6 9a6 6 0 0 1 9.5-4.9M18 9c0 5 2 6 2 7H8M4 16c.5-.8 1.7-1.8 2-5M10 20a2 2 0 0 0 4 0M4 4l16 16" />
+  </svg>
+);
+
 export const IconClock = () => (
   <svg viewBox="0 0 24 24" className="h-4 w-4" {...s}>
     <circle cx="12" cy="12" r="9" />

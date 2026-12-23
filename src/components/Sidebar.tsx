@@ -6,7 +6,7 @@ import type { ToolAsk } from "../lib/api";
 import { useSideWidth } from "../lib/useSideWidth";
 import Logo from "./Logo";
 import SelectField from "./SelectField";
-import { IconCheck, IconClose, IconChevronRight, IconClock, IconFolder, IconFolderOpen, IconPlus, IconSearch } from "./Icons";
+import { IconBellOff, IconCheck, IconClose, IconChevronRight, IconClock, IconFolder, IconFolderOpen, IconPlus, IconSearch } from "./Icons";
 
 interface Props {
   hidden: boolean;
@@ -398,6 +398,11 @@ export default function Sidebar({
               </span>
             )}
           </span>
+          {c.muted && (
+            <span className="ml-1 shrink-0 scale-75 text-[var(--txt-faint)]" role="img" aria-label="Notifications muted" title="Notifications muted">
+              <IconBellOff />
+            </span>
+          )}
           {scheduledIds.includes(c.id) && (
             <span className="ml-1 shrink-0 scale-75 text-[var(--txt-faint)]" title="Has a message scheduled to send later">
               <IconClock />
