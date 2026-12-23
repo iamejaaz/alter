@@ -181,7 +181,7 @@ function LocalAgentCard({
     }
   };
   const signedIn = status?.signedIn === true;
-  const ready = !!status?.installed && signedIn && !signing;
+  const ready = !!status?.installed && (claudeApi || signedIn) && !signing;
   useEffect(() => {
     onReady(ready);
     return () => onReady(false);
@@ -1163,6 +1163,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                 if (replaceConnection(editing.id, next)) onAccountSwitch(editing, next);
               };
               const needsLogin = editing.isNew && agent && !agentReady;
+              const needsCli = editing.isNew && editing.claudeApi && !agentReady;
               const saved = syncedConnections().find((c) => c.id === editing.id);
               const dirty =
                 editing.isNew || !saved || saved.name !== editing.name || saved.baseUrl !== editing.baseUrl || saved.apiKey !== editing.apiKey || isSystemKey(saved.apiKey) !== !!editing.systemKey || saved.model !== editing.model;
@@ -1368,7 +1369,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     <button onClick={() => void leaveForm()} className={cancelAction}>
                       Cancel
                     </button>
-                    <button onClick={() => saveForm()} hidden={needsLogin || (agent && !dirty)} disabled={savingKey || needsLogin || !dirty || !!problem} className={editing.isNew ? "rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50" : `${action} bg-[var(--panel-2)]`}>
+                    <button onClick={() => saveForm()} hidden={needsLogin || (agent && !dirty)} disabled={savingKey || needsLogin || needsCli || !dirty || !!problem} className={editing.isNew ? "rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50" : `${action} bg-[var(--panel-2)]`}>
                       {editing.isNew && agent ? "Connect" : firstSetup ? "Start chat" : editing.isNew ? "Add connection" : "Save"}
                     </button>
                   </div>
