@@ -249,6 +249,7 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
         })}
         <input
           key={q.question}
+          aria-label={`Other answer to: ${q.question}`}
           autoFocus={at > 0}
           value={other[q.question] ?? ""}
           onChange={(e) => {

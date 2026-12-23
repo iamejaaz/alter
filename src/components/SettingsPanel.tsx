@@ -1572,9 +1572,10 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     </button>
                   }
                 />
-                <Row title="Add a memory" desc={duplicateMemory ? "Already remembered." : "Something Alter should always know."}>
+                <Row title={<label htmlFor="new-memory">Add a memory</label>} desc={duplicateMemory ? "Already remembered." : "Something Alter should always know."}>
                   <div className="flex gap-2">
                     <input
+                      id="new-memory"
                       value={newMemory}
                       onChange={(e) => setNewMemory(e.target.value)}
                       onKeyDown={(e) => {
@@ -1608,6 +1609,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                 {memories.map((m) => (
                   <div key={m.id} className="group flex items-start gap-2 border-b border-[var(--bd-soft)] py-2 last:border-b-0">
                     <textarea
+                      aria-label="Edit memory"
                       defaultValue={m.text}
                       rows={1}
                       ref={(el) => {

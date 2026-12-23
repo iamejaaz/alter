@@ -75,9 +75,9 @@ export default function ConnectorsPage({ active, connectors, onChange, browserOn
           <SettingsHeading>{saved ? "Edit connector" : "New connector"}</SettingsHeading>
         </div>
         <Row
-          title="Name"
+          title={<label htmlFor="connector-name">Name</label>}
           desc={clash ? <span className="text-[var(--danger)]">That name is already used.</span> : "Short and unique. Tools show up to the model under this name."}
-          control={<input value={e.name} onChange={(ev) => set({ name: ev.target.value })} placeholder="github" className={field} autoFocus />}
+          control={<input id="connector-name" value={e.name} onChange={(ev) => set({ name: ev.target.value })} placeholder="github" className={field} autoFocus />}
         />
         <Row
           title="Type"
@@ -99,22 +99,22 @@ export default function ConnectorsPage({ active, connectors, onChange, browserOn
         />
         {e.kind === "url" ? (
           <Row
-            title="URL"
+            title={<label htmlFor="connector-url">URL</label>}
             desc={!validUrl ? "Enter a complete HTTP or HTTPS address." : undefined}
-            control={<input value={e.url ?? ""} onChange={(ev) => set({ url: ev.target.value })} placeholder="https://example.com/mcp" className={`${field} font-mono`} />}
+            control={<input id="connector-url" value={e.url ?? ""} onChange={(ev) => set({ url: ev.target.value })} placeholder="https://example.com/mcp" className={`${field} font-mono`} />}
           />
         ) : (
           <>
             <Row
-              title="Command"
+              title={<label htmlFor="connector-command">Command</label>}
               desc="The program to run, like npx, uvx or a full path."
-              control={<input value={e.command ?? ""} onChange={(ev) => set({ command: ev.target.value })} placeholder="npx" className={`${field} font-mono`} />}
+              control={<input id="connector-command" value={e.command ?? ""} onChange={(ev) => set({ command: ev.target.value })} placeholder="npx" className={`${field} font-mono`} />}
             />
-            <Row title="Arguments" desc="Separated by spaces. Quote one that contains a space.">
-              <input value={e.args ?? ""} onChange={(ev) => set({ args: ev.target.value })} placeholder="-y @scope/server-name" className={`${field} font-mono`} />
+            <Row title={<label htmlFor="connector-args">Arguments</label>} desc="Separated by spaces. Quote one that contains a space.">
+              <input id="connector-args" value={e.args ?? ""} onChange={(ev) => set({ args: ev.target.value })} placeholder="-y @scope/server-name" className={`${field} font-mono`} />
             </Row>
-            <Row title="Environment" desc="One KEY=value per line, for tokens the server needs. Stored on this device.">
-              <textarea value={e.env ?? ""} onChange={(ev) => set({ env: ev.target.value })} rows={3} placeholder="API_TOKEN=..." className={`${field} resize-none font-mono`} />
+            <Row title={<label htmlFor="connector-env">Environment</label>} desc="One KEY=value per line, for tokens the server needs. Stored on this device.">
+              <textarea id="connector-env" value={e.env ?? ""} onChange={(ev) => set({ env: ev.target.value })} rows={3} placeholder="API_TOKEN=..." className={`${field} resize-none font-mono`} />
             </Row>
           </>
         )}

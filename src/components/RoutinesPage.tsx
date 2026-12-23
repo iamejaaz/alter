@@ -232,9 +232,10 @@ export default function RoutinesPage({
         <SettingsBack label="Back to routines" onBack={() => void leave()} />
         <SettingsHeading>{draft.id ? "Edit routine" : "New routine"}</SettingsHeading>
       </div>
-      <Row title="Describe it" desc={problem || !selected ? "Choose Claude Code or an API under Run on to fill in the schedule." : `${selected.name} will turn your description into a schedule. You can edit it before saving.`}>
+      <Row title={<label htmlFor="routine-description">Describe it</label>} desc={problem || !selected ? "Choose Claude Code or an API under Run on to fill in the schedule." : `${selected.name} will turn your description into a schedule. You can edit it before saving.`}>
         <div className="flex gap-2">
           <input
+            id="routine-description"
             autoFocus={!draft.id}
             value={desc}
             onChange={(e) => setDesc(e.target.value)}
@@ -249,12 +250,12 @@ export default function RoutinesPage({
         {genError && <p className="mt-2 text-xs text-[var(--danger)]">{genError}</p>}
       </Row>
       <Row
-        title="Name"
+        title={<label htmlFor="routine-name">Name</label>}
         desc={nameTaken ? "Another routine has this name. Pick a different name to tell them apart." : undefined}
-        control={<input autoFocus={!!draft.id} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Morning plan" className={field} />}
+        control={<input id="routine-name" autoFocus={!!draft.id} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Morning plan" className={field} />}
       />
-      <Row title="Instructions" desc="What Alter should do on each run.">
-        <textarea value={draft.prompt} onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} rows={5} placeholder="Write a short plan for my day, with the three things to decide first." className={`${field} resize-none leading-[1.5]`} />
+      <Row title={<label htmlFor="routine-prompt">Instructions</label>} desc="What Alter should do on each run.">
+        <textarea id="routine-prompt" value={draft.prompt} onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} rows={5} placeholder="Write a short plan for my day, with the three things to decide first." className={`${field} resize-none leading-[1.5]`} />
       </Row>
       <Row
         title="Schedule"
