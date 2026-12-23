@@ -529,6 +529,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
     content.current?.scrollTo(0, 0);
   }, [tab, form?.id]);
   const [agentReady, setAgentReady] = useState(false);
+  const [justConnected, setJustConnected] = useState(false);
   useEscapeHold(form !== null && tab === "connections");
   const [bridge, setBridge] = useState<{ port: number; token: string } | null>(null);
   const [importing, setImporting] = useState(false);
@@ -864,6 +865,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
       ...(firstSetup ? { defaultConnectionId: conn.id } : {}),
     }, firstSetup && (!form.local || !!form.claudeApi));
     if (!saved && created) void discardKey(created);
+    if (saved && firstSetup) setJustConnected(true);
   };
   const replaceConnection = (id: string, replacement?: Connection) => {
     const synced = syncedConnections();
@@ -1156,6 +1158,9 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                         </div>
                       );
                     })}
+                    {justConnected && !firstSetup && (
+                      <button onClick={onClose} className="mt-3 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500">Start chat</button>
+                    )}
                     <ConnectionPicker connections={firstSetup ? [] : conns} applyPreset={applyPreset} addConnection={addConnection} />
                   </div>
                 );
