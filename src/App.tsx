@@ -420,6 +420,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const draftKeyRef = useRef(draftKey);
   draftKeyRef.current = draftKey;
   const [newChatKey, setNewChatKey] = useState(0);
+  const [searchFor, setSearchFor] = useState<{ text: string }>();
   const openChat = (id: string | null) => {
     setRunsRoutineId(null);
     if (id === null) setNewChatKey((n) => n + 1);
@@ -3623,7 +3624,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         onSelectProject={selectProject}
         onNewProject={newProject}
         onMoveToProject={(id, projectId) => updateConversation(id, (c) => ({ ...c, projectId }))}
-        newChatKey={newChatKey}
+        newChatKey={newChatKey} searchFor={searchFor}
         onSelect={openChat}
         onNew={() => openChat(null)}
         onNewIn={(projectId, dir) => {
@@ -4970,6 +4971,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         <CommandPalette
           key={quickSwitch ? "chats" : "all"}
           chatsOnly={quickSwitch}
+          onSearchInside={text => {
+            if (view === "settings") closeSettings();
+            else if (hideSidebar) toggleSidebar();
+            setSearchFor({ text });
+          }}
           commands={paletteCommands}
           onClose={() => setShowPalette(false)}
         />

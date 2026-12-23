@@ -13,6 +13,7 @@ interface Props {
   conversations: Conversation[];
   activeId: string | null;
   newChatKey?: number;
+  searchFor?: { text: string };
   routines: Routine[];
   streamingIds: string[];
   scheduledIds?: string[];
@@ -82,6 +83,7 @@ export default function Sidebar({
   conversations,
   activeId,
   newChatKey,
+  searchFor,
   routines,
   streamingIds,
   scheduledIds = [],
@@ -120,6 +122,11 @@ export default function Sidebar({
   const trigger = useRef<HTMLButtonElement | null>(null);
   const [query, setQuery] = useState("");
   useEffect(() => setQuery(""), [newChatKey]);
+  useEffect(() => {
+    if (!searchFor) return;
+    setQuery(searchFor.text);
+    searchRef.current?.focus();
+  }, [searchFor]);
   const [, setTick] = useState(0);
   const running = Object.keys(jobs).length > 0;
   useEffect(() => {
