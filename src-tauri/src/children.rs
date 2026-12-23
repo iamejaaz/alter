@@ -23,9 +23,18 @@ pub(crate) fn start_times(pids: &[u32]) -> Vec<(u32, String)> {
         .collect()
 }
 
+fn boot() -> &'static str {
+    static BOOT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    BOOT.get_or_init(|| start_times(&[1]).pop().map(|(_, start)| start).unwrap_or_default())
+}
+
+fn same_boot(body: &str) -> bool {
+    body.lines().find_map(|l| l.strip_prefix("boot\t")).is_none_or(|then| then == boot())
+}
+
 fn save(list: &[(u32, String)]) {
     if let Some(f) = file() {
-        let body: String = list.iter().map(|(p, s)| format!("{p}\t{s}\n")).collect();
+        let body: String = std::iter::once(format!("boot\t{}\n", boot())).chain(list.iter().map(|(p, s)| format!("{p}\t{s}\n"))).collect();
         let _ = std::fs::write(f, body);
     }
 }
@@ -114,7 +123,9 @@ pub fn sweep() {
             Some((p.parse().ok()?, s.to_string()))
         })
         .collect();
-    kill_list(&old);
+    if same_boot(&body) {
+        kill_list(&old);
+    }
     let _ = std::fs::remove_file(f);
 }
 
@@ -122,6 +133,13 @@ pub fn sweep() {
 mod tests {
     use super::*;
     use std::io::{BufRead, BufReader};
+
+    #[test]
+    fn a_list_from_before_a_restart_is_not_trusted() {
+        assert!(same_boot("12\tMon Dec  1 10:00:00 2025\n"));
+        assert!(same_boot(&format!("boot\t{}\n12\tx\n", boot())));
+        assert!(!same_boot("boot\tMon Jan  1 00:00:00 2001\n12\tx\n"));
+    }
 
     #[test]
     fn stop_kills_a_group_that_ignores_term() {
