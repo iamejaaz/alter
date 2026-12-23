@@ -235,6 +235,11 @@ export default function Sidebar({
       });
   }
   const flat: Section[] = rest.length ? [{ key: "recent", label: "Recent", items: rest }] : [];
+  const names = [...projects.map((p) => p.name), ...groups.filter((g) => !g.projectId).map((g) => g.label)].map((n) => n.trim().toLowerCase());
+  for (const g of groups) {
+    if (g.projectId || names.filter((n) => n === g.label.toLowerCase()).length < 2) continue;
+    g.label = g.folder!.replace(/\/+$/, "").split("/").slice(-2).join("/");
+  }
   const filled = groups.filter((g) => g.items.length);
   const grouped: Section[] = [...filled, ...(other.length ? [{ key: "other", label: "Other chats", items: other }] : [])];
   const chatSections = [
