@@ -158,6 +158,16 @@ export function connectionLabel(c: Connection) {
   return c.name && c.name !== provider ? `${c.name} · ${provider}` : provider;
 }
 
+export function connectionLabels(connections: Connection[]) {
+  const same = (c: Connection, label: (x: Connection) => string) => connections.some((x) => x !== c && label(x) === label(c));
+  const withModel = (c: Connection) => [connectionLabel(c), isLocalAgentUrl(c.baseUrl) ? "" : c.model].filter(Boolean).join(" · ");
+  return new Map(connections.map((c) => {
+    if (!same(c, connectionLabel)) return [c.id, connectionLabel(c)];
+    if (!same(c, withModel) || isLocalAgentUrl(c.baseUrl)) return [c.id, withModel(c)];
+    return [c.id, `${withModel(c)} · ${c.baseUrl.replace(/^https?:\/\//, "")}`];
+  }));
+}
+
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface Settings {

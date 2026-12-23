@@ -244,6 +244,7 @@ import { confirmDialog } from "./lib/confirm";
 import {
   Attachment,
   connectionLabel,
+  connectionLabels,
   Connection,
   Conversation,
   MemoryItem,
@@ -2959,6 +2960,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const tokenEstimate = useMemo(() => active ? estimateTokens(active.messages) : 0, [active?.messages]);
   const connections = settings.connections ?? [];
   const { available, logins, checkLogin } = useChatConnections(connections, view === "chat" || showUsage === "all");
+  const labels = connectionLabels(available);
   const currentConnectionId = active?.connectionId ?? settings.activeConnectionId;
   const missingConnection = !available.some(c => c.id === currentConnectionId);
   const usageConnection = connections.find(c => c.id === currentConnectionId);
@@ -3558,7 +3560,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     })),
     ...available.map((c) => ({
       id: `conn-${c.id}`,
-      label: connectionLabel(c),
+      label: labels.get(c.id)!,
       hint: c.id === settings.activeConnectionId ? "current" : undefined,
       section: "Connections",
       run: () => switchConnection(c.id),
@@ -4673,7 +4675,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   onChange={switchConnection}
                   title={missingConnection ? "This chat’s connection is unavailable. Choose another." : "Connection"}
                   options={[...(missingConnection ? [{ value: "", label: "Choose connection" }] : []), ...available.map((c) => ({
-                    value: c.id, label: connectionLabel(c),
+                    value: c.id, label: labels.get(c.id)!,
                   }))]}
                 />
                 </div>
