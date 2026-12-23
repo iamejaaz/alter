@@ -18,7 +18,7 @@ export default function ArtifactPanel({ artifact, onClose }: { artifact: Artifac
 
   return (
     <ResizablePane name="artifact" className="artifact-pane flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
-      <div className="flex items-center gap-1 h-12 px-2 shrink-0 border-b border-[var(--bd-soft)]">
+      <div className="flex items-center gap-1 h-[var(--header-height)] px-2 shrink-0 border-b border-[var(--bd-soft)]">
         <span className="artifact-title ml-2 min-w-0 flex-1 truncate text-sm font-medium text-[var(--txt)]">Preview</span>
         <div className="mr-auto flex rounded-lg bg-[var(--panel)] p-0.5">
           {(["preview", "code"] as const).map((v) => (

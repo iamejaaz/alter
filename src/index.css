@@ -409,7 +409,7 @@ textarea.composer-text {
   .browser-controls {
     flex-wrap: wrap;
     height: auto;
-    padding-block: 0.625rem 0.5rem;
+    padding-block: calc((var(--header-height) - 1px - 1.75rem) / 2) 0.5rem;
   }
   .browser-controls input {
     order: 1;

@@ -200,7 +200,7 @@ export default function ProjectPane({ cwd, onClose, onComment, scope, file, hidd
   const [session, setSession] = useState(0);
   return (
     <ResizablePane name="project" hidden={hidden} className="flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
-      <div className="flex h-12 shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2">
+      <div className="flex h-[var(--header-height)] shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2">
         <button className={action} aria-pressed={!shell} onClick={() => setShell(false)}>Changes</button>
         <button className={action} aria-pressed={shell} onClick={() => { setShell(true); if (!session) setSession(1); }}>Terminal</button>
         <div className="flex-1" />

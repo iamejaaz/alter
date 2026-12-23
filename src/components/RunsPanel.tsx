@@ -65,7 +65,7 @@ export default function RunsPanel({
     >
       <div
         {...separator} aria-label="Resize runs" className="pane-grip left-0 -translate-x-1/2" />
-      <div className="flex h-12 shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] pl-4 pr-2">
+      <div className="flex h-[var(--header-height)] shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] pl-4 pr-2">
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--txt)]">{routine.name}</span>
         <button
           onClick={onOpenRoutines}

@@ -188,7 +188,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
 
   return (
     <ResizablePane name="browser" className="browser-pane flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
-      <div className="browser-controls flex h-12 shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2">
+      <div className="browser-controls flex h-[var(--header-height)] shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2">
         <button className={nav} disabled={state !== "live"} onClick={() => void act("pane_navigate", { action: "back" })} title="Back" aria-label="Back">
           <span className="rotate-180"><IconChevronRight /></span>
         </button>
