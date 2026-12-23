@@ -18,7 +18,7 @@ A macOS desktop chat app built with Tauri 2: a Rust backend (`src-tauri/`) and a
 | `src-tauri/src/lib.rs` | Tauri commands (everything `invoke(...)` calls), the Claude Code and Codex process handling, chat file storage, tray, global shortcut, `setup` and the exit handler. Every new command must be added to `generate_handler!`. |
 | `src-tauri/src/bridge.rs` | The HTTP bridge on `127.0.0.1:8765` used by the extension, agent runs, `self_update`. Routes are listed in [bridge-and-extension.md](bridge-and-extension.md). |
 | `src-tauri/src/local_cli.rs` | Finds and signs in the `claude` and `codex` CLIs. |
-| `src-tauri/src/agent_browser.rs` | The browser agents drive: Playwright's Chromium on CDP port 9333, its own profile, closed after 5 idle minutes and on quit. |
+| `src-tauri/src/agent_browser.rs` | The browser agents drive: Playwright's Chromium on CDP port 9333, its own profile, closed after 2 idle minutes and on quit. |
 | `src-tauri/src/browser.rs`, `browser_pane.rs` | Browser tools for API models and the in app Browser pane, both attached to the agent browser. |
 | `src-tauri/src/peers.rs` | Registers Alter as a peer of Claude Code sessions so they can message each other. |
 | `src-tauri/src/updater.rs` | Auto update of the installed app (see Shipping). |
@@ -234,7 +234,7 @@ Each of these comes from a bug that already happened.
 **Processes**
 - Every long lived process goes through `own_group(...)` and `children::track(pid)`. Without it, quitting Alter leaves it running (a hidden browser kept running for days and blocked a Brave update).
 - In the extension bridge, use `spawn_browser_agent` for streaming agents, completions and final summaries. The per-run map supports Stop while Alter is open. The child tracker handles signals and next-start cleanup on Unix and assigns agents to the Windows job object. Run `node --test scripts/bridge-children.test.mjs` to check all five launch paths.
-- Use `stop_group` to shut down an Alter-owned CLI and the helpers in its process group. A helper can keep a chat's output pipe open after its parent exits. Keep warm Claude sessions alive between turns and use `close_claude` when discarding a session.
+- Use `stop_group` to shut down an Alter-owned CLI, the helpers in its process group and every command it started in another session. A helper can keep a chat's output pipe open after its parent exits. Keep warm Claude sessions alive between turns and use `close_claude` when discarding a session.
 - Anything started on demand must also stop on its own when idle (see `agent_browser::start_reaper`).
 - Don't start agents with the user's own browser. The agent browser is Playwright's Chromium.
 
