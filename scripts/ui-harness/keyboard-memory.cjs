@@ -52,7 +52,11 @@ const assert = require("node:assert/strict");
       await search.fill(q);
       await found.getByText("No matches.").waitFor();
     }
-    await search.press("Escape");
+    await search.fill("valueBetween");
+    await found.getByText("Weekly report draft").waitFor();
+    await search.press("Enter");
+    assert.equal(await page.getByRole("textbox", { name: "Find in chat" }).inputValue(), "valuebetween");
+    await page.getByRole("textbox", { name: "Find in chat" }).press("Escape");
     console.log("Passed #23 search preserves typed brackets and hides hidden messages");
     await button("Settings").click();
     await button("Memory").click();

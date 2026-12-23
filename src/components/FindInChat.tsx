@@ -1,4 +1,4 @@
-import { RefObject, useLayoutEffect, useState } from "react";
+import { RefObject, useEffect, useLayoutEffect, useState } from "react";
 import { IconArrowUp, IconClose, IconSearch } from "./Icons";
 
 function messageMatch(el: HTMLElement, term: string) {
@@ -25,12 +25,16 @@ function messageMatch(el: HTMLElement, term: string) {
   return found;
 }
 
-export default function FindInChat({ container, onSearch, onClose }: {
+export default function FindInChat({ container, onSearch, onClose, initial = "" }: {
+  initial?: string;
   container: RefObject<HTMLDivElement>;
   onSearch: () => void;
   onClose: () => void;
 }) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initial);
+  useEffect(() => {
+    if (initial) onSearch();
+  }, []);
   const [matches, setMatches] = useState<ReturnType<typeof messageMatch>>([]);
   const [index, setIndex] = useState(0);
   const count = matches.length;

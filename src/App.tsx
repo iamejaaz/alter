@@ -679,6 +679,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [showPalette, setShowPalette] = useState(false);
   const [quickSwitch, setQuickSwitch] = useState(false);
   const [finding, setFinding] = useState(false);
+  const findSeed = useRef("");
   const scrollPositions = useRef(new Map<string, { top: number; start: number }>());
   const [historyPage, setHistoryPage] = useState<{ chat: string; start: number }>();
   const recentChats = useRef<string[]>([]);
@@ -1255,7 +1256,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (prev === next) return;
     shownChatRef.current = draftKey;
     setArtifact(null);
-    setFinding(false);
+    setFinding(!!findSeed.current);
     const leaving = sideDrafts.current.has(prev) && conversations.find(c => c.id === prev);
     const draft = liveDraftRef.current;
     if (leaving && isSideDraft(leaving) && !draft.quote && !draft.input.trim() && !draft.attachments.length && !fileReads[prev]) {
@@ -3929,7 +3930,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             ? { behavior: "allow", updatedInput: ask.input }
             : { behavior: "deny", message: "Denied from paired device." })}
           onClose={() => setSharing(undefined)} />}
-        {finding && active && view === "chat" && <FindInChat container={scrollRef} onSearch={() => loadEarlier(0)} onClose={() => {
+        {finding && active && view === "chat" && <FindInChat key={findSeed.current} initial={findSeed.current} container={scrollRef} onSearch={() => loadEarlier(0)} onClose={() => {
+          findSeed.current = "";
           setFinding(false);
           composerRef.current?.focus({ preventScroll: true });
         }} />}
@@ -5134,7 +5136,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           chatsOnly={quickSwitch}
           findInside={q => conversations.flatMap(c => {
             const hint = hasWords(c.title, q) ? "" : messageSnippet(c, q);
-            return hint ? [{ id: `inside-${c.id}`, label: c.title, hint, section: "Messages", run: () => openChat(c.id) }] : [];
+            return hint ? [{ id: `inside-${c.id}`, label: c.title, hint, section: "Messages", run: () => {
+              findSeed.current = q;
+              openChat(c.id);
+              setFinding(true);
+            } }] : [];
           })}
           commands={paletteCommands}
           onClose={() => setShowPalette(false)}
