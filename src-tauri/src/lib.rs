@@ -123,6 +123,7 @@ mod updater;
 mod worktree;
 mod checkpoint;
 mod previews;
+mod plugins;
 #[cfg(unix)]
 mod children;
 #[cfg(windows)]
@@ -3995,6 +3996,9 @@ pub fn run() {
             browser_pane::pane_snapshot,
             browser_pane::pane_new_tab,
             browser_pane::pane_click,
+            plugins::plugin_install,
+            plugins::plugin_remove,
+            plugins::plugin_list,
             browser_pane::pane_stream,
             browser_pane::pane_stream_stop,
             browser_pane::pane_mouse,

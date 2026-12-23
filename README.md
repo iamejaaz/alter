@@ -32,6 +32,7 @@ Alter is a native desktop chat app built on Tauri, so it is a few MB and light o
 - File tools on an attached folder: tree, grep, read, write. Web search and page reading. Every step shows in the conversation as it happens.
 - Tool outputs are carried into later turns, so "now use that to…" works on every provider.
 - **Skills**: save reusable instructions in the app, or use your Claude Code skills from `~/.claude/skills` and `~/.claude/commands`. Both appear in the slash menu, so `/fix-issue 123` works inside Alter.
+- **Plugins**: add a set of skills on demand from a Git repository in **Settings → Plugins**. Paste the link, install, update or remove. See [plugins](docs/chat.md#plugins).
 
 ![Slash menu showing commands to pair Claude and Codex, hand off tasks and check usage](docs/slash.png)
 

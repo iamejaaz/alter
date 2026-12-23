@@ -14,6 +14,7 @@ import SkillsPage from "./SkillsPage";
 import SelectField from "./SelectField";
 import RoutinesPage from "./RoutinesPage";
 import ConnectorsPage from "./ConnectorsPage";
+import PluginsPage from "./PluginsPage";
 import MemoryImport from "./MemoryImport";
 import Row, { action, cancelAction, field, SettingsHeading } from "./SettingsRow";
 import ProjectsEditor from "./ProjectsEditor";
@@ -299,7 +300,7 @@ function LocalAgentCard({
 
 export type Theme = "system" | "light" | "dark";
 
-export type SettingsTab = "general" | "connections" | "projects" | "memory" | "support" | "extension" | "skills" | "routines" | "connectors";
+export type SettingsTab = "general" | "connections" | "projects" | "memory" | "support" | "extension" | "skills" | "routines" | "connectors" | "plugins";
 
 const NAV: { heading: string; items: { id: SettingsTab; label: string; icon: React.ReactNode }[] }[] = [
   {
@@ -324,6 +325,7 @@ const NAV: { heading: string; items: { id: SettingsTab; label: string; icon: Rea
       { id: "skills", label: "Skills", icon: <IconSparkles /> },
       { id: "routines", label: "Routines", icon: <IconClock /> },
       { id: "connectors", label: "Connectors", icon: <IconBlocks /> },
+      { id: "plugins", label: "Plugins", icon: <IconPuzzle /> },
     ],
   },
 ];
@@ -978,7 +980,7 @@ export default function SettingsPanel({ connectorProblems,
         </div>
         <div ref={content} className="flex-1 overflow-y-scroll">
           <div className="mx-auto max-w-3xl px-5 pb-12 min-[960px]:px-10">
-            {tab !== "skills" && tab !== "routines" && tab !== "connectors" && <div className="mb-2"><SettingsHeading>{title}</SettingsHeading></div>}
+            {tab !== "skills" && tab !== "routines" && tab !== "connectors" && tab !== "plugins" && <div className="mb-2"><SettingsHeading>{title}</SettingsHeading></div>}
 
             {tab === "general" && (
               <div>
@@ -1663,6 +1665,7 @@ export default function SettingsPanel({ connectorProblems,
             )}
 
             <SkillsPage active={tab === "skills"} embedded skills={skills} onChange={onSkillsChange} onBack={onClose} />
+            <PluginsPage active={tab === "plugins"} />
             <ConnectorsPage
               active={tab === "connectors"}
               connectors={draft.connectors ?? []}

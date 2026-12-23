@@ -195,6 +195,15 @@ Skills live in Settings, under Customize. The command palette (Cmd K, Open skill
   - Starters, installed only when that skill is missing, never overwriting your own copy: `frappectl`, `frappe-pr-deep-review`, `fix-issue`, `pr-description`, `demo-video`.
 - Every model sees them: Claude Code and Codex natively, HTTP models through `use_skill`.
 
+## Plugins
+
+Settings, Customize, Plugins adds skills on demand from a Git repository.
+
+- A plugin is a repository with a `skills` folder. Each folder inside it that holds a `SKILL.md` is one skill. An optional `.claude-plugin/plugin.json` gives the name, description and version shown in Settings, so a Claude Code plugin works as it is.
+- Paste the repository link and choose **Install**. Alter clones it into `plugins` in the app data folder and copies its skills to `~/.claude/skills`, where Claude Code, Codex and API models all find them. A private repository uses your own Git sign-in. Alter runs no script from the plugin.
+- A skill you already have under the same name is kept and the plugin's copy is skipped. Settings names the skipped skills.
+- **Update** fetches the newest version, replaces the plugin's skills and removes skills the plugin no longer has. **Remove** deletes the plugin and only the skills it installed.
+
 ## Projects and folders
 
 - A project has a name, a working folder and instructions. Only chats assigned to the project use its instructions. Switching to a chat outside the selected filter clears the filter. Matching folders also appear in the filtered list without inheriting instructions.
