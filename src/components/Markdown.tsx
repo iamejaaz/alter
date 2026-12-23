@@ -14,20 +14,35 @@ function tableText(table: HTMLTableElement) {
   ).join("\n");
 }
 
+const parsed = new Map<string, string>();
+const measures: (() => () => void)[] = [];
+
+function measureLater(read: () => () => void) {
+  if (measures.push(read) > 1) return;
+  requestAnimationFrame(() => measures.splice(0).map(run => run()).forEach(write => write()));
+}
+
 function Block({ raw, links, heading }: { raw: string; links: string; heading: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const expanded = useRef<Set<number>>(new Set());
+  const long = useRef<Set<number>>(new Set());
   const tableOffsets = useRef<number[]>([]);
 
   const html = useMemo(() => {
+    const key = links + raw;
+    const cached = parsed.get(key);
+    if (cached !== undefined) return cached;
     const tokens = marked.lexer(raw);
     Object.assign(tokens.links, JSON.parse(links));
-    return DOMPurify.sanitize(marked.parser(tokens), {
+    const clean = DOMPurify.sanitize(marked.parser(tokens), {
       USE_PROFILES: { html: true },
       FORBID_TAGS: ["style", "form", "button", "input", "select", "textarea", "dialog", "base", "link", "meta"],
       FORBID_ATTR: ["style", "autofocus", "contenteditable", "popover", "tabindex"],
       ALLOW_DATA_ATTR: false,
     });
+    if (parsed.size >= 4000) parsed.delete(parsed.keys().next().value!);
+    parsed.set(key, clean);
+    return clean;
   }, [raw, links]);
 
   useLayoutEffect(() => {
@@ -65,7 +80,7 @@ function Block({ raw, links, heading }: { raw: string; links: string; heading: b
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
-    try {
+    if (/\$|\\[([]/.test(raw)) try {
       const textNodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let node = textNodes.nextNode(); node; node = textNodes.nextNode()) {
         const value = node.nodeValue;
@@ -120,8 +135,12 @@ function Block({ raw, links, heading }: { raw: string; links: string; heading: b
         more.setAttribute("aria-expanded", String(!collapsed));
         more.textContent = collapsed ? "Show more" : "Show less";
       };
-      if (isOpen || el.scrollHeight > el.clientHeight + 4) box.append(more);
-      else el.classList.remove(limit);
+      if (isOpen || long.current.has(idx)) box.append(more);
+      else measureLater(() => {
+        if (!el.isConnected || el.scrollHeight <= el.clientHeight + 4) return () => el.classList.remove(limit);
+        long.current.add(idx);
+        return () => box.append(more);
+      });
     });
   }, [html]);
 

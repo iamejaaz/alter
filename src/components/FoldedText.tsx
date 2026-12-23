@@ -4,7 +4,8 @@ export default function FoldedText({ text }: { text: string }) {
   const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const body = root.current!.firstElementChild as HTMLElement;
-    root.current!.toggleAttribute("data-long", body.scrollHeight > 420);
+    const short = text.length < 250 && text.split("\n", 12).length < 12;
+    root.current!.toggleAttribute("data-long", !short && body.scrollHeight > 420);
   }, [text]);
   return (
     <div ref={root} className="folded-text">
