@@ -254,6 +254,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
 
   const wheel = useRef<{ x: number; y: number; dy: number; target: string } | null>(null);
   const scrolling = useRef(false);
+  const scrolled = useRef(0);
   const scroll = async (x: number, y: number, dy: number) => {
     if (!shot) return;
     wheel.current = { x, y, target: shot.target, dy: dy + (wheel.current?.target === shot.target ? wheel.current.dy : 0) };
@@ -262,9 +263,11 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     while (wheel.current) {
       const delta = wheel.current;
       wheel.current = null;
-      await act("pane_scroll", delta);
+      await invoke("pane_scroll", delta).catch(() => {});
     }
     scrolling.current = false;
+    window.clearTimeout(scrolled.current);
+    scrolled.current = window.setTimeout(() => afterInput.current?.(), 250);
   };
 
   const onKey = async (e: React.KeyboardEvent) => {
