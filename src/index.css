@@ -435,28 +435,6 @@ textarea.composer-text {
 .browser-pane {
   container-type: inline-size;
 }
-@container (max-width: 26rem) {
-  .browser-controls {
-    flex-wrap: wrap;
-    height: auto;
-    padding-block: calc((var(--header-height) - 1px - 1.75rem) / 2) 0.5rem;
-  }
-  .browser-controls input {
-    order: 1;
-    flex-basis: 100%;
-    margin: 0;
-  }
-  .browser-controls input + button {
-    margin-left: auto;
-  }
-}
-
-@container (max-width: 20rem) {
-  .browser-destination {
-    display: none;
-  }
-}
-
 .artifact-pane {
   container-type: inline-size;
 }

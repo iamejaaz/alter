@@ -75,6 +75,12 @@ fn find_tab(browser: &Browser, target: &str) -> Result<Arc<Tab>, String> {
 }
 
 #[tauri::command]
+pub async fn pane_close_tab(state: tauri::State<'_, PaneState>, target: String) -> Result<(), String> {
+    let r = tab(&state, &target).and_then(|t| t.close(false).map(|_| ()).map_err(|e| e.to_string()));
+    drop_on_error(&state, r)
+}
+
+#[tauri::command]
 pub async fn pane_new_tab(state: tauri::State<'_, PaneState>) -> Result<String, String> {
     let r = with_browser(&state, |browser| {
         browser.new_tab().map(|t| t.get_target_id().clone()).map_err(|e| e.to_string())

@@ -1,5 +1,5 @@
 import ResizablePane from "./ResizablePane";
-import { IconChevronRight, IconPlus, IconReload } from "./Icons";
+import { IconPlus, IconReload } from "./Icons";
 import PanelClose from "./PanelClose";
 import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
@@ -13,6 +13,22 @@ interface Shot {
   width: number;
   height: number;
 }
+
+const IconArrow = ({ back }: { back?: boolean }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <path d={back ? "M19 12H5m6-6-6 6 6 6" : "M5 12h14m-6-6 6 6-6 6"} />
+  </svg>
+);
+const IconX = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+    <path d="M6 6l12 12M18 6 6 18" />
+  </svg>
+);
+const IconExternal = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M14 4h6v6m0-6-9 9m-3-7H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" />
+  </svg>
+);
 
 const KEYS = new Set(["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Delete", "PageUp", "PageDown", "Home", "End"]);
 
@@ -150,6 +166,16 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     afterInput.current?.();
   };
 
+  const closeTab = async (id: string) => {
+    try {
+      await invoke("pane_close_tab", { target: id });
+      if (selected.current === id) selected.current = null;
+      afterInput.current?.();
+    } catch (e) {
+      setActError({ message: String(e) });
+    }
+  };
+
   const createTab = async () => {
     setCreating(true);
     try {
@@ -263,76 +289,96 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
 
   return (
     <ResizablePane name="browser" className="browser-pane flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
-      <div className="browser-controls flex h-[var(--header-height)] shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2">
+      <div className="flex h-[var(--header-height)] shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2">
+        <div role="group" aria-label="Browser tabs" className="flex min-w-0 flex-1 items-center gap-1">
+          {state === "live" && shot && (
+            <>
+              <div className="flex min-w-0 gap-1 overflow-x-auto">
+                {shot.tabs.map(tab => {
+                  const active = tab.id === shot.target;
+                  const label = tab.url === "about:blank" ? "New tab" : tab.title || tab.url || "Untitled";
+                  return (
+                    <div
+                      key={tab.id}
+                      className={`group flex h-7 max-w-44 min-w-0 shrink-0 items-center rounded-md border text-xs hover:bg-[var(--panel-2)] ${active ? "border-[var(--bd)] bg-[var(--panel-2)] text-[var(--txt)]" : "border-transparent text-[var(--txt-dim)]"}`}
+                    >
+                      <button
+                        ref={active ? activeTab : undefined}
+                        aria-pressed={active}
+                        title={tab.url}
+                        onClick={() => selectTab(tab.id)}
+                        className="h-full min-w-0 truncate pl-2.5 pr-1"
+                      >
+                        {label}
+                      </button>
+                      {shot.tabs.length > 1 && (
+                        <button
+                          aria-label={`Close tab ${label}`}
+                          title="Close tab"
+                          onClick={() => void closeTab(tab.id)}
+                          className={`mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--txt-faint)] hover:bg-[var(--panel)] hover:text-[var(--txt)] [&_svg]:h-3 [&_svg]:w-3 ${active ? "" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}`}
+                        >
+                          <IconX />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <button className={`${nav} shrink-0`} aria-label="Open new tab" title="Open new tab" disabled={creating} onClick={() => void createTab()}>
+                <IconPlus />
+              </button>
+            </>
+          )}
+        </div>
+        <PanelClose onClose={onClose} label="Close browser pane" hint="Close the browser. If a chat is still running, it closes when the chat is done." />
+      </div>
+      <div className="flex shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2 py-1.5">
         <button className={nav} disabled={state !== "live"} onClick={() => void act("pane_navigate", { action: "back" })} title="Back" aria-label="Back">
-          <span className="rotate-180"><IconChevronRight /></span>
+          <IconArrow back />
         </button>
         <button className={nav} disabled={state !== "live"} onClick={() => void act("pane_navigate", { action: "forward" })} title="Forward" aria-label="Forward">
-          <IconChevronRight />
+          <IconArrow />
         </button>
         <button className={nav} disabled={state !== "live"} onClick={() => void act("pane_navigate", { action: "reload" })} title="Reload" aria-label="Reload">
           <IconReload />
         </button>
-        <input
-          ref={addressRef}
-          value={address}
-          disabled={state !== "live"}
-          onFocus={(e) => {
-            if (shot) selected.current = shot.target;
-            setEditing(true);
-            e.target.select();
-          }}
-          onBlur={() => setEditing(false)}
-          onChange={(e) => setAddress(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.currentTarget.blur();
-            } else if (e.key === "Enter" && address.trim()) {
-              void act("pane_navigate", { action: "open", url: address });
-              (e.target as HTMLInputElement).blur();
-            }
-          }}
-          aria-label="Browser address"
-          placeholder="Search or enter address"
-          className="mx-1 h-7 min-w-0 flex-1 rounded-md border border-[var(--bd)] bg-[var(--input)] px-2 text-[0.8125rem] text-[var(--txt)] focus:border-[var(--txt-faint)] focus:outline-none"
-        />
-        <button
-          disabled={!shot || !/^https?:/.test(shot.url)}
-          onClick={() => shot && void act("open_external", { url: shot.url })}
-          className="h-7 rounded-md px-2 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] disabled:opacity-50"
-          aria-label="Open in browser"
-          title="Open this page in your default browser. The agent keeps using its own browser."
-        >
-          Open<span className="browser-destination"> in browser</span>
-        </button>
-        <PanelClose onClose={onClose} label="Close browser pane" hint="Close the browser. If a chat is still running, it closes when the chat is done." />
-      </div>
-      {state === "live" && shot && (
-        <div role="group" aria-label="Browser tabs" className="flex shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2 py-1">
-          <div className="flex min-w-0 gap-1 overflow-x-auto">
-            {shot.tabs.map(tab => {
-              const active = tab.id === shot.target;
-              const label = tab.url === "about:blank" ? "New tab" : tab.title || tab.url || "Untitled";
-              return (
-                <button
-                  key={tab.id}
-                  ref={active ? activeTab : undefined}
-                  aria-pressed={active}
-                  title={tab.url}
-                  onClick={() => selectTab(tab.id)}
-                  className={`h-7 max-w-40 shrink-0 truncate rounded-md px-2 text-xs hover:bg-[var(--panel-2)] ${active ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-          <button className={`${nav} shrink-0`} aria-label="Open new tab" title="Open new tab" disabled={creating} onClick={() => void createTab()}>
-            <IconPlus />
+        <div className="relative ml-1 min-w-0 flex-1">
+          <input
+            ref={addressRef}
+            value={address}
+            disabled={state !== "live"}
+            onFocus={(e) => {
+              if (shot) selected.current = shot.target;
+              setEditing(true);
+              e.target.select();
+            }}
+            onBlur={() => setEditing(false)}
+            onChange={(e) => setAddress(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.currentTarget.blur();
+              } else if (e.key === "Enter" && address.trim()) {
+                void act("pane_navigate", { action: "open", url: address });
+                (e.target as HTMLInputElement).blur();
+              }
+            }}
+            aria-label="Browser address"
+            placeholder="Search or enter address"
+            className={`h-7 w-full min-w-0 rounded-md bg-[var(--panel)] pl-8 pr-8 text-[0.8125rem] text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none focus:ring-1 focus:ring-[var(--txt-faint)] ${editing ? "" : "truncate text-center"}`}
+          />
+          <button
+            disabled={!shot || !/^https?:/.test(shot.url)}
+            onClick={() => shot && void act("open_external", { url: shot.url })}
+            className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] disabled:opacity-40 [&_svg]:h-3.5 [&_svg]:w-3.5"
+            aria-label="Open in browser"
+            title="Open this page in your default browser. The agent keeps using its own browser."
+          >
+            <IconExternal />
           </button>
         </div>
-      )}
+      </div>
       <div ref={viewRef} className="relative min-h-0 flex-1 overflow-auto bg-[var(--panel)]">
         {state === "live" && shot && (
           <div

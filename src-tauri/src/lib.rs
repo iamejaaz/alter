@@ -4040,6 +4040,7 @@ pub fn run() {
             project_terminal::terminal_close,
             browser_pane::pane_snapshot,
             browser_pane::pane_new_tab,
+            browser_pane::pane_close_tab,
             browser_pane::pane_click,
             plugins::plugin_install,
             plugins::plugin_remove,
