@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
+import { useDialogFocus } from "../lib/dialogFocus";
 import { invoke } from "@tauri-apps/api/core";
 import { homeDir, join } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -52,17 +53,8 @@ export default function SkillsPage({ active, skills, onChange, onBack, embedded 
   useReturnFocus(editing);
   useHeldForm("skill", dirty && { editing, now: { name, description, instructions }, start });
   const [found, setFound] = useState<Found[] | null>(null);
-  useEffect(() => {
-    if (!active || !found) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      setFound(null);
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [active, found]);
+  const box = useRef<HTMLDivElement>(null);
+  useDialogFocus(box, active && !!found, () => setFound(null));
   const [picked, setPicked] = useState<string[]>([]);
   const [note, setNote] = useState<string | null>(null);
 
@@ -236,7 +228,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, embedded 
 
   const picker = found && (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60" onClick={() => setFound(null)}>
-      <div className="flex max-h-[80vh] w-[520px] max-w-[92vw] flex-col rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <div ref={box} role="dialog" aria-modal="true" aria-label="Import from Claude Code" className="flex max-h-[80vh] w-[520px] max-w-[92vw] flex-col rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="px-5 pt-4">
           <h2 className="text-sm font-semibold text-[var(--txt)]">Import from Claude Code</h2>
           <p className="mt-0.5 text-[0.8125rem] text-[var(--txt-dim)]">

@@ -2,7 +2,8 @@ import { cancelAction } from "./SettingsRow";
 import PanelClose from "./PanelClose";
 import { IconClose } from "./Icons";
 import CopyButton from "./CopyButton";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { useDialogFocus } from "../lib/dialogFocus";
 
 const PROMPT = `I am moving to another assistant and want to take my context with me. List everything you have stored or learned about me from our past conversations.
 
@@ -48,35 +49,7 @@ interface Props {
 export default function MemoryImport({ existing, onImport, onClose }: Props) {
   const [raw, setRaw] = useState("");
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement;
-    box.current?.querySelector<HTMLElement>("textarea")?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && ["n", "k", "p"].includes(e.key.toLowerCase())) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        return;
-      }
-      if (e.key === "Tab") {
-        const items = [...(box.current?.querySelectorAll<HTMLElement>("button:not(:disabled), textarea") ?? [])];
-        if (!items.length) return;
-        const at = items.indexOf(document.activeElement as HTMLElement);
-        const next = at < 0 ? 0 : (at + (e.shiftKey ? -1 : 1) + items.length) % items.length;
-        e.preventDefault();
-        items[next].focus();
-        return;
-      }
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
-    };
-  }, [onClose]);
+  useDialogFocus(box, true, onClose);
   const [dropped, setDropped] = useState<string[]>([]);
   const found = useMemo(() => parseMemories(raw, existing), [raw, existing]);
   const items = found.filter((t) => !dropped.includes(t));
