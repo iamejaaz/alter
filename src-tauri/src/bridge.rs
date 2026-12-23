@@ -619,7 +619,7 @@ fn spawn_browser_agent(cmd: std::process::Command) -> std::io::Result<std::proce
     Ok(child)
 }
 
-fn wrap_up(session_id: &str, model: Option<&str>) -> Result<String, String> {
+fn wrap_up(session_id: &str, model: Option<&str>, running: &Mutex<std::collections::HashMap<String, u32>>, run_id: &str) -> Result<String, String> {
     let mut cmd = crate::agent_cmd(crate::local_cli::claude_bin());
     cmd.arg("-p")
         .arg("Your tool budget is exhausted. Do NOT call any tool. Write the final answer now, in the required format, from what you already found — say plainly which parts are unverified.")
@@ -643,8 +643,13 @@ fn wrap_up(session_id: &str, model: Option<&str>) -> Result<String, String> {
         cmd.current_dir(&dir);
     }
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-    let out = spawn_browser_agent(cmd).and_then(|child| child.wait_with_output()).map_err(|e| e.to_string())?;
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+    let child = spawn_browser_agent(cmd).map_err(|e| e.to_string())?;
+    let agent = running.lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.to_string(), child.id());
+    let out = child.wait_with_output();
+    if let Some(agent) = agent {
+        running.lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.to_string(), agent);
+    }
+    let v: serde_json::Value = serde_json::from_slice(&out.map_err(|e| e.to_string())?.stdout).map_err(|e| e.to_string())?;
     Ok(v["result"].as_str().unwrap_or("").to_string())
 }
 
@@ -854,7 +859,7 @@ fn spawn_agent_run(
                         let sid = progress.lock().unwrap_or_else(|e| e.into_inner()).get(&run_id).and_then(|p| p.session_id.clone());
                         if capped && sid.is_some() {
                             push_step(&progress, &run_id, "Budget reached — writing the verdict from what it has".to_string());
-                            match wrap_up(sid.as_deref().unwrap_or(""), model.as_deref()) {
+                            match wrap_up(sid.as_deref().unwrap_or(""), model.as_deref(), &running, &run_id) {
                                 Ok(text) if !text.trim().is_empty() => finish_progress(&progress, &run_id, Some(text), None),
                                 _ => finish_progress(&progress, &run_id, None, Some("ran out of steps before reaching a verdict — try again".to_string())),
                             }
@@ -2329,12 +2334,7 @@ pub fn kill_all_agents(app: &AppHandle) {
 
 fn kill_group(pid: u32) {
     #[cfg(unix)]
-    {
-        let _ = std::process::Command::new("kill")
-            .arg("-TERM")
-            .arg(format!("-{pid}"))
-            .output();
-    }
+    std::thread::spawn(move || crate::children::stop(pid));
     #[cfg(not(unix))]
     {
         let _ = std::process::Command::new("taskkill")

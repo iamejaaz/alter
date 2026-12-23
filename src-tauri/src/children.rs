@@ -92,6 +92,11 @@ fn kill_list(list: &[(u32, String)]) {
     }
 }
 
+pub fn stop(pid: u32) {
+    let entry: Vec<(u32, String)> = TRACKED.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|(p, _)| *p == pid).cloned().collect();
+    kill_list(&entry);
+}
+
 pub fn kill_all() {
     let mut list = TRACKED.lock().unwrap_or_else(|e| e.into_inner());
     kill_list(&list);
@@ -111,4 +116,22 @@ pub fn sweep() {
         .collect();
     kill_list(&old);
     let _ = std::fs::remove_file(f);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader};
+
+    #[test]
+    fn stop_kills_a_group_that_ignores_term() {
+        let mut cmd = crate::own_group(std::process::Command::new("/bin/sh"));
+        let mut child = cmd.args(["-c", "trap '' TERM; echo ready; sleep 300"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut ready = String::new();
+        BufReader::new(child.stdout.take().unwrap()).read_line(&mut ready).unwrap();
+        TRACKED.lock().unwrap().extend(start_times(&[child.id()]));
+        stop(child.id());
+        assert!(!child.wait().unwrap().success());
+        assert!(!group_left(child.id()));
+    }
 }
