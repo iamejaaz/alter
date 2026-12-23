@@ -201,12 +201,14 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
         </p>
       )}
       <p className="text-sm text-[var(--txt)]">{q.question}</p>
+      {q.multiSelect && <p className="text-xs text-[var(--txt-faint)]">Choose one or more</p>}
       <div className="mt-1.5 flex min-h-20 flex-col gap-1 overflow-y-auto overscroll-contain [&>*]:shrink-0">
         {q.options.map((o) => {
           const on = (picked[q.question] ?? []).includes(o.label);
           return (
             <button
               key={o.label}
+              aria-pressed={on}
               onClick={() => {
                 const cur = picked[q.question] ?? [];
                 const next = { ...picked, [q.question]: q.multiSelect ? (on ? cur.filter((x) => x !== o.label) : [...cur, o.label]) : [o.label] };
@@ -214,13 +216,14 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
                 if (q.multiSelect) return;
                 const typed = { ...other, [q.question]: "" };
                 setOther(typed);
+                if (last && qs.length > 1) return;
                 advance(next, typed);
               }}
               className={`rounded-md border px-2.5 py-1.5 text-left text-[0.8125rem] transition-colors ${
                 on ? "border-[var(--txt-dim)] bg-[var(--panel-2)] text-[var(--txt)]" : "border-[var(--bd-soft)] text-[var(--txt)] hover:bg-[var(--panel-2)]"
               }`}
             >
-              {o.label}
+              {on && <span aria-hidden="true">✓ </span>}{o.label}
               {o.description && <span className="block text-xs text-[var(--txt-faint)]">{o.description}</span>}
             </button>
           );
@@ -242,7 +245,7 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <button className={primary} disabled={!value(q.question)} onClick={() => advance()}>
-          {last ? "Send answer" : "Next"}
+          {last ? qs.length > 1 ? "Send answers" : "Send answer" : "Next"}
         </button>
         {at > 0 && (
           <button className={plain} onClick={() => setAt(at - 1)}>
