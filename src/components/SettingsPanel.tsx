@@ -908,7 +908,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
       <aside className="flex w-[clamp(200px,25vw,256px)] shrink-0 flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
         <div data-tauri-drag-region className="h-12 shrink-0" />
         <nav className="flex-1 overflow-y-auto px-2 pb-3">
-          {NAV.filter((g) => g.heading !== "Agents" || draft.frappeTools).map((g) => (
+          {NAV.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== "support" || draft.frappeTools) })).map((g) => (
             <div key={g.heading}>
               <p className="px-2 pt-3 pb-1 text-xs font-medium text-[var(--txt-dim)]">{g.heading}</p>
               <div className="space-y-0.5">
@@ -1030,9 +1030,10 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   title="Your browser"
                   desc={
                     <>
-                      Lets Claude and Codex chats read and click pages in your own Brave or Chrome, where you are already signed in. They only use tabs in the "Alter" tab group: tabs they open, or a tab you share from the Alter extension button. Needs the Alter extension, from the extension folder of this app's repository.
+                      Lets Claude and Codex chats read and click pages in your own Brave or Chrome, where you are already signed in. They only use tabs in the "Alter" tab group: tabs they open, or a tab you share from the Alter extension button.
                       <span className={`mt-1 block ${tabsLinked ? "text-green-400" : "text-[var(--txt-faint)]"}`}>
-                        {tabsLinked ? "Extension connected." : "Extension not connected. Open Brave or Chrome with the Alter extension turned on."}
+                        {tabsLinked ? "Extension connected." : "Extension not connected."}
+                        {!tabsLinked && <button onClick={() => setTab("extension")} className="ml-1 text-[var(--txt)] underline">Set up the extension</button>}
                       </span>
                     </>
                   }
@@ -1073,7 +1074,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                 />
                 <Row
                   title="Frappe developer tools"
-                  desc="For people who work on Frappe itself: the support agent, the browser extension, repro benches and the Frappe skills."
+                  desc="For people who work on Frappe itself: the support agent, the review bot, repro benches and the Frappe skills."
                   control={<Switch title="Frappe developer tools" on={!!draft.frappeTools} onChange={() => setDraft({ ...draft, frappeTools: !draft.frappeTools })} />}
                 />
                 {draft.frappeTools && (
@@ -1472,12 +1473,16 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
             {tab === "extension" && (
               <div>
                 <p className="pb-1 text-[0.8125rem] text-[var(--txt-dim)]">
-                  The extension adds Review with Alter on GitHub and the support panel on Helpdesk. It talks to this app over 127.0.0.1 with a pairing token, so no keys ever reach the browser.
+                  The extension lets chats use tabs you share and adds Alter to web pages. It talks to this app over 127.0.0.1 with a pairing token, so no keys ever reach the browser.
                 </p>
                 {bridge ? (
                   <Row
                     title="Pair the extension"
-                    desc={`Load the extension folder in Chrome at chrome://extensions with Developer mode on, open its settings from the toolbar icon, then paste this token and save. Bridge on localhost:${bridge.port}.`}
+                    desc={
+                      <>
+                        Download <button onClick={() => void invoke("open_external", { url: "https://github.com/iamejaaz/alter/archive/refs/heads/master.zip" })} className="text-[var(--txt)] underline">Alter from GitHub</button> and unzip it. In Brave or Chrome, open chrome://extensions, turn on Developer mode and choose Load unpacked, then pick the extension folder. Open its settings from the toolbar icon, then paste this token and save. Bridge on localhost:{bridge.port}.
+                      </>
+                    }
                   >
                     <div className="flex items-center gap-2">
                       <code className="min-w-0 flex-1 select-all truncate rounded-lg border border-transparent bg-[var(--input)] px-2.5 py-1.5 font-mono text-xs leading-5 text-[var(--txt-dim)]">{bridge.token}</code>
@@ -1487,7 +1492,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                 ) : (
                   <Row title="Pair the extension" desc="The bridge only runs inside the desktop app." />
                 )}
-                <Row
+                {draft.frappeTools && <Row
                   title="Review bot"
                   desc="Reviews can also be posted by a bot account through the repo's post-review workflow. Leave it empty to post only as yourself."
                 >
@@ -1505,7 +1510,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     placeholder="empty = every repo the bot reviewed"
                     className={`${field} mt-1 font-mono`}
                   />
-                </Row>
+                </Row>}
               </div>
             )}
 
