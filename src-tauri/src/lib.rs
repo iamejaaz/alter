@@ -4171,6 +4171,7 @@ pub fn run() {
                     _ = hup.recv() => {}
                 }
                 project_terminal::stop();
+                peers::stop();
                 children::kill_all();
                 std::process::exit(0);
             });
