@@ -4404,7 +4404,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     <button
                       onClick={() => updateConversation(active.id, (c) => ({ ...c, plan: undefined }))}
                       className={compactAction}
-                      title="Hide the plan"
+                      title="Remove this plan"
                     >
                       <IconClose />
                     </button>
