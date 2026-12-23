@@ -2,7 +2,7 @@ import ResizablePane from "./ResizablePane";
 import { IconChevronRight, IconPlus, IconReload } from "./Icons";
 import PanelClose from "./PanelClose";
 import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 interface Shot {
   target: string;
@@ -34,6 +34,8 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const [creating, setCreating] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
   const viewRef = useRef<HTMLDivElement>(null);
+  const streaming = useRef("");
+  const size = useRef<number[] | null>(null);
 
   useEffect(() => {
     let timer: number | undefined;
@@ -53,7 +55,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
       try {
         const target = selected.current;
         const view = viewRef.current;
-        const s = await invoke<Shot>("pane_snapshot", { selected: target, width: view?.clientWidth, height: view?.clientHeight, scale: window.devicePixelRatio });
+        const s = await invoke<Shot>("pane_snapshot", { selected: target, width: view?.clientWidth, height: view?.clientHeight, scale: window.devicePixelRatio, image: !streaming.current });
         if (closed || target !== selected.current) return;
         if (target && target !== s.target) {
           selected.current = null;
@@ -99,6 +101,39 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (!editing && shot) setAddress(shot.url === "about:blank" ? "" : shot.url);
   }, [shot, editing]);
+
+  const target = state === "live" ? shot?.target : undefined;
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!target || !view) return;
+    let closed = false;
+    let timer: number | undefined;
+    const start = () => {
+      const frames = new Channel<string>();
+      frames.onmessage = frame => {
+        if (closed || !imgRef.current) return;
+        streaming.current = target;
+        imgRef.current.src = `data:image/jpeg;base64,${frame}`;
+      };
+      invoke<number[]>("pane_stream", { target, width: view.clientWidth, height: view.clientHeight, scale: window.devicePixelRatio, frames })
+        .then(page => { if (!closed) size.current = page; })
+        .catch(() => {});
+    };
+    start();
+    const resized = new ResizeObserver(() => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(start, 150);
+    });
+    resized.observe(view);
+    return () => {
+      closed = true;
+      streaming.current = "";
+      size.current = null;
+      window.clearTimeout(timer);
+      resized.disconnect();
+      void invoke("pane_stream_stop").catch(() => {});
+    };
+  }, [target]);
 
   useEffect(() => {
     activeTab.current?.scrollIntoView({ inline: "nearest", block: "nearest" });
@@ -148,8 +183,37 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
 
   const point = (e: { clientX: number; clientY: number }) => {
     const r = imgRef.current?.getBoundingClientRect();
-    if (!r?.width || !r.height || !shot?.width || !shot.height) return null;
-    return { x: ((e.clientX - r.left) / r.width) * shot.width, y: ((e.clientY - r.top) / r.height) * shot.height };
+    const [width, height] = size.current ?? [shot?.width, shot?.height];
+    if (!r?.width || !r.height || !width || !height) return null;
+    return { x: ((e.clientX - r.left) / r.width) * width, y: ((e.clientY - r.top) / r.height) * height };
+  };
+
+  const moves = useRef<{ x: number; y: number; buttons: number } | null>(null);
+  const moving = useRef(false);
+  const cursorAt = useRef(0);
+  const move = async (x: number, y: number, buttons: number) => {
+    const page = shot?.target;
+    if (!page) return;
+    moves.current = { x, y, buttons };
+    if (moving.current) return;
+    moving.current = true;
+    while (moves.current) {
+      const next = moves.current;
+      moves.current = null;
+      await invoke("pane_mouse", { target: page, kind: "move", clicks: 0, ...next }).catch(() => {});
+      if (!next.buttons && performance.now() - cursorAt.current > 80) {
+        cursorAt.current = performance.now();
+        const cursor = await invoke<string>("pane_cursor", { target: page, x: next.x, y: next.y }).catch(() => "");
+        if (cursor && imgRef.current) imgRef.current.style.cursor = cursor;
+      }
+    }
+    moving.current = false;
+  };
+  const press = (kind: "down" | "up", e: React.PointerEvent) => {
+    const p = point(e);
+    if (!p || e.button !== 0) return;
+    moves.current = null;
+    void act("pane_mouse", { kind, ...p, buttons: kind === "down" ? 1 : 0, clicks: Math.max(1, e.detail) });
   };
 
   const wheel = useRef<{ x: number; y: number; dy: number; target: string } | null>(null);
@@ -168,6 +232,14 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   };
 
   const onKey = async (e: React.KeyboardEvent) => {
+    if ((e.metaKey || e.ctrlKey) && ["c", "a"].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      const all = e.key.toLowerCase() === "a";
+      const text = await invoke<string>("pane_selection", { target: shot?.target, all }).catch(() => "");
+      if (text) void navigator.clipboard.writeText(text).catch(() => {});
+      if (all) afterInput.current?.();
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v") {
       e.preventDefault();
       const text = await navigator.clipboard.readText().catch(() => "");
@@ -278,11 +350,16 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
               src={`data:image/jpeg;base64,${shot.image}`}
               alt={shot.title || "Agent browser"}
               draggable={false}
-              onClick={(e) => {
+              onPointerDown={(e) => {
                 e.currentTarget.parentElement?.focus({ preventScroll: true });
-                const p = point(e);
-                if (p) void act("pane_click", p);
+                e.currentTarget.setPointerCapture(e.pointerId);
+                press("down", e);
               }}
+              onPointerMove={(e) => {
+                const p = point(e);
+                if (p) void move(p.x, p.y, e.buttons & 1);
+              }}
+              onPointerUp={(e) => press("up", e)}
               className="block w-full cursor-default select-none"
             />
           </div>
@@ -308,7 +385,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         {state === "error" && <p className="p-6 text-center text-sm text-[var(--danger)]">{error}</p>}
       </div>
       <p className={`shrink-0 border-t border-[var(--bd-soft)] px-3 py-1.5 text-xs ${actError ? "text-[var(--danger)]" : "text-[var(--txt-faint)]"}`}>
-        {actError?.message || (state === "live" ? "Click the page to type or scroll. Shift + Tab returns to the toolbar." : "Live view of the agent browser.")}
+        {actError?.message || (state === "live" ? "Click the page to type, select or scroll. Shift + Tab returns to the toolbar." : "Live view of the agent browser.")}
         {actError?.address && state === "live" && (
           <button
             className="ml-2 text-[var(--txt)] underline"

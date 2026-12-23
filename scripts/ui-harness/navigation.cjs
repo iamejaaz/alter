@@ -500,9 +500,10 @@ const assert = require("node:assert/strict");
           window.browserTabs.push({ id: "blank", title: "", url: "about:blank" });
           return "blank";
         }
-        if (["agent_browser_open", "pane_navigate", "pane_click", "pane_type", "pane_key"].includes(cmd)) {
+        if (["agent_browser_open", "pane_navigate", "pane_mouse", "pane_type", "pane_key"].includes(cmd)) {
           if (cmd === "pane_navigate" && args.url === "localhost:3001/dashboard/new") throw new Error("Could not navigate to this page");
-          if (cmd === "pane_click") await new Promise(resolve => setTimeout(resolve, 100));
+          if (args.kind === "move") return;
+          if (args.kind === "down") await new Promise(resolve => setTimeout(resolve, 100));
           window.browserActions.push([cmd, args]);
           return;
         }
@@ -524,13 +525,13 @@ const assert = require("node:assert/strict");
     await page.getByAltText("Local preview").click();
     await page.keyboard.type("abc");
     await page.keyboard.press("Enter");
-    await page.waitForFunction(() => window.browserActions.length >= 7);
+    await page.waitForFunction(() => window.browserActions.length >= 8);
     const actions = await page.evaluate(() => window.browserActions);
     assert.deepEqual(actions[0], ["agent_browser_open", { embedded: true }]);
     assert.deepEqual(actions[1], ["pane_navigate", { target: "preview", action: "open", url: "localhost:3000" }]);
-    assert.equal(actions[2][0], "pane_click");
+    assert.deepEqual(actions.slice(2, 4).map(([cmd, args]) => [cmd, args.kind, args.buttons]), [["pane_mouse", "down", 1], ["pane_mouse", "up", 0]]);
     assert.ok(actions.slice(2).every(([, args]) => args.target === "preview"));
-    assert.deepEqual(actions.slice(3).map(([, args]) => args.text ?? args.key), ["a", "b", "c", "Enter"]);
+    assert.deepEqual(actions.slice(4).map(([, args]) => args.text ?? args.key), ["a", "b", "c", "Enter"]);
     await page.evaluate(() => {
       const bridge = window.__TAURI_INTERNALS__;
       const invoke = bridge.invoke.bind(bridge);
@@ -538,7 +539,7 @@ const assert = require("node:assert/strict");
       window.previewFrames = 0;
       window.previewClicks = 0;
       bridge.invoke = async (cmd, args) => {
-        if (cmd === "pane_click") window.previewClicks++;
+        if (cmd === "pane_mouse" && args.kind === "down") window.previewClicks++;
         if (cmd !== "pane_snapshot") return invoke(cmd, args);
         const frame = ++window.previewFrames;
         if (frame === 1) await new Promise(resolve => { window.finishOldFrame = resolve; });
@@ -549,7 +550,7 @@ const assert = require("node:assert/strict");
     await button("Reload").click();
     await page.waitForFunction(() => !!window.finishOldFrame);
     await page.getByAltText("Local preview").click();
-    await page.waitForFunction(() => window.previewClicks === 1 && window.browserActions.at(-1)[0] === "pane_click");
+    await page.waitForFunction(() => window.previewClicks === 1 && window.browserActions.at(-1)[0] === "pane_mouse");
     assert.equal(await page.evaluate(() => window.previewFrames), 1);
     await page.evaluate(() => window.finishOldFrame());
     await page.getByAltText("Dialog open").waitFor({ timeout: 700 });

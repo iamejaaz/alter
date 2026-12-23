@@ -1,4 +1,5 @@
 use headless_chrome::browser::tab::point::Point;
+use headless_chrome::protocol::cdp::types::Event;
 use headless_chrome::protocol::cdp::{Emulation, Input, Page};
 use headless_chrome::{Browser, Tab};
 use std::sync::{Arc, Mutex};
@@ -132,6 +133,7 @@ pub async fn pane_snapshot(
     width: Option<f64>,
     height: Option<f64>,
     scale: Option<f64>,
+    image: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     static FOLLOW: std::sync::LazyLock<Mutex<Follow>> = std::sync::LazyLock::new(Default::default);
     let r = (|| {
@@ -142,10 +144,12 @@ pub async fn pane_snapshot(
                 .ok_or("The agent browser has no open tab.")?;
             Ok((find_tab(browser, &target)?, tabs))
         })?;
-        let size = fit_page(&t, width, height, scale)?;
-        let img = t
-            .capture_screenshot(Page::CaptureScreenshotFormatOption::Jpeg, Some(70), None, true)
-            .map_err(|e| e.to_string())?;
+        let (size, img) = if image == Some(false) {
+            (page_size(&t), Vec::new())
+        } else {
+            let size = fit_page(&t, width, height, scale)?;
+            (size, t.capture_screenshot(Page::CaptureScreenshotFormatOption::Jpeg, Some(70), None, true).map_err(|e| e.to_string())?)
+        };
         Ok(serde_json::json!({
             "target": t.get_target_id(),
             "tabs": tabs,
@@ -157,6 +161,122 @@ pub async fn pane_snapshot(
         }))
     })();
     drop_on_error(&state, r)
+}
+
+type Listener = std::sync::Weak<dyn headless_chrome::browser::tab::EventListener<Event> + Send + Sync>;
+static STREAM: Mutex<Option<(Arc<Tab>, Listener)>> = Mutex::new(None);
+
+fn stop_stream() {
+    if let Some((tab, listener)) = STREAM.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = tab.remove_event_listener(&listener);
+        let _ = tab.stop_screencast();
+    }
+}
+
+fn start_stream(tab: Arc<Tab>, width: u32, height: u32, send: impl Fn(String) + Send + Sync + 'static) -> Result<(), String> {
+    stop_stream();
+    let (acks, pending) = std::sync::mpsc::channel::<u32>();
+    let acks = Mutex::new(acks);
+    let listener = tab.add_event_listener(Arc::new(move |event: &Event| {
+        if let Event::PageScreencastFrame(frame) = event {
+            send(frame.params.data.clone());
+            if let Ok(acks) = acks.lock() {
+                let _ = acks.send(frame.params.session_id);
+            }
+        }
+    })).map_err(|e| e.to_string())?;
+    let acker = tab.clone();
+    std::thread::spawn(move || {
+        for session in pending {
+            let _ = acker.ack_screencast(session);
+        }
+    });
+    tab.bring_to_front().map_err(|e| e.to_string())?;
+    tab.start_screencast(Some(Page::StartScreencastFormatOption::Jpeg), Some(80), Some(width), Some(height), None)
+        .map_err(|e| e.to_string())?;
+    *STREAM.lock().unwrap_or_else(|e| e.into_inner()) = Some((tab, listener));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn pane_stream(
+    state: tauri::State<'_, PaneState>,
+    target: String,
+    width: f64,
+    height: f64,
+    scale: Option<f64>,
+    frames: tauri::ipc::Channel<String>,
+) -> Result<Vec<f64>, String> {
+    let r = tab(&state, &target).and_then(|t| {
+        let size = fit_page(&t, Some(width), Some(height), scale)?;
+        let scale = scale.unwrap_or(1.0).clamp(1.0, 2.0);
+        start_stream(t, (width * scale) as u32, (height * scale) as u32, move |frame| {
+            let _ = frames.send(frame);
+        })?;
+        Ok(size)
+    });
+    drop_on_error(&state, r)
+}
+
+#[tauri::command]
+pub fn pane_stream_stop() {
+    stop_stream();
+}
+
+fn mouse(tab: &Tab, kind: &str, x: f64, y: f64, buttons: u32, clicks: u32) -> Result<(), String> {
+    let kind = match kind {
+        "down" => Input::DispatchMouseEventTypeOption::MousePressed,
+        "up" => Input::DispatchMouseEventTypeOption::MouseReleased,
+        _ => Input::DispatchMouseEventTypeOption::MouseMoved,
+    };
+    let moving = matches!(kind, Input::DispatchMouseEventTypeOption::MouseMoved);
+    tab.call_method(Input::DispatchMouseEvent {
+        Type: kind,
+        x, y, delta_x: None, delta_y: None,
+        modifiers: None, timestamp: None,
+        button: (!moving || buttons & 1 == 1).then_some(Input::MouseButton::Left),
+        buttons: Some(buttons),
+        click_count: (!moving).then_some(clicks.max(1)),
+        force: None, tangential_pressure: None,
+        tilt_x: None, tilt_y: None, twist: None, pointer_Type: None,
+    }).map(|_| ()).map_err(|err| err.to_string())
+}
+
+const CURSOR: &str = r#"(() => {
+  const el = document.elementFromPoint(X, Y);
+  if (!el) return "default";
+  const cursor = getComputedStyle(el).cursor;
+  if (cursor !== "auto") return cursor;
+  if (el.isContentEditable || el.matches("textarea, input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file])")) return "text";
+  const range = document.caretRangeFromPoint(X, Y);
+  if (range && range.startContainer.nodeType === 3 && getComputedStyle(el).userSelect !== "none") {
+    const all = document.createRange();
+    all.selectNodeContents(range.startContainer);
+    for (const r of all.getClientRects()) if (X >= r.left && X <= r.right && Y >= r.top && Y <= r.bottom) return "text";
+  }
+  return "default";
+})()"#;
+
+fn text(tab: &Tab, expression: &str) -> Result<String, String> {
+    tab.evaluate(expression, false)
+        .map(|o| o.value.and_then(|v| v.as_str().map(String::from)).unwrap_or_default())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn pane_mouse(state: tauri::State<'_, PaneState>, target: String, kind: String, x: f64, y: f64, buttons: u32, clicks: u32) -> Result<(), String> {
+    let r = tab(&state, &target).and_then(|t| mouse(&t, &kind, x, y, buttons, clicks));
+    drop_on_error(&state, r)
+}
+
+#[tauri::command]
+pub async fn pane_cursor(state: tauri::State<'_, PaneState>, target: String, x: f64, y: f64) -> Result<String, String> {
+    tab(&state, &target).and_then(|t| text(&t, &CURSOR.replace('X', &x.to_string()).replace('Y', &y.to_string())))
+}
+
+#[tauri::command]
+pub async fn pane_selection(state: tauri::State<'_, PaneState>, target: String, all: bool) -> Result<String, String> {
+    tab(&state, &target).and_then(|t| text(&t, if all { "document.execCommand('selectAll'), ''" } else { "String(getSelection())" }))
 }
 
 #[tauri::command]
@@ -290,5 +410,29 @@ mod tests {
         assert_eq!(first.get_title().unwrap(), "Alter");
         assert_eq!(find_tab(&browser, second.get_target_id()).unwrap().get_title().unwrap(), "Second");
         assert!(!tab.capture_screenshot(Page::CaptureScreenshotFormatOption::Jpeg, Some(70), None, true).unwrap().is_empty());
+        tab.evaluate(r#"document.body.innerHTML = '<p style="margin:0;font:20px/30px monospace">Alter browser pane</p><a href="/x" style="position:absolute;top:100px;left:0">Link</a>'; scrollTo(0, 0)"#, false).unwrap();
+        let frames = Arc::new(Mutex::new(0));
+        let seen = frames.clone();
+        start_stream(tab.clone(), 1000, 1400, move |frame| {
+            assert!(!frame.is_empty());
+            *seen.lock().unwrap() += 1;
+        }).unwrap();
+        mouse(&tab, "move", 2., 15., 0, 0).unwrap();
+        mouse(&tab, "down", 2., 15., 1, 1).unwrap();
+        mouse(&tab, "move", 80., 15., 1, 0).unwrap();
+        mouse(&tab, "up", 80., 15., 0, 1).unwrap();
+        let picked = text(&tab, "String(getSelection())").unwrap();
+        assert!(!picked.is_empty() && "Alter browser pane".starts_with(&picked), "Selected {picked:?}");
+        assert_eq!(text(&tab, &CURSOR.replace('X', "40").replace('Y', "15")).unwrap(), "text");
+        assert_eq!(text(&tab, &CURSOR.replace('X', "10").replace('Y', "108")).unwrap(), "pointer");
+        assert_eq!(text(&tab, &CURSOR.replace('X', "400").replace('Y', "400")).unwrap(), "default");
+        text(&tab, "document.execCommand('selectAll'), ''").unwrap();
+        assert!(text(&tab, "String(getSelection())").unwrap().contains("Link"));
+        assert!((0..100).any(|step| {
+            tab.evaluate(&format!("document.body.style.background = 'rgb({step}, 0, 0)'"), false).unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+            *frames.lock().unwrap() >= 2
+        }), "Screencast frames: {}", *frames.lock().unwrap());
+        stop_stream();
     }
 }
