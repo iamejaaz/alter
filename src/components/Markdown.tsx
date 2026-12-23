@@ -32,8 +32,9 @@ function Block({ raw, links, heading }: { raw: string; links: string; heading: b
     const key = links + raw;
     const cached = parsed.get(key);
     if (cached !== undefined) return cached;
-    const tokens = marked.lexer(raw);
-    Object.assign(tokens.links, JSON.parse(links));
+    const lexer = new marked.Lexer();
+    Object.assign(lexer.tokens.links, JSON.parse(links));
+    const tokens = lexer.lex(raw);
     const clean = DOMPurify.sanitize(marked.parser(tokens), {
       USE_PROFILES: { html: true },
       FORBID_TAGS: ["style", "form", "button", "input", "select", "textarea", "dialog", "base", "link", "meta"],
