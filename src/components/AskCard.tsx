@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ToolAsk } from "../lib/api";
+import Markdown from "./Markdown";
 
 type Answer = Record<string, unknown>;
 
@@ -91,6 +92,8 @@ function Permission({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => 
   const profiling = /(?:^|\s)--cpu-prof(?:\s|$)/.test(command);
   const edits = ["Edit", "MultiEdit", "Write", "NotebookEdit"].includes(ask.tool);
   const diff = editDiff(ask);
+  const plan = ask.tool === "ExitPlanMode";
+  const [changes, setChanges] = useState<string>();
   const rules = ask.suggestions.filter((s) => RULE_LABEL[str(s.type)] && (edits || s.type !== "setMode")).slice(0, 2);
   return (
     <>
@@ -104,7 +107,8 @@ function Permission({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => 
           {/\/\*/.test(command) && " The * can select multiple files for deletion."}
         </p>
       )}
-      {d.detail && (
+      {plan && d.detail && <div className="mt-1.5 rounded-md bg-[var(--bg)] px-3 py-2 text-sm"><Markdown text={d.detail} /></div>}
+      {!plan && d.detail && (
         <pre
           className={`mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--bg)] px-2 py-1.5 text-[0.8125rem] text-[var(--txt-dim)] ${
             d.mono ? "font-mono" : "font-sans"
@@ -115,10 +119,25 @@ function Permission({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => 
       )}
       {diff && diff.length > 0 && <Diff lines={diff} />}
       {!command && ask.engine === "local" && ask.description && <p className="mt-1 text-xs text-[var(--txt-faint)]">{ask.description}</p>}
+      {changes !== undefined && (
+        <textarea autoFocus rows={3} aria-label="Changes to the plan" placeholder="What should change?" value={changes}
+          onChange={(e) => setChanges(e.target.value)}
+          className="mt-2 w-full shrink-0 resize-y rounded-md border border-[var(--bd)] bg-transparent px-2.5 py-1.5 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none" />
+      )}
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {changes !== undefined ? (
+          <>
+            <button className={primary} disabled={!changes.trim()}
+              onClick={() => onAnswer({ behavior: "deny", message: `The user wants changes to this plan before you start: ${changes.trim()}` })}>
+              Send changes
+            </button>
+            <button className={plain} onClick={() => setChanges(undefined)}>Back</button>
+          </>
+        ) : <>
         <button className={primary} onClick={() => onAnswer({ behavior: "allow", updatedInput: ask.input })}>
-          Allow once
+          {plan ? "Start" : "Allow once"}
         </button>
+        {plan && <button className={plain} onClick={() => setChanges("")}>Ask for changes</button>}
         {rules.map((s, k) => (
           <button
             key={k}
@@ -130,8 +149,9 @@ function Permission({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => 
           </button>
         ))}
         <button className={plain} onClick={() => onAnswer({ behavior: "deny", message: "The user denied this action." })}>
-          Deny
+          {plan ? "Reject" : "Deny"}
         </button>
+        </>}
       </div>
     </>
   );
