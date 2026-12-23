@@ -1,10 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { CopyIconButton } from "./CopyButton";
+import { panelAction } from "./PanelClose";
 import type { Conversation } from "../lib/store";
 import type { ToolAsk } from "../lib/api";
 
 type Session = { id: string; host: string; key: string; approvals: boolean };
 type Status = { paired: boolean; answer?: { id: string; allow: boolean } };
+const tunnel = (host: string) => {
+  const port = host.split(":")[1];
+  return `ssh -N -L 127.0.0.1:${port}:127.0.0.1:${port} user@host`;
+};
 const stop = (id: string) => invoke("sync_companion", { id, snapshot: null });
 
 export default function Companion({ chat, ask, onAnswer, onClose }: {
@@ -80,10 +86,16 @@ export default function Companion({ chat, ask, onAnswer, onClose }: {
       <button disabled={busy} onClick={() => { live.current = false; onClose(); }}>{session ? "Stop sharing" : "Cancel"}</button>
     </div>
     {!session ? <>
-      <p className="my-2">Share this chat’s latest reply and task names over your SSH tunnel for up to four hours. Only pair a device you trust.</p>
+      <p className="my-2">Experimental. You need a terminal with SSH on the other device. Share this chat’s latest reply and task names over your SSH tunnel for up to four hours. Only pair a device you trust.</p>
       <label><input type="checkbox" disabled={busy} checked={approvals} onChange={e => setApprovals(e.target.checked)} /> Also share action details and allow one-time approvals</label>
       <button className="ml-4 underline" disabled={busy} onClick={start}>Start pairing</button>
-    </> : !paired ? <p className="mt-2 select-text">Forward port {session.host.split(":")[1]} to the same loopback port with SSH. Open http://{session.host} on your device. Enter this private code within five minutes <code>{session.key}</code></p>
+    </> : !paired ? <ol className="mt-2 list-decimal space-y-1 pl-5 select-text">
+      <li>On the other device, run this with your own login and this computer’s address:
+        <span className="mt-1 flex items-center gap-1"><code className="min-w-0 [overflow-wrap:anywhere]">{tunnel(session.host)}</code><CopyIconButton text={tunnel(session.host)} label="Copy command" className={panelAction} /></span>
+      </li>
+      <li>Open http://{session.host} there.</li>
+      <li>Enter this private code within five minutes: <code>{session.key}</code></li>
+    </ol>
       : <p>{session.approvals ? "One-time approval controls enabled" : "View only"}</p>}
     {error && <p role="alert">{error}</p>}
   </section>;
