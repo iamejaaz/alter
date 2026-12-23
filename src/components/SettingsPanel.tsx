@@ -523,6 +523,8 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
   const [foundModels, setFoundModels] = useState<string[] | null>(null);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string; fixUrl?: string } | null>(null);
   const [savingKey, setSavingKey] = useState(false);
+  const [checkingKey, setCheckingKey] = useState(false);
+  const [saveAnyway, setSaveAnyway] = useState(false);
   const [keyError, setKeyError] = useState<string | null>(null);
   const [form, setForm] = useState<ConnectionForm | null>(() => connectionDraft.current);
   React.useLayoutEffect(() => {
@@ -706,6 +708,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
     testStream.current?.abort();
     setTesting(null);
     setTestResult(null);
+    setSaveAnyway(false);
     setForm(next);
   };
   const connectionError = ({ baseUrl, model, apiKey, name, claudeApi, local, alterProfile }: Connection & { claudeApi?: boolean; local?: boolean }, requireModel = true) => {
@@ -845,10 +848,26 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
     return true;
   };
   const saveForm = async () => {
-    if (!form || savingKey || connectionError(form)) return;
+    if (!form || savingKey || checkingKey || connectionError(form)) return;
     setKeyError(null);
     const conn = { id: form.id, alterProfile: form.alterProfile, name: form.name.trim() || form.model || "Connection", baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: form.model.trim() };
     const version = testVersion.current;
+    if (form.isNew && !form.local && !foundModels && !saveAnyway) {
+      setCheckingKey(true);
+      setTestResult(null);
+      try {
+        await testConnection({ baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: "" });
+      } catch (e) {
+        if (testVersion.current !== version) return;
+        const raw = e instanceof Error ? e.message : String(e);
+        setTestResult({ ok: false, msg: connectionFailure(raw, true, conn.baseUrl) });
+        setSaveAnyway(!/^HTTP 401\b/.test(raw));
+        return;
+      } finally {
+        setCheckingKey(false);
+      }
+      if (testVersion.current !== version) return;
+    }
     let created: string | undefined;
     if (form.systemKey && conn.apiKey && !isSystemKey(conn.apiKey)) {
       setSavingKey(true);
@@ -1200,7 +1219,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                 if (connectionDraft.current && dirty && !(await confirmDialog("Discard your changes to this connection?", { confirmLabel: "Discard", destructive: true }))) return;
                 editConnection(null);
               };
-              const canSave = !savingKey && !needsLogin && !needsCli && dirty && !problem;
+              const canSave = !savingKey && !checkingKey && !testing && !needsLogin && !needsCli && dirty && !problem;
               return (
                 <div onKeyDown={(e) => {
                   if (e.key !== "Enter" || e.nativeEvent.isComposing || !canSave || !(e.target instanceof HTMLInputElement) || !["connection-name", "connection-url", "connection-key"].includes(e.target.id)) return;
@@ -1404,7 +1423,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                       Cancel
                     </button>
                     <button onClick={() => saveForm()} hidden={needsLogin || (agent && !dirty)} disabled={!canSave} className={editing.isNew ? "rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50" : `${action} bg-[var(--panel-2)]`}>
-                      {editing.isNew && agent ? "Connect" : firstSetup ? "Start chat" : editing.isNew ? "Add connection" : "Save"}
+                      {checkingKey ? "Checking…" : saveAnyway ? "Save anyway" : editing.isNew && agent ? "Connect" : firstSetup ? "Start chat" : editing.isNew ? "Add connection" : "Save"}
                     </button>
                   </div>
                 </div>
