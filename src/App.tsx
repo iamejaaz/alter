@@ -405,9 +405,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setSettingsProjectId(projectId ?? activeProjectId);
     openSettings("projects");
   };
+  const freshProjects = useRef(new Set<string>());
+  useEffect(() => {
+    if (view === "settings" || !freshProjects.current.size) return;
+    const fresh = freshProjects.current;
+    freshProjects.current = new Set();
+    setProjects((prev) => prev.filter((p) => !fresh.has(p.id) || p.name !== "New project" || p.folder || p.instructions ||
+      conversations.some((c) => c.projectId === p.id)));
+  }, [view]);
   const newProject = (fileChatId?: string) => {
     const p: Project = { id: newId(), name: "New project" };
     setProjects((prev) => [...prev, p]);
+    freshProjects.current.add(p.id);
     if (fileChatId) updateConversation(fileChatId, (c) => ({ ...c, projectId: p.id }));
     openProjectSettings(p.id);
   };
@@ -4915,6 +4924,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           memories={memories}
           projects={projects}
           onProjectsChange={(p) => {
+            for (const x of p) if (!projects.some((old) => old.id === x.id)) freshProjects.current.add(x.id);
             setProjects(p);
             if (activeProjectId && !p.some((x) => x.id === activeProjectId)) selectProject(null);
           }}
