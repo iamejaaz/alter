@@ -235,6 +235,8 @@ export function connectorServers(list: Connector[] | undefined): Record<string, 
   return out;
 }
 
+export const sameMemory = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
 export interface MemoryItem {
   id: string;
   text: string;

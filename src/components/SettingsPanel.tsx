@@ -6,7 +6,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
-import { storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId } from "../lib/store";
+import { storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId, sameMemory } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
 import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, streamChat, testConnection } from "../lib/api";
 import { IconBlocks, IconChevronRight, IconClose, IconBookmark, IconClock, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
@@ -548,7 +548,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
   const [bridge, setBridge] = useState<{ port: number; token: string } | null>(null);
   const [importing, setImporting] = useState(false);
   const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const duplicateMemory = memories.some((m) => m.text.trim().toLowerCase() === newMemory.trim().toLowerCase());
+  const duplicateMemory = memories.some((m) => sameMemory(m.text, newMemory));
   const [memoryImport, setMemoryImport] = useState(false);
   const [browserNote, setBrowserNote] = useState<string | null>(null);
   const [openingBrowser, setOpeningBrowser] = useState(false);
@@ -1622,7 +1622,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                       }}
                       onBlur={(e) => {
                         const t = e.target.value.trim();
-                        if (t && t !== m.text && !memories.some((x) => x.id !== m.id && x.text.trim().toLowerCase() === t.toLowerCase())) onEditMemory(m.id, t);
+                        if (t && t !== m.text && !memories.some((x) => x.id !== m.id && sameMemory(x.text, t))) onEditMemory(m.id, t);
                         else {
                           e.target.value = m.text;
                           e.target.style.height = "auto";

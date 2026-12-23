@@ -271,6 +271,7 @@ import {
   isLocalAgentUrl,
   isLoopbackEndpoint,
   newId,
+  sameMemory,
   scheduleLabel,
   connectorServers,
   storage,
@@ -2501,7 +2502,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         return { ...c, messages: msgs };
       });
       if (found.length && !controller.signal.aborted) {
-        const fresh = [...new Set(found)].filter((f) => f.length <= 500 && !memories.some((m) => m.text === f)).slice(0, 3);
+        const fresh = found.filter((f, k) => f.length <= 500 && !memories.some((m) => sameMemory(m.text, f)) && found.findIndex((x) => sameMemory(x, f)) === k).slice(0, 3);
         setMemorySuggestions((prev) => ({ ...prev, [convId]: fresh }));
       }
     } catch (e: unknown) {
@@ -4312,7 +4313,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </div>
                   <button onClick={dismiss} className="rounded-lg px-2 py-1 hover:bg-[var(--panel-2)]">Dismiss</button>
                   <button className="rounded-lg bg-[var(--txt)] px-2 py-1 text-[var(--bg)]" onClick={() => {
-                    setMemories((prev) => prev.some((m) => m.text === fact) ? prev : [...prev, { id: newId(), text: fact, createdAt: Date.now() }]);
+                    setMemories((prev) => prev.some((m) => sameMemory(m.text, fact)) ? prev : [...prev, { id: newId(), text: fact, createdAt: Date.now() }]);
                     dismiss();
                   }}>Save</button>
                 </div>
