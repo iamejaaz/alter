@@ -15,7 +15,7 @@
   --space-3: 0.75rem;
   --space-4: 1rem;
   --space-5: 1.25rem;
-  --row-height: 2rem;
+  --row-height: 1.75rem;
   --header-height: 2.375rem;
   --action-icon: 1rem;
   --chat-width: 48.25rem;
@@ -391,7 +391,7 @@ textarea.composer-text {
 }
 .chat-list .chat-group {
   padding: var(--space-3) var(--space-2) var(--space-1) var(--list-inset);
-  font-size: var(--type-label);
+  font-size: var(--type-meta);
 }
 .chat-list svg {
   max-width: var(--action-icon);

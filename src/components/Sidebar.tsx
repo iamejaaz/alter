@@ -267,7 +267,7 @@ export default function Sidebar({
                   if (folded) toggleGroup(s.key);
                   onNewIn(s.projectId ?? null, s.folder || undefined);
                 }}
-                className="-mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded opacity-0 transition-opacity hover:bg-[var(--panel-2)] hover:text-[var(--txt)] focus-visible:opacity-100 group-hover:opacity-100"
+                className="-mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded opacity-0 transition-opacity hover:bg-[var(--panel-2)] hover:text-[var(--txt)] focus-visible:opacity-100 group-hover:opacity-100"
                 title={`New chat in ${s.label}`}
                 aria-label={`New chat in ${s.label}`}
               >
@@ -382,7 +382,7 @@ export default function Sidebar({
             cur?.id === c.id ? null : { id: c.id, x: r.right, y: up ? window.innerHeight - r.top + 4 : r.bottom + 4, up, moving: false }
           );
         }}
-        className={`ml-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] transition-opacity ${
+        className={`ml-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] transition-opacity ${
           menu?.id === c.id ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus:opacity-100 group-has-[:focus-visible]:opacity-100"
         } ${!q && !needsInput(c) && !streamingIds.includes(c.id) && menu?.id !== c.id ?
           "absolute right-1 group-hover:static focus:static group-has-[:focus-visible]:static" : ""
@@ -516,10 +516,10 @@ export default function Sidebar({
         </div>
       </div>
 
-      <div className="flex flex-col gap-1.5 px-2 pt-2">
+      <div className="flex flex-col gap-0.5 px-2 pt-2">
         <button
           onClick={() => { setQuery(""); onNew(); }}
-          className="flex h-9 w-full items-center gap-2 rounded-lg bg-[var(--panel-2)] px-2 text-sm font-medium text-[var(--txt)] transition-colors hover:bg-[var(--bd)]"
+          className="flex h-[var(--row-height)] w-full items-center gap-2 rounded-lg px-2 text-sm text-[var(--txt)] transition-colors hover:bg-[var(--panel-2)]"
         >
           <span className="flex w-4 justify-center"><IconPlus /></span>
           New chat
@@ -547,7 +547,7 @@ export default function Sidebar({
               }
             }}
             placeholder="Search chats…"
-            className="h-8 w-full rounded-lg bg-[var(--panel)] border border-[var(--bd)] pl-8 pr-8 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none focus:border-[var(--txt-faint)]"
+            className="h-[var(--row-height)] w-full rounded-lg bg-transparent border border-transparent hover:bg-[var(--panel-2)] focus:bg-[var(--panel)] pl-8 pr-8 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none focus:border-[var(--bd)]"
           />
           {query && (
             <button
