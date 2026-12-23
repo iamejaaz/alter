@@ -713,17 +713,19 @@ pub async fn codex_check(alter_profile: Option<bool>) -> Result<String, String> 
     let bin = find("codex").ok_or("Codex isn't installed. Install the Codex app or the codex CLI first.")?;
     let mut cmd = Command::new(&bin);
     apply_cli_profile(&mut cmd, "codex", alter_profile.unwrap_or(false))?;
-    let out = tokio::time::timeout(
-        std::time::Duration::from_secs(90),
-        tokio::process::Command::from(cmd).kill_on_drop(true)
-            .args(["exec", "--json", "--skip-git-repo-check", "--ephemeral", "-c", "sandbox_mode=\"read-only\"", "Reply with the single word ok."])
-            .current_dir(std::env::temp_dir())
-            .stdin(Stdio::null())
-            .output(),
-    )
-    .await
-    .map_err(|_| "Codex didn't answer within 90 seconds.".to_string())?
-    .map_err(|e| e.to_string())?;
+    let child = tokio::process::Command::from(crate::own_group(cmd)).kill_on_drop(true)
+        .args(["exec", "--json", "--skip-git-repo-check", "--ephemeral", "-c", "sandbox_mode=\"read-only\"", "Reply with the single word ok."])
+        .current_dir(std::env::temp_dir())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    if let Some(pid) = child.id() { crate::children::track(pid); }
+    let out = crate::output_within(child, 90)
+        .await
+        .ok_or_else(|| "Codex didn't answer within 90 seconds.".to_string())?
+        .map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&out.stdout).to_string();
     for line in text.lines() {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };

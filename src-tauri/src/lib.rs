@@ -24,7 +24,7 @@ fn read_file(path: String) -> Result<String, String> {
 
 pub const DISCLAIM_FLAG: &str = "--alter-run-disclaimed";
 
-pub fn own_group(mut cmd: std::process::Command) -> std::process::Command {
+fn group(cmd: &mut std::process::Command) {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -35,7 +35,32 @@ pub fn own_group(mut cmd: std::process::Command) -> std::process::Command {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0200);
     }
+}
+
+pub fn own_group(mut cmd: std::process::Command) -> std::process::Command {
+    group(&mut cmd);
     cmd
+}
+
+pub(crate) fn wait_within(child: std::process::Child, seconds: u64) -> std::io::Result<std::process::Output> {
+    let pid = child.id();
+    #[cfg(not(test))]
+    children::track(pid);
+    let (done, timer) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        if timer.recv_timeout(std::time::Duration::from_secs(seconds)) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            kill_tree(pid);
+        }
+    });
+    let out = child.wait_with_output();
+    drop(done);
+    out
+}
+
+pub(crate) fn run_within(cmd: &mut std::process::Command, seconds: u64) -> std::io::Result<std::process::Output> {
+    group(cmd);
+    let child = cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn()?;
+    wait_within(child, seconds)
 }
 
 pub(crate) fn kill_tree(pid: u32) {
@@ -1331,13 +1356,23 @@ async fn claude_title(text: String, alter_profile: Option<bool>) -> Result<Strin
     );
     let mut cmd = agent_cmd(crate::local_cli::claude_bin());
     local_cli::apply_profile(&mut cmd, alter_profile.unwrap_or(false), "")?;
-    let out = tokio::process::Command::from(cmd)
+    let child = tokio::process::Command::from(own_group(cmd))
         .arg("-p")
         .arg(&prompt)
         .arg("--model")
         .arg("haiku")
-        .output()
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    if let Some(pid) = child.id() {
+        children::track(pid);
+    }
+    let out = output_within(child, 120)
         .await
+        .ok_or("Claude Code took too long to name the chat.")?
         .map_err(|e| e.to_string())?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
@@ -3754,6 +3789,18 @@ mod command_tests {
         assert!(output_within(child, 1).await.is_none());
         let pid: i32 = std::fs::read_to_string(file).unwrap().trim().parse().unwrap();
         tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_ne!(unsafe { libc::kill(pid, 0) }, 0);
+    }
+
+    #[test]
+    fn a_blocking_command_is_stopped_at_its_time_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pid");
+        let script = format!("sleep 300 & echo $! > '{}'; wait", file.display());
+        let out = run_within(std::process::Command::new("/bin/sh").args(["-c", &script]), 1).unwrap();
+        assert!(!out.status.success());
+        let pid: i32 = std::fs::read_to_string(file).unwrap().trim().parse().unwrap();
+        std::thread::sleep(Duration::from_millis(300));
         assert_ne!(unsafe { libc::kill(pid, 0) }, 0);
     }
 

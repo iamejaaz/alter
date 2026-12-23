@@ -87,12 +87,10 @@ pub fn repo_root() -> std::path::PathBuf {
     dir.parent().unwrap_or(dir).to_path_buf()
 }
 
+const CLI_SECS: u64 = 300;
+
 fn git_out(root: &std::path::Path, args: &[&str]) -> Result<String, String> {
-    let o = std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .output()
+    let o = crate::run_within(std::process::Command::new("git").arg("-C").arg(root).args(args), CLI_SECS)
         .map_err(|e| format!("can't run git: {e}"))?;
     let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
     if o.status.success() {
@@ -416,9 +414,7 @@ fn repo_bot(repo: &str) -> String {
     let cache = READY.get_or_init(Default::default);
     let known = cache.lock().unwrap_or_else(|e| e.into_inner()).get(repo).copied();
     let ready = known.unwrap_or_else(|| {
-        let ok = std::process::Command::new("gh")
-            .args(["api", &format!("repos/{repo}/actions/workflows/post-review.yml"), "--jq", ".state"])
-            .output()
+        let ok = crate::run_within(std::process::Command::new("gh").args(["api", &format!("repos/{repo}/actions/workflows/post-review.yml"), "--jq", ".state"]), CLI_SECS)
             .map(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "active")
             .unwrap_or(false);
         cache.lock().unwrap_or_else(|e| e.into_inner()).insert(repo.to_string(), ok);
@@ -462,9 +458,7 @@ pub fn base64_encode(bytes: &[u8]) -> String {
 }
 
 fn pr_head(repo: &str, num: &str) -> Option<String> {
-    let o = std::process::Command::new("gh")
-        .args(["pr", "view", num, "-R", repo, "--json", "headRefOid", "--jq", ".headRefOid"])
-        .output()
+    let o = crate::run_within(std::process::Command::new("gh").args(["pr", "view", num, "-R", repo, "--json", "headRefOid", "--jq", ".headRefOid"]), CLI_SECS)
         .ok()?;
     let h = String::from_utf8_lossy(&o.stdout).trim().to_string();
     (o.status.success() && !h.is_empty()).then_some(h)
@@ -486,7 +480,7 @@ fn stale_review() -> (u16, String) {
 }
 
 fn diff_lines(repo: &str, num: &str) -> Option<std::collections::HashMap<String, std::collections::HashSet<u64>>> {
-    let o = std::process::Command::new("gh").args(["pr", "diff", num, "-R", repo]).output().ok()?;
+    let o = crate::run_within(std::process::Command::new("gh").args(["pr", "diff", num, "-R", repo]), CLI_SECS).ok()?;
     if !o.status.success() {
         return None;
     }
@@ -1480,12 +1474,7 @@ fn ticket_context(ticket: &str) -> Result<String, String> {
     if !script.is_file() {
         return Err("context script not installed".into());
     }
-    let out = std::process::Command::new("python3")
-        .arg(&script)
-        .arg(ticket)
-        .arg("--json")
-        .current_dir(agent_workdir())
-        .output()
+    let out = crate::run_within(std::process::Command::new("python3").arg(&script).arg(ticket).arg("--json").current_dir(agent_workdir()), CLI_SECS)
         .map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stdout).chars().take(300).collect());
@@ -1759,10 +1748,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             }
         }
         (tiny_http::Method::Get, "/review-requests") => {
-            let out = std::process::Command::new("gh")
-                .args(["api", "notifications?all=true&participating=true&per_page=50",
-                    "--jq", "[.[] | select(.subject.type == \"PullRequest\" and (.reason == \"review_requested\" or .reason == \"assign\")) | {url: .subject.url, reason: .reason, title: .subject.title, updated: .updated_at}]"])
-                .output();
+            let out = crate::run_within(std::process::Command::new("gh").args(["api", "notifications?all=true&participating=true&per_page=50", "--jq", "[.[] | select(.subject.type == \"PullRequest\" and (.reason == \"review_requested\" or .reason == \"assign\")) | {url: .subject.url, reason: .reason, title: .subject.title, updated: .updated_at}]"]), CLI_SECS);
             match out {
                 Ok(o) if o.status.success() => {
                     let items: Vec<serde_json::Value> = serde_json::from_slice(&o.stdout).unwrap_or_default();
@@ -1792,9 +1778,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             if bot.is_empty() {
                 return (200, "[]".into());
             }
-            let me = std::process::Command::new("gh")
-                .args(["api", "user", "--jq", ".login"])
-                .output()
+            let me = crate::run_within(std::process::Command::new("gh").args(["api", "user", "--jq", ".login"]), CLI_SECS)
                 .ok()
                 .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
                 .unwrap_or_default();
@@ -1806,9 +1790,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             for a in ["--state", "open", "--reviewed-by", &bot, "--limit", "50", "--json", "number,title,url,repository", "--jq", ".[]"] {
                 args.push(a.to_string());
             }
-            let prs = std::process::Command::new("gh")
-                .args(&args)
-                .output()
+            let prs = crate::run_within(std::process::Command::new("gh").args(&args), CLI_SECS)
                 .ok()
                 .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
                 .unwrap_or_default();
@@ -1819,9 +1801,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 let num = match pr.get("number").and_then(|n| n.as_u64()) { Some(n) => n, None => continue };
                 let full = pr.pointer("/repository/nameWithOwner").and_then(|r| r.as_str()).unwrap_or("").to_string();
                 let (owner, name) = match full.split_once('/') { Some(p) => p, None => continue };
-                let res = std::process::Command::new("gh")
-                    .args(["api", "graphql", "-F", &format!("o={owner}"), "-F", &format!("r={name}"), "-F", &format!("n={num}"), "-f", &format!("query={query}"), "--jq", ".data.repository.pullRequest.reviewThreads.nodes"])
-                    .output();
+                let res = crate::run_within(std::process::Command::new("gh").args(["api", "graphql", "-F", &format!("o={owner}"), "-F", &format!("r={name}"), "-F", &format!("n={num}"), "-f", &format!("query={query}"), "--jq", ".data.repository.pullRequest.reviewThreads.nodes"]), CLI_SECS);
                 let threads: Vec<serde_json::Value> = res.ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or_default();
                 let mut pending = Vec::new();
                 for t in threads {
@@ -1846,9 +1826,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 }
                 // Pushback also arrives as a plain conversation comment that @-mentions
                 // the bot; those have no review thread, so collect them separately.
-                let convo = std::process::Command::new("gh")
-                    .args(["api", &format!("repos/{full}/issues/{num}/comments"), "--paginate", "--jq", ".[] | {id, author: .user.login, at: .created_at, url: .html_url, body}"])
-                    .output()
+                let convo = crate::run_within(std::process::Command::new("gh").args(["api", &format!("repos/{full}/issues/{num}/comments"), "--paginate", "--jq", ".[] | {id, author: .user.login, at: .created_at, url: .html_url, body}"]), CLI_SECS)
                     .ok()
                     .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
                     .unwrap_or_default();
@@ -1895,16 +1873,11 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Ok(r) => r,
                 Err(_) => return (400, "{\"error\":\"bad request\"}".into()),
             };
-            let me = std::process::Command::new("gh")
-                .args(["api", "user", "--jq", ".login"])
-                .output()
+            let me = crate::run_within(std::process::Command::new("gh").args(["api", "user", "--jq", ".login"]), CLI_SECS)
                 .ok()
                 .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
                 .unwrap_or_default();
-            let out = std::process::Command::new("gh")
-                .args(["pr", "view", &req.num, "-R", &req.repo, "--json", "reviews,commits,author,state,headRefOid",
-                    "--jq", "{author: .author.login, state: .state, head: .headRefOid, last: (.commits | last | .committedDate), reviews: [.reviews[] | {a: .author.login, at: .submittedAt}]}"])
-                .output();
+            let out = crate::run_within(std::process::Command::new("gh").args(["pr", "view", &req.num, "-R", &req.repo, "--json", "reviews,commits,author,state,headRefOid", "--jq", "{author: .author.login, state: .state, head: .headRefOid, last: (.commits | last | .committedDate), reviews: [.reviews[] | {a: .author.login, at: .submittedAt}]}"]), CLI_SECS);
             match out {
                 Ok(o) if o.status.success() => {
                     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap_or_default();
@@ -1927,10 +1900,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                         .unwrap_or_default();
                     // The trigger is an explicit request or assignment aimed at me, not a push:
                     // a new commit alone never re-reviews; the author re-requesting does.
-                    let events = std::process::Command::new("gh")
-                        .args(["api", &format!("repos/{}/issues/{}/events", req.repo, req.num), "--paginate",
-                            "--jq", "[.[] | select(.event == \"review_requested\" or .event == \"assigned\") | {e: .event, at: .created_at, who: (.requested_reviewer.login // .assignee.login)}]"])
-                        .output()
+                    let events = crate::run_within(std::process::Command::new("gh").args(["api", &format!("repos/{}/issues/{}/events", req.repo, req.num), "--paginate", "--jq", "[.[] | select(.event == \"review_requested\" or .event == \"assigned\") | {e: .event, at: .created_at, who: (.requested_reviewer.login // .assignee.login)}]"]), CLI_SECS)
                         .ok()
                         .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
                         .unwrap_or_default();
@@ -1960,9 +1930,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Err(_) => return (400, "{\"error\":\"bad request\"}".into()),
             };
             // `gh pr checks` exits non-zero when checks fail/pending — capture stdout regardless.
-            match std::process::Command::new("gh")
-                .args(["pr", "checks", &req.num, "-R", &req.repo])
-                .output()
+            match crate::run_within(std::process::Command::new("gh").args(["pr", "checks", &req.num, "-R", &req.repo]), CLI_SECS)
             {
                 Ok(out) => {
                     let text = String::from_utf8_lossy(&out.stdout);
@@ -2003,7 +1971,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 _ => return (400, "{\"error\":\"bad event\"}".into()),
             };
             let run_gh = |args: &[String], stdin: Option<&str>| -> Result<String, String> {
-                let mut cmd = std::process::Command::new("gh");
+                let mut cmd = crate::own_group(std::process::Command::new("gh"));
                 cmd.args(args);
                 cmd.stdin(if stdin.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() });
                 cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
@@ -2014,7 +1982,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                         let _ = si.write_all(input.as_bytes());
                     }
                 }
-                let out = child.wait_with_output().map_err(|e| e.to_string())?;
+                let out = crate::wait_within(child, CLI_SECS).map_err(|e| e.to_string())?;
                 if out.status.success() {
                     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
                 } else {
@@ -2120,9 +2088,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             if review_b64.len() > 60_000 {
                 return (400, "{\"error\":\"review too large for workflow_dispatch; shorten it\"}".into());
             }
-            let out = std::process::Command::new("gh")
-                .args(["workflow", "run", "post-review.yml", "-R", &req.repo, "-f", &format!("pr={}", req.num), "-f", &format!("review={}", review_b64)])
-                .output();
+            let out = crate::run_within(std::process::Command::new("gh").args(["workflow", "run", "post-review.yml", "-R", &req.repo, "-f", &format!("pr={}", req.num), "-f", &format!("review={}", review_b64)]), CLI_SECS);
             match out {
                 Ok(o) if o.status.success() => (200, serde_json::json!({ "ok": true, "note": note }).to_string()),
                 Ok(o) => (502, serde_json::json!({ "error": String::from_utf8_lossy(&o.stderr).trim() }).to_string()),
@@ -2238,7 +2204,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
                 c.current_dir(&dir);
             }
-            match c.output() {
+            match crate::run_within(&mut c, CLI_SECS) {
                 Ok(out) => {
                     let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
                     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();

@@ -116,13 +116,7 @@ fn install_chromium() {
     let Some(bin) = node_bin() else { return };
     let path = node_path(&bin);
     std::thread::spawn(move || {
-        let _ = std::process::Command::new(bin.join(NPX))
-            .args(["-y", "playwright", "install", "chromium"])
-            .env("PATH", path)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
+        let _ = crate::run_within(std::process::Command::new(bin.join(NPX)).args(["-y", "playwright", "install", "chromium"]).env("PATH", path), 1800);
         INSTALLING.store(false, Ordering::SeqCst);
     });
 }
@@ -363,13 +357,7 @@ pub fn agent_browser_mcp(app: tauri::AppHandle) -> Result<serde_json::Value, Str
     let npx = entry["command"].as_str().unwrap_or("npx").to_string();
     let path = entry["env"]["PATH"].as_str().unwrap_or("").to_string();
     std::thread::spawn(move || {
-        let _ = std::process::Command::new(npx)
-            .args(["-y", PLAYWRIGHT_MCP, "--version"])
-            .env("PATH", path)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
+        let _ = crate::run_within(std::process::Command::new(npx).args(["-y", PLAYWRIGHT_MCP, "--version"]).env("PATH", path), 600);
     });
     Ok(entry)
 }

@@ -32,7 +32,7 @@ fn installed_app() -> Option<PathBuf> {
 }
 
 fn git(root: &std::path::Path, args: &[&str]) -> Option<String> {
-    let o = std::process::Command::new("git").arg("-C").arg(root).args(args).output().ok()?;
+    let o = crate::run_within(std::process::Command::new("git").arg("-C").arg(root).args(args), 120).ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
