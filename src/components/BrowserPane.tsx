@@ -188,32 +188,35 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     return { x: ((e.clientX - r.left) / r.width) * width, y: ((e.clientY - r.top) / r.height) * height };
   };
 
-  const moves = useRef<{ x: number; y: number; buttons: number } | null>(null);
-  const moving = useRef(false);
+  const mouseQueue = useRef<{ target: string; kind: "move" | "down" | "up"; x: number; y: number; buttons: number; clicks: number }[]>([]);
+  const mouseBusy = useRef(false);
+  const held = useRef(false);
   const cursorAt = useRef(0);
-  const move = async (x: number, y: number, buttons: number) => {
-    const page = shot?.target;
-    if (!page) return;
-    moves.current = { x, y, buttons };
-    if (moving.current) return;
-    moving.current = true;
-    while (moves.current) {
-      const next = moves.current;
-      moves.current = null;
-      await invoke("pane_mouse", { target: page, kind: "move", clicks: 0, ...next }).catch(() => {});
-      if (!next.buttons && performance.now() - cursorAt.current > 80) {
+  const mouse = async (kind: "move" | "down" | "up", x: number, y: number, clicks = 0) => {
+    const target = shot?.target;
+    if (!target) return;
+    if (kind !== "move") held.current = kind === "down";
+    const next = { target, kind, x, y, buttons: held.current ? 1 : 0, clicks };
+    const queue = mouseQueue.current;
+    if (kind === "move" && queue[queue.length - 1]?.kind === "move") queue[queue.length - 1] = next;
+    else queue.push(next);
+    if (mouseBusy.current) return;
+    mouseBusy.current = true;
+    while (queue.length) {
+      const event = queue.shift()!;
+      await invoke("pane_mouse", event).catch(() => {});
+      if (event.kind === "up") afterInput.current?.();
+      if (event.kind === "move" && !event.buttons && performance.now() - cursorAt.current > 80) {
         cursorAt.current = performance.now();
-        const cursor = await invoke<string>("pane_cursor", { target: page, x: next.x, y: next.y }).catch(() => "");
+        const cursor = await invoke<string>("pane_cursor", { target: event.target, x: event.x, y: event.y }).catch(() => "");
         if (cursor && imgRef.current) imgRef.current.style.cursor = cursor;
       }
     }
-    moving.current = false;
+    mouseBusy.current = false;
   };
   const press = (kind: "down" | "up", e: React.PointerEvent) => {
     const p = point(e);
-    if (!p || e.button !== 0) return;
-    moves.current = null;
-    void act("pane_mouse", { kind, ...p, buttons: kind === "down" ? 1 : 0, clicks: Math.max(1, e.detail) });
+    if (p && e.button === 0) void mouse(kind, p.x, p.y, Math.max(1, e.detail));
   };
 
   const wheel = useRef<{ x: number; y: number; dy: number; target: string } | null>(null);
@@ -357,7 +360,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
               }}
               onPointerMove={(e) => {
                 const p = point(e);
-                if (p) void move(p.x, p.y, e.buttons & 1);
+                if (p) void mouse("move", p.x, p.y);
               }}
               onPointerUp={(e) => press("up", e)}
               className="block w-full cursor-default select-none"
