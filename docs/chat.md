@@ -32,6 +32,8 @@ In a confirmation dialog, Tab and Shift+Tab switch between the two buttons. Ente
 
 On Windows and Linux, press `Ctrl+N` to start a new chat and `Ctrl+\` to toggle the sidebar. On Mac, use `⌘N` and `⌘\`.
 
+In **Settings → General → Theme**, choose System, Light or Dark. System follows your computer.
+
 In **Settings → General → Text size**, choose Compact, Default, Large or Extra large. On Mac, press **⌘ +** or **⌘ −** to adjust and **⌘ 0** to reset. Use Ctrl on Windows and Linux. Alter saves the size on this device. At Default, messages and chat titles use 14px type, project labels use 13px and progress details use 12px. The rail keeps the same button targets at every size. Drafts resize as you change the text size or open a split view.
 
 The left rail keeps the sidebar toggle, chat switcher, Routines, command palette and Settings available when the chat list is hidden. The rail stays visible in Routines, Skills and Settings. The top arrow or Escape returns to the chat you were reading. Hover or focus an icon for its label. Hiding the list preserves the search and scroll position. Use Tab or Shift Tab to move within the command palette. Press Escape to close it.

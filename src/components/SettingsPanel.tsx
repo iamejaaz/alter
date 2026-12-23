@@ -294,6 +294,8 @@ function LocalAgentCard({
   );
 }
 
+export type Theme = "system" | "light" | "dark";
+
 export type SettingsTab = "general" | "connections" | "projects" | "memory" | "support" | "extension" | "skills" | "routines" | "connectors";
 
 const NAV: { heading: string; items: { id: SettingsTab; label: string; icon: React.ReactNode }[] }[] = [
@@ -341,6 +343,8 @@ interface Props {
   onSave: (s: Settings) => void;
   onAccountSwitch: (previous: Connection, next: Connection) => void;
   chatOpen: boolean;
+  theme: Theme;
+  setTheme: (theme: Theme) => void;
   busyConnections: Set<string>;
   onDeleteMemory: (id: string) => void;
   onAddMemory: (text: string) => void;
@@ -499,12 +503,11 @@ function connectionFailure(raw: string, finding: boolean) {
   return `The server rejected the request${status ? ` (HTTP ${status})` : ""}. Check the connection details.`;
 }
 
-export default function SettingsPanel({ connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitialId, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId }: Props) {
+export default function SettingsPanel({ connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitialId, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Settings>(settings);
   const [newMemory, setNewMemory] = useState("");
   const [autostart, setAutostart] = useState<boolean | null>(null);
-  const [light, setLight] = useState(() => document.documentElement.dataset.theme === "light");
   const [testing, setTesting] = useState<"models" | "chat" | "stream" | null>(null);
   const [foundModels, setFoundModels] = useState<string[] | null>(null);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string; fixUrl?: string } | null>(null);
@@ -745,18 +748,6 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
         testStream.current = null;
         setTesting(null);
       }
-    }
-  };
-
-  const toggleTheme = () => {
-    const next = !light;
-    setLight(next);
-    if (next) {
-      document.documentElement.dataset.theme = "light";
-      localStorage.setItem("alter.theme", "light");
-    } else {
-      delete document.documentElement.dataset.theme;
-      localStorage.setItem("alter.theme", "dark");
     }
   };
 
@@ -1003,7 +994,15 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     }
                   />
                 )}
-                <Row title="Light theme" control={<Switch title="Light theme" on={light} onChange={toggleTheme} />} />
+                <Row
+                  title="Theme"
+                  control={
+                    <SelectField
+                      title="Theme" value={theme} onChange={(value) => setTheme(value as Theme)}
+                      options={[{ value: "system", label: "System" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]}
+                    />
+                  }
+                />
                 <TextSize />
                 {version?.windows && (
                   <Row

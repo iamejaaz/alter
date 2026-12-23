@@ -429,18 +429,23 @@ const assert = require("node:assert/strict");
     await open("Settings");
     assert.deepEqual(await settingsBounds(), routinesBounds);
     await checkDropdown(page.getByLabel("Text size", { exact: true }));
-    const themeSwitch = page.getByRole("switch", { name: "Light theme" });
+    const themeSwitch = page.getByLabel("Theme", { exact: true });
     const center = async (el) => {
       const rect = await el.boundingBox();
       return rect.y + rect.height / 2;
     };
-    assert.ok(Math.abs(await center(themeSwitch) - await center(page.getByText("Light theme", { exact: true }))) < 1);
-    await themeSwitch.click();
+    assert.ok(Math.abs(await center(themeSwitch) - await center(page.getByText("Theme", { exact: true }))) < 1);
+    const pickTheme = async (name, value) => {
+      await themeSwitch.click();
+      await listbox.getByRole("option", { name, exact: true }).click();
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), value);
+    };
+    await pickTheme("Light", "light");
     const sizePicker = page.getByLabel("Text size", { exact: true });
     await sizePicker.click();
     await listbox.getByRole("option", { name: "Extra large", selected: true }).waitFor();
     await page.keyboard.press("Escape");
-    await themeSwitch.click();
+    await pickTheme("Dark", "dark");
     await button("Back to workspace", rail).click();
     await box.fill("/");
     await page.getByText("/handoff", { exact: true }).first().waitFor();
