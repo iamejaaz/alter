@@ -1210,7 +1210,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                       {editing.claudeApi && (
                         <Row
                           title={<label htmlFor="connection-key">API key</label>}
-                          desc="Runs Claude Code on your Claude API credits. Your Claude Code connection keeps using your sign in."
+                          desc={<>Runs Claude Code on your Claude API credits. Your Claude Code connection keeps using your sign in. <button onClick={() => void invoke("open_external", { url: "https://platform.claude.com/settings/keys" })} className="text-[var(--txt)] underline">Get a key</button></>}
                           control={
                             <input
                               type="password"
@@ -1270,7 +1270,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                       />
                       <Row
                         title={<label htmlFor="connection-key">API key</label>}
-                        desc={loopback ? "Optional for local servers." : "Stored only on this device."}
+                        desc={loopback ? "Optional for local servers." : <>Stored only on this device.{bareUrl(editing.baseUrl) === PROVIDER_PRESETS.DeepSeek.baseUrl && <> DeepSeek charges for use. <button onClick={() => void invoke("open_external", { url: "https://platform.deepseek.com/api_keys" })} className="text-[var(--txt)] underline">Get a key</button></>}</>}
                         control={
                           <input
                             type="password"
