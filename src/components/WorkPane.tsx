@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps } from "react";
+import { useEffect, useState, type ComponentProps, useLayoutEffect } from "react";
 import { useSideWidth } from "../lib/useSideWidth";
 import { invoke } from "@tauri-apps/api/core";
 import { IconChevronRight } from "./Icons";
@@ -60,6 +60,13 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
     return () => { live = false; window.removeEventListener("focus", refresh); };
   }, [cwd, edits, project]);
   const { width, separator } = useSideWidth("alter.tasksWidth", 320, 240, 480);
+  const projectOpen = !!(project && cwd);
+  useLayoutEffect(() => {
+    if (projectOpen) return;
+    const shell = document.querySelector(".alter-shell");
+    shell?.classList.add("has-work");
+    return () => shell?.classList.remove("has-work");
+  }, [projectOpen]);
   if (project && cwd) return <ProjectPane hidden={hidden} cwd={cwd} file={project.file} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} />;
   return (
     <aside

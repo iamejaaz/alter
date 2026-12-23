@@ -278,14 +278,14 @@ textarea.composer-text {
   background: linear-gradient(var(--txt-dim), var(--txt-dim)) center / 2px 100% no-repeat;
 }
 
-.alter-shell:has(#background-tasks) .work-toggle {
+.alter-shell.has-work .work-toggle {
   position: fixed;
   z-index: 12;
   right: var(--space-3);
   top: calc((var(--header-height) - 2rem) / 2);
 }
 
-.alter-shell:has(#background-tasks) main > header {
+.alter-shell.has-work main > header {
   border-color: transparent;
 }
 
