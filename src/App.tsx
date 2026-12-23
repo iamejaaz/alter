@@ -4811,7 +4811,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       {selectedRoutine && (
         <RunsPanel key={selectedRoutine.id} routine={selectedRoutine}
           runs={conversations.filter(c => c.routineId ? c.routineId === selectedRoutine.id : c.title === `⏱ ${selectedRoutine.name}`)}
-          streamingIds={streamingIds} activeId={activeId} onSelect={openChat} onDelete={deleteConversation}
+          streamingIds={streamingIds} activeId={activeId} onDelete={deleteConversation}
+          onSelect={id => {
+            openChat(id);
+            setRunsRoutineId(selectedRoutine.id);
+          }}
           onOpenRoutines={() => {
             setRunsRoutineId(null);
             openSettings("routines", selectedRoutine.id);
