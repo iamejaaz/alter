@@ -110,6 +110,7 @@ const assert = require("node:assert/strict");
       await model.fill(id);
       assert.equal(await page.getByRole("option", { name: id, exact: true }).count(), 0);
     }
+    await url.fill("https://api.deepseek.com");
     await model.fill("deepseek");
     await page.getByRole("option").first().click();
     assert.match(await model.inputValue(), /deepseek/i);

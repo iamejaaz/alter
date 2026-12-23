@@ -618,6 +618,7 @@ const assert = require("node:assert/strict");
     await button("Custom API").click();
     await button("Other").click();
     const customModel = page.getByRole("combobox", { name: "Model", exact: true });
+    await page.getByLabel("Base URL", { exact: true }).fill("https://api.deepseek.com");
     await customModel.fill("deepseek");
     await listbox.getByRole("option").first().click();
     assert.match(await customModel.inputValue(), /deepseek/i);

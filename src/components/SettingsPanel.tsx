@@ -379,7 +379,7 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
   const first = !connections.length;
   const row = "flex w-full min-w-0 items-center gap-3 px-4 text-left hover:bg-[var(--panel-2)] focus-visible:outline-offset-[-2px]";
   const arrow = <span aria-hidden className="shrink-0 text-[var(--txt-dim)]"><IconChevronRight /></span>;
-  const hasDeepSeek = connections.some(c => c.baseUrl.replace(/\/(v1\/?)?$/, "") === PROVIDER_PRESETS.DeepSeek.baseUrl);
+  const hasDeepSeek = connections.some(c => bareUrl(c.baseUrl) === PROVIDER_PRESETS.DeepSeek.baseUrl);
   return (
     <div className="mt-3">
       {!first && (
@@ -457,7 +457,8 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
   );
 }
 
-const apiModels = [...new Set(Object.values(PROVIDER_PRESETS).filter(p => !isLocalAgentUrl(p.baseUrl)).flatMap(p => p.models))];
+const bareUrl = (url: string) => url.trim().replace(/\/(v1\/?)?$/, "");
+const presetModels = (baseUrl: string) => Object.values(PROVIDER_PRESETS).find(p => bareUrl(p.baseUrl) === bareUrl(baseUrl))?.models ?? [];
 
 function chatEndpoint(value: string): { base?: string; problem?: string; suggestion?: string } {
   try {
@@ -1261,7 +1262,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                             onChange={model => editConnection({ ...editing, model })}
                             placeholder={foundModels?.length ? "Choose a model or enter its ID" : "Enter a model ID or use Find models"}
                             showAllOnOpen={!!foundModels?.length}
-                            options={(foundModels ?? (loopback ? [] : apiModels))
+                            options={(foundModels ?? presetModels(editing.baseUrl))
                               .map(model => ({ value: model, label: model }))}
                           />
                         }
