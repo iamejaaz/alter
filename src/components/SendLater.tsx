@@ -23,26 +23,10 @@ const dayName = (offset: number) =>
       : dayStart(offset).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
 const pad = (n: number) => String(n).padStart(2, "0");
 
-export default function SendLater({ disabled, title, onPick }: Props) {
-  const [open, setOpen] = useState(false);
-  const [day, setDay] = useState(0);
-  const [time, setTime] = useState("");
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
+export function WhenPicker({ onPick }: { onPick: (at: number) => void }) {
+  const soon = new Date(Date.now() + 60 * 60_000);
+  const [day, setDay] = useState(soon.getDate() === new Date().getDate() ? 0 : 1);
+  const [time, setTime] = useState(`${pad(soon.getHours())}:${pad(soon.getMinutes())}`);
   const now = Date.now();
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
@@ -55,35 +39,12 @@ export default function SendLater({ disabled, title, onPick }: Props) {
   const [h, m] = time.split(":").map(Number);
   const customAt = time ? dayStart(day).setHours(h, m, 0, 0) : NaN;
   const valid = customAt > now;
-  const pick = (at: number) => {
-    setOpen(false);
-    onPick(at);
-  };
-
   return (
-    <div ref={ref} className="relative">
-      <button
-        onClick={() => {
-          const d = new Date(Date.now() + 60 * 60_000);
-          setDay(d.getDate() === new Date().getDate() ? 0 : 1);
-          setTime(`${pad(d.getHours())}:${pad(d.getMinutes())}`);
-          setOpen((v) => !v);
-        }}
-        disabled={disabled}
-        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--panel)] disabled:opacity-50 disabled:hover:bg-transparent"
-        title={title ?? "Send later"}
-        aria-label="Send later"
-        aria-expanded={open}
-      >
-        <IconClock /> Send later
-      </button>
-      {open && (
         <div className="border-t border-[var(--bd-soft)] text-sm">
-
           {presets.map((p) => (
             <button
               key={p.label}
-              onClick={() => pick(p.at)}
+              onClick={() => onPick(p.at)}
               className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-2.5 py-1 text-left text-[var(--txt)] hover:bg-[var(--panel-2)]"
             >
               <span className="whitespace-nowrap">{p.label}</span>
@@ -103,7 +64,7 @@ export default function SendLater({ disabled, title, onPick }: Props) {
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && valid) {
                     e.preventDefault();
-                    pick(customAt);
+                    onPick(customAt);
                   }
                 }}
                 aria-label="Time"
@@ -111,7 +72,7 @@ export default function SendLater({ disabled, title, onPick }: Props) {
               />
             </div>
             <button
-              onClick={() => pick(customAt)}
+              onClick={() => onPick(customAt)}
               disabled={!valid}
               className="mt-2 w-full rounded-lg border border-[var(--bd)] px-2.5 py-1 text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40"
             >
@@ -119,7 +80,40 @@ export default function SendLater({ disabled, title, onPick }: Props) {
             </button>
           </div>
         </div>
-      )}
+  );
+}
+
+export default function SendLater({ disabled, title, onPick }: Props) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        disabled={disabled}
+        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--panel)] disabled:opacity-50 disabled:hover:bg-transparent"
+        title={title ?? "Send later"}
+        aria-label="Send later"
+        aria-expanded={open}
+      >
+        <IconClock /> Send later
+      </button>
+      {open && <WhenPicker onPick={(at) => { setOpen(false); onPick(at); }} />}
     </div>
   );
 }

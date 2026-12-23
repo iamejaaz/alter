@@ -21,7 +21,7 @@ import ChatPopover from "./components/ChatPopover";
 import SelectField from "./components/SelectField";
 import FoldedText from "./components/FoldedText";
 import ImagePreview from "./components/ImagePreview";
-import SendLater from "./components/SendLater";
+import SendLater, { WhenPicker } from "./components/SendLater";
 import MediaStrip from "./components/MediaStrip";
 import BrowserPane from "./components/BrowserPane";
 import RunsPanel from "./components/RunsPanel";
@@ -474,6 +474,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setSidebarHidden(hide);
   };
   const [planOpen, setPlanOpen] = useState(false);
+  const [changingTime, setChangingTime] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const work = useWorkPanels();
   const [sharing, setSharing] = useState<string>();
@@ -2681,7 +2682,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       selected.model === info.model &&
       [...conv.messages].reverse().find(m => m.role === "user" && !m.hidden)?.createdAt === info.userAt;
   };
-  const editScheduled = (item: Scheduled, change: Partial<Pick<Scheduled, "editDraft" | "text">>) =>
+  const editScheduled = (item: Scheduled, change: Partial<Pick<Scheduled, "editDraft" | "text" | "at">>) =>
     setScheduled(prev => prev.map(x => x.id === item.id ? { ...x, ...change } : x));
   const removeScheduled = (item: Scheduled) => {
     if (item.createdChat && active?.id === item.convId && !active.messages.length && !active.pinned &&
@@ -4211,6 +4212,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                                 className="min-h-6 enabled:hover:text-[var(--txt)] transition-colors disabled:opacity-50">
                                 Edit
                               </button>}
+                              {!item.resume && <button type="button" aria-expanded={changingTime === item.id} className="min-h-6 hover:text-[var(--txt)] transition-colors"
+                                onClick={() => setChangingTime(id => id === item.id ? null : item.id)}>
+                                Change time
+                              </button>}
                             </>
                           )}
                           <button
@@ -4234,6 +4239,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             editScheduled(item, { editDraft: undefined });
                           }} />
                       ) : resumePaused(item) ? `Switch back to ${item.resume?.mode} mode to resume automatically within 24 hours of the reset.` : item.resume?.corrected ? "The provider moved the reset time. Alter will try once more." : item.resume ? "Usage limit reached. Alter will try once after the reset." : item.text}
+                      {changingTime === item.id && item.editDraft === undefined && <div className="mt-2 whitespace-normal">
+                        <WhenPicker onPick={at => { editScheduled(item, { at }); setChangingTime(null); }} />
+                      </div>}
                     </div>
                   </div>
                 ))}
