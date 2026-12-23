@@ -67,7 +67,7 @@ npm run dev
 
 - Vite serves the front end with hot reload. A change under `src-tauri/src` rebuilds Rust and **restarts the app, which kills any running chat turn**. Do Rust changes when no long run is going.
 - Run only one Alter at a time. Dev and the installed app share port 8765, the peer socket and the data folder. Quit `/Applications/Alter.app` before `npm run dev`.
-- Stop dev with Ctrl+C. Alter cleans up its child processes on Ctrl+C, quit, `kill` and hangup, and kills leftovers from a crash on the next start.
+- Stop dev with Ctrl+C. Alter cleans up its child processes on Ctrl+C, quit, `kill` and hangup. On macOS and Linux a second `alter --alter-reap <pid>` process waits for Alter to go away, so after a crash or `kill -9` it stops what was left within about a second. It does nothing when another Alter already holds `instance.lock`, because that one sweeps at its own start. The next start still kills leftovers as a fallback. On Windows the job object does this.
 - `predev` trims `src-tauri/target` when it passes 15 GB. Debug info is `line-tables-only` to keep it small.
 
 ### After local builds

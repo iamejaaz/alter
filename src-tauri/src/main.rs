@@ -89,6 +89,11 @@ fn concurrent_launch_waits_for_the_previous_instance_to_exit() {
 }
 
 fn main() {
+    #[cfg(unix)]
+    if std::env::args().nth(1).as_deref() == Some(alter_lib::REAP_FLAG) {
+        let parent = std::env::args().nth(2).and_then(|pid| pid.parse().ok()).unwrap_or(0);
+        return alter_lib::reap_after_exit(parent, || claim_instance(&alter_lib::data_dir(), 0).ok().flatten());
+    }
     #[cfg(target_os = "macos")]
     own_privacy_prompts();
     let _instance = match claim_instance(&alter_lib::data_dir(), 40) {

@@ -23,6 +23,17 @@ fn read_file(path: String) -> Result<String, String> {
 }
 
 pub const DISCLAIM_FLAG: &str = "--alter-run-disclaimed";
+pub const REAP_FLAG: &str = "--alter-reap";
+
+#[cfg(unix)]
+pub fn reap_after_exit<T>(parent: u32, claim: impl FnOnce() -> Option<T>) {
+    while unsafe { libc::getppid() } as u32 == parent {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+    if let Some(_instance) = claim() {
+        children::sweep();
+    }
+}
 
 fn group(cmd: &mut std::process::Command) {
     #[cfg(unix)]
@@ -4157,6 +4168,16 @@ pub fn run() {
         ])
         .setup(|app| {
             children::sweep();
+            #[cfg(unix)]
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = own_group(std::process::Command::new(exe))
+                    .arg(REAP_FLAG)
+                    .arg(std::process::id().to_string())
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn();
+            }
             #[cfg(unix)]
             tauri::async_runtime::spawn(async {
                 use tokio::signal::unix::{signal, SignalKind};
