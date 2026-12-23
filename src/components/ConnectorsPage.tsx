@@ -99,11 +99,16 @@ export default function ConnectorsPage({ active, connectors, onChange, problems,
           }
         />
         {e.kind === "url" ? (
+          <>
           <Row
             title={<label htmlFor="connector-url">URL</label>}
             desc={!validUrl ? "Enter a complete HTTP or HTTPS address." : undefined}
             control={<input id="connector-url" value={e.url ?? ""} onChange={(ev) => set({ url: ev.target.value })} placeholder="https://example.com/mcp" className={`${field} font-mono`} />}
           />
+            <Row title={<label htmlFor="connector-headers">Headers</label>} desc="One Name: value per line, for servers that need a token. Stored on this device.">
+              <textarea id="connector-headers" value={e.headers ?? ""} onChange={(ev) => set({ headers: ev.target.value })} rows={2} placeholder="Authorization: Bearer ..." className={`${field} resize-none font-mono`} />
+            </Row>
+            </>
         ) : (
           <>
             <Row

@@ -296,7 +296,7 @@ The globe button (**Browser**) in the chat header shows the agent browser next t
 Settings, Connectors. MCP servers that give Claude Code and Codex chats extra tools.
 
 - **Browser** is built in, on the same switch as the agent browser above.
-- **Add a connector** with one of: a command Alter starts (command, arguments separated by spaces with quotes around one that has a space, and `KEY=value` lines for environment), or a remote URL.
+- **Add a connector** with one of: a command Alter starts (command, arguments separated by spaces with quotes around one that has a space, and `KEY=value` lines for environment), or a remote URL with optional `Name: value` headers.
 - Names must be unique and `browser` is reserved. The tools show up to the model under the name.
 - When deleting a connector, the confirmation shows its saved name, even if you have typed a new name without saving it.
 - If Claude Code reports that a connector failed or needs a sign-in, Alter says so once and marks it in the list. Codex does not report this.

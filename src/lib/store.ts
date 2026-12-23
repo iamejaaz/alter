@@ -206,6 +206,7 @@ export interface Connector {
   args?: string;
   env?: string;
   url?: string;
+  headers?: string;
   enabled: boolean;
 }
 
@@ -225,7 +226,12 @@ export function connectorServers(list: Connector[] | undefined): Record<string, 
     const key = connectorKey(c.name);
     if (key === "browser" || out[key]) continue;
     if (c.kind === "url") {
-      if (c.url?.trim()) out[key] = { type: "http", url: c.url.trim() };
+      const headers: Record<string, string> = {};
+      for (const line of (c.headers ?? "").split("\n")) {
+        const m = line.match(/^\s*([!#$%&'*+.^_`|~\w-]+)\s*:\s*(.+)$/);
+        if (m) headers[m[1]] = m[2].trim();
+      }
+      if (c.url?.trim()) out[key] = { type: "http", url: c.url.trim(), ...(Object.keys(headers).length ? { headers } : {}) };
       continue;
     }
     if (!c.command?.trim()) continue;

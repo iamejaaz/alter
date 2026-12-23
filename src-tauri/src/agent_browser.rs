@@ -384,7 +384,15 @@ pub fn claude_config(mcp: &Option<serde_json::Value>) -> Option<PathBuf> {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     body.hash(&mut h);
     let path = std::env::temp_dir().join(format!("alter-mcp-{:x}.json", h.finish()));
-    std::fs::write(&path, body).ok()?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    use std::io::Write;
+    options.open(&path).and_then(|mut f| f.write_all(body.as_bytes())).ok()?;
     Some(path)
 }
 
@@ -403,6 +411,9 @@ pub fn codex_overrides(mcp: &Option<serde_json::Value>) -> Vec<String> {
             out.push(format!("mcp_servers.{key}.url={}", toml_str(url)));
             if url.starts_with(&format!("http://127.0.0.1:{}/", crate::bridge::BRIDGE_PORT)) {
                 out.push(format!("mcp_servers.{key}.bearer_token_env_var={}", toml_str(BRIDGE_TOKEN_ENV)));
+            } else if let Some(headers) = s["headers"].as_object().filter(|h| !h.is_empty()) {
+                let pairs: Vec<String> = headers.iter().filter_map(|(k, v)| v.as_str().map(|v| format!("{}={}", toml_str(k), toml_str(v)))).collect();
+                out.push(format!("mcp_servers.{key}.http_headers={{{}}}", pairs.join(",")));
             }
             continue;
         }
