@@ -474,6 +474,20 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     answered.current.add(ask);
     lastProgress.current.set(cid, Date.now());
     void answerAsk(cid, ask, response);
+    if (ask.questions?.length) {
+      const answers = response.behavior === "allow" ? (response.updatedInput as { answers?: Record<string, string> } | undefined)?.answers : undefined;
+      const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+      const lines = ask.questions.map(q => `▸ Asked: ${flat(q.question)} · ${answers?.[q.question] ? `Answer: ${flat(answers[q.question])}` : "Skipped"}`).join("\n");
+      updateConversation(cid, c => {
+        const messages = [...c.messages];
+        const last = messages[messages.length - 1];
+        const end = last?.role === "assistant" && !last.content ? messages.length - 1 : messages.length;
+        const step = messages[end - 1];
+        if (ask.engine === "local" && step?.role === "tool" && !step.tool_calls) messages[end - 1] = { ...step, content: `${step.content}\n${lines}` };
+        else messages.splice(end, 0, { role: "tool", content: lines });
+        return { ...c, messages };
+      });
+    }
     setAsks(a => ({ ...a, [cid]: (a[cid] ?? []).filter(x => x !== ask) }));
   }
   const snoozedAsks = useRef(new WeakSet<ToolAsk>());
