@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { IS_MAC } from "../lib/store";
 import { ToolAsk } from "../lib/api";
 import Markdown from "./Markdown";
 
@@ -84,12 +85,30 @@ const RULE_LABEL: Record<string, string> = {
 const primary = "min-h-8 rounded-md border border-transparent bg-[var(--txt)] px-2.5 py-1 text-[0.8125rem] font-medium text-[var(--bg)] disabled:opacity-50";
 const plain = "min-h-8 rounded-md border border-[var(--bd)] px-2.5 py-1 text-[0.8125rem] text-[var(--txt)] hover:bg-[var(--panel-2)]";
 
-function Permission({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => void }) {
+function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; onAnswer: (a: Answer) => void }) {
   const d = describe(ask);
   const command = ask.tool === "Bash" ? d.detail : "";
   const purpose = str(ask.input.description).trim() || ask.description?.trim();
   const deletes = /(?:^|[\s;&|(/])rm\s/.test(command);
   const profiling = /(?:^|\s)--cpu-prof(?:\s|$)/.test(command);
+  const keys = first && !deletes;
+  const answer = useRef(onAnswer);
+  answer.current = onAnswer;
+  useEffect(() => {
+    if (!keys) return;
+    const ready = Date.now() + 800;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.isComposing || !e.shiftKey || e.altKey || !(IS_MAC ? e.metaKey : e.ctrlKey) || !["Enter", "Backspace"].includes(e.key)) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (Date.now() < ready) return;
+      answer.current(e.key === "Enter" ? { behavior: "allow", updatedInput: ask.input } : { behavior: "deny", message: "The user denied this action." });
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [keys, ask]);
+  const hint = (key: string) => keys ? `${IS_MAC ? "⌘⇧" : "Ctrl+Shift+"}${key}` : undefined;
   const edits = ["Edit", "MultiEdit", "Write", "NotebookEdit"].includes(ask.tool);
   const diff = editDiff(ask);
   const plan = ask.tool === "ExitPlanMode";
@@ -142,7 +161,7 @@ function Permission({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => 
             <button className={plain} onClick={() => setChanges(undefined)}>Back</button>
           </>
         ) : <>
-        <button className={primary} onClick={() => onAnswer({ behavior: "allow", updatedInput: ask.input })}>
+        <button className={primary} title={hint(IS_MAC ? "↩" : "Enter")} onClick={() => onAnswer({ behavior: "allow", updatedInput: ask.input })}>
           {plan ? "Start" : "Allow once"}
         </button>
         {plan && <button className={plain} onClick={() => setChanges("")}>Ask for changes</button>}
@@ -156,7 +175,7 @@ function Permission({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => 
             {RULE_LABEL[str(s.type)]}
           </button>
         ))}
-        <button className={plain} onClick={() => onAnswer({ behavior: "deny", message: "The user denied this action." })}>
+        <button className={plain} title={hint(IS_MAC ? "⌫" : "Backspace")} onClick={() => onAnswer({ behavior: "deny", message: "The user denied this action." })}>
           {plan ? "Reject" : "Deny"}
         </button>
         </>}
@@ -260,8 +279,9 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
   );
 }
 
-export default function AskCard({ ask, nextTitle, onAnswer }: {
+export default function AskCard({ ask, first, nextTitle, onAnswer }: {
   ask: ToolAsk;
+  first: boolean;
   nextTitle?: string;
   onAnswer: (a: Answer, advance: boolean) => void;
 }) {
@@ -275,7 +295,7 @@ export default function AskCard({ ask, nextTitle, onAnswer }: {
           <span className="truncate" title={nextTitle}>Send and next · {nextTitle}</span>
         </label>
       )}
-      {ask.questions?.length ? <Questions ask={ask} onAnswer={send} /> : <Permission ask={ask} onAnswer={send} />}
+      {ask.questions?.length ? <Questions ask={ask} onAnswer={send} /> : <Permission ask={ask} first={first} onAnswer={send} />}
     </div>
   );
 }

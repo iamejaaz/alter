@@ -4400,8 +4400,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             )}
             {!!active &&
 !!asks[active.id]?.length && <div className="mb-2 flex max-h-[55vh] flex-col gap-2 overflow-y-auto overscroll-contain [&>*]:shrink-0">
-              {asks[active.id].map((ask) => (
+              {asks[active.id].map((ask, k) => (
                 <AskCard
+                  first={k === 0}
                   key={JSON.stringify([active.id, ask.id])}
                   ask={ask}
                   nextTitle={nextWaiting?.title}
