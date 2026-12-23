@@ -190,7 +190,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   };
 
   const act = (cmd: string, args: Record<string, unknown> = {}) => {
-    const pending = actions.current.then(async () => {
+    const pending = actions.current.then(() => mouseIdle.current).then(async () => {
       try {
         await invoke(cmd, cmd.startsWith("pane_") ? { target: shot?.target, ...args } : args);
         setActError(null);
@@ -216,6 +216,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
 
   const mouseQueue = useRef<{ target: string; kind: "move" | "down" | "up"; x: number; y: number; buttons: number; clicks: number }[]>([]);
   const mouseBusy = useRef(false);
+  const mouseIdle = useRef(Promise.resolve());
   const held = useRef(false);
   const cursorAt = useRef(0);
   const mouse = async (kind: "move" | "down" | "up", x: number, y: number, clicks = 0) => {
@@ -228,6 +229,8 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     else queue.push(next);
     if (mouseBusy.current) return;
     mouseBusy.current = true;
+    let idle = () => {};
+    mouseIdle.current = new Promise<void>(resolve => { idle = resolve; });
     while (queue.length) {
       const event = queue.shift()!;
       await invoke("pane_mouse", event).catch(() => {});
@@ -239,6 +242,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
       }
     }
     mouseBusy.current = false;
+    idle();
   };
   const press = (kind: "down" | "up", e: React.PointerEvent) => {
     const p = point(e);
