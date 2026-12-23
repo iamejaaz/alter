@@ -16,7 +16,8 @@
   const answers = {
     load_conversations: () => CHATS,
     save_conversations: () => null,
-    app_version_info: () => ({ root: "/Users/frappe/projects/frappe/alter", head: "harness" }),
+    app_version_info: () => ({ root: "/Users/example/alter", head: "harness" }),
+    plugin_list: () => [],
     update_status: () => ({ phase: "idle", text: "" }),
     update_now: () => "Checking for a new version.",
     list_claude_skills: () => window.__HARNESS_SKILLS__ || [],
