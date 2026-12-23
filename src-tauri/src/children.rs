@@ -35,6 +35,24 @@ fn alive(list: &[(u32, String)]) -> Vec<(u32, String)> {
     list.iter().filter(|e| now.contains(e)).cloned().collect()
 }
 
+pub(crate) fn descendants(root: u32) -> Vec<u32> {
+    let Ok(out) = std::process::Command::new("ps").args(["-axo", "pid=,ppid="]).output() else { return Vec::new() };
+    let pairs: Vec<(u32, u32)> = String::from_utf8_lossy(&out.stdout).lines().filter_map(|line| {
+        let mut parts = line.split_whitespace();
+        Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+    }).collect();
+    let mut found = vec![root];
+    let mut next = 0;
+    while next < found.len() {
+        let parent = found[next];
+        let more: Vec<u32> = pairs.iter().filter(|(pid, ppid)| *ppid == parent && !found.contains(pid)).map(|(pid, _)| *pid).collect();
+        found.extend(more);
+        next += 1;
+    }
+    found.remove(0);
+    found
+}
+
 pub fn track(pid: u32) {
     let mut list = TRACKED.lock().unwrap_or_else(|e| e.into_inner());
     let mut pids: Vec<u32> = list.iter().map(|(p, _)| *p).collect();

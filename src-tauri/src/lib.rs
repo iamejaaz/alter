@@ -41,7 +41,13 @@ pub fn own_group(mut cmd: std::process::Command) -> std::process::Command {
 async fn stop_group(child: &mut tokio::process::Child) {
     if let Some(pid) = child.id() {
         #[cfg(unix)]
-        unsafe { libc::kill(-(pid as i32), libc::SIGKILL); }
+        {
+            let started = children::descendants(pid);
+            unsafe { libc::kill(-(pid as i32), libc::SIGKILL); }
+            for pid in started {
+                unsafe { libc::kill(pid as i32, libc::SIGKILL); }
+            }
+        }
         #[cfg(windows)]
         let _ = tokio::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).status().await;
     }
@@ -2163,6 +2169,26 @@ mod local_turn_tests {
         assert!(!turn.event(RESULT));
         assert!(!turn.event(r#"{"type":"user","isReplay":true,"uuid":"prompt"}"#));
         assert!(turn.event(RESULT));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stopping_an_agent_stops_commands_in_their_own_session() {
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", "perl -MPOSIX -e 'POSIX::setsid(); exec q(sleep), q(61)' & sleep 0.2; echo $!; wait"]);
+        let mut child = tokio::process::Command::from(own_group(command)).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut line = String::new();
+        tokio::io::AsyncBufReadExt::read_line(&mut tokio::io::BufReader::new(child.stdout.take().unwrap()), &mut line).await.unwrap();
+        let pid: i32 = line.trim().parse().unwrap();
+        assert_ne!(unsafe { libc::getpgid(pid) }, child.id().unwrap() as i32);
+        stop_group(&mut child).await;
+        let mut gone = false;
+        for _ in 0..50 {
+            gone = unsafe { libc::kill(pid, 0) } != 0;
+            if gone { break; }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert!(gone, "The command outlived its agent");
     }
 
     #[tokio::test]
