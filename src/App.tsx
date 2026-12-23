@@ -3565,13 +3565,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     : settings.model === "claude-code" ? "Claude Code"
     : settings.model === "codex" ? "Codex"
     : codexCatalog.find((m) => m.id === settings.model)?.displayName || modelLabel(settings.model?.split("/").pop() || "Choose model");
+  const attachStarter = "Summarize the folder I attach";
   const suggestions = cwd ? [
     "Explain this project",
     "Review my changes",
     "Find failing tests",
   ] : [
     "What can you do?",
-    "Summarize the folder I attach",
+    attachStarter,
     "Search the web for today's news",
   ];
 
@@ -3887,7 +3888,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   {suggestions.map((s) => (
                     <button
                       key={s}
-                      onClick={() => send({ text: s })}
+                      onClick={() => s === attachStarter ? void chooseFolder() : void send({ text: s })}
                       className="rounded-full border border-[var(--bd)] bg-[var(--panel)] hover:bg-[var(--panel-2)] px-3.5 py-1.5 text-[0.8125rem] text-[var(--txt)] transition-colors"
                     >
                       {s}
