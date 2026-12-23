@@ -234,9 +234,9 @@ function LocalAgentCard({
       ) : !status.installed ? (
         <p className="text-[0.8125rem] text-red-400">
           {name} isn't installed, or Alter can't find it. It looked in your shell's PATH, the usual install folders and inside {kind === "codex" ? "Codex and ChatGPT" : "Claude"} apps in Applications.{" "}
-          <span className="text-[var(--txt-dim)]">
+          {!problem && <span className="text-[var(--txt-dim)]">
             Install opens Terminal on {kind === "claude" ? "Anthropic's installer" : "npm install -g @openai/codex"}. If it is installed somewhere else, use Locate and pick the {kind} file or the app.
-          </span>
+          </span>}
         </p>
       ) : claudeApi ? (
         <p className="text-[0.8125rem] text-[var(--txt-dim)]">{name} installed</p>
@@ -273,7 +273,10 @@ function LocalAgentCard({
       {problem && (
         <p className="text-[0.8125rem] text-red-400">
           {problem}{" "}
-          {!alterProfile && !switchError && <button onClick={() => void cliLoginTerminal(kind).catch((e) => setProblem(e instanceof Error ? e.message : String(e)))} className="underline hover:text-red-300">
+          {status && !status.installed && kind === "codex" && <button onClick={() => void invoke("open_external", { url: "https://openai.com/codex" })} className="underline hover:text-red-300">
+            Get the Codex app
+          </button>}
+          {status?.installed && !alterProfile && !switchError && <button onClick={() => void cliLoginTerminal(kind).catch((e) => setProblem(e instanceof Error ? e.message : String(e)))} className="underline hover:text-red-300">
             Sign in from Terminal instead
           </button>}
         </p>
@@ -364,8 +367,8 @@ interface Props {
 }
 
 const connectionProviders = [
-  { name: "Claude Code", detail: "Terminal account, Alter profile or API key", kind: "claude", matches: isClaudeCodeUrl },
-  { name: "Codex", detail: "Terminal account or Alter profile", kind: "codex", matches: isCodexUrl },
+  { name: "Claude Code", detail: "Needs a Claude plan or a Claude API key", kind: "claude", matches: isClaudeCodeUrl },
+  { name: "Codex", detail: "Needs a ChatGPT plan", kind: "codex", matches: isCodexUrl },
   { name: "Custom API", detail: "OpenAI-compatible API or local model" },
 ] as const;
 

@@ -61,7 +61,7 @@ const assert = require("node:assert/strict");
         await page.goto(server.resolvedUrls.local[0]);
         const assertUnconnected = async () => {
           const settings = page.getByRole("region", { name: "Settings" });
-          assert.doesNotMatch(await settings.innerText(), /signed in|user@example.com|ChatGPT/i);
+          assert.doesNotMatch(await settings.innerText(), /signed in|user@example.com|using ChatGPT/i);
         };
         await button("Claude Code").waitFor();
         assert.equal(await page.getByText("Not connected to chat").count(), 0);
