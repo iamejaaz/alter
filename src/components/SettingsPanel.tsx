@@ -340,6 +340,7 @@ interface Props {
   onProjectsChange: (projects: Project[]) => void;
   onSave: (s: Settings) => void;
   onAccountSwitch: (previous: Connection, next: Connection) => void;
+  chatOpen: boolean;
   busyConnections: Set<string>;
   onDeleteMemory: (id: string) => void;
   onAddMemory: (text: string) => void;
@@ -498,7 +499,7 @@ function connectionFailure(raw: string, finding: boolean) {
   return `The server rejected the request${status ? ` (HTTP ${status})` : ""}. Check the connection details.`;
 }
 
-export default function SettingsPanel({ connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitialId, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId }: Props) {
+export default function SettingsPanel({ connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitialId, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Settings>(settings);
   const [newMemory, setNewMemory] = useState("");
@@ -795,7 +796,10 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
     const synced = syncedConnections();
     const target = synced.find((c) => c.id === id);
     if (!target) return;
-    persistConnections({ ...draft, connections: synced, activeConnectionId: id, defaultConnectionId: id, baseUrl: target.baseUrl, apiKey: target.apiKey, model: target.model });
+    persistConnections({
+      ...draft, connections: synced, defaultConnectionId: id,
+      ...(chatOpen ? {} : { activeConnectionId: id, baseUrl: target.baseUrl, apiKey: target.apiKey, model: target.model }),
+    });
     setTestResult(null);
   };
   const openForm = (f: Connection & { systemKey?: boolean }, isNew: boolean) => {

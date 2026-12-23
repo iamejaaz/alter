@@ -4868,6 +4868,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       {view === "settings" && (
         <SettingsPanel
           onAccountSwitch={switchAccount}
+          chatOpen={!!activeId}
           busyConnections={new Set(conversations
             .filter(c => c.activeRun || streamingIds.includes(c.id) || recovering.includes(c.id))
             .map(c => c.connectionId ?? settings.activeConnectionId ?? ""))}
