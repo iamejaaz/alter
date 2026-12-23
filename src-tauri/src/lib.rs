@@ -361,7 +361,7 @@ const MAX_WARM_PROCS: usize = 4;
 
 impl ClaudeState {
     fn inbox(&self, conv_id: &str, run_id: String) -> ClaudeInbox<'_> {
-        let (tx, rx) = tokio::sync::mpsc::channel(1);
+        let (tx, rx) = tokio::sync::mpsc::channel(16);
         let key = (conv_id.to_string(), run_id);
         if let Ok(mut active) = self.follow_ups.lock() {
             active.insert(key.clone(), tx);
@@ -1864,6 +1864,7 @@ struct ClaudeTurn {
     session_id: Option<String>,
     initial_uuid: Option<String>,
     delivered: HashSet<String>,
+    backlog: std::collections::VecDeque<ClaudeFollowUp>,
     pending: Option<ClaudeDelivery>,
     background: HashSet<String>,
     finished: HashSet<String>,
@@ -1919,11 +1920,16 @@ impl ClaudeTurn {
             self.stops.insert(request_id, reply);
             return Ok(());
         }
-        if self.delivered.contains(&message.id) {
-            let _ = message.reply.take().unwrap().send(true);
+        if self.delivered.contains(&message.id) || self.backlog.iter().any(|held| held.id == message.id) {
+            if let Some(reply) = message.reply.take() { let _ = reply.send(true); }
             return Ok(());
         }
-        if self.initial_uuid.is_some() || self.pending.is_some() || !self.awaiting.is_empty() {
+        if self.busy() {
+            if let Some(reply) = message.reply.take() {
+                if reply.is_closed() { return Ok(()); }
+                let _ = reply.send(true);
+            }
+            self.backlog.push_back(message);
             return Ok(());
         }
         let uuid = uuid::Uuid::new_v4().to_string();
@@ -1932,8 +1938,8 @@ impl ClaudeTurn {
             "message": { "role": "user", "content": [{ "type": "text", "text": message.text }] }
         }).to_string();
         line.push('\n');
-        let reply = message.reply.take().unwrap();
-        if reply.is_closed() {
+        let reply = message.reply.take();
+        if reply.as_ref().is_some_and(|reply| reply.is_closed()) {
             return Ok(());
         }
         let write = async {
@@ -1948,8 +1954,16 @@ impl ClaudeTurn {
             uuid, id: std::mem::take(&mut message.id), text: std::mem::take(&mut message.text), result_at: None,
         });
         self.result_seen = false;
-        let _ = reply.send(true);
+        if let Some(reply) = reply { let _ = reply.send(true); }
         Ok(())
+    }
+
+    fn busy(&self) -> bool {
+        self.initial_uuid.is_some() || self.pending.is_some() || !self.awaiting.is_empty()
+    }
+
+    fn held(&mut self) -> Option<ClaudeFollowUp> {
+        if self.busy() { None } else { self.backlog.pop_front() }
     }
 
     fn replay(&mut self, line: &str) -> Option<String> {
@@ -1970,7 +1984,7 @@ impl ClaudeTurn {
     }
 
     fn settled(&self) -> bool {
-        self.pending.is_none() && self.result_seen && self.background.is_empty() && self.unnamed == 0 && self.awaiting.is_empty()
+        self.pending.is_none() && self.backlog.is_empty() && self.result_seen && self.background.is_empty() && self.unnamed == 0 && self.awaiting.is_empty()
     }
 
     fn terminal(status: &serde_json::Value) -> bool {
@@ -2230,9 +2244,13 @@ mod local_turn_tests {
             state.follow_up("chat".into(), "run".into(), "msg".into(), "Add tests".into()),
             async { turn.send_follow_up(inbox.rx.try_recv().unwrap(), &mut stdin).await.unwrap() }
         );
-        assert_eq!(result, Ok(false));
+        assert_eq!(result, Ok(true));
         assert!(stdin.is_empty());
+        assert!(turn.held().is_none());
+        assert!(!turn.event(RESULT));
         assert!(!turn.event(r#"{"type":"user","isReplay":true,"uuid":"first"}"#));
+        let held = turn.held().unwrap();
+        turn.send_follow_up(held, &mut stdin).await.unwrap();
         for _ in 0..2 {
             let (result, ()) = tokio::join!(biased;
                 state.follow_up("chat".into(), "run".into(), "msg".into(), "Add tests".into()),
@@ -2273,6 +2291,38 @@ mod local_turn_tests {
             "subtype":"success","response":{"backgrounded":false}}}).to_string());
         assert!(turn.replay(r#"{"type":"user","isReplay":true,"uuid":"echo"}"#).is_some());
         assert!(turn.background_request(due + std::time::Duration::from_secs(3)).is_none());
+    }
+
+    #[tokio::test]
+    async fn claude_reads_every_message_sent_during_a_task_in_order() {
+        let state = ClaudeState::default();
+        let mut inbox = state.inbox("chat", "run".into());
+        let mut turn = ClaudeTurn::default();
+        let mut stdin = Vec::new();
+        let mut texts = Vec::new();
+        for (id, text) in [("a", "First"), ("b", "Second"), ("c", "Third")] {
+            let (result, ()) = tokio::join!(biased;
+                state.follow_up("chat".into(), "run".into(), id.into(), text.into()),
+                async { turn.send_follow_up(inbox.rx.try_recv().unwrap(), &mut stdin).await.unwrap() }
+            );
+            assert_eq!(result, Ok(true));
+        }
+        for expected in ["First", "Second", "Third"] {
+            let mut echo: serde_json::Value = serde_json::from_slice(&stdin).unwrap();
+            stdin.clear();
+            assert_eq!(echo["message"]["content"][0]["text"], expected);
+            assert!(turn.held().is_none());
+            assert!(!turn.event(RESULT));
+            echo["isReplay"] = true.into();
+            let marker: serde_json::Value = serde_json::from_str(&turn.replay(&echo.to_string()).unwrap()).unwrap();
+            texts.push(marker["text"].as_str().unwrap().to_string());
+            if let Some(next) = turn.held() {
+                turn.send_follow_up(next, &mut stdin).await.unwrap();
+            }
+        }
+        assert_eq!(texts, ["First", "Second", "Third"]);
+        assert!(stdin.is_empty());
+        assert!(turn.event(RESULT));
     }
 
     #[tokio::test]
@@ -2716,6 +2766,7 @@ async fn run_claude(
             let _ = p.stdin.flush().await;
             interrupted_at = Some(std::time::Instant::now());
             turn.pending = None;
+            turn.backlog.clear();
             inbox.rx.close();
             on_chunk.send("{\"type\":\"alter_interrupted\"}".to_string());
         }
@@ -2730,7 +2781,7 @@ async fn run_claude(
             close_claude(&mut guard).await;
             return Err(CLAUDE_UNCONFIRMED.to_string());
         }
-        if let Ok(message) = inbox.rx.try_recv() {
+        if let Some(message) = inbox.rx.try_recv().ok().or_else(|| turn.held()) {
             if interrupted_at.is_none() {
                 if let Err(error) = turn.send_follow_up(message, &mut p.stdin).await {
                     close_claude(&mut guard).await;

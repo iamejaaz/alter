@@ -88,7 +88,7 @@ Select text in an answer to start a side chat. The reply preview fits on one lin
 
 ## Interrupt and queue
 
-- **Enter** or **Send** sends text directly to a running Claude Code or Codex chat without stopping its work. A foreground command may need to finish before the model responds. If delivery is unconfirmed, check the reply before resending. Alter does not repeat it automatically.
+- **Enter** or **Send** sends text directly to a running Claude Code or Codex chat without stopping its work. You can send several messages in a row: each one reaches the agent in order during the same task, as soon as it has read the one before. A foreground command may need to finish before the model responds. If delivery is unconfirmed, check the reply before resending. Alter does not repeat it automatically.
 - **Queue** saves a follow-up when the provider cannot take it yet, including during startup, for attachments, after a model or mode change, or when another message is already queued. The current task keeps running. The queued message goes next, including after a reload. If its connection was removed, choose a replacement in that chat before delivery.
 - **Interrupt and send** is unavailable while background tasks run or for an automatic PR fix. Otherwise it interrupts the current task and delivers the first queued message. After an interruption, Alter resumes the same Claude session in a fresh process so late events from stopped agents cannot finish the new message. Remove a queued message with ×.
 - **Stop** or **Esc** in the composer stops the turn, dismisses pending questions and pauses the queue. The part already written stays, marked as stopped, with **Resume**. Select **Resume queue** when you're ready or remove individual messages with ×.
