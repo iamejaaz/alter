@@ -3820,21 +3820,8 @@ pub fn install_bundled_skills() {
     let root = std::path::Path::new(&home).join(".claude/skills");
     let managed: &[(&str, &str, &str, bool)] = &[
         ("plain-writing", "SKILL.md", include_str!("../../skills/plain-writing/SKILL.md"), false),
-        ("frappe-debugging", "SKILL.md", include_str!("../../skills/frappe-debugging/SKILL.md"), false),
-        ("frappe-support-diagnosis", "SKILL.md", include_str!("../../skills/frappe-support-diagnosis/SKILL.md"), false),
-        ("frappe-support-diagnosis", "prompts.json", include_str!("../../skills/frappe-support-diagnosis/prompts.json"), false),
-        ("frappe-support-diagnosis", "scripts/context.py", include_str!("../../skills/frappe-support-diagnosis/scripts/context.py"), true),
-        ("frappe-support-diagnosis", "scripts/find-code.sh", include_str!("../../skills/frappe-support-diagnosis/scripts/find-code.sh"), true),
-        ("frappe-support-diagnosis", "scripts/across-versions.sh", include_str!("../../skills/frappe-support-diagnosis/scripts/across-versions.sh"), true),
-        ("frappe-support-diagnosis", "scripts/repro.sh", include_str!("../../skills/frappe-support-diagnosis/scripts/repro.sh"), true),
-        ("frappe-support-diagnosis", "scripts/repro-setup.sh", include_str!("../../skills/frappe-support-diagnosis/scripts/repro-setup.sh"), true),
-        ("frappe-pr-review", "SKILL.md", include_str!("../../skills/frappe-pr-review/SKILL.md"), false),
-        ("frappe-pr-review", "scripts/pr-threads.sh", include_str!("../../skills/frappe-pr-review/scripts/pr-threads.sh"), true),
-        ("frappe-pr-review", "scripts/where.sh", include_str!("../../skills/frappe-pr-review/scripts/where.sh"), true),
     ];
     let starter: &[(&str, &str, &str, bool)] = &[
-        ("frappectl", "SKILL.md", include_str!("../../skills/frappectl/SKILL.md"), false),
-        ("frappe-pr-deep-review", "SKILL.md", include_str!("../../skills/frappe-pr-deep-review/SKILL.md"), false),
         ("fix-issue", "SKILL.md", include_str!("../../skills/fix-issue/SKILL.md"), false),
         ("pr-description", "SKILL.md", include_str!("../../skills/pr-description/SKILL.md"), false),
         ("demo-video", "SKILL.md", include_str!("../../skills/demo-video/SKILL.md"), false),
@@ -3869,16 +3856,12 @@ pub fn install_bundled_skills() {
             }
         }
     };
-    let frappe = frappe_tools_on();
-    let wanted = |skill: &str| frappe || !(skill.starts_with("frappe") || skill == "frappectl");
     for (skill, rel, body, exec) in managed {
-        if wanted(skill) {
-            write(skill, rel, body, *exec);
-        }
+        write(skill, rel, body, *exec);
     }
     let mut fresh: Vec<&str> = Vec::new();
     for (skill, _, _, _) in starter {
-        if wanted(skill) && !fresh.contains(skill) && !root.join(skill).join("SKILL.md").exists() {
+        if !fresh.contains(skill) && !root.join(skill).join("SKILL.md").exists() {
             fresh.push(skill);
         }
     }
@@ -3886,32 +3869,6 @@ pub fn install_bundled_skills() {
         if fresh.contains(skill) {
             write(skill, rel, body, *exec);
         }
-    }
-}
-
-fn frappe_tools_flag() -> std::path::PathBuf {
-    bridge::alter_skills_dir().with_file_name("frappe-tools")
-}
-
-fn frappe_tools_on() -> bool {
-    frappe_tools_flag().exists()
-}
-
-#[tauri::command]
-fn set_frappe_tools(on: bool) {
-    if on == frappe_tools_on() {
-        return;
-    }
-    let flag = frappe_tools_flag();
-    if on {
-        if let Some(dir) = flag.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        if std::fs::write(&flag, "").is_ok() {
-            install_bundled_skills();
-        }
-    } else {
-        let _ = std::fs::remove_file(&flag);
     }
 }
 
@@ -3995,7 +3952,6 @@ pub fn run() {
             save_attachment,
             load_attachment,
             list_claude_skills,
-            set_frappe_tools,
             claude_models,
             read_claude_skill,
             delete_attachments,

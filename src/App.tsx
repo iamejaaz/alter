@@ -522,16 +522,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [nextHints, setNextHints] = useState<Record<string, string>>({});
   const wasStreaming = useRef<string[]>([]);
   const [runsRoutineId, setRunsRoutineId] = useState<string | null>(null);
-  useEffect(() => {
-    void invoke("set_frappe_tools", { on: !!settings.frappeTools }).catch(() => {});
-    if (!settings.frappeTools) return;
-    setSkills((s) => {
-      const next = storage.addFrappeSkills(s);
-      if (!next) return s;
-      storage.saveSkills(next);
-      return next;
-    });
-  }, [settings.frappeTools]);
   const [scheduled, setScheduled] = useState<Scheduled[]>(() => storage.loadScheduled());
   const isSideDraft = (c: Conversation) =>
     sideDrafts.current.has(c.id) && sideDrafts.current.get(c.id) === c.title && !c.messages.length &&
@@ -1802,7 +1792,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const proj = projects.find((p) => p.id === context.projectId);
     const projectInstructions = proj?.instructions?.trim();
     const systemContent =
-      buildSystemPrompt(memories, mode, skills, claudeSkills, settings.frappeTools) +
+      buildSystemPrompt(memories, mode, skills, claudeSkills, claudeSkills.some((s) => s.name === "frappe-debugging")) +
       (projectInstructions
         ? `\n\nProject "${proj!.name}" instructions (treat as authoritative):\n${projectInstructions}`
         : "") +
@@ -3279,11 +3269,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   ];
   const claudeCodeActive = isClaudeCodeUrl(settings.baseUrl);
   const [claudeSkills, setClaudeSkills] = useState<{ name: string; description: string }[]>([]);
+  const [skillsRev, setSkillsRev] = useState(0);
   useEffect(() => {
     invoke<{ name: string; description: string }[]>("list_claude_skills", { cwd })
       .then(setClaudeSkills)
       .catch(() => setClaudeSkills([]));
-  }, [cwd]);
+  }, [cwd, skillsRev]);
   const setEffort = (effort: string) => {
     const e = effort ? (effort as NonNullable<Settings["effort"]>) : undefined;
     const s = { ...settings, effort: e };
@@ -3380,7 +3371,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             skill: true,
           }))
       : []),
-  ] as { cmd: string; desc: string; run?: () => void; skill?: boolean; frappe?: boolean }[]).filter((c) => !c.frappe || settings.frappeTools);
+  ] as { cmd: string; desc: string; run?: () => void; skill?: boolean }[]);
   // Selecting a passage of an answer offers Reply, which quotes it into the next
   // message, and Start a side chat, which opens a fresh chat carrying the quote.
   useEffect(() => {
@@ -5068,6 +5059,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       </div>
       {view === "settings" && (
         <SettingsPanel
+          installedSkills={claudeSkills}
+          onPluginsChange={() => setSkillsRev((n) => n + 1)}
           onAccountSwitch={switchAccount}
           chatOpen={!!activeId}
           theme={theme}

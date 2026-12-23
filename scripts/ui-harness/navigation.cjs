@@ -38,7 +38,8 @@ const assert = require("node:assert/strict");
         if (!settings.connections.some(c => c.id === "fixture-codex")) settings.connections.push({id:"fixture-codex", name:"Codex", baseUrl:"codex://local", model:"codex", apiKey:""});
         window.__HARNESS_CHATS__[0].connectionId = "fixture-codex";
         window.__HARNESS_CHATS__[0].model = "codex";
-        localStorage.setItem("alter.settings", JSON.stringify({...settings, frappeTools: true, reviewServerProfile: "fixture"}));
+        localStorage.setItem("alter.settings", JSON.stringify({...settings, reviewServerProfile: "fixture"}));
+        window.__HARNESS_SKILLS__ = [{name:"frappe-pr-review",description:""},{name:"frappe-support-diagnosis",description:""}];
         localStorage.setItem("alter.routines", JSON.stringify([{id:"test",name:"Daily checks",enabled:false,lastRun:null,prompt:"Status",everyMinutes:60}]));
         localStorage.setItem("alter.runsWidth", "520");
         window.__HARNESS_CHATS__[0].messages[0].attachments = [{

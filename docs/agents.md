@@ -1,6 +1,6 @@
 # Browser agents
 
-Runs started from the extension are one shot `claude -p` or `codex exec` processes started by the bridge (the extension's PR review and Support pickers decide which), with the bundled skill as instructions and a tool allowlist that depends on the kind of run. Nothing here uses the app's chat window. Each run shows in the popup and in the app sidebar until 12 hours after it ends, or until you remove it.
+Runs started from the extension are one shot `claude -p` or `codex exec` processes started by the bridge (the extension's PR review and Support pickers decide which), with the plugin skill as instructions and a tool allowlist that depends on the kind of run. Nothing here uses the app's chat window. Each run shows in the popup and in the app sidebar until 12 hours after it ends, or until you remove it.
 
 ## Settings the agents depend on
 

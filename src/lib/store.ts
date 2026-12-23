@@ -195,7 +195,6 @@ export interface Settings {
   connectors?: Connector[];
   prBot?: string; // GitHub account the reviews are posted as
   prRepos?: string; // comma-separated owner/repo to watch for replies; empty = every repo the bot reviewed
-  frappeTools?: boolean;
 }
 
 export interface Connector {
@@ -520,12 +519,6 @@ export const storage = {
     }
     return s;
   },
-  addFrappeSkills: (s: Skill[]): Skill[] | null => {
-    if (localStorage.getItem("alter.frappeSkillsSeeded")) return null;
-    localStorage.setItem("alter.frappeSkillsSeeded", "1");
-    const missing = FRAPPE_SKILLS.filter((k) => !s.some((x) => x.name === k.name));
-    return missing.length ? [...s, ...missing.map((k) => ({ ...k, id: newId() }))] : null;
-  },
   saveSkills: (s: Skill[]) => save("alter.skills", s),
   loadProjects: () => load<Project[]>("alter.projects", []),
   saveProjects: (p: Project[]) => save("alter.projects", p),
@@ -554,31 +547,6 @@ const STARTER_SKILLS: Omit<Skill, "id">[] = [
       "Type-prefixed subject (feat:/fix:/refactor:/chore:), imperative, under ~70 chars.",
       "Body only if it adds signal — what changed and why, not how.",
       "No AI/Claude attribution, no Co-Authored-By.",
-    ].join("\n"),
-  },
-];
-
-const FRAPPE_SKILLS: Omit<Skill, "id">[] = [
-  {
-    name: "PR review",
-    description: "Review a PR with a maintainer's lens",
-    instructions: [
-      "Judge with a maintainer's lens: cleanest mechanism, root cause fixed, no state residue — not just 'it works'.",
-      "Comments: terse, @author-addressed, plain English, link references, no preamble/meta/praise-fluff.",
-      "Explain an issue as a plain before/after user example (user does X → develop shows Y → PR shows worse Z); defer file/line/mechanism until needed.",
-      "Scan test data/fixtures for real domains, emails, names, or keys — flag PII, expect example.com.",
-      "No premature victory — progress is distance-to-parity with the real thing.",
-    ].join("\n"),
-  },
-  {
-    name: "Frappe desk UI",
-    description: "Frappe/Espresso front-end conventions",
-    instructions: [
-      "No explanatory comments in code — keep it comment-free.",
-      "Don't duplicate CSS — reuse existing classes; sweep for dead CSS after edits.",
-      "Never hand-write inline SVGs — use frappe.utils.icon().",
-      "Use Espresso components (es-button, es-badge with data-attributes) instead of bootstrap btn/badge.",
-      "No blue / heavy black for accents — selection/hover use Espresso gray tokens.",
     ].join("\n"),
   },
 ];

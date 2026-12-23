@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 const OWNER: &str = ".alter-plugin";
+const ONCE_BUNDLED: [&str; 3] = ["frappe-debugging", "frappe-support-diagnosis", "frappe-pr-review"];
 
 #[derive(serde::Serialize, Default)]
 pub struct Plugin {
@@ -81,7 +82,7 @@ fn sync(dir: &Path, name: &str, home: &Path) -> Result<(Vec<String>, Vec<String>
     let mut skipped = Vec::new();
     for skill in &found {
         let to = home.join(skill);
-        if to.exists() && !owned(&to, name) {
+        if to.exists() && !owned(&to, name) && (to.join(OWNER).exists() || !ONCE_BUNDLED.contains(&skill.as_str())) {
             skipped.push(skill.clone());
             continue;
         }
@@ -218,5 +219,22 @@ mod tests {
         assert!(!home.join("three").exists() && !root.join("example-plugin").exists());
         assert_eq!(std::fs::read_to_string(home.join("two/SKILL.md")).unwrap(), "mine");
         std::fs::remove_dir_all(&base).unwrap();
+    }
+    #[test]
+    #[ignore = "clones the public plugin repositories"]
+    fn official_plugins_install() {
+        let base = std::env::temp_dir().join(format!("alter-plugin-live-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (root, home) = (base.join("plugins"), base.join("skills"));
+        std::fs::create_dir_all(home.join("frappe-debugging")).unwrap();
+        std::fs::write(home.join("frappe-debugging/SKILL.md"), "old").unwrap();
+        let frappe = install(&root, &home, "https://github.com/iamejaaz/alter-frappe").unwrap();
+        assert!(frappe.skills.contains(&"frappe-bench-setup".to_string()) && frappe.skills.contains(&"frappe-debugging".to_string()), "{:?}", frappe.skills);
+        assert!(frappe.skipped.is_empty());
+        assert_ne!(std::fs::read_to_string(home.join("frappe-debugging/SKILL.md")).unwrap(), "old");
+        let support = install(&root, &home, "https://github.com/iamejaaz/alter-frappe-support").unwrap();
+        assert_eq!(support.skills, ["frappe-support-diagnosis", "frappe-support-reply"]);
+        assert!(home.join("frappe-support-diagnosis/prompts.json").is_file());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

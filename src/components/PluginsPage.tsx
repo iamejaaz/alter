@@ -15,7 +15,12 @@ interface Plugin {
 
 const count = (n: number) => `${n} skill${n === 1 ? "" : "s"}`;
 
-export default function PluginsPage({ active }: { active: boolean }) {
+const AVAILABLE = [
+  { name: "alter-frappe", title: "Frappe", description: "Set up a bench, debug, contribute and review pull requests in Frappe apps.", source: "https://github.com/iamejaaz/alter-frappe" },
+  { name: "alter-frappe-support", title: "Frappe Support", description: "Diagnose helpdesk tickets, reproduce them on a bench and draft the reply.", source: "https://github.com/iamejaaz/alter-frappe-support" },
+];
+
+export default function PluginsPage({ active, onChange }: { active: boolean; onChange?: () => void }) {
   const [plugins, setPlugins] = useState<Plugin[]>([]);
   const [source, setSource] = useState("");
   const [busy, setBusy] = useState("");
@@ -38,6 +43,7 @@ export default function PluginsPage({ active }: { active: boolean }) {
       setNote({ ok: false, text: String(e).replace(/^Error:\s*/, "") });
     }
     await load();
+    onChange?.();
     setBusy("");
   };
   const remove = async (plugin: Plugin) => {
@@ -50,8 +56,10 @@ export default function PluginsPage({ active }: { active: boolean }) {
       setNote({ ok: false, text: String(e).replace(/^Error:\s*/, "") });
     }
     await load();
+    onChange?.();
     setBusy("");
   };
+  const available = AVAILABLE.filter((a) => !plugins.some((p) => p.name === a.name));
 
   return (
     <div>
@@ -87,6 +95,15 @@ export default function PluginsPage({ active }: { active: boolean }) {
         />
       ))}
       {!plugins.length && <p className="py-4 text-sm text-[var(--txt-faint)]">No plugins installed</p>}
+      {available.length > 0 && <h2 className="mt-4 text-sm font-medium text-[var(--txt-dim)]">Available</h2>}
+      {available.map((a) => (
+        <Row
+          key={a.name}
+          title={a.title}
+          desc={a.description}
+          control={<button disabled={!!busy} onClick={() => void install(a.source, a.name)} className={action} aria-label={`Install ${a.title}`}>{busy === a.name ? "Installing…" : "Install"}</button>}
+        />
+      ))}
     </div>
   );
 }

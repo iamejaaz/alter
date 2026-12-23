@@ -19,7 +19,7 @@
     app_version_info: () => ({ root: "/Users/frappe/projects/frappe/alter", head: "harness" }),
     update_status: () => ({ phase: "idle", text: "" }),
     update_now: () => "Checking for a new version.",
-    list_claude_skills: () => [],
+    list_claude_skills: () => window.__HARNESS_SKILLS__ || [],
     claude_models: () => ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
     codex_models: () => [
       { id: "gpt-6.1-sol", displayName: "GPT-6.1 Sol", isDefault: true },

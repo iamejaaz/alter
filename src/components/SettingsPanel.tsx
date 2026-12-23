@@ -340,6 +340,8 @@ function serverOrigin(value: string) {
 export type ConnectionForm = Connection & { systemKey?: boolean; isNew: boolean; claudeApi: boolean; local: boolean };
 
 interface Props {
+  installedSkills?: { name: string }[];
+  onPluginsChange?: () => void;
   connectionDraft: React.MutableRefObject<ConnectionForm | null>;
   connectorProblems: Record<string, string>;
   settings: Settings;
@@ -517,9 +519,11 @@ function connectionFailure(raw: string, finding: boolean, baseUrl: string) {
   return `The server rejected the request${status ? ` (HTTP ${status})` : ""}. Check the connection details.`;
 }
 
-export default function SettingsPanel({ connectorProblems,
+export default function SettingsPanel({ connectorProblems, installedSkills, onPluginsChange,
   connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitialId, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId }: Props) {
   const content = useRef<HTMLDivElement>(null);
+  const reviewOn = !!installedSkills?.some((s) => s.name === "frappe-pr-review");
+  const supportOn = !!installedSkills?.some((s) => s.name === "frappe-support-diagnosis");
   const [draft, setDraft] = useState<Settings>(settings);
   const [newMemory, setNewMemory] = useState("");
   const [autostart, setAutostart] = useState<boolean | null>(null);
@@ -949,7 +953,7 @@ export default function SettingsPanel({ connectorProblems,
       <aside className="flex w-[clamp(200px,25vw,256px)] shrink-0 flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
         <div data-tauri-drag-region className="h-12 shrink-0" />
         <nav className="flex-1 overflow-y-auto px-2 pb-3">
-          {NAV.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== "support" || draft.frappeTools) })).map((g) => (
+          {NAV.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== "support" || supportOn) })).map((g) => (
             <div key={g.heading}>
               <p className="px-2 pt-3 pb-1 text-xs font-medium text-[var(--txt-dim)]">{g.heading}</p>
               <div className="space-y-0.5">
@@ -1113,12 +1117,7 @@ export default function SettingsPanel({ connectorProblems,
                     </div>
                   }
                 />
-                <Row
-                  title="Frappe developer tools"
-                  desc="For people who work on Frappe itself: the support agent, the review bot, repro benches and the Frappe skills."
-                  control={<Switch title="Frappe developer tools" on={!!draft.frappeTools} onChange={() => setDraft({ ...draft, frappeTools: !draft.frappeTools })} />}
-                />
-                {draft.frappeTools && (
+                {(reviewOn || supportOn) && (
                   <Row
                     title="Working folder for browser agents"
                     desc="Where PR review, support and fix runs start, usually your bench. Empty falls back to the develop repro bench, then your home folder."
@@ -1541,7 +1540,7 @@ export default function SettingsPanel({ connectorProblems,
                 ) : (
                   <Row title="Pair the extension" desc="The bridge only runs inside the desktop app." />
                 )}
-                {draft.frappeTools && <Row
+                {reviewOn && <Row
                   title="Review bot"
                   desc="Reviews can also be posted by a bot account through the repo's post-review workflow. Leave it empty to post only as yourself."
                 >
@@ -1665,7 +1664,7 @@ export default function SettingsPanel({ connectorProblems,
             )}
 
             <SkillsPage active={tab === "skills"} embedded skills={skills} onChange={onSkillsChange} onBack={onClose} />
-            <PluginsPage active={tab === "plugins"} />
+            <PluginsPage active={tab === "plugins"} onChange={onPluginsChange} />
             <ConnectorsPage
               active={tab === "connectors"}
               connectors={draft.connectors ?? []}

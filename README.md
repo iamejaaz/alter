@@ -49,12 +49,23 @@ Alter is a native desktop chat app built on Tauri, so it is a few MB and light o
 
 **Browser extension**
 - A token-gated bridge on `127.0.0.1` lets the companion extension use your Alter connections. No keys in the browser.
-- GitHub: a maintainer-lens PR review with a plain-English verdict, verify-on-bench, and a draft comment in your own voice.
-- Frappe Helpdesk: summarize, diagnose and draft replies on a ticket, then hand off to a full Alter chat or prepare a fix on a local branch for your review.
+- GitHub: a maintainer-lens PR review with a plain-English verdict, verify-on-bench, and a draft comment in your own voice. Needs the Frappe plugin.
+- Frappe Helpdesk: summarize, diagnose and draft replies on a ticket, then hand off to a full Alter chat or prepare a fix on a local branch for your review. Needs the Frappe Support plugin.
 - Grammar fix on any editable field, page summaries from the popup.
 - Details and setup in [`extension/`](extension/README.md).
 
 ![Codex drafting release notes in Alter’s light theme](docs/screenshot-light.png)
+
+## Plugins
+
+Alter ships without anything specific to one framework. Add what you need from **Settings → Plugins**, or give the repository link to your agent and ask it to install the plugin.
+
+| Plugin | What it adds |
+| --- | --- |
+| [Frappe](https://github.com/iamejaaz/alter-frappe) | Set up a bench, debug a local site, contribute, backport and review pull requests in Frappe apps, plus the `frappectl` command line. |
+| [Frappe Support](https://github.com/iamejaaz/alter-frappe-support) | Diagnose helpdesk tickets, reproduce them on a bench and draft the customer reply. Turns on the Support agent page and the helpdesk panel. |
+
+A plugin is a Git repository with a `skills` folder, the same layout as a Claude Code plugin, so your own repository works too.
 
 ## Try the prototype
 
@@ -104,9 +115,9 @@ Setup, every setting, sign in, the bridge, what each browser agent may do, and a
 | Setting | What it does |
 | --- | --- |
 | Connections | One entry per provider or Claude Code. Keys stay on your device. |
-| Agent working folder | Where browser-triggered agents run (PR review, support, prepare fix). Usually your bench or repo. |
-| Frappe credentials | Site URL and API key/secret so the support agent's `fr` reads from the environment instead of the keychain. |
-| Repro benches | Per-version bench folders the support agent can reproduce bugs on. |
+| Agent working folder | Where browser-triggered agents run (PR review, support, prepare fix). Usually your bench or repo. Shown with the Frappe plugins. |
+| Frappe credentials | Shown with the Frappe Support plugin. Site URL and API key/secret so the support agent's `fr` reads from the environment instead of the keychain. |
+| Repro benches | Shown with the Frappe Support plugin. Per-version bench folders the support agent can reproduce bugs on. |
 | Memory | Everything Alter remembers, with delete. |
 | Browser bridge | The pairing token for the extension. |
 | Theme, launch at login | Under Settings. |
