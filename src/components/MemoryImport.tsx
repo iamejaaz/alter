@@ -20,24 +20,25 @@ Put the whole list in one code block, one fact per line, each line starting with
 const MAX_ITEMS = 200;
 const MAX_LEN = 400;
 
-export function parseMemories(raw: string, existing: string[]): string[] {
+export function parseMemories(raw: string, existing: string[]) {
   const fenced = raw.match(/```[^\n]*\n([\s\S]*?)```/g);
   const text = fenced ? fenced.map((b) => b.replace(/```[^\n]*\n|```/g, "")).join("\n") : raw;
   const seen = new Set(existing.map((e) => e.trim().toLowerCase()));
   const out: string[] = [];
+  let left = 0;
   for (const line of text.split("\n")) {
     const t = line
       .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "")
       .replace(/^\[[^\]]*\]\s*[-:]?\s*/, "")
       .trim();
     if (t.length < 4 || /^#+\s|^[A-Za-z ]{1,40}:$/.test(t)) continue;
-    const key = t.slice(0, MAX_LEN).toLowerCase();
+    const key = (t.length > MAX_LEN ? t.slice(0, MAX_LEN - 1) + "…" : t).toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push(t.slice(0, MAX_LEN));
-    if (out.length >= MAX_ITEMS) break;
+    if (out.length >= MAX_ITEMS) left++;
+    else out.push(t.length > MAX_LEN ? t.slice(0, MAX_LEN - 1) + "…" : t);
   }
-  return out;
+  return { found: out, left };
 }
 
 interface Props {
@@ -51,7 +52,7 @@ export default function MemoryImport({ existing, onImport, onClose }: Props) {
   const box = useRef<HTMLDivElement>(null);
   useDialogFocus(box, true, onClose);
   const [dropped, setDropped] = useState<string[]>([]);
-  const found = useMemo(() => parseMemories(raw, existing), [raw, existing]);
+  const { found, left } = useMemo(() => parseMemories(raw, existing), [raw, existing]);
   const items = found.filter((t) => !dropped.includes(t));
   const btn = "rounded-lg border border-[var(--bd)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40 transition-colors";
 
@@ -97,6 +98,7 @@ export default function MemoryImport({ existing, onImport, onClose }: Props) {
                   {items.length ? `${items.length} new` : "nothing new found"}
                 </span>
               </p>
+              {left > 0 && <p className="mt-1 text-xs text-[var(--txt-dim)]">{left} more {left === 1 ? "is" : "are"} left out. Import these, then paste the same answer again.</p>}
               <div className="mt-2">
                 {items.map((t) => (
                   <div key={t} className="flex items-start gap-2 border-b border-[var(--bd-soft)] py-1.5 text-[0.8125rem] text-[var(--txt-dim)] last:border-b-0">
