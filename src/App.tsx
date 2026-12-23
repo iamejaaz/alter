@@ -1374,15 +1374,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!isClaudeCodeUrl(settings.baseUrl) && /(?:session|usage|weekly) limit|limit reached/i.test(raw)) return raw;
     const limit = raw.match(/(?:session|usage)\s+limit[^\n.]*?(resets?[^\n.]*)/i);
     if (limit || /hit your (?:session|usage|weekly) limit|limit reached/i.test(raw))
-      return `Claude Code session limit reached${
-        limit && limit[1] ? " — " + limit[1].trim() : " — it resets on a rolling 5-hour window"
-      }. All Claude models share this subscription cap, so switch to an HTTP connection (e.g. laguna) until it resets, or run lighter with the Sonnet model.`;
+      return `Claude Code session limit reached. All Claude models share it, so switch to another connection below to keep going. It ${limit?.[1]?.trim() ?? "resets on a rolling 5-hour window."}`;
     if (!isLocalAgentUrl(settings.baseUrl) && (/\b402\b/.test(raw) || /payment|insufficient.?(balance|credit|fund)|out of credits/i.test(raw)))
       return `${connLabel(settings)} is out of credits (HTTP 402). Top it up, or pick another model or connection below.`;
     if (/thought_signature/i.test(raw))
-      return "This Gemini model needs a special tool-call format Alter can't send. Reload the app — Gemini now runs tool-free (still reads images and writes code), or use a non-Gemini connection for file/web tools.";
+      return "Alter can't run tools with this Gemini model. Send again to chat without tools, or switch to another connection for files and web.";
     if (/image input|support image|no endpoints.*image/i.test(raw))
-      return "This model can't read images — it's text-only. Switch to a vision model (e.g. google/gemma-4-31b-it:free or minimax/minimax-m3:free), then resend.";
+      return "This model can't read images. Switch to a model that can, then send again.";
     if (/\b429\b|rate.?limit|shared_pool/i.test(raw))
       return `${connLabel(settings)} is rate-limited right now. Try again in a moment, or switch to another connection below.${/openrouter/i.test(settings.baseUrl) ? " Your own OpenRouter key gets higher limits." : ""}`;
     if (/\b50[234]\b|upstream|overloaded|temporarily|model unavailable/i.test(raw))
@@ -1390,7 +1388,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (/\b401\b|invalid.?api|unauthor|no auth/i.test(raw))
       return "The API key was rejected. Check the key for this connection in Settings.";
     if (/\b404\b/.test(raw))
-      return "That model id wasn't found on this provider. Check the model slug in Settings.";
+      return "This provider doesn't have that model. Check the model name in Settings.";
     return raw.length > 240 ? raw.slice(0, 240) + "…" : raw;
   };
 
@@ -2480,7 +2478,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!full && !controller.signal.aborted) {
         if (images.length) {
           full =
-            "I couldn't get a response for that image. The current model is likely text-only — switch to a vision-capable model (check the gateway's /v1/models) to analyze images.";
+            "I couldn't get a response for that image. This model may not read images. Switch to one that can, then send again.";
         } else if (!finished) {
           full = "I took several steps but couldn't wrap this up. Try narrowing the question, or attach the specific folder you mean.";
         } else {
