@@ -63,7 +63,7 @@ const assert = require("node:assert/strict");
       });
       console.log(width, stats);
       assert.equal(stats.overflow,false);
-      assert.equal(stats.font,scale * 0.9375);
+      assert.equal(stats.font,scale * 0.875);
       assert.equal(stats.line,scale * 1.3125);
       assert.equal(stats.headerGap,scale * 1.25);
       assert.equal(stats.firstGap,scale * 1.75);
