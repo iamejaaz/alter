@@ -160,9 +160,15 @@ export default function Sidebar({
     setEditingId(null);
   };
   const q = query.trim().toLowerCase();
+  const usedAt = new Map(conversations.map((c) => {
+    let i = c.messages.length - 1;
+    while (i >= 0 && (c.messages[i].role !== "user" || c.messages[i].hidden)) i--;
+    return [c.id, c.messages[i]?.createdAt ?? c.createdAt];
+  }));
+  const recent = [...conversations].sort((a, b) => usedAt.get(b.id)! - usedAt.get(a.id)!);
   const scoped = activeProjectId
-    ? conversations.filter((c) => sidebarProject(c, projects)?.id === activeProjectId)
-    : conversations;
+    ? recent.filter((c) => sidebarProject(c, projects)?.id === activeProjectId)
+    : recent;
   const typedText = (m: Conversation["messages"][number]) => (m.hidden ? "" : (m.content ?? "").replace(/\s+/g, " "));
   const visibleText = (m: Conversation["messages"][number]) => typedText(m).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
   const snippet = (c: Conversation) => {
@@ -201,30 +207,32 @@ export default function Sidebar({
   type Section = { key: string; label: string; items: Conversation[]; projectId?: string | null; folder?: string };
   const groups: Section[] = [];
   const other: Conversation[] = [];
-  for (const c of rest) {
+  for (const c of loose) {
     const project = sidebarProject(c, projects);
     const dir = project?.folder ?? c.folder;
     if (!project && !dir) {
-      other.push(c);
+      if (!c.pinned) other.push(c);
       continue;
     }
     const key = project ? `p:${project.id}` : `f:${dir}`;
     const g = groups.find((x) => x.key === key);
-    if (g) g.items.push(c);
+    const items = c.pinned ? [] : [c];
+    if (g) g.items.push(...items);
     else
       groups.push({
         key,
         label: project ? projectLabel(project, projects) : (dir!.replace(/\/+$/, "").split("/").pop() || dir!),
-        items: [c],
+        items,
         projectId: project?.id ?? null,
         folder: dir ?? "",
       });
   }
   const flat: Section[] = rest.length ? [{ key: "recent", label: "Recent", items: rest }] : [];
-  const grouped: Section[] = [...groups, ...(other.length ? [{ key: "other", label: "Other chats", items: other }] : [])];
+  const filled = groups.filter((g) => g.items.length);
+  const grouped: Section[] = [...filled, ...(other.length ? [{ key: "other", label: "Other chats", items: other }] : [])];
   const chatSections = [
     ...(pinned.length ? [{ key: "pinned", label: "Pinned", items: pinned }] : []),
-    ...(activeProjectId || !groups.length ? flat : grouped),
+    ...(activeProjectId || !filled.length ? flat : grouped),
     ...(snoozed.length ? [{ key: "snoozed", label: "Snoozed", items: snoozed }] : []),
   ];
   const sections: Section[] = q
