@@ -116,6 +116,7 @@ const turn = [
     await tasks.click();
     assert.equal(await button("Close browser pane").count(), 0);
     await chat("Fix the login redirect");
+    await tasks.click();
     await pane.waitFor();
     assert.equal(await pane.getByText("Check output", { exact: true }).count(), 0);
     await chat("Weekly report draft");

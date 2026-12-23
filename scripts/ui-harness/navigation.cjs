@@ -92,6 +92,7 @@ const assert = require("node:assert/strict");
     await chat.click();
     await selectedConnection("fixture-codex");
     const work = page.getByRole("complementary", { name: "Work" });
+    await button("Work").click();
     await work.waitFor();
     await resize(work, page.viewportSize().width - 380, 380);
     const workGrip = work.getByRole("separator", { name: "Resize work" });

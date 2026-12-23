@@ -597,7 +597,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const panelToggle = useRef<HTMLButtonElement>(null);
   const hasPanel = !!(active || cwd);
   const routine = routines.find(r => r.id === active?.routineId);
-  const workMounted = hasPanel && (work.panels[draftKey] ?? !!active);
+  const autoWork = useRef({ key: "", open: false });
+  if (autoWork.current.key !== draftKey) autoWork.current = { key: draftKey, open: false };
+  if (!narrowSplit && (tasks.length || prKeys.length || active?.edits?.files.length)) autoWork.current.open = true;
+  const workMounted = hasPanel && (work.panels[draftKey] ?? autoWork.current.open);
   const workOpen = workMounted && !artifact && !browserPane && !selectedRoutine;
   const showWork = (open: boolean) => {
     if (open) {

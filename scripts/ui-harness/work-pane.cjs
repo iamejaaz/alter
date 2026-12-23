@@ -170,6 +170,7 @@ const assert = require("node:assert/strict");
     assert.equal(await button("Work").getAttribute("aria-expanded"), "false");
     await page.setViewportSize({ width: 900, height: 720 });
     await select(b);
+    await button("Work").click();
     await pane.getByText("Group signups by referral source").waitFor();
     assert(await pane.evaluate(p => p.scrollWidth === p.clientWidth && p.getBoundingClientRect().right <= innerWidth));
     assert.deepEqual(errors, []);
