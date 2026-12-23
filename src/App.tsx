@@ -1164,36 +1164,36 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setQuote(draft?.quote ?? null);
     setEditAt(draft?.editAt ?? null);
   };
+  const draftsKey = "alter.drafts";
+  const draftSave = useRef<ReturnType<typeof setTimeout>>();
+  const saveDrafts = () => {
+    clearTimeout(draftSave.current);
+    const saved: Record<string, string> = {};
+    const all = { ...draftsRef.current, [draftKeyRef.current]: liveDraftRef.current };
+    for (const [id, draft] of Object.entries(all)) {
+      const text = draft.editAt?.original.input ?? draft.input;
+      if (text.trim() && (id.startsWith("new:") || convsRef.current.some(c => c.id === id))) saved[id] = text;
+    }
+    try { localStorage.setItem(draftsKey, JSON.stringify(saved)); } catch {}
+  };
+  const queueDraftSave = () => {
+    clearTimeout(draftSave.current);
+    draftSave.current = setTimeout(saveDrafts, 400);
+  };
   useLayoutEffect(() => {
-    const key = "alter.reloadDrafts";
     try {
-      const raw = sessionStorage.getItem(key);
-      sessionStorage.removeItem(key);
-      if (raw) {
-        const restored = JSON.parse(raw);
-        for (const { id } of conversations) {
-          const text = restored[id];
-          if (typeof text !== "string" || !text) continue;
-          if (id === activeId) setInput(text);
-          else draftsRef.current[id] = { input: text, attachments: [], quote: null };
-        }
+      const restored = JSON.parse(localStorage.getItem(draftsKey) ?? "{}");
+      const known = new Set([...conversations.map(c => c.id), "new:", ...projects.map(p => `new:${p.id}`)]);
+      for (const [id, text] of Object.entries(restored)) {
+        if (typeof text !== "string" || !text || !known.has(id)) continue;
+        if (id === draftKey) setInput(text);
+        else draftsRef.current[id] = { input: text, attachments: [], quote: null };
       }
     } catch {}
-    const saveDrafts = () => {
-      const saved: Record<string, string> = {};
-      for (const { id } of convsRef.current) {
-        const draft = id === draftKeyRef.current ? liveDraftRef.current : draftsRef.current[id];
-        const text = draft?.editAt?.original.input ?? draft?.input;
-        if (text) saved[id] = text;
-      }
-      try {
-        sessionStorage.removeItem(key);
-        if (Object.keys(saved).length) sessionStorage.setItem(key, JSON.stringify(saved));
-      } catch {}
-    };
     window.addEventListener("pagehide", saveDrafts);
     return () => window.removeEventListener("pagehide", saveDrafts);
   }, []);
+  useEffect(() => { queueDraftSave(); }, [inputRevision, draftKey, conversations.length]);
   const paletteWasOpen = useRef(false);
   useLayoutEffect(() => {
     if (showPalette) paletteWasOpen.current = true;
@@ -4651,6 +4651,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     } else {
                       inputRef.current = value;
                       liveDraftRef.current.input = value;
+                      queueDraftSave();
                       if (!nativeSizing && resizeFrame.current === null) {
                         resizeFrame.current = requestAnimationFrame(() => {
                           resizeFrame.current = null;
