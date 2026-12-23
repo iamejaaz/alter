@@ -1073,8 +1073,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const conns = (settings.connections ?? []).filter(c => !c.alterProfile);
     // Use the connection the extension picked (its support model); fall back to a
     // Claude Code connection so the seeded chat can still run tools.
-    const conn = (connectionId && conns.find(c => c.id === connectionId))
-      || conns.find(c => isClaudeCodeUrl(c.baseUrl) && !c.apiKey) ?? conns.find(c => isClaudeCodeUrl(c.baseUrl)) ?? conns.find(c => c.id === settings.activeConnectionId);
+    const conn = conns.find(c => !!connectionId && c.id === connectionId)
+      ?? conns.find(c => isClaudeCodeUrl(c.baseUrl) && !c.apiKey) ?? conns.find(c => isClaudeCodeUrl(c.baseUrl)) ?? conns.find(c => c.id === settings.activeConnectionId);
     if (!conn) {
       setView("chat");
       setError("Alter was asked to start a chat, but no connection is shared for that. Add a Claude Code, Codex or API connection in Settings, then try again.");
