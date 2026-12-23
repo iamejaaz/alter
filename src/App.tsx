@@ -3056,6 +3056,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     : isCodexUrl(conn.baseUrl) ? { name: "Codex", reading: conn.alterProfile ? alterCodexUsage : codexUsage }
     : undefined;
   const usageProvider = providerReading(usageConnection);
+  const bannerText = (activeId && convErrors[activeId]) || error || "";
+  const bannerAction = !!activeId && !!limitResetAt(bannerText) || /claude update|or newer is required|update the claude/i.test(bannerText) ||
+    (/out of credits \(HTTP 402\)/.test(bannerText) && !!topUpUrl(settings.baseUrl)) ||
+    (!!usageProvider && !!usageConnection && bannerText === loginError(usageConnection.baseUrl));
+  const lastAsked = active?.messages.filter(m => m.role === "user" && !m.hidden).pop();
+  const showBanner = !!bannerText && (bannerAction || lastAsked?.failed !== bannerText);
   const usageProviders = showUsage === "all" ? available.flatMap(conn => {
     const provider = providerReading(conn);
     if (!provider) return [];
@@ -4005,6 +4011,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       {m.failed && (
                         <p className="mt-1 flex justify-end gap-2 text-right text-xs text-[var(--danger)]">
                           <span className="min-w-0">Failed · {m.failed}</span>
+                          {m === lastAsked && /in Settings/.test(m.failed) && (
+                            <button onClick={() => openSettings("connections")} className="shrink-0 underline hover:opacity-80">Open connections</button>
+                          )}
                           {!activeStreaming && i === active.messages.map((x) => x.role === "user" && !x.hidden).lastIndexOf(true) && (
                             <button onClick={() => retryFailed(i)} className="shrink-0 underline hover:opacity-80">
                               {active.messages.length > i + 1 ? "Resume" : "Retry"}
@@ -4267,7 +4276,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 </div>
               );
             })()}
-            {((activeId && convErrors[activeId]) || error) && (
+            {showBanner && (
               <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--danger-bd)] bg-[var(--danger-bg)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--danger)]">
                 <span className="min-w-0 flex-[1_1_10rem] [overflow-wrap:anywhere]">{(activeId && convErrors[activeId]) || error}</span>
                 {activeId && (
