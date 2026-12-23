@@ -98,8 +98,8 @@ function ToolSteps({ lines, live, start, end }: { lines: string[]; live: boolean
       {expanded && (
         <div className="ml-2 mt-1 max-h-56 overflow-y-auto overscroll-contain border-l border-[var(--bd)] pl-4">
           <ol className="list-inside list-decimal space-y-1 marker:text-[var(--txt-faint)]">
-            {lines.slice(-limit).reverse().map((line, i) => (
-              <li key={count - i} value={count - i} className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{line}</li>
+            {lines.slice(-limit).map((line, i, shown) => (
+              <li key={count - shown.length + i + 1} value={count - shown.length + i + 1} className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{line}</li>
             ))}
           </ol>
           {lines.length > limit && <button className="mt-2 hover:underline" onClick={() => setLimit(limit + 50)}>Show earlier steps</button>}
@@ -1073,10 +1073,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const conns = (settings.connections ?? []).filter(c => !c.alterProfile);
     // Use the connection the extension picked (its support model); fall back to a
     // Claude Code connection so the seeded chat can still run tools.
-    const conn = connectionId ? conns.find(c => c.id === connectionId)
-      : conns.find(c => isClaudeCodeUrl(c.baseUrl) && !c.apiKey) ?? conns.find(c => isClaudeCodeUrl(c.baseUrl)) ?? conns.find(c => c.id === settings.activeConnectionId);
+    const conn = (connectionId && conns.find(c => c.id === connectionId))
+      || conns.find(c => isClaudeCodeUrl(c.baseUrl) && !c.apiKey) ?? conns.find(c => isClaudeCodeUrl(c.baseUrl)) ?? conns.find(c => c.id === settings.activeConnectionId);
     if (!conn) {
-      setError("Choose a shared connection in the browser extension to start this chat.");
+      setView("chat");
+      setError("Alter was asked to start a chat, but no connection is shared for that. Add a Claude Code, Codex or API connection in Settings, then try again.");
       return;
     }
     const convId = newId();
