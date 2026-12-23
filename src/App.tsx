@@ -106,7 +106,7 @@ function ToolSteps({ lines, live, start, end }: { lines: string[]; live: boolean
   );
 }
 
-type RenderItem = { kind: "tools"; lines: string[]; key: string; live: boolean; start?: number; end?: number } | { kind: "msg"; m: Message; i: number } | { kind: "stopped"; key: string; index: number };
+type RenderItem = { kind: "tools"; lines: string[]; key: string; live: boolean; start?: number; end?: number } | { kind: "msg"; m: Message; i: number } | { kind: "stopped"; key: string; index: number; partial?: boolean };
 
 const savedUsage = (name: string): UsageReading | undefined => {
   try {
@@ -147,7 +147,12 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
     waiting = null;
     worked = false;
   };
+  let asked = -1;
+  const markStopped = (m: Message, i: number) => {
+    if (m.stopped && asked >= 0) items.push({ kind: "stopped", key: `p${i}`, index: asked, partial: true });
+  };
   messages.forEach((m, i) => {
+    if (m.role === "user" && !m.peer && !m.hidden) asked = i;
     if (m.role === "user" && !m.peer) {
       closeTurn();
       if (!m.hidden) waiting = i;
@@ -185,9 +190,11 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
     if (plainReply(m) && last && last.kind === "msg" && plainReply(last.m)) {
       last.m = { ...last.m, createdAt: m.createdAt, content: [last.m.content, m.content].filter(Boolean).join("\n\n") };
       last.i = i;
+      markStopped(m, i);
       return;
     }
     items.push({ kind: "msg", m, i });
+    markStopped(m, i);
   });
   if (!streaming) { finishTurn(); closeTurn(); }
   if (streaming && activity) activity.live = true;
@@ -1969,6 +1976,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         let rebuilding: Conversation | undefined;
         let prefix = "";
         const restoredText = (text: string) => prefix && !text.startsWith(prefix) ? prefix + text : text;
+        const halted = () => controller.signal.aborted || !!interruptsRef.current[convId!];
         const updateTranscript = (fn: (c: Conversation) => Conversation) => {
           if (rebuilding) rebuilding = fn(rebuilding);
           else updateConversation(convId!, fn);
@@ -2123,7 +2131,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             priorConv?.bridge?.room,
             recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles
           );
-          const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex",
+          const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex", stopped: r.interrupted || halted() || undefined,
             localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
           updateConversation(convId, (c) => ({
             ...c,
@@ -2162,7 +2170,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           priorConv?.bridge?.room,
           recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles
         );
-        const reply: Message = { ...assistantMessage(restoredText(content)), localReply: "claude", limitMessage,
+        const reply: Message = { ...assistantMessage(restoredText(content)), localReply: "claude", limitMessage, stopped: interrupted || halted() || undefined,
           localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
         updateConversation(convId, (c) => ({
           ...c,
@@ -2192,7 +2200,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (room) bridgeRounds.current.delete(room);
           if (!opts?.onPeerReply) markFailed(convId, explanation);
           else updateConversation(convId, (c) => ({ ...c, messages: c.messages.filter((m, i) => i !== c.messages.length - 1 || !!m.content) }));
-        }
+        } else markStopped(convId);
       } finally {
         setAsks((a) => ({ ...a, [convId!]: [] }));
         await endStream();
@@ -2460,7 +2468,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         outcome = "stopped";
         updateConversation(convId, (c) => {
           const msgs = c.messages.slice(0, -1);
-          if (full) msgs.push(assistantMessage(full));
+          if (full) msgs.push({ ...assistantMessage(full), stopped: true });
           msgs.push({ role: "tool", content: "▸ Interrupted" } as Message);
           return { ...c, messages: msgs };
         });
@@ -2486,7 +2494,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const { clean, found } = extractMemories(full);
       updateConversation(convId, (c) => {
         const msgs = c.messages.slice(0, -1);
-        if (clean || full) msgs.push({ ...assistantMessage(clean || full), ...(deadEnd ? { needsClaudeCode: true } : {}) });
+        if (clean || full) msgs.push({ ...assistantMessage(clean || full), ...(controller.signal.aborted ? { stopped: true } : {}), ...(deadEnd ? { needsClaudeCode: true } : {}) });
         return { ...c, messages: msgs };
       });
       if (found.length && !controller.signal.aborted) {
@@ -2498,7 +2506,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!controller.signal.aborted && !interruptsRef.current[convId]) {
         setConvError(convId, humanizeError(msg, activeSettings));
         markFailed(convId, humanizeError(msg, activeSettings));
-      }
+      } else markStopped(convId);
     } finally {
       await endStream();
     }
@@ -2744,6 +2752,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
 
 
+  const markStopped = (cid: string) =>
+    updateConversation(cid, (c) => {
+      const last = c.messages[c.messages.length - 1];
+      return last?.role === "assistant" && last.content ? { ...c, messages: [...c.messages.slice(0, -1), { ...last, stopped: true }] } : c;
+    });
   const markFailed = (cid: string, why: string) =>
     updateConversation(cid, (c) => {
       const msgs = c.messages.filter((m, i) => !(i === c.messages.length - 1 && m.role === "assistant" && !m.content));
@@ -3932,7 +3945,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <ToolSteps key={item.key} lines={item.lines} live={item.live} start={item.start} end={item.end} />
                 ) : item.kind === "stopped" ? (
                   <p key={item.key} className="flex items-center gap-2 text-[0.8125rem] text-[var(--txt-dim)]">
-                    Stopped before an answer arrived.
+                    {item.partial ? "You stopped this answer." : "Stopped before an answer arrived."}
                     {!activeStreaming && item === renderItems[renderItems.length - 1] && (
                       <button type="button" className="underline hover:text-[var(--txt)]" onClick={() => retryFailed(item.index)}>Resume</button>
                     )}

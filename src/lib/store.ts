@@ -34,6 +34,7 @@ export interface Message {
   sentTo?: { pid?: number; routeId?: string; name: string; status?: string; msgId?: string };
   hidden?: boolean;
   failed?: string;
+  stopped?: boolean;
   summary?: string;
   quote?: string; // the passage of an earlier answer this message replies to
   handoff?: { id: string; title: string; summary: string; failed?: boolean };
