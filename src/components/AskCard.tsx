@@ -53,7 +53,7 @@ function editDiff(ask: ToolAsk): Line[] | null {
       ...(k ? [{ sign: " " as const, text: "⋯" }] : []),
       ...diffLines(str(e.old_string), str(e.new_string)),
     ]);
-  if (ask.tool === "Write" && str(i.content)) return str(i.content).split("\n").slice(0, 400).map((text) => ({ sign: "+" as const, text }));
+  if (ask.tool === "Write" && str(i.content)) return str(i.content).split("\n").map((text) => ({ sign: "+" as const, text }));
   return null;
 }
 
@@ -93,6 +93,8 @@ function Permission({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => 
   const edits = ["Edit", "MultiEdit", "Write", "NotebookEdit"].includes(ask.tool);
   const diff = editDiff(ask);
   const plan = ask.tool === "ExitPlanMode";
+  const [allLines, setAllLines] = useState(false);
+  const long = ask.tool === "Write" && !!diff && diff.length > 400;
   const [changes, setChanges] = useState<string>();
   const rules = ask.suggestions.filter((s) => RULE_LABEL[str(s.type)] && (edits || s.type !== "setMode")).slice(0, 2);
   return (
@@ -117,7 +119,13 @@ function Permission({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => 
           {d.detail}
         </pre>
       )}
-      {diff && diff.length > 0 && <Diff lines={diff} />}
+      {diff && diff.length > 0 && <Diff lines={long && !allLines ? diff.slice(0, 400) : diff} />}
+      {long && !allLines && (
+        <p className="mt-1 flex items-center gap-2 text-xs text-[var(--txt-dim)]">
+          First 400 of {diff.length.toLocaleString()} lines.
+          <button className="underline hover:text-[var(--txt)]" onClick={() => setAllLines(true)}>Show all lines</button>
+        </p>
+      )}
       {!command && ask.engine === "local" && ask.description && <p className="mt-1 text-xs text-[var(--txt-faint)]">{ask.description}</p>}
       {changes !== undefined && (
         <textarea autoFocus rows={3} aria-label="Changes to the plan" placeholder="What should change?" value={changes}
