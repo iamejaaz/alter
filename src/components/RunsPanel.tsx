@@ -87,30 +87,36 @@ export default function RunsPanel({
             {g.items.map(({ run, status }) => (
               <div
                 key={run.id}
-                onClick={() => onSelect(run.id)}
-                className={`group flex cursor-pointer items-center gap-2 rounded-lg pl-2 pr-1 py-1 transition-colors ${
+                className={`group flex items-center rounded-lg pr-1 transition-colors ${
                   run.id === activeId ? "bg-[var(--panel-2)]" : "hover:bg-[var(--panel)]"
                 }`}
               >
-                <span className="grid w-4 shrink-0 place-items-center" aria-hidden>
-                  {status === "running" ? (
-                    <span className="mx-auto block h-1.5 w-1.5 rounded-full bg-[var(--txt-dim)] animate-pulse" />
-                  ) : status === "failed" ? (
-                    <span className="text-red-400"><IconClose /></span>
-                  ) : (
-                    <span className="text-[var(--txt-faint)]"><IconCheck /></span>
-                  )}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-[var(--txt-dim)] group-hover:text-[var(--txt)]">
-                  {runLabel(run)}
-                </span>
                 <button
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    if (await confirmDialog("Delete this run? This can't be undone.")) onDelete(run.id);
+                  type="button"
+                  aria-current={run.id === activeId ? "page" : undefined}
+                  onClick={() => onSelect(run.id)}
+                  className="flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-lg pl-2 text-left"
+                >
+                  <span className="grid w-4 shrink-0 place-items-center" aria-hidden>
+                    {status === "running" ? (
+                      <span className="mx-auto block h-1.5 w-1.5 rounded-full bg-[var(--txt-dim)] animate-pulse" />
+                    ) : status === "failed" ? (
+                      <span className="text-red-400"><IconClose /></span>
+                    ) : (
+                      <span className="text-[var(--txt-faint)]"><IconCheck /></span>
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-[var(--txt-dim)] group-hover:text-[var(--txt)]">
+                    {runLabel(run)}
+                  </span>
+                </button>
+                <button
+                  onClick={async () => {
+                    if (await confirmDialog(`Delete this run?${status === "running" ? " It is still working and will be stopped." : ""} This can't be undone.`)) onDelete(run.id);
                   }}
                   className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--txt-faint)] opacity-0 transition-opacity hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100"
                   title="Delete run"
+                  aria-label={`Delete run from ${runLabel(run)}`}
                 >
                   <IconClose />
                 </button>
