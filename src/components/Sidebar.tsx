@@ -290,16 +290,23 @@ export default function Sidebar({
       </div>
     );
   };
+  const revealed = useRef(activeId);
+  useEffect(() => {
+    if (!activeId || hidden || q) return;
+    if (revealed.current !== activeId) {
+      revealed.current = activeId;
+      const key = chatSections.find((s) => s.items.some((c) => c.id === activeId))?.key;
+      if (key && collapsed.includes(key)) toggleGroup(key);
+    }
+    const frame = requestAnimationFrame(() =>
+      navRef.current?.querySelector(`[data-chat="${activeId}"]`)?.scrollIntoView({ block: "nearest" }));
+    return () => cancelAnimationFrame(frame);
+  }, [activeId, hidden, !q]);
   // Every routine shows, even with no run yet, so the sidebar is the routine list.
   const labels = routineLabels(routines);
   const routineRows = routines.map((r) => ({ routine: r, runs: runsByRoutine.get(r.id) ?? [] }));
 
   const openChat = (id: string) => {
-    if (q) {
-      const key = chatSections.find((s) => s.items.some((c) => c.id === id))?.key ?? "routines";
-      if (collapsed.includes(key)) toggleGroup(key);
-    }
-    setQuery("");
     onSelect(id);
   };
   const renderChat = (c: Conversation, nested: boolean) => (

@@ -165,7 +165,9 @@ const assert = require("node:assert/strict");
     await search.fill("Photos session");
     await search.press("Enter");
     await sidebar.getByText("Photos session", { exact: true }).waitFor();
-    assert.equal(await other.getAttribute("aria-expanded"), "true");
+    assert.equal(await search.inputValue(), "Photos session");
+    await search.fill("");
+    await sidebar.locator('button[aria-expanded="true"]', { hasText: "Other chats" }).waitFor();
     const longTitle = sidebar.getByTitle("Complete MadaniERP Pull Request", { exact: true });
     const dimensions = async () => ({
       sidebar: (await sidebar.boundingBox()).width,
@@ -214,6 +216,7 @@ const assert = require("node:assert/strict");
     assert.equal(await search.inputValue(), "login redirect");
     await chat.waitFor();
     await search.press("Enter");
+    await search.fill("");
     await chat.waitFor();
     assert.equal(await project.getAttribute("aria-expanded"), "true");
     const folderLabel = page.locator("main header").getByText("demo", { exact: true });
