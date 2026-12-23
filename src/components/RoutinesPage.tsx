@@ -29,6 +29,7 @@ type Draft = {
   time: string;
   days: number[];
   connectionId: string;
+  model?: string;
 };
 
 const emptyDraft = (connectionId: string): Draft => ({
@@ -52,6 +53,7 @@ function editDraft(r: Routine, connectionId: string): Draft {
     time: s && s.kind !== "interval" ? s.time : "09:00",
     days: s?.kind === "weekly" ? s.days : [1, 2, 3, 4, 5],
     connectionId: r.connectionId ?? connectionId,
+    model: r.model,
   };
 }
 
@@ -109,6 +111,7 @@ export default function RoutinesPage({
 
   const problem = problemFor(draft.connectionId);
   const selected = connections.find(c => c.id === draft.connectionId);
+  const model = draft.model || selected?.model;
   const generate = async () => {
     if (!desc.trim() || generating || problem || !selected) return;
     const request = ++generation.current;
@@ -163,7 +166,7 @@ export default function RoutinesPage({
       everyMinutes: schedule.kind === "interval" ? schedule.everyMinutes : 60,
       schedule,
       connectionId: draft.connectionId || undefined,
-      model: conn?.model,
+      model: draft.model || conn?.model,
       lastRun: routines.find((r) => r.id === draft.id)?.lastRun ?? null,
       enabled: routines.find((r) => r.id === draft.id)?.enabled ?? true,
     };
@@ -303,10 +306,10 @@ export default function RoutinesPage({
       {connections.length > 0 && (
         <Row
           title="Run on"
-          desc={problem || "The connection each run uses."}
+          desc={problem || `The connection each run uses.${model && model !== "claude-code" ? ` Model: ${model}.` : ""}`}
           control={
             <SelectField title="Run on" value={draft.connectionId} className="w-48 min-[920px]:w-72"
-              onChange={connectionId => { invalidateGeneration(); setGenError(""); setDraft({ ...draft, connectionId }); }}
+              onChange={connectionId => { invalidateGeneration(); setGenError(""); setDraft({ ...draft, connectionId, model: undefined }); }}
               options={[
                 ...(!connections.some(c => c.id === draft.connectionId)
                   ? [{ value: draft.connectionId, label: "Connection unavailable", disabled: true }] : []),
