@@ -49,7 +49,7 @@ const { pathToFileURL } = require("node:url");
       await remove.first().click();
       await button("Delete").click();
     }
-    await panel.getByText("Resume this routine to schedule new runs.", { exact: false }).waitFor();
+    await panel.getByText("This routine is paused.", { exact: false }).waitFor();
     await button("Details").click();
     await page.getByText("Edit routine", { exact: true }).waitFor();
     assert.equal(await page.getByPlaceholder(/^Write a short plan/).inputValue(), "Report 15");

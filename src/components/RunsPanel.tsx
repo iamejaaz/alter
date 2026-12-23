@@ -128,7 +128,7 @@ export default function RunsPanel({
           <p className="px-1.5 py-8 text-center text-xs text-[var(--txt-faint)]">
             {routine.enabled
               ? `No runs yet. This routine runs ${scheduleLabel(routine)}.`
-              : "No runs yet. Resume this routine to schedule new runs."}
+              : "No runs yet. This routine is paused. Turn it on in Settings, Routines."}
           </p>
         )}
       </div>

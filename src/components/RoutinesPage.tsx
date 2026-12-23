@@ -220,7 +220,7 @@ export default function RoutinesPage({
             >
               Run now
             </button>
-            <Switch on={r.enabled} onChange={() => toggle(r.id)} title={`Enable ${labels.get(r.id) ?? r.name}`} />
+            <Switch on={r.enabled} onChange={() => toggle(r.id)} title={labels.get(r.id) ?? r.name} />
           </div>
         ))}
       </div>
