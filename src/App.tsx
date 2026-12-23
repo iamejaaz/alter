@@ -4308,7 +4308,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               </div>
             )}
             {!!active &&
-              (asks[active.id] ?? []).map((ask) => (
+!!asks[active.id]?.length && <div className="mb-2 flex max-h-[55vh] flex-col gap-2 overflow-y-auto overscroll-contain [&>*]:shrink-0">
+              {asks[active.id].map((ask) => (
                 <AskCard
                   key={JSON.stringify([active.id, ask.id])}
                   ask={ask}
@@ -4319,6 +4320,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   }}
                 />
               ))}
+              </div>}
             {!!active?.plan?.length && (streamingIds.includes(active.id) || active.plan.some((p) => p.status !== "done")) && (() => {
               const plan = active.plan;
               const done = plan.filter((p) => p.status === "done").length;
