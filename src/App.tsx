@@ -3882,7 +3882,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 setArtifact(null);
                 setBrowserPane(true);
               }}
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${browserPane ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"}`}
+              className={`browser-toggle flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${browserPane ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"}`}
               title={browserPane ? "Close the agent browser" : "Open the agent browser beside this chat"}
               aria-pressed={browserPane}
               aria-label="Browser"

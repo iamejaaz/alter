@@ -285,6 +285,13 @@ textarea.composer-text {
   top: calc((var(--header-height) - 2rem) / 2);
 }
 
+.alter-shell.has-work .browser-toggle {
+  position: fixed;
+  z-index: 12;
+  right: calc(var(--space-3) + 2.5rem);
+  top: calc((var(--header-height) - 2rem) / 2);
+}
+
 .alter-shell.has-work main > header {
   border-color: transparent;
 }
