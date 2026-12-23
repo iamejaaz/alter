@@ -1521,6 +1521,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const shown = display ?? typed;
     const atts = opts?.attachments ?? (opts?.text !== undefined ? [] : attachments);
     if (!typed && atts.length === 0) return;
+    const clearDraft = () => {
+      if (opts?.text !== undefined) return;
+      if (draftKeyRef.current !== draftKey) delete draftsRef.current[draftKey];
+      else if (inputRef.current.trim() === raw) {
+        setInput("");
+        setAttachments([]);
+        setQuote(null);
+      }
+    };
     if (opts?.text === undefined && /^\/bridge(?:\s|$)/i.test(typed)) {
       const task = typed.slice(7).trim();
       if (atts.length || q || editAt || active?.peer) return setError("Use /bridge with a new text prompt in an unpaired chat.");
@@ -1537,22 +1546,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       }
       return;
     }
-    if (q && opts?.text === undefined) setQuote(null);
-
     // A paired chat delivers what was typed to its session and skips the model.
     const paired = opts?.text === undefined && activeId ? conversations.find((c) => c.id === activeId)?.peer : undefined;
     if (paired && activeId) {
       if (!paired.pid) return setConvError(activeId, "Choose a running session with @ before replying.");
       cancelAutoReply(activeId);
-      setInput("");
-      setAttachments([]);
+      clearDraft();
       return sendToPeer(activeId, paired, text, atts);
     }
 
     const hand = !opts?.text ? text.match(/^\/handoff(-full)?\s+([\s\S]+)$/i) : null;
     if (hand && active) {
-      setInput("");
-      setAttachments([]);
+      clearDraft();
       const task = hand[2].trim();
       const transcript = hand[1]
         ? active.messages
@@ -1599,7 +1604,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const label = scheduleLabel({ schedule: parsed.schedule, everyMinutes: 60 } as Routine);
           if (slash || (await confirmDialog(`Create routine “${parsed.name}” — ${label}?\n\n${parsed.prompt}\n\nCancel to send as a normal message.`, { confirmLabel: "Create routine" }))) {
             addRoutineFromParsed(parsed);
-            setInput("");
+            clearDraft();
             setInfo(`Routine created: ${parsed.name} — ${label}.`);
             return;
           }
@@ -1619,7 +1624,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const followUpId = newId();
         const runId = liveRun.id;
         const message = { id: followUpId, runId, text: shown, quote: q ?? undefined, createdAt: Date.now() };
-        setInput("");
+        clearDraft();
         atBottomRef.current = true;
         updateConversation(targetId, c => ({ ...c, followUps: [...(c.followUps ?? []), message] }));
         try {
@@ -1634,10 +1639,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         return;
       }
       updateConversation(targetId, (c) => ({ ...c, queue: [...(c.queue ?? []), { text: typed, quote: q ?? undefined, display, attachments: atts }] }));
-      if (opts?.text === undefined) {
-        setInput("");
-        setAttachments([]);
-      }
+      clearDraft();
       return;
     }
     const destination = conversations.find((c) => c.id === targetId);
@@ -1659,10 +1661,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setError(null);
     setInfo(null);
     if (targetId === activeIdRef.current && !opts?.hidden) atBottomRef.current = true;
-    if (opts?.text === undefined) {
-      setInput("");
-      setAttachments([]);
-    }
+    clearDraft();
 
     let convId = targetId;
     const parent = opts?.parentId ? conversations.find((c) => c.id === opts.parentId) : undefined;
