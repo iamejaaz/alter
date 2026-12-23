@@ -273,6 +273,7 @@ import {
   newId,
   sameMemory,
   scheduleLabel,
+  connectorKey,
   connectorServers,
   storage,
   whenLabel,
@@ -936,6 +937,25 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     storage.saveScheduled(scheduled);
   }, [scheduled]);
   const connectorsKey = JSON.stringify(settings.connectors ?? []);
+  const [connectorProblems, setConnectorProblems] = useState<Record<string, string>>({});
+  const connectorProblemsRef = useRef(connectorProblems);
+  connectorProblemsRef.current = connectorProblems;
+  useEffect(() => setConnectorProblems({}), [connectorsKey]);
+  const recordServers = (servers: { name: string; status: string }[]) => {
+    const own = connectorServers(settings.connectors);
+    const next = { ...connectorProblemsRef.current };
+    const broken: string[] = [];
+    for (const { name, status } of servers) {
+      if (!(name in own)) continue;
+      if (status === "connected") delete next[name];
+      if (status !== "failed" && status !== "needs-auth") continue;
+      if (!next[name]) broken.push(settings.connectors?.find((c) => connectorKey(c.name) === name)?.name ?? name);
+      next[name] = status;
+    }
+    connectorProblemsRef.current = next;
+    setConnectorProblems(next);
+    if (broken.length) setInfo(`${broken.join(", ")} did not connect, so chats run without ${broken.length === 1 ? "its" : "their"} tools. Check Settings, Connectors.`);
+  };
   useEffect(() => {
     const on = settings.agentBrowser !== false;
     let extra = connectorServers(settings.connectors);
@@ -2172,7 +2192,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           localConn?.apiKey,
           progress,
           priorConv?.bridge?.room,
-          recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles
+          recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: "claude", limitMessage, stopped: interrupted || halted() || undefined,
           localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
@@ -5054,6 +5074,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             .filter(c => c.activeRun || streamingIds.includes(c.id) || recovering.includes(c.id))
             .map(c => c.connectionId ?? settings.activeConnectionId ?? ""))}
           connectionDraft={connectionDraft}
+          connectorProblems={connectorProblems}
           settings={settings}
           memories={memories}
           projects={projects}

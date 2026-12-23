@@ -339,6 +339,7 @@ export type ConnectionForm = Connection & { systemKey?: boolean; isNew: boolean;
 
 interface Props {
   connectionDraft: React.MutableRefObject<ConnectionForm | null>;
+  connectorProblems: Record<string, string>;
   settings: Settings;
   memories: MemoryItem[];
   projects: Project[];
@@ -514,7 +515,8 @@ function connectionFailure(raw: string, finding: boolean, baseUrl: string) {
   return `The server rejected the request${status ? ` (HTTP ${status})` : ""}. Check the connection details.`;
 }
 
-export default function SettingsPanel({ connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitialId, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId }: Props) {
+export default function SettingsPanel({ connectorProblems,
+  connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitialId, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Settings>(settings);
   const [newMemory, setNewMemory] = useState("");
@@ -1665,6 +1667,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
               active={tab === "connectors"}
               connectors={draft.connectors ?? []}
               onChange={(connectors) => setDraft({ ...draft, connectors })}
+              problems={connectorProblems}
               browserOn={draft.agentBrowser !== false}
               onBrowser={(on) => setDraft({ ...draft, agentBrowser: on })}
             />

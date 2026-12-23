@@ -1104,7 +1104,8 @@ export async function claudeCodeChat(
   reattach = false,
   alterProfile = false,
   onReplay?: ReplayStage,
-  onFiles?: (paths: string[]) => void
+  onFiles?: (paths: string[]) => void,
+  onServers?: (servers: { name: string; status: string }[]) => void
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string }> {
   let streamed = ""; // text of the current segment (reset at each tool boundary)
   let result = ""; // authoritative final answer from the result event
@@ -1154,6 +1155,7 @@ export async function claudeCodeChat(
       }
 
       if (ev.type === "system" && !ev.parent_tool_use_id) {
+        if (ev.subtype === "init" && Array.isArray(ev.mcp_servers)) onServers?.(ev.mcp_servers);
         if (ev.subtype === "status" && ev.status === "compacting") {
           compacting = true;
           onProgress?.("Compacting context");

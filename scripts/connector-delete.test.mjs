@@ -33,6 +33,7 @@ for (const confirmed of [false, true]) {
       "./SettingsRow": { segment: () => "" },
       "../lib/store": { connectorKey: name => name.toLowerCase() },
       "../lib/escape": { useEscapeHold() {} },
+      "../lib/settingsForm": { heldForm() {}, useHeldForm() {}, useReturnFocus() {} },
       "../lib/confirm": { confirmDialog: async message => { prompts.push(message); return confirmed; } },
     };
     load(exports, name => modules[name] ?? {});

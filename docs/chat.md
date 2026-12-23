@@ -299,6 +299,7 @@ Settings, Connectors. MCP servers that give Claude Code and Codex chats extra to
 - **Add a connector** with one of: a command Alter starts (command, arguments separated by spaces with quotes around one that has a space, and `KEY=value` lines for environment), or a remote URL.
 - Names must be unique and `browser` is reserved. The tools show up to the model under the name.
 - When deleting a connector, the confirmation shows its saved name, even if you have typed a new name without saving it.
+- If Claude Code reports that a connector failed or needs a sign-in, Alter says so once and marks it in the list. Codex does not report this.
 - Each connector has an on/off switch. The change applies to the next message in any chat, because a changed connector list restarts that chat's Claude Code process (the session resumes).
 - How they are passed: Claude Code gets a temporary `--mcp-config` file in the system temp folder, Codex gets `-c mcp_servers.<name>...` overrides. API connections do not use connectors.
 - **Already in Claude Code** lists the servers in `~/.claude.json`. Claude Code loads those on its own, so they are shown, not edited. Use `claude mcp` in Terminal for them.

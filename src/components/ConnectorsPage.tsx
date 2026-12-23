@@ -11,6 +11,7 @@ interface Props {
   active: boolean;
   connectors: Connector[];
   onChange: (c: Connector[]) => void;
+  problems: Record<string, string>;
   browserOn: boolean;
   onBrowser: (on: boolean) => void;
 }
@@ -24,7 +25,7 @@ const PRESETS: { name: string; c: Omit<Connector, "id" | "enabled"> }[] = [
   { name: "Command", c: { name: "", kind: "command", command: "", args: "" } },
 ];
 
-export default function ConnectorsPage({ active, connectors, onChange, browserOn, onBrowser }: Props) {
+export default function ConnectorsPage({ active, connectors, onChange, problems, browserOn, onBrowser }: Props) {
   const [kept] = useState(() => heldForm<{ editing: Connector; start: Connector }>("connector"));
   const [editing, setEditing] = useState<Connector | null>(kept?.editing ?? null);
   const [start, setStart] = useState<Connector | null>(kept?.start ?? null);
@@ -163,6 +164,7 @@ export default function ConnectorsPage({ active, connectors, onChange, browserOn
           <button data-item={c.id} onClick={() => openForm(c)} className="min-w-0 flex-1 text-left">
             <span className={`block truncate text-sm ${c.enabled ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}>{c.name}</span>
             <span className="mt-0.5 block truncate font-mono text-xs text-[var(--txt-dim)]" title={what(c)}>{what(c)}</span>
+            {c.enabled && problems[connectorKey(c.name)] && <span className="mt-0.5 block text-xs text-[var(--danger)]">{problems[connectorKey(c.name)] === "needs-auth" ? "Needs sign-in. Claude Code could not use it in the last chat." : "Did not connect in the last Claude Code chat. Check the command or URL."}</span>}
           </button>
           <Switch title={c.name} on={c.enabled} onChange={() => onChange(connectors.map((x) => (x.id === c.id ? { ...x, enabled: !x.enabled } : x)))} />
         </div>
