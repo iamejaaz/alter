@@ -1,17 +1,38 @@
 # Alter
 
-A desktop AI companion that remembers you. Use Claude Code, Codex or your own model.
+One desktop workspace for every coding agent. Run Claude Code, Codex and any OpenAI-compatible model side by side, with memory, routines, a live browser and plugins.
+
+> [!IMPORTANT]
+> **[Download Alter](https://alter.frappe.page)** for macOS, Windows and Linux. Free and open source. Your keys stay on your device.
 
 ![Alter showing a Claude Code chat with a code change and a table of search times](docs/screenshot.png)
 
 *These screenshots use fictional project data.*
 
-Alter is a native desktop chat app built on Tauri, so it is a few MB and light on memory. It talks to any OpenAI-compatible endpoint or drives the local `claude` CLI, keeps long-term memory across conversations, works inside a folder you attach, runs saved prompts on a schedule, and ships with a browser extension that reuses your Alter connections on GitHub and Frappe Helpdesk without putting a single API key in the browser.
+Alter is a native desktop app built on Tauri, so it is a few MB and light on memory. With it you can:
+
+- Use your Claude Code and Codex subscriptions, or any OpenAI-compatible API, in one window. Pick the model per chat.
+- Run many chats at once. Each keeps its own folder, model and running work.
+- Let the agent work in a folder you attach: read, search, edit, run commands, open pull requests.
+- Watch the agent browse in a live browser pane, and click, type and select in it yourself.
+- Keep facts across chats with memory, and run saved prompts on a schedule with routines.
+- Add skills on demand as plugins from any Git repository.
+
+## What's new
+
+- **Live browser pane.** It reads like a browser: tabs you can close on top, then back, forward, reload and the address bar. The page is streamed at your screen's full sharpness, opens at the size of the pane, and takes real mouse, selection and keyboard input.
+- **Plugins.** Install a set of skills from a Git repository in **Settings → Plugins**. The Frappe and Frappe Support tools moved out of the app into two plugins, so a fresh install carries nothing you did not ask for.
+- **Search from the rail.** The search icon on the left rail finds chats by title and by the text of their messages.
+- **Update button.** When a new version exists, an Update button shows in the top bar.
+- **Faster chat switching.** A long chat paints its newest messages first and fills the rest right after.
+- **Messages in a row.** A message you send while the agent works is delivered at its next step, and you can edit it while it waits.
+
+All changes are in [Releases](https://github.com/iamejaaz/alter/releases).
 
 ## Highlights
 
 **Navigation**
-- Switch chats with Cmd P, find messages with Cmd F and open commands with Cmd K. Use Ctrl on Windows and Linux. Alter keeps your reading position when you switch chats.
+- Search chats and their messages with Cmd P or the search icon on the rail, find text in the open chat with Cmd F, and open commands with Cmd K. Use Ctrl on Windows and Linux. Alter keeps your reading position when you switch chats.
 
 **Models**
 - Any OpenAI-compatible endpoint. Presets for DeepSeek, Moonshot/Kimi, Gemini and OpenRouter are quick-fills, not an allowlist. Requests go through the Rust backend, so any host works.
@@ -35,6 +56,10 @@ Alter is a native desktop chat app built on Tauri, so it is a few MB and light o
 - **Plugins**: add a set of skills on demand from a Git repository in **Settings → Plugins**. Paste the link, install, update or remove. See [plugins](docs/chat.md#plugins).
 
 ![Slash menu showing commands to pair Claude and Codex, hand off tasks and check usage](docs/slash.png)
+
+**Browser**
+- The agent drives its own browser, with its own profile, and closes it when idle.
+- Open the **Browser** pane beside the chat to watch it live, or to browse yourself: tabs, back, forward, reload, an address bar and a button that opens the page in your default browser.
 
 **Memory**
 - Review suggested facts before saving them for future chats. Edit or forget saved facts in Settings.
@@ -73,7 +98,7 @@ A clickable walkthrough of the whole app, built with frappe-ui: [sketch.netchamp
 
 ## Install
 
-Download the installer for your system from [Releases](https://github.com/iamejaaz/alter/releases/latest):
+Download the installer for your system from **[alter.frappe.page](https://alter.frappe.page)**. Older versions are in [Releases](https://github.com/iamejaaz/alter/releases).
 
 - macOS: choose `aarch64.dmg` for Apple Silicon or `x64.dmg` for Intel. Releases through v0.2.0 only include Apple Silicon.
 - Windows (x64): the `.msi` or the `-setup.exe`
@@ -91,18 +116,63 @@ If macOS says the app is **damaged**, stop. The original 0.2.50 Mac installers h
 
 **Platform support.** Dictation uses macOS speech recognition or [local whisper.cpp on Windows and Linux](docs/setup.md#dictation). On Windows, use `@` for text messages to running Claude Code sessions that expose a local messaging pipe.
 
-## Quick start
+## For developers
 
-To run from source. Prerequisites: [Rust](https://rustup.rs) (stable), [Node](https://nodejs.org) 20.19 or 22.12+, and on macOS the Xcode Command Line Tools (`xcode-select --install`). See [CONTRIBUTING.md](CONTRIBUTING.md) for Linux packages.
+Run Alter from source to change it or to try a branch.
+
+**You need** [Rust](https://rustup.rs) (stable) and [Node](https://nodejs.org) 20.19 or 22.12+.
+
+- macOS: the Xcode Command Line Tools (`xcode-select --install`).
+- Debian or Ubuntu: `sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`.
+
+**Run it**
 
 ```sh
+git clone https://github.com/iamejaaz/alter
+cd alter
 npm install
 npm run dev
 ```
 
-On first launch open **Settings**, pick a provider preset and paste a key, or add a **Claude Code** connection (needs the `claude` CLI on your PATH, logged in). **Test connection** checks the endpoint and lists its models.
+Quit the installed Alter first. The dev build and the installed app share a port and a data folder. A change under `src` reloads at once. A change under `src-tauri/src` rebuilds Rust and restarts the app.
 
-Build a bundle with `npm run tauri build`. The `.app` and `.dmg` land in `src-tauri/target/release/bundle/`.
+On first launch open **Settings**, then add a **Claude Code** or **Codex** connection (needs the `claude` or `codex` CLI on your PATH, signed in), or pick a provider preset and paste a key. **Test connection** checks the endpoint and lists its models.
+
+**Work on the UI without building the app**
+
+```sh
+npm run ui-harness
+```
+
+Open http://localhost:5174. This is the real front end with a stand-in backend. Type `demo stream`, `demo ask` or `demo tools` to play a scenario.
+
+**Check before you commit**
+
+```sh
+npx tsc --noEmit -p .
+node --test scripts/*.test.mjs extension/tests/access.test.mjs
+(cd src-tauri && cargo check)
+```
+
+**Build an installer**
+
+```sh
+npm run tauri build
+```
+
+The bundles land in `src-tauri/target/release/bundle/`.
+
+**Where things are**
+
+| Path | What it holds |
+| --- | --- |
+| `src/` | The React and TypeScript front end. `App.tsx` is the main screen. |
+| `src-tauri/src/` | The Rust backend: chat processes, the browser, the bridge, updates. |
+| `extension/` | The browser extension. |
+| `docs/` | User and developer docs. |
+| `scripts/ui-harness/` | The browser harness and its UI tests. |
+
+Read [docs/development.md](docs/development.md) before a bigger change. It covers how a chat turn flows, where state lives and how a release ships. [CONTRIBUTING.md](CONTRIBUTING.md) has the pull request rules.
 
 ## Docs
 
