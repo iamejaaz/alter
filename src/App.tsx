@@ -594,6 +594,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   if (branchKey && !active?.prsHidden?.includes(branchKey) && !conversations.some(c => c.prs?.includes(branchKey))) {
     prKeys.push(branchKey);
   }
+  const hiddenPrs = (active?.prsHidden ?? []).filter(key => key === branchKey || active?.prs?.includes(key));
   const panelToggle = useRef<HTMLButtonElement>(null);
   const hasPanel = !!(active || cwd);
   const routine = routines.find(r => r.id === active?.routineId);
@@ -4865,7 +4866,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             panelToggle.current?.focus();
           }}
           prs={{
-            keys: prKeys, branchKey, monitor: prMonitor, onDismiss: dismissPr,
+            keys: prKeys, hiddenCount: hiddenPrs.length, branchKey, monitor: prMonitor, onDismiss: dismissPr,
+            onRestore: () => {
+              for (const key of hiddenPrs) if (prMonitor.watch[key]?.autoArchive) prMonitor.setFlag(key, { autoArchive: false });
+              if (activeId) updateConversation(activeId, c => ({ ...c, prsHidden: undefined }));
+            },
             onFixComments: pr => {
                 const cid = activeId;
                 if (!cid) return;

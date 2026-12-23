@@ -147,11 +147,13 @@ export function useBranchPr(cwd: string | null, chat: string | null) {
 }
 
 export default function PrChips({
-  keys, branchKey, onDismiss, onFixComments, monitor,
+  keys, hiddenCount, branchKey, onDismiss, onRestore, onFixComments, monitor,
 }: {
   keys: string[];
+  hiddenCount: number;
   branchKey?: string;
   onDismiss: (key: string) => void;
+  onRestore: () => void;
   onFixComments: (pr: PrMeta) => void;
   monitor: ReturnType<typeof usePrMonitor>;
 }) {
@@ -316,6 +318,14 @@ export default function PrChips({
           className="w-full px-2 py-2 text-left text-[length:var(--type-meta)] leading-5 text-[var(--txt-faint)] hover:text-[var(--txt)]"
         >
           {expanded ? "Show less" : `Show ${hidden} more`}
+        </button>
+      )}
+      {hiddenCount > 0 && (
+        <button
+          onClick={onRestore}
+          className="w-full px-2 py-2 text-left text-[length:var(--type-meta)] leading-5 text-[var(--txt-faint)] hover:text-[var(--txt)]"
+        >
+          Show {hiddenCount} hidden
         </button>
       )}
     </WorkSection>

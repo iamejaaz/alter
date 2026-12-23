@@ -81,7 +81,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
           <div className="work-card">
             <TasksPanel {...tasks} />
             {routine && <button className={entry} onClick={onRuns}>Runs · {routine}</button>}
-            {prs.keys.length > 0 && <PrChips {...prs} />}
+            {(prs.keys.length > 0 || prs.hiddenCount > 0) && <PrChips {...prs} />}
             {prs.monitor.chatId && <Previews convId={prs.monitor.chatId} />}
             {files.length > 0 && <WorkSection label="Changed files" count={files.length}>
               {files.map(file => <button key={file} className={entry + " [overflow-wrap:anywhere]"} onClick={() => setProject({ file })}>{file}</button>)}
