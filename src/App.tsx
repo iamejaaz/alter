@@ -3591,6 +3591,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ...conversations.map((c) => ({
       id: `chat-${c.id}`,
       label: c.title,
+      hint: projects.find((p) => p.id === c.projectId)?.name ?? c.folder?.split("/").pop(),
       section: "Chats",
       run: () => openChat(c.id),
     })),
