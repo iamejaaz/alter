@@ -33,6 +33,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const activeTab = useRef<HTMLButtonElement>(null);
   const [creating, setCreating] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
+  const viewRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let timer: number | undefined;
@@ -51,7 +52,8 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
       busy = true;
       try {
         const target = selected.current;
-        const s = await invoke<Shot>("pane_snapshot", { selected: target });
+        const view = viewRef.current;
+        const s = await invoke<Shot>("pane_snapshot", { selected: target, width: view?.clientWidth, height: view?.clientHeight, scale: window.devicePixelRatio });
         if (closed || target !== selected.current) return;
         if (target && target !== s.target) {
           selected.current = null;
@@ -256,7 +258,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       )}
-      <div className="relative min-h-0 flex-1 overflow-auto bg-[var(--panel)]">
+      <div ref={viewRef} className="relative min-h-0 flex-1 overflow-auto bg-[var(--panel)]">
         {state === "live" && shot && (
           <div
             key={shot.target}

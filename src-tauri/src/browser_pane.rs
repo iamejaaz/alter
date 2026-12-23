@@ -1,5 +1,5 @@
 use headless_chrome::browser::tab::point::Point;
-use headless_chrome::protocol::cdp::{Input, Page};
+use headless_chrome::protocol::cdp::{Emulation, Input, Page};
 use headless_chrome::{Browser, Tab};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -90,8 +90,49 @@ fn drop_on_error<T>(state: &PaneState, r: Result<T, String>) -> Result<T, String
     r
 }
 
+fn page_size(tab: &Tab) -> Vec<f64> {
+    tab.evaluate("JSON.stringify([innerWidth, innerHeight])", false)
+        .ok()
+        .and_then(|o| o.value)
+        .and_then(|v| v.as_str().and_then(|s| serde_json::from_str::<Vec<f64>>(s).ok()))
+        .unwrap_or_else(|| vec![0.0, 0.0])
+}
+
+fn fit_page(tab: &Tab, width: Option<f64>, height: Option<f64>, scale: Option<f64>) -> Result<Vec<f64>, String> {
+    let size = page_size(tab);
+    let (Some(w), Some(h)) = (width.map(f64::round), height.map(f64::round)) else { return Ok(size) };
+    let (cw, ch) = (size.first().copied().unwrap_or(0.0), size.get(1).copied().unwrap_or(0.0));
+    if w < 200.0 || h < 200.0 || ((cw - w).abs() < 2.0 && (ch - h).abs() < 2.0) {
+        return Ok(size);
+    }
+    tab.call_method(Emulation::SetDeviceMetricsOverride {
+        width: w as u32,
+        height: h as u32,
+        device_scale_factor: scale.unwrap_or(1.0).clamp(1.0, 2.0),
+        mobile: false,
+        scale: None,
+        screen_width: None,
+        screen_height: None,
+        position_x: None,
+        position_y: None,
+        dont_set_visible_size: None,
+        screen_orientation: None,
+        viewport: None,
+        display_feature: None,
+        device_posture: None,
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(page_size(tab))
+}
+
 #[tauri::command]
-pub async fn pane_snapshot(state: tauri::State<'_, PaneState>, selected: Option<String>) -> Result<serde_json::Value, String> {
+pub async fn pane_snapshot(
+    state: tauri::State<'_, PaneState>,
+    selected: Option<String>,
+    width: Option<f64>,
+    height: Option<f64>,
+    scale: Option<f64>,
+) -> Result<serde_json::Value, String> {
     static FOLLOW: std::sync::LazyLock<Mutex<Follow>> = std::sync::LazyLock::new(Default::default);
     let r = (|| {
         let (t, tabs) = with_browser(&state, |browser| {
@@ -101,15 +142,10 @@ pub async fn pane_snapshot(state: tauri::State<'_, PaneState>, selected: Option<
                 .ok_or("The agent browser has no open tab.")?;
             Ok((find_tab(browser, &target)?, tabs))
         })?;
+        let size = fit_page(&t, width, height, scale)?;
         let img = t
             .capture_screenshot(Page::CaptureScreenshotFormatOption::Jpeg, Some(70), None, true)
             .map_err(|e| e.to_string())?;
-        let size = t
-            .evaluate("JSON.stringify([innerWidth, innerHeight])", false)
-            .ok()
-            .and_then(|o| o.value)
-            .and_then(|v| v.as_str().and_then(|s| serde_json::from_str::<Vec<f64>>(s).ok()))
-            .unwrap_or_else(|| vec![0.0, 0.0]);
         Ok(serde_json::json!({
             "target": t.get_target_id(),
             "tabs": tabs,
@@ -245,6 +281,9 @@ mod tests {
                 tab.evaluate(expression, false).unwrap().value.unwrap().as_f64().unwrap() > 0.
             }), "No scroll in {expression}");
         }
+        assert_eq!(fit_page(&tab, Some(500.), Some(700.), Some(2.)).unwrap(), vec![500., 700.]);
+        assert_eq!(tab.evaluate("devicePixelRatio", false).unwrap().value.unwrap().as_f64(), Some(2.));
+        assert_eq!(fit_page(&tab, Some(120.), Some(700.), None).unwrap(), vec![500., 700.]);
         let second = browser.new_tab().unwrap();
         second.evaluate("document.title = 'Second'", false).unwrap();
         let first = find_tab(&browser, tab.get_target_id()).unwrap();
