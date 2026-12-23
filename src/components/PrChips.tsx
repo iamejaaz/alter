@@ -273,7 +273,7 @@ export default function PrChips({
                   [
                     ["autoFix", "Auto-fix CI & address comments"],
                     ["autoMerge", "Auto-merge when ready"],
-                    ["autoArchive", "Auto-archive after PR merge or close"],
+                    ["autoArchive", "Hide here after merge or close"],
                   ] as [keyof Watch, string][]
                 ).map(([flag, label]) => (
                   <label
