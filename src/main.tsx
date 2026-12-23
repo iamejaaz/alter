@@ -9,11 +9,28 @@ document.documentElement.style.fontSize = textSize() + "px";
 const savedTheme = localStorage.getItem("alter.theme");
 if (savedTheme === "light") document.documentElement.dataset.theme = "light";
 
+class Guard extends React.Component<{ children: React.ReactNode }, { broken: boolean }> {
+  state = { broken: false };
+  static getDerivedStateFromError() {
+    return { broken: true };
+  }
+  render() {
+    if (!this.state.broken) return this.props.children;
+    return (
+      <main className="mx-auto max-w-xl p-10 text-[var(--txt)]">
+        <h1 className="mb-3 text-lg font-medium">Something went wrong on this screen</h1>
+        <p className="mb-4 text-sm text-[var(--txt-dim)]">Your chats are saved. Reload to continue.</p>
+        <button onClick={() => location.reload()} className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm hover:bg-[var(--panel-2)]">Reload Alter</button>
+      </main>
+    );
+  }
+}
+
 const root = ReactDOM.createRoot(document.getElementById("root")!);
 async function start() {
   try {
     await bootChats();
-    root.render(<React.StrictMode><App /></React.StrictMode>);
+    root.render(<React.StrictMode><Guard><App /></Guard></React.StrictMode>);
   } catch (error) {
     root.render(
       <main className="mx-auto max-w-xl p-10 text-[var(--txt)]">
