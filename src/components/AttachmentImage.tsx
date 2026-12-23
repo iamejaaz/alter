@@ -35,7 +35,11 @@ export default function AttachmentImage({
   }, [a.id, a.dataUrl, a.stored]);
 
   if (src) {
-    return <img src={src} alt={a.name} onClick={() => onPreview(src)} className={className} />;
+    return (
+      <button type="button" aria-label={`Open ${a.name}`} onClick={() => onPreview(src)} className="block max-w-full rounded-lg">
+        <img src={src} alt={a.name} className={className} />
+      </button>
+    );
   }
   return (
     <div

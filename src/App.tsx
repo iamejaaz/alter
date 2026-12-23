@@ -19,6 +19,7 @@ import { CopyIconButton, messageAction } from "./components/CopyButton";
 import Markdown from "./components/Markdown";
 import ChatPopover from "./components/ChatPopover";
 import SelectField from "./components/SelectField";
+import ImagePreview from "./components/ImagePreview";
 import SendLater from "./components/SendLater";
 import MediaStrip from "./components/MediaStrip";
 import BrowserPane from "./components/BrowserPane";
@@ -5046,26 +5047,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         />
       )}
       </div>
-      {preview && (
-        <div
-          className="fixed inset-0 z-30 flex items-center justify-center bg-black/85 p-10 animate-fade-up"
-          onClick={() => setPreview(null)}
-        >
-          <img
-            src={preview}
-            alt="preview"
-            className="max-h-full max-w-full rounded-lg object-contain shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          />
-          <button
-            onClick={() => setPreview(null)}
-            className="absolute top-5 right-5 flex h-9 w-9 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-[var(--txt)] text-lg"
-            title="Close"
-          >
-            <IconClose />
-          </button>
-        </div>
-      )}
+      {preview && <ImagePreview src={preview} onClose={() => setPreview(null)} />}
 
       {showPalette && (
         <CommandPalette

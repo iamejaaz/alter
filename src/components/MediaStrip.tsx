@@ -39,7 +39,9 @@ export default function MediaStrip({ text, base, onPreview }: { text: string; ba
         return (
           <figure key={it.path} className={`relative overflow-hidden rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] ${it.kind === "image" ? "max-w-[min(100%,322px)]" : "max-w-[min(100%,422px)]"}`}>
             {it.kind === "image" ? (
-              <img src={src} alt={name} onClick={() => onPreview(src)} className="mx-auto block max-h-64 max-w-full cursor-zoom-in object-contain" />
+              <button type="button" aria-label={`Open ${name}`} onClick={() => onPreview(src)} className="mx-auto block max-w-full">
+                <img src={src} alt={name} className="block max-h-64 max-w-full cursor-zoom-in object-contain" />
+              </button>
             ) : (
               <video src={src} controls preload="metadata" className="mx-auto block max-h-72 max-w-full" />
             )}
