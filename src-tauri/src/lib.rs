@@ -4041,6 +4041,7 @@ pub fn run() {
             browser_pane::pane_snapshot,
             browser_pane::pane_new_tab,
             browser_pane::pane_close_tab,
+            browser_pane::pane_icon,
             browser_pane::pane_click,
             plugins::plugin_install,
             plugins::plugin_remove,

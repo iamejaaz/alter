@@ -13,6 +13,7 @@ struct PageInfo {
     id: String,
     title: String,
     url: String,
+    icon: String,
 }
 
 fn pages(list: &serde_json::Value) -> Vec<PageInfo> {
@@ -22,6 +23,7 @@ fn pages(list: &serde_json::Value) -> Vec<PageInfo> {
             id: t["id"].as_str()?.to_owned(),
             title: t["title"].as_str().unwrap_or_default().to_owned(),
             url: t["url"].as_str().unwrap_or_default().to_owned(),
+            icon: t["faviconUrl"].as_str().unwrap_or_default().to_owned(),
         }))
         .filter(|t| !t.url.starts_with("devtools://"))
         .collect()
@@ -80,6 +82,25 @@ fn find_tab(browser: &Browser, target: &str) -> Result<Arc<Tab>, String> {
 pub async fn pane_close_tab(state: tauri::State<'_, PaneState>, target: String) -> Result<(), String> {
     let r = tab(&state, &target).and_then(|t| t.close(false).map(|_| ()).map_err(|e| e.to_string()));
     drop_on_error(&state, r)
+}
+
+#[tauri::command]
+pub async fn pane_icon(url: String) -> Result<String, String> {
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return Err("Not a web address.".into());
+    }
+    let res = crate::http_builder().timeout(std::time::Duration::from_secs(5)).build().map_err(|e| e.to_string())?
+        .get(&url).send().await.map_err(|e| e.to_string())?;
+    let kind = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or_default()
+        .split(';').next().unwrap_or_default().trim().to_owned();
+    if !res.status().is_success() || !kind.starts_with("image/") {
+        return Err("No icon.".into());
+    }
+    let bytes = res.bytes().await.map_err(|e| e.to_string())?;
+    if bytes.len() > 100_000 {
+        return Err("Icon too large.".into());
+    }
+    Ok(format!("data:{kind};base64,{}", crate::bridge::base64_encode(&bytes)))
 }
 
 #[tauri::command]

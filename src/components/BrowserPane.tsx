@@ -6,7 +6,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 
 interface Shot {
   target: string;
-  tabs: { id: string; title: string; url: string }[];
+  tabs: { id: string; title: string; url: string; icon: string }[];
   url: string;
   title: string;
   image: string;
@@ -35,6 +35,15 @@ const KEYS = new Set(["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDo
 
 export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const [shot, setShot] = useState<Shot | null>(null);
+  const [icons, setIcons] = useState<Record<string, string>>({});
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    for (const { icon } of shot?.tabs ?? []) {
+      if (!icon || asked.current.has(icon)) continue;
+      asked.current.add(icon);
+      invoke<string>("pane_icon", { url: icon }).then(src => setIcons(all => ({ ...all, [icon]: src })), () => {});
+    }
+  }, [shot?.tabs]);
   const [state, setState] = useState<"loading" | "live" | "off" | "error">("loading");
   const [error, setError] = useState("");
   const [actError, setActError] = useState<{ message: string; address?: string } | null>(null);
@@ -325,9 +334,10 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
                         aria-pressed={active}
                         title={tab.url}
                         onClick={() => selectTab(tab.id)}
-                        className="h-full min-w-0 truncate pl-2.5 pr-1"
+                        className="flex h-full min-w-0 items-center gap-1.5 pl-2 pr-1"
                       >
-                        {label}
+                        {icons[tab.icon] && <img src={icons[tab.icon]} alt="" className="h-3.5 w-3.5 shrink-0 rounded-sm" />}
+                        <span className="truncate">{label}</span>
                       </button>
                       {shot.tabs.length > 1 && (
                         <button
