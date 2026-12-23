@@ -3008,6 +3008,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               connectionId: rt?.connectionId,
               model: rt?.model,
               routineId: r.routineId ?? rt?.id,
+              unread: true,
               messages: [
                 { role: "user", content: r.prompt, createdAt: r.startedAt, ...(r.failed ? { failed: routineErrorRef.current(r.content, rt?.connectionId) } : {}) } as Message,
                 ...(r.failed ? [] : [{ role: "assistant", content: r.content, createdAt: r.finishedAt } as Message]),
@@ -3016,12 +3017,30 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }),
           ...prev,
         ]);
+        const told = results.filter((r) => {
+          const s = routinesRef.current.find((x) => r.routineId ? x.id === r.routineId : x.name === r.name)?.schedule;
+          return r.failed || (!!s && s.kind !== "interval");
+        });
+        if (told.length && !document.hasFocus()) {
+          const failed = told.filter((r) => r.failed).length;
+          void invoke("notify", {
+            title: told.length === 1 ? told[0].name : "Routines",
+            body: told.length === 1 ? (failed ? "The scheduled run failed. Open it to see why." : "The scheduled run is ready.")
+              : `${told.length} scheduled runs finished${failed ? `, ${failed} failed` : ""}.`,
+          }).catch(() => {});
+        }
       } catch {
         /* not in desktop app */
       }
     }, 20_000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!runsRoutineId) return;
+    setConversations((prev) => prev.some((c) => c.unread && c.routineId === runsRoutineId)
+      ? prev.map((c) => c.unread && c.routineId === runsRoutineId ? { ...c, unread: false } : c) : prev);
+  }, [runsRoutineId]);
 
   const deleteConversation = (id: string) => {
     sideDrafts.current.delete(id);
