@@ -215,6 +215,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, embedded 
           Description <span className="text-[var(--txt-dim)]">(when to use it)</span>
         </label>
         <input id="skill-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="One line, used to decide when this skill applies" className={`${input} mt-1`} />
+        {!description.trim() && instructions.trim() && <p className="mt-1 text-xs text-[var(--txt-dim)]">Add a description so Alter knows when to use this skill. You can always type its command.</p>}
       </div>
       <div>
         <label htmlFor="skill-instructions" className="text-[0.8125rem] text-[var(--txt-dim)]">Instructions</label>
