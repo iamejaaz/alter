@@ -101,6 +101,7 @@ const assert = require("node:assert/strict");
       assert.ok(await button("Test").isDisabled());
       assert.ok(await button("Start chat").isDisabled());
       await button("Cancel").click();
+      await button("Discard").click();
     }
     await custom();
     await button("Other").click();
@@ -267,6 +268,7 @@ const assert = require("node:assert/strict");
     assert.equal(await name.inputValue(), "");
     await name.fill("Cancel me");
     await button("Cancel").click();
+    await button("Discard").click();
     await button("Close settings").click();
     await reopen();
     await button("Add connection").waitFor();

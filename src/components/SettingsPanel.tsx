@@ -1166,13 +1166,14 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
               const saved = syncedConnections().find((c) => c.id === editing.id);
               const dirty =
                 editing.isNew || !saved || saved.name !== editing.name || saved.baseUrl !== editing.baseUrl || saved.apiKey !== editing.apiKey || isSystemKey(saved.apiKey) !== !!editing.systemKey || saved.model !== editing.model;
+              const leaveForm = async () => {
+                if (connectionDraft.current && dirty && !(await confirmDialog("Discard your changes to this connection?", { confirmLabel: "Discard", destructive: true }))) return;
+                editConnection(null);
+              };
               return (
                 <div>
                   <button
-                    onClick={async () => {
-                      if (connectionDraft.current && dirty && !(await confirmDialog("Discard your changes to this connection?", { confirmLabel: "Discard", destructive: true }))) return;
-                      editConnection(null);
-                    }}
+                    onClick={() => void leaveForm()}
                     className="mt-1 flex min-h-7 items-center gap-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)] transition-colors"
                   >
                     <span aria-hidden className="rotate-180"><IconChevronRight /></span> All connections
@@ -1364,7 +1365,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                     />
                   )}
                   <div className="flex items-center justify-end gap-2 pt-4">
-                    <button onClick={() => editConnection(null)} className={cancelAction}>
+                    <button onClick={() => void leaveForm()} className={cancelAction}>
                       Cancel
                     </button>
                     <button onClick={() => saveForm()} hidden={needsLogin || (agent && !dirty)} disabled={savingKey || needsLogin || !dirty || !!problem} className={editing.isNew ? "rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50" : `${action} bg-[var(--panel-2)]`}>

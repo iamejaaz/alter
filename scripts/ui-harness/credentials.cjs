@@ -91,6 +91,7 @@ const assert = require("node:assert/strict");
     assert.ok(await button("Test").isDisabled());
     assert.ok(await button("Save").isDisabled());
     await button("Cancel").click();
+    await button("Discard").click();
     await button("Make default").click();
     await account("Example API").click();
     await page.waitForFunction(key => JSON.parse(localStorage["alter.settings"]).apiKey === key, key);
