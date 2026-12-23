@@ -180,13 +180,10 @@ export default function Sidebar({
     }
     return "";
   };
-  const matched = q
-    ? scoped.filter(
-        (c) =>
-          c.title.toLowerCase().includes(q) ||
-          c.messages.some((m) => visibleText(m).toLowerCase().includes(q) || (m.role === "user" && typedText(m).toLowerCase().includes(q)))
-      )
-    : scoped;
+  const matches = (c: Conversation) =>
+    c.title.toLowerCase().includes(q) ||
+    c.messages.some((m) => visibleText(m).toLowerCase().includes(q) || (m.role === "user" && typedText(m).toLowerCase().includes(q)));
+  const matched = q ? scoped.filter(matches) : scoped;
   const filtered = [...matched].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
   // A routine's runs belong under the routine, not loose in Recent — one row per
   // routine instead of one per run. Chats made before `routineId` existed are
@@ -637,7 +634,12 @@ export default function Sidebar({
         {sections.filter((s) => s.key !== "pinned").map(renderSection)}
         {conversations.length === 0 && <p className="px-2 py-6 text-center text-[0.8125rem] text-[var(--txt-faint)]">No chats yet</p>}
         {conversations.length > 0 && filtered.length === 0 && (
-          <p className="px-2 py-6 text-center text-[0.8125rem] text-[var(--txt-faint)]">{q ? "No chats match" : "No chats here yet"}</p>
+          <div className="px-2 py-6 text-center text-[0.8125rem] text-[var(--txt-faint)]">
+            <p>{!q ? "No chats here yet" : activeProjectId ? "No chats match in this project" : "No chats match"}</p>
+            {q && activeProjectId && conversations.some(matches) && (
+              <button onClick={() => onSelectProject(null)} className="mt-1 text-[var(--txt)] underline underline-offset-2">Search all chats</button>
+            )}
+          </div>
         )}
       </nav>
     </aside>
