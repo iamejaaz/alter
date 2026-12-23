@@ -210,7 +210,12 @@ export interface Connector {
 }
 
 export function connectorKey(name: string): string {
-  return name.toLowerCase().trim().replace(/[^a-z0-9_-]+/g, "-").replace(/^-|-$/g, "") || "connector";
+  const text = name.toLowerCase().trim();
+  const key = text.replace(/[^a-z0-9_-]+/g, "-").replace(/^-|-$/g, "") || "connector";
+  if (!/[^\x00-\x7f]/.test(text)) return key;
+  let hash = 0;
+  for (const c of text) hash = (Math.imul(hash, 31) + c.codePointAt(0)!) >>> 0;
+  return `${key}-${hash.toString(36)}`;
 }
 
 export function connectorServers(list: Connector[] | undefined): Record<string, unknown> {
