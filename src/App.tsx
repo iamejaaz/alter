@@ -4133,6 +4133,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           {activeStreaming && k === 0 && !q.autoFixPr && runningTasks === 0 && (
                             <button type="button" className="min-h-6 text-[var(--txt)] underline" onClick={() => interrupt(activeId)} title="Interrupt the current turn and send this message">Interrupt and send</button>
                           )}
+                          {!q.autoFixPr && <button type="button" disabled={composerBusy} className="min-h-6 enabled:hover:text-[var(--txt)] disabled:opacity-50"
+                            title={composerBusy ? "Finish your current draft before editing this message" : "Edit queued message"}
+                            onClick={() => {
+                              updateConversation(activeId, c => ({ ...c, queueHeld: c.queue?.length === 1 && !(c.queueHeld === "stopped" && watchedChats.has(c.id)) ? undefined : c.queueHeld, queue: c.queue?.filter((_, i) => i !== k) }));
+                              restoreDraft({ input: q.display ?? q.text, attachments: q.attachments ?? [], quote: q.quote ?? null });
+                              composerRef.current?.focus();
+                            }}>Edit</button>}
                           <button
                             type="button"
                             aria-label="Remove queued message"
