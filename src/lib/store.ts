@@ -581,7 +581,7 @@ export const slugify = (s: string) =>
     .replace(/^-|-$/g, "");
 
 export const builtInCommands = new Set([
-  "new", "clear", "bridge", "handoff", "handoff-full", "usage", "compact", "auto",
+  "new", "clear", "delete", "bridge", "handoff", "handoff-full", "usage", "compact", "auto",
   "ask", "plan", "chat", "folder", "attach", "routine", "routines", "settings",
 ]);
 

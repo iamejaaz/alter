@@ -3295,7 +3295,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { cmd: "/new", desc: "Start a new chat", run: () => openChat(null) },
     {
       cmd: "/clear",
-      desc: "Delete this conversation",
+      desc: "Start a new chat and keep this one",
+      run: () => openChat(null),
+    },
+    {
+      cmd: "/delete",
+      desc: "Delete this chat",
       run: async () => {
         if (active && (await confirmDialog(`Delete "${active.title}"? This can't be undone.`))) deleteConversation(active.id);
       },
