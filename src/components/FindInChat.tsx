@@ -10,16 +10,19 @@ function messageMatch(el: HTMLElement, term: string) {
   let text = "";
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     nodes.push(node as Text);
-    text += node.nodeValue;
+    text += (node.nodeValue ?? "").replace(/İ/g, "I").toLowerCase();
   }
-  let offset = text.toLowerCase().indexOf(term);
-  if (offset < 0) return [];
-  for (const node of nodes) {
-    const length = node.data.toLowerCase().length;
-    if (offset < length) return [{ el, node, offset: Math.min(offset, node.length - 1) }];
-    offset -= length;
+  const found: { el: HTMLElement; node: Text; offset: number; end: Text; endOffset: number }[] = [];
+  let at = 0;
+  let before = 0;
+  for (let from = text.indexOf(term); from >= 0; from = text.indexOf(term, from + term.length)) {
+    while (from >= before + nodes[at].length) before += nodes[at++].length;
+    let last = at;
+    let lastBefore = before;
+    while (from + term.length > lastBefore + nodes[last].length) lastBefore += nodes[last++].length;
+    found.push({ el, node: nodes[at], offset: from - before, end: nodes[last], endOffset: from + term.length - lastBefore });
   }
-  return [];
+  return found;
 }
 
 export default function FindInChat({ container, onSearch, onClose }: {
@@ -53,6 +56,7 @@ export default function FindInChat({ container, onSearch, onClose }: {
   }, [container, query]);
   useLayoutEffect(() => {
     const root = container.current;
+    const highlights = window.CSS?.highlights;
     const parent = hit?.node.parentElement;
     if (!root || !parent || !root.contains(parent)) return;
     for (let el: HTMLElement | null = parent; el && el !== root; el = el.parentElement) {
@@ -61,12 +65,16 @@ export default function FindInChat({ container, onSearch, onClose }: {
     parent.closest(".code-box")?.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')?.click();
     const range = document.createRange();
     range.setStart(hit.node, hit.offset);
-    range.setEnd(hit.node, hit.offset + 1);
+    range.setEnd(hit.end, Math.min(hit.endOffset, hit.end.length));
     const rect = range.getBoundingClientRect();
     root.scrollTop += rect.top - root.getBoundingClientRect().top + (rect.height - root.clientHeight) / 2;
+    if (window.Highlight) highlights?.set("chat-find", new Highlight(range));
     hit.el.classList.add("chat-match");
-    return () => hit.el.classList.remove("chat-match");
-  }, [container, hit?.node, hit?.offset]);
+    return () => {
+      highlights?.delete("chat-find");
+      hit.el.classList.remove("chat-match");
+    };
+  }, [container, hit?.node, hit?.offset, hit?.end, hit?.endOffset]);
   return (
     <div role="search" className="mr-4 mb-2 flex shrink-0 self-end max-w-[calc(100%-2rem)] items-center gap-2 rounded-xl border border-[var(--bd)] bg-[var(--modal)] pl-3 pr-1 py-1 text-sm shadow-lg"
       onKeyDown={(event) => {
@@ -94,8 +102,8 @@ export default function FindInChat({ container, onSearch, onClose }: {
         className="min-w-0 flex-1 bg-transparent outline-none" />
       <span role="status" className="shrink-0 text-[0.8125rem] tabular-nums text-[var(--txt-dim)]">{query.trim() && (count ? `${index + 1} / ${count}` : "No matches")}</span>
       <div className="flex shrink-0 [&_button]:grid [&_button]:h-7 [&_button]:w-7 [&_button]:place-items-center [&_button]:rounded-lg [&_button:enabled:hover]:bg-[var(--panel-2)] [&_button:disabled]:opacity-40">
-        <button aria-label="Previous message" disabled={!count} onClick={() => move(-1)}><IconArrowUp /></button>
-        <button aria-label="Next message" disabled={!count} onClick={() => move(1)}><span className="rotate-180"><IconArrowUp /></span></button>
+        <button aria-label="Previous match" disabled={!count} onClick={() => move(-1)}><IconArrowUp /></button>
+        <button aria-label="Next match" disabled={!count} onClick={() => move(1)}><span className="rotate-180"><IconArrowUp /></span></button>
         <button aria-label="Close search" onClick={onClose}><IconClose /></button>
       </div>
     </div>

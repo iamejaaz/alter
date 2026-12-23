@@ -308,10 +308,17 @@ textarea.composer-text {
   font-size: var(--type-label);
 }
 
-.chat-match {
-  border-radius: 12px;
-  outline: 2px solid #8585ee;
-  outline-offset: 5px;
+::highlight(chat-find) {
+  background-color: #f5c542;
+  color: #18181b;
+}
+
+@supports not selector(::highlight(chat-find)) {
+  .chat-match {
+    border-radius: 12px;
+    outline: 2px solid #8585ee;
+    outline-offset: 5px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
