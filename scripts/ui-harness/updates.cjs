@@ -112,7 +112,7 @@ const assert = require("node:assert/strict");
     } }));
     await open("deb");
     assert.equal(await toggle.count(), 0);
-    await page.getByRole("switch", { name: "Frappe developer tools" }).click();
+    await page.getByRole("switch", { name: "Agent browser" }).click();
     await page.waitForFunction(() => localStorage.getItem("debChats"));
     const profile = () => page.evaluate(() => [localStorage.getItem("debChats"), localStorage.getItem("alter.settings")]);
     const before = await profile();
