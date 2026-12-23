@@ -598,8 +598,12 @@ function showStop(on) {
   if (b) b.style.display = on ? "" : "none";
 }
 
+let pluginOff = false;
+function checkPlugin() {
+  send({ type: "repro-info" }).then((r) => { pluginOff = !!(r && r.ok && r.data && r.data.support === false); }).catch(() => {});
+}
 function ensureButtons() {
-  if (!ticketId()) {
+  if (!ticketId() || pluginOff) {
     const ex = document.getElementById("sup-actions");
     if (ex) ex.remove();
     return;
@@ -809,6 +813,8 @@ setInterval(() => {
   ensureButtons();
   reconnectIfActive();
 }, 1500);
+checkPlugin();
+setInterval(checkPlugin, 60000);
 ensureButtons();
 reconnectIfActive();
 console.log("[Alter] support agent ready");

@@ -1579,7 +1579,12 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             let versions: Vec<&str> = repro_benches().into_iter().map(|(v, _)| v).collect();
             let has_root = std::env::var("ALTER_REPRO_ROOT").map(|s| !s.is_empty()).unwrap_or(false);
             let configured = has_root || !versions.is_empty();
-            (200, serde_json::json!({ "configured": configured, "versions": versions, "bot": pr_bot() }).to_string())
+            let skills = std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".claude/skills")).unwrap_or_default();
+            (200, serde_json::json!({
+                "configured": configured, "versions": versions, "bot": pr_bot(),
+                "support": skills.join("frappe-support-diagnosis/prompts.json").is_file(),
+                "review": skills.join("frappe-pr-review/SKILL.md").is_file(),
+            }).to_string())
         }
         (tiny_http::Method::Post, "/ticket-context") => {
             #[derive(serde::Deserialize)]

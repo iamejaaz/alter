@@ -835,10 +835,20 @@ async function loadBot() {
   if (r && r.ok && r.data) botLogin = r.data.bot || "";
 }
 
+let reviewOff = false;
+let fixOff = false;
+function checkPlugin() {
+  send({ type: "repro-info" }).then((r) => {
+    reviewOff = !!(r && r.ok && r.data && r.data.review === false);
+    fixOff = !!(r && r.ok && r.data && r.data.support === false);
+  }).catch(() => {});
+}
+checkPlugin();
+setInterval(checkPlugin, 60000);
 function ensureButton() {
   const isIssue = !!issueParts();
   const existing = document.getElementById("alter-actions");
-  if (!prParts() && !isIssue) return existing && existing.remove();
+  if ((isIssue ? fixOff : reviewOff) || (!prParts() && !isIssue)) return existing && existing.remove();
   if (existing) return;
   const wrap = document.createElement("div");
   wrap.id = "alter-actions";

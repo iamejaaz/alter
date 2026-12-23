@@ -49,7 +49,7 @@ Alter is a native desktop chat app built on Tauri, so it is a few MB and light o
 
 **Browser extension**
 - A token-gated bridge on `127.0.0.1` lets the companion extension use your Alter connections. No keys in the browser.
-- GitHub: a maintainer-lens PR review with a plain-English verdict, verify-on-bench, and a draft comment in your own voice. Needs the Frappe plugin.
+- GitHub: a maintainer-lens PR review with a plain-English verdict, verify-on-bench, and a draft comment in your own voice. Needs the Frappe plugin. Fixing an issue or a reviewed pull request on a local branch also needs the Frappe Support plugin.
 - Frappe Helpdesk: summarize, diagnose and draft replies on a ticket, then hand off to a full Alter chat or prepare a fix on a local branch for your review. Needs the Frappe Support plugin.
 - Grammar fix on any editable field, page summaries from the popup.
 - Details and setup in [`extension/`](extension/README.md).
