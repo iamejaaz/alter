@@ -29,7 +29,11 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {
-        Err(String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("git failed").trim().to_string())
+        let err = String::from_utf8_lossy(&out.stderr);
+        if ["could not read Username", "Authentication failed", "Repository not found", "Permission denied"].iter().any(|sign| err.contains(sign)) {
+            return Err("Git could not open this repository. Check the link. If the repository is private, sign in to Git on this computer first.".into());
+        }
+        Err(err.lines().last().unwrap_or("git failed").trim().to_string())
     }
 }
 
