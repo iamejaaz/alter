@@ -127,7 +127,7 @@ export default function RunsPanel({
         {!runs.length && (
           <p className="px-1.5 py-8 text-center text-xs text-[var(--txt-faint)]">
             {routine.enabled
-              ? `No runs yet. This routine runs ${scheduleLabel(routine).toLowerCase()}.`
+              ? `No runs yet. This routine runs ${scheduleLabel(routine)}.`
               : "No runs yet. Resume this routine to schedule new runs."}
           </p>
         )}

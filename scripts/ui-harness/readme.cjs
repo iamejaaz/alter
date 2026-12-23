@@ -96,7 +96,7 @@ function demo() {
     await capture("slash");
     await composer.fill("");
     await open("Routines");
-    await page.getByRole("button", { name: /Weekly project summary Fri/ }).click();
+    await page.getByRole("button", { name: /Weekly project summary every Fri/ }).click();
     await page.setViewportSize({ width: 1220, height: 850 });
     await capture("routines");
     await page.setViewportSize({ width: 1220, height: 780 });

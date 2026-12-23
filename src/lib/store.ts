@@ -275,12 +275,18 @@ export function routineLabels(routines: Routine[]) {
 
 export function scheduleLabel(r: Routine): string {
   const s = r.schedule;
-  if (!s || s.kind === "interval") return `every ${s ? s.everyMinutes : r.everyMinutes}m`;
-  if (s.kind === "daily") return `daily at ${s.time}`;
+  if (!s || s.kind === "interval") {
+    const minutes = s ? s.everyMinutes : r.everyMinutes;
+    const [n, unit] = minutes % 60 ? [minutes, "minute"] : [minutes / 60, "hour"];
+    return n === 1 ? `every ${unit}` : `every ${n} ${unit}s`;
+  }
+  const [h, m] = s.time.split(":").map(Number);
+  const time = new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (s.kind === "daily" || s.days.length === 7) return `every day at ${time}`;
   const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const d = [...s.days].sort((a, b) => a - b);
   const isWeekdays = d.length === 5 && d.every((x) => x >= 1 && x <= 5);
-  return `${isWeekdays ? "weekdays" : d.map((x) => names[x]).join(", ")} at ${s.time}`;
+  return `every ${isWeekdays ? "weekday" : d.map((x) => names[x]).join(", ")} at ${time}`;
 }
 
 export interface Skill {
