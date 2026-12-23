@@ -19,6 +19,7 @@ import { CopyIconButton, messageAction } from "./components/CopyButton";
 import Markdown from "./components/Markdown";
 import ChatPopover from "./components/ChatPopover";
 import SelectField from "./components/SelectField";
+import FoldedText from "./components/FoldedText";
 import ImagePreview from "./components/ImagePreview";
 import SendLater from "./components/SendLater";
 import MediaStrip from "./components/MediaStrip";
@@ -4001,7 +4002,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           {m.quote && (
                             <div className={`${m.content ? "mb-2 " : ""}line-clamp-3 border-l-2 border-[var(--bd)] pl-2.5 text-[0.8125rem] text-[var(--txt-dim)]`}>{m.quote}</div>
                           )}
-                          {m.content}
+                          {m.content && <FoldedText text={m.content} />}
                         </div>
                       )}
                       {m.peer && (

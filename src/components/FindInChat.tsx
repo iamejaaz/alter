@@ -62,6 +62,7 @@ export default function FindInChat({ container, onSearch, onClose }: {
     for (let el: HTMLElement | null = parent; el && el !== root; el = el.parentElement) {
       if (el instanceof HTMLDetailsElement) el.open = true;
     }
+    parent.closest(".folded-text[data-long]:not([data-open])")?.querySelector<HTMLButtonElement>(":scope > button")?.click();
     parent.closest(".code-box")?.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')?.click();
     const range = document.createRange();
     range.setStart(hit.node, hit.offset);
