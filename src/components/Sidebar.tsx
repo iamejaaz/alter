@@ -643,7 +643,7 @@ export default function Sidebar({
                     {/* A dot means running, nothing else — a permanent one would read
                         as "this is going" on a routine that is merely scheduled. */}
                     {running && <span className="mr-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt-dim)] animate-pulse" />}
-                    <span className={`flex-1 truncate ${routine.enabled ? "" : "opacity-50"}`}>{labels.get(routine.id) ?? routine.name}</span>
+                    <span className={`flex-1 truncate ${routine.enabled ? "" : "text-[var(--txt-faint)]"}`}>{labels.get(routine.id) ?? routine.name}</span>
                     {waiting ? <span className="ml-1.5 shrink-0 text-xs font-medium text-[var(--txt)]">Needs input</span> : runs.length > 0 && (
                       <span className="ml-1.5 flex shrink-0 items-center gap-1.5 text-xs text-[var(--txt-faint)]">
                         {runs.some((c) => c.unread && c.id !== activeId) && <span className="h-1.5 w-1.5 rounded-full bg-[var(--txt)]" title="New result" />}
