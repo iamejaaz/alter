@@ -211,7 +211,7 @@ fn headless() -> bool {
 
 fn stop_running() {
     #[cfg(unix)]
-    let _ = std::process::Command::new("pkill").args(["-f", &format!("--remote-debugging-port={CDP_PORT}")]).status();
+    let _ = std::process::Command::new("pkill").args(["-f", "--", &format!("--remote-debugging-port={CDP_PORT}")]).status();
     #[cfg(windows)]
     let _ = std::process::Command::new("powershell")
         .args(["-NoProfile", "-Command", &format!("Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*--remote-debugging-port={CDP_PORT}*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}")])
