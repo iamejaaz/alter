@@ -4197,7 +4197,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       {item.editDraft !== undefined ? (
                         <textarea aria-label="Scheduled message" autoFocus rows={3}
                           className="w-full min-w-[12rem] resize-y rounded bg-[var(--panel)] p-2 text-[var(--txt)]"
-                          value={item.editDraft} onChange={e => editScheduled(item, { editDraft: e.target.value })} />
+                          value={item.editDraft} onChange={e => editScheduled(item, { editDraft: e.target.value })}
+                          onKeyDown={e => {
+                            if (e.key !== "Escape" || e.nativeEvent.isComposing || item.at <= Date.now()) return;
+                            e.preventDefault();
+                            editScheduled(item, { editDraft: undefined });
+                          }} />
                       ) : resumePaused(item) ? `Switch back to ${item.resume?.mode} mode to resume automatically within 24 hours of the reset.` : item.resume?.corrected ? "The provider moved the reset time. Alter will try once more." : item.resume ? "Usage limit reached. Alter will try once after the reset." : item.text}
                     </div>
                   </div>
@@ -4685,6 +4690,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     if (e.key === "Escape" && activeStreaming && activeId) {
                       e.preventDefault();
                       stop();
+                      return;
+                    }
+                    if (e.key === "Escape" && editAt && !readingFiles) {
+                      e.preventDefault();
+                      restoreDraft(editAt.original);
                       return;
                     }
                     if (e.key === "Enter" && !e.shiftKey) {
