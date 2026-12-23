@@ -149,6 +149,11 @@ fn fit_page(tab: &Tab, width: Option<f64>, height: Option<f64>, scale: Option<f6
     if w < 200.0 || h < 200.0 || ((cw - w).abs() < 2.0 && (ch - h).abs() < 2.0) {
         return Ok(size);
     }
+    set_size(tab, w, h, scale)?;
+    Ok(page_size(tab))
+}
+
+fn set_size(tab: &Tab, w: f64, h: f64, scale: Option<f64>) -> Result<(), String> {
     tab.call_method(Emulation::SetDeviceMetricsOverride {
         width: w as u32,
         height: h as u32,
@@ -165,8 +170,8 @@ fn fit_page(tab: &Tab, width: Option<f64>, height: Option<f64>, scale: Option<f6
         display_feature: None,
         device_posture: None,
     })
-    .map_err(|e| e.to_string())?;
-    Ok(page_size(tab))
+    .map(|_| ())
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -217,7 +222,11 @@ pub async fn pane_stream(
     frames: tauri::ipc::Channel<String>,
 ) -> Result<Vec<f64>, String> {
     let r = tab(&state, &target).and_then(|t| {
-        let size = fit_page(&t, Some(width), Some(height), scale)?;
+        t.bring_to_front().map_err(|e| e.to_string())?;
+        if width >= 200.0 && height >= 200.0 {
+            set_size(&t, width.round(), height.round(), scale)?;
+        }
+        let size = page_size(&t);
         let scale = scale.unwrap_or(1.0).clamp(1.0, 2.0);
         crate::pane_link::start(crate::agent_browser::CDP_PORT, &target, (width * scale) as u32, (height * scale) as u32, move |frame| {
             let _ = frames.send(frame);
