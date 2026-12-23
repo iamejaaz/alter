@@ -5,6 +5,7 @@ import { confirmDialog } from "../lib/confirm";
 import Row, { action, cancelAction, field, segment, SettingsBack, SettingsHeading } from "./SettingsRow";
 import Switch from "./Switch";
 import { useEscapeHold } from "../lib/escape";
+import { confirmDiscard, heldForm, useHeldForm } from "../lib/settingsForm";
 
 interface Props {
   active: boolean;
@@ -24,7 +25,18 @@ const PRESETS: { name: string; c: Omit<Connector, "id" | "enabled"> }[] = [
 ];
 
 export default function ConnectorsPage({ active, connectors, onChange, browserOn, onBrowser }: Props) {
-  const [editing, setEditing] = useState<Connector | null>(null);
+  const [kept] = useState(() => heldForm<{ editing: Connector; start: Connector }>("connector"));
+  const [editing, setEditing] = useState<Connector | null>(kept?.editing ?? null);
+  const [start, setStart] = useState<Connector | null>(kept?.start ?? null);
+  const dirty = !!editing && JSON.stringify(editing) !== JSON.stringify(start);
+  useHeldForm("connector", dirty && { editing, start });
+  const openForm = (c: Connector) => {
+    setEditing(c);
+    setStart(c);
+  };
+  const leave = async () => {
+    if (!dirty || await confirmDiscard("connector")) setEditing(null);
+  };
   useEscapeHold(active && editing !== null);
   const [claude, setClaude] = useState<{ name: string; what: string }[]>([]);
   useEffect(() => {
@@ -58,7 +70,7 @@ export default function ConnectorsPage({ active, connectors, onChange, browserOn
     return (
       <div>
         <div className="mb-1 flex items-center gap-2">
-          <SettingsBack label="Back to connectors" onBack={() => setEditing(null)} />
+          <SettingsBack label="Back to connectors" onBack={() => void leave()} />
           <SettingsHeading>{saved ? "Edit connector" : "New connector"}</SettingsHeading>
         </div>
         <Row
@@ -123,7 +135,7 @@ export default function ConnectorsPage({ active, connectors, onChange, browserOn
           />
         )}
         <div className="flex items-center justify-end gap-2 pt-4">
-          <button onClick={() => setEditing(null)} className={cancelAction}>
+          <button onClick={() => void leave()} className={cancelAction}>
             Cancel
           </button>
           <button onClick={save} disabled={!ready} className={`${action} bg-[var(--panel-2)]`}>
@@ -147,7 +159,7 @@ export default function ConnectorsPage({ active, connectors, onChange, browserOn
       />
       {connectors.map((c) => (
         <div key={c.id} className="flex items-center gap-4 border-b border-[var(--bd-soft)] py-3.5">
-          <button onClick={() => setEditing(c)} className="min-w-0 flex-1 text-left">
+          <button onClick={() => openForm(c)} className="min-w-0 flex-1 text-left">
             <span className={`block truncate text-sm ${c.enabled ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}>{c.name}</span>
             <span className="mt-0.5 block truncate font-mono text-xs text-[var(--txt-dim)]" title={what(c)}>{what(c)}</span>
           </button>
@@ -157,7 +169,7 @@ export default function ConnectorsPage({ active, connectors, onChange, browserOn
       <Row title="Add a connector" desc="Start from one of these, then fill in the details.">
         <div className="flex flex-wrap gap-2">
           {PRESETS.map((p) => (
-            <button key={p.name} onClick={() => setEditing({ ...p.c, id: newId(), enabled: true })} className={action}>
+            <button key={p.name} onClick={() => openForm({ ...p.c, id: newId(), enabled: true })} className={action}>
               {p.name}
             </button>
           ))}

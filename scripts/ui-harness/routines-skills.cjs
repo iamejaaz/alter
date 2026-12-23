@@ -70,6 +70,7 @@ const assert = require("node:assert/strict");
     await page.getByPlaceholder("Daily ticket digest").fill("DIGEST");
     await page.getByText("Another routine has this name", { exact: false }).waitFor();
     await button("Back to routines").click();
+    await button("Discard").click();
     await button("Run now").nth(1).click();
     await page.waitForFunction(() => window.sent.length === 1);
     assert.equal(await page.evaluate(() => window.sent[0]), "Check sales");

@@ -6,6 +6,7 @@ import { action, cancelAction, field as input, SettingsBack, SettingsHeading } f
 import { Skill, newId, slugify, skillCommands } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
 import { useEscapeHold } from "../lib/escape";
+import { confirmDiscard, heldForm, useHeldForm } from "../lib/settingsForm";
 
 interface Props {
   active: boolean;
@@ -40,11 +41,15 @@ export function parseSkillFile(raw: string, fallbackName: string): Found {
 }
 
 export default function SkillsPage({ active, skills, onChange, onBack, embedded }: Props) {
-  const [editing, setEditing] = useState<string | null | "new">(null);
+  const [kept] = useState(() => heldForm<{ editing: string; now: Found; start: Found }>("skill"));
+  const [editing, setEditing] = useState<string | null | "new">(kept?.editing ?? null);
   useEscapeHold(active && editing !== null);
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [instructions, setInstructions] = useState("");
+  const [name, setName] = useState(kept?.now.name ?? "");
+  const [description, setDescription] = useState(kept?.now.description ?? "");
+  const [instructions, setInstructions] = useState(kept?.now.instructions ?? "");
+  const [start, setStart] = useState<Found>(kept?.start ?? { name, description, instructions });
+  const dirty = editing !== null && (name !== start.name || description !== start.description || instructions !== start.instructions);
+  useHeldForm("skill", dirty && { editing, now: { name, description, instructions }, start });
   const [found, setFound] = useState<Found[] | null>(null);
   useEffect(() => {
     if (!active || !found) return;
@@ -117,17 +122,17 @@ export default function SkillsPage({ active, skills, onChange, onBack, embedded 
     }
   };
 
-  const openNew = () => {
-    setEditing("new");
-    setName("");
-    setDescription("");
-    setInstructions("");
-  };
-  const openEdit = (s: Skill) => {
-    setEditing(s.id);
+  const openForm = (id: string, s: Found) => {
+    setEditing(id);
     setName(s.name);
     setDescription(s.description);
     setInstructions(s.instructions);
+    setStart({ name: s.name, description: s.description, instructions: s.instructions });
+  };
+  const openNew = () => openForm("new", { name: "", description: "", instructions: "" });
+  const openEdit = (s: Skill) => openForm(s.id, s);
+  const leave = async () => {
+    if (!dirty || await confirmDiscard("skill")) setEditing(null);
   };
 
   const commands = skillCommands(skills);
@@ -198,7 +203,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, embedded 
   ) : (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
-        <SettingsBack label="Back to skills" onBack={() => setEditing(null)} />
+        <SettingsBack label="Back to skills" onBack={() => void leave()} />
         <SettingsHeading>{editing === "new" ? "New skill" : "Edit skill"}</SettingsHeading>
       </div>
       <div>
@@ -218,7 +223,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, embedded 
         <textarea id="skill-instructions" value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Full instructions Alter should follow when this skill is used…" rows={14} className={`${input} mt-1 resize-none font-mono`} />
       </div>
       <div className="flex items-center justify-end gap-2">
-        <button onClick={() => setEditing(null)} className={cancelAction}>
+        <button onClick={() => void leave()} className={cancelAction}>
           Cancel
         </button>
         <button onClick={save} disabled={duplicate || !name.trim() || !instructions.trim()} className={`${action} bg-[var(--panel-2)]`}>

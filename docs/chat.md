@@ -243,7 +243,7 @@ Closing, detaching or deleting a chat leaves its worktree, unfinished files and 
 
 ## Routines
 
-Settings, Routines. A routine is a name, a prompt, a schedule and the connection it runs on. Choose a connection under **Run on**. **Fill in** uses that connection to turn your description into a schedule, even when a different chat is open. Enter intervals in whole minutes. Routine, skill and connector drafts survive tab switches until you close Settings.
+Settings, Routines. A routine is a name, a prompt, a schedule and the connection it runs on. Choose a connection under **Run on**. **Fill in** uses that connection to turn your description into a schedule, even when a different chat is open. Enter intervals in whole minutes. An unfinished routine, skill or connector is still there when you switch tabs or close and reopen Settings. Alter asks before it discards one.
 
 - Schedule a run every N minutes, daily at a time, or weekly on selected days at a time. Weekly schedules require at least one day.
 - Routines with the same name get numbers in Settings and the sidebar. Settings also shows their instructions so you can check which one to run. The last run time updates after a manual or scheduled run.

@@ -389,6 +389,7 @@ const assert = require("node:assert/strict");
     assert.equal(await name.inputValue(), "Keep this draft");
     assert.equal(await button("Weekly").getAttribute("aria-pressed"), "true");
     await button("Cancel").click();
+    await button("Discard").click();
     await open("Settings");
     await button("Skills").click();
     await page.getByRole("heading", { name: "Skills", exact: true }).waitFor();
@@ -404,6 +405,11 @@ const assert = require("node:assert/strict");
     assert.equal(await instructions.inputValue(), "Summarize invoices by project.");
     await button("Connectors").click();
     assert.equal(await connector.inputValue(), "ledger");
+    for (const tab of ["Connectors", "Skills"]) {
+      await button(tab).click();
+      await button("Cancel").click();
+      await button("Discard").click();
+    }
     await open("Settings");
     await page.keyboard.press("Escape");
     await button("Close settings").waitFor({ state: "hidden" });

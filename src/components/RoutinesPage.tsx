@@ -5,6 +5,7 @@ import SelectField from "./SelectField";
 import Switch from "./Switch";
 import Row, { action, cancelAction, field, segment, SettingsBack, SettingsHeading } from "./SettingsRow";
 import { useEscapeHold } from "../lib/escape";
+import { confirmDiscard, heldForm, useHeldForm } from "../lib/settingsForm";
 
 interface Props {
   active: boolean;
@@ -66,10 +67,14 @@ export default function RoutinesPage({
 }: Props) {
   const defaultConnectionId = activeConnectionId ?? connections[0]?.id ?? "";
   const initial = routines.find(r => r.id === initialId);
-  const [creating, setCreating] = useState(!!initial);
+  const [kept] = useState(() => initial ? undefined : heldForm<{ draft: Draft; start: Draft; desc: string }>("routine"));
+  const [creating, setCreating] = useState(!!initial || !!kept);
   useEscapeHold(active && creating);
-  const [draft, setDraft] = useState(() => initial ? editDraft(initial, defaultConnectionId) : emptyDraft(defaultConnectionId));
-  const [desc, setDesc] = useState("");
+  const [draft, setDraft] = useState(() => kept?.draft ?? (initial ? editDraft(initial, defaultConnectionId) : emptyDraft(defaultConnectionId)));
+  const [start, setStart] = useState(kept?.start ?? draft);
+  const [desc, setDesc] = useState(kept?.desc ?? "");
+  const dirty = creating && (!!desc.trim() || JSON.stringify(draft) !== JSON.stringify(start));
+  useHeldForm("routine", dirty && { draft, start, desc });
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState("");
 
@@ -87,19 +92,18 @@ export default function RoutinesPage({
     if (!isClaudeCodeUrl(conn.baseUrl) && (!conn.apiKey || !conn.model || !conn.baseUrl)) return "Complete this connection in Settings → Connections.";
     return "";
   };
-  const openNew = () => {
+  const openForm = (next: Draft) => {
     invalidateGeneration();
-    setDraft(emptyDraft(defaultConnectionId));
+    setDraft(next);
+    setStart(next);
     setDesc("");
     setGenError("");
     setCreating(true);
   };
-  const openEdit = (r: Routine) => {
-    invalidateGeneration();
-    setDraft(editDraft(r, defaultConnectionId));
-    setDesc("");
-    setGenError("");
-    setCreating(true);
+  const openNew = () => openForm(emptyDraft(defaultConnectionId));
+  const openEdit = (r: Routine) => openForm(editDraft(r, defaultConnectionId));
+  const leave = async () => {
+    if (!dirty || await confirmDiscard("routine")) setCreating(false);
   };
 
   const problem = problemFor(draft.connectionId);
@@ -218,7 +222,7 @@ export default function RoutinesPage({
   return (
     <div onChangeCapture={generating ? invalidateGeneration : undefined}>
       <div className="mb-1 flex items-center gap-2">
-        <SettingsBack label="Back to routines" onBack={() => setCreating(false)} />
+        <SettingsBack label="Back to routines" onBack={() => void leave()} />
         <SettingsHeading>{draft.id ? "Edit routine" : "New routine"}</SettingsHeading>
       </div>
       <Row title="Describe it" desc={problem || !selected ? "Choose Claude Code or an API under Run on to fill in the schedule." : `${selected.name} will turn your description into a schedule. You can edit it before saving.`}>
@@ -333,7 +337,7 @@ export default function RoutinesPage({
         />
       )}
       <div className="flex items-center justify-end gap-2 pt-4">
-        <button onClick={() => setCreating(false)} className={cancelAction}>
+        <button onClick={() => void leave()} className={cancelAction}>
           Cancel
         </button>
         <button onClick={save} disabled={!ready} className={`${action} bg-[var(--panel-2)]`}>
