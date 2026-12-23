@@ -1646,7 +1646,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             return;
           }
         } else if (slash) {
-          setError("Alter couldn't find a task and a time in that. Try “/routine every weekday at 9am, summarize my open tickets”.");
+          setError("Alter couldn't find a task and a time in that. Try “/routine every weekday at 9am, write a short plan for my day”.");
           return;
         }
       }

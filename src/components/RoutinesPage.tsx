@@ -197,7 +197,7 @@ export default function RoutinesPage({
           </button>
         </div>
         <p className="pb-2 text-[0.8125rem] text-[var(--txt-dim)]">
-          Prompts Alter runs on a schedule while it is open. Each run lands as its own chat under the routine in the sidebar. You can also create one by telling Alter in a chat, like "every weekday at 9am, summarize my open support tickets".
+          Prompts Alter runs on a schedule while it is open. Each run lands as its own chat under the routine in the sidebar. You can also create one by telling Alter in a chat, like "every weekday at 9am, write a short plan for my day".
         </p>
         {routines.length === 0 && <p className="py-8 text-center text-[0.8125rem] text-[var(--txt-dim)]">No routines yet.</p>}
         {routines.map((r) => (
@@ -239,7 +239,7 @@ export default function RoutinesPage({
             value={desc}
             onChange={(e) => setDesc(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && generate()}
-            placeholder="every weekday at 9am, summarize my open support tickets"
+            placeholder="every weekday at 9am, write a short plan for my day"
             className={`${field} min-w-0 flex-1`}
           />
           <button onClick={generate} disabled={generating || !desc.trim() || !!problem || !selected} className={action}>
@@ -251,10 +251,10 @@ export default function RoutinesPage({
       <Row
         title="Name"
         desc={nameTaken ? "Another routine has this name. Pick a different name to tell them apart." : undefined}
-        control={<input autoFocus={!!draft.id} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Daily ticket digest" className={field} />}
+        control={<input autoFocus={!!draft.id} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Morning plan" className={field} />}
       />
       <Row title="Instructions" desc="What Alter should do on each run.">
-        <textarea value={draft.prompt} onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} rows={5} placeholder="Summarize my open support tickets and flag anything waiting on me." className={`${field} resize-none leading-[1.5]`} />
+        <textarea value={draft.prompt} onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} rows={5} placeholder="Write a short plan for my day, with the three things to decide first." className={`${field} resize-none leading-[1.5]`} />
       </Row>
       <Row
         title="Schedule"
@@ -309,7 +309,9 @@ export default function RoutinesPage({
       {connections.length > 0 && (
         <Row
           title="Run on"
-          desc={problem || `The connection each run uses.${model && model !== "claude-code" ? ` Model: ${model}.` : ""}`}
+          desc={problem || `${model && model !== "claude-code" ? `Model: ${model}. ` : ""}${selected && isClaudeCodeUrl(selected.baseUrl)
+            ? "Scheduled runs can't ask for approval, so steps that need it are refused."
+            : "Scheduled runs answer from the instructions and your saved memories, without tools or files."} Run now works like a normal chat.`}
           control={
             <SelectField title="Run on" value={draft.connectionId} className="w-48 min-[920px]:w-72"
               onChange={connectionId => { invalidateGeneration(); setGenError(""); setDraft({ ...draft, connectionId, model: undefined }); }}

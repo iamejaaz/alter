@@ -67,7 +67,7 @@ const assert = require("node:assert/strict");
     await exact("Check bugs").waitFor();
     await exact("Check sales").waitFor();
     await button("New routine").click();
-    await page.getByPlaceholder("Daily ticket digest").fill("DIGEST");
+    await page.getByPlaceholder("Morning plan").fill("DIGEST");
     await page.getByText("Another routine has this name", { exact: false }).waitFor();
     await button("Back to routines").click();
     await button("Discard").click();

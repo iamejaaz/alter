@@ -52,7 +52,7 @@ const { pathToFileURL } = require("node:url");
     await panel.getByText("Resume this routine to schedule new runs.", { exact: false }).waitFor();
     await button("Details").click();
     await page.getByText("Edit routine", { exact: true }).waitFor();
-    assert.equal(await page.getByPlaceholder(/^Summarize my open support/).inputValue(), "Report 15");
+    assert.equal(await page.getByPlaceholder(/^Write a short plan/).inputValue(), "Report 15");
     await button("Back to routines").click();
     await button("New routine").waitFor();
     console.log("Routine history, paused message and Details passed");
