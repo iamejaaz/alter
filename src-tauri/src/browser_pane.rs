@@ -56,7 +56,9 @@ fn with_browser<T>(state: &PaneState, f: impl FnOnce(&Browser) -> Result<T, Stri
         let browser = Browser::connect_with_timeout(ws.clone(), Duration::from_secs(7 * 24 * 3600)).map_err(|e| e.to_string())?;
         *guard = Some((ws, browser));
     }
-    f(&guard.as_ref().unwrap().1)
+    let browser = guard.as_ref().unwrap().1.clone();
+    drop(guard);
+    f(&browser)
 }
 
 fn tab(state: &PaneState, target: &str) -> Result<Arc<Tab>, String> {
