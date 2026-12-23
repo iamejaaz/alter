@@ -632,9 +632,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const panelToggle = useRef<HTMLButtonElement>(null);
   const hasPanel = !!(active || cwd);
   const routine = routines.find(r => r.id === active?.routineId);
+  const checkpoints = useCheckpoints();
+  const chatCheckpoints = active && cwd ? checkpoints.runs.filter(run => run.chat === active.id && run.folder === cwd) : [];
   const autoWork = useRef({ key: "", open: false });
   if (autoWork.current.key !== draftKey) autoWork.current = { key: draftKey, open: false };
-  if (!narrowSplit && (tasks.length || prKeys.length || active?.edits?.files.length)) autoWork.current.open = true;
+  if (!narrowSplit && (tasks.length || prKeys.length || active?.edits?.files.length || chatCheckpoints.length)) autoWork.current.open = true;
   const workMounted = hasPanel && (work.panels[draftKey] ?? autoWork.current.open);
   const workOpen = workMounted && !artifact && !browserPane && !selectedRoutine;
   const showWork = (open: boolean) => {
@@ -709,7 +711,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  const checkpoints = useCheckpoints();
   const [creatingWorktree, setCreatingWorktree] = useState(false);
   const [taskBranch, setTaskBranch] = useState<{ folder: string; name: string } | null>(null);
   const folderProject = cwd && projects.find(project => project.folder === cwd);
@@ -4946,7 +4947,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         <WorkPane hidden={!workOpen} chatKey={draftKey} key={JSON.stringify([draftKey, cwd])} cwd={cwd} tasks={tasks} onClear={clearTasks}
           edits={active?.edits?.folder === cwd ? active.edits.files : undefined}
           checkpoints={active && cwd ? {
-            runs: checkpoints.runs.filter(run => run.chat === active.id && run.folder === cwd),
+            runs: chatCheckpoints,
             busy: activeStreaming || conversations.some(chat => chat.folder === cwd && streamingIds.includes(chat.id)),
             restored: checkpoints.restored,
           } : undefined}
