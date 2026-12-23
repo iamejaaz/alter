@@ -51,7 +51,7 @@ impl Follow {
 }
 
 fn with_browser<T>(state: &PaneState, f: impl FnOnce(&Browser) -> Result<T, String>) -> Result<T, String> {
-    let ws = crate::agent_browser::ws_url().ok_or("not_running")?;
+    let ws = endpoint().ok_or("not_running")?;
     crate::agent_browser::touch();
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
     if guard.as_ref().map(|(endpoint, _)| endpoint) != Some(&ws) {
@@ -61,6 +61,20 @@ fn with_browser<T>(state: &PaneState, f: impl FnOnce(&Browser) -> Result<T, Stri
     let browser = guard.as_ref().unwrap().1.clone();
     drop(guard);
     f(&browser)
+}
+
+static ENDPOINT: Mutex<Option<(std::time::Instant, String)>> = Mutex::new(None);
+
+fn endpoint() -> Option<String> {
+    let mut seen = ENDPOINT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, ws)) = seen.as_ref() {
+        if at.elapsed() < Duration::from_secs(1) {
+            return Some(ws.clone());
+        }
+    }
+    let ws = crate::agent_browser::ws_url();
+    *seen = ws.clone().map(|ws| (std::time::Instant::now(), ws));
+    ws
 }
 
 fn tab(state: &PaneState, target: &str) -> Result<Arc<Tab>, String> {
@@ -113,6 +127,7 @@ pub async fn pane_new_tab(state: tauri::State<'_, PaneState>) -> Result<String, 
 
 fn drop_on_error<T>(state: &PaneState, r: Result<T, String>) -> Result<T, String> {
     if r.is_err() {
+        *ENDPOINT.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if let Ok(mut g) = state.0.lock() {
             *g = None;
         }
