@@ -41,6 +41,9 @@ export function parseSkillFile(raw: string, fallbackName: string): Found {
   };
 }
 
+const withFolder = (skill: Found, dir: string): Found =>
+  skill.instructions ? { ...skill, instructions: `This skill's folder: ${dir}\n\n${skill.instructions}` } : skill;
+
 export default function SkillsPage({ active, skills, onChange, onBack, embedded }: Props) {
   const [kept] = useState(() => heldForm<{ editing: string; now: Found; start: Found }>("skill"));
   const [editing, setEditing] = useState<string | null | "new">(kept?.editing ?? null);
@@ -85,7 +88,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, embedded 
         const folder = e.slice(0, -1);
         try {
           const raw = await invoke<string>("read_file", { path: await join(dir, folder, "SKILL.md") });
-          const skill = parseSkillFile(raw, folder);
+          const skill = withFolder(parseSkillFile(raw, folder), await join(dir, folder));
           const taken = out.some((f) => slugify(f.name) === slugify(skill.name));
           out.push(taken ? { ...skill, name: `${skill.name} (${folder})` } : skill);
         } catch {}
@@ -105,7 +108,9 @@ export default function SkillsPage({ active, skills, onChange, onBack, embedded 
       const raw = await invoke<string>("read_file", { path });
       const parts = path.split(/[\\/]/);
       const base = parts[parts.length - 1].replace(/\.[^.]+$/, "");
-      const skill = parseSkillFile(raw, /^skill$/i.test(base) ? parts[parts.length - 2] ?? base : base);
+      const named = /^skill$/i.test(base);
+      const parsed = parseSkillFile(raw, named ? parts[parts.length - 2] ?? base : base);
+      const skill = named ? withFolder(parsed, path.slice(0, -parts[parts.length - 1].length - 1)) : parsed;
       if (!skill.instructions) return setNote("That file is empty.");
       if (has(skill.name)) return setNote(`A skill named "${skill.name}" already exists.`);
       add([skill]);

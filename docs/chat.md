@@ -189,7 +189,7 @@ Skills live in Settings, under Customize. The command palette (Cmd K, Open skill
 - Type `/` after a space or newline to find a skill inside a draft. Selecting it puts the command first and keeps the draft as its arguments. Escape closes the menu without changing your text. Shift+Enter adds a line break even while the menu is open.
 - Built-in commands keep their names. A saved or imported skill called Usage gets `/usage-skill`, leaving `/usage` available for the usage window. Settings shows the command beside the skill if it differs from the name. If two imported skills share a name, the second includes its folder name.
 - Claude Code's own skills in `~/.claude/skills` and `~/.claude/commands` also appear in the slash menu and pass through to the CLI unchanged.
-- **Import skills** in Settings, Skills: from `~/.claude/skills` (copies, originals untouched) or from a SKILL.md file. A skill with the same name is not imported twice.
+- **Import skills** in Settings, Skills: from `~/.claude/skills` (copies, originals untouched) or from a SKILL.md file. A skill with the same name is not imported twice. An imported skill starts with a line naming its original folder, so its scripts still resolve. Keep that folder.
 - Alter ships nine skills and installs them into `~/.claude/skills` on start:
   - Kept up to date (refreshed whenever the bundled copy changes, so local edits are overwritten): `frappe-debugging`, `frappe-pr-review`, `frappe-support-diagnosis`, `plain-writing`.
   - Starters, installed only when that skill is missing, never overwriting your own copy: `frappectl`, `frappe-pr-deep-review`, `fix-issue`, `pr-description`, `demo-video`.
