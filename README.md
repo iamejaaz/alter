@@ -3,7 +3,7 @@
 One desktop workspace for every coding agent. Run Claude Code, Codex and any OpenAI-compatible model side by side, with memory, routines, a live browser and plugins.
 
 > [!IMPORTANT]
-> **[Download Alter](https://alter.frappe.page)** for macOS, Windows and Linux. Free and open source. Your keys stay on your device.
+> **[Download Alter](https://alter.frappe.page)** for macOS, Windows and Linux. Open source, MIT licensed. Your keys stay on your device.
 
 ![Alter showing a Claude Code chat with a code change and a table of search times](docs/screenshot.png)
 
