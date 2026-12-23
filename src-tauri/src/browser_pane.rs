@@ -1,5 +1,4 @@
 use headless_chrome::browser::tab::point::Point;
-use headless_chrome::protocol::cdp::types::Event;
 use headless_chrome::protocol::cdp::{Emulation, Input, Page};
 use headless_chrome::{Browser, Tab};
 use std::sync::{Arc, Mutex};
@@ -200,47 +199,12 @@ pub async fn pane_snapshot(
             "url": t.get_url(),
             "title": t.get_title().unwrap_or_default(),
             "image": crate::bridge::base64_encode(&img),
-            "streaming": STREAM.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|(tab, _)| Arc::ptr_eq(tab, &t)),
+            "streaming": crate::pane_link::live(t.get_target_id()),
             "width": size.first().copied().unwrap_or(0.0),
             "height": size.get(1).copied().unwrap_or(0.0),
         }))
     })();
     drop_on_error(&state, r)
-}
-
-type Listener = std::sync::Weak<dyn headless_chrome::browser::tab::EventListener<Event> + Send + Sync>;
-static STREAM: Mutex<Option<(Arc<Tab>, Listener)>> = Mutex::new(None);
-
-fn stop_stream() {
-    if let Some((tab, listener)) = STREAM.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        let _ = tab.remove_event_listener(&listener);
-        let _ = tab.stop_screencast();
-    }
-}
-
-fn start_stream(tab: Arc<Tab>, width: u32, height: u32, send: impl Fn(String) + Send + Sync + 'static) -> Result<(), String> {
-    stop_stream();
-    let (acks, pending) = std::sync::mpsc::channel::<u32>();
-    let acks = Mutex::new(acks);
-    let listener = tab.add_event_listener(Arc::new(move |event: &Event| {
-        if let Event::PageScreencastFrame(frame) = event {
-            send(frame.params.data.clone());
-            if let Ok(acks) = acks.lock() {
-                let _ = acks.send(frame.params.session_id);
-            }
-        }
-    })).map_err(|e| e.to_string())?;
-    let acker = tab.clone();
-    std::thread::spawn(move || {
-        for session in pending {
-            let _ = acker.ack_screencast(session);
-        }
-    });
-    tab.bring_to_front().map_err(|e| e.to_string())?;
-    tab.start_screencast(Some(Page::StartScreencastFormatOption::Jpeg), Some(80), Some(width), Some(height), None)
-        .map_err(|e| e.to_string())?;
-    *STREAM.lock().unwrap_or_else(|e| e.into_inner()) = Some((tab, listener));
-    Ok(())
 }
 
 #[tauri::command]
@@ -255,7 +219,7 @@ pub async fn pane_stream(
     let r = tab(&state, &target).and_then(|t| {
         let size = fit_page(&t, Some(width), Some(height), scale)?;
         let scale = scale.unwrap_or(1.0).clamp(1.0, 2.0);
-        start_stream(t, (width * scale) as u32, (height * scale) as u32, move |frame| {
+        crate::pane_link::start(crate::agent_browser::CDP_PORT, &target, (width * scale) as u32, (height * scale) as u32, move |frame| {
             let _ = frames.send(frame);
         })?;
         Ok(size)
@@ -265,7 +229,7 @@ pub async fn pane_stream(
 
 #[tauri::command]
 pub fn pane_stream_stop() {
-    stop_stream();
+    crate::pane_link::stop();
 }
 
 fn mouse(tab: &Tab, kind: &str, x: f64, y: f64, buttons: u32, clicks: u32) -> Result<(), String> {
@@ -275,6 +239,18 @@ fn mouse(tab: &Tab, kind: &str, x: f64, y: f64, buttons: u32, clicks: u32) -> Re
         _ => Input::DispatchMouseEventTypeOption::MouseMoved,
     };
     let moving = matches!(kind, Input::DispatchMouseEventTypeOption::MouseMoved);
+    let name = match kind {
+        Input::DispatchMouseEventTypeOption::MousePressed => "mousePressed",
+        Input::DispatchMouseEventTypeOption::MouseReleased => "mouseReleased",
+        _ => "mouseMoved",
+    };
+    if crate::pane_link::send(tab.get_target_id(), "Input.dispatchMouseEvent", serde_json::json!({
+        "type": name, "x": x, "y": y, "buttons": buttons,
+        "button": if !moving || buttons & 1 == 1 { "left" } else { "none" },
+        "clickCount": if moving { 0 } else { clicks.max(1) },
+    })) {
+        return Ok(());
+    }
     tab.call_method(Input::DispatchMouseEvent {
         Type: kind,
         x, y, delta_x: None, delta_y: None,
@@ -303,6 +279,9 @@ const CURSOR: &str = r#"(() => {
 })()"#;
 
 fn text(tab: &Tab, expression: &str) -> Result<String, String> {
+    if let Some(answer) = crate::pane_link::call(tab.get_target_id(), "Runtime.evaluate", serde_json::json!({"expression": expression, "returnByValue": true})) {
+        return answer.map(|v| v["result"]["value"].as_str().unwrap_or_default().to_owned());
+    }
     tab.evaluate(expression, false)
         .map(|o| o.value.and_then(|v| v.as_str().map(String::from)).unwrap_or_default())
         .map_err(|e| e.to_string())
@@ -353,6 +332,11 @@ pub async fn pane_scroll(state: tauri::State<'_, PaneState>, target: String, x: 
 }
 
 fn scroll_page(tab: &Tab, x: f64, y: f64, dy: f64) -> Result<(), String> {
+    if crate::pane_link::send(tab.get_target_id(), "Input.dispatchMouseEvent", serde_json::json!({
+        "type": "mouseWheel", "x": x, "y": y, "deltaX": 0, "deltaY": dy,
+    })) {
+        return Ok(());
+    }
     tab.call_method(Input::DispatchMouseEvent {
         Type: Input::DispatchMouseEventTypeOption::MouseWheel,
         x, y, delta_x: Some(0.0), delta_y: Some(dy),
@@ -458,7 +442,8 @@ mod tests {
         tab.evaluate(r#"document.body.innerHTML = '<p style="margin:0;font:20px/30px monospace">Alter browser pane</p><a href="/x" style="position:absolute;top:100px;left:0">Link</a>'; scrollTo(0, 0)"#, false).unwrap();
         let frames = Arc::new(Mutex::new(0));
         let seen = frames.clone();
-        start_stream(tab.clone(), 1000, 1400, move |frame| {
+        let port = browser.get_ws_url().split(':').nth(2).and_then(|rest| rest.split('/').next()).unwrap().parse().unwrap();
+        crate::pane_link::start(port, tab.get_target_id(), 1000, 1400, move |frame| {
             assert!(!frame.is_empty());
             *seen.lock().unwrap() += 1;
         }).unwrap();
@@ -478,6 +463,6 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
             *frames.lock().unwrap() >= 2
         }), "Screencast frames: {}", *frames.lock().unwrap());
-        stop_stream();
+        crate::pane_link::stop();
     }
 }

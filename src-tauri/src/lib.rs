@@ -116,6 +116,7 @@ mod browser;
 mod agent_browser;
 mod tab_control;
 mod browser_pane;
+mod pane_link;
 mod project_terminal;
 mod project_diff;
 #[cfg(any(windows, test))]

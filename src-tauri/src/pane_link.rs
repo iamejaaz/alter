@@ -1,0 +1,124 @@
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use tungstenite::stream::MaybeTlsStream;
+use tungstenite::Message;
+
+type Reply = Sender<Result<Value, String>>;
+
+struct Link {
+    target: String,
+    out: Sender<(Value, Option<Reply>)>,
+    alive: Arc<AtomicBool>,
+}
+
+static LINK: Mutex<Option<Link>> = Mutex::new(None);
+
+pub fn stop() {
+    if let Some(link) = LINK.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        link.alive.store(false, Ordering::Relaxed);
+    }
+}
+
+pub fn live(target: &str) -> bool {
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+        .is_some_and(|link| link.target == target && link.alive.load(Ordering::Relaxed))
+}
+
+pub fn start(port: u16, target: &str, width: u32, height: u32, frame: impl Fn(String) + Send + 'static) -> Result<(), String> {
+    stop();
+    let (mut socket, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}/devtools/page/{target}")).map_err(|e| e.to_string())?;
+    if let MaybeTlsStream::Plain(stream) = socket.get_mut() {
+        stream.set_read_timeout(Some(Duration::from_millis(2))).map_err(|e| e.to_string())?;
+        stream.set_nodelay(true).map_err(|e| e.to_string())?;
+    }
+    let (out, queue) = channel();
+    let alive = Arc::new(AtomicBool::new(true));
+    let running = alive.clone();
+    std::thread::spawn(move || {
+        run(socket, queue, &running, frame);
+        running.store(false, Ordering::Relaxed);
+    });
+    let link = Link { target: target.to_owned(), out, alive };
+    link.send("Page.bringToFront", json!({}), None);
+    link.send("Page.startScreencast", json!({"format": "jpeg", "quality": 80, "maxWidth": width, "maxHeight": height}), None);
+    *LINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(link);
+    Ok(())
+}
+
+impl Link {
+    fn send(&self, method: &str, params: Value, reply: Option<Reply>) {
+        let _ = self.out.send((json!({"method": method, "params": params}), reply));
+    }
+}
+
+pub fn send(target: &str, method: &str, params: Value) -> bool {
+    let link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    match link.as_ref() {
+        Some(link) if link.target == target && link.alive.load(Ordering::Relaxed) => {
+            link.send(method, params, None);
+            true
+        }
+        _ => false,
+    }
+}
+
+pub fn call(target: &str, method: &str, params: Value) -> Option<Result<Value, String>> {
+    let (reply, answer) = channel();
+    {
+        let link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+        let link = link.as_ref().filter(|link| link.target == target && link.alive.load(Ordering::Relaxed))?;
+        link.send(method, params, Some(reply));
+    }
+    Some(answer.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|_| Err("The browser did not answer.".into())))
+}
+
+fn run(
+    mut socket: tungstenite::WebSocket<MaybeTlsStream<std::net::TcpStream>>,
+    queue: Receiver<(Value, Option<Reply>)>,
+    alive: &AtomicBool,
+    frame: impl Fn(String),
+) {
+    let mut next = 0u64;
+    let mut waiting: HashMap<u64, Reply> = HashMap::new();
+    while alive.load(Ordering::Relaxed) {
+        for (mut message, reply) in queue.try_iter() {
+            next += 1;
+            message["id"] = json!(next);
+            if let Some(reply) = reply {
+                waiting.insert(next, reply);
+            }
+            if socket.send(Message::text(message.to_string())).is_err() {
+                return;
+            }
+        }
+        let text = match socket.read() {
+            Ok(Message::Text(text)) => text,
+            Ok(Message::Close(_)) => return,
+            Ok(_) => continue,
+            Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => continue,
+            Err(_) => return,
+        };
+        let Ok(mut message) = serde_json::from_str::<Value>(text.as_str()) else { continue };
+        if message["method"] == "Page.screencastFrame" {
+            next += 1;
+            let ack = json!({"id": next, "method": "Page.screencastFrameAck", "params": {"sessionId": message["params"]["sessionId"]}});
+            if socket.send(Message::text(ack.to_string())).is_err() {
+                return;
+            }
+            if let Value::String(data) = message["params"]["data"].take() {
+                frame(data);
+            }
+        } else if let Some(reply) = message["id"].as_u64().and_then(|id| waiting.remove(&id)) {
+            let _ = reply.send(match message.get("error") {
+                Some(error) => Err(error["message"].as_str().unwrap_or("The browser refused the command.").to_owned()),
+                None => Ok(message["result"].take()),
+            });
+        }
+    }
+    let _ = socket.close(None);
+}
