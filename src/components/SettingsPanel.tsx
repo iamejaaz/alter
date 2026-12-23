@@ -548,6 +548,7 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
   const [bridge, setBridge] = useState<{ port: number; token: string } | null>(null);
   const [importing, setImporting] = useState(false);
   const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [memoryNote, setMemoryNote] = useState<{ id: string; text: string } | null>(null);
   const duplicateMemory = memories.some((m) => sameMemory(m.text, newMemory));
   const [memoryImport, setMemoryImport] = useState(false);
   const [browserNote, setBrowserNote] = useState<string | null>(null);
@@ -1607,36 +1608,45 @@ export default function SettingsPanel({ connectionDraft, settings, memories, pro
                   <p className="py-8 text-center text-[0.8125rem] text-[var(--txt-dim)]">Nothing remembered yet. Add one above, import, or tell Alter something in a chat that should stick.</p>
                 )}
                 {memories.map((m) => (
-                  <div key={m.id} className="group flex items-start gap-2 border-b border-[var(--bd-soft)] py-2 last:border-b-0">
+                  <div key={m.id} className="group flex items-start gap-2 border-b border-[var(--bd-soft)] py-1 last:border-b-0">
+                    <div className="min-w-0 flex-1">
                     <textarea
                       aria-label="Edit memory"
                       defaultValue={m.text}
                       rows={1}
                       ref={(el) => {
-                        if (el) el.style.height = `${el.scrollHeight}px`;
+                        if (el) el.style.height = `${el.scrollHeight + 2}px`;
                       }}
                       onInput={(e) => {
                         const el = e.currentTarget;
                         el.style.height = "auto";
-                        el.style.height = `${el.scrollHeight}px`;
+                        el.style.height = `${el.scrollHeight + 2}px`;
                       }}
                       onBlur={(e) => {
                         const t = e.target.value.trim();
-                        if (t && t !== m.text && !memories.some((x) => x.id !== m.id && sameMemory(x.text, t))) onEditMemory(m.id, t);
+                        const taken = memories.some((x) => x.id !== m.id && sameMemory(x.text, t));
+                        setMemoryNote(t && !taken ? null : { id: m.id, text: taken ? "Already remembered, so your edit was not saved." : "A memory can't be empty. Use Forget to remove it." });
+                        if (t && t !== m.text && !taken) onEditMemory(m.id, t);
                         else {
                           e.target.value = m.text;
                           e.target.style.height = "auto";
-                          e.target.style.height = `${e.target.scrollHeight}px`;
+                          e.target.style.height = `${e.target.scrollHeight + 2}px`;
                         }
                       }}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") {
                           e.preventDefault();
                           (e.target as HTMLTextAreaElement).blur();
+                        } else if (e.key === "Escape") {
+                          e.preventDefault();
+                          e.currentTarget.value = m.text;
+                          e.currentTarget.blur();
                         }
                       }}
-                      className="min-w-0 flex-1 resize-none overflow-hidden bg-transparent text-sm leading-[1.5] text-[var(--txt)] focus:outline-none"
+                      className="-ml-2 block w-[calc(100%+0.5rem)] resize-none overflow-hidden rounded-lg border border-transparent bg-transparent px-2 py-[3px] text-sm leading-[1.5] text-[var(--txt)] hover:border-[var(--bd)] focus:border-[var(--txt-faint)] focus:bg-[var(--input)] focus:outline-none"
                     />
+                    {memoryNote?.id === m.id && <p role="status" className="mt-1 text-xs text-[var(--danger)]">{memoryNote.text}</p>}
+                    </div>
                     <button
                       onClick={async () => {
                         if (await confirmDialog(`Forget "${m.text.length > 80 ? m.text.slice(0, 80) + "…" : m.text}"?`)) onDeleteMemory(m.id);
