@@ -1410,8 +1410,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     let raw: string;
     try {
       raw = await invoke<string>("complete_once", { baseUrl, apiKey, model, system, prompt: description, alterProfile: !!conn?.alterProfile && !apiKey });
-    } catch {
-      return null;
+    } catch (e) {
+      const target = conn ? { ...settings, activeConnectionId: conn.id, baseUrl, apiKey, model: model ?? "" } : settings;
+      throw new Error(humanizeError(e instanceof Error ? e.message : String(e), target));
     }
     const m = raw.match(/\{[\s\S]*\}/);
     if (!m) return null;
@@ -1476,6 +1477,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return { skill, typed, text };
   };
 
+  const checkingSchedule = useRef(new Set<string>());
   const send = async (opts?: {
     text?: string;
     retry?: boolean;
@@ -1507,7 +1509,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       ? { ...current, activeConnectionId: saved.id, baseUrl: saved.baseUrl, apiKey: saved.apiKey, model: routine?.model || saved.model }
       : current;
     if (opts?.reattach && !isLocalAgentUrl(settings.baseUrl)) return;
-    if (opts?.text === undefined && readingFiles) return;
+    if (opts?.text === undefined && (readingFiles || checkingSchedule.current.has(draftKey))) return;
     const raw = (opts?.text ?? inputRef.current).trim();
     const q = opts?.text === undefined ? quote : opts.quote;
     const { skill, typed, text } = composeText(raw, q, (opts?.text === undefined && !active?.peer) || !!opts?.retry);
@@ -1599,7 +1601,23 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           setError("Scheduled routines need Claude Code or an API connection. Switch connections and try again.");
           return;
         }
-        const parsed = await parseRoutine(desc);
+        const note = (text: string | null) => activeId ? setConvInfo(activeId, text) : setInfo(text);
+        checkingSchedule.current.add(draftKey);
+        note("Checking for a schedule…");
+        let parsed: Partial<Routine> | null = null;
+        try {
+          parsed = await parseRoutine(desc);
+        } catch (e) {
+          if (slash) {
+            const message = e instanceof Error ? e.message : String(e);
+            if (activeId) setConvError(activeId, message);
+            else setError(message);
+            return;
+          }
+        } finally {
+          checkingSchedule.current.delete(draftKey);
+          note(null);
+        }
         if (parsed?.schedule) {
           const label = scheduleLabel({ schedule: parsed.schedule, everyMinutes: 60 } as Routine);
           if (slash || (await confirmDialog(`Create routine “${parsed.name}” — ${label}?\n\n${parsed.prompt}\n\nCancel to send as a normal message.`, { confirmLabel: "Create routine" }))) {
@@ -1609,8 +1627,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             return;
           }
         } else if (slash) {
-          setInput("");
-          openSettings("routines");
+          setError("Alter couldn't find a task and a time in that. Try “/routine every weekday at 9am, summarize my open tickets”.");
           return;
         }
       }
