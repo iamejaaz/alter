@@ -5,7 +5,7 @@ import { checkRelease } from "../lib/release";
 
 type Status = { phase?: string; text: string; version?: string };
 
-const labels: Record<string, string> = { downloading: "Downloading…", installing: "Installing…", ready: "Update waiting" };
+const labels: Record<string, string> = { checking: "Checking…", building: "Building…", downloading: "Downloading…", installing: "Installing…", ready: "Update waiting" };
 
 export default function UpdateButton({ onSettings }: { onSettings: () => void }) {
   const [status, setStatus] = useState<Status>({ text: "" });
@@ -43,7 +43,7 @@ export default function UpdateButton({ onSettings }: { onSettings: () => void })
   return (
     <button
       type="button"
-      disabled={status.phase === "downloading" || status.phase === "installing"}
+      disabled={["checking", "building", "downloading", "installing"].includes(status.phase ?? "")}
       title={release || status.text || `Alter ${status.version} is available`}
       onClick={() => release || waiting ? onSettings() : void invoke("update_now")}
       className="h-7 shrink-0 rounded-full border border-[var(--bd)] px-3 text-xs font-medium text-[var(--txt)] transition-colors hover:bg-[var(--panel-2)] disabled:text-[var(--txt-dim)]"
