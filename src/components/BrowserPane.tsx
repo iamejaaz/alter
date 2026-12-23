@@ -38,6 +38,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const [icons, setIcons] = useState<Record<string, string>>({});
   const asked = useRef(new Set<string>());
   const order = useRef<string[]>([]);
+  const picked = useRef(false);
   const inOrder = (tabs: Shot["tabs"]) => {
     order.current = [...order.current.filter(id => tabs.some(t => t.id === id)), ...tabs.map(t => t.id).filter(id => !order.current.includes(id))];
     return [...tabs].sort((a, b) => order.current.indexOf(a.id) - order.current.indexOf(b.id));
@@ -397,6 +398,11 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
               if (shot) selected.current = shot.target;
               setEditing(true);
               e.target.select();
+              picked.current = true;
+            }}
+            onMouseUp={(e) => {
+              if (picked.current) e.preventDefault();
+              picked.current = false;
             }}
             onBlur={() => setEditing(false)}
             onChange={(e) => setAddress(e.target.value)}
