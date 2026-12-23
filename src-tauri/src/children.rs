@@ -30,9 +30,13 @@ fn save(list: &[(u32, String)]) {
     }
 }
 
+fn group_left(pid: u32) -> bool {
+    std::process::Command::new("kill").args(["-0", "--", &format!("-{pid}")]).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success())
+}
+
 fn alive(list: &[(u32, String)]) -> Vec<(u32, String)> {
     let now = start_times(&list.iter().map(|(p, _)| *p).collect::<Vec<_>>());
-    list.iter().filter(|e| now.contains(e)).cloned().collect()
+    list.iter().filter(|e| now.contains(e) || (!now.iter().any(|(pid, _)| *pid == e.0) && group_left(e.0))).cloned().collect()
 }
 
 pub(crate) fn descendants(root: u32) -> Vec<u32> {
