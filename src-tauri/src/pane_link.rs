@@ -16,12 +16,16 @@ struct Link {
     alive: Arc<AtomicBool>,
 }
 
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.alive.store(false, Ordering::Relaxed);
+    }
+}
+
 static LINK: Mutex<Option<Link>> = Mutex::new(None);
 
 pub fn stop() {
-    if let Some(link) = LINK.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        link.alive.store(false, Ordering::Relaxed);
-    }
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).take();
 }
 
 pub fn live(target: &str) -> bool {
@@ -33,7 +37,7 @@ pub fn start(port: u16, target: &str, width: u32, height: u32, frame: impl Fn(St
     stop();
     let (mut socket, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}/devtools/page/{target}")).map_err(|e| e.to_string())?;
     if let MaybeTlsStream::Plain(stream) = socket.get_mut() {
-        stream.set_read_timeout(Some(Duration::from_millis(2))).map_err(|e| e.to_string())?;
+        stream.set_read_timeout(Some(Duration::from_millis(4))).map_err(|e| e.to_string())?;
         stream.set_nodelay(true).map_err(|e| e.to_string())?;
     }
     let (out, queue) = channel();
@@ -74,7 +78,7 @@ pub fn call(target: &str, method: &str, params: Value) -> Option<Result<Value, S
         let link = link.as_ref().filter(|link| link.target == target && link.alive.load(Ordering::Relaxed))?;
         link.send(method, params, Some(reply));
     }
-    Some(answer.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|_| Err("The browser did not answer.".into())))
+    Some(answer.recv_timeout(Duration::from_secs(1)).unwrap_or_else(|_| Err("The browser did not answer.".into())))
 }
 
 fn run(
