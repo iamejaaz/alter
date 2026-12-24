@@ -187,6 +187,7 @@ async function reloadDuringCommand(browser, url, provider) {
       const codex = scenario.startsWith("codex");
       const truncated = scenario.endsWith("Truncated");
       const stoppedReplay = scenario === "stoppedReplay";
+      const checkpointed = truncated || stoppedReplay || !!auth || ["stale", "profile", "finished", "stopped"].includes(scenario);
       const attach = stoppedReplay || truncated || !!auth || ["claude","codex"].includes(scenario);
       const run = {
         convId:"chat-2", runId:scenario === "stale" ? "different" : "r1",
@@ -235,7 +236,7 @@ async function reloadDuringCommand(browser, url, provider) {
           if (${truncated}) chat.messages = ${JSON.stringify(saved)};
           chat.activeRun = {id:"r1",start:0,mode:"auto",connection:chat.connectionId,model:chat.model,
             retry:${scenario === "retry"},waiting:${scenario === "approval"}};
-          if (${truncated || stoppedReplay || !!auth || ["stale", "profile", "finished", "stopped"].includes(scenario)}) {
+          if (${checkpointed}) {
             chat.folder = chat.activeRun.folder = "/sample";
             chat.activeRun.checkpointId = "original";
           }
@@ -279,7 +280,7 @@ async function reloadDuringCommand(browser, url, provider) {
         await pane.getByRole("heading", { name: /Stopped/ }).waitFor();
       }
       if (attach) await page.waitForFunction(() => window.__HARNESS_LOG__.includes("acknowledge_local_run"));
-      assert.deepEqual(await page.evaluate(() => window.finishedCheckpoints), truncated || stoppedReplay || auth ? ["original"] : []);
+      assert.deepEqual(await page.evaluate(() => window.finishedCheckpoints), checkpointed ? ["original"] : []);
       const commands = await page.evaluate(()=>window.__HARNESS_LOG__.filter(k=>["reattach_local_run","codex_chat","claude_code","stream_chat"].includes(k)));
       assert.deepEqual(commands,attach ? ["reattach_local_run"] : scenario === "restart" ? ["claude_code"] : []);
       if (truncated) {
