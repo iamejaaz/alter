@@ -695,6 +695,7 @@ function pollRun(el, runId, opts) {
     const doPoll = async () => {
       if (done) return;
       const r = await send({ type: "agent-poll", runId });
+      if (done) return;
       if (r && r.reloaded) return fail(r.error);
       if (!r || !r.ok || !r.data) {
         if (++misses >= 15) fail("Lost contact with Alter. Check the app is running, then run this again.");
