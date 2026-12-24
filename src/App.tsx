@@ -347,6 +347,7 @@ import {
   Scheduled,
   Settings,
   Skill,
+  ToolCall,
   IS_MAC,
   isClaudeCodeUrl,
   isCodexUrl,
@@ -2693,7 +2694,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             return { ...c, messages: c.messages.map((m, i) => i === at ? { ...m, tool_calls: result.toolCalls.filter(tc => results.some(r => r.id === tc.id)), toolResults: results } : m) };
           });
         };
-        for (const tc of result.toolCalls) {
+        const onlyWeb = result.toolCalls.every(tc => ["web_search", "fetch_url"].includes(tc.function.name));
+        const started = new Map<ToolCall, Promise<string>>();
+        for (const [index, tc] of result.toolCalls.entries()) {
           let args: Record<string, unknown> = {};
           try {
             args = JSON.parse(tc.function.arguments);
@@ -2751,7 +2754,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             updateConversation(convId!, (c) => ({ ...c, plan: items.length ? items : undefined }));
             output = items.length ? "Plan shown to the user." : "Plan cleared.";
           } else {
-            const work = executeTool(tc.function.name, args, liveMode(), approveHere);
+            if (onlyWeb && liveMode() === "auto") for (const next of result.toolCalls.slice(index, index + 4)) {
+              if (!started.has(next)) started.set(next, executeTool(next.function.name, JSON.parse(next.function.arguments), "auto"));
+            }
+            const work = started.get(tc) ?? executeTool(tc.function.name, args, liveMode(), approveHere);
             output = await (["web_search", "fetch_url", "browser_open", "search_files", "list_tree"].includes(tc.function.name) ? Promise.race([work, stopped]) : work);
           }
           if (refused) output = "No one is here to approve this. Do not retry it. Continue with the rest and report it.";

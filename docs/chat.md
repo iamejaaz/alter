@@ -375,6 +375,7 @@ DeepSeek, OpenRouter and other HTTP connections get the same kind of reach as Cl
 - `ask_user` shows a question card with up to four options and a free text answer, and the model waits for it. Plan steps that need you become questions instead of "blocked".
 - `use_skill` loads skills added in Alter and every skill in `~/.claude/skills` (frappe-debugging, frappe-pr-review and the rest), with the skill's folder so its scripts resolve.
 - **Stop** and **Interrupt and send** also end the wait for a web page, a web search or a file search at once.
+- In Auto, web pages and web searches the model asks for in one step load together, up to four at a time.
 - The model gets today's date and the project's own rules with every message. Alter reads `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md`, or `AGENTS.md` when a folder has none of them, from the chat's folder and each folder above it, below your home folder. For a chat folder outside your home folder it reads only that folder. It sends up to 32,000 characters and cuts the outermost folder first. Your personal `~/.claude/CLAUDE.md` is not sent to API providers.
 - The system prompt says the work is Frappe, to load frappe-debugging for anything on a local bench, and to log in with `bench browse --sid` rather than asking for a password.
 
