@@ -425,18 +425,38 @@ fn scroll_page(tab: &Tab, x: f64, y: f64, dy: f64) -> Result<(), String> {
     }).map(|_| ()).map_err(|err| err.to_string())
 }
 
+fn local_host(host: &str) -> bool {
+    use std::net::IpAddr;
+    let name = host.to_ascii_lowercase();
+    match name.parse() {
+        Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified(),
+        Ok(IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unspecified() || ip.is_unique_local() || ip.is_unicast_link_local(),
+        Err(_) => name == "localhost" || [".localhost", ".local", ".test"].iter().any(|end| name.ends_with(end)),
+    }
+}
+
 fn address(raw: &str) -> Result<String, String> {
     let raw = raw.trim();
-    let host = raw.split(['/', ':', '?', '#']).next().unwrap_or_default();
-    let target = if raw.contains("://") && !raw.contains(char::is_whitespace) {
-        raw.to_owned()
-    } else if !raw.contains(char::is_whitespace) && matches!(host, "localhost" | "127.0.0.1") {
-        format!("http://{raw}")
-    } else if host.contains('.') && !raw.contains(char::is_whitespace) {
-        format!("https://{raw}")
-    } else {
-        format!("https://www.google.com/search?q={}", urlencoding::encode(raw))
+    let authority = raw.split(['/', '?', '#']).next().unwrap_or_default();
+    let bracketed = authority.strip_prefix('[').and_then(|rest| rest.split_once(']'))
+        .filter(|(host, _)| host.parse::<std::net::Ipv6Addr>().is_ok());
+    let (host, port) = match bracketed {
+        Some((host, rest)) => (host, rest.strip_prefix(':')),
+        None => authority.split_once(':').map_or((authority, None), |(host, port)| (host, Some(port))),
     };
+    let has_port = !host.is_empty() && port.is_some_and(|port| port.parse::<u16>().is_ok());
+    let target = if raw.contains(char::is_whitespace) {
+        None
+    } else if raw.contains("://") {
+        Some(raw.to_owned())
+    } else if local_host(host) || (has_port && !host.contains('.') && bracketed.is_none()) {
+        Some(format!("http://{raw}"))
+    } else if host.contains('.') || bracketed.is_some() {
+        Some(format!("https://{raw}"))
+    } else {
+        None
+    };
+    let target = target.unwrap_or_else(|| format!("https://www.google.com/search?q={}", urlencoding::encode(raw)));
     crate::external_url(&target).map(String::from)
 }
 
@@ -487,7 +507,14 @@ mod tests {
     fn local_preview_and_search_addresses() {
         assert_eq!(address("localhost:5173/demo").unwrap(), "http://localhost:5173/demo");
         assert_eq!(address("127.0.0.1:8000").unwrap(), "http://127.0.0.1:8000/");
+        for local in ["site.localhost:8000", "192.168.1.20:3000", "0.0.0.0:8000", "devbox:8000", "[::1]:5173", "shop.test", "10.0.0.4"] {
+            assert_eq!(address(local).unwrap(), format!("http://{local}/"));
+        }
         assert_eq!(address("example.com").unwrap(), "https://example.com/");
+        assert_eq!(address("example.com:8443/a").unwrap(), "https://example.com:8443/a");
+        assert_eq!(address("8.8.8.8").unwrap(), "https://8.8.8.8/");
+        assert_eq!(address("error:foo").unwrap(), "https://www.google.com/search?q=error%3Afoo");
+        assert_eq!(address("devbox").unwrap(), "https://www.google.com/search?q=devbox");
         assert_eq!(address("C++ & C#").unwrap(), "https://www.google.com/search?q=C%2B%2B%20%26%20C%23");
     }
 
