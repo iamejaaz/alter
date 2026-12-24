@@ -1,4 +1,5 @@
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::{
@@ -7,14 +8,13 @@ use std::sync::{
 };
 
 struct Terminal {
-    id: String,
     output: Receiver<Vec<u8>>,
     input: SyncSender<String>,
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
 }
 
-static ACTIVE: Mutex<Option<Terminal>> = Mutex::new(None);
+static ACTIVE: Mutex<BTreeMap<String, Terminal>> = Mutex::new(BTreeMap::new());
 
 fn size(cols: u16, rows: u16) -> PtySize {
     PtySize {
@@ -79,7 +79,6 @@ impl Terminal {
             }
         });
         Ok(Self {
-            id: uuid::Uuid::new_v4().to_string(),
             master: pair.master,
             child,
             output,
@@ -101,6 +100,17 @@ impl Terminal {
         }
         Some(bytes)
     }
+
+    #[cfg(unix)]
+    fn busy(&mut self) -> bool {
+        let shell = self.child.process_id().map(|pid| pid as libc::pid_t);
+        matches!(self.child.try_wait(), Ok(None)) && self.master.process_group_leader() != shell
+    }
+
+    #[cfg(windows)]
+    fn busy(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
 }
 
 impl Drop for Terminal {
@@ -121,10 +131,9 @@ impl Drop for Terminal {
 #[tauri::command]
 pub async fn terminal_start(cwd: String, cols: u16, rows: u16) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut guard = ACTIVE.lock().map_err(|e| e.to_string())?;
         let shell = Terminal::open(Path::new(&cwd), cols, rows)?;
-        let id = shell.id.clone();
-        *guard = Some(shell);
+        let id = uuid::Uuid::new_v4().to_string();
+        ACTIVE.lock().map_err(|e| e.to_string())?.insert(id.clone(), shell);
         Ok(id)
     })
     .await
@@ -138,10 +147,7 @@ pub async fn terminal_io(
     resize: Option<(u16, u16)>,
 ) -> Result<Option<Vec<u8>>, String> {
     let mut guard = ACTIVE.lock().map_err(|e| e.to_string())?;
-    let shell = guard
-        .as_mut()
-        .filter(|t| t.id == id)
-        .ok_or("Terminal closed.")?;
+    let shell = guard.get_mut(&id).ok_or("Terminal closed.")?;
     if let Some(text) = input {
         if text.len() > 65536 {
             return Err("Paste up to 64 KB at a time.".into());
@@ -161,18 +167,21 @@ pub async fn terminal_io(
 }
 
 #[tauri::command]
+pub async fn terminal_busy(id: String) -> bool {
+    ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&id).is_some_and(Terminal::busy)
+}
+
+#[tauri::command]
 pub async fn terminal_close(id: String) {
     let _ = tauri::async_runtime::spawn_blocking(move || {
-        let mut guard = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
-        if guard.as_ref().is_some_and(|t| t.id == id) {
-            guard.take();
-        }
+        let shell = ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+        drop(shell);
     })
     .await;
 }
 
 pub fn stop() {
-    ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).take();
+    ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 #[cfg(test)]
@@ -201,5 +210,19 @@ mod tests {
             }
         }
         panic!("Terminal did not show the project file.");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn shell_knows_when_a_program_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut shell = Terminal::open(dir.path(), 80, 24).unwrap();
+        for (input, expected) in [("", false), ("sleep 60\r", true), ("\u{3}", false)] {
+            shell.input.send(input.into()).unwrap();
+            assert!((0..250).any(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                shell.busy() == expected
+            }), "{input:?}");
+        }
     }
 }

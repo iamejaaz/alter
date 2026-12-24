@@ -37,6 +37,7 @@ const assert = require("node:assert/strict");
           window.projectLog.push(args.cwd);
           return "first-shell";
         }
+        if (cmd === "terminal_busy") return !!window.programRuns;
         if (cmd === "terminal_close") window.projectLog.push(args.id);
         if (cmd === "terminal_io") {
           window.typed += args.input || "";
@@ -66,14 +67,27 @@ const assert = require("node:assert/strict");
     await page.getByTitle("Comment on new line 20").waitFor();
     await button("Terminal").click();
     await sidebar.getByText("Weekly report draft", { exact: true }).click();
-    await page.waitForFunction(() => window.projectLog.includes("first-shell"));
     await button("Work").click();
     await button("Project changes and terminal").click();
     await page.getByTitle("Comment on new line 20").waitFor();
-    assert.deepEqual(await page.evaluate(() => window.projectLog), ["/projects/first test", "/projects/first test", "/projects/first test", "first-shell", "/projects/second"]);
+    assert.deepEqual(await page.evaluate(() => window.projectLog), ["/projects/first test", "/projects/first test", "/projects/first test", "/projects/second"]);
     assert.equal(await box.inputValue(), "");
+    await sidebar.getByText("Fix the login redirect", { exact: true }).click();
+    assert.equal(await button("Terminal").getAttribute("aria-pressed"), "true");
+    await page.locator(".xterm-rows").getByText("pwd").waitFor();
+    await page.locator(".xterm-helper-textarea").focus();
+    await page.keyboard.type("ls");
+    await page.waitForFunction(() => window.typed === "pwd\rls");
+    await page.evaluate(() => { window.programRuns = true; });
+    await button("Close project pane").click();
+    await button("Cancel").click();
+    assert.ok(!await page.evaluate(() => window.projectLog.includes("first-shell")));
+    await button("Close project pane").click();
+    await button("Stop and close").click();
+    await page.waitForFunction(() => window.projectLog.includes("first-shell"));
+    await button("Project changes and terminal").waitFor();
     assert.deepEqual(errors, []);
-    console.log("Passed Git feedback, terminal input, tab switching and project isolation");
+    console.log("Passed Git feedback, terminal input, tab switching, one kept terminal per chat and project isolation");
   } finally {
     await browser?.close();
     await server.close();

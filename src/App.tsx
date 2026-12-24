@@ -27,6 +27,7 @@ import MediaStrip from "./components/MediaStrip";
 import BrowserPane from "./components/BrowserPane";
 import RunsPanel from "./components/RunsPanel";
 import WorkPane, { useWorkPanels } from "./components/WorkPane";
+import { closeProjectShell } from "./lib/projectShell";
 import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
 import { contextWindowFor, fmtTokens } from "./lib/models";
@@ -634,6 +635,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const runningTasks = tasks.filter(task => task.status === "running").length;
   const cwd = active ? active.folder || null : folder;
+  useEffect(() => closeProjectShell(draftKey, cwd), [draftKey, cwd]);
   const sharedFolder = cwd && conversations.some(c => c.id !== activeId && c.folder === cwd);
   const branchKey = useBranchPr(sharedFolder ? null : cwd, activeId);
   const prKeys = (active?.prs ?? []).filter(key => !active?.prsHidden?.includes(key));
