@@ -485,6 +485,14 @@ textarea.composer-text {
 .chat-flow {
   max-width: var(--chat-width);
   padding: var(--space-5);
+  padding-inline-end: clamp(1.25rem, 1.75rem - (100% - var(--chat-width)) / 2, 1.75rem);
+}
+
+.latest-button {
+  --free: calc((100% - 10px - var(--chat-width)) / 2);
+  right: calc(10px + max(0.125rem, var(--free) - 0.875rem));
+  width: clamp(1.5rem, var(--free) + 1rem, 2rem);
+  aspect-ratio: 1;
 }
 
 .chat-bubble {
@@ -561,6 +569,11 @@ textarea.composer-text {
 
 .prose-alter :is(li, blockquote) > p + p {
   margin-block-start: 0.5rem;
+}
+
+.prose-alter .katex-display {
+  overflow: auto hidden;
+  padding-block: 0.25rem;
 }
 
 .prose-alter :not(pre) > code {

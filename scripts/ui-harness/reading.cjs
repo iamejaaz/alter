@@ -57,7 +57,7 @@ const assert = require("node:assert/strict");
         return {
           font:parseFloat(style.fontSize), line:parseFloat(style.lineHeight),
           headerGap:gap(prose.firstElementChild,prose.querySelector("h2")),
-          firstGap:gap(messages[0].firstElementChild.firstElementChild,messages[1].querySelector("p")),
+          firstGap:gap(messages[0].querySelector(".chat-bubble"),messages[1].querySelector("p")),
           overflow: messages.some(m=>m.scrollWidth>m.clientWidth+1),
         };
       });

@@ -110,6 +110,8 @@ Run `node scripts/ui-harness/bridge.cjs` with Playwright Chromium to replay a de
 
 Run `node scripts/ui-harness/reading.cjs` to measure the transcript at normal and enlarged text sizes. Check both Chromium and WebKit when changing sidebar or message sizing. The sidebar measures the border box so that adjusting its own padding does not trigger another resize notification.
 
+Run `node scripts/ui-harness/link-preview.cjs` to check the GitHub card on links in WebKit at 720 × 560: placement, one request per link, plain text, Escape, scroll and keyboard focus.
+
 Run `node scripts/ui-harness/tables.cjs` to check scrolling during a streamed reply, keyboard navigation, return to latest and copying a table in WebKit and Chromium.
 
 Run `node scripts/ui-harness/runs.cjs` to check routine history, the link to the selected routine’s editor and the extension popup’s start time in Chromium.

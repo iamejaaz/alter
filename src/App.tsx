@@ -19,6 +19,7 @@ import AskCard from "./components/AskCard";
 import SettingsPanel, { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
 import { CopyIconButton, messageAction } from "./components/CopyButton";
 import Markdown from "./components/Markdown";
+import LinkPreview from "./components/LinkPreview";
 import ChatPopover from "./components/ChatPopover";
 import SelectField from "./components/SelectField";
 import FoldedText from "./components/FoldedText";
@@ -1338,6 +1339,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       el.scrollTop = el.scrollHeight;
     }
   }, [active?.messages, historyStart, finding]);
+  const keepLatest = useCallback(() => {
+    const el = scrollRef.current;
+    if (el && atBottomRef.current) el.scrollTop = el.scrollHeight;
+  }, []);
 
   const updateConversation = (id: string, fn: (c: Conversation) => Conversation) => {
     setConversations((prev) => prev.map((c) => (c.id === id ? fn(c) : c)));
@@ -4178,6 +4183,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   ) : m.role === "user" ? (
                   <div key={i} data-chat-message="user" className={`group flex justify-end ${fadeIn(i)}`}>
                     <div className="max-w-[80%] [transform:translateZ(0)]">
+                      <h2 className="sr-only select-none">You</h2>
                       {m.attachments && m.attachments.length > 0 && (
                         <div className="flex flex-wrap justify-end gap-2 mb-2">
                           {m.attachments.map((a) =>
@@ -4249,6 +4255,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 ) : (
                   <div key={i} className={`group [transform:translateZ(0)] ${fadeIn(i)}`} data-role="assistant" data-chat-message="assistant">
                     <div className="min-w-0">
+                      <h2 className="sr-only select-none">{m.peer?.name ?? "Alter"}</h2>
                       {m.peer && <p className="mb-1 text-xs text-[var(--txt-faint)]">From {m.peer.name}</p>}
                       {m.peer && m.attachments?.map((a) => a.kind === "image" ? (
                         <AttachmentImage key={a.id} a={a} onPreview={setPreview} className="mb-2 h-24 max-w-full cursor-zoom-in rounded-lg object-contain" />
@@ -4267,7 +4274,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       )}
                       {m.content ? (
                         <>
-                          <Markdown key={activeId} text={m.content} live={activeStreaming && i === active.messages.length - 1} />
+                          <Markdown key={activeId} text={m.content} live={activeStreaming && i === active.messages.length - 1} onGrow={keepLatest} />
                           {!(activeStreaming && i === active.messages.length - 1) && (
                             <MediaStrip text={m.content} base={active.folder || undefined} onPreview={setPreview} />
                           )}
@@ -4480,24 +4487,24 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           )}
         </div>
 
-        <div className="px-4 pt-1 pb-3">
+        <div className="relative px-4 pt-1 pb-3">
+          {farFromBottom && view === "chat" && (
+            <button
+              onClick={() => {
+                const el = scrollRef.current;
+                if (!el) return;
+                atBottomRef.current = true;
+                const instant = latestStart > 0 || activeStreaming || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                el.scrollTo({ top: el.scrollHeight, behavior: instant ? "instant" : "smooth" });
+              }}
+              className="latest-button absolute bottom-full z-10 mb-2 flex items-center justify-center rounded-full border border-[var(--bd)] bg-[var(--panel)] text-sm text-[var(--txt-dim)] shadow-md hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+              title="Scroll to the latest message"
+              aria-label="Scroll to bottom"
+            >
+              <span className="rotate-180"><IconArrowUp /></span>
+            </button>
+          )}
           <div className="relative max-w-3xl mx-auto">
-            {farFromBottom && view === "chat" && (
-              <button
-                onClick={() => {
-                  const el = scrollRef.current;
-                  if (!el) return;
-                  atBottomRef.current = true;
-                  const instant = latestStart > 0 || activeStreaming || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-                  el.scrollTo({ top: el.scrollHeight, behavior: instant ? "instant" : "smooth" });
-                }}
-                className="absolute -top-11 left-1/2 z-10 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-[var(--bd)] bg-[var(--panel)] text-sm text-[var(--txt-dim)] shadow-md hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
-                title="Scroll to the latest message"
-                aria-label="Scroll to bottom"
-              >
-                <span className="rotate-180"><IconArrowUp /></span>
-              </button>
-            )}
             {activeId && memorySuggestions[activeId]?.length > 0 && (() => {
               const [fact, ...rest] = memorySuggestions[activeId];
               const dismiss = () => setMemorySuggestions((prev) => ({ ...prev, [activeId]: rest }));
@@ -5306,6 +5313,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       {showUsage && (
         <UsageDialog providers={usageProviders} apiUsage={apiUsage} onClose={() => setShowUsage(null)} />
       )}
+      <LinkPreview />
       <ConfirmHost />
 
     </div>

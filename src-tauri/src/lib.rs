@@ -1051,6 +1051,82 @@ async fn git_pr(cwd: String) -> Result<String, String> {
     .unwrap_or_else(|e| Err(e.to_string()))
 }
 
+fn check_events(v: &serde_json::Value) -> (usize, usize, usize, Vec<String>) {
+    let (mut pass, mut fail, mut pend) = (0, 0, 0);
+    let mut events = Vec::new();
+    for c in v["statusCheckRollup"].as_array().into_iter().flatten() {
+        let verdict = c["conclusion"].as_str().or_else(|| c["state"].as_str()).unwrap_or("");
+        match verdict {
+            "SUCCESS" | "NEUTRAL" | "SKIPPED" => pass += 1,
+            "FAILURE" | "ERROR" | "TIMED_OUT" | "CANCELLED" | "ACTION_REQUIRED" => {
+                fail += 1;
+                events.push(serde_json::json!([
+                    "check", v["headRefOid"], c["name"], c["context"],
+                    c["detailsUrl"], c["targetUrl"], c["completedAt"], c["createdAt"], verdict
+                ]).to_string());
+            },
+            _ => pend += 1,
+        }
+    }
+    (pass, fail, pend, events)
+}
+
+fn check_word(pass: usize, fail: usize, pend: usize) -> &'static str {
+    if fail > 0 {
+        "failing"
+    } else if pend > 0 {
+        "pending"
+    } else if pass > 0 {
+        "passing"
+    } else {
+        "none"
+    }
+}
+
+fn gh_view(kind: &str, repo: &str, num: &str, fields: &str, seconds: u64) -> Result<serde_json::Value, String> {
+    let out = run_within(std::process::Command::new("gh").args([kind, "view", num, "-R", repo, "--json", fields]), seconds)
+        .map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { "Install the GitHub CLI to see details here." } else { "GitHub did not answer in time." })?;
+    if !out.status.success() {
+        let said = String::from_utf8_lossy(&out.stderr);
+        return Err(if said.contains("gh auth login") {
+            "Sign in to the GitHub CLI to see details here."
+        } else {
+            "Could not load this from GitHub."
+        }.into());
+    }
+    serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn link_preview(repo: String, number: String, pull: bool) -> Result<serde_json::Value, String> {
+    if !bridge::valid_pr(&repo, &number) {
+        return Err("This is not a pull request or issue link.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        const ISSUE: &str = "title,state,author,createdAt,url";
+        let repo = format!("github.com/{repo}");
+        let mut v = if pull { serde_json::Value::Null } else { gh_view("issue", &repo, &number, ISSUE, 15)? };
+        let pull = pull || v["url"].as_str().is_some_and(|url| url.contains("/pull/"));
+        if pull {
+            v = gh_view("pr", &repo, &number, &format!("{ISSUE},isDraft,additions,deletions,statusCheckRollup"), 15)?;
+        }
+        let (pass, fail, pend, _) = check_events(&v);
+        Ok(serde_json::json!({
+            "pull": pull,
+            "title": v["title"],
+            "state": v["state"],
+            "isDraft": v["isDraft"] == true,
+            "author": v["author"]["login"],
+            "createdAt": v["createdAt"],
+            "additions": v["additions"],
+            "deletions": v["deletions"],
+            "ci": check_word(pass, fail, pend),
+        }))
+    })
+    .await
+    .unwrap_or_else(|e| Err(e.to_string()))
+}
+
 // Metadata for the PR chips above the composer: one `gh pr view` per ref
 // ("owner/repo#123"), with the check rollup folded into a single word. A ref that
 // gh can't read (deleted, no access, gh missing) is dropped, not reported.
@@ -1064,39 +1140,8 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
         .take(12)
         .filter_map(|r| {
             let (repo, num) = r.split_once('#')?;
-            let out = run_within(Command::new("gh")
-                .args([
-                    "pr",
-                    "view",
-                    num,
-                    "-R",
-                    repo,
-                    "--json",
-                    "number,title,headRefName,headRefOid,additions,deletions,state,isDraft,url,statusCheckRollup,reviewDecision",
-                ]), bridge::CLI_SECS)
-                .ok()?;
-            if !out.status.success() {
-                return None;
-            }
-            let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
-            let (mut pass, mut fail, mut pend) = (0, 0, 0);
-            let mut events = Vec::new();
-            if let Some(checks) = v["statusCheckRollup"].as_array() {
-                for c in checks {
-                    let verdict = c["conclusion"].as_str().or_else(|| c["state"].as_str()).unwrap_or("");
-                    match verdict {
-                        "SUCCESS" | "NEUTRAL" | "SKIPPED" => pass += 1,
-                        "FAILURE" | "ERROR" | "TIMED_OUT" | "CANCELLED" | "ACTION_REQUIRED" => {
-                            fail += 1;
-                            events.push(serde_json::json!([
-                                "check", v["headRefOid"], c["name"], c["context"],
-                                c["detailsUrl"], c["targetUrl"], c["completedAt"], c["createdAt"], verdict
-                            ]).to_string());
-                        },
-                        _ => pend += 1,
-                    }
-                }
-            }
+            let v = gh_view("pr", repo, num, "number,title,headRefName,headRefOid,additions,deletions,state,isDraft,url,statusCheckRollup,reviewDecision", bridge::CLI_SECS).ok()?;
+            let (pass, fail, pend, mut events) = check_events(&v);
             let mut threads = 0;
             let mut feedback_ok = false;
             let (owner, name) = repo.split_once('/').unwrap_or(("", ""));
@@ -1140,15 +1185,7 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
                     }
                 }
             }
-            let ci = if fail > 0 {
-                "failing"
-            } else if pend > 0 {
-                "pending"
-            } else if pass > 0 {
-                "passing"
-            } else {
-                "none"
-            };
+            let ci = check_word(pass, fail, pend);
             Some(serde_json::json!({
                 "key": r,
                 "repo": repo,
@@ -4753,6 +4790,7 @@ pub fn run() {
             worktree::new_worktree,
             worktree::worktree_branch,
             pr_meta,
+            link_preview,
             pr_auto_merge,
             pr_merge_plan,
             bridge::bridge_info,

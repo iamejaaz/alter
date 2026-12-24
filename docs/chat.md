@@ -10,7 +10,11 @@ Wide tables keep their horizontal position as a reply streams. Tab to a table an
 
 Prices such as $5 and $12.50 stay readable. Write inline equations like `$x^2$` with no space inside either dollar sign. Use `$$` on both sides for display math.
 
-Long chats open at the latest 80 entries. Choose **Show earlier messages** at the top to load another page without losing your place. Find in chat searches the full transcript. Returning to the bottom restores the compact view. Paging only changes what is drawn on screen.
+Point at a GitHub pull request or issue link in an answer, or move to it with Tab, to see a small card with its title, state, author and age. Pull requests also show changed lines and the check result. Press Escape, scroll or move away to close it. Alter asks GitHub through your `gh` sign in only when you point at a link, and keeps each answer for five minutes. Other links show their full address when you point at them.
+
+A web image in an answer shows as a link with its description. Click it to open the picture in your browser.
+
+Long chats open at the latest 80 entries. Choose **Show earlier messages** at the top to load another page without losing your place. Find in chat searches the full transcript. Screen readers can move from message to message by heading: **You** for yours and **Alter** or the session’s name for answers. Returning to the bottom restores the compact view. Paging only changes what is drawn on screen.
 
 When you scroll up to read an earlier part of a reply, use the down arrow above the message box to return to the latest message.
 
@@ -38,7 +42,7 @@ In **Settings → General → Text size**, choose Compact, Default, Large or Ext
 
 The left rail keeps the sidebar toggle, New chat, chat search, Routines, command palette and Settings available when the chat list is hidden. The rail stays visible in Routines, Skills and Settings. The top arrow or Escape returns to the chat you were reading. Hover or focus an icon for its label. Hiding the list preserves the scroll position. The search icon on the rail finds chats by title, and by the text of their messages, with the matching line shown beside the chat. Use Tab or Shift Tab to move within the command palette. Press Escape to close it.
 
-Long code blocks show the first 15 lines. Use **Show more** to expand the block and **Show less** to collapse it again. Use the **Preview** and **Code** tabs to switch views. The copy icon beside the close button copies the source in either view. Scripts written in the previewed page run inside its own closed frame. They cannot reach Alter, your files or the network, so files loaded from a web address are left out.
+Code is coloured when the block names its language. Long code blocks show the first 15 lines. Use **Show more** to expand the block and **Show less** to collapse it again. Use the **Preview** and **Code** tabs to switch views. The copy icon beside the close button copies the source in either view. Scripts written in the previewed page run inside its own closed frame. They cannot reach Alter, your files or the network, so files loaded from a web address are left out.
 
 Hover over a message or use Tab to focus a message action to see the local time. Point at the time for the full date. Older messages without a saved time stay blank. Hover over a message to copy its text. The copy icon sits beside the pencil on your messages. Code blocks have their own copy icon for the full snippet, including collapsed lines. A checkmark confirms the copy.
 

@@ -1,5 +1,6 @@
-import { memo, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { setupCopyIcon } from "./CopyButton";
+import { githubTarget } from "./LinkPreview";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
@@ -12,6 +13,24 @@ function tableText(table: HTMLTableElement) {
   return Array.from(table.rows, row =>
     Array.from(row.cells, cell => cell.innerText.replace(/[\t\r\n]+/g, " ").trim()).join("\t")
   ).join("\n");
+}
+
+function linkRemoteImage(img: HTMLImageElement) {
+  const src = (img.getAttribute("src") ?? "").trim().replace(/^\/\//, "https://");
+  if (!/^https?:\/\//i.test(src) || /^http:\/\/asset\.localhost\//i.test(src)) return;
+  const text = img.alt.trim() || src;
+  if (img.closest("a")) return img.replaceWith(text);
+  const link = img.ownerDocument.createElement("a");
+  link.href = src;
+  link.textContent = text;
+  img.replaceWith(link);
+}
+
+function nameLink(link: HTMLAnchorElement) {
+  const href = link.getAttribute("href")!;
+  const url = /^https?:/i.test(href) ? link.href : href;
+  if (githubTarget(url)) link.removeAttribute("title");
+  else link.title = link.title ? `${link.title}\n${url}` : url;
 }
 
 const parsed = new Map<string, string>();
@@ -27,6 +46,7 @@ function Block({ raw, links, heading, tail }: { raw: string; links: string; head
   const expanded = useRef<Set<number>>(new Set());
   const long = useRef<Set<number>>(new Set());
   const tableOffsets = useRef<number[]>([]);
+  const folds = useRef<Map<number, boolean>>(new Map());
 
   const html = useMemo(() => {
     const key = links + raw;
@@ -35,12 +55,16 @@ function Block({ raw, links, heading, tail }: { raw: string; links: string; head
     const lexer = new marked.Lexer();
     Object.assign(lexer.tokens.links, JSON.parse(links));
     const tokens = lexer.lex(raw);
-    const clean = DOMPurify.sanitize(marked.parser(tokens), {
+    const body = DOMPurify.sanitize(marked.parser(tokens), {
       USE_PROFILES: { html: true },
       FORBID_TAGS: ["style", "form", "button", "input", "select", "textarea", "dialog", "base", "link", "meta", "map", "area"],
       FORBID_ATTR: ["style", "autofocus", "contenteditable", "popover", "tabindex", "usemap"],
       ALLOW_DATA_ATTR: false,
-    });
+      RETURN_DOM: true,
+    }) as HTMLElement;
+    body.querySelectorAll("img").forEach(linkRemoteImage);
+    body.querySelectorAll<HTMLAnchorElement>("a[href]").forEach(nameLink);
+    const clean = body.innerHTML;
     if (tail) return clean;
     if (parsed.size >= 4000) parsed.delete(parsed.keys().next().value!);
     parsed.set(key, clean);
@@ -55,6 +79,10 @@ function Block({ raw, links, heading, tail }: { raw: string; links: string; head
       cell.classList.toggle("description-cell", text.length > 24);
       cell.classList.toggle("measurement", text.length <= 32 && /^[+−-]?[$€£₹]?[\d.,]+(?:\s?[a-zA-Z%µ]+)?$/.test(text));
     }
+    root.querySelectorAll("details").forEach((details, index) => {
+      details.open = folds.current.get(index) ?? details.open;
+      details.ontoggle = () => { folds.current.set(index, details.open); };
+    });
     const tables = root.querySelectorAll("table");
     tableOffsets.current.length = tables.length;
     tables.forEach((table, index) => {
@@ -106,7 +134,8 @@ function Block({ raw, links, heading, tail }: { raw: string; links: string; head
       const el = block as HTMLElement;
       if (el.dataset.highlighted) return;
       const given = el.className.match(/language-(\S+)/)?.[1] ?? "";
-      hljs.highlightElement(el);
+      if (given) hljs.highlightElement(el);
+      else el.classList.add("hljs");
       const pre = el.parentElement;
       if (!pre || pre.parentElement?.classList.contains("code-box")) return;
       const box = document.createElement("div");
@@ -154,7 +183,12 @@ const opening = /<details[\s>]/gi;
 const closing = /<\/details\s*>/gi;
 const detailsCount = (raw: string, tag: RegExp) => raw.replace(/<!--[\s\S]*?-->/g, "").match(tag)?.length ?? 0;
 
-function Markdown({ text, live }: { text: string; live?: boolean }) {
+function Markdown({ text: latest, live, onGrow }: { text: string; live?: boolean; onGrow?: () => void }) {
+  const drawn = useRef(latest);
+  const due = useRef(0);
+  const [tick, redraw] = useReducer((count: number) => count + 1, 0);
+  if (!live || performance.now() >= due.current || !latest.startsWith(drawn.current)) drawn.current = latest;
+  const text = drawn.current;
   const { blocks, links } = useMemo(() => {
     const tokens = marked.lexer(text);
     const blocks: { raw: string; heading: boolean }[] = [];
@@ -167,6 +201,16 @@ function Markdown({ text, live }: { text: string; live?: boolean }) {
     }
     return { blocks, links: JSON.stringify(tokens.links) };
   }, [text]);
+  useLayoutEffect(() => {
+    if (!live) return;
+    due.current = performance.now() + Math.min(1000, (blocks[blocks.length - 1]?.raw.length ?? 0) / 50);
+    onGrow?.();
+  }, [blocks]);
+  useEffect(() => {
+    if (text === latest) return;
+    const timer = setTimeout(redraw, due.current - performance.now());
+    return () => clearTimeout(timer);
+  }, [text, latest, tick]);
   return (
     <div className="prose-alter [&_pre]:text-[length:var(--type-meta)] [&_pre]:leading-[1.55] break-words [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-[var(--code-bg)] [&_pre]:p-3 [&_code]:font-mono [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-[var(--input)] [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-px [&_:not(pre)>code]:text-[0.86em] [&_a]:text-[var(--link)] [&_a]:underline [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:list-decimal [&_ol]:pl-6 [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:text-[1.0625rem] [&_h2]:font-semibold [&_h3]:text-[1rem] [&_h3]:font-semibold [&_table]:block [&_table]:overflow-x-auto [&_th]:border [&_th]:border-[var(--bd)] [&_th]:px-2 [&_th]:py-1 [&_td]:border [&_td]:border-[var(--bd)] [&_td]:px-2 [&_td]:py-1 [&_blockquote]:border-l-2 [&_blockquote]:border-[var(--bd)] [&_blockquote]:pl-3 [&_blockquote]:text-[var(--txt-dim)] [&_details]:my-2 [&_details]:rounded-lg [&_details]:border [&_details]:border-[var(--bd)] [&_details]:bg-[var(--panel)] [&_summary]:cursor-pointer [&_summary]:select-none [&_summary]:px-3 [&_summary]:py-1.5 [&_summary]:text-[0.8125rem] [&_summary]:text-[var(--txt-dim)] [&_summary]:marker:text-[var(--txt-faint)] [&_details[open]>summary]:border-b [&_details[open]>summary]:border-[var(--bd)] [&_details[open]>summary]:text-[var(--txt)] [&_details>*:not(summary)]:px-3 [&_details>*:not(summary)]:py-1">
       {blocks.map((block, index) => <MemoBlock key={index} raw={block.raw} links={links} heading={block.heading} tail={!!live && index === blocks.length - 1} />)}
