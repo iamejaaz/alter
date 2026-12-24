@@ -267,6 +267,9 @@ export function setSharedBrowser(on: boolean) {
 }
 
 const GIT = String.raw`\bgit\b(?:\s+(?:(?:-[cC]|--git-dir|--work-tree|--namespace)\s+(?:"[^"]*"|'[^']*'|\S+)|--?[\w-]+(?:=\S+)?))*\s+`;
+const ARG = String.raw`(?:"[^"]*"|'[^']*'|>&|[^;&|\n"'])`;
+const ARGS = ARG + "*";
+const GRAPHQL_READ = String.raw`\s+graphql\b${ARGS}\squery=["']?\s*(?:query\b|\{)(?![\s\S]*(?:\bmutation\b|=["']?@|--input\b))`;
 
 const DELETES = [
   /(?:^|[\s;&|(/])rm\s/,
@@ -285,7 +288,8 @@ const RISKY = [
   new RegExp(GIT + String.raw`(branch\b[^;&|\n]*\s-\w*D|stash\s+(drop|clear)|checkout\b[^;&|\n]*\s(-f\b|--\s|\.(\s|$))|restore\s+\S)`),
   /--force\b|\s-f\s.*\bpush\b/,
   /\bgh\s+(pr\s+(merge|close|comment|review|create|edit)|issue\s+(close|comment|create|edit|delete)|release|repo\s+(delete|edit|rename)|workflow\s+run|secret)\b/i,
-  /\bgh\s+api\b(?![^;&|\n]*\s(-X\s*|--method[=\s]+)GET\b)[^;&|\n]*\s(-X|--method\b|-f\b|--field\b|--raw-field\b|--input\b)/i,
+  new RegExp(String.raw`\bgh\s+api\b${ARGS}\s(-X|--method\b)(?!["'=\s]*GET\b)`),
+  new RegExp(String.raw`\bgh\s+api\b(?!(?:(?!\s#)${ARG})*\s(-X|--method\b)["'=\s]*GET\b)(?!${GRAPHQL_READ})${ARGS}\s(-[fF]|--(raw-)?field\b|--input\b)`),
   /\bdrop\s+(database|table|schema)\b|\btruncate\s+table\b/i,
   /\bbench\s+.*\b(drop-site|reinstall|restore|--force)\b/,
   /\b(mkfs|diskutil\s+erase|shutdown|reboot|halt)\b|\bdd\s+if=/,
