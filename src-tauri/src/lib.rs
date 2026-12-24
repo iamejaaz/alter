@@ -415,6 +415,31 @@ impl CodexThread {
     }
 }
 
+fn only_finished_commands(lines: &mut tokio::sync::mpsc::UnboundedReceiver<String>) -> bool {
+    while let Ok(line) = lines.try_recv() {
+        let ended = serde_json::from_str::<serde_json::Value>(&line)
+            .is_ok_and(|v| v["type"] == "command_lifecycle" && matches!(v["state"].as_str(), Some("completed" | "cancelled")));
+        if !ended {
+            return false;
+        }
+    }
+    true
+}
+
+#[test]
+fn claude_stays_open_after_a_finished_command_only() {
+    for (lines, open) in [
+        (vec![], true),
+        (vec![r#"{"type":"command_lifecycle","state":"completed"}"#, r#"{"type":"command_lifecycle","state":"cancelled"}"#], true),
+        (vec![r#"{"type":"command_lifecycle","state":"completed"}"#, r#"{"type":"command_lifecycle","state":"started"}"#], false),
+        (vec![r#"{"type":"system","subtype":"init"}"#], false),
+    ] {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        lines.iter().for_each(|line| tx.send(line.to_string()).unwrap());
+        assert_eq!(only_finished_commands(&mut rx), open, "{lines:?}");
+    }
+}
+
 fn read_lines(stdout: tokio::process::ChildStdout) -> tokio::sync::mpsc::UnboundedReceiver<String> {
     use tokio::io::{AsyncBufReadExt, BufReader};
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
@@ -3275,7 +3300,7 @@ async fn run_claude<R: tauri::Runtime>(
     let reuse = match guard.as_mut() {
         Some(p) => {
             let alive = matches!(p.child.try_wait(), Ok(None));
-            alive && p.rx.is_empty() && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
+            alive && only_finished_commands(&mut p.rx) && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
                 && p.model == model && p.cwd == cwd && p.effort == effort && p.perm == perm && p.mcp == mcp_key && p.api_key == api_key && p.alter_profile == alter_profile
                 && !(p.untrusted && trusted_now(&cwd))
         }
@@ -3581,7 +3606,7 @@ async fn run_claude<R: tauri::Runtime>(
         }
     }
     if let Some(p) = guard.as_mut() {
-        if !turn.can_reuse(interrupted_at.is_some(), !p.rx.is_empty()) {
+        if !turn.can_reuse(interrupted_at.is_some(), !only_finished_commands(&mut p.rx)) {
             close_claude(&mut guard).await;
         } else if let Some(id) = turn.session_id {
             p.session_id = Some(id);
