@@ -5,9 +5,11 @@ One desktop workspace for every coding agent. Run Claude Code, Codex and any Ope
 > [!IMPORTANT]
 > **[Download Alter](https://alter.frappe.page)** for macOS, Windows and Linux. Free and open source. Your keys stay on your device.
 
+https://github.com/user-attachments/assets/2a00feba-b05f-4fdf-9a85-7f31a92e62bf
+
 ![Alter showing a Claude Code chat with a code change and a table of search times](docs/screenshot.png)
 
-*These screenshots use fictional project data.*
+*The video and screenshots use fictional project data.*
 
 Alter is a native desktop app built on Tauri, so it is a few MB and light on memory. With it you can:
 
