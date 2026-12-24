@@ -304,13 +304,15 @@ export const splitFacts = (summary: string) => {
     facts: parts.flatMap(([list]) => list.split("\n")).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(Boolean) };
 };
 
-const wordsOf = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu));
+const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+
+const repeats = (older: string[], newer: string[]) => newer.reduce((at, word) => word === older[at] ? at + 1 : at, 0) === older.length;
 
 export function keepFacts(facts: string[], messages: Message[], room = 20000): string[] {
   const kept = (messages.filter(m => m.summary).pop()?.facts ?? []).map(fact => ({ fact, words: wordsOf(fact) }));
   for (const fact of facts) {
     const words = wordsOf(fact);
-    kept.splice(0, kept.length, ...kept.filter(k => [...k.words].some(word => !words.has(word))), { fact, words });
+    kept.splice(0, kept.length, ...kept.filter(k => !repeats(k.words, words)), { fact, words });
   }
   let over = kept.reduce((n, k) => n + k.fact.length + 3, -room);
   const dropped = new Set([...kept].sort((a, b) => b.fact.length - a.fact.length).filter(k => over > 0 && (over -= k.fact.length + 3, true)));

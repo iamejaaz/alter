@@ -22,7 +22,7 @@ function provider(events = []) {
   return api;
 }
 
-const { localTurnContext, localHistory, localUsage, taskState, withoutTaskState, buildHistory, searchChat, splitFacts } = provider();
+const { localTurnContext, localHistory, localUsage, taskState, withoutTaskState, buildHistory, searchChat, splitFacts, keepFacts } = provider();
 const user = content => ({ role: "user", content });
 const assistant = content => ({ role: "assistant", content });
 const start = ["Inspect", [], null, "id"];
@@ -178,4 +178,9 @@ test("search_chat reads attached files, quotes, long lines and other scripts", (
   assert.match(searchChat([user("Go"), step(JSON.stringify(services))], "payments service port"), /"payments","port":9120/);
   assert.match(searchChat([user("Go"), step("लॉगिन सेवा का पोर्ट 8123 है")], "लॉगिन पोर्ट"), /8123/);
   assert.match(searchChat([user("Go"), step("登录服务的端口是 8123")], "登录服务端口"), /8123/);
+});
+
+test("facts with the same words in another order are both kept, a repeated one is not", () => {
+  const facts = ["worker is 10.0.0.1", "worker is 10.0.1.0", "port 80"];
+  assert.deepEqual(keepFacts(["port 80 is for web"], [{ ...assistant(""), summary: "Goal", facts }]), [...facts.slice(0, 2), "port 80 is for web"]);
 });
