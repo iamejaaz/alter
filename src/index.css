@@ -557,6 +557,11 @@ textarea.composer-text {
   margin-block-start: 0.5rem;
 }
 
+.prose-alter .katex-display {
+  overflow: auto hidden;
+  padding-block: 0.25rem;
+}
+
 .prose-alter :not(pre) > code {
   line-height: inherit;
 }
