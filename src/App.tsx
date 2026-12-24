@@ -3037,16 +3037,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             problems.push(`${f.name} isn’t a text file. Attach text, a PDF or an image instead.`);
             continue;
           }
+          if (pdf && f.size > 50_000_000) {
+            problems.push(`${f.name} is too large (max 50 MB for a PDF).`);
+            continue;
+          }
+          const limit = 200_000;
+          const part = pdf ? f : f.slice(0, 4 * limit);
           const { text, excerpt } = pdf ? await extractPdfText(f)
-            : { text: utf16 ? new TextDecoder(utf16).decode(await f.arrayBuffer()) : await f.text(), excerpt: undefined };
+            : { text: new TextDecoder(utf16 || "utf-8").decode(await part.arrayBuffer(), { stream: true }), excerpt: undefined };
           if (pdf && !text.trim()) {
             problems.push(`No readable text in ${f.name}. Attach screenshots of the pages instead.`);
             continue;
           }
-          const limit = 200_000;
           next.push({
             id: newId(), kind: "text", name: f.name, text: text.slice(0, limit),
-            excerpt: text.length > limit ? "First 200,000 characters only" : excerpt,
+            excerpt: text.length > limit || f.size > part.size ? "First 200,000 characters only" : excerpt,
           });
         } catch {
           problems.push(`Could not read ${f.name}.`);
