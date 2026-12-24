@@ -610,7 +610,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const last = messages[messages.length - 1];
         const end = last?.role === "assistant" && !last.content ? messages.length - 1 : messages.length;
         const step = messages[end - 1];
-        if (ask.engine === "local" && step?.role === "tool" && !step.tool_calls) messages[end - 1] = { ...step, content: `${step.content}\n${lines}` };
+        if (ask.engine === "local" && step?.role === "tool") messages[end - 1] = { ...step, content: `${step.content}\n${lines}` };
         else messages.splice(end, 0, { role: "tool", content: lines });
         return { ...c, messages };
       });
@@ -2660,6 +2660,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             const conv = convsRef.current.find((c) => c.id === convId);
             if (!conv?.muted) void invoke("notify", { title: conv?.title || "Alter", body: "Needs your permission to continue." }).catch(() => {});
           });
+        const saveResults = (running?: typeof result.toolCalls[number]) => {
+          const results = [...toolResults, ...(running ? [{ id: running.id, name: running.function.name,
+            output: "No result was saved because the app closed. This may have run fully or partly. Check before running it again." }] : [])];
+          updateConversation(convId!, c => {
+            const at = c.messages.map(m => m.role).lastIndexOf("tool");
+            return { ...c, messages: c.messages.map((m, i) => i === at ? { ...m, tool_calls: result.toolCalls.filter(tc => results.some(r => r.id === tc.id)), toolResults: results } : m) };
+          });
+        };
         for (const tc of result.toolCalls) {
           let args: Record<string, unknown> = {};
           try {
@@ -2672,6 +2680,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }
           if (controller.signal.aborted || interruptsRef.current[convId]) break;
           stepCount++;
+          saveResults(tc);
           if (tc.function.name.startsWith("browser_")) showBrowser();
           progress(describeToolCall(tc.function.name, tc.function.arguments), true);
           let output: string;
@@ -2728,21 +2737,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           repeats = observation === previousCall ? repeats + 1 : 0;
           previousCall = observation;
         }
-        // Keep the real calls + outputs on the step message so later turns (and a
-        // turn after an interrupt) know what the tools returned, not just their labels.
-        if (toolResults.length) {
-          const calls = result.toolCalls.filter((tc) => toolResults.some((r) => r.id === tc.id));
-          updateConversation(convId, (c) => {
-            const msgs = [...c.messages];
-            for (let i = msgs.length - 1; i >= 0; i--) {
-              if (msgs[i].role === "tool" && !msgs[i].tool_calls) {
-                msgs[i] = { ...msgs[i], tool_calls: calls, toolResults };
-                break;
-              }
-            }
-            return { ...c, messages: msgs };
-          });
-        }
+        saveResults();
         if (repeats >= 3) {
           repeats = 0;
           payload.push({
