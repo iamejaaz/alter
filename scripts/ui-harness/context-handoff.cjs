@@ -30,11 +30,22 @@ const assert = require("node:assert/strict");
       ];
       const replay = { [command]: [
         response("first", "Context marker.", 95000), response("second", "Context restored.", 1000), response("second", "Session reused.", 1100),
+        codex ? [
+          event({ type: "alter_thread", thread_id: "second" }),
+          event({ method: "item/started", params: { item: { type: "contextCompaction", id: "c" } } }),
+          [1500, JSON.stringify({ method: "turn/completed", params: { turn: { status: "completed" } } })],
+        ] : [
+          event({ type: "system", subtype: "status", status: "compacting", session_id: "second" }),
+          [1500, JSON.stringify({ type: "system", subtype: "compact_boundary", compact_metadata: { post_tokens: 900 } })],
+          event({ type: "result", result: "", session_id: "second" }),
+        ],
+        response("second", "Queue delivered.", 1200),
       ] };
       await page.route("**/@harness/boot.js", async route => {
         const res = await route.fetch();
         const body = (await res.text()).replace("const CHATS =", `
           window.calls = [];
+          window.states = [];
           window.__HARNESS_REPLAY__ = ${JSON.stringify(replay)};
           const settings = JSON.parse(localStorage.getItem("alter.settings"));
           settings.connections.push({ id: "cx", baseUrl: "codex://local", name: "Codex", model: "codex", apiKey: "" });
@@ -42,6 +53,7 @@ const assert = require("node:assert/strict");
           if (${codex}) Object.assign(window.__HARNESS_CHATS__[1], {connectionId:"cx",model:"codex"});
           const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
+          if (cmd === "set_task_state") window.states.push(args.text);
           if (cmd === "${command}") window.calls.push({session:args.sessionId,prompt:args.prompt});`);
         await route.fulfill({ response: res, body });
       });
@@ -62,8 +74,20 @@ const assert = require("node:assert/strict");
       assert.equal(calls.length, 3);
       assert.deepEqual(calls[1], { session:"first", prompt:"Recall the milestone." });
       assert.deepEqual(calls[2], { session:"second", prompt:"Keep working." });
+      await box.fill("/compact");
+      await box.press("Enter");
+      await page.getByRole("status").filter({ hasText: "Compacting context" }).waitFor();
+      await box.fill("Send the report.");
+      await box.press("Enter");
+      await page.waitForFunction(() => window.states.at(-1).includes("- Send the report."));
+      await page.getByText("Queue delivered.", {exact:true}).waitFor();
+      const [compact, queued, ...extra] = (await page.evaluate(() => window.calls)).slice(3);
+      assert.deepEqual([compact, queued, extra], [{ session:"second", prompt:"/compact" }, { session:"second", prompt:"Send the report." }, []]);
+      await page.waitForFunction(() => window.states.at(-1) === "");
+      assert.equal(await page.getByText("/compact", {exact:true}).count(), 0);
+      assert.equal(await page.getByText(/Task state kept by Alter/).count(), 0);
       assert.deepEqual(errors, []);
-      console.log(command, "kept its nearly full session");
+      console.log(command, "kept its nearly full session, also through /compact");
       await page.close();
     }
   } finally {

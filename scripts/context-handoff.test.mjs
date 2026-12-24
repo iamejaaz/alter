@@ -52,6 +52,17 @@ test("Claude uses the latest parent message with cache tokens, not the bill for 
   assert.equal(result.capacity, 200000);
 });
 
+test("Claude reports the size left after /compact and accepts its empty answer", async () => {
+  const result = await provider([
+    { type: "system", subtype: "status", status: "compacting" },
+    { type: "system", subtype: "status", status: null },
+    { type: "system", subtype: "compact_boundary", compact_metadata: { pre_tokens: 45194, post_tokens: 15881 } },
+    { type: "result", subtype: "success", result: "", session_id: "session", usage: { input_tokens: 0, output_tokens: 0 } },
+  ]).claudeCodeChat("/compact", ...start.slice(1), ...args);
+  assert.equal(result.content, "");
+  assert.equal(result.tokens, 15881);
+});
+
 test("Codex records current usage and window for the matching thread only", async () => {
   const reading = (threadId, totalTokens) => ({
     method: "thread/tokenUsage/updated", params: { threadId, tokenUsage: {

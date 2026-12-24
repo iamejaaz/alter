@@ -174,9 +174,9 @@ When Claude Code or Codex reports context compaction, the chat shows “Compacti
 
 After each compaction, Alter gives the agent one short note with what could be lost: the original request, the plan steps still open and your messages still waiting. Claude Code keeps its own plan and Codex keeps your messages, so those parts are left out there. The note is not shown in the chat and is not sent after Stop.
 
-Wait for the current turn to finish before using `/compact`. If you send a new message while a summary is being prepared, Alter keeps the new conversation intact and discards the outdated summary.
+Wait for the current turn to finish before using `/compact`. In a chat with a Claude Code or Codex session, `/compact` runs the provider's own compaction and the chat continues in the same session. A message you send meanwhile waits in the queue. **Stop** cancels it.
 
-`/compact` asks the chat's own connection to summarize the chat (goal, decisions, facts with paths, what changed, what is open), adds the summary to the chat, and starts a fresh Claude Code session. The next turn starts from that summary. Summaries include recent tool evidence, such as test failures and plan updates. On Codex no summary is written. Alter starts a fresh Codex session with recent messages from the chat and says when older or longer text was left out.
+Without a saved session, or when the provider can no longer open it, Alter starts fresh from its own summary. The chat's connection writes the summary (goal, decisions, facts with paths, what changed, what is open), including recent tool evidence such as test failures. On Codex no summary is written. Alter uses recent messages from the chat and says when older or longer text was left out. If you send a new message while this summary is being prepared, Alter keeps the new conversation intact and discards the outdated summary.
 
 HTTP chats compact on their own: when the history passes 70% of the model's context window, Alter summarizes the earlier part before sending, and only the summary and the newer messages go to the model.
 

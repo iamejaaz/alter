@@ -95,6 +95,12 @@ function report(provider, dir) {
   const compactions = log.filter(e => out(codex
     ? m => m.method === "item/started" && m.params.item.type === "contextCompaction"
     : m => m.type === "system" && m.subtype === "compact_boundary")(e)).length;
+  const session = turn => mark("ended", turn).session;
+  const kept = session("recall") === session("next");
+  const recall = mark("turn", "recall").at;
+  const answer = log.filter(e => e.at >= recall).filter(out(codex
+    ? m => m.method === "item/completed" && m.params.item.type === "agentMessage"
+    : m => m.type === "result")).map(e => codex ? e.msg.params.item.text : e.msg.result)[0];
   const notes = log.filter(e => e.dir === "in" && JSON.stringify(e.msg).includes("KESTREL")).length;
   const errors = log.filter(e => e.alter?.error).map(e => `${e.alter.ended}: ${e.alter.error}`);
   const s = ms => ms === undefined || Number.isNaN(ms) ? "not seen" : (ms / 1000).toFixed(2) + " s";
@@ -106,15 +112,16 @@ function report(provider, dir) {
   console.log(`  First task finished: ${steps ? "yes" : "no"}, follow-ups done: ${extras} of 3`);
 
   console.log(`  Compactions: ${compactions}, notes sent after them: ${notes}`);
+  console.log(`  Session kept after /compact: ${kept ? "yes" : "no"}, asked from memory: ${answer?.replace(/\s*\n\s*/g, " ")}`);
 
   const started = since(next, e => e.dir === "start");
   const request = method => since(next, e => e.dir === "in" && e.msg.method === method);
-  const answer = req => req && since(req.at, out(m => m.id === req.msg.id && !m.method));
+  const reply = req => req && since(req.at, out(m => m.id === req.msg.id && !m.method));
   const model = since(next, out(m => codex
     ? /^item\/(agentMessage|reasoning)\//.test(m.method) || (m.method === "item/started" && m.params.item.type !== "userMessage")
     : m.type === "assistant" || m.type === "stream_event"));
   const resume = request("thread/resume");
-  const resumed = answer(resume);
+  const resumed = reply(resume);
   const start = request("turn/start");
   const prompt = start && since(start.at, out(m => m.method === "item/completed" && m.params.item.type === "userMessage"));
   const parts = codex && started ? [
@@ -122,7 +129,7 @@ function report(provider, dir) {
   ] : [started ? "new process" : "same process"];
   console.log(`  Next message to first model event: ${s(model?.at - next)} (${parts.join(", ")})`);
   for (const error of errors) console.log(`  Error in ${error}`);
-  return inTurn.length === 3 && order === "123" && !turns && !processes && steps && extras === 3 && notes === compactions && !errors.length;
+  return inTurn.length === 3 && order === "123" && !turns && !processes && steps && extras === 3 && notes === compactions && kept && !errors.length;
 }
 
 async function agent(name, args) {
@@ -188,6 +195,12 @@ async function agent(name, args) {
     for (;;) {
       if (!waiting.length) await new Promise(done => { wake = done; });
       say({ type: "system", subtype: "init", session_id: session });
+      if (waiting[0].message.content[0].text === "/compact") {
+        waiting.shift();
+        await compact();
+        say({ type: "result", subtype: "success", is_error: false, result: "", session_id: session });
+        continue;
+      }
       await work(read(waiting.shift()), (command, n, done) => say(done
         ? { type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "tool-" + n, content: "" }] } }
         : { type: "assistant", parent_tool_use_id: null, message: { role: "assistant", content: [{ type: "tool_use", id: "tool-" + n, name: "Bash", input: { command } }] } }), read);
@@ -226,6 +239,13 @@ async function agent(name, args) {
       item("completed", { type: "agentMessage", id: "answer", text: "done" });
       busy = false;
       say({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
+    } else if (m.method === "thread/compact/start") {
+      busy = "turn-compact";
+      ok({});
+      say({ method: "turn/started", params: { threadId, turn: { id: busy } } });
+      await compact();
+      say({ method: "turn/completed", params: { threadId, turn: { id: busy, status: "completed" } } });
+      busy = false;
     } else if (m.id !== undefined && m.method) ok({});
   }).on("close", () => process.exit(0));
 }

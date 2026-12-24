@@ -1238,6 +1238,7 @@ export async function claudeCodeChat(
           onProgress?.("Compacting context");
           return;
         }
+        if (ev.subtype === "compact_boundary") tokens = ev.compact_metadata?.post_tokens ?? tokens;
         if (compacting && (ev.subtype === "compact_boundary" || (ev.subtype === "status" && ev.status === null))) {
           compacting = false;
           onProgress?.("Thinking");
@@ -1507,7 +1508,7 @@ export async function claudeCodeChat(
     smoother.finish();
   }
   if (failure && !signal.aborted && !interrupted) throw new Error(failure);
-  if (!interrupted && !signal.aborted && !streamed.trim() && !result.trim()) {
+  if (prompt !== "/compact" && !interrupted && !signal.aborted && !streamed.trim() && !result.trim()) {
     throw new Error("Claude Code ended without an answer. Check the last steps before trying again.");
   }
   return { content: streamed.trim() ? streamed : result, sessionId: sid, costUsd, tokens, capacity, interrupted, limitMessage };

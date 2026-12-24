@@ -76,7 +76,7 @@ impl Chat {
         } else {
             claude_code(app, prompt, folder, chat, run_id, session, model, effort, Some("bypassPermissions".into()), None, None, None, None, None, channel).await
         };
-        note(&self.log, json!({ "ended": run, "error": result.err() }));
+        note(&self.log, json!({ "ended": run, "error": result.err(), "session": *self.session.lock().unwrap() }));
     }
 
     async fn follow_up(&self, id: &str, text: String) -> bool {
@@ -119,6 +119,8 @@ async fn drive() {
         chat.turn(&format!("queued-{}", i + 1), ask(i + 1)).await;
     }
     chat.turn("next", "Reply with the word ready.".into()).await;
+    chat.turn("compact", "/compact".into()).await;
+    chat.turn("recall", "Without tools, in at most 3 short lines: what was my first request in this chat, is it finished, and which of my messages are still waiting?".into()).await;
     chat.app.state::<ClaudeState>().close("check").await;
 }
 

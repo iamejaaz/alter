@@ -146,6 +146,7 @@ function useSavedUsage(name: string) {
 
 type TurnOutcome = "finished" | "stopped" | "limited" | "failed";
 
+const claudeModes = { auto: "bypassPermissions", ask: "default", plan: "plan", chat: "chat" };
 const modeLabels = { auto: "Auto", ask: "Ask first", plan: "Plan", chat: "Chat only" };
 
 const RUNS_KEPT = 50;
@@ -2417,9 +2418,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           settings.model,
           settings.effort ?? null,
           // Map Alter's mode to Claude Code's permission mode.
-          { auto: "bypassPermissions", ask: "default", plan: "plan", chat: "chat" }[
-            settings.mode ?? "auto"
-          ],
+          claudeModes[settings.mode ?? "auto"],
           writeDelta,
           writeStep,
           controller.signal,
@@ -3670,6 +3669,49 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     content: `${heading}\n\n${summary}`,
     summary: state ? `${summary}\n\n${state}` : summary,
   });
+  const compactSession = async (c: Conversation): Promise<boolean> => {
+    const id = c.id;
+    const s = settingsFor(id);
+    const codex = isCodexUrl(s.baseUrl);
+    const conn = s.connections?.find(k => k.id === s.activeConnectionId);
+    const alterProfile = !!conn?.alterProfile && !conn.apiKey;
+    const session = isLocalAgentUrl(s.baseUrl) ? localSession(c, codex, alterProfile) : null;
+    if (!session) return false;
+    const controller = new AbortController();
+    const runId = newId();
+    abortsRef.current[id] = controller;
+    interruptsRef.current[id] = false;
+    runningProviders.current[id] = { id: runId, codex };
+    setConvInfo(id, "");
+    setStreamingIds(ids => [...ids, id]);
+    setJobs(j => ({ ...j, [id]: { since: Date.now(), step: "Compacting context" } }));
+    const ignore = () => {};
+    const folder = c.folder ?? null;
+    try {
+      const r = codex
+        ? await codexChat("/compact", [], folder, id, runId, session, s.model, s.effort ?? null, s.mode ?? "auto", ignore, ignore, controller.signal,
+          undefined, undefined, undefined, undefined, undefined, c.bridge?.room, undefined, undefined, false, alterProfile)
+        : await claudeCodeChat("/compact", [], folder, id, session, s.model, s.effort ?? null, claudeModes[s.mode ?? "auto"], ignore, ignore, controller.signal,
+          sid => updateConversation(id, x => ({ ...x, claudeSessionId: sid })), undefined, undefined, undefined, conn?.apiKey, undefined, c.bridge?.room, undefined, undefined, runId, false, alterProfile);
+      const stopped = r.interrupted || controller.signal.aborted || interruptsRef.current[id];
+      if (!stopped && !r.content) updateConversation(id, x => ({ ...x, lastTokens: r.tokens ?? undefined }));
+      setConvInfo(id, stopped ? "Compacting stopped." : r.content || "Context compacted. This chat continues in the same session.");
+      return true;
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      if (controller.signal.aborted || interruptsRef.current[id]) setConvInfo(id, "Compacting stopped.");
+      else if (/could not resume|could not find this saved session|context window|too long/i.test(reason)) return false;
+      else setConvInfo(id, `Compact failed: ${errText(e).slice(0, 200)}`);
+      return true;
+    } finally {
+      receipts.current.set(id, runId);
+      delete abortsRef.current[id];
+      delete runningProviders.current[id];
+      setStreamingIds(ids => ids.filter(x => x !== id));
+      setJobs(({ [id]: _, ...rest }) => rest);
+      updateConversation(id, x => ({ ...x }));
+    }
+  };
   const compactChat = async () => {
     if (!active) return setInfo("Nothing to compact yet.");
     const id = active.id;
@@ -3678,6 +3720,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return;
     }
     const codex = isCodexUrl(settingsFor(id).baseUrl);
+    if (await compactSession(active)) return;
     if (!codex) setConvInfo(id, "Compacting context · This can take a few minutes");
     try {
       const summary = await summarizeChat(active);
@@ -3711,7 +3754,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { cmd: "/handoff", desc: "Hand a task to a background chat (task only)", run: () => setInput("/handoff ") },
     { cmd: "/handoff-full", desc: "Hand a task to a background chat with this conversation", run: () => setInput("/handoff-full ") },
     { cmd: "/usage", desc: "See limits and reset times for this connection", run: () => setShowUsage("chat") },
-    { cmd: "/compact", desc: isCodexUrl(settings.baseUrl) ? "Start a fresh Codex session with recent messages" : "Summarize this chat and continue from the summary", run: () => void compactChat() },
+    { cmd: "/compact", desc: "Summarize this chat and continue from the summary", run: () => void compactChat() },
     { cmd: "/auto", desc: "Auto: act freely, ask only before risky or outward actions", run: () => applyMode("auto") },
     { cmd: "/ask", desc: "Ask before every action", run: () => applyMode("ask") },
     { cmd: "/plan", desc: "Plan only, no actions", run: () => applyMode("plan") },

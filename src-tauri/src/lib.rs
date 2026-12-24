@@ -1965,6 +1965,7 @@ async fn run_codex<R: tauri::Runtime>(
         _ => "high",
     });
 
+    let compact = prompt == "/compact" && session_id.as_ref().is_some_and(|id| !id.is_empty());
     let mut input = vec![serde_json::json!({ "type": "text", "text": prompt })];
     let mut temp_images = Vec::new();
     for img in images.unwrap_or_default() {
@@ -2059,7 +2060,12 @@ async fn run_codex<R: tauri::Runtime>(
         if stop.stopped() {
             return Ok(false);
         }
-        codex_send(&mut stdin, serde_json::json!({ "id": 4, "method": "turn/start", "params": turn })).await?;
+        let start = if compact {
+            serde_json::json!({ "id": 4, "method": "thread/compact/start", "params": { "threadId": thread_id } })
+        } else {
+            serde_json::json!({ "id": 4, "method": "turn/start", "params": turn })
+        };
+        codex_send(&mut stdin, start).await?;
 
         let mut turn_id: Option<String> = None;
         let mut last_signal: Option<(&str, std::time::Instant)> = None;
@@ -2160,9 +2166,13 @@ async fn run_codex<R: tauri::Runtime>(
             if method.starts_with("mcpServer/") || (method.starts_with("account/") && method != "account/rateLimits/updated") {
                 continue;
             }
-            if interrupt_sent.is_none() && !stop.stopped() && task_state::codex_compacting(&v, &thread_id) {
+            let compacted = if compact { method == "turn/completed" && v["params"]["turn"]["status"] == "completed" } else { task_state::codex_compacting(&v, &thread_id) };
+            if compacted && interrupt_sent.is_none() && !stop.stopped() {
                 if let Some(note) = states.codex_note(&conv_id, &thread_id) {
                     codex_send(&mut stdin, note).await?;
+                    if compact {
+                        let _ = codex_result(&mut lines, 0, &stop).await;
+                    }
                 }
             }
             if method == "turn/completed" {
@@ -3298,7 +3308,7 @@ async fn run_claude<R: tauri::Runtime>(
     const INTERRUPT_GRACE_SECS: u64 = 8;
     let mut last_output = std::time::Instant::now();
     let mut interrupted_at: Option<std::time::Instant> = None;
-    let mut turn = ClaudeTurn { initial_uuid: Some(initial_uuid), ..ClaudeTurn::default() };
+    let mut turn = ClaudeTurn { initial_uuid: (prompt != "/compact").then_some(initial_uuid), ..ClaudeTurn::default() };
     let mut inbox = procs.inbox(&conv_id, run_id.clone());
     loop {
         if stop.stopped() {
