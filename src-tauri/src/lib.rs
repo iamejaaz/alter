@@ -1662,8 +1662,15 @@ async fn codex_send(stdin: &mut tokio::process::ChildStdin, msg: serde_json::Val
     use tokio::io::AsyncWriteExt;
     let mut line = msg.to_string();
     line.push('\n');
-    stdin.write_all(line.as_bytes()).await.map_err(|_| "Codex closed unexpectedly.".to_string())?;
-    stdin.flush().await.map_err(|_| "Codex closed unexpectedly.".to_string())
+    let write = async {
+        stdin.write_all(line.as_bytes()).await?;
+        stdin.flush().await
+    };
+    match tokio::time::timeout(std::time::Duration::from_secs(10), write).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(_)) => Err("Codex closed unexpectedly.".to_string()),
+        Err(_) => Err("Codex did not accept the request in time.".to_string()),
+    }
 }
 
 async fn codex_result(lines: &mut CodexLines, id: u64, cancel: &LocalTurnCancel<'_>) -> Result<serde_json::Value, String> {
@@ -3035,9 +3042,33 @@ async fn run_claude(
             close_claude(&mut guard).await;
             return Ok(true);
         }
-        if p.stdin.write_all(msg.as_bytes()).await.is_err() || p.stdin.flush().await.is_err() {
+        let sent = {
+            let write = async {
+                p.stdin.write_all(msg.as_bytes()).await?;
+                p.stdin.flush().await
+            };
+            tokio::pin!(write);
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+            loop {
+                tokio::select! {
+                    result = &mut write => break Some(result.is_ok()),
+                    _ = tokio::time::sleep(std::time::Duration::from_millis(100)) => {
+                        if stop.stopped() {
+                            break None;
+                        }
+                        if tokio::time::Instant::now() > deadline {
+                            break Some(false);
+                        }
+                    }
+                }
+            }
+        };
+        if sent != Some(true) {
             close_claude(&mut guard).await;
-            return Err("Claude Code process closed — try again.".to_string());
+            return match sent {
+                None => Ok(true),
+                Some(_) => Err("Claude Code process closed — try again.".to_string()),
+            };
         }
     }
 
@@ -3061,8 +3092,10 @@ async fn run_claude(
                     .map(|d| d.as_millis())
                     .unwrap_or(0)
             );
-            let _ = p.stdin.write_all(req.as_bytes()).await;
-            let _ = p.stdin.flush().await;
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                let _ = p.stdin.write_all(req.as_bytes()).await;
+                let _ = p.stdin.flush().await;
+            }).await;
             interrupted_at = Some(std::time::Instant::now());
             turn.pending = None;
             turn.backlog.clear();
@@ -3101,7 +3134,11 @@ async fn run_claude(
         }
         for mut reply in replies.take(&conv_id) {
             reply.push('\n');
-            if p.stdin.write_all(reply.as_bytes()).await.is_err() || p.stdin.flush().await.is_err() {
+            let write = async {
+                p.stdin.write_all(reply.as_bytes()).await?;
+                p.stdin.flush().await
+            };
+            if !matches!(tokio::time::timeout(std::time::Duration::from_secs(5), write).await, Ok(Ok(()))) {
                 close_claude(&mut guard).await;
                 return Err("Claude Code closed before receiving your answer. Please retry.".into());
             }
