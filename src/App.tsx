@@ -2596,12 +2596,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (result.toolCalls.length === 0 || controller.signal.aborted) {
           const open = plan.some((p) => p.status === "pending" || p.status === "in_progress");
           const reason = continuation(result.content, result.finishReason, useTools, open);
-          if (!controller.signal.aborted && reason && nudges < (reason === "empty" ? 1 : 3)) {
+          if (!controller.signal.aborted && reason && nudges < (reason === "empty" || reason === "plan" ? 1 : 3)) {
             nudges++;
             if (result.content) payload.push({ role: "assistant", content: result.content });
             payload.push({ role: "user", content: reason === "length"
               ? "Your response reached the output limit. Continue from the last sentence without repeating earlier text."
-              : "Resume the original task from the latest results. Take the next authorized step if work remains. If finished, give the verified outcome. Stop for missing permissions, decisions or blockers. Do not repeat completed actions." });
+              : "Resume the original task from the latest results. Take the next authorized step if work remains. If finished, mark the done steps with update_plan and give the verified outcome. Stop for missing permissions, decisions or blockers. Do not repeat completed actions." });
             updateConversation(convId, (c) => ({
               ...c,
               messages: [...c.messages.slice(0, -1), ...(result.content ? [assistantMessage(result.content)] : []), { role: "assistant", content: "" } as Message],
@@ -2610,7 +2610,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }
           full = result.content;
           finished = true;
-          if (reason && !controller.signal.aborted)
+          if (reason && reason !== "plan" && !controller.signal.aborted)
             setConvInfo(convId, reason === "length" ? "Paused at the model’s output limit." : "Paused because the model stopped making progress.");
           break;
         }
@@ -2728,7 +2728,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           payload.push({
             role: "user",
             content:
-              "Give a short progress update with evidence and the next action. Continue the requested work. If repeated checks produce the same result, change approach or wait between polls. Ask only if a real blocker needs user input.",
+              "The last calls gave the same result each time. Continue the requested work with a different approach, or wait between polls. Ask only if a real blocker needs user input.",
           });
         }
         if (interruptsRef.current[convId]) {
