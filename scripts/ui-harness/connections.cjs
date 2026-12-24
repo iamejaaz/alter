@@ -231,7 +231,7 @@ const assert = require("node:assert/strict");
     assert.deepEqual(cancellations, [probes[2].id, probes[3].id]);
     for (const probe of probes) {
       assert.equal(probe.url, base + "/chat/completions");
-      assert.deepEqual(probe.body, { model: "remote-a", messages: [{ role: "user", content: "ping" }], stream: true });
+      assert.deepEqual(probe.body, { model: "remote-a", messages: [{ role: "user", content: "ping" }], stream: true, stream_options: { include_usage: true } });
     }
     assert.deepEqual((await saved()).connections, original.connections);
     await button("Save").click();
