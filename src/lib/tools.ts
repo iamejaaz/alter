@@ -2,6 +2,11 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { confirmDialog } from "./confirm";
 
+const AGENT = typeof navigator === "undefined" ? "" : navigator.userAgent;
+const SHELL_NOTE = AGENT.includes("Windows")
+  ? "This computer runs Windows and the command runs in Windows PowerShell, so write PowerShell, not bash."
+  : `The command runs in ${AGENT.includes("Mac") ? "zsh on macOS" : "bash on Linux"}.`;
+
 export const TOOL_DEFINITIONS = [
   {
     type: "function",
@@ -178,7 +183,7 @@ export const TOOL_DEFINITIONS = [
     function: {
       name: "run_command",
       description:
-        "Run a command in the chat folder or cwd and return its output and exit code. Default timeout is 5 minutes, or 1 hour for --watch and gh run watch. Set timeout_seconds for long builds or tests. For CI, prefer periodic status checks so you can report changes. A timeout does not indicate a failed check.",
+        `Run a command in the chat folder or cwd and return its output and exit code. ${SHELL_NOTE} Default timeout is 5 minutes, or 1 hour for --watch and gh run watch. Set timeout_seconds for long builds or tests. For CI, prefer periodic status checks so you can report changes. A timeout does not indicate a failed check.`,
       parameters: {
         type: "object",
         properties: {
@@ -268,6 +273,7 @@ const DELETES = [
   /\bfind\b[^;&|\n]*\s-(delete|exec(dir)?\s+(\S*\/)?rm)\b/,
   /\bxargs\b[^;&|\n]*\brm\b/,
   new RegExp(GIT + String.raw`clean\b`),
+  /(?:^|[\s;&|({])(Remove-Item|ri|del|erase|rd|rmdir)\s/i,
 ];
 
 const RISKY = [
@@ -289,6 +295,9 @@ const RISKY = [
   /(?:^|[\s;&|(])((ba|z|da|k|fi)?sh|eval|source|\.)\s+(-\w+\s+)*(\$\(|<\(|`)\s*(curl|wget)\b/,
   /\b(npm|yarn|pnpm)\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b/,
   /\blaunchctl\s+(unload|remove|bootout)\b|\bdefaults\s+delete\b|\bsecurity\s+delete/,
+  /(?:^|[\s;&|({])(Remove-Item|ri|del|erase|rd|rmdir)\b[^;&|\n]*\s(-r|-fo|\/s\b|\/q\b)/i,
+  /\b(Format-Volume|Clear-Disk|Stop-Process|taskkill|Stop-Computer|Restart-Computer)\b/i,
+  /\|\s*(iex|Invoke-Expression)\b|\b(iex|Invoke-Expression)\b[^;\n]*\b(iwr|irm|curl|wget|Invoke-WebRequest|Invoke-RestMethod|DownloadString)\b/i,
 ];
 
 const matches = (rules: RegExp[], cmd: string) => {
