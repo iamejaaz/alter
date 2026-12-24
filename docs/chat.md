@@ -22,7 +22,7 @@ Switching between Codex and Claude Code in one chat keeps each provider's own se
 
 When you switch a chat between Claude Code and Codex, open **Review chat text to include** to see the excerpt for your current draft. It can change if you edit the draft or receive another reply. Alter shows whether the destination will resume a session, which draft files will go with your next message and which earlier files you may need to attach again. Limits come from the last reading for the selected profile. **Cancel** keeps your current connection and retry schedule. **Switch connection** cancels a pending automatic retry. Reaching a limit alone never switches providers.
 
-When the provider reports that its session is nearly full, Alter can start a fresh session in the same chat on your next message. It reserves space for your request, images and the agent's work. A notice tells you when this happens. Without a reliable context reading, Alter keeps the native session. Earlier attachments, hidden prompts and private peer messages stay out of the excerpt. Reattach any files the new session needs.
+A nearly full Claude Code or Codex session stays the same session. The provider compacts it when it needs room. Earlier attachments, hidden prompts and private peer messages stay out of the excerpt. Reattach any files a new session needs.
 
 The composer grows as you type, up to 200 pixels. You can keep typing after a file path without opening the command menu.
 
@@ -172,9 +172,11 @@ Choose **+** and **Send later** to schedule the typed message.
 
 When Claude Code or Codex reports context compaction, the chat shows “Compacting context” while earlier messages are summarized. This does not count as a tool step.
 
-Wait for the current turn to finish before using `/compact`. If you send a new message while a summary is being prepared, Alter keeps the new conversation intact and discards the outdated summary.
+After each compaction, Alter gives the agent one short note with what could be lost: the original request, the plan steps still open and your messages still waiting. Claude Code keeps its own plan and Codex keeps your messages, so those parts are left out there. Codex reads the note with its next tool step, or in the next turn when the reply needs no tool. The note is not shown in the chat and is not sent after Stop.
 
-`/compact` asks the chat's own connection to summarize the chat (goal, decisions, facts with paths, what changed, what is open), adds the summary to the chat, and starts a fresh Claude Code session. The next turn starts from that summary. Summaries include recent tool evidence, such as test failures and plan updates. On Codex no summary is written. Alter starts a fresh Codex session with recent messages from the chat and says when older or longer text was left out.
+Wait for the current turn to finish before using `/compact`. In a chat with a Claude Code or Codex session, `/compact` runs the provider's own compaction and the chat continues in the same session. A message you send meanwhile waits in the queue, also when the session cannot be resumed and Alter writes its own summary instead. **Stop** cancels it.
+
+Without a saved session, or when the provider can no longer open it, Alter starts fresh from its own summary. The chat's connection writes the summary (goal, decisions, facts with paths, what changed, what is open), including recent tool evidence such as test failures. On Codex no summary is written. Alter uses recent messages from the chat and says when older or longer text was left out. In a chat without a saved session, a new message sent while this summary is being prepared goes out at once, and Alter discards the outdated summary.
 
 HTTP chats compact on their own: when the history passes 70% of the model's context window, Alter summarizes the earlier part before sending, and only the summary and the newer messages go to the model.
 

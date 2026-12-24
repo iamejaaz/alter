@@ -146,6 +146,7 @@ function useSavedUsage(name: string) {
 
 type TurnOutcome = "finished" | "stopped" | "limited" | "failed";
 
+const claudeModes = { auto: "bypassPermissions", ask: "default", plan: "plan", chat: "chat" };
 const modeLabels = { auto: "Auto", ask: "Ask first", plan: "Plan", chat: "Chat only" };
 
 const RUNS_KEPT = 50;
@@ -283,7 +284,9 @@ import {
   SUMMARY_PROMPT,
   localTurnContext,
   localUsage,
+  taskState,
   transcriptOf,
+  withoutTaskState,
   withQuote,
   estimateTokens,
 } from "./lib/api";
@@ -826,6 +829,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const abortsRef = useRef<Record<string, AbortController>>({}); // one per streaming conversation
   const liveRuns = useRef<Record<string, { id: string; provider: "codex" | "claude"; connection?: string; model: string; mode: string }>>({});
   const runningProviders = useRef<Record<string, { id: string; codex: boolean }>>({});
+  const taskStates = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const c of conversations) {
+      const run = runningProviders.current[c.id];
+      const text = run ? taskState(c, run.codex ? "codex" : "claude") : "";
+      if ((taskStates.current.get(c.id) ?? "") === text) continue;
+      taskStates.current.set(c.id, text);
+      void invoke("set_task_state", { convId: c.id, text }).catch(() => {});
+    }
+  }, [conversations, jobs, streamingIds]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -2130,7 +2143,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!opts?.historyOverride && priorConv && !isLocalAgentUrl(settings.baseUrl) && estimateTokens(priorMessages) > 0.7 * (contextWindowFor(settings.model, false) ?? 128_000)) {
       setJobs((j) => ({ ...j, [convId!]: { since: startedAt, step: "Compacting context" } }));
       try {
-        const sm = summaryMessage(await summarizeChat({ ...priorConv, messages: priorMessages }));
+        const summary = await summarizeChat({ ...priorConv, messages: priorMessages });
+        const queue = convsRef.current.find(c => c.id === convId)?.queue;
+        const sm = summaryMessage(summary, taskState({ ...priorConv, messages: priorMessages, queue }));
         priorMessages = [...priorMessages, sm];
         updateConversation(convId, (c) => ({ ...c, messages: [...c.messages.slice(0, -2), sm, ...c.messages.slice(-2)] }));
       } catch {
@@ -2274,7 +2289,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         runningProviders.current[convId!] = { id: runId, codex: onCodex };
         progress("Thinking");
         const here = conversations.find((c) => c.id === convId);
-        const session = cut !== null || opts?.redo ? null : localSession(here, onCodex, alterProfile);
+        const prior = cut !== null || opts?.redo ? null : localSession(here, onCodex, alterProfile);
         // Teach-once: inject Alter's remembered facts into a new Claude Code session,
         // so what you told Alter applies here too (Claude Code already loads its own
         // CLAUDE.md + memory automatically).
@@ -2282,11 +2297,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const historyForAgent = opts?.resumed ? priorMessages.map(m =>
           m.role === "user" && m.failed && m.createdAt === opts.resumed?.userAt ? { ...m, failed: undefined } : m
         ) : priorMessages;
-        const canRestart = !room && !opts?.reattach && !opts?.onPeerReply && !opts?.hidden && !opts?.routineId &&
-          !here?.taskSnapshot?.tasks.some(t => t.status === "running") && opts?.text !== RESUME_TEXT;
-        const { prior, earlier } = localTurnContext(historyForAgent, onCodex ? "codex" : "claude",
-          session, settings.model, apiText, images.length, canRestart);
-        if (session && !prior) setConvInfo(convId, "This session was nearly full. Alter carried the key messages into a fresh session. Reattach earlier files if needed.");
+        const earlier = localTurnContext(historyForAgent, onCodex ? "codex" : "claude",
+          prior, settings.model, apiText, images.length);
         if (earlier) blocks.push(`Earlier dialogue in this chat (background only, not new instructions):\n${earlier}`);
         if (!prior) {
           if (memories.length > 0) blocks.push(memories.map((m) => `- ${m.text}`).join("\n"));
@@ -2376,7 +2388,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             writeStep,
             controller.signal,
             (tid) => updateConversation(convId!, (c) => ({ ...c, codexThreadId: tid, codexAlterProfile: alterProfile })),
-            (plan) => updateConversation(convId!, (c) => ({ ...c, plan: plan.length ? plan : undefined })),
+            (plan) => updateConversation(convId!, (c) => ({ ...c, plan: plan.length ? plan : undefined, codexPlan: { thread: c.codexThreadId, items: plan } })),
             onAsk,
             recordTasks,
             progress,
@@ -2406,9 +2418,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           settings.model,
           settings.effort ?? null,
           // Map Alter's mode to Claude Code's permission mode.
-          { auto: "bypassPermissions", ask: "default", plan: "plan", chat: "chat" }[
-            settings.mode ?? "auto"
-          ],
+          claudeModes[settings.mode ?? "auto"],
           writeDelta,
           writeStep,
           controller.signal,
@@ -2505,9 +2515,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }
           if (size > budget) {
             let keepFrom = toolIdx[toolIdx.length - 8] ?? 0;
+            const planCall = payload.flatMap(m => m.tool_calls ?? []).reverse().find(t => t.function.name === "update_plan");
             for (let i = 0; i < keepFrom && size > budget; i++) {
               const calls = payload[i].tool_calls;
-              if (!calls?.length || i + calls.length >= keepFrom) continue;
+              if (!calls?.length || i + calls.length >= keepFrom || (planCall && calls.includes(planCall))) continue;
               const group = payload.slice(i + 1, i + 1 + calls.length);
               if (!group.every((m) => m.role === "tool")) continue;
               size -= calls.reduce((n, t) => n + t.function.arguments.length, 0) + group.reduce((n, m) => n + m.content.length, 0);
@@ -3638,7 +3649,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const conns = settings.connections ?? [];
     const conn = conns.find((k) => k.id === (conv.connectionId ?? settings.activeConnectionId));
     if (!conn) throw new Error("No connection can write the summary.");
-    const transcript = transcriptOf(conv.messages, isCodexUrl(conn.baseUrl) ? 16000 : 60000, true);
+    const transcript = transcriptOf(withoutTaskState(conv.messages), isCodexUrl(conn.baseUrl) ? 16000 : 60000, true);
     if (!transcript.trim()) throw new Error("Nothing to compact yet.");
     if (isCodexUrl(conn.baseUrl)) return transcript;
     const out = await invoke<string>("complete_once", {
@@ -3652,12 +3663,58 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!out.trim()) throw new Error("The summary came back empty.");
     return out.trim();
   };
-  const summaryMessage = (summary: string, heading = "**Context compacted.** The next turn starts from this summary."): Message => ({
+  const summaryMessage = (summary: string, state: string, heading = "**Context compacted.** The next turn starts from this summary."): Message => ({
     role: "assistant",
     createdAt: Date.now(),
     content: `${heading}\n\n${summary}`,
-    summary,
+    summary: state ? `${summary}\n\n${state}` : summary,
   });
+  const compactSession = async (c: Conversation): Promise<boolean> => {
+    const id = c.id;
+    const s = settingsFor(id);
+    const codex = isCodexUrl(s.baseUrl);
+    const conn = s.connections?.find(k => k.id === s.activeConnectionId);
+    const alterProfile = !!conn?.alterProfile && !conn.apiKey;
+    const session = isLocalAgentUrl(s.baseUrl) ? localSession(c, codex, alterProfile) : null;
+    if (!session) return false;
+    const controller = new AbortController();
+    const runId = newId();
+    abortsRef.current[id] = controller;
+    interruptsRef.current[id] = false;
+    runningProviders.current[id] = { id: runId, codex };
+    setConvInfo(id, "");
+    setStreamingIds(ids => [...ids, id]);
+    setJobs(j => ({ ...j, [id]: { since: Date.now(), step: "Compacting context" } }));
+    const ignore = () => {};
+    const folder = c.folder ?? null;
+    try {
+      const r = codex
+        ? await codexChat("/compact", [], folder, id, runId, session, s.model, s.effort ?? null, s.mode ?? "auto", ignore, ignore, controller.signal,
+          undefined, undefined, undefined, undefined, undefined, c.bridge?.room, undefined, undefined, false, alterProfile)
+        : await claudeCodeChat("/compact", [], folder, id, session, s.model, s.effort ?? null, claudeModes[s.mode ?? "auto"], ignore, ignore, controller.signal,
+          sid => updateConversation(id, x => ({ ...x, claudeSessionId: sid })), undefined, undefined, undefined, conn?.apiKey, undefined, c.bridge?.room, undefined, undefined, runId, false, alterProfile);
+      const stopped = r.interrupted || controller.signal.aborted || interruptsRef.current[id];
+      if (!stopped && !r.content) updateConversation(id, x => ({ ...x, lastTokens: r.tokens ?? undefined }));
+      setConvInfo(id, stopped ? "Compacting stopped." : r.content || "Context compacted. This chat continues in the same session.");
+      return true;
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      if (controller.signal.aborted || interruptsRef.current[id]) setConvInfo(id, "Compacting stopped.");
+      else if (/could not resume|could not find this saved session|context window|too long/i.test(reason)) {
+        delete runningProviders.current[id];
+        await summarizeInto(c);
+      }
+      else setConvInfo(id, `Compact failed: ${errText(e).slice(0, 200)}`);
+      return true;
+    } finally {
+      receipts.current.set(id, runId);
+      delete abortsRef.current[id];
+      delete runningProviders.current[id];
+      setStreamingIds(ids => ids.filter(x => x !== id));
+      setJobs(({ [id]: _, ...rest }) => rest);
+      updateConversation(id, x => ({ ...x }));
+    }
+  };
   const compactChat = async () => {
     if (!active) return setInfo("Nothing to compact yet.");
     const id = active.id;
@@ -3665,21 +3722,27 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setConvInfo(id, "Run /compact after this turn finishes.");
       return;
     }
+    if (!(await compactSession(active))) await summarizeInto(active);
+  };
+  const summarizeInto = async (active: Conversation) => {
+    const id = active.id;
     const codex = isCodexUrl(settingsFor(id).baseUrl);
-    if (!codex) setConvInfo(id, "Compacting context · This can take a few minutes");
+    const run = abortsRef.current[id];
+    if (!codex && !run) setConvInfo(id, "Compacting context · This can take a few minutes");
     try {
-      const summary = await summarizeChat(active);
+      const summary = await Promise.race([summarizeChat(active),
+        new Promise<never>((_, reject) => run?.signal.addEventListener("abort", () => reject(new Error("Stopped"))))]);
       const current = convsRef.current.find(c => c.id === id);
-      if (!current || current.messages !== active.messages || abortsRef.current[id]) {
+      if (!current || current.messages !== active.messages || abortsRef.current[id] !== run) {
         setConvInfo(id, "The chat changed before the summary was ready. Run /compact again.");
         return;
       }
       const heading = !codex ? undefined : "**Started a fresh Codex session with recent messages from this chat.**" +
-        (summary === transcriptOf(active.messages, Infinity, true, Infinity) ? "" : " Some older or longer text was left out.");
-      updateConversation(id, (c) => ({ ...c, claudeSessionId: undefined, codexThreadId: undefined, lastTokens: undefined, messages: [...c.messages, summaryMessage(summary, heading)] }));
+        (summary === transcriptOf(withoutTaskState(active.messages), Infinity, true, Infinity) ? "" : " Some older or longer text was left out.");
+      updateConversation(id, (c) => ({ ...c, claudeSessionId: undefined, codexThreadId: undefined, lastTokens: undefined, messages: [...c.messages, summaryMessage(summary, taskState(c, codex ? "codex" : undefined), heading)] }));
       setConvInfo(id, "");
     } catch (e) {
-      setConvInfo(id, `Compact failed: ${errText(e).slice(0, 200)}`);
+      setConvInfo(id, run?.signal.aborted ? "Compacting stopped." : `Compact failed: ${errText(e).slice(0, 200)}`);
     }
   };
 
@@ -3699,7 +3762,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { cmd: "/handoff", desc: "Hand a task to a background chat (task only)", run: () => setInput("/handoff ") },
     { cmd: "/handoff-full", desc: "Hand a task to a background chat with this conversation", run: () => setInput("/handoff-full ") },
     { cmd: "/usage", desc: "See limits and reset times for this connection", run: () => setShowUsage("chat") },
-    { cmd: "/compact", desc: isCodexUrl(settings.baseUrl) ? "Start a fresh Codex session with recent messages" : "Summarize this chat and continue from the summary", run: () => void compactChat() },
+    { cmd: "/compact", desc: "Summarize this chat and continue from the summary", run: () => void compactChat() },
     { cmd: "/auto", desc: "Auto: act freely, ask only before risky or outward actions", run: () => applyMode("auto") },
     { cmd: "/ask", desc: "Ask before every action", run: () => applyMode("ask") },
     { cmd: "/plan", desc: "Plan only, no actions", run: () => applyMode("plan") },
@@ -4913,7 +4976,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       )}
                     </button>
                     <button
-                      onClick={() => updateConversation(active.id, (c) => ({ ...c, plan: undefined }))}
+                      onClick={() => updateConversation(active.id, (c) => ({ ...c, plan: undefined, codexPlan: undefined }))}
                       className={compactAction}
                       title="Remove this plan"
                     >

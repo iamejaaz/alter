@@ -86,6 +86,7 @@ export interface Conversation {
   unread?: boolean;
   parentId?: string;
   plan?: PlanItem[];
+  codexPlan?: { thread?: string; items: PlanItem[] };
   lastAt?: number;
   handoffDone?: boolean;
   titled?: boolean;

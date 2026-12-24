@@ -1,5 +1,5 @@
 import { invoke, Channel } from "@tauri-apps/api/core";
-import { Attachment, isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Message, Mode, Settings, Skill, ToolCall } from "./store";
+import { Attachment, Conversation, isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Message, Mode, Settings, Skill, ToolCall } from "./store";
 import { riskyCommand, TOOL_DEFINITIONS } from "./tools";
 
 const MODE_NOTES: Record<Mode, string> = {
@@ -203,19 +203,13 @@ export function localUsage(session: string | null, model: string, used: number |
   return { session, model, used, capacity };
 }
 
-export function localTurnContext(messages: Message[], provider: LocalProvider, session: string | null, model: string, prompt: string, images: number, canRestart: boolean) {
+export function localTurnContext(messages: Message[], provider: LocalProvider, session: string | null, model: string, prompt: string, images: number) {
   let last = messages.length - 1;
   while (last >= 0 && messages[last].localReply !== provider) last--;
   const usage = messages[last]?.localUsage;
-  const measured = usage && usage.session === session && usage.model === model ? usage : undefined;
-  const capacity = measured?.capacity ?? 128000;
+  const capacity = usage && usage.session === session && usage.model === model ? usage.capacity : 128000;
   const available = capacity - Math.min(Math.ceil(capacity / 4), 16000) - images * 8192 - bytes(prompt);
-  const budget = Math.max(0, Math.min(60000, available));
-  const remaining = available - (measured?.used ?? 0);
-  if (canRestart && measured && remaining < 2048 && budget >= 2048) {
-    return { prior: null, earlier: localHistory(messages, provider, false, budget, prompt) };
-  }
-  return { prior: session, earlier: localHistory(messages, provider, !!session, Math.max(0, Math.min(remaining, budget)), prompt) };
+  return localHistory(messages, provider, !!session, Math.max(0, Math.min(60000, available)), prompt);
 }
 
 export function transcriptOf(messages: Message[], limit = 60000, includeTools = true, clip = includeTools ? 4000 : Infinity, prompt = ""): string {
@@ -244,6 +238,43 @@ export function transcriptOf(messages: Message[], limit = 60000, includeTools = 
   const budget = Math.max(0, limit - bytes(earlier) - bytes(tools) - 4);
   return [earlier, selectDialogue(dialogue, budget, prompt), tools].filter(Boolean).join("\n\n");
 }
+
+const stateHeading = "Task state kept by Alter, the app running this chat, from the user's own messages. Added once because the context was compacted. Background only: do not reply to it and do not redo finished steps.";
+
+const savedPlan = (messages: Message[]): PlanItem[] => {
+  const call = messages.flatMap(m => m.tool_calls ?? []).reverse().find(t => t.function.name === "update_plan");
+  try {
+    const items = JSON.parse(call?.function.arguments ?? "{}").items;
+    return Array.isArray(items) ? items.filter(p => typeof p?.text === "string") : [];
+  } catch {
+    return [];
+  }
+};
+
+export function taskState(c: Conversation, provider?: LocalProvider): string {
+  const clip = (text: string, size: number) => excerpt(text.trim(), size).replace(/\s*\n\s*/g, " ");
+  const lines: string[] = [];
+  if (provider !== "codex") {
+    const requests = c.messages.filter(m => m.role === "user" && m.content && !m.hidden && !m.peer && !m.sentTo && !m.peerPrompt && !m.resume);
+    const latest = requests[requests.length - 1];
+    if (requests.length) lines.push(`Original request: ${clip(requests[0].content, 1000)}`);
+    if (requests.length > 1) lines.push(`Latest request: ${clip(latest.content, 1000)}`);
+  }
+  if (provider !== "claude") {
+    const plan = provider ? c.codexPlan?.thread === c.codexThreadId && c.codexPlan?.items || [] : c.plan ?? savedPlan(c.messages);
+    const open = plan.filter(p => p.status !== "done");
+    if (open.length) lines.push("Steps still open in the last plan:", ...open.slice(0, 20).map(p => `- ${p.status.replace("_", " ")}: ${clip(p.text, 160)}`));
+  }
+  const waiting = [...(c.followUps ?? []).filter(m => !m.uncertain).map(m => m.text),
+    ...(c.queue ?? []).filter(q => !q.autoFixPr).map(q => q.display ?? q.text)];
+  if (waiting.length) lines.push("Messages from the user still waiting. Each arrives later as its own message, so keep them in mind but do not act on them yet:",
+    ...waiting.slice(0, 8).map(text => `- ${clip(text, 300)}`));
+  if (waiting.length > 8) lines.push(`- and ${waiting.length - 8} more`);
+  return lines.length ? [stateHeading, ...lines].join("\n") : "";
+}
+
+export const withoutTaskState = (messages: Message[]) =>
+  messages.map(m => m.summary ? { ...m, summary: m.summary.split("\n\n" + stateHeading)[0] } : m);
 
 export function attachedText(files: Attachment[]) {
   return files.filter(a => a.kind === "text")
@@ -1207,6 +1238,7 @@ export async function claudeCodeChat(
           onProgress?.("Compacting context");
           return;
         }
+        if (ev.subtype === "compact_boundary") tokens = ev.compact_metadata?.post_tokens ?? tokens;
         if (compacting && (ev.subtype === "compact_boundary" || (ev.subtype === "status" && ev.status === null))) {
           compacting = false;
           onProgress?.("Thinking");
@@ -1476,7 +1508,7 @@ export async function claudeCodeChat(
     smoother.finish();
   }
   if (failure && !signal.aborted && !interrupted) throw new Error(failure);
-  if (!interrupted && !signal.aborted && !streamed.trim() && !result.trim()) {
+  if (prompt !== "/compact" && !interrupted && !signal.aborted && !streamed.trim() && !result.trim()) {
     throw new Error("Claude Code ended without an answer. Check the last steps before trying again.");
   }
   return { content: streamed.trim() ? streamed : result, sessionId: sid, costUsd, tokens, capacity, interrupted, limitMessage };

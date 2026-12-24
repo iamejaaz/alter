@@ -22,7 +22,7 @@ function provider(events = []) {
   return api;
 }
 
-const { localTurnContext, localHistory, localUsage } = provider();
+const { localTurnContext, localHistory, localUsage, taskState, withoutTaskState, buildHistory } = provider();
 const user = content => ({ role: "user", content });
 const assistant = content => ({ role: "assistant", content });
 const start = ["Inspect", [], null, "id"];
@@ -52,6 +52,17 @@ test("Claude uses the latest parent message with cache tokens, not the bill for 
   assert.equal(result.capacity, 200000);
 });
 
+test("Claude reports the size left after /compact and accepts its empty answer", async () => {
+  const result = await provider([
+    { type: "system", subtype: "status", status: "compacting" },
+    { type: "system", subtype: "status", status: null },
+    { type: "system", subtype: "compact_boundary", compact_metadata: { pre_tokens: 45194, post_tokens: 15881 } },
+    { type: "result", subtype: "success", result: "", session_id: "session", usage: { input_tokens: 0, output_tokens: 0 } },
+  ]).claudeCodeChat("/compact", ...start.slice(1), ...args);
+  assert.equal(result.content, "");
+  assert.equal(result.tokens, 15881);
+});
+
 test("Codex records current usage and window for the matching thread only", async () => {
   const reading = (threadId, totalTokens) => ({
     method: "thread/tokenUsage/updated", params: { threadId, tokenUsage: {
@@ -67,20 +78,14 @@ test("Codex records current usage and window for the matching thread only", asyn
 });
 
 for (const agent of ["codex", "claude"]) {
-  test(`${agent} starts fresh only with a matching nearly full session and no active work`, () => {
+  test(`${agent} keeps a nearly full session and sends only what it missed`, () => {
     const history = [user("Goal"), {
-      ...assistant("Progress"), localReply: agent, localUsage: localUsage("A", "current", 79000, 100000),
+      ...assistant("Progress"), localReply: agent, localUsage: localUsage("A", "current", 99000, 100000),
     }, user("New goal")];
-    const next = (session, model, images, idle) => localTurnContext(history, agent, session, model, "Follow up", images, idle);
-    const existing = next("A", "current", 0, true);
-    assert.equal(existing.prior, "A");
-    assert.equal(existing.earlier, "User: New goal");
-    const fresh = next("A", "current", 1, true);
-    assert.equal(fresh.prior, null);
-    assert.equal(fresh.earlier, "User: Goal\n\nAssistant: Progress\n\nUser: New goal");
-    assert.equal(next("A", "current", 1, false).prior, "A");
-    assert.equal(next("B", "current", 1, true).prior, "B");
-    assert.equal(next("A", "other", 1, true).prior, "A");
+    const next = (session, prompt) => localTurnContext(history, agent, session, "current", prompt, 1);
+    assert.equal(next("A", "Follow up"), "User: New goal");
+    assert.equal(next("A", "x".repeat(60000)), "User: New goal");
+    assert.equal(next(null, "Follow up"), "User: Goal\n\nAssistant: Progress\n\nUser: New goal");
     assert.equal(localUsage("A", "current", 79000, undefined), undefined);
     assert.equal(localUsage("A", "current", 110000, 100000), undefined);
   });
@@ -110,3 +115,33 @@ for (const agent of ["codex", "claude"]) {
     assert.doesNotMatch(result, /private|�/);
   });
 }
+
+const planCall = items => ({ role: "tool", content: "Plan", tool_calls: [{ id: "p", type: "function", function: { name: "update_plan", arguments: JSON.stringify({ items }) } }] });
+
+test("the note after a compaction names the request, open steps and waiting messages once", () => {
+  const chat = {
+    messages: [{ ...user("private"), hidden: true }, user("Rename the files. Never delete."), assistant("On it"),
+      planCall([{ text: "alpha", status: "done" }, { text: "beta", status: "in_progress" }]), user("Go on"), assistant("Working")],
+    followUps: [{ text: "Steered", runId: "r" }, { text: "Unsure", runId: "r", uncertain: true }],
+    queue: [{ text: "Then run tests" }, { text: "fix ci", autoFixPr: "a#1" }],
+  };
+  const note = taskState(chat);
+  for (const part of [/Original request: Rename the files\. Never delete\./, /Latest request: Go on/, /- in progress: beta/, /- Steered\n- Then run tests$/])
+    assert.match(note, part);
+  assert.doesNotMatch(note, /private|alpha|Unsure|fix ci/);
+  assert.doesNotMatch(taskState(chat, "claude"), /beta/);
+  assert.doesNotMatch(taskState(chat, "codex"), /Rename/);
+  assert.equal(taskState({ messages: [user("Goal")] }, "codex"), "");
+  assert.doesNotMatch(taskState(chat, "codex"), /beta/);
+  const planned = { ...chat, codexThreadId: "t", codexPlan: { thread: "t", items: [{ text: "gamma", status: "done" }, { text: "delta", status: "pending" }] } };
+  assert.match(taskState(planned, "codex"), /last plan:\n- pending: delta\n/);
+  assert.doesNotMatch(taskState(planned, "codex"), /beta|gamma/);
+  assert.doesNotMatch(taskState({ ...planned, codexThreadId: "new" }, "codex"), /delta/);
+  const corrected = [user("Build the export page"), assistant("Done"), user("Add CSV export"), { ...user("Stop CSV, make it XLSX"), followUpId: "f" }, assistant("")];
+  assert.match(taskState({ messages: corrected, activeRun: { id: "r", start: 2 } }, "claude"), /Latest request: Stop CSV, make it XLSX$/);
+  const long = taskState({ messages: [user("x".repeat(9000)), user("y".repeat(9000))], queue: Array.from({ length: 30 }, () => ({ text: "z".repeat(900) })) });
+  assert.ok(long.length < 6000, String(long.length));
+  const compacted = [...chat.messages, { ...assistant("Summary"), summary: "Summary\n\n" + note }];
+  assert.equal(buildHistory(compacted, true)[0].content.split("Original request:").length, 2);
+  assert.equal(withoutTaskState(compacted).at(-1).summary, "Summary");
+});

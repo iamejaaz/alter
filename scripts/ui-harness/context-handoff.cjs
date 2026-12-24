@@ -28,13 +28,26 @@ const assert = require("node:assert/strict");
         event({ type: "assistant", session_id: id, message: { model: "opus", usage: { input_tokens: used } } }),
         event({ type: "result", result: answer, session_id: id, modelUsage: { opus: { contextWindow: 100000 } } }),
       ];
+      const plan = codex ? [event({ method: "turn/plan/updated", params: { plan: [{ step: "Check the totals", status: "pending" }] } })] : [];
       const replay = { [command]: [
-        response("first", "Context marker.", 95000), response("second", "Context restored.", 1000), response("second", "Session reused.", 1100),
+        response("first", "Context marker.", 95000), response("second", "Context restored.", 1000).toSpliced(1, 0, ...plan), response("second", "Session reused.", 1100),
+        codex ? [
+          event({ type: "alter_thread", thread_id: "second" }),
+          event({ method: "item/started", params: { item: { type: "contextCompaction", id: "c" } } }),
+          [1500, JSON.stringify({ method: "turn/completed", params: { turn: { status: "completed" } } })],
+        ] : [
+          event({ type: "system", subtype: "status", status: "compacting", session_id: "second" }),
+          [1500, JSON.stringify({ type: "system", subtype: "compact_boundary", compact_metadata: { post_tokens: 900 } })],
+          event({ type: "result", result: "", session_id: "second" }),
+        ],
+        response("second", "Queue delivered.", 1200),
+        response("third", "Fresh session used.", 1300),
       ] };
       await page.route("**/@harness/boot.js", async route => {
         const res = await route.fetch();
         const body = (await res.text()).replace("const CHATS =", `
           window.calls = [];
+          window.states = [];
           window.__HARNESS_REPLAY__ = ${JSON.stringify(replay)};
           const settings = JSON.parse(localStorage.getItem("alter.settings"));
           settings.connections.push({ id: "cx", baseUrl: "codex://local", name: "Codex", model: "codex", apiKey: "" });
@@ -42,7 +55,11 @@ const assert = require("node:assert/strict");
           if (${codex}) Object.assign(window.__HARNESS_CHATS__[1], {connectionId:"cx",model:"codex"});
           const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
-          if (cmd === "${command}") window.calls.push({session:args.sessionId,prompt:args.prompt});`);
+          if (cmd === "save_conversations") await new Promise(done => setTimeout(done));
+          if (cmd === "complete_once" && window.refused) { await new Promise(done => setTimeout(done, 1500)); return "The report is half done."; }
+          if (cmd === "set_task_state") window.states.push(args.text);
+          if (cmd === "${command}") window.calls.push({session:args.sessionId,prompt:args.prompt});
+          if (cmd === "${command}" && args.prompt === "/compact" && window.calls.length > 5) { window.refused = true; throw "Could not resume this chat."; }`);
         await route.fulfill({ response: res, body });
       });
       await page.goto(server.resolvedUrls.local[0]);
@@ -57,15 +74,45 @@ const assert = require("node:assert/strict");
       };
       await send("Save the milestone.", "Context marker.");
       await send("Recall the milestone.", "Context restored.");
-      await page.getByText(/This session was nearly full/).waitFor();
       await send("Keep working.", "Session reused.");
       const calls = await page.evaluate(() => window.calls);
       assert.equal(calls.length, 3);
-      assert.equal(calls[1].session, null);
-      assert.match(calls[1].prompt, /User: Save the milestone\.\s+Assistant: Context marker\.[\s\S]*Recall the milestone\.$/);
+      assert.deepEqual(calls[1], { session:"first", prompt:"Recall the milestone." });
       assert.deepEqual(calls[2], { session:"second", prompt:"Keep working." });
+      await box.fill("/compact");
+      await box.press("Enter");
+      await page.getByRole("status").filter({ hasText: "Compacting context" }).waitFor();
+      await box.fill("Send the report.");
+      await box.press("Enter");
+      await page.waitForFunction(() => window.states.at(-1).includes("- Send the report."));
+      await page.getByText("Queue delivered.", {exact:true}).waitFor();
+      if (codex) assert.match(await page.evaluate(() => window.states.findLast(text => text.includes("- Send the report."))), /- pending: Check the totals/);
+      const [compact, queued, ...extra] = (await page.evaluate(() => window.calls)).slice(3);
+      assert.deepEqual([compact, queued, extra], [{ session:"second", prompt:"/compact" }, { session:"second", prompt:"Send the report." }, []]);
+      await page.waitForFunction(() => window.states.at(-1) === "");
+      assert.equal(await page.getByText("/compact", {exact:true}).count(), 0);
+      assert.equal(await page.getByText(/Task state kept by Alter/).count(), 0);
+      if (!codex) {
+        await box.fill("/compact");
+        await box.press("Enter");
+        await page.waitForFunction(() => window.refused);
+        await page.getByRole("button", {name:"Stop"}).click();
+        await page.getByText("Compacting stopped.", {exact:true}).waitFor({timeout:1000});
+        await page.evaluate(() => { window.refused = false; });
+      }
+      await box.fill("/compact");
+      await box.press("Enter");
+      await page.waitForFunction(() => window.refused);
+      await box.fill("Send it again.");
+      await box.press("Enter");
+      await page.getByText("Fresh session used.", {exact:true}).waitFor();
+      const fresh = (await page.evaluate(() => window.calls)).at(-1);
+      assert.equal(fresh.session, null);
+      assert.match(fresh.prompt, codex ? /Save the milestone/ : /The report is half done/);
+      assert.match(fresh.prompt, /Send it again\.$/);
+      assert.equal(await page.getByText("The chat changed before the summary was ready", {exact:false}).count(), 0);
       assert.deepEqual(errors, []);
-      console.log(command, "started fresh once and then reused the session");
+      console.log(command, "kept its nearly full session, also through /compact, and starts from the summary when it is refused");
       await page.close();
     }
   } finally {
