@@ -36,7 +36,7 @@ import { contextWindowFor, fmtTokens } from "./lib/models";
 import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
-import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconEye, IconFolder, IconGlobe, IconWork, IconPaperclip, IconPencil, IconPlus } from "./components/Icons";
+import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconEye, IconFolder, IconGlobe, IconWork, IconPaperclip, IconPencil, IconPlus, IconReload } from "./components/Icons";
 
 const compactAction = "grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
 
@@ -265,6 +265,7 @@ import {
   localTurnContext,
   localUsage,
   transcriptOf,
+  withQuote,
   estimateTokens,
 } from "./lib/api";
 
@@ -315,6 +316,8 @@ import {
   PlanItem,
   PROVIDER_PRESETS,
   builtInCommands,
+  nearCommand,
+  taskCommands,
   skillCommands,
 } from "./lib/store";
 
@@ -1140,7 +1143,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     () => {}
   );
   const bridgeRounds = useRef(new Map<string, BridgeRound>());
-  const sendRef = useRef<(opts: { text: string; display?: string; targetConvId: string; title?: string; hidden?: boolean; attachments?: Attachment[]; mode?: "ask" }) => unknown>(() => {});
+  const sendRef = useRef<(opts: { text: string; display?: string; retry?: boolean; quote?: string; historyOverride?: Message[]; targetConvId: string; title?: string; hidden?: boolean; attachments?: Attachment[]; mode?: "ask" }) => unknown>(() => {});
   openSeededRef.current = (prompt: string, title?: string, connectionId?: string, model_?: string) => {
     const conns = (settings.connections ?? []).filter(c => !c.alterProfile);
     // Use the connection the extension picked (its support model); fall back to a
@@ -1362,7 +1365,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!finding && historyPage) setHistoryPage(undefined);
       el.scrollTop = el.scrollHeight;
     }
-  }, [active?.messages, historyStart, finding]);
+  }, [active?.messages, active?.queue, active?.followUps, scheduled, historyStart, finding]);
   const keepLatest = useCallback(() => {
     const el = scrollRef.current;
     if (el && atBottomRef.current) el.scrollTop = el.scrollHeight;
@@ -1610,8 +1613,28 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const typed = skill
       ? `Use the "${skill.name}" skill. Follow these instructions exactly:\n\n${skill.instructions}\n\nRequest: ${command[2]?.trim() || "(no details given — ask if you need them)"}`
       : raw;
-    const text = q ? `> ${q.replace(/\n/g, "\n> ")}\n\n${typed}` : typed;
-    return { skill, typed, text };
+    return { skill, typed, text: withQuote(q, typed) };
+  };
+
+  const commandWarned = useRef("");
+  const commandError = useRef("");
+  const showCommandError = (msg: string | null) => {
+    if (activeId && (msg || convErrors[activeId] === commandError.current)) setConvError(activeId, msg);
+    setError(activeId ? null : msg);
+    commandError.current = msg ?? "";
+  };
+  const commandProblem = (typed: string) => {
+    const [, word, rest] = typed.match(/^\/([\p{L}\p{N}\p{M}_:-]+)(?:\s+([\s\S]*))?$/u) ?? [];
+    const name = word?.toLowerCase();
+    if (!name || taskCommands.has(name)) return;
+    if (builtInCommands.has(name)) {
+      return rest && !(claudeCodeActive && name === "compact")
+        ? `/${name} takes no extra text. Remove it to run the command, or send again to send it as a message.` : undefined;
+    }
+    if (claudeSkills.some(s => s.name.toLowerCase() === name)) return;
+    const near = nearCommand(name);
+    if (!near && claudeCodeActive) return;
+    return `No command called /${word}.${near ? ` Did you mean /${near}?` : ""} Send again to send it as a message.`;
   };
 
   const checkingSchedule = useRef(new Set<string>());
@@ -1621,6 +1644,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     resumed?: Message["resume"];
     reattach?: LocalRun;
     quote?: string;
+    expand?: boolean;
+    redo?: boolean;
     hidden?: boolean;
     onPeerReply?: (reply: Message) => void;
     mode?: "ask";
@@ -1651,17 +1676,31 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (opts?.text === undefined && (readingFiles || checkingSchedule.current.has(draftKey))) return;
     const raw = (opts?.text ?? inputRef.current).trim();
     const q = opts?.text === undefined ? quote : opts.quote;
-    const { skill, typed, text } = composeText(raw, q, (opts?.text === undefined && !active?.peer) || !!opts?.retry);
+    const { skill, typed, text } = composeText(raw, q, (opts?.text === undefined && !active?.peer) || !!opts?.retry || !!opts?.expand);
     if (opts?.text === undefined && typed.toLowerCase() === "/usage") {
       setInput("");
+      showCommandError(null);
       setSlashIdx(0);
       setShowUsage("chat");
       return;
     }
+    if (opts?.text === undefined && !skill && !active?.peer) {
+      const command = slashCommands.find(c => c.run && c.cmd === typed.toLowerCase() && !taskCommands.has(c.cmd.slice(1)));
+      if (command) return runSlash(command);
+      const problem = commandProblem(typed);
+      if (problem && commandWarned.current !== typed) {
+        commandWarned.current = typed;
+        return showCommandError(problem);
+      }
+      commandWarned.current = "";
+      showCommandError(null);
+    }
     const display = skill ? raw : opts?.display;
     const shown = display ?? typed;
+    const queued = { text: skill ? raw : typed, quote: q ?? undefined, expand: !!skill || undefined, display: opts?.display };
     const atts = opts?.attachments ?? (opts?.text !== undefined ? [] : attachments);
     if (!typed && atts.length === 0) return;
+    const titleText = shown || atts[0]?.name || "";
     const clearDraft = () => {
       if (opts?.text !== undefined) return;
       if (draftKeyRef.current !== draftKey) delete draftsRef.current[draftKey];
@@ -1797,21 +1836,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const sent = await invoke<boolean>(liveRun.provider + "_follow_up", { convId: targetId, runId, text, followUpId });
           if (sent === false) updateConversation(targetId, c => c.followUps?.some(m => m.id === followUpId) ? {
             ...c, followUps: c.followUps.filter(m => m.id !== followUpId),
-            queue: [...(c.queue ?? []), { text: typed, quote: q ?? undefined, display }],
+            queue: [...(c.queue ?? []), queued],
           } : c);
         } catch {
           updateConversation(targetId, c => ({ ...c, followUps: c.followUps?.map(m => m.id === followUpId ? { ...m, uncertain: true } : m) }));
         }
         return;
       }
-      updateConversation(targetId, (c) => ({ ...c, queue: [...(c.queue ?? []), { text: typed, quote: q ?? undefined, display, attachments: atts, mode: opts?.mode }] }));
+      updateConversation(targetId, (c) => ({ ...c, queue: [...(c.queue ?? []), { ...queued, attachments: atts, mode: opts?.mode }] }));
       clearDraft();
       return;
     }
     const destination = conversations.find((c) => c.id === targetId);
     if (destination?.connectionId && !settings.connections?.some((conn) => conn.id === destination.connectionId)) {
       setConvError(destination.id, "This chat’s connection was removed. Choose another connection in the composer.");
-      if (opts?.targetConvId && !opts.onPeerReply) updateConversation(destination.id, (c) => ({ ...c, queue: [...(c.queue ?? []), { text, display: opts.display, attachments: atts, mode: opts.mode }] }));
+      if (opts?.targetConvId && !opts.onPeerReply) updateConversation(destination.id, (c) => ({ ...c, queue: [...(c.queue ?? []), { ...queued, attachments: atts, mode: opts.mode }] }));
       return;
     }
     if (!settings.apiKey && !isLoopbackEndpoint(settings.baseUrl) && !isLocalAgentUrl(settings.baseUrl)) {
@@ -1839,7 +1878,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (useDraft) work.forget(draftKey, convId);
       const conv: Conversation = {
         id: convId,
-        title: opts?.title ?? shown.slice(0, 40),
+        title: opts?.title ?? titleText.slice(0, 40),
         messages: [],
         createdAt: Date.now(),
         connectionId: settings.activeConnectionId,
@@ -1880,7 +1919,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     dismissFileReminder(convId);
     const runId = opts?.reattach?.runId ?? newId();
     const restore = opts?.reattach && destination?.activeRun;
-    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden, peerPrompt: !!opts?.onPeerReply || undefined };
+    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden, peerPrompt: !!opts?.onPeerReply || undefined };
     let priorMessages = opts?.historyOverride ?? (conversations.find((c) => c.id === convId)?.messages ?? []).slice(0, cut ?? undefined);
     const redoHandoff = !!destination?.parentId && (!!opts?.resumed || opts?.text === RESUME_TEXT ||
       !!destination.messages[destination.messages.length - 1]?.limitMessage ||
@@ -1888,8 +1927,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     updateConversation(convId, (c) => ({
       ...c,
       handoffDone: redoHandoff ? undefined : c.handoffDone,
-      ...(cut !== null ? { claudeSessionId: undefined, codexThreadId: undefined } : {}),
-      title: c.messages.length === 0 && !c.titled ? opts?.title ?? shown.slice(0, 40) : c.title,
+      ...(cut !== null || opts?.redo ? { claudeSessionId: undefined, codexThreadId: undefined } : {}),
+      title: c.messages.length === 0 && !c.titled ? opts?.title ?? titleText.slice(0, 40) : c.title,
       activeRun: restore || (isLocalAgentUrl(settings.baseUrl) ? {
         id: runId, start: priorMessages.length, mode: settings.mode ?? "auto",
         retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, folder: context.folder,
@@ -1904,7 +1943,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setConvInfo(convId, !opts?.resumed && scheduled.some(x => x.convId === convId && x.resume)
       ? "Automatic retry cancelled because a new request started." : null);
     interruptsRef.current[convId] = false;
-    if (freshConv && !opts?.title) void generateTitle(convId, shown, settings.activeConnectionId);
+    if (freshConv && !opts?.title) void generateTitle(convId, titleText, settings.activeConnectionId);
 
     const mode = settings.mode ?? "auto";
     // Gemini reasoning models require a proprietary "thought_signature" round-trip that
@@ -1962,6 +2001,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       lastProgress.current.delete(convId!);
       if (controller.signal.aborted || interruptsRef.current[convId!]) outcome = "stopped";
       if (room && (controller.signal.aborted || interruptsRef.current[convId!])) bridgeRounds.current.delete(room);
+      if (opts?.redo && destination) updateConversation(convId!, c => {
+        const end = c.messages.slice(priorMessages.length + 1).filter(m => m.content && m.content !== "▸ Interrupted").pop();
+        if (end?.role === "assistant" && end.content.trim() !== end.limitMessage) return c;
+        const { messages, handoffDone, taskSnapshot, plan, lastTokens, httpUsage } = destination;
+        const { claudeSessionId, claudeAlterProfile, codexThreadId, codexAlterProfile } = c.folder === destination.folder ? destination : c;
+        return { ...c, messages, handoffDone, taskSnapshot, plan, lastTokens, httpUsage, claudeSessionId, claudeAlterProfile, codexThreadId, codexAlterProfile };
+      });
       setJobs((j) => {
         const next = { ...j };
         delete next[convId!];
@@ -2085,7 +2131,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       };
       let lastRequest = userMsg.createdAt!;
       const scheduleRecovery = (notice: string, providerError: boolean) => {
-        if (localConn?.apiKey || restore?.retry || opts?.resumed?.source === "manual" || opts?.text === RESUME_TEXT || opts?.onPeerReply || opts?.hidden || opts?.routineId || room || destination?.peer || destination?.routineId ||
+        if (localConn?.apiKey || restore?.retry || opts?.resumed?.source === "manual" || opts?.text === RESUME_TEXT || opts?.redo || opts?.onPeerReply || opts?.hidden || opts?.routineId || room || destination?.peer || destination?.routineId ||
             controller.signal.aborted || interruptsRef.current[convId!] || !settings.activeConnectionId) return;
         const now = Date.now();
         const cap = reading?.session;
@@ -2163,7 +2209,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         runningProviders.current[convId!] = { id: runId, codex: onCodex };
         progress("Thinking");
         const here = conversations.find((c) => c.id === convId);
-        const session = cut !== null ? null : localSession(here, onCodex, alterProfile);
+        const session = cut !== null || opts?.redo ? null : localSession(here, onCodex, alterProfile);
         // Teach-once: inject Alter's remembered facts into a new Claude Code session,
         // so what you told Alter applies here too (Claude Code already loads its own
         // CLAUDE.md + memory automatically).
@@ -2327,6 +2373,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }));
         outcome = interrupted ? "stopped" : limitMessage ? "limited" : "finished";
         if (!interrupted && limitMessage) scheduleRecovery(limitMessage, false);
+        if (opts?.redo && !interrupted && limitMessage === reply.content.trim()) setConvError(convId, limitMessage);
         if (room && interrupted) bridgeRounds.current.delete(room);
         if (!interrupted && !controller.signal.aborted && !interruptsRef.current[convId] && reply.content.trim()) opts?.onPeerReply?.(reply);
       } catch (e: unknown) {
@@ -2641,6 +2688,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         } else {
           full = `The model sent back an empty reply. Try again, or switch to another model.${lastRaw || lastFinish ? `\n\n<details><summary>Raw response</summary>\n\n\`\`\`\n${lastFinish ? `finish_reason: ${lastFinish}\n` : ""}${lastRaw}\n\`\`\`\n\n</details>` : ""}`;
         }
+        if (opts?.redo) {
+          setConvInfo(convId, null);
+          throw new Error(full.split("\n")[0]);
+        }
       }
       if (full.includes("[needs-claude-code]")) {
         full = full.replace(/\s*\[needs-claude-code\]\s*/g, " ").trim();
@@ -2799,7 +2850,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const scheduleSend = (at: number) => {
     const typed = inputRef.current.trim();
     if (!typed) return;
-    const text = quote ? `> ${quote.replace(/\n/g, "\n> ")}\n\n${typed}` : typed;
+    const command = typed.match(/^\/(\S+)/)?.[1].toLowerCase();
+    if (command && !active?.peer && builtInCommands.has(command)) return showCommandError(`/${command} can't be scheduled. Send it now instead.`);
     let cid = activeId;
     if (!cid) {
       cid = newId();
@@ -2818,8 +2870,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setActiveId(cid);
     }
     const pairedPeer = conversations.find((c) => c.id === cid)?.peer;
-    const item: Scheduled = { id: newId(), convId: cid, text, at, createdChat: !activeId || scheduled.some(x => x.convId === cid && x.createdChat), peer: pairedPeer ? { pid: pairedPeer.pid, routeId: pairedPeer.routeId, name: pairedPeer.name } : undefined };
+    const item: Scheduled = { id: newId(), convId: cid, text: typed, quote: quote ?? undefined, at, createdChat: !activeId || scheduled.some(x => x.convId === cid && x.createdChat), peer: pairedPeer ? { pid: pairedPeer.pid, routeId: pairedPeer.routeId, name: pairedPeer.name } : undefined };
     setScheduled((prev) => [...prev, item].sort((a, b) => a.at - b.at));
+    showCommandError(null);
     setInput("");
     setQuote(null);
     atBottomRef.current = true;
@@ -2866,12 +2919,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return;
     }
     const peer = item.peer ?? conversations.find((c) => c.id === item.convId)?.peer;
-    if (peer) return void sendToPeer(item.convId, peer, item.text);
+    if (peer) return void sendToPeer(item.convId, peer, withQuote(item.quote, item.text));
     if (streamingIds.includes(item.convId)) {
-      updateConversation(item.convId, (c) => ({ ...c, queue: [...(c.queue ?? []), { text: item.text }] }));
+      updateConversation(item.convId, (c) => ({ ...c, queue: [...(c.queue ?? []), { text: item.text, quote: item.quote, expand: true }] }));
       return;
     }
-    void send({ text: item.text, targetConvId: item.convId, resumed: item.resume ? { source: "manual", userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
+    void send({ text: item.text, quote: item.quote, expand: true, targetConvId: item.convId, resumed: item.resume ? { source: "manual", userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
   };
 
   const fireDueRef = useRef(() => {});
@@ -2898,8 +2951,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const conv = conversations.find((c) => c.id === item.convId);
       if (!conv) continue;
       const peer = item.peer ?? conv.peer;
-      if (peer) void sendToPeer(conv.id, peer, item.text);
-      else void send({ text: item.text, targetConvId: item.convId, resumed: item.resume ? { source: "automatic", corrected: item.resume.corrected, userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
+      if (peer) void sendToPeer(conv.id, peer, withQuote(item.quote, item.text));
+      else void send({ text: item.text, quote: item.quote, expand: true, targetConvId: item.convId, resumed: item.resume ? { source: "automatic", corrected: item.resume.corrected, userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
     }
   };
   useEffect(() => {
@@ -2933,6 +2986,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       });
       return { ...c, messages: msgs.map((m, i) => (i === last ? { ...m, failed: why } : m)) };
     });
+  const retryAnswer = (idx: number) => {
+    if (!active || activeStreaming || idx < 0) return;
+    const m = active.messages[idx];
+    void send({ text: m.prompt ?? m.content, display: m.prompt ? m.content : undefined, retry: true, redo: true, quote: m.quote, attachments: m.attachments, mode: m.mode, targetConvId: active.id, historyOverride: active.messages.slice(0, idx) });
+  };
   const retryFailed = (idx: number) => {
     if (!active || activeStreaming) return;
     const m = active.messages[idx];
@@ -3152,7 +3210,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!items) return;
     const files: File[] = [];
     for (const it of Array.from(items)) {
-      if (it.type.startsWith("image/")) {
+      if (it.kind === "file") {
         const f = it.getAsFile();
         if (f) files.push(f);
       }
@@ -3374,9 +3432,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     applyConnection(conn, retry);
   };
+  const retryHistory = (retry?: Message) => retry && retry === lastAsked ? active?.messages.slice(0, active.messages.indexOf(retry)) : undefined;
   const applyConnection = (conn: typeof connections[number], retry?: Message) => {
     const id = conn.id;
-    if (active && retry) setTimeout(() => void sendRef.current({ text: retry.prompt ?? retry.content, display: retry.prompt ? retry.content : undefined, attachments: retry.attachments, mode: retry.mode, targetConvId: active.id }), 0);
+    const history = retryHistory(retry);
+    if (active && retry) setTimeout(() => void sendRef.current({ text: retry.prompt ?? retry.content, display: retry.prompt ? retry.content : undefined, retry: true, quote: retry.quote, attachments: retry.attachments, mode: retry.mode, targetConvId: active.id, historyOverride: history }), 0);
     if (active && id !== (active.connectionId ?? settings.activeConnectionId) &&
         active.messages.some(m => m.role === "user" && !m.hidden && !m.peer && m.attachments?.length)) {
       setFileReminders(prev => ({ ...prev, [active.id]: true }));
@@ -3513,20 +3573,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!out.trim()) throw new Error("The summary came back empty.");
     return out.trim();
   };
-  const summaryMessage = (summary: string): Message => ({
+  const summaryMessage = (summary: string, heading = "**Context compacted.** The next turn starts from this summary."): Message => ({
     role: "assistant",
     createdAt: Date.now(),
-    content: `**Context compacted.** The next turn starts from this summary.\n\n${summary}`,
+    content: `${heading}\n\n${summary}`,
     summary,
   });
   const compactChat = async () => {
-    if (!active) return;
+    if (!active) return setInfo("Nothing to compact yet.");
     const id = active.id;
     if (activeStreaming || recovering.includes(id) || abortsRef.current[id]) {
       setConvInfo(id, "Run /compact after this turn finishes.");
       return;
     }
-    setConvInfo(id, "Compacting context · This can take a few minutes");
+    const codex = isCodexUrl(settingsFor(id).baseUrl);
+    if (!codex) setConvInfo(id, "Compacting context · This can take a few minutes");
     try {
       const summary = await summarizeChat(active);
       const current = convsRef.current.find(c => c.id === id);
@@ -3534,7 +3595,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         setConvInfo(id, "The chat changed before the summary was ready. Run /compact again.");
         return;
       }
-      updateConversation(id, (c) => ({ ...c, claudeSessionId: undefined, codexThreadId: undefined, lastTokens: undefined, messages: [...c.messages, summaryMessage(summary)] }));
+      const heading = !codex ? undefined : "**Started a fresh Codex session with recent messages from this chat.**" +
+        (summary === transcriptOf(active.messages, Infinity, true, Infinity) ? "" : " Some older or longer text was left out.");
+      updateConversation(id, (c) => ({ ...c, claudeSessionId: undefined, codexThreadId: undefined, lastTokens: undefined, messages: [...c.messages, summaryMessage(summary, heading)] }));
       setConvInfo(id, "");
     } catch (e) {
       setConvInfo(id, `Compact failed: ${errText(e).slice(0, 200)}`);
@@ -3552,14 +3615,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       cmd: "/delete",
       desc: "Delete this chat",
       run: async () => {
-        if (active && (await confirmDialog(`Delete "${active.title}"? This can't be undone.`))) deleteConversation(active.id);
+        if (!active) return setInfo("Nothing to delete yet.");
+        if (await confirmDialog(`Delete "${active.title}"? This can't be undone.`)) deleteConversation(active.id);
       },
     },
     { cmd: "/bridge", desc: "Start two chats with Codex leading and Claude reviewing", run: () => setInput("/bridge ") },
     { cmd: "/handoff", desc: "Hand a task to a background chat (task only)", run: () => setInput("/handoff ") },
     { cmd: "/handoff-full", desc: "Hand a task to a background chat with this conversation", run: () => setInput("/handoff-full ") },
     { cmd: "/usage", desc: "See limits and reset times for this connection", run: () => setShowUsage("chat") },
-    { cmd: "/compact", desc: "Summarize this chat and continue from the summary", run: () => void compactChat() },
+    { cmd: "/compact", desc: isCodexUrl(settings.baseUrl) ? "Start a fresh Codex session with recent messages" : "Summarize this chat and continue from the summary", run: () => void compactChat() },
     { cmd: "/auto", desc: "Auto: act freely, ask only before risky or outward actions", run: () => applyMode("auto") },
     { cmd: "/ask", desc: "Ask before every action", run: () => applyMode("ask") },
     { cmd: "/plan", desc: "Plan only, no actions", run: () => applyMode("plan") },
@@ -3822,6 +3886,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const slashMatches = !pickerDismissed && slash
     ? slashCommands.filter(c => ((!slashStart && caret === input.length) || c.skill) && c.cmd.toLowerCase().normalize().startsWith(slash.toLowerCase().normalize()))
     : [];
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const pickerOpen = showPeers || slashMatches.length > 0;
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const outside = (e: PointerEvent) => {
+      if (!pickerRef.current?.contains(e.target as Node)) setPickerDismissed(true);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [pickerOpen]);
   const runSlash = (c: (typeof slashCommands)[number]) => {
     setSlashIdx(0);
     if (c.skill) {
@@ -3835,6 +3909,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return;
     }
     setInput("");
+    showCommandError(null);
     c.run?.();
   };
   const queueButton = activeStreaming && !readingFiles && (input.trim() || attachments.length > 0) && (
@@ -4368,6 +4443,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             </>
                           )}
                           <CopyIconButton text={m.content} />
+                          {!activeStreaming && !active.peer && !active.bridge && i === active.messages.length - 1 && plainReply(m) && !m.stopped &&
+                            !m.limitMessage && !limitNotice.test(m.content.trim()) && lastAsked && !lastAsked.failed && (
+                            <button type="button" onClick={() => retryAnswer(active.messages.indexOf(lastAsked))} disabled={!!readingFiles}
+                              className={`${messageAction} [&>svg]:h-3.5 [&>svg]:w-3.5`} aria-label="Retry answer" title="Ask again and replace this answer">
+                              <IconReload />
+                            </button>
+                          )}
                           <MessageTime at={m.createdAt} />
                           {extractArtifacts(m.content).map((a, k, blocks) => (
                             <button
@@ -4511,6 +4593,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           </button>
                         </span>
                       </span>
+                      {item.quote && <blockquote className="mb-1 truncate border-l-2 pl-2 text-xs">{item.quote}</blockquote>}
                       {item.editDraft !== undefined ? (
                         <textarea aria-label="Scheduled message" autoFocus rows={3}
                           className="w-full min-w-[12rem] resize-y rounded bg-[var(--panel)] p-2 text-[var(--txt)]"
@@ -4860,12 +4943,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   e.target.value = "";
                 }}
               />
-              <div className="relative">
+              <div ref={pickerRef} className="relative">
                 {showPeers && (
-                  <div className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(18rem,42vh)] overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-xl">
+                  <div id="composer-peers" role="listbox" aria-label="Claude Code sessions" className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(18rem,42vh)] overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-xl">
                     {peerMatches.map((p, k) => (
                       <button
                         key={p.pid}
+                        id={`composer-peer-${k}`}
+                        role="option"
+                        aria-selected={k === peerIdx % peerMatches.length}
                         onMouseEnter={() => setPeerIdx(k)}
                         onClick={() => bindPeer(p)}
                         className={`flex w-full items-center gap-3 px-3 py-1.5 text-left transition-colors ${
@@ -4886,10 +4972,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </div>
                 )}
                 {slashMatches.length > 0 && (
-                  <div className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(18rem,42vh)] overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-xl">
+                  <div id="composer-commands" role="listbox" aria-label="Commands" className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(18rem,42vh)] overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-xl">
                     {slashMatches.map((c, k) => (
                       <button
                         key={c.cmd}
+                        id={`composer-command-${k}`}
+                        role="option"
+                        aria-selected={k === slashIdx % slashMatches.length}
                         ref={(el) => {
                           if (el && k === slashIdx % slashMatches.length) el.scrollIntoView({ block: "nearest" });
                         }}
@@ -4961,6 +5050,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   onKeyDown={(e) => {
                     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
                     if (e.key === "Enter" && e.shiftKey) return;
+                    if (e.key === "Enter" && e.altKey) {
+                      e.preventDefault();
+                      document.execCommand("insertText", false, "\n");
+                      return;
+                    }
                     if (showPeers) {
                       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                         e.preventDefault();
@@ -5026,6 +5120,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   autoCapitalize="off"
                   placeholder={dictating || nextHint ? "" : active?.peer ? `Message ${active.peer.name}` : activeId && asks[activeId]?.length === 1 && asks[activeId][0].questions?.length === 1 ? "Type your answer…" : activeStreaming ? "Add a follow-up…" : "Ask Alter anything…"}
                   aria-label="Message Alter"
+                  {...(pickerOpen ? {
+                    role: "combobox", "aria-expanded": true, "aria-haspopup": "listbox" as const,
+                    "aria-controls": showPeers ? "composer-peers" : "composer-commands",
+                    "aria-activedescendant": !showPeers ? `composer-command-${slashIdx % slashMatches.length}`
+                      : peerMatches.length ? `composer-peer-${peerIdx % peerMatches.length}` : undefined,
+                  } : {})}
                   title="Type / for commands or @ for a Claude Code session"
                   className="relative block w-full resize-none bg-transparent composer-text focus:outline-none placeholder:text-[var(--txt-faint)]"
                 />
@@ -5361,8 +5461,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       {active && pendingSwitch && switchTarget && (
         <ProviderSwitch
           chat={active} target={switchTarget} reading={providerReading(switchTarget)?.reading}
-          history={editAt && !pendingSwitch.retry ? active.messages.slice(0, editAt.idx) : active.messages}
-          text={(pendingSwitch.retry?.prompt ?? pendingSwitch.retry?.content)?.trim() ?? composeText(input.trim(), quote, !active.peer).text}
+          history={retryHistory(pendingSwitch.retry) ?? (editAt && !pendingSwitch.retry ? active.messages.slice(0, editAt.idx) : active.messages)}
+          text={pendingSwitch.retry ? composeText((pendingSwitch.retry.prompt ?? pendingSwitch.retry.content).trim(), pendingSwitch.retry.quote, true).text : composeText(input.trim(), quote, !active.peer).text}
           files={pendingSwitch.retry ? pendingSwitch.retry.attachments ?? [] : attachments}
           retry={!!pendingSwitch.retry} scheduled={scheduled.some(x => x.convId === active.id && !!x.resume)}
           cancel={() => {

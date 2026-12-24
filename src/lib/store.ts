@@ -26,6 +26,7 @@ export interface Message {
   role: "user" | "assistant" | "system" | "tool";
   content: string;
   prompt?: string;
+  skillText?: string;
   mode?: "ask";
   tool_calls?: ToolCall[];
   tool_call_id?: string;
@@ -56,7 +57,7 @@ export interface Conversation {
   bridge?: { room: string; other: string };
   followUps?: { id: string; runId: string; text: string; quote?: string; createdAt: number; uncertain?: boolean }[];
   queueHeld?: "limit" | "stopped";
-  queue?: { autoFixPr?: string; text: string; quote?: string; display?: string; attachments?: Attachment[]; mode?: "ask" }[];
+  queue?: { autoFixPr?: string; text: string; quote?: string; expand?: boolean; display?: string; attachments?: Attachment[]; mode?: "ask" }[];
   id: string;
   title: string;
   messages: Message[];
@@ -96,6 +97,7 @@ export interface Scheduled {
   id: string;
   convId: string;
   text: string;
+  quote?: string;
   at: number;
   peer?: { pid: number; routeId?: string; name: string };
 }
@@ -570,6 +572,17 @@ export const builtInCommands = new Set([
   "new", "clear", "delete", "bridge", "handoff", "handoff-full", "usage", "compact", "auto",
   "ask", "plan", "chat", "folder", "attach", "routine", "routines", "settings",
 ]);
+
+export const taskCommands = new Set(["bridge", "handoff", "handoff-full", "routine"]);
+
+export function nearCommand(name: string) {
+  return [...builtInCommands].find((c) => {
+    let i = 0;
+    while (i < name.length && name[i] === c[i]) i++;
+    return name.slice(i + 1) === c.slice(i + 1) || name.slice(i + 1) === c.slice(i) || name.slice(i) === c.slice(i + 1) ||
+      (name[i] === c[i + 1] && name[i + 1] === c[i] && name.slice(i + 2) === c.slice(i + 2));
+  });
+}
 
 export function skillCommands(skills: Pick<Skill, "name">[]) {
   const slugs = skills.map((s) => slugify(s.name));

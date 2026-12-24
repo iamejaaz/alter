@@ -48,6 +48,8 @@ Hover over a message or use Tab to focus a message action to see the local time.
 
 Hover over a sent message or use Tab to reach the pencil button. Choose **Edit message** to bring its text and attachments back into the composer. Sending the edit replaces that message and everything after it. Cancel keeps the conversation intact. Sending or cancelling the edit restores your unsent draft, including its attachments and quote. You can switch chats and return to an edit.
 
+Hover over the last answer and choose **Retry answer** to ask the same question again. The new answer replaces the old one. If the retry fails or you stop it before any answer text, the old answer comes back. Files the old answer changed stay changed.
+
 ## Navigate chats
 
 Use **Cmd P** to switch chats. Chats waiting for your input appear first. Type to filter, then use the arrow keys and Enter. Returning to a chat restores your reading position while Alter is open.
@@ -107,7 +109,7 @@ A chat keeps running when you switch to another chat or hide the window. Alter t
 - Reloading the window reconnects to the same Claude Code or Codex run while Alter is open. When a long run has more events than Alter can replay, Alter keeps the saved steps and follow-ups and merges them with the recent events. Steps that happened while disconnected may still be missing if they were never saved and are too old to replay. Quitting the app ends the process. On restart, Alter can ask the provider to continue once if it recorded an interruption and the connection, model, folder and mode still match. It skips automatic recovery after Stop or a pending approval. If you see an unconfirmed reply, check the last steps before retrying.
 - The panel icon at the top right toggles **Work**. Sending or scheduling the first message keeps Work closed unless you opened it in the draft. Select a section heading to collapse or expand it. Alter remembers each section for this chat. Each chat remembers whether you closed it. Until you choose, Work opens by itself only on a wide window and only for a chat with tasks, pull requests, changed files or checkpoints. Select a command or agent for its latest step or result. Stop targets just that running task. Drag the left edge to resize. Use **×** beside a finished task to remove it, or **Clear** beside Completed, Failed or Stopped to clear that group. Running tasks and chat messages stay intact. Each chat keeps its latest task list across restarts until the next turn. Cleared results stay hidden. An interrupted job is marked stopped unless Alter reconnects to it.
 - The sidebar shows the current step and elapsed time as soon as a chat starts. Opening a chat from anywhere brings its row into view. Press F2 on a chat to rename it. Use arrow keys in the chat menu and Escape to close it.
-- Progress messages stay in the chat when the next command runs. Work groups agents by status. Select **Show steps** during a run or the step count after completion to inspect activity, oldest first. During a run the list opens at the newest step and follows new ones unless you scroll up. The live status at the end of the chat tracks the current action. While you read further up, the button that jumps to the end shows it too. Preparing a tool call or receiving output can update that status without adding a step. The list remains available after completion. Select **Show earlier steps** at the top for another 50 entries.
+- Progress messages stay in the chat when the next command runs. Work groups agents by status. Select **Show steps** during a run or the step count after completion to inspect activity, oldest first. During a run the list opens at the newest step and follows new ones unless you scroll up. The live status at the end of the chat tracks the current action. While you read further up, the button that jumps to the end has a dot, and its label shows the current action. Preparing a tool call or receiving output can update that status without adding a step. The list remains available after completion. Select **Show earlier steps** at the top for another 50 entries.
 - Steps from connectors read as `<connector>: <tool>`. Browser steps read as plain actions: open, click, type, screenshot, read the page.
 - When it finishes and you are not looking at that chat, the chat is marked unread, and if it ran for 20 seconds or more Alter sends a notification with how long it took. Mute a chat from its row menu to stop the notification.
 
@@ -163,7 +165,7 @@ Choose **+** and **Send later** to schedule the typed message.
 - Alter checks every 5 seconds while open, plus a tick from the backend every 15 seconds for a hidden window. A message whose time passed while Alter was closed sends when Alter next opens.
 - In a chat paired with a Claude Code session (picked with `@`), it is delivered to that session at the chosen time.
 - When a chat shows a session limit with a reset time ("resets 3pm"), a **Continue today at 3:01 PM** button schedules "Continue from where you stopped." one minute after the reset.
-- Text only. Attachments cannot be scheduled.
+- Text and quotes only. Attachments and built in commands such as `/compact` cannot be scheduled. A skill command uses its saved instructions when it sends.
 - Stored under `alter.scheduled`.
 
 ## Compact
@@ -172,7 +174,7 @@ When Claude Code or Codex reports context compaction, the chat shows “Compacti
 
 Wait for the current turn to finish before using `/compact`. If you send a new message while a summary is being prepared, Alter keeps the new conversation intact and discards the outdated summary.
 
-`/compact` asks a model to summarize the chat (goal, decisions, facts with paths, what changed, what is open), adds the summary to the chat, and starts a fresh Claude Code or Codex session. The next turn starts from that summary. Summaries on the same connection include recent tool evidence, such as test failures and plan updates. When a different connection writes the summary, Alter leaves out tool excerpts. The summary is written by the chat's own connection, or by Claude Code (Sonnet) when the chat runs on Codex.
+`/compact` asks the chat's own connection to summarize the chat (goal, decisions, facts with paths, what changed, what is open), adds the summary to the chat, and starts a fresh Claude Code session. The next turn starts from that summary. Summaries include recent tool evidence, such as test failures and plan updates. On Codex no summary is written. Alter starts a fresh Codex session with recent messages from the chat and says when older or longer text was left out.
 
 HTTP chats compact on their own: when the history passes 70% of the model's context window, Alter summarizes the earlier part before sending, and only the summary and the newer messages go to the model.
 
@@ -191,8 +193,9 @@ Pinned chats and routines appear above projects. Chats and projects are ordered 
 
 Skills live in Settings, under Customize. The command palette (Cmd K, Open skills) also opens that page.
 
-- A skill is a name, a one line description and instructions. The model sees names and descriptions, and the full instructions load when a request matches or when you type `/<name> args`. Quoted replies, retries and edits use the saved instructions too. The chat shows your command and any quote.
-- Type `/` after a space or newline to find a skill inside a draft. Selecting it puts the command first and keeps the draft as its arguments. Escape closes the menu without changing your text. Shift+Enter adds a line break even while the menu is open.
+- A skill is a name, a one line description and instructions. The model sees names and descriptions, and the full instructions load when a request matches or when you type `/<name> args`. Quoted replies, retries and edits use the saved instructions too. On an API connection, later messages in the chat still include the quote and the instructions. The chat shows your command and any quote.
+- Type `/` after a space or newline to find a skill inside a draft. Selecting it puts the command first and keeps the draft as its arguments. Escape or a click outside closes the menu without changing your text. Shift+Enter or Option+Enter (Alt+Enter on Windows and Linux) adds a line break even while the menu is open.
+- A command with a typo or extra text stays in the box with a message. Send it again to send it as a normal message. On Claude Code, other commands go straight to the CLI.
 - Built-in commands keep their names. A saved or imported skill called Usage gets `/usage-skill`, leaving `/usage` available for the usage window. Settings shows the command beside the skill if it differs from the name. If two imported skills share a name, the second includes its folder name.
 - Claude Code's own skills in `~/.claude/skills` and `~/.claude/commands` also appear in the slash menu and pass through to the CLI unchanged. In Auto and Ask first, API chats offer the same skills in the slash menu and load them with `use_skill`. Skills and commands in the chat folder's own `.claude` appear in the slash menu for Claude Code only, and HTTP models are not told about them.
 - **Import skills** in Settings, Skills: from `~/.claude/skills` (copies, originals untouched) or from a SKILL.md file. A skill with the same name is not imported twice. An imported skill starts with a line naming its original folder, so its scripts still resolve. Keep that folder.
