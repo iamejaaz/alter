@@ -130,6 +130,17 @@ function useSavedUsage(name: string) {
 
 type TurnOutcome = "finished" | "stopped" | "limited" | "failed";
 
+const RUNS_KEPT = 50;
+const keepRecentRuns = (chats: Conversation[], open: string | null) => {
+  const runs = new Map<string, Conversation[]>();
+  for (const c of chats) {
+    if (!c.routineId || c.pinned || c.messages.length > 2 || c.id === open) continue;
+    runs.set(c.routineId, [...(runs.get(c.routineId) ?? []), c]);
+  }
+  const old = new Set([...runs.values()].flatMap(list =>
+    list.sort((a, b) => b.createdAt - a.createdAt).slice(RUNS_KEPT).map(c => c.id)));
+  return old.size ? chats.filter(c => !old.has(c.id)) : chats;
+};
 const plainReply = (m: Message) => m.role === "assistant" && !m.peer && !m.handoff && !m.summary && !m.needsClaudeCode && !m.sentTo;
 
 const historyPageSize = 80;
@@ -3078,7 +3089,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             return runs.length ? { ...x, lastRun: Math.max(x.lastRun ?? 0, ...runs) } : x;
           })
         );
-        setConversations((prev) => [
+        setConversations((prev) => keepRecentRuns([
           ...results.map((r) => {
             const rt = routinesRef.current.find((x) => r.routineId ? x.id === r.routineId : x.name === r.name);
             return {
@@ -3096,7 +3107,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             };
           }),
           ...prev,
-        ]);
+        ], activeIdRef.current));
         const told = results.filter((r) => {
           const s = routinesRef.current.find((x) => r.routineId ? x.id === r.routineId : x.name === r.name)?.schedule;
           return r.failed || (!!s && s.kind !== "interval");
