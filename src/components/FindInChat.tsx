@@ -4,7 +4,7 @@ import { IconArrowUp, IconClose, IconSearch } from "./Icons";
 function messageMatch(el: HTMLElement, term: string) {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) =>
-      node.parentElement?.closest("button, time[data-message-time]") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+      node.parentElement?.closest("button, time[data-message-time], .katex-mathml") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
   });
   const nodes: Text[] = [];
   let text = "";
