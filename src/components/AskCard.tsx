@@ -122,7 +122,12 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
   const [allDetail, setAllDetail] = useState(false);
   useLayoutEffect(() => {
     const el = detail.current;
-    setCut(!!el && el.scrollHeight > el.clientHeight + 1);
+    if (!el) return;
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [d.detail]);
   const rules = ask.suggestions.filter((s) => RULE_LABEL[str(s.type)] && (edits || s.type !== "setMode")).slice(0, 2);
   return (
