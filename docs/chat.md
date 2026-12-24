@@ -317,7 +317,7 @@ Settings, Connectors. MCP servers that give Claude Code and Codex chats extra to
 
 ## Attachments and artifacts
 
-Alter reads up to 200,000 characters per text file and up to the first 50 pages of a PDF. A PDF can be up to 50 MB. A label on the attachment tells you when Alter will send only part of a file. For a long log, attach a shorter file containing the lines you want to discuss. A reply keeps its quote even when you attach a file without typing or retry a failed message.
+Alter reads up to 200,000 characters per text file and up to the first 50 pages of a PDF. A PDF can be up to 50 MB. A label on the attachment tells you when Alter will send only part of a file. A text file that is not UTF-8 is read as Windows-1252, and the label says so. For a long log, attach a shorter file containing the lines you want to discuss. A reply keeps its quote even when you attach a file without typing or retry a failed message.
 
 Choose **+** and **Attach images or files**, paste, or drag files from Finder or another app onto the chat. A dashed "Drop to attach" frame shows while you drag. The window setting `dragDropEnabled: false` in `src-tauri/tauri.conf.json` is what lets the page receive those drops; turning it back on breaks drag and drop.
 

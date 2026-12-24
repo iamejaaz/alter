@@ -3043,15 +3043,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }
           const limit = 200_000;
           const part = pdf ? f : f.slice(0, 4 * limit);
-          const { text, excerpt } = pdf ? await extractPdfText(f)
-            : { text: new TextDecoder(utf16 || "utf-8").decode(await part.arrayBuffer(), { stream: true }), excerpt: undefined };
+          const decode = (bytes: ArrayBuffer) => {
+            try {
+              return { text: new TextDecoder(utf16 || "utf-8", { fatal: true }).decode(bytes, { stream: f.size > part.size }), excerpt: undefined };
+            } catch {
+              return { text: new TextDecoder("windows-1252").decode(bytes), excerpt: "Not UTF-8, read as Windows-1252" };
+            }
+          };
+          const { text, excerpt } = pdf ? await extractPdfText(f) : decode(await part.arrayBuffer());
           if (pdf && !text.trim()) {
             problems.push(`No readable text in ${f.name}. Attach screenshots of the pages instead.`);
             continue;
           }
           next.push({
             id: newId(), kind: "text", name: f.name, text: text.slice(0, limit),
-            excerpt: text.length > limit || f.size > part.size ? "First 200,000 characters only" : excerpt,
+            excerpt: text.length > limit || f.size > part.size ? [excerpt, "First 200,000 characters only"].filter(Boolean).join(". ") : excerpt,
           });
         } catch {
           problems.push(`Could not read ${f.name}.`);
