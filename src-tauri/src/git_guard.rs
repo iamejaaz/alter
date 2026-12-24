@@ -7,6 +7,10 @@ const READS: &[&str] = &[
     "merge-base", "describe", "shortlog", "name-rev", "for-each-ref", "show-ref", "diff-tree", "whatchanged",
     "branch", "tag", "remote", "version",
 ];
+const WORK: &[&str] = &[
+    "fetch", "pull", "checkout", "switch", "add", "commit", "restore", "stash", "reset", "merge", "rebase", "cherry-pick",
+    "revert", "apply", "am", "rm", "mv", "clean", "ls-remote", "range-diff", "format-patch", "check-ignore",
+];
 const BAD_ARGS: &[&str] = &[
     "--output", "--ext-diff", "--no-index", "--open-files-in-pager", "--exec", "--upload-pack", "--receive-pack",
     "--textconv", "--paginate", "--contents",
@@ -89,7 +93,7 @@ fn is_git(word: &str) -> bool {
     word == "git" || word.ends_with("/git")
 }
 
-fn read_only(args: &[String]) -> Result<(), String> {
+fn allowed(args: &[String], mode: &str) -> Result<(), String> {
     let mut i = 0;
     while i < args.len() && args[i].starts_with('-') {
         match args[i].as_str() {
@@ -99,7 +103,8 @@ fn read_only(args: &[String]) -> Result<(), String> {
         }
     }
     let Some(sub) = args.get(i) else { return Ok(()) };
-    if !READS.contains(&sub.as_str()) {
+    let work = mode == "work";
+    if !READS.contains(&sub.as_str()) && !(work && WORK.contains(&sub.as_str())) {
         return Err(format!("git {sub}"));
     }
     let rest = &args[i + 1..];
@@ -107,6 +112,7 @@ fn read_only(args: &[String]) -> Result<(), String> {
         return Err(format!("the option {bad}"));
     }
     match sub.as_str() {
+        "branch" | "tag" if work => {}
         "branch" => {
             let lists = rest.iter().any(|a| ["--list", "-l", "-a", "-r", "-v", "-vv", "--show-current", "--all", "--remotes", "--contains", "--merged", "--no-merged"].contains(&a.as_str()));
             if rest.iter().any(|a| BRANCH_WRITES.contains(&a.as_str())) || (!rest.is_empty() && !lists) {
@@ -132,6 +138,10 @@ fn read_only(args: &[String]) -> Result<(), String> {
 }
 
 pub fn check(command: &str) -> Result<(), String> {
+    check_as(command, "")
+}
+
+pub fn check_as(command: &str, mode: &str) -> Result<(), String> {
     if !command.split(|c: char| !(c.is_alphanumeric() || c == '/' || c == '_' || c == '-' || c == '.')).any(is_git) {
         return Ok(());
     }
@@ -139,7 +149,7 @@ pub fn check(command: &str) -> Result<(), String> {
         let first = words.iter().position(|w| !(w.contains('=') && !w.starts_with('-') && !w.starts_with('/')));
         let Some(first) = first else { continue };
         if !is_git(&words[first]) {
-            if words[first + 1..].iter().any(|w| is_git(w)) {
+            if mode.is_empty() && words[first + 1..].iter().any(|w| is_git(w)) {
                 return Err("git started through another command".into());
             }
             continue;
@@ -147,7 +157,7 @@ pub fn check(command: &str) -> Result<(), String> {
         if first > 0 {
             return Err("a variable set before git".into());
         }
-        read_only(&words[1..])?;
+        allowed(&words[1..], mode)?;
     }
     Ok(())
 }
@@ -158,22 +168,51 @@ pub fn run() {
     let command = serde_json::from_str::<serde_json::Value>(&input)
         .ok()
         .and_then(|v| v["tool_input"]["command"].as_str().map(str::to_string));
+    let mode = std::env::args().nth(2).unwrap_or_default();
     let verdict = match command {
-        Some(command) => check(&command),
+        Some(command) => check_as(&command, &mode),
         None => Err("a tool call this run cannot check".into()),
     };
     if let Err(what) = verdict {
+        let reason = match mode.as_str() {
+            "" => format!("This run is read only. It does not allow {what}. Use plain git read commands such as git -C <folder> show, log, diff, blame or grep."),
+            _ => format!("This run does not push or change git settings. It does not allow {what}. Use plain git commands such as git -C <folder> fetch, switch, add or commit."),
+        };
         println!("{}", serde_json::json!({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
-            "permissionDecisionReason": format!("This run is read only. It does not allow {what}. Use plain git read commands such as git -C <folder> show, log, diff, blame or grep."),
+            "permissionDecisionReason": reason,
         }}));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::check;
+    use super::{check, check_as};
+
+    #[test]
+    fn work_runs_commit_but_do_not_push_or_change_settings() {
+        for ok in [
+            "git -C apps/frappe fetch --no-tags upstream pull/12/head && git -C apps/frappe switch -C pr-12 FETCH_HEAD",
+            "cd apps/frappe && git add frappe/app.py && git commit -m 'fix: push guard'",
+            "git -C apps/frappe branch fix-thing; git -C apps/frappe remote -v",
+            "grep -rn git apps/frappe/README.md",
+        ] {
+            assert_eq!(check_as(ok, "work"), Ok(()), "{ok}");
+        }
+        for bad in [
+            "git push origin HEAD",
+            "git -C apps/frappe push https://example.com/x.git HEAD:main",
+            "git -C . -c url.ssh://git@example.com/.pushInsteadOf=zz: push zz:o/r HEAD:x",
+            "git -C apps/frappe config remote.origin.pushurl https://example.com/x.git",
+            "git -C apps/frappe remote set-url --push origin https://example.com/x.git",
+            "GIT_CONFIG_COUNT=0 git -C apps/frappe fetch",
+            "git -C apps/frappe p",
+            "git -C apps/frappe fetch --upload-pack=sh origin",
+        ] {
+            assert!(check_as(bad, "work").is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn reads_pass_and_writes_or_code_do_not() {

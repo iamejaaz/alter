@@ -332,9 +332,9 @@ fn git_write_denies() -> Vec<String> {
     .collect()
 }
 
-fn read_only_settings() -> Option<String> {
+fn git_guard_settings(mode: &str) -> Option<String> {
     let exe = std::env::current_exe().ok()?;
-    let command = format!("'{}' {}", exe.to_str()?.replace('\'', "'\\''"), crate::git_guard::FLAG);
+    let command = format!("'{}' {} {mode}", exe.to_str()?.replace('\'', "'\\''"), crate::git_guard::FLAG);
     Some(serde_json::json!({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}]}}).to_string())
 }
 
@@ -773,17 +773,18 @@ fn spawn_agent_run(
     if let Some(sid) = resume.as_ref().filter(|s| !s.is_empty()) {
         cmd.arg("--resume").arg(sid);
     }
-    if is_pr {
-        cmd.arg("--allowedTools").arg(pr_allowed_tools());
-        cmd.arg("--disallowedTools").arg(pr_disallowed_tools());
+    if is_pr || is_verify {
+        cmd.arg("--allowedTools").arg(if is_pr { pr_allowed_tools() } else { verify_allowed_tools() });
+        cmd.arg("--disallowedTools").arg(if is_pr { pr_disallowed_tools() } else { "Bash(git push:*) Bash(git config:*) Bash(git -c:*)".to_string() });
+        if let Some(settings) = git_guard_settings("work") {
+            cmd.arg("--settings").arg(settings);
+        }
     } else if is_pr_push {
         cmd.arg("--allowedTools").arg(pr_push_allowed_tools());
-    } else if is_verify {
-        cmd.arg("--allowedTools").arg(verify_allowed_tools());
     } else {
         cmd.arg("--allowedTools").arg(agent_allowed_tools());
         cmd.arg("--disallowedTools").arg(agent_disallowed_tools());
-        match read_only_settings() {
+        match git_guard_settings("") {
             Some(settings) => {
                 cmd.arg("--settings").arg(settings);
             }
@@ -794,11 +795,9 @@ fn spawn_agent_run(
     }
     cmd.arg("--permission-mode").arg("default");
     if !is_pr_push {
-        cmd.env("GIT_CONFIG_COUNT", "3");
-        for (i, prefix) in ["https://", "git@", "ssh://"].iter().enumerate() {
-            cmd.env(format!("GIT_CONFIG_KEY_{i}"), "url.blocked://alter-no-push/.pushInsteadOf");
-            cmd.env(format!("GIT_CONFIG_VALUE_{i}"), prefix);
-        }
+        cmd.env("GIT_CONFIG_COUNT", "1");
+        cmd.env("GIT_CONFIG_KEY_0", "url.blocked://alter-no-push/.pushInsteadOf");
+        cmd.env("GIT_CONFIG_VALUE_0", "");
     }
     // Safety net only: the prompt's tool budget is the real limit. A run that
     // hits this ends with what it has instead of looping.
@@ -2466,7 +2465,9 @@ fn codex_rules(allow: &str, deny: &str, sandboxed_git: bool) -> String {
         out.push_str(&line(&p, "allow"));
     }
     let mut denies = rule_patterns(deny);
-    denies.push(vec!["git".into(), "push".into()]);
+    for sub in ["push", "config", "-c", "--config-env"] {
+        denies.push(vec!["git".into(), sub.into()]);
+    }
     for p in denies {
         out.push_str(&line(&p, "forbidden"));
     }
@@ -2636,12 +2637,7 @@ fn spawn_codex_run(
     cmd.arg("-c").arg("model_reasoning_effort=\"medium\"");
     cmd.arg("-c").arg("mcp_servers={}");
     if mode_name != "pr-push" {
-        let keys: Vec<String> = ["https://", "git@", "ssh://"]
-            .iter()
-            .enumerate()
-            .map(|(i, p)| format!("GIT_CONFIG_KEY_{i}=\"url.blocked://alter-no-push/.pushInsteadOf\",GIT_CONFIG_VALUE_{i}=\"{p}\""))
-            .collect();
-        cmd.arg("-c").arg(format!("shell_environment_policy.set={{GIT_CONFIG_COUNT=\"3\",{}}}", keys.join(",")));
+        cmd.arg("-c").arg("shell_environment_policy.set={GIT_CONFIG_COUNT=\"1\",GIT_CONFIG_KEY_0=\"url.blocked://alter-no-push/.pushInsteadOf\",GIT_CONFIG_VALUE_0=\"\"}");
     }
     if !conn.model.is_empty() && conn.model != "codex" {
         cmd.arg("-m").arg(&conn.model);

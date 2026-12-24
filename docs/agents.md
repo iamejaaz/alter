@@ -22,13 +22,13 @@ Also needed on PATH: `claude` or `codex` signed in, `gh` signed in, `fr`.
 | --- | --- | --- | --- | --- | --- |
 | Summarize, Diagnose, Dig deeper, follow up, draft reply | Ticket panel | read only | 1 to 2 turns per verb, see `budgets` in `skills/frappe-support-diagnosis/prompts.json` | Read, Grep, Glob, WebFetch for GitHub, the Frappe and ERPNext docs and forum, PyPI, the Python docs and your helpdesk site, Skill, `fr` read verbs, `git` reads, `gh pr view/list/diff/checks`, `gh issue view/list`, `gh search`, the skill scripts `repro.sh`, `across-versions.sh`, `find-code.sh`, `context.py` | `fr` write verbs, every git write (push, commit, checkout, reset, config and the rest) |
 | PR review, PR reply | PR panel | read only | same | same | same |
-| Verify on bench | PR panel | verify | | `git`, `bench`, `gh pr checkout`, the skill scripts | push |
+| Verify on bench | PR panel | verify | | `git`, `bench`, `gh pr checkout`, the skill scripts | push, `git config`, `git -c` |
 | Fix this PR, Prepare fix | PR panel, ticket panel | pr | | Edit, Write, `git` (branch, commit), `bench`, `pre-commit`, `gh issue view`, `gh pr view` | `git push`, `git remote`, `git reset --hard`, `git clean`, rebase, merge, `gh pr create`, `gh pr merge` |
 | Push to PR, Push & open PR | PR panel, ticket panel, after confirmation | pr-push | | `git status/diff/log/show/branch/push/switch`, `gh pr create/view/list`, `gh repo view` | everything else |
 
 Two guards sit under the allowlists:
 
-- **Push guard.** Every run except the push step gets git config that rewrites `https://`, `git@` and `ssh://` push URLs to `blocked://alter-no-push/`. Fetches work, pushes cannot, even if the allowlist were wrong.
+- **Push guard.** Every run except the push step gets git config that rewrites every push URL to `blocked://alter-no-push/`, so fetches work and pushes do not. Claude Code verify and fix runs also check each git command before it runs: `push`, `config`, `remote` changes, `-c` options and git aliases are refused in any spelling, such as `git -C <app> push`.
 - **Turn budget.** A run that uses up its budget is told to stop calling tools and write its answer from what it has. In the result this shows as parts marked unverified.
 
 ## The ticket flow
@@ -70,6 +70,6 @@ A Codex connection runs the same kinds of run with the same allowlists, translat
 - Each mode gets its own Codex home under `~/Library/Application Support/com.ejaaz.alter/codex/<mode>`. It holds `rules/alter.rules` (the allowlist as `prefix_rule` allow lines, the deny list as forbidden lines), links to your `auth.json` and `config.toml` (the MCP servers in it are left out of these runs), and a `skills` folder with every skill from `~/.claude/skills`, `~/.codex/skills` and the skills added in Alter.
 - Review, follow up, support and verify run in the read only sandbox. Allowed commands run outside it, everything else stays read only with no network, so a review run cannot write files. Its git reads stay inside the sandbox.
 - Fix this PR runs in the workspace write sandbox, in the working folder.
-- The push guard is passed to every command through `shell_environment_policy.set`, so `git -C <app> push` is blocked as well as `git push`. Only Push to PR runs without it.
+- The push guard is passed to every command through `shell_environment_policy.set`, so `git -C <app> push` is blocked as well as `git push`. Commands that start with `git config` or `git -c` are forbidden. Only Push to PR runs without the guard.
 - Skill front matter is quoted in the Codex copy, because Codex rejects a description with an unquoted `: ` that Claude Code accepts.
 - Sign in refreshes are copied back to `~/.codex/auth.json`, so the Codex app stays signed in.
