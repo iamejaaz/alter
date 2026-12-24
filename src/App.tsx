@@ -1086,13 +1086,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     storage.saveSkills(skills);
   }, [skills]);
   // Extension "Open in Alter" handoff: the bridge emits this event; open a new
-  // chat on a Claude Code connection pre-filled with the ticket prompt (NOT sent
-  // — the user hits Enter to start the autonomous session).
+  // chat on a Claude Code connection and send the ticket prompt, in Ask first
+  // mode when the app is set to Auto.
   const openSeededRef = useRef<(prompt: string, title?: string, connectionId?: string, model?: string) => void>(
     () => {}
   );
   const bridgeRounds = useRef(new Map<string, BridgeRound>());
-  const sendRef = useRef<(opts: { text: string; targetConvId: string; title?: string; hidden?: boolean; attachments?: Attachment[] }) => unknown>(() => {});
+  const sendRef = useRef<(opts: { text: string; targetConvId: string; title?: string; hidden?: boolean; attachments?: Attachment[]; mode?: "ask" }) => unknown>(() => {});
   openSeededRef.current = (prompt: string, title?: string, connectionId?: string, model_?: string) => {
     const conns = (settings.connections ?? []).filter(c => !c.alterProfile);
     // Use the connection the extension picked (its support model); fall back to a
@@ -1127,7 +1127,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       storage.saveSettings(s);
     }
     // Start the run itself, on the next tick so `send` sees the new chat and settings.
-    setTimeout(() => void sendRef.current({ text: prompt, targetConvId: convId, title: title || prompt.slice(0, 40) }), 50);
+    setTimeout(() => void sendRef.current({ text: prompt, targetConvId: convId, title: title || prompt.slice(0, 40), mode: "ask" }), 50);
   };
   useEffect(() => {
     let un: (() => void) | undefined;
@@ -1557,6 +1557,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     quote?: string;
     hidden?: boolean;
     onPeerReply?: (reply: Message) => void;
+    mode?: "ask";
     attachments?: Attachment[];
     display?: string; // what the bubble shows when `text` carries extra context (e.g. a skill)
     forceNew?: boolean;
@@ -1570,7 +1571,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const routine = opts?.routineId ? routines.find((r) => r.id === opts.routineId) : undefined;
     const selected = settingsFor(opts?.targetConvId ?? (opts?.forceNew ? undefined : activeId ?? undefined));
     const originalMode = opts?.reattach && convsRef.current.find(c => c.id === opts.targetConvId)?.activeRun?.mode;
-    const current = originalMode ? { ...selected, mode: originalMode } : opts?.onPeerReply ? { ...selected, mode: "chat" as const } : selected;
+    const current = originalMode ? { ...selected, mode: originalMode } : opts?.onPeerReply ? { ...selected, mode: "chat" as const }
+      : opts?.mode && (selected.mode ?? "auto") === "auto" ? { ...selected, mode: opts.mode } : selected;
     const saved = current.connections?.find((c) => c.id === routine?.connectionId);
     if (routine?.connectionId && !saved) {
       setError("This routine’s connection was removed. Choose another connection in Routines.");
