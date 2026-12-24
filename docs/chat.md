@@ -321,7 +321,7 @@ Alter reads up to 200,000 characters per text file and up to the first 50 pages 
 
 Choose **+** and **Attach images or files**, paste, or drag files from Finder or another app onto the chat. A dashed "Drop to attach" frame shows while you drag. The window setting `dragDropEnabled: false` in `src-tauri/tauri.conf.json` is what lets the page receive those drops; turning it back on breaks drag and drop.
 
-Images are saved to disk under the app data folder, PDFs and text files are read in. HTML and SVG the model produces open in the artifact side panel.
+Images can be PNG, JPEG, WebP or GIF, and an SVG is attached as text. Images are saved to disk under the app data folder, PDFs and text files are read in. HTML and SVG the model produces open in the artifact side panel.
 
 ## Media in replies
 

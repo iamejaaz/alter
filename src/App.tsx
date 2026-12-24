@@ -3012,7 +3012,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const next: Attachment[] = [];
     const problems: string[] = [];
     for (const f of files) {
-      if (f.type.startsWith("image/")) {
+      if (f.type.startsWith("image/") && f.type !== "image/svg+xml") {
+        if (!["image/png", "image/jpeg", "image/gif", "image/webp"].includes(f.type)) {
+          problems.push(`${f.name} can’t be sent as an image. Attach a PNG, JPEG, WebP or GIF.`);
+          continue;
+        }
         if (f.size > 8_000_000) {
           problems.push(`${f.name} is too large (max 8 MB).`);
           continue;
