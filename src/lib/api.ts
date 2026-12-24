@@ -722,7 +722,7 @@ export async function codexChat(
   effort: string | null,
   permissionMode: string | null,
   onDelta: (text: string) => void,
-  onActivity: (label: string, stepId?: string) => void,
+  onActivity: (label: string, stepId?: string) => void | (() => void),
   signal: AbortSignal,
   onThread?: (id: string) => void,
   onPlan?: (items: PlanItem[]) => void,
@@ -747,6 +747,7 @@ export async function codexChat(
   let usageError: string | undefined;
   let tokens: number | null = null;
   let capacity: number | undefined;
+  const failureLabels = new Map<string, () => void>();
   const shown = new Set<string>();
   const items = new Map<string, Record<string, unknown>>();
   const agents = new Map<string, AgentRun>();
@@ -764,9 +765,10 @@ export async function codexChat(
 
   const activity = (label: string, stepId?: string) => {
     if (streamed) onDelta(streamed);
-    label.split("\n").forEach((l, i) => onActivity(l, stepId ? stepId + "/" + i : undefined));
+    const marks = label.split("\n").map((l, i) => onActivity(l, stepId ? stepId + "/" + i : undefined));
     streamed = base = current = "";
     smoother.reset();
+    return () => marks.forEach((mark) => { if (typeof mark === "function") mark(); });
   };
 
   const collaboration = (item: Record<string, unknown>) => {
@@ -947,6 +949,8 @@ export async function codexChat(
           if (item.type === "commandExecution" && ev.method === "item/completed" && item.exitCode === 0 && /\bgh\b.*\bpr\b/.test(codexCommand(item))) {
             onPr?.(codexCommand(item) + "\n" + String(item.aggregatedOutput ?? ""));
           }
+          const failed = ev.method === "item/completed" && (item.status === "failed" || (typeof item.exitCode === "number" && item.exitCode !== 0));
+          if (failed && item.status !== "declined") failureLabels.get(id)?.();
           const atStart = item.type === "commandExecution" || item.type === "mcpToolCall" || item.type === "webSearch";
           if (atStart !== (ev.method === "item/started")) return;
           if (item.status === "declined") return;
@@ -954,7 +958,9 @@ export async function codexChat(
           const label = codexLabel(item, cwd);
           if (!label) return;
           if (id) shown.add(id);
-          activity(label, id);
+          const markFailed = activity(label, id);
+          if (failed) markFailed();
+          else if (id) failureLabels.set(id, markFailed);
           return;
         }
       }
