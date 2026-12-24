@@ -67,7 +67,7 @@ Installed into `~/.claude/skills` on every start from `skills/` in the repo. Edi
 
 A Codex connection runs the same kinds of run with the same allowlists, translated for Codex:
 
-- Each mode gets its own Codex home under `~/Library/Application Support/com.ejaaz.alter/codex/<mode>`. It holds `rules/alter.rules` (the allowlist as `prefix_rule` allow lines, the deny list as forbidden lines), links to your `auth.json` and `config.toml` (the MCP servers in it are left out of these runs), and a `skills` folder with every skill from `~/.claude/skills`, `~/.codex/skills` and the skills added in Alter.
+- Each mode gets its own Codex home under `~/Library/Application Support/com.ejaaz.alter/codex/<mode>`. It holds `rules/alter.rules` (the allowlist as `prefix_rule` allow lines, the deny list as forbidden lines), a link to your `auth.json`, a copy of your `config.toml` without its MCP servers, plugins, hooks, feature switches and trusted folders, and a `skills` folder with every skill from `~/.claude/skills`, `~/.codex/skills` and the skills added in Alter.
 - Review, follow up, support and verify run in the read only sandbox. Allowed commands run outside it, everything else stays read only with no network, so a review run cannot write files. Its git reads stay inside the sandbox.
 - Fix this PR runs in the workspace write sandbox, in the working folder.
 - The push guard is passed to every command through `shell_environment_policy.set`, so `git -C <app> push` is blocked as well as `git push`. Commands that start with `git config` or `git -c` are forbidden. Only Push to PR runs without the guard.
