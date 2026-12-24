@@ -5121,6 +5121,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             if (activeProjectId && !p.some((x) => x.id === activeProjectId)) selectProject(null);
           }}
           onSave={(s) => {
+            const id = active?.connectionId ?? settings.activeConnectionId;
+            const model = s.connections?.find((c) => c.id === id)?.model;
+            if (active && model && model !== settings.connections?.find((c) => c.id === id)?.model)
+              updateConversation(active.id, (c) => ({ ...c, model }));
             setSettings(s);
             storage.saveSettings(s);
           }}
