@@ -330,12 +330,18 @@ fn node_bin() -> Option<PathBuf> {
     dirs.pop()
 }
 
+fn connector_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("browser-connector");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
 pub fn mcp_entry(app: &tauri::AppHandle) -> Result<serde_json::Value, String> {
     let bin = node_bin().ok_or("Node is not installed, so the browser connector can't start. Install Node 18 or newer.")?;
     let path = node_path(&bin);
     Ok(serde_json::json!({
         "command": bin.join(NPX).display().to_string(),
-        "args": ["-y", PLAYWRIGHT_MCP, "--cdp-endpoint", format!("http://127.0.0.1:{CDP_PORT}"), "--output-dir", media_dir(app)?.display().to_string()],
+        "args": ["--prefix", connector_dir(app)?.display().to_string(), "-y", PLAYWRIGHT_MCP, "--cdp-endpoint", format!("http://127.0.0.1:{CDP_PORT}"), "--output-dir", media_dir(app)?.display().to_string()],
         "env": { "PATH": path },
     }))
 }
@@ -356,8 +362,9 @@ pub fn agent_browser_mcp(app: tauri::AppHandle) -> Result<serde_json::Value, Str
     let entry = mcp_entry(&app)?;
     let npx = entry["command"].as_str().unwrap_or("npx").to_string();
     let path = entry["env"]["PATH"].as_str().unwrap_or("").to_string();
+    let prefix = connector_dir(&app)?;
     std::thread::spawn(move || {
-        let _ = crate::run_within(std::process::Command::new(npx).args(["-y", PLAYWRIGHT_MCP, "--version"]).env("PATH", path), 600);
+        let _ = crate::run_within(std::process::Command::new(npx).arg("--prefix").arg(&prefix).args(["-y", PLAYWRIGHT_MCP, "--version"]).current_dir(&prefix).env("PATH", path), 600);
     });
     Ok(entry)
 }
