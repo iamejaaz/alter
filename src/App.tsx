@@ -1103,7 +1103,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     () => {}
   );
   const bridgeRounds = useRef(new Map<string, BridgeRound>());
-  const sendRef = useRef<(opts: { text: string; targetConvId: string; title?: string; hidden?: boolean; attachments?: Attachment[]; mode?: "ask" }) => unknown>(() => {});
+  const sendRef = useRef<(opts: { text: string; display?: string; targetConvId: string; title?: string; hidden?: boolean; attachments?: Attachment[]; mode?: "ask" }) => unknown>(() => {});
   openSeededRef.current = (prompt: string, title?: string, connectionId?: string, model_?: string) => {
     const conns = (settings.connections ?? []).filter(c => !c.alterProfile);
     // Use the connection the extension picked (its support model); fall back to a
@@ -3288,7 +3288,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const applyConnection = (conn: typeof connections[number], retry?: Message) => {
     const id = conn.id;
-    if (active && retry) setTimeout(() => void sendRef.current({ text: retry.content, attachments: retry.attachments, targetConvId: active.id }), 0);
+    if (active && retry) setTimeout(() => void sendRef.current({ text: retry.prompt ?? retry.content, display: retry.prompt ? retry.content : undefined, attachments: retry.attachments, targetConvId: active.id }), 0);
     if (active && id !== (active.connectionId ?? settings.activeConnectionId) &&
         active.messages.some(m => m.role === "user" && !m.hidden && !m.peer && m.attachments?.length)) {
       setFileReminders(prev => ({ ...prev, [active.id]: true }));
@@ -5259,7 +5259,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         <ProviderSwitch
           chat={active} target={switchTarget} reading={providerReading(switchTarget)?.reading}
           history={editAt && !pendingSwitch.retry ? active.messages.slice(0, editAt.idx) : active.messages}
-          text={pendingSwitch.retry?.content.trim() ?? composeText(input.trim(), quote, !active.peer).text}
+          text={(pendingSwitch.retry?.prompt ?? pendingSwitch.retry?.content)?.trim() ?? composeText(input.trim(), quote, !active.peer).text}
           files={pendingSwitch.retry ? pendingSwitch.retry.attachments ?? [] : attachments}
           retry={!!pendingSwitch.retry} scheduled={scheduled.some(x => x.convId === active.id && !!x.resume)}
           cancel={() => setPendingSwitch(undefined)}
