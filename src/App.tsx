@@ -954,8 +954,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (checkpoint) void checkpoints.finish(checkpoint.id, id, checkpoint.folder, Date.now()).catch(() => {});
         const stopped = run?.status === "stopped";
         if (run && !run.canAttach && saved?.id === run.runId) receipts.current.set(id, run.runId);
+        const answered = c.messages.filter(m => m.role === "user" || m.content || m.tool_calls?.length);
+        const stuck = answered.length >= 3 && answered.slice(-3).every(m => m.role === "user" && m.content === RESUME_TEXT);
         const uncertain = saved && !stopped && (!compatible || !runs || !run || run.status !== "interrupted" ||
-          saved.waiting || saved.retry || original?.hidden || original?.peerPrompt || c.bridge || c.routineId || c.followUps?.length);
+          saved.waiting || stuck || original?.hidden || original?.peerPrompt || c.bridge || c.routineId || c.followUps?.length);
         const limited = scheduled.some(item => item.convId === id && item.resume);
         const unverified = !saved && !run;
         if (unverified) setConvError(id, "Work was interrupted. Check the last steps and connection, then send a message if you want to continue.");
@@ -965,7 +967,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const request = [...msgs].reverse().find(m => m.role === "user");
           const resume = compatible && run?.status === "interrupted" &&
             !uncertain && !limited && !chat.queue?.length && request &&
-            !request.failed && request.content !== RESUME_TEXT && !request.peerPrompt && !request.hidden;
+            !request.failed && !stuck && !request.peerPrompt && !request.hidden;
           return { ...chat, activeRun: undefined, checkpoint: undefined, messages: msgs,
             queueHeld: chat.queue?.length ? (limited ? "limit" : "stopped") : undefined,
             queue: resume ? [{ text: RESUME_TEXT, attachments: request.attachments?.filter(a => a.kind === "image") }] : chat.queue };

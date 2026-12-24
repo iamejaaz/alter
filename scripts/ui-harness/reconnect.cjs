@@ -176,7 +176,7 @@ async function reloadDuringCommand(browser, url, provider) {
       login: ["Not logged in. Please run /login", "Claude Code isn't signed in."],
       codexLogin: ["401 Unauthorized", "Codex isn't signed in."],
     };
-    for (const scenario of ["codexTruncated", "claudeTruncated", "claude", "codex", "restart", "retry", "approval", "finished", "stopped", "stoppedReplay", "profile", "stale", "http", "httpQueue", ...Object.keys(authCases)]) {
+    for (const scenario of ["codexTruncated", "claudeTruncated", "claude", "codex", "restart", "retry", "restart-again", "restart-loop", "approval", "finished", "stopped", "stoppedReplay", "profile", "stale", "http", "httpQueue", ...Object.keys(authCases)]) {
       const page = await browser.newPage();
       const errors = [];
       page.on("pageerror", e => errors.push(e.message));
@@ -204,6 +204,7 @@ async function reloadDuringCommand(browser, url, provider) {
       if (auth) result.splice(0, result.length, codex
         ? {method:"turn/completed",params:{turn:{status:"failed",error:{message:auth[0]}}}}
         : {type:"result",is_error:true,result:auth[0]});
+      const resumes = ["restart", "retry", "restart-again"].includes(scenario);
       const events = result.map(line => [20, JSON.stringify(line)]);
       const stepId = id => codex ? id + "/0" : id;
       const saved = [
@@ -234,8 +235,11 @@ async function reloadDuringCommand(browser, url, provider) {
           if (${codex}) Object.assign(chat,{connectionId:"cx",model:"codex"});
           chat.messages = [{role:"user",content:"Check the report.",createdAt:123},{role:"assistant",content:"Partial result."}];
           if (${truncated}) chat.messages = ${JSON.stringify(saved)};
-          chat.activeRun = {id:"r1",start:0,mode:"auto",connection:chat.connectionId,model:chat.model,
-            retry:${scenario === "retry"},waiting:${scenario === "approval"}};
+          const again = {role:"user",content:"The app was quit while you were working. Please continue from where you left off.",createdAt:125};
+          if (${scenario === "restart-again"}) chat.messages.push(again, {role:"assistant",content:"More results."});
+          if (${scenario === "restart-loop"}) chat.messages.push(again, again, again, {role:"assistant",content:""});
+          chat.activeRun = {id:"r1",start:${scenario === "restart-again" ? 2 : scenario === "restart-loop" ? 4 : 0},mode:"auto",connection:chat.connectionId,model:chat.model,
+            retry:${["retry","restart-again","restart-loop"].includes(scenario)},waiting:${scenario === "approval"}};
           if (${checkpointed}) {
             chat.folder = chat.activeRun.folder = "/sample";
             chat.activeRun.checkpointId = "original";
@@ -271,7 +275,7 @@ async function reloadDuringCommand(browser, url, provider) {
       } else if (auth) {
         await page.getByText(auth[1]).first().waitFor();
         assert.equal(await page.getByRole("button",{name:"Sign in",exact:true}).count(),Number(signedOut));
-      } else if (attach || scenario === "restart") {
+      } else if (attach || resumes) {
         await page.getByText("Original job finished.",{exact:true}).waitFor();
         if (attach) assert.equal(await page.getByText("Partial result.",{exact:true}).count(),0);
       } else {
@@ -282,7 +286,7 @@ async function reloadDuringCommand(browser, url, provider) {
       if (attach) await page.waitForFunction(() => window.__HARNESS_LOG__.includes("acknowledge_local_run"));
       assert.deepEqual(await page.evaluate(() => window.finishedCheckpoints), checkpointed ? ["original"] : []);
       const commands = await page.evaluate(()=>window.__HARNESS_LOG__.filter(k=>["reattach_local_run","codex_chat","claude_code","stream_chat"].includes(k)));
-      assert.deepEqual(commands,attach ? ["reattach_local_run"] : scenario === "restart" ? ["claude_code"] : []);
+      assert.deepEqual(commands,attach ? ["reattach_local_run"] : resumes ? ["claude_code"] : []);
       if (truncated) {
         await page.waitForFunction(() => window.savedChat?.messages.at(-1)?.content === "Original job finished." && !window.savedChat.activeRun);
         const messages = await page.evaluate(() => window.savedChat.messages);
