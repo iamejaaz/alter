@@ -369,16 +369,21 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
     let exe = chrome.join("Contents/MacOS").join(chrome.file_stem().unwrap_or_default());
     #[cfg(not(target_os = "macos"))]
     let exe = chrome.clone();
-    if launch(&exe, &profile, front, true)? {
-        return Ok(());
+    let mut launched = launch(&exe, &profile, front, true)?;
+    if cfg!(target_os = "linux") && launched == Launch::Exited {
+        launched = launch(&exe, &profile, front, false)?;
     }
-    if cfg!(target_os = "linux") && cdp_get("/json/version").is_none() && launch(&exe, &profile, front, false)? {
-        return Ok(());
-    }
-    Err(busy)
+    if launched == Launch::Ready { Ok(()) } else { Err(busy) }
 }
 
-fn launch(exe: &std::path::Path, profile: &std::path::Path, front: bool, sandbox: bool) -> Result<bool, String> {
+#[derive(PartialEq)]
+enum Launch {
+    Ready,
+    Exited,
+    NoPort,
+}
+
+fn launch(exe: &std::path::Path, profile: &std::path::Path, front: bool, sandbox: bool) -> Result<Launch, String> {
     // Keep the PID for visible browsers too. LaunchServices' open command
     // returns the launcher's PID, leaving no owned process to stop at quit.
     let mut command = crate::own_group(std::process::Command::new(exe));
@@ -408,21 +413,23 @@ fn launch(exe: &std::path::Path, profile: &std::path::Path, front: bool, sandbox
             owned.take();
         }
     });
+    let mut failed = Launch::NoPort;
     for _ in 0..40 {
         if let Some(path) = version_path() {
             if listens(pid) {
                 *owned() = Some(Owned { pid, path, headless: !front });
-                return Ok(true);
+                return Ok(Launch::Ready);
             }
             break;
         }
         if gone.load(Ordering::SeqCst) {
+            failed = Launch::Exited;
             break;
         }
         std::thread::sleep(Duration::from_millis(250));
     }
     crate::children::stop(pid);
-    Ok(false)
+    Ok(failed)
 }
 
 fn node_bin() -> Option<PathBuf> {
