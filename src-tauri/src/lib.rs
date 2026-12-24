@@ -675,8 +675,11 @@ async fn stream_chat(
     let mut last_event = std::time::Instant::now();
     let mut closing = None;
     loop {
-        if state.is_cancelled(&id) || closing.is_some_and(|at: std::time::Instant| at.elapsed() > std::time::Duration::from_secs(2)) {
+        if state.is_cancelled(&id) {
             break;
+        }
+        if closing.is_some_and(|at: std::time::Instant| at.elapsed() > std::time::Duration::from_secs(2)) {
+            return Ok(());
         }
         if last_event.elapsed() > std::time::Duration::from_secs(180) {
             return Err("No response from the model (timed out after 180s without a data event).".into());
@@ -691,7 +694,7 @@ async fn stream_chat(
         };
         let bytes = match chunk {
             Ok(bytes) => bytes,
-            Err(_) if closing.is_some() => break,
+            Err(_) if closing.is_some() => return Ok(()),
             Err(e) => return Err(e.to_string()),
         };
         let previous_len = buffer.len();
