@@ -185,6 +185,19 @@ fn write_file(path: String, content: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn edit_file(path: String, old_string: String, new_string: String, replace_all: bool, apply: bool) -> Result<usize, String> {
+    if !std::fs::metadata(&path).map_err(|e| e.to_string())?.is_file() {
+        return Err("Choose a regular file.".into());
+    }
+    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let count = if old_string.is_empty() { 0 } else { text.matches(&old_string).count() };
+    if apply && (count == 1 || (count > 1 && replace_all)) {
+        std::fs::write(&path, text.replace(&old_string, &new_string)).map_err(|e| e.to_string())?;
+    }
+    Ok(count)
+}
+
+#[tauri::command]
 fn list_dir(path: String) -> Result<Vec<String>, String> {
     let entries = std::fs::read_dir(&path).map_err(|e| e.to_string())?;
     let mut names: Vec<String> = entries
@@ -1348,6 +1361,22 @@ mod local_boundary_tests {
         let prefix = "a".repeat(99_999);
         fs::write(&file, format!("{prefix}💻more")).unwrap();
         assert_eq!(read_file(file.display().to_string()).unwrap(), format!("{prefix}\n[truncated]"));
+    }
+
+    #[test]
+    fn edits_keep_the_whole_of_a_large_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("large.txt");
+        let path = file.display().to_string();
+        let body = "line\n".repeat(40_000);
+        fs::write(&file, format!("{body}needle\n{body}tail")).unwrap();
+        assert_eq!(edit_file(path.clone(), "needle".into(), "found".into(), false, false).unwrap(), 1);
+        assert!(fs::read_to_string(&file).unwrap().contains("needle"));
+        assert_eq!(edit_file(path.clone(), "needle".into(), "found".into(), false, true).unwrap(), 1);
+        assert_eq!(fs::read_to_string(&file).unwrap(), format!("{body}found\n{body}tail"));
+        assert_eq!(edit_file(path.clone(), "line".into(), "row".into(), false, true).unwrap(), 80_000);
+        assert_eq!(fs::read_to_string(&file).unwrap(), format!("{body}found\n{body}tail"));
+        assert_eq!(edit_file(path, "missing".into(), "x".into(), true, true).unwrap(), 0);
     }
 
     #[cfg(unix)]
@@ -4168,6 +4197,7 @@ pub fn run() {
             peers::peer_send,
             read_file,
             write_file,
+            edit_file,
             notify,
             local_runs::local_runs,
             local_runs::acknowledge_local_run,

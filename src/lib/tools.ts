@@ -323,24 +323,27 @@ export async function executeTool(
     const path = String(args.path ?? "");
     const oldS = String(args.old_string ?? "");
     const newS = String(args.new_string ?? "");
-    let text: string;
+    if (!oldS) return "Error: old_string is empty. Use write_file to create a file.";
+    const edit = (apply: boolean) => invoke<number>("edit_file", { path, oldString: oldS, newString: newS, replaceAll: !!args.replace_all, apply });
+    const problem = (n: number) =>
+      !n ? "Error: old_string was not found. Read the file again and copy the text exactly."
+      : n > 1 && !args.replace_all ? `Error: old_string matches ${n} places. Add more surrounding lines to make it unique, or set replace_all.`
+      : "";
+    let count: number;
     try {
-      text = await invoke<string>("read_file", { path });
+      count = await edit(false);
     } catch (e) {
       return `Error: ${String(e)}`;
     }
-    if (!oldS) return "Error: old_string is empty. Use write_file to create a file.";
-    const count = text.split(oldS).length - 1;
-    if (!count) return "Error: old_string was not found. Read the file again and copy the text exactly.";
-    if (count > 1 && !args.replace_all) return `Error: old_string matches ${count} places. Add more surrounding lines to make it unique, or set replace_all.`;
+    if (problem(count)) return problem(count);
     const ok = mode === "auto" || (await ask("Edit", { file_path: path, old_string: oldS, new_string: newS }, count > 1 ? `${count} replacements` : ""));
     if (!ok) return "User denied the edit.";
-    const next = args.replace_all ? text.split(oldS).join(newS) : text.replace(oldS, () => newS);
     try {
-      await invoke("write_file", { path, content: next });
+      count = await edit(true);
     } catch (e) {
       return `Error: ${String(e)}`;
     }
+    if (problem(count)) return problem(count);
     return `Edited ${path} (${count} replacement${count > 1 ? "s" : ""}).`;
   }
   try {
