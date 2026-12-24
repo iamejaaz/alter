@@ -143,6 +143,8 @@ function useSavedUsage(name: string) {
 
 type TurnOutcome = "finished" | "stopped" | "limited" | "failed";
 
+const modeLabels = { auto: "Auto", ask: "Ask first", plan: "Plan", chat: "Chat only" };
+
 const RUNS_KEPT = 50;
 const keepRecentRuns = (chats: Conversation[], inUse: (id: string) => boolean) => {
   const runs = new Map<string, Conversation[]>();
@@ -3872,7 +3874,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     })),
     ...(["auto", "ask", "plan", "chat"] as const).map((m) => ({
       id: `mode-${m}`,
-      label: `Mode: ${{ auto: "Auto", ask: "Ask first", plan: "Plan", chat: "Chat only" }[m]}`,
+      label: `Mode: ${modeLabels[m]}`,
       section: "Mode",
       run: () => applyMode(m),
     })),
@@ -4480,7 +4482,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             e.preventDefault();
                             editScheduled(item, { editDraft: undefined });
                           }} />
-                      ) : resumePaused(item) ? `Switch back to ${item.resume?.mode} mode to resume automatically within 24 hours of the reset.` : item.resume?.corrected ? "The provider moved the reset time. Alter will try once more." : item.resume ? "Usage limit reached. Alter will try once after the reset." : item.text}
+                      ) : resumePaused(item) ? `Switch back to ${modeLabels[item.resume?.mode ?? "auto"]} to resume automatically within 24 hours of the reset.` : item.resume?.corrected ? "The provider moved the reset time. Alter will try once more." : item.resume ? "Usage limit reached. Alter will try once after the reset." : item.text}
                       {changingTime === item.id && item.editDraft === undefined && <div className="mt-2 whitespace-normal">
                         <WhenPicker onPick={at => { editScheduled(item, { at }); setChangingTime(null); }} />
                       </div>}
