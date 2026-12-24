@@ -1962,6 +1962,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       lastProgress.current.delete(convId!);
       if (controller.signal.aborted || interruptsRef.current[convId!]) outcome = "stopped";
       if (room && (controller.signal.aborted || interruptsRef.current[convId!])) bridgeRounds.current.delete(room);
+      if (opts?.redo && destination) updateConversation(convId!, c => {
+        const end = c.messages.slice(priorMessages.length + 1).filter(m => m.content && m.content !== "▸ Interrupted").pop();
+        if (end?.role === "assistant" && end.content.trim() !== end.limitMessage) return c;
+        const { messages, handoffDone, taskSnapshot, plan, lastTokens, httpUsage } = destination;
+        const { claudeSessionId, claudeAlterProfile, codexThreadId, codexAlterProfile } = c.folder === destination.folder ? destination : c;
+        return { ...c, messages, handoffDone, taskSnapshot, plan, lastTokens, httpUsage, claudeSessionId, claudeAlterProfile, codexThreadId, codexAlterProfile };
+      });
       setJobs((j) => {
         const next = { ...j };
         delete next[convId!];
@@ -2085,7 +2092,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       };
       let lastRequest = userMsg.createdAt!;
       const scheduleRecovery = (notice: string, providerError: boolean) => {
-        if (localConn?.apiKey || restore?.retry || opts?.resumed?.source === "manual" || opts?.text === RESUME_TEXT || opts?.onPeerReply || opts?.hidden || opts?.routineId || room || destination?.peer || destination?.routineId ||
+        if (localConn?.apiKey || restore?.retry || opts?.resumed?.source === "manual" || opts?.text === RESUME_TEXT || opts?.redo || opts?.onPeerReply || opts?.hidden || opts?.routineId || room || destination?.peer || destination?.routineId ||
             controller.signal.aborted || interruptsRef.current[convId!] || !settings.activeConnectionId) return;
         const now = Date.now();
         const cap = reading?.session;
@@ -2326,6 +2333,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }));
         outcome = interrupted ? "stopped" : limitMessage ? "limited" : "finished";
         if (!interrupted && limitMessage) scheduleRecovery(limitMessage, false);
+        if (opts?.redo && !interrupted && limitMessage === reply.content.trim()) setConvError(convId, limitMessage);
         if (room && interrupted) bridgeRounds.current.delete(room);
         if (!interrupted && !controller.signal.aborted && !interruptsRef.current[convId] && reply.content.trim()) opts?.onPeerReply?.(reply);
       } catch (e: unknown) {
@@ -2638,6 +2646,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           full = "I took several steps but couldn't wrap this up. Try narrowing the question, or attach the specific folder you mean.";
         } else {
           full = `The model sent back an empty reply. Try again, or switch to another model.${lastRaw || lastFinish ? `\n\n<details><summary>Raw response</summary>\n\n\`\`\`\n${lastFinish ? `finish_reason: ${lastFinish}\n` : ""}${lastRaw}\n\`\`\`\n\n</details>` : ""}`;
+        }
+        if (opts?.redo) {
+          setConvInfo(convId, null);
+          throw new Error(full.split("\n")[0]);
         }
       }
       if (full.includes("[needs-claude-code]")) {
