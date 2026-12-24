@@ -1513,7 +1513,11 @@ struct FrappeCreds {
 }
 
 #[tauri::command]
-fn import_frappe_credentials(profile: Option<String>) -> Result<FrappeCreds, String> {
+async fn import_frappe_credentials(profile: Option<String>) -> Result<FrappeCreds, String> {
+    tauri::async_runtime::spawn_blocking(move || frappe_credentials(profile)).await.map_err(|e| e.to_string())?
+}
+
+fn frappe_credentials(profile: Option<String>) -> Result<FrappeCreds, String> {
     use std::process::Command;
 
     let base = std::env::var("XDG_CONFIG_HOME")

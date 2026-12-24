@@ -250,7 +250,11 @@ pub fn find(name: &str) -> Option<PathBuf> {
 }
 
 #[tauri::command]
-pub fn cli_set_path(kind: String, path: Option<String>) -> Result<String, String> {
+pub async fn cli_set_path(kind: String, path: Option<String>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || set_path(kind, path)).await.map_err(|e| e.to_string())?
+}
+
+fn set_path(kind: String, path: Option<String>) -> Result<String, String> {
     let name = if kind == "codex" { "codex" } else { "claude" };
     let file = overrides_file();
     let mut v: serde_json::Value = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
@@ -268,7 +272,7 @@ pub fn cli_set_path(kind: String, path: Option<String>) -> Result<String, String
             if !is_exec(&p) {
                 return Err(format!("{} is not a program Alter can run.", p.display()));
             }
-            let ok = Command::new(&p).arg("--version").stdin(Stdio::null()).output().map(|o| o.status.success()).unwrap_or(false);
+            let ok = crate::run_within(Command::new(&p).arg("--version"), 5).map(|o| o.status.success()).unwrap_or(false);
             if !ok {
                 return Err(format!("{} did not answer --version, so it does not look like the {name} CLI.", p.display()));
             }
@@ -689,7 +693,11 @@ mod powershell {
 }
 
 #[tauri::command]
-pub fn cli_install_terminal(kind: String, update: Option<bool>) -> Result<String, String> {
+pub async fn cli_install_terminal(kind: String, update: Option<bool>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || install_in_terminal(kind, update)).await.map_err(|e| e.to_string())?
+}
+
+pub fn install_in_terminal(kind: String, update: Option<bool>) -> Result<String, String> {
     #[cfg(windows)]
     {
         use powershell::Action;
@@ -715,7 +723,11 @@ fn install_terminal(kind: &str, update: Option<bool>) -> Result<String, String> 
 }
 
 #[tauri::command]
-pub fn cli_login_terminal(kind: String) -> Result<(), String> {
+pub async fn cli_login_terminal(kind: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || login_in_terminal(kind)).await.map_err(|e| e.to_string())?
+}
+
+fn login_in_terminal(kind: String) -> Result<(), String> {
     #[cfg(windows)]
     { powershell::launch(&kind, powershell::Action::Login).map(|_| ()) }
     #[cfg(unix)]

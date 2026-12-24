@@ -1576,7 +1576,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
         (tiny_http::Method::Post, "/cli-update") => {
             let v: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let kind = v["kind"].as_str().unwrap_or("claude").to_string();
-            match crate::local_cli::cli_install_terminal(kind, Some(true)) {
+            match crate::local_cli::install_in_terminal(kind, Some(true)) {
                 Ok(cmd) => (200, serde_json::json!({ "ok": true, "command": cmd }).to_string()),
                 Err(e) => (500, serde_json::json!({ "error": e }).to_string()),
             }
