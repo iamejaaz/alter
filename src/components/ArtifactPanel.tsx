@@ -21,6 +21,7 @@ export default function ArtifactPanel({ artifact, onClose }: { artifact: Artifac
     artifact.lang === "svg"
       ? `<!doctype html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:#fff">${artifact.code}</body></html>`
       : artifact.code;
+  const source = useMemo(() => view === "code" ? hljs.highlight(artifact.code, { language: "xml" }).value : "", [view, artifact.code]);
   const title = useMemo(() => new DOMParser().parseFromString(html, "text/html").querySelector("title")?.textContent?.trim() || artifact.name, [html, artifact.name]);
   useEffect(() => {
     let live = true;
@@ -64,7 +65,7 @@ export default function ArtifactPanel({ artifact, onClose }: { artifact: Artifac
           />
         ) : (
           <pre className="hljs h-full overflow-auto bg-[var(--code-bg)] p-4 text-[0.8125rem] font-mono whitespace-pre-wrap"
-            dangerouslySetInnerHTML={{ __html: hljs.highlight(artifact.code, { language: "xml" }).value }} />
+            dangerouslySetInnerHTML={{ __html: source }} />
         )}
       </div>
     </ResizablePane>
