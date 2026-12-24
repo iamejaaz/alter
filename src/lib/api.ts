@@ -126,8 +126,10 @@ export function sinceSummary(messages: Message[]): { summary?: string; rest: Mes
   let at = messages.length - 1;
   while (at >= 0 && !messages[at].summary) at--;
   if (at < 0) return { rest: messages };
-  const { summary, facts } = messages[at];
-  return { summary: facts?.length ? `${summary}\n\n${factsHeading}\n${facts.map(fact => `- ${fact}`).join("\n")}` : summary, rest: messages.slice(at + 1) };
+  const { summary = "", facts } = messages[at];
+  const [prose, ...state] = summary.split("\n\n" + stateHeading);
+  const list = facts?.length ? `\n\n${factsHeading}\n${facts.map(fact => `- ${fact}`).join("\n")}` : "";
+  return { summary: [prose + list, ...state].join("\n\n" + stateHeading), rest: messages.slice(at + 1) };
 }
 
 type LocalProvider = NonNullable<Message["localReply"]>;
