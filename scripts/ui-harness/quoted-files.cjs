@@ -30,7 +30,7 @@ const assert = require("node:assert/strict");
           log.push(cmd);
           if (cmd === "stream_chat") {
             requests.push(JSON.parse(args.body).messages.at(-1).content);
-            if (requests.length === 1 || requests.length === 4) throw "HTTP 400: The request failed.";
+            if (requests.length === 1 || requests.length === 4) throw "HTTP 401: The request failed.";
           }
         `);
       await route.fulfill({ response, body });

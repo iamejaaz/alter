@@ -336,6 +336,11 @@ const executableTools = new Set(
   TOOL_DEFINITIONS.map((tool) => tool.function.name).filter((name) => !["ask_user", "update_plan", "use_skill"].includes(name))
 );
 
+const PLAN_TOOLS = ["list_dir", "list_tree", "search_files", "read_file", "web_search", "fetch_url", "which_command", "ask_user"];
+
+export const toolsFor = (mode: string = "auto") => mode === "auto" || mode === "ask" ? TOOL_DEFINITIONS
+  : mode === "plan" ? TOOL_DEFINITIONS.filter((tool) => PLAN_TOOLS.includes(tool.function.name)) : [];
+
 export async function executeTool(
   name: string,
   args: Record<string, unknown>,
@@ -343,8 +348,10 @@ export async function executeTool(
   approve?: (tool: string, input: Record<string, unknown>, description: string) => Promise<boolean>,
   commandRun?: { convId: string; signal: AbortSignal; onProgress: (bytes: number) => void }
 ): Promise<string> {
-  if (mode !== "auto" && mode !== "ask") return "Error: Tools are disabled in this mode.";
-  if (!executableTools.has(name)) return `Error: Unknown tool ${name}. Available: ${TOOL_DEFINITIONS.map((tool) => tool.function.name).join(", ")}.`;
+  const offered = toolsFor(mode).map((tool) => tool.function.name);
+  if (!offered.length) return "Error: Tools are disabled in this mode.";
+  if (!executableTools.has(name)) return `Error: Unknown tool ${name}. Available: ${offered.join(", ")}.`;
+  if (!offered.includes(name)) return `Error: ${name} is disabled in Plan mode. Read only, then give the plan.`;
   const ask = approve ?? ((tool: string, input: Record<string, unknown>, description: string) => confirmDialog(`Alter wants to use ${tool}:\n${description || JSON.stringify(input, null, 2)}\n\nAllow?`, { confirmLabel: "Allow", destructive: false }));
   if (name === "run_command" && !(mode === "auto" && !riskyCommand(String(args.command ?? "")))) {
     const ok = await ask("Bash", { command: String(args.command ?? "") }, args.cwd ? `in ${String(args.cwd)}` : "");

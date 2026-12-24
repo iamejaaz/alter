@@ -176,7 +176,7 @@ async function reloadDuringCommand(browser, url, provider) {
       login: ["Not logged in. Please run /login", "Claude Code isn't signed in."],
       codexLogin: ["401 Unauthorized", "Codex isn't signed in."],
     };
-    for (const scenario of ["codexTruncated", "claudeTruncated", "claude", "codex", "restart", "retry", "restart-again", "restart-loop", "approval", "finished", "stopped", "stoppedReplay", "profile", "stale", "http", "httpQueue", ...Object.keys(authCases)]) {
+    for (const scenario of ["codexTruncated", "claudeTruncated", "claude", "codex", "restart", "retry", "restart-again", "restart-loop", "approval", "finished", "stopped", "stoppedReplay", "profile", "stale", "http", "httpQueue", "httpRun", "httpAskRun", "httpApproval", "httpRunQueue", "httpModel", ...Object.keys(authCases)]) {
       const page = await browser.newPage();
       const errors = [];
       page.on("pageerror", e => errors.push(e.message));
@@ -204,7 +204,8 @@ async function reloadDuringCommand(browser, url, provider) {
       if (auth) result.splice(0, result.length, codex
         ? {method:"turn/completed",params:{turn:{status:"failed",error:{message:auth[0]}}}}
         : {type:"result",is_error:true,result:auth[0]});
-      const resumes = ["restart", "retry", "restart-again"].includes(scenario);
+      const resumes = ["restart", "retry", "restart-again", "httpRun", "httpAskRun"].includes(scenario);
+      const oldHttp = scenario === "http" || scenario === "httpQueue";
       const events = result.map(line => [20, JSON.stringify(line)]);
       const stepId = id => codex ? id + "/0" : id;
       const saved = [
@@ -246,12 +247,13 @@ async function reloadDuringCommand(browser, url, provider) {
           }
           window.finishedCheckpoints = [];
           if (${http}) {
-            delete chat.activeRun;
             Object.assign(chat,{connectionId:"web",model:"test"});
-            if (${scenario === "httpQueue"}) chat.queue = [{text:"Queued request"}];
+            Object.assign(chat.activeRun,{connection:"web",model:${scenario === "httpModel"} ? "other" : "test",waiting:${scenario === "httpApproval"},mode:${scenario === "httpAskRun"} ? "ask" : "auto"});
+            if (${oldHttp}) delete chat.activeRun;
+            if (${scenario.endsWith("Queue")}) chat.queue = [{text:"Queued request"}];
           }
           chat.taskSnapshot = {runId:"r1",tasks:[{id:"t1",desc:"Check the totals",status:"running",type:"agent"}]};
-          window.__HARNESS_REPLAY__ = {static:{local_runs:${JSON.stringify(http ? [] : [run])},cli_status:{installed:true,signedIn:${!signedOut}}},claude_code:[${JSON.stringify(events)}],reattach_local_run:[${JSON.stringify(events)}]};
+          window.__HARNESS_REPLAY__ = {static:{local_runs:${JSON.stringify(http ? [] : [run])},cli_status:{installed:true,signedIn:${!signedOut}}},claude_code:[${JSON.stringify(events)}],stream_chat:[${JSON.stringify([[20, 'data: {"choices":[{"delta":{"content":"Original job finished."},"finish_reason":"stop"}]}'], [20, "data: [DONE]"]])}],reattach_local_run:[${JSON.stringify(events)}]};
           const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
           if (cmd === "checkpoint_finish") {
@@ -266,10 +268,14 @@ async function reloadDuringCommand(browser, url, provider) {
       });
       await page.goto(server.resolvedUrls.local[0], { timeout: 60000 });
       await page.getByText("Weekly report draft",{exact:true}).first().click();
-      if (http) {
+      if (oldHttp) {
         await page.getByText(/Work was interrupted/).waitFor();
         await page.getByText("Partial result.",{exact:true}).waitFor();
         if (scenario === "httpQueue") await page.getByRole("button",{name:"Resume queue"}).waitFor();
+      } else if (scenario === "httpRunQueue") {
+        await page.getByRole("button",{name:"Resume queue"}).waitFor();
+      } else if (http && !resumes) {
+        await page.getByText(/previous run ended/).waitFor();
       } else if (stoppedReplay) {
         await page.waitForFunction(() => window.savedChat && !window.savedChat.activeRun);
       } else if (auth) {
@@ -286,7 +292,13 @@ async function reloadDuringCommand(browser, url, provider) {
       if (attach) await page.waitForFunction(() => window.__HARNESS_LOG__.includes("acknowledge_local_run"));
       assert.deepEqual(await page.evaluate(() => window.finishedCheckpoints), checkpointed ? ["original"] : []);
       const commands = await page.evaluate(()=>window.__HARNESS_LOG__.filter(k=>["reattach_local_run","codex_chat","claude_code","stream_chat"].includes(k)));
-      assert.deepEqual(commands,attach ? ["reattach_local_run"] : resumes ? ["claude_code"] : []);
+      assert.deepEqual(commands,attach ? ["reattach_local_run"] : resumes ? [http ? "stream_chat" : "claude_code"] : []);
+      if (http && resumes) {
+        await page.waitForFunction(() => window.savedChat && !window.savedChat.activeRun && window.savedChat.messages.at(-1)?.content === "Original job finished.");
+        const sent = await page.evaluate(() => window.savedChat.messages.filter(m => m.role === "user").at(-1));
+        assert.match(sent.content, /^The app was quit/);
+        assert.equal(sent.mode, scenario === "httpAskRun" ? "ask" : undefined);
+      }
       if (truncated) {
         await page.waitForFunction(() => window.savedChat?.messages.at(-1)?.content === "Original job finished." && !window.savedChat.activeRun);
         const messages = await page.evaluate(() => window.savedChat.messages);

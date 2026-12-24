@@ -37,7 +37,11 @@ function check(provider, name, lines, expected, { painted, offline, cancelled, u
     const invoke = async (cmd, { onChunk, body, mcp, identity }) => {
       calls++;
       assert.equal(cmd, { http: "stream_chat", codex: "codex_chat", claude: "claude_code" }[provider]);
-      if (provider === "http") assert.equal("tools" in JSON.parse(body), useTools && mode !== "chat" && mode !== "plan");
+      if (provider === "http") {
+        const offered = JSON.parse(body).tools?.map(t => t.function.name);
+        assert.equal(!!offered, useTools && mode !== "chat");
+        if (mode === "plan") assert.deepEqual(offered.sort(), ["ask_user", "fetch_url", "list_dir", "list_tree", "read_file", "search_files", "web_search", "which_command"]);
+      }
       if (provider !== "http" && mode) {
         const browser = mode !== "chat" && !(provider === "codex" && mode === "plan");
         assert.equal(Boolean(mcp?.browser), browser);
@@ -120,18 +124,18 @@ check("http", "valid calls beside an unlisted name", [tool("{}"), tool("{}", "lo
 check("http", "missing arguments for a tool that needs none", [tool("", "browser_read"), done], [call("browser_read")]);
 check("http", "tools disabled by provider configuration", [tool("{}"), done], /tools were disabled/, { useTools: false });
 for (const mode of ["chat", "plan"]) {
-  check("http", `unsolicited ${mode} tool`, [tool("{}", "use_skill"), done], /tools were disabled/, { mode });
   check("http", `ordinary ${mode} text`, [delta, done], "Hello", { mode });
 }
+check("http", "unsolicited chat tool", [tool("{}", "use_skill"), done], /tools were disabled/, { mode: "chat" });
 check("http", "complete tool", [tool('{"a":1}'), done], [
   { id: "call", type: "function", function: { name: "read_file", arguments: '{"a":1}' } },
 ]);
 
 test("tool dispatch rejects disabled modes and non-native tools before approvals or IPC", async () => {
   const approve = () => assert.fail("An invalid tool must never prompt");
-  for (const mode of ["chat", "plan"]) {
-    assert.match(await tools.executeTool("read_file", {}, mode, approve), /disabled/);
-    assert.match(await tools.executeTool("write_file", {}, mode, approve), /disabled/);
+  assert.match(await tools.executeTool("read_file", {}, "chat", approve), /disabled/);
+  for (const name of ["write_file", "edit_file", "run_command", "browser_open"]) {
+    for (const mode of ["chat", "plan"]) assert.match(await tools.executeTool(name, {}, mode, approve), /disabled/);
   }
   for (const name of ["load_conversations", "import_frappe_credentials", "use_skill", "ask_user", "update_plan", "constructor"]) {
     assert.match(await tools.executeTool(name, {}, "ask", approve), /Unknown tool/);
@@ -141,7 +145,8 @@ test("tool dispatch rejects disabled modes and non-native tools before approvals
   assert.match(await tools.executeTool("read_file", {}, "ask", async () => false), /denied/);
   assert.deepEqual(nativeCalls, []);
   assert.equal(await tools.executeTool("read_file", {}, "auto"), "ok");
-  assert.deepEqual(nativeCalls, ["read_file"]);
+  assert.equal(await tools.executeTool("read_file", {}, "plan", approve), "ok");
+  assert.deepEqual(nativeCalls, ["read_file", "read_file"]);
 });
 
 check("codex", "paused animation frames", [codex, turn("completed")], "Hello", partial);
@@ -183,7 +188,7 @@ test("direct peer exchanges are excluded from ordinary provider history and comp
   const file = { id: "f", kind: "text", name: "notes.txt", text: "Line one" };
   assert.deepEqual(api.buildHistory([{ role: "user", content: "", attachments: [file] }, { role: "user", content: "Read it", attachments: [file, { id: "i", kind: "image", name: "a.png" }] }], true), [
     { role: "user", content: "\n\n--- Attached file: notes.txt ---\nLine one" },
-    { role: "user", content: "Read it\n\n--- Attached file: notes.txt ---\nLine one" },
+    { role: "user", content: "Read it\n\n--- Attached file: notes.txt ---\nLine one\n\n[Image a.png was attached here. You can no longer see it. Ask for it again if you need it.]" },
   ]);
   const quoted = [{ role: "user", content: "/daily-notes monday", skillText: "Write three bullets", quote: "Option two" }];
   assert.deepEqual(api.buildHistory(quoted, true), [{ role: "user", content: "> Option two\n\nWrite three bullets" }]);

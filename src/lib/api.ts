@@ -1,11 +1,11 @@
 import { invoke, Channel } from "@tauri-apps/api/core";
 import { Attachment, Conversation, isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Message, Mode, Settings, Skill, ToolCall } from "./store";
-import { riskyCommand, TOOL_DEFINITIONS } from "./tools";
+import { riskyCommand, TOOL_DEFINITIONS, toolsFor } from "./tools";
 
 const MODE_NOTES: Record<Mode, string> = {
   auto: "",
   ask: "",
-  plan: "\n\nYou are in PLAN mode. Do not use any tools or take any actions. Instead, lay out a clear, numbered plan of the steps you would take, then stop and wait for the user to approve.",
+  plan: "\n\nYou are in PLAN mode. Do not change anything. Any tools you have here only read: use them first, so the plan names real files. Then lay out a clear, numbered plan of the steps you would take, then stop and wait for the user to approve.",
   chat: "",
 };
 
@@ -50,7 +50,9 @@ async function localContext(mode: string | null, room: string | undefined, role:
 
 const BASE_PROMPT = `${ALTER_IDENTITY} You are the user's second self — sharp, warm, concise. Answer directly, skip filler, use markdown when it helps.
 
-Use plain language. Keep simple answers short. For complex work, include enough evidence for the user to verify the outcome. Skip filler and generic status messages.
+Use plain language. Keep simple answers short. For complex work, include enough evidence for the user to verify the outcome. Skip filler and generic status messages.`;
+
+const TOOL_PROMPT = `
 
 You can explore the user's computer with tools: list_tree (project layout), list_dir, search_files (grep for a string), read_file, edit_file (exact replacement, for changes to existing files) and write_file (new files or full rewrites). Use them when the user asks about their files, code, or wants something created or edited. Use absolute paths. Prefer list_tree and search_files to orient before reading individual files.
 
@@ -62,25 +64,31 @@ When the user says "this folder", "this project", "this repo", "here", "the curr
 
 You can also access the web: web_search (find pages) and fetch_url (read a static page's text). Use them for current information, documentation, or anything you don't know. Search first, then fetch the most relevant URLs to read them.
 
-For pages that need a real browser — JavaScript-rendered content, or clicking and typing — use browser_open (loads a URL and returns its text), browser_click (click a link/button by visible text), browser_type (type into an input by CSS selector), and browser_read (read the current page again after changes). Prefer the lighter fetch_url for simple static pages.
+For pages that need a real browser — JavaScript-rendered content, or clicking and typing — use browser_open (loads a URL and returns its text), browser_click (click a link/button by visible text), browser_type (type into an input by CSS selector), and browser_read (read the current page again after changes). Prefer the lighter fetch_url for simple static pages.`;
+
+const NO_TOOLS_PROMPT = "\n\nYou have no tools in this chat, so you cannot open files, run commands or visit pages. Answer from the conversation and what you know. If the task needs a tool, say so.";
+
+const MEMORY_PROMPT = `
 
 When the user shares a lasting fact, preference, or instruction about themselves or how you should behave, append it at the very end of your reply on its own line wrapped exactly like: <memory>the fact, stated briefly</memory>. Only save genuinely lasting things, never small talk. Do not mention that you saved a memory.`;
 
-export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", skills: Skill[] = [], installed: { name: string; description: string }[] = [], frappeTools = false): string {
-  let prompt = BASE_PROMPT;
+export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", skills: Skill[] = [], installed: { name: string; description: string }[] = [], frappeTools = false, tools = true): string {
+  let prompt = BASE_PROMPT + (tools ? TOOL_PROMPT : mode === "plan" ? "" : NO_TOOLS_PROMPT) + MEMORY_PROMPT;
   if (memories.length > 0) {
     const facts = memories.map((m) => `- ${m.text}`).join("\n");
     prompt += `\n\nWhat you remember about the user from past conversations:\n${facts}`;
   }
   const all = [...skills.map((s) => ({ name: s.name, description: s.description })), ...installed.filter((x) => !skills.some((s) => s.name.toLowerCase() === x.name.toLowerCase()))];
-  if (all.length > 0) {
-    const list = all.map((s) => `- ${s.name}: ${s.description}`).join("\n");
+  if (tools && all.length > 0) {
+    let room = 8000;
+    while (room > 0 && all.reduce((n, s) => n + s.name.length + 6 + Math.min(s.description.length, room), 0) > 8000) room -= 50;
+    const list = all.map((s) => `- ${s.name}: ${s.description.length > room ? s.description.slice(0, room) + "…" : s.description}`).join("\n");
     prompt += `\n\nThe user has these skills. When a request matches one, call use_skill with its exact name to load its full instructions, then follow them:\n${list}`;
   }
-  if (frappeTools) prompt +=
+  if (tools && frappeTools) prompt +=
     "\n\nThe user is a developer on the Frappe framework (frappe, erpnext, hrms and other Frappe apps) and works on local benches. For anything on a local bench or site (logging in, reproducing, testing, recording), load the frappe-debugging skill first. Never ask the user for a site password: on a local bench, log in with `bench --site <site> browse --user Administrator --sid` and open `/app?sid=<id>`. Read site names, ports and config from the bench yourself instead of asking." +
     " Reuse verified facts while they remain current. Recheck changing state such as running tests or CI after an appropriate wait. Never change a site's database or app fixtures by hand to reproduce something; use a throwaway record and delete it.";
-  if (mode === "auto" || mode === "ask")
+  if (tools)
     prompt +=
       "\n\nUse run_command for git, gh, bench, scripts and builds. Respect any approval decision. When only the user can supply a decision or fact, call ask_user with a short question and wait for the answer." +
       " For a task with three or more real steps, call update_plan first and update it as each step starts, finishes or becomes blocked. Keep going after each update. Work through independent steps sequentially when sub-agents are unavailable. A long task is supported here. Only offer [needs-claude-code] if a required capability is missing and you cannot proceed with the available tools." +
@@ -341,7 +349,8 @@ export function buildHistory(all: Message[], withTools: boolean): Message[] {
   for (const m of messages) {
     if (m.peer || m.sentTo || m.peerPrompt) continue;
     if (m.role === "user") {
-      const content = withQuote(m.quote, m.skillText ?? m.content ?? "") + attachedText(m.attachments ?? []);
+      const content = withQuote(m.quote, m.skillText ?? m.content ?? "") + attachedText(m.attachments ?? []) +
+        (m.attachments ?? []).filter(a => a.kind === "image").map(a => `\n\n[Image ${a.name} was attached here. You can no longer see it. Ask for it again if you need it.]`).join("");
       if (content) out.push({ role: "user", content });
       continue;
     }
@@ -384,6 +393,8 @@ export interface ChatResult {
   effortRejected?: boolean;
 }
 
+const noUsage = new Set<string>();
+
 export async function streamChat(
   settings: Settings,
   messages: Message[],
@@ -393,14 +404,15 @@ export async function streamChat(
   cancelId = "default"
 ): Promise<ChatResult> {
   const url = settings.baseUrl.replace(/\/+$/, "") + "/chat/completions";
-  const toolsEnabled = useTools && (settings.mode === undefined || settings.mode === "auto" || settings.mode === "ask");
-  const bodyFor = (effort: string | undefined) =>
+  let tools = useTools ? toolsFor(settings.mode) : [];
+  const bodyFor = (effort: string | undefined, usage: boolean) =>
     JSON.stringify({
       model: settings.model,
       messages,
       stream: true,
+      ...(usage ? { stream_options: { include_usage: true } } : {}),
       ...(effort ? { reasoning_effort: effort } : {}),
-      ...(toolsEnabled ? { tools: TOOL_DEFINITIONS } : {}),
+      ...(tools.length ? { tools } : {}),
     });
 
   let full = "";
@@ -459,18 +471,18 @@ export async function streamChat(
   };
 
   let effortRejected = false;
-  const run = async (effort: string | undefined) => {
+  const run = async (effort: string | undefined, usage: boolean) => {
     failure = rawTail = "";
     httpTokens = undefined;
     complete = false;
     finishReason = undefined;
     const channel = new Channel<string>();
     channel.onmessage = handleLine;
-    await invoke("stream_chat", { id: cancelId, url, apiKey: settings.apiKey, body: bodyFor(effort), onChunk: channel });
+    await invoke("stream_chat", { id: cancelId, url, apiKey: settings.apiKey, body: bodyFor(effort, usage), onChunk: channel });
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
     if (failure) throw new Error(failure);
     if (!complete && !finishReason) throw new Error("The provider closed the stream before finishing. Try again.");
-    if (toolCalls.length && !toolsEnabled) throw new Error("The provider requested tools while tools were disabled. No tools were run.");
+    if (toolCalls.length && !tools.length) throw new Error("The provider requested tools while tools were disabled. No tools were run.");
     for (const call of toolCalls) {
       const known = TOOL_DEFINITIONS.find((tool) => tool.function.name === call.function.name)?.function.parameters as { required?: string[] } | undefined;
       if (!call.function.arguments && known && !known.required?.length) call.function.arguments = "{}";
@@ -492,14 +504,24 @@ export async function streamChat(
   signal.addEventListener("abort", onAbort);
 
   try {
-    try {
-      await run(settings.effort);
-    } catch (e) {
-      const rejectsEffort = !signal.aborted && !full && !toolCalls.length && settings.effort && /reasoning[ _-]effort/i.test(String(e));
-      if (!rejectsEffort) throw e;
-      effortRejected = true;
-      await run(undefined);
+    let usage = !noUsage.has(url);
+    for (;;) {
+      try {
+        await run(effortRejected ? undefined : settings.effort, usage);
+        break;
+      } catch (e) {
+        const message = String(e);
+        if (signal.aborted || full || toolCalls.length) throw e;
+        if (settings.effort && !effortRejected && /reasoning[ _-]effort/i.test(message)) effortRejected = true;
+        else if (settings.mode === "plan" && tools.length && /HTTP 4(?:00|04|22)\b/.test(message) && /\btools?\b|function.call/i.test(message) && !tooLong.test(message)) {
+          tools = [];
+          messages = messages.flatMap(({ tool_calls, ...m }) => m.role === "tool" || !m.content ? [] : [m]);
+        }
+        else if (usage && /HTTP 4(?:00|22)\b/.test(message) && !tooLong.test(message)) usage = false;
+        else throw e;
+      }
     }
+    if (!usage) noUsage.add(url);
   } finally {
     signal.removeEventListener("abort", onAbort);
   }

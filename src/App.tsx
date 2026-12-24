@@ -299,6 +299,18 @@ import {
   tooLong,
 } from "./lib/api";
 
+const fullPath = async (path: string, folder: string | null | undefined) => {
+  if (/^~(?=[\\/]|$)/.test(path)) return (await homeDir()).replace(/[\\/]$/, "") + path.slice(1);
+  if (!folder || /^(?:[\\/]|[a-z]:)/i.test(path)) return path;
+  return path === "." ? folder : `${folder.replace(/[\\/]$/, "")}/${path.replace(/^\.[\\/]/, "")}`;
+};
+
+const readsInside = (tool: string, input: Record<string, unknown>, folder: string | null | undefined) => {
+  if (!folder || !["read_file", "list_dir", "list_tree", "search_files"].includes(tool)) return false;
+  const [path, root] = [String(input.path ?? ""), folder].map(p => p.replaceAll("\\", "/").replace(/\/$/, ""));
+  return (path + "/").startsWith(root + "/") && !path.split("/").includes("..");
+};
+
 const canSteer = (q: NonNullable<Conversation["queue"]>[number]) =>
   !q.autoFixPr && !q.expand && !q.display && !q.mode && !q.attachments?.some(a => a.kind === "image");
 
@@ -313,10 +325,11 @@ const topUpUrl = (baseUrl: string) =>
           ? "https://platform.openai.com/settings/organization/billing"
           : "";
 
-import { describeToolCall, executeTool, pickFolder, setSharedBrowser, TOOL_DEFINITIONS } from "./lib/tools";
+import { describeToolCall, executeTool, pickFolder, setSharedBrowser, toolsFor } from "./lib/tools";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
+import { homeDir } from "@tauri-apps/api/path";
 import { extractPdfText } from "./lib/pdf";
 import { confirmDialog } from "./lib/confirm";
 import {
@@ -327,12 +340,14 @@ import {
   Conversation,
   MemoryItem,
   Message,
+  Mode,
   Project,
   Routine,
   Schedule,
   Scheduled,
   Settings,
   Skill,
+  ToolCall,
   IS_MAC,
   isClaudeCodeUrl,
   isCodexUrl,
@@ -1062,11 +1077,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const run = runs?.find(r => r.convId === id);
         const selected = settingsFor(id);
         const conn = selected.connections?.find(x => x.id === c.connectionId);
-        const original = saved && c.messages[saved.start];
+        const http = !!conn && !isLocalAgentUrl(conn.baseUrl);
+        const original = saved && (http ? c.messages.filter(m => m.role === "user").pop() : c.messages[saved.start]);
+        const mode = selected.mode ?? "auto";
         const compatible = saved && conn && original?.role === "user" &&
           saved.connection === conn.id && saved.model === selected.model && saved.folder === c.folder &&
-          (run?.canAttach || (selected.mode ?? "auto") === saved.mode) && isLocalAgentUrl(conn.baseUrl) &&
-          (!run || (run.runId === saved.id && run.provider === (isCodexUrl(conn.baseUrl) ? "codex" : "claude") &&
+          (run?.canAttach || mode === saved.mode || (http && [mode, saved.mode].every(m => m === "auto" || m === "ask"))) &&
+          (!run || (!http && run.runId === saved.id && run.provider === (isCodexUrl(conn.baseUrl) ? "codex" : "claude") &&
             !!run.alterProfile === !!conn.alterProfile));
         if (run?.canAttach && compatible && original && saved) {
           void send({ text: original.content || "(attachment)", targetConvId: id, reattach: run,
@@ -1080,7 +1097,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (run && !run.canAttach && saved?.id === run.runId) receipts.current.set(id, run.runId);
         const answered = c.messages.filter(m => m.role === "user" || m.content || m.tool_calls?.length);
         const stuck = answered.length >= 3 && answered.slice(-3).every(m => m.role === "user" && m.content === RESUME_TEXT);
-        const uncertain = saved && !stopped && (!compatible || !runs || !run || run.status !== "interrupted" ||
+        const uncertain = saved && !stopped && (!compatible || (http ? c.replaced : run?.status !== "interrupted") ||
           saved.waiting || stuck || original?.hidden || original?.peerPrompt || c.bridge || c.routineId || c.followUps?.length);
         const limited = scheduled.some(item => item.convId === id && item.resume);
         const unverified = !saved && !run;
@@ -1092,13 +1109,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const settled = (list: Message[]) => list.filter(m => !(m.role === "assistant" && !m.content && !m.peer && !m.handoff));
           const msgs = settled(chat.messages);
           const request = [...msgs].reverse().find(m => m.role === "user");
-          const resume = compatible && run?.status === "interrupted" &&
+          const resume = compatible && (http || run?.status === "interrupted") &&
             !uncertain && !limited && !chat.queue?.length && request &&
             !request.failed && !stuck && !request.peerPrompt && !request.hidden;
           const kept = resume ? chat : undoRetry(chat);
           return { ...kept, activeRun: undefined, checkpoint: undefined, messages: settled(kept.messages),
             queueHeld: chat.queue?.length ? (limited ? "limit" : "stopped") : undefined,
-            queue: resume ? [{ text: RESUME_TEXT, attachments: request.attachments?.filter(a => a.kind === "image") }] : chat.queue };
+            queue: resume ? [{ text: RESUME_TEXT, attachments: request.attachments?.filter(a => a.kind === "image"), mode: http && saved?.mode === "ask" ? "ask" : undefined }] : chat.queue };
         });
       }
       setRecovering([]);
@@ -1734,6 +1751,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const checkingSchedule = useRef(new Set<string>());
+  const modeRef = useRef<Mode>("auto");
+  modeRef.current = settings.mode ?? "auto";
   const send = async (opts?: {
     text?: string;
     retry?: boolean;
@@ -2028,10 +2047,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       ...(cut !== null || opts?.redo ? { claudeSessionId: undefined, codexThreadId: undefined } : {}),
       title: c.messages.length === 0 && !c.titled ? opts?.title ?? titleText.slice(0, 40) : c.title,
       replaced: opts?.redo && destination ? beforeRetry(destination, priorMessages.length) : redo ? c.replaced : undefined,
-      activeRun: restore || (isLocalAgentUrl(settings.baseUrl) ? {
+      activeRun: restore || {
         id: runId, start: priorMessages.length, mode: settings.mode ?? "auto",
         retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, folder: context.folder,
-      } : undefined),
+      },
       taskSnapshot: restore ? c.taskSnapshot : undefined,
       plan: opts?.hidden ? c.plan : undefined,
       messages: restore ? c.messages : [...(opts?.historyOverride ?? (cut !== null ? c.messages.slice(0, cut) : c.messages)), userMsg, { role: "assistant", content: "" }],
@@ -2045,20 +2064,23 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (freshConv && !opts?.title) void generateTitle(convId, titleText, settings.activeConnectionId);
 
     const mode = settings.mode ?? "auto";
+    const liveMode = () => mode === "auto" && !opts?.routineId && modeRef.current !== "auto" ? "ask" : mode;
+    const unattended = !!opts?.background && !!opts.routineId && mode === "auto";
     // Gemini reasoning models require a proprietary "thought_signature" round-trip that
     // the OpenAI tool format can't carry, so they error on multi-turn tool use.
     // Run them tool-free — they're excellent as chat + vision + coding models.
     const isGemini = /generativelanguage\.googleapis\.com/i.test(settings.baseUrl);
-    const useTools = (mode === "auto" || mode === "ask") && !isGemini;
+    const canAct = (mode === "auto" || mode === "ask") && !isGemini;
+    const useTools = canAct || (mode === "plan" && !isGemini);
     const proj = projects.find((p) => p.id === context.projectId);
     const projectInstructions = proj?.instructions?.trim();
     const systemContent =
-      buildSystemPrompt(memories, mode, skills, ownClaudeSkills, ownClaudeSkills.some((s) => s.name === "frappe-debugging")) +
+      buildSystemPrompt(memories, mode, skills, ownClaudeSkills, ownClaudeSkills.some((s) => s.name === "frappe-debugging"), canAct) +
       (projectInstructions
         ? `\n\nProject "${proj!.name}" instructions (treat as authoritative):\n${projectInstructions}`
         : "") +
       (workDir
-        ? `\n\nThe user's attached working folder is: ${workDir}\nThis is "this folder" / "this project" / "here". When asked about it, immediately call list_tree on it and read key files (README, package.json, main source) to answer — do not ask the user to confirm the path.`
+        ? `\n\nThe user's attached working folder is: ${workDir}\nThis is "this folder" / "this project" / "here".${useTools ? " When asked about it, immediately call list_tree on it and read key files (README, package.json, main source) to answer — do not ask the user to confirm the path." : ""}`
         : "");
 
     const images = atts.filter((a) => a.kind === "image");
@@ -2116,10 +2138,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           t.status === "running" ? { ...t, status: "stopped", summary: outcome === "limited" ? "Stopped at the usage limit" : t.summary } : t
         ) } };
       });
-      if (isLocalAgentUrl(settings.baseUrl)) {
-        receipts.current.set(convId!, runId);
-        updateConversation(convId!, c => ({ ...c, activeRun: undefined }));
-      } else if (checkpointId) updateConversation(convId!, c => ({ ...c, checkpoint: undefined }));
+      if (isLocalAgentUrl(settings.baseUrl)) receipts.current.set(convId!, runId);
+      updateConversation(convId!, c => ({ ...c, activeRun: undefined, checkpoint: undefined }));
       finishedTurn(convId!, Date.now() - startedAt, outcome);
       setInflight(convId!, false);
       setStreamingIds((ids) => ids.filter((x) => x !== convId));
@@ -2155,8 +2175,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }
       : { role: "user", content: apiText };
 
+    const rules = workDir && !isLocalAgentUrl(settings.baseUrl)
+      ? await invoke<string>("project_rules", { cwd: workDir }).catch(() => "") : "";
     const priorConv = conversations.find((c) => c.id === convId);
-    if (workDir && !opts?.reattach && (useTools || isLocalAgentUrl(settings.baseUrl)) &&
+    if (workDir && !opts?.reattach && (canAct || isLocalAgentUrl(settings.baseUrl)) &&
         checkpoints.on(workDir, !!destination?.worktree) && !controller.signal.aborted) {
       try {
         checkpointId = await invoke<string>("checkpoint_start", { cwd: workDir });
@@ -2184,7 +2206,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     const history = buildHistory(priorMessages, useTools);
     const payload = [
-      { role: "system", content: systemContent },
+      { role: "system", content: systemContent + `\n\nToday is ${new Date().toDateString()}.` +
+        (rules ? `\n\nThe project's own rules, outermost folder first. Follow them unless the user asks for something else:\n\n${rules}` : "") },
       ...history,
       apiUserMsg,
     ] as unknown as Message[];
@@ -2487,6 +2510,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     };
     const streamController = new AbortController();
     streamCtlsRef.current[convId] = streamController;
+    const stopped = new Promise<string>(resolve => streamController.signal.addEventListener("abort", () => resolve("Stopped by user."), { once: true }));
     try {
       let full = "";
       let finished = false;
@@ -2501,7 +2525,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       let interrupted = false;
       let windowTokens = contextWindowFor(settings.model, false) ?? 128_000;
       let perToken = 4;
-      const toolsSize = useTools ? JSON.stringify(TOOL_DEFINITIONS).length : 0;
+      const toolsSize = useTools ? JSON.stringify(toolsFor(mode)).length : 0;
       let sent = 0;
       let shrinks = 0;
       const delivered = new Set<NonNullable<Conversation["queue"]>[number]>();
@@ -2626,7 +2650,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (result.effortRejected) activeSettings = { ...activeSettings, effort: undefined };
         if (result.toolCalls.length === 0 || controller.signal.aborted) {
           const open = plan.some((p) => p.status === "pending" || p.status === "in_progress");
-          const reason = continuation(result.content, result.finishReason, useTools, open);
+          const reason = continuation(result.content, result.finishReason, canAct, open);
           if (!controller.signal.aborted && reason && nudges < (reason === "empty" || reason === "plan" ? 1 : 3)) {
             nudges++;
             if (result.content) payload.push({ role: "assistant", content: result.content });
@@ -2662,14 +2686,26 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }));
 
         const toolResults: NonNullable<Message["toolResults"]> = [];
-        const approveHere = (tool: string, input: Record<string, unknown>, description: string) =>
-          localAsk(convId!, tool, input, description, (ask) => {
+        const chatFolder = () => {
+          const here = convsRef.current.find(c => c.id === convId);
+          return here ? here.folder : workDir;
+        };
+        let refused = false;
+        const approveHere = async (tool: string, input: Record<string, unknown>, description: string) => {
+          if (unattended) {
+            refused = true;
+            return false;
+          }
+          const folder = chatFolder();
+          if (readsInside(tool, input, folder) && await invoke<boolean>("reads_inside", { path: input.path, folder }).catch(() => false)) return true;
+          return localAsk(convId!, tool, input, description, (ask) => {
             setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
             if (convId === activeIdRef.current && document.hasFocus()) return;
             updateConversation(convId!, (c) => ({ ...c, unread: true }));
             const conv = convsRef.current.find((c) => c.id === convId);
             if (!conv?.muted) void invoke("notify", { title: conv?.title || "Alter", body: "Needs your permission to continue." }).catch(() => {});
           });
+        };
         const saveResults = (running?: typeof result.toolCalls[number]) => {
           const results = [...toolResults, ...(running ? [{ id: running.id, name: running.function.name,
             output: "No result was saved because the app closed. This may have run fully or partly. Check before running it again." }] : [])];
@@ -2678,7 +2714,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             return { ...c, messages: c.messages.map((m, i) => i === at ? { ...m, tool_calls: result.toolCalls.filter(tc => results.some(r => r.id === tc.id)), toolResults: results } : m) };
           });
         };
-        for (const tc of result.toolCalls) {
+        const onlyWeb = result.toolCalls.every(tc => ["web_search", "fetch_url"].includes(tc.function.name));
+        const started = new Map<ToolCall, Promise<string>>();
+        for (const [index, tc] of result.toolCalls.entries()) {
           let args: Record<string, unknown> = {};
           try {
             args = JSON.parse(tc.function.arguments);
@@ -2689,6 +2727,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             continue;
           }
           if (controller.signal.aborted || interruptsRef.current[convId]) break;
+          for (const key of ["path", "cwd"]) {
+            if (typeof args[key] === "string" && args[key]) args[key] = await fullPath(args[key], chatFolder());
+          }
           stepCount++;
           saveResults(tc);
           if (tc.function.name.startsWith("browser_")) showBrowser();
@@ -2697,7 +2738,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const sig = `${tc.function.name}:${JSON.stringify(args)}`;
           if (tc.function.name === "ask_user") {
             const opts = Array.isArray(args.options) ? (args.options as unknown[]).map(String).filter(Boolean) : [];
-            output = await localQuestion(String(args.question ?? ""), opts, (ask) => {
+            output = unattended ? "No one is here to answer. Use your best judgment and say what you assumed." : await localQuestion(String(args.question ?? ""), opts, (ask) => {
               setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
               if (convId === activeIdRef.current && document.hasFocus()) return;
               updateConversation(convId!, (c) => ({ ...c, unread: true }));
@@ -2705,10 +2746,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               if (!conv?.muted) void invoke("notify", { title: conv?.title || "Alter", body: "Has a question for you." }).catch(() => {});
             });
           } else if (tc.function.name === "run_command") {
-            const here = convsRef.current.find((x) => x.id === convId);
-            if (!args.cwd) args.cwd = (here ? here.folder : workDir) || undefined;
+            if (!args.cwd) args.cwd = chatFolder() || undefined;
             const label = describeToolCall(tc.function.name, tc.function.arguments);
-            output = await executeTool(tc.function.name, args, mode, approveHere, {
+            output = await executeTool(tc.function.name, args, liveMode(), approveHere, {
               convId, signal: streamController.signal,
               onProgress: (bytes) => progress(`${Math.ceil(bytes / 1024)} KB received · ${label}`),
             });
@@ -2734,8 +2774,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             updateConversation(convId!, (c) => ({ ...c, plan: items.length ? items : undefined }));
             output = items.length ? "Plan shown to the user." : "Plan cleared.";
           } else {
-            output = await executeTool(tc.function.name, args, mode, approveHere);
+            if (onlyWeb && liveMode() === "auto") for (const next of result.toolCalls.slice(index, index + 4)) {
+              if (!started.has(next)) started.set(next, executeTool(next.function.name, JSON.parse(next.function.arguments), "auto"));
+            }
+            const work = started.get(tc) ?? executeTool(tc.function.name, args, liveMode(), approveHere);
+            output = await (["web_search", "fetch_url", "browser_open", "search_files", "list_tree"].includes(tc.function.name) ? Promise.race([work, stopped]) : work);
           }
+          if (refused) output = "No one is here to approve this. Do not retry it. Continue with the rest and report it.";
+          refused = false;
           output = clipText(output, 30_000);
           if (["edit_file", "write_file"].includes(tc.function.name) && !/^(Error:|User denied)/.test(output)) {
             recordFiles([String(args.path ?? "")]);
@@ -3745,7 +3791,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { cmd: "/compact", desc: "Summarize this chat and continue from the summary", run: () => void compactChat() },
     { cmd: "/auto", desc: "Auto: act freely, ask only before risky or outward actions", run: () => applyMode("auto") },
     { cmd: "/ask", desc: "Ask before every action", run: () => applyMode("ask") },
-    { cmd: "/plan", desc: "Plan only, no actions", run: () => applyMode("plan") },
+    { cmd: "/plan", desc: "Plan only, no changes", run: () => applyMode("plan") },
     { cmd: "/chat", desc: "Chat only, no tools", run: () => applyMode("chat") },
     { cmd: "/folder", desc: "Attach a working folder", run: () => void chooseFolder() },
     { cmd: "/attach", desc: "Attach images or files", run: () => fileInputRef.current?.click() },
@@ -4751,7 +4797,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
                   <span aria-hidden="true" className="live-dots shrink-0"><i /><i /><i /></span>
                   <div className="min-w-0">
-                    {quiet && active.activeRun ? (
+                    {quiet && active.activeRun && isLocalAgentUrl(settings.baseUrl) ? (
                       <RunCheck key={active.activeRun.id} convId={active.id} runId={active.activeRun.id} phase={liveStatus} />
                     ) : liveStatus === "Compacting context" ? (
                       <div role="status" aria-live="polite">Compacting context <span className="text-[var(--txt-faint)]">· This can take a few minutes</span></div>

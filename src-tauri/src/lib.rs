@@ -201,6 +201,12 @@ fn edit_file(path: String, old_string: String, new_string: String, replace_all: 
 }
 
 #[tauri::command]
+fn reads_inside(path: String, folder: String) -> bool {
+    let real = std::path::Path::new(&path).ancestors().find_map(|p| p.canonicalize().ok());
+    real.zip(std::fs::canonicalize(folder).ok()).is_some_and(|(real, folder)| real.starts_with(folder))
+}
+
+#[tauri::command]
 fn list_dir(path: String) -> Result<Vec<String>, String> {
     let entries = std::fs::read_dir(&path).map_err(|e| e.to_string())?;
     let mut names: Vec<String> = entries
@@ -4437,6 +4443,7 @@ async fn run_command(
     timeout_seconds: Option<u64>,
     on_progress: tauri::ipc::Channel<usize>,
 ) -> Result<String, String> {
+    let _awake = awake::job();
     #[cfg(target_os = "macos")]
     let mut cmd = own_group(agent_cmd("/bin/zsh"));
     #[cfg(target_os = "linux")]
@@ -4922,6 +4929,7 @@ pub fn run() {
             read_claude_skill,
             delete_attachments,
             list_dir,
+            reads_inside,
             list_tree,
             search_files,
             which_command,
@@ -4973,6 +4981,7 @@ pub fn run() {
             pr_auto_merge,
             pr_merge_plan,
             bridge::bridge_info,
+            bridge::project_rules,
             bridge::bridge_sync,
             bridge::bridge_set_skills,
             bridge::bridge_set_repro_root,

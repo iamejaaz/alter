@@ -58,13 +58,13 @@ Use **Cmd F** to find text in the current chat. Enter moves forward, Shift Enter
 
 ## Modes
 
-The mode menu sits beside the attachment button below the message field. It is a global setting and applies to the next turn of any chat.
+The mode menu sits beside the attachment button below the message field. It is a global setting and applies to the next turn of any chat. On an API connection, choosing any other mode while an Auto turn runs makes that turn ask first from its next step, so the next command waits until you approve it. This covers every running Auto turn, also in other chats. Any other change waits for the next turn. A routine keeps its own mode.
 
 | Mode | HTTP connections | Claude Code | Codex |
 | --- | --- | --- | --- |
 | Auto | File, web and browser tools run freely | `--permission-mode bypassPermissions`. Claude can still request approval. Alter shows the command and highlights common file deletion commands. Profiling instructions ask for fresh output folders to avoid unnecessary cleanup | approval `never`, full access |
-| Ask first | Tools run, writes confirm | `--permission-mode default`, every command or edit shows a permission card | approval `untrusted`, workspace write |
-| Plan | No actions | `--permission-mode plan` | read only |
+| Ask first | Reads inside the chat folder run, everything else shows a card | `--permission-mode default`, every command or edit shows a permission card | approval `untrusted`, workspace write |
+| Plan | Reads files, searches and web pages, and may ask you a question. No commands, no changes. A model without tool support plans from the conversation | `--permission-mode plan` | read only |
 | Chat only | No tools | No tools | read only |
 
 The composer offers Auto, Ask first and Chat only. Choose Plan from the command palette or type `/plan` for a planning session. Plan stays visible while selected. Codex uses a read-only sandbox for both modes. Plan asks it to inspect relevant files and suggest steps. Chat only asks it to answer from the conversation. Both omit Alter’s browser and connector servers for Codex.
@@ -80,7 +80,7 @@ In Ask first mode a Claude Code or Codex turn pauses and shows a card above the 
 - **Permission card:** the tool and its input (a file edit shows a red and green diff with long unchanged parts folded, and a new or deleted file is named as such), with Allow once, rule buttons the CLI suggested (for the rest of the session), and Deny. A line above the buttons says what **Always allow** covers. Deny ends that action with a message to the model. **⌘⇧↩** allows once and **⌘⇧⌫** denies the first card (Ctrl on Windows and Linux). Commands that delete files and force pushes need a click. A force push has no **Always allow**. A plan is shown formatted. Its buttons stay in view while you scroll: Start, **Ask for changes** to send notes back, and Reject.
 - **Question card:** one question at a time, with the options the model offered and a free text box. You can also type the answer to a single question in the message box. With more than one question, nothing is sent until you select **Send answers**. Skip skips only that question. Skipping all answers nothing and the model continues. The question and your answer stay in the chat’s steps.
 
-HTTP models (OpenRouter, DeepSeek and the rest) use the same inline cards above the composer for file writes, and in Ask first for every tool. **Always allow in this chat** stops asking for that tool in that chat, also after a restart, until you switch the mode to Ask first again. Risky commands still ask every time and their card has no Always allow. A chat waiting on a card shows as unread and sends a notification when you are looking elsewhere.
+HTTP models (OpenRouter, DeepSeek and the rest) use the same inline cards above the composer for file writes, and in Ask first for every tool except reading, listing and searching inside the chat folder. A link that leads out of the folder shows a card. **Always allow in this chat** stops asking for that tool in that chat, also after a restart, until you switch the mode to Ask first again. Risky commands still ask every time and their card has no Always allow. A chat waiting on a card shows as unread and sends a notification when you are looking elsewhere.
 
 Cards appear in any mode when the model asks a question. In Chat only mode Alter omits its browser and connector servers for both local agents. Claude Code starts with built-in tools disabled. Codex retains its read-only sandbox.
 
@@ -116,7 +116,7 @@ A chat keeps running when you switch to another chat or hide the window. Alter t
 
 ## Image attachments
 
-Send becomes available when the file finishes loading. Other chats remain available while you wait. An attached image travels with its caption, including on a queued send, edit or retry. If Alter cannot load a saved image, it asks you to reattach it. Earlier images remain visible in the chat, but follow-up requests send the earlier message text without resending its image. Attach the image again when you want the model to inspect it in a later turn.
+Send becomes available when the file finishes loading. Other chats remain available while you wait. An attached image travels with its caption, including on a queued send, edit or retry. On an API connection the model sees an image only in the message it came with. Later messages tell it that the image is no longer visible, so attach it again when you ask about it. If Alter cannot load a saved image, it asks you to reattach it. Earlier images remain visible in the chat, but follow-up requests send the earlier message text without resending its image. Attach the image again when you want the model to inspect it in a later turn.
 
 ## Long runs
 
@@ -140,9 +140,9 @@ After 15 minutes without a progress update in the open Claude Code or Codex chat
 
 The live status sits in the chat under the last step. It names the current action, such as the command’s own description or “Reading api.ts”, with moving dots and the elapsed time. Open **Work** to see task details. The timer shows total elapsed time. Alter asks agents to batch file searches. If Claude exits while another process keeps its output open, the chat reports the interruption so you can resume. Expand the activity summary in chat to see the individual steps and command excerpts.
 
-When a local task is interrupted by a restart, pending messages wait for **Resume queue**. A scheduled usage retry still releases the queue when it succeeds.
+When a task is interrupted by a restart, pending messages wait for **Resume queue**. A scheduled usage retry still releases the queue when it succeeds.
 
-If Alter restarts during an API request and cannot verify its previous permissions, it keeps partial replies and finished tool results and pauses queued work for review. When a tool was running, the model is told that it may have run and to check before running it again. Check the last steps before continuing. When a tool needs a login, check that service first. Alter checks the selected local profile before asking you to sign in to the model again.
+If Alter quits or restarts during a task on an API connection, the task goes on by itself when Alter opens again, as a Claude Code task does. Alter first tells the model to check a step that may already have run. The task waits for you instead when it was waiting for your approval, when messages are queued, when you changed the connection, model or folder, when it was a routine or a retried answer, or after three restarts in a row without any answer or step. Partial replies stay in the chat. Check the last steps before continuing. When a tool needs a login, check that service first. Alter checks the selected local profile before asking you to sign in to the model again.
 
 A turn has no step or time limit, for Claude Code, Codex and HTTP models alike. It runs until the model is done or you press Stop. Long HTTP model runs may take many tool steps, but they are supported; the UI does not require switching to Claude Code. For HTTP models Alter also:
 
@@ -200,7 +200,7 @@ The project filter sits at the top of the sidebar. Pinned chats and routines app
 
 Skills live in Settings, under Customize. The command palette (Cmd K, Open skills) also opens that page.
 
-- A skill is a name, a one line description and instructions. The model sees names and descriptions, and the full instructions load when a request matches or when you type `/<name> args`. Quoted replies, retries and edits use the saved instructions too. On an API connection, later messages in the chat still include the quote and the instructions. The chat shows your command and any quote.
+- A skill is a name, a one line description and instructions. The model sees names and descriptions, and the full instructions load when a request matches or when you type `/<name> args`. On an API connection, long descriptions are shortened when the whole list is over 8,000 characters. Every name stays. Quoted replies, retries and edits use the saved instructions too. On an API connection, later messages in the chat still include the quote and the instructions. The chat shows your command and any quote.
 - Type `/` after a space or newline to find a skill inside a draft. Selecting it puts the command first and keeps the draft as its arguments. Escape or a click outside closes the menu without changing your text. Shift+Enter or Option+Enter (Alt+Enter on Windows and Linux) adds a line break even while the menu is open.
 - A command with a typo or extra text stays in the box with a message. Send it again to send it as a normal message. On Claude Code, other commands go straight to the CLI.
 - Built-in commands keep their names. A saved or imported skill called Usage gets `/usage-skill`, leaving `/usage` available for the usage window. Settings shows the command beside the skill if it differs from the name. If two imported skills share a name, the second includes its folder name.
@@ -379,6 +379,9 @@ DeepSeek, OpenRouter and other HTTP connections get the same kind of reach as Cl
 - `edit_file` changes part of a file by exact replacement. The card shows the diff before anything is written, and a text that is missing or matches more than once is refused so the model reads the file again. `write_file` is for new files and full rewrites.
 - `ask_user` shows a question card with up to four options and a free text answer, and the model waits for it. Plan steps that need you become questions instead of "blocked".
 - `use_skill` loads skills added in Alter and every skill in `~/.claude/skills` (frappe-debugging, frappe-pr-review and the rest), with the skill's folder so its scripts resolve.
+- **Stop** and **Interrupt and send** also end the wait for a web page, a web search or a file search at once.
+- In Auto, web pages and web searches the model asks for in one step load together, up to four at a time.
+- The model gets today's date and the project's own rules with every message. Alter reads `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md`, or `AGENTS.md` when a folder has none of them, from the chat's folder and each folder above it, below your home folder. For a chat folder outside your home folder it reads only that folder. A line that is only `@AGENTS.md`, or a path to another `.md` file in the same repository, is replaced by the text of that file. It sends up to 32,000 characters and cuts the outermost folder first. Your personal `~/.claude/CLAUDE.md` is not sent to API providers.
 - The system prompt says the work is Frappe, to load frappe-debugging for anything on a local bench, and to log in with `bench browse --sid` rather than asking for a password.
 
 ## Moving between chats
