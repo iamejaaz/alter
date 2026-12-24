@@ -1731,6 +1731,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const targetId = opts?.targetConvId ?? (opts?.forceNew ? null : activeId);
     if (!opts?.reattach && targetId && (recovering.includes(targetId) || streamingIds.includes(targetId) || abortsRef.current[targetId])) {
       if (opts?.onPeerReply) return;
+      if (opts?.text === undefined && editAt) return setConvError(targetId, "Wait for this turn to finish or stop it, then send the edit.");
       if (opts?.text === undefined && targetId === activeId && canFollowUp && liveRun &&
           liveRuns.current[targetId] === liveRun && !interruptsRef.current[targetId]) {
         const followUpId = newId();
