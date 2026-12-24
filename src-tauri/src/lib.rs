@@ -2777,8 +2777,11 @@ fn trust_root(cwd: &std::path::Path, worktrees: &std::path::Path) -> std::path::
     if !dir.starts_with(worktrees.canonicalize().unwrap_or_else(|_| worktrees.to_path_buf())) {
         return dir;
     }
-    let link = dir.ancestors().find_map(|d| std::fs::read_to_string(d.join(".git")).ok()).unwrap_or_default();
-    let source = link.trim().strip_prefix("gitdir:").map(|p| std::path::PathBuf::from(p.trim()));
+    let source = dir.ancestors().find_map(|d| {
+        let link = std::fs::read_to_string(d.join(".git")).ok()?;
+        let git = d.join(link.trim().strip_prefix("gitdir:")?.trim());
+        Some(git.canonicalize().unwrap_or(git))
+    });
     source
         .and_then(|git| git.ancestors().find(|a| a.file_name().is_some_and(|n| n == ".git")).and_then(|a| a.parent()).map(|p| p.to_path_buf()))
         .unwrap_or(dir)
@@ -2849,6 +2852,9 @@ fn project_settings_need_trust_once_per_folder() {
     assert!(folder_runs_code(&repo.join("src")));
     assert_eq!(trust_root(&repo.join("src"), &worktrees), repo.join("src"));
     std::fs::write(tree.join(".git"), format!("gitdir: {}\n", repo.join(".git/worktrees/task").display())).unwrap();
+    assert_eq!(trust_root(&tree, &worktrees), repo);
+    std::fs::create_dir_all(repo.join(".git/worktrees/task")).unwrap();
+    std::fs::write(tree.join(".git"), "gitdir: ../../repo/.git/worktrees/task\n").unwrap();
     assert_eq!(trust_root(&tree, &worktrees), repo);
     assert!(folder_listed(&[repo.clone()], &repo.join("src")));
     assert!(!folder_listed(&[repo.join("src")], &repo));
