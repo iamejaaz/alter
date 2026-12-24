@@ -82,6 +82,7 @@ export interface Conversation {
   plan?: PlanItem[];
   lastAt?: number;
   handoffDone?: boolean;
+  titled?: boolean;
   muted?: boolean;
   peer?: { pid: number; routeId?: string; name: string; auto?: boolean; left?: number; sentAt?: number }; // the local session this chat is paired with, picked with @
 }

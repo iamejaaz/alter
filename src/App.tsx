@@ -1412,7 +1412,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         .replace(/^["']|["'.]$/g, "")
         .trim()
         .slice(0, 60);
-      if (title) updateConversation(cid, (c) => ({ ...c, title }));
+      if (title) updateConversation(cid, (c) => (c.titled ? c : { ...c, title }));
     } catch {
       /* keep the fallback title */
     }
@@ -1833,7 +1833,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       ...c,
       handoffDone: redoHandoff ? undefined : c.handoffDone,
       ...(cut !== null ? { claudeSessionId: undefined, codexThreadId: undefined } : {}),
-      title: c.messages.length === 0 ? opts?.title ?? shown.slice(0, 40) : c.title,
+      title: c.messages.length === 0 && !c.titled ? opts?.title ?? shown.slice(0, 40) : c.title,
       activeRun: restore || (isLocalAgentUrl(settings.baseUrl) ? {
         id: runId, start: priorMessages.length, mode: settings.mode ?? "auto",
         retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, folder: context.folder,
@@ -3840,7 +3840,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           else localStorage.removeItem("alter.folder");
         }}
         onDelete={deleteConversation}
-        onRename={(id, title) => updateConversation(id, (c) => ({ ...c, title }))}
+        onRename={(id, title) => updateConversation(id, (c) => ({ ...c, title, titled: true }))}
         onSnooze={(id, until) => {
           if (until) asks[id]?.forEach(ask => snoozedAsks.current.add(ask));
           if (until && convErrors[id]) snoozedErrors.current.set(id, convErrors[id]);
