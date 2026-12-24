@@ -288,6 +288,36 @@ const DELETES = [
   ...(IS_WINDOWS ? [new RegExp(WINDOWS_DELETE + String.raw`\s`, "i")] : []),
 ];
 
+const RUNS_LATER = /(?:^|[/=])(?:\.(?:zshrc|zshenv|zprofile|zlogin|zlogout|bashrc|bash_profile|bash_login|bash_logout|profile|kshrc|cshrc|tcshrc|gitconfig|ssh)|\.git\/(?:.*\/)?(?:hooks|config)|\.config\/(?:fish|git|autostart|systemd)|\.claude\/(?:hooks|settings[\w.]*\.json)|LaunchAgents|LaunchDaemons|Programs\/Startup|(?:Microsoft\.\w+_)?profile\.ps1|\$PROFILE)(?![\w.-])/i;
+
+export function runsLater(path: string): boolean {
+  let flat = path.replace(/\\/g, "/").replace(/\/(?:\.?\/)+/g, "/");
+  for (let before = ""; before !== flat; ) {
+    before = flat;
+    flat = flat.replace(/[^/]+\/\.\.\//g, "");
+  }
+  return RUNS_LATER.test(flat);
+}
+
+const WRITES = /^(?:tee|mv|touch|truncate|dd|Set-Content|Add-Content|Out-File|New-Item|Move-Item)$/i;
+const COPIES = /^(?:cp|ln|install|rsync|scp|Copy-Item)$/i;
+const SAVES_TO = /^(?:-[oO]|--output(?:-document)?)$/;
+
+function writesRunLater(cmd: string): boolean {
+  let inside = false;
+  return cmd.replace(/>[&|]/g, ">").split(/[;&|\n]/).some((part) => {
+    const targets: string[] = [];
+    const words = part.replace(/["'()]/g, "").replace(/\d?>+\s*(\S*)/g, (_, to: string) => (targets.push(to), " ")).trim().split(/\s+/);
+    if (targets.some(runsLater)) return true;
+    const verb = words.findIndex((word) => WRITES.test(word) || COPIES.test(word) || (word === "sed" && words.some((flag) => /^-\w*i/.test(flag))));
+    if (inside && (verb >= 0 || targets.some((to) => !/^(?:\d|\/dev\/.*|\$null)$/.test(to)))) return true;
+    const folder = words.indexOf("cd") + 1;
+    if (folder) inside = runsLater(words[folder] ?? "");
+    if (verb >= 0 && (COPIES.test(words[verb]) ? words.slice(-1) : words.slice(verb + 1)).some(runsLater)) return true;
+    return /\b(?:curl|wget)\b/.test(part) && words.some((word, i) => runsLater(word) && (SAVES_TO.test(words[i - 1] ?? "") || word.startsWith("--output")));
+  });
+}
+
 const RISKY = [
   /\brm\b[^;&|\n]*\s-(-recursive|-force|\w*[rRf])/,
   DELETES[1],
@@ -298,8 +328,8 @@ const RISKY = [
   new RegExp(GIT + String.raw`checkout[ \t]+(-q[ \t]+)?[^-\s;&|<>#)][^\s;&|<>)]*[ \t]+(?!\d?>)[^-\s;&|<#)]`),
   new RegExp(GIT + String.raw`restore\b(?![^;&|\n]*\s(-S|--staged)\b)`),
   new RegExp(GIT + String.raw`restore\b[^;&|\n]*\s(-W|--worktree)\b`),
-  /--force\b|\s-f\s.*\bpush\b/,
-  /\bgh\s+(pr\s+(merge|close|comment|review|create|edit)|issue\s+(close|comment|create|edit|delete)|release|repo\s+(delete|edit|rename)|workflow\s+run|secret)\b/i,
+  /(?:^|[;&|\n])(?!\s*(?:npm|pnpm|yarn)\s+(?:i|install|ci|add)\b)[^;&|\n]*--force\b|\s-f\s.*\bpush\b/,
+  /\bgh\s+(pr\s+(merge|close|comment|review|create|edit)|issue\s+(close|comment|create|edit|delete)|release\s+(create|delete|delete-asset|edit|upload)|repo\s+(delete|edit|rename)|workflow\s+run|secret)\b/i,
   new RegExp(String.raw`\bgh\s+api\b${ARGS}\s(-X|--method\b)(?!["'=\s]*GET\b)`),
   new RegExp(String.raw`\bgh\s+api\b(?!(?:(?!\s#)${ARG})*\s(-X|--method\b)["'=\s]*GET\b)(?!${GRAPHQL_READ})${ARGS}\s(-[fF]|--(raw-)?field\b|--input\b)`),
   /\bdrop\s+(database|table|schema)\b|\btruncate\s+table\b/i,
@@ -326,7 +356,7 @@ const matches = (rules: RegExp[], cmd: string) => {
 };
 
 export function riskyCommand(cmd: string): boolean {
-  return matches(RISKY, cmd);
+  return matches(RISKY, cmd) || writesRunLater(cmd);
 }
 
 export function deletesFiles(cmd: string): boolean {
@@ -373,7 +403,7 @@ export async function executeTool(
       existing === null
         ? `Create new file (${next.split("\n").length} lines).`
         : `Overwrite existing file: ${existing.split("\n").length} → ${next.split("\n").length} lines.`;
-    const ok = mode === "auto" || (await ask("Write", { file_path: path, content: next }, summary));
+    const ok = (mode === "auto" && !runsLater(path)) || (await ask("Write", { file_path: path, content: next }, summary));
     if (!ok) return "User denied the write.";
   }
   if (name === "edit_file") {
@@ -393,7 +423,7 @@ export async function executeTool(
       return `Error: ${String(e)}`;
     }
     if (problem(count)) return problem(count);
-    const ok = mode === "auto" || (await ask("Edit", { file_path: path, old_string: oldS, new_string: newS }, count > 1 ? `${count} replacements` : ""));
+    const ok = (mode === "auto" && !runsLater(path)) || (await ask("Edit", { file_path: path, old_string: oldS, new_string: newS }, count > 1 ? `${count} replacements` : ""));
     if (!ok) return "User denied the edit.";
     try {
       count = await edit(true);
