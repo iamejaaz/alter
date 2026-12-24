@@ -285,9 +285,16 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     mouseBusy.current = false;
     idle();
   };
+  const lastPress = useRef({ at: 0, x: 0, y: 0, clicks: 0 });
   const press = (kind: "down" | "up", e: React.PointerEvent) => {
     const p = point(e);
-    if (p && e.button === 0) void mouse(kind, p.x, p.y, Math.max(1, e.detail));
+    if (!p || e.button !== 0) return;
+    if (kind === "down") {
+      const last = lastPress.current;
+      const again = e.timeStamp - last.at < 500 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 5;
+      lastPress.current = { at: e.timeStamp, x: e.clientX, y: e.clientY, clicks: again ? last.clicks + 1 : 1 };
+    }
+    void mouse(kind, p.x, p.y, Math.max(1, lastPress.current.clicks));
   };
 
   const wheel = useRef<{ x: number; y: number; dy: number; target: string } | null>(null);
