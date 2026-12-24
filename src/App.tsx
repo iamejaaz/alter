@@ -4165,6 +4165,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   ) : m.role === "user" ? (
                   <div key={i} data-chat-message="user" className={`group flex justify-end ${fadeIn(i)}`}>
                     <div className="max-w-[80%] [transform:translateZ(0)]">
+                      <h2 className="sr-only select-none">You</h2>
                       {m.attachments && m.attachments.length > 0 && (
                         <div className="flex flex-wrap justify-end gap-2 mb-2">
                           {m.attachments.map((a) =>
@@ -4236,6 +4237,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 ) : (
                   <div key={i} className={`group [transform:translateZ(0)] ${fadeIn(i)}`} data-role="assistant" data-chat-message="assistant">
                     <div className="min-w-0">
+                      <h2 className="sr-only select-none">{m.peer?.name ?? "Alter"}</h2>
                       {m.peer && <p className="mb-1 text-xs text-[var(--txt-faint)]">From {m.peer.name}</p>}
                       {m.peer && m.attachments?.map((a) => a.kind === "image" ? (
                         <AttachmentImage key={a.id} a={a} onPreview={setPreview} className="mb-2 h-24 max-w-full cursor-zoom-in rounded-lg object-contain" />

@@ -311,7 +311,7 @@ const assert = require("node:assert/strict");
     await button("Copied", message).waitFor();
     assert.equal(await page.evaluate(() => window.copiedText), sample[0].content);
     await edit.click();
-    assert.equal(await box.inputValue(), await message.innerText().then((text) => text.trim()));
+    assert.equal(await box.inputValue(), await message.locator(".chat-bubble").innerText().then((text) => text.trim()));
     await page.locator(".chat-composer").getByAltText("sample.png").waitFor();
     await button("Cancel").click();
     await message.getByAltText("sample.png").waitFor();
