@@ -474,8 +474,22 @@ pub fn agent_browser_mcp(app: tauri::AppHandle) -> Result<serde_json::Value, Str
     Ok(entry)
 }
 
-pub fn needs_browser(mcp: &Option<serde_json::Value>) -> bool {
+fn needs_browser(mcp: &Option<serde_json::Value>) -> bool {
     mcp.as_ref().map(|m| m.get("browser").is_some()).unwrap_or(false)
+}
+
+pub async fn prepare(app: &tauri::AppHandle, mcp: &mut Option<serde_json::Value>) -> Result<(), String> {
+    if !needs_browser(mcp) {
+        return Ok(());
+    }
+    let app = app.clone();
+    let started = tauri::async_runtime::spawn_blocking(move || ensure(&app, false)).await.map_err(|err| err.to_string()).and_then(|r| r);
+    if started.is_err() {
+        if let Some(servers) = mcp.as_mut().and_then(|m| m.as_object_mut()) {
+            servers.remove("browser");
+        }
+    }
+    started
 }
 
 pub fn claude_config(mcp: &Option<serde_json::Value>) -> Option<PathBuf> {

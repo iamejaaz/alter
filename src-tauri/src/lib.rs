@@ -1690,7 +1690,7 @@ async fn run_codex(
     let dir = cwd
         .filter(|d| std::path::Path::new(d).is_dir())
         .unwrap_or_else(|| std::env::var("HOME").unwrap_or_else(|_| "/".into()));
-    let mcp = if permission_mode.as_deref() == Some("chat") { None } else { mcp };
+    let mut mcp = if permission_mode.as_deref() == Some("chat") { None } else { mcp };
     let (policy, sandbox) = match permission_mode.as_deref() {
         Some("auto") => ("never", "danger-full-access"),
         Some("ask") => ("untrusted", "workspace-write"),
@@ -1713,9 +1713,8 @@ async fn run_codex(
         temp_images.push(file);
     }
 
-    if agent_browser::needs_browser(&mcp) {
-        let a = app.clone();
-        let _ = tokio::task::spawn_blocking(move || agent_browser::ensure(&a, false)).await;
+    if let Err(error) = agent_browser::prepare(&app, &mut mcp).await {
+        on_chunk.send(serde_json::json!({ "type": "alter_browser_error", "message": error }).to_string());
     }
     if stop.stopped() {
         return Ok(true);
@@ -2721,11 +2720,17 @@ async fn run_claude(
         None => "bypassPermissions".to_string(),
         Some(_) => return Err("Unknown Claude permission mode.".into()),
     };
-    let mcp = match perm.as_str() {
+    let mut mcp = match perm.as_str() {
         "chat" | "review-plan" => None,
         "review-auto" | "review-ask" => Some(reviewer_mcp(mcp.as_ref())?),
         _ => mcp,
     };
+    if let Err(error) = agent_browser::prepare(&app, &mut mcp).await {
+        on_chunk.send(serde_json::json!({ "type": "alter_browser_error", "message": error }).to_string());
+    }
+    if stop.stopped() {
+        return Ok(true);
+    }
     let mcp_key = mcp.as_ref().map(|m| m.to_string()).unwrap_or_default();
     let api_key = api_key.map(|k| k.trim().to_string()).unwrap_or_default();
     let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
@@ -2765,13 +2770,6 @@ async fn run_claude(
         }
         if let Some(id) = identity.as_deref().filter(|i| !i.is_empty()) {
             cmd.arg("--append-system-prompt").arg(id);
-        }
-        if agent_browser::needs_browser(&mcp) {
-            let a = app.clone();
-            let _ = tokio::task::spawn_blocking(move || agent_browser::ensure(&a, false)).await;
-        }
-        if stop.stopped() {
-            return Ok(true);
         }
         if perm.starts_with("review-") {
             if let Some(servers) = &mcp {
