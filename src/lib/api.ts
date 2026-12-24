@@ -80,7 +80,9 @@ export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", s
   }
   const all = [...skills.map((s) => ({ name: s.name, description: s.description })), ...installed.filter((x) => !skills.some((s) => s.name.toLowerCase() === x.name.toLowerCase()))];
   if (tools && all.length > 0) {
-    const list = all.map((s) => `- ${s.name}: ${s.description}`).join("\n");
+    let room = 8000;
+    while (room > 0 && all.reduce((n, s) => n + s.name.length + 6 + Math.min(s.description.length, room), 0) > 8000) room -= 50;
+    const list = all.map((s) => `- ${s.name}: ${s.description.length > room ? s.description.slice(0, room) + "…" : s.description}`).join("\n");
     prompt += `\n\nThe user has these skills. When a request matches one, call use_skill with its exact name to load its full instructions, then follow them:\n${list}`;
   }
   if (tools && frappeTools) prompt +=
