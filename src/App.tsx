@@ -3784,6 +3784,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!text.includes("/") || (pos < text.length && !/\s/.test(text[pos]))) return;
     return /(?:^|\s)(\/[\p{L}\p{N}\p{M}_.:-]*)$/u.exec(text.slice(0, pos))?.[1];
   };
+
   const pendingCaret = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (pendingCaret.current === null) return;
@@ -3797,6 +3798,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const slashMatches = !pickerDismissed && slash
     ? slashCommands.filter(c => ((!slashStart && caret === input.length) || c.skill) && c.cmd.toLowerCase().normalize().startsWith(slash.toLowerCase().normalize()))
     : [];
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const pickerOpen = showPeers || slashMatches.length > 0;
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const outside = (e: PointerEvent) => {
+      if (!pickerRef.current?.contains(e.target as Node)) setPickerDismissed(true);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [pickerOpen]);
   const runSlash = (c: (typeof slashCommands)[number]) => {
     setSlashIdx(0);
     if (c.skill) {
@@ -4821,7 +4832,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   e.target.value = "";
                 }}
               />
-              <div className="relative">
+              <div ref={pickerRef} className="relative">
                 {showPeers && (
                   <div id="composer-peers" role="listbox" aria-label="Claude Code sessions" className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(18rem,42vh)] overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-xl">
                     {peerMatches.map((p, k) => (
@@ -4993,7 +5004,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   autoCapitalize="off"
                   placeholder={dictating || nextHint ? "" : active?.peer ? `Message ${active.peer.name}` : activeId && asks[activeId]?.length === 1 && asks[activeId][0].questions?.length === 1 ? "Type your answer…" : activeStreaming ? "Add a follow-up…" : "Ask Alter anything…"}
                   aria-label="Message Alter"
-                  {...(showPeers || slashMatches.length ? {
+                  {...(pickerOpen ? {
                     role: "combobox", "aria-expanded": true, "aria-haspopup": "listbox" as const,
                     "aria-controls": showPeers ? "composer-peers" : "composer-commands",
                     "aria-activedescendant": !showPeers ? `composer-command-${slashIdx % slashMatches.length}`
