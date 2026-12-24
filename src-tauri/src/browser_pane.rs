@@ -544,6 +544,7 @@ pub async fn pane_navigate(state: tauri::State<'_, PaneState>, target: String, a
                 "back" => t.evaluate("history.back()", false).map(|_| ()),
                 "forward" => t.evaluate("history.forward()", false).map(|_| ()),
                 "reload" => t.reload(false, None).map(|_| ()),
+                "stop" => t.call_method(Page::StopLoading(None)).map(|_| ()),
                 _ => {
                     let target = address(url.as_deref().unwrap_or_default())?;
                     t.navigate_to(&target).map(|_| ())
@@ -639,6 +640,16 @@ mod tests {
             press(&tab, "x", hold(false, false, true)).unwrap();
             assert_eq!(value(), "");
         }
+        let slow = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/", slow.local_addr().unwrap());
+        let going = tab.clone();
+        let started = std::time::Instant::now();
+        let navigation = std::thread::spawn(move || going.navigate_to(&address).map(|_| ()).map_err(|e| e.to_string()));
+        std::thread::sleep(Duration::from_millis(700));
+        assert!(!navigation.is_finished());
+        tab.call_method(Page::StopLoading(None)).unwrap();
+        assert!(navigation.join().unwrap().unwrap_err().contains("ERR_ABORTED"));
+        assert!(started.elapsed() < Duration::from_secs(5));
         assert_eq!(fit_page(&tab, Some(500.), Some(700.), Some(2.)).unwrap(), vec![500., 700.]);
         assert_eq!(tab.evaluate("devicePixelRatio", false).unwrap().value.unwrap().as_f64(), Some(2.));
         assert_eq!(fit_page(&tab, Some(120.), Some(700.), None).unwrap(), vec![500., 700.]);

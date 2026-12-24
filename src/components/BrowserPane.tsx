@@ -56,6 +56,10 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const addressRef = useRef<HTMLInputElement>(null);
   const [address, setAddress] = useState("");
   const [editing, setEditing] = useState(false);
+  const [loading, setLoading] = useState<{ target: string; url: string } | null>(null);
+  const loadingNow = useRef(loading);
+  const loaded = useRef<typeof loading>(null);
+  const loadingHere = loading && loading.target === shot?.target ? loading : null;
   const [focused, setFocused] = useState(false);
   const [starting, setStarting] = useState(false);
   const afterInput = useRef<(() => void) | null>(null);
@@ -69,6 +73,11 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const viewRef = useRef<HTMLDivElement>(null);
   const streaming = useRef("");
   const size = useRef<number[] | null>(null);
+
+  const showLoading = (next: typeof loading) => {
+    loadingNow.current = next;
+    setLoading(next);
+  };
 
   useEffect(() => {
     let timer: number | undefined;
@@ -87,6 +96,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
       busy = true;
       try {
         const target = selected.current;
+        const done = loaded.current;
         const view = viewRef.current;
         const s = await invoke<Shot>("pane_snapshot", { selected: target, width: view?.clientWidth, height: view?.clientHeight, scale: window.devicePixelRatio, image: !streaming.current });
         if (closed || target !== selected.current) return;
@@ -98,6 +108,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         }
         if (streaming.current === s.target && s.streaming === false) restream.current?.();
         setShot(s);
+        if (done && loadingNow.current === done) showLoading(null);
         setState("live");
         setError("");
       } catch (e) {
@@ -133,8 +144,8 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   }, []);
 
   useEffect(() => {
-    if (!editing && shot) setAddress(shot.url === "about:blank" ? "" : shot.url);
-  }, [shot, editing]);
+    if (!editing && shot) setAddress(loadingHere ? loadingHere.url : shot.url === "about:blank" ? "" : shot.url);
+  }, [shot, editing, loadingHere]);
 
   const target = state === "live" ? shot?.target : undefined;
   useEffect(() => {
@@ -232,16 +243,34 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         await invoke(cmd, cmd.startsWith("pane_") ? { target: shot?.target, ...args } : args);
         setActError(null);
       } catch (e) {
-        setActError({
-          message: String(e).replace(/^Error:\s*/, ""),
-          address: cmd === "pane_navigate" && args.action === "open" && typeof args.url === "string" ? args.url : undefined,
-        });
+        setActError({ message: String(e).replace(/^Error:\s*/, "") });
       }
     });
     actions.current = pending;
     return pending.then(() => {
       if (actions.current === pending) afterInput.current?.();
     });
+  };
+
+  const openAddress = async (url: string) => {
+    if (!shot) return;
+    const next = { target: shot.target, url };
+    showLoading(next);
+    setActError(null);
+    await actions.current;
+    await mouseIdle.current;
+    if (loadingNow.current !== next) return;
+    const error = await invoke("pane_navigate", { target: next.target, action: "open", url }).then(() => "", e => String(e));
+    if (loadingNow.current !== next) return;
+    if (error) setActError({ message: error.replace(/^Error:\s*/, ""), address: url });
+    loaded.current = next;
+    afterInput.current?.();
+  };
+
+  const stopLoading = () => {
+    if (!loadingHere) return;
+    showLoading(null);
+    void invoke("pane_navigate", { target: loadingHere.target, action: "stop" }).catch(() => {}).then(() => afterInput.current?.());
   };
 
   const point = (e: { clientX: number; clientY: number }) => {
@@ -321,12 +350,18 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     if (state !== "live") return;
     if (key === "l") addressRef.current?.focus();
-    else if (key === "r") void act("pane_navigate", { action: "reload" });
+    else if (key === "r") loadingHere || void act("pane_navigate", { action: "reload" });
     else if (key === "t") void createTab();
     else if (shot && shot.tabs.length > 1) void closeTab(shot.target);
   };
 
   const onKey = async (e: React.KeyboardEvent) => {
+    if (loadingNow.current && loadingNow.current.target === shot?.target) {
+      if (e.key === "Tab" || e.metaKey || e.ctrlKey) return;
+      e.preventDefault();
+      if (e.key === "Escape") stopLoading();
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && ["c", "a"].includes(e.key.toLowerCase())) {
       e.preventDefault();
       const all = e.key.toLowerCase() === "a";
@@ -408,15 +443,16 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         </div>
         <PanelClose onClose={onClose} label="Close browser pane" hint="Close the browser. If a chat is still running, it closes when the chat is done." />
       </div>
-      <div className="flex shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2 py-1.5">
-        <button className={nav} disabled={state !== "live"} onClick={() => void act("pane_navigate", { action: "back" })} title="Back" aria-label="Back">
+      <div className="relative flex shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2 py-1.5">
+        {loadingHere && <div role="progressbar" aria-label="Loading page" className="absolute inset-x-0 -bottom-px z-10 h-0.5 bg-[var(--txt-dim)] motion-safe:animate-pulse" />}
+        <button className={nav} disabled={state !== "live" || !!loadingHere} onClick={() => void act("pane_navigate", { action: "back" })} title="Back" aria-label="Back">
           <IconArrow back />
         </button>
-        <button className={nav} disabled={state !== "live"} onClick={() => void act("pane_navigate", { action: "forward" })} title="Forward" aria-label="Forward">
+        <button className={nav} disabled={state !== "live" || !!loadingHere} onClick={() => void act("pane_navigate", { action: "forward" })} title="Forward" aria-label="Forward">
           <IconArrow />
         </button>
-        <button className={nav} disabled={state !== "live"} onClick={() => void act("pane_navigate", { action: "reload" })} title="Reload" aria-label="Reload">
-          <IconReload />
+        <button className={nav} disabled={state !== "live"} onClick={() => loadingHere ? stopLoading() : void act("pane_navigate", { action: "reload" })} title={loadingHere ? "Stop loading" : "Reload"} aria-label={loadingHere ? "Stop loading" : "Reload"}>
+          {loadingHere ? <IconX /> : <IconReload />}
         </button>
         <div className="relative ml-1 min-w-0 flex-1">
           <input
@@ -440,7 +476,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
                 e.preventDefault();
                 e.currentTarget.blur();
               } else if (e.key === "Enter" && address.trim()) {
-                void act("pane_navigate", { action: "open", url: address });
+                void openAddress(address);
                 (e.target as HTMLInputElement).blur();
               }
             }}
