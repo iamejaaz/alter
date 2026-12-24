@@ -1601,7 +1601,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const humanizeError = (raw: string, settings: Settings = settingsFor(activeId ?? undefined)): string => {
     if (limitNotice.test(raw.trim())) return raw.trim();
-    if (!isClaudeCodeUrl(settings.baseUrl) && /(?:session|usage|weekly) limit|limit reached/i.test(raw)) return raw;
+    if (!isClaudeCodeUrl(settings.baseUrl) && /(?:session|usage|weekly) limit|limit reached/i.test(raw)) return raw.length > 420 ? raw.slice(0, 420) + "…" : raw;
     const limit = raw.match(/(?:session|usage)\s+limit[^\n.]*?(resets?[^\n.]*)/i);
     if (limit || /hit your (?:session|usage|weekly) limit|limit reached/i.test(raw))
       return `Claude Code session limit reached. All Claude models share it, so switch to another connection below to keep going. It ${limit?.[1]?.trim() ?? "resets on a rolling 5-hour window."}`;

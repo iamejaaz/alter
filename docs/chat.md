@@ -151,7 +151,7 @@ A turn has no step or time limit, for Claude Code, Codex and HTTP models alike. 
 - runs repeated status checks again so changes on a remote server are visible. When the same call gives the same result four times, it asks the model for another approach
 - tells the model when it asks for a tool that does not exist, so the task goes on
 - continues a response cut off at the output limit up to three times
-- retries a request that hits a rate limit, a provider error or a dropped connection. It waits 2, 5, 15 and 30 seconds, then 60 seconds each time, up to ten tries in about six minutes. If the provider asks for a longer wait, Alter waits that long, up to ten minutes for each try. Payment and quota errors get three tries. The chat shows the time of the next try, and **Stop** ends the wait at once
+- retries a request that hits a rate limit, a provider error or a dropped connection. It waits 2, 5, 15 and 30 seconds, then 60 seconds each time, up to ten tries in about six minutes. If the provider asks for a longer wait, Alter waits that long, up to ten minutes for each try. Payment and quota errors without a wait time get three tries. The chat shows the time of the next try, and **Stop** ends the wait at once
 - follows up on a promised action up to three times, and on an unfinished plan or an empty reply once. A question or request for permission waits for your answer. **Resume** appears if progress stalls again.
 - keeps partial text when a response is interrupted and asks the model to go on from there. Incomplete tool calls are discarded. After a failure, **Resume** keeps the prior steps and results in the chat. **Retry** resends a request that failed before any work appeared.
 

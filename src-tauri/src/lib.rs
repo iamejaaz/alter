@@ -737,7 +737,7 @@ async fn stream_chat(
             let wait = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()?.parse::<u32>().ok())
                 .map(|s| format!(" Retry after {s}s.")).unwrap_or_default();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("HTTP {} — {}{wait}", status.as_u16(), text.chars().take(400).collect::<String>()));
+            return Err(format!("HTTP {} — {}{wait}", status.as_u16(), text.chars().take(if status.as_u16() == 429 { 2000 } else { 400 }).collect::<String>()));
         }
         Ok(resp)
     };
