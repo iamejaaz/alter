@@ -185,6 +185,7 @@ mod worktree;
 mod checkpoint;
 mod previews;
 mod plugins;
+pub mod git_guard;
 #[cfg(unix)]
 mod children;
 #[cfg(windows)]

@@ -324,9 +324,23 @@ fn git_write_denies() -> Vec<String> {
     .collect()
 }
 
+fn read_only_settings() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let command = format!("'{}' {}", exe.to_str()?.replace('\'', "'\\''"), crate::git_guard::FLAG);
+    Some(serde_json::json!({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}]}}).to_string())
+}
+
+const PRIVATE_READS: &[&str] = &[
+    "~/.ssh/**", "~/.aws/**", "~/.gnupg/**", "~/.config/gh/**", "~/.netrc", "~/.npmrc", "~/.pypirc", "~/.docker/**",
+    "~/.kube/**", "~/.codex/auth.json", "~/.claude/.credentials.json", "~/Library/Keychains/**",
+    "~/Library/Application Support/com.ejaaz.alter/**", "**/site_config.json", "**/common_site_config.json",
+    "**/.env", "**/.env.*", "**/bridge.token", "**/*.pem", "**/id_rsa", "**/id_ed25519",
+];
+
 fn agent_disallowed_tools() -> String {
     let mut t = fr_rules(FR_WRITE_VERBS);
     t.extend(git_write_denies());
+    t.extend(PRIVATE_READS.iter().map(|p| format!("Read({p})")));
     t.join(" ")
 }
 
@@ -750,6 +764,14 @@ fn spawn_agent_run(
     } else {
         cmd.arg("--allowedTools").arg(agent_allowed_tools());
         cmd.arg("--disallowedTools").arg(agent_disallowed_tools());
+        match read_only_settings() {
+            Some(settings) => {
+                cmd.arg("--settings").arg(settings);
+            }
+            None => {
+                cmd.arg("--disallowedTools").arg("Bash(git:*)");
+            }
+        }
     }
     cmd.arg("--permission-mode").arg("default");
     if !is_pr_push {
