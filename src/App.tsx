@@ -1334,8 +1334,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    let height = el.clientHeight;
     const observer = new ResizeObserver(() => {
-      if (atBottomRef.current) el.scrollTop = el.scrollHeight;
+      if (atBottomRef.current && el.scrollHeight - el.scrollTop - height < 50) el.scrollTop = el.scrollHeight;
+      height = el.clientHeight;
     });
     observer.observe(el);
     return () => observer.disconnect();
