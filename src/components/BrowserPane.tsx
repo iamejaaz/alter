@@ -11,6 +11,7 @@ interface Shot {
   title: string;
   image: string;
   streaming?: boolean;
+  failed?: boolean;
   width: number;
   height: number;
 }
@@ -43,7 +44,6 @@ const LOAD_ERRORS: [RegExp, string][] = [
 ];
 const loadError = (raw: string) => LOAD_ERRORS.find(([code]) => code.test(raw))?.[1]
   ?? (raw.includes("net::") ? "This page could not be opened" : raw);
-const bareAddress = (url: string) => url.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
 
 export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const [shot, setShot] = useState<Shot | null>(null);
@@ -123,9 +123,10 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         setShot(s);
         const page = s.url + "\n" + s.title;
         setActError(error => {
-          if (!error?.address || error.load !== done || error.page === page) return error;
-          const late = !error.page?.startsWith(s.url + "\n") && (s.url.startsWith("chrome-error:") || bareAddress(s.url) === bareAddress(error.address));
-          return !error.page || late ? { ...error, page } : null;
+          if (!error?.address || error.load !== done) return error;
+          if (s.failed) return error.page === "" ? error : { ...error, page: "" };
+          if (error.page === undefined) return { ...error, page };
+          return error.page === page ? error : null;
         });
         if (done && loadingNow.current === done) showLoading(null);
         setState("live");

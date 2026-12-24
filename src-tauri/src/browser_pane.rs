@@ -244,6 +244,7 @@ pub async fn pane_snapshot(
                 "title": t.get_title().unwrap_or_default(),
                 "image": crate::bridge::base64_encode(&img),
                 "streaming": crate::pane_link::live(t.get_target_id()),
+                "failed": text(&t, "location.protocol").is_ok_and(|p| p == "chrome-error:"),
                 "width": size.first().copied().unwrap_or(0.0),
                 "height": size.get(1).copied().unwrap_or(0.0),
             }))
