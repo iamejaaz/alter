@@ -829,6 +829,7 @@ function streamAgent(el, params) {
       label: params.label || "review",
       question: params.question,
       head: (session && session.head) || "",
+      fixPrepared: !!(session && session.fixPrepared),
     });
   return pollRun(el, runId, {
     label: params.label,
@@ -876,7 +877,7 @@ async function reconnectIfActive(asked) {
   const isIssue = !!issueParts();
   const isReview = !rec.label || rec.label === "review";
   const saved = isIssue || isReview ? null : await savedReview(key);
-  session = { parts, head: rec.head || (saved && saved.head) || "", connectionId: rec.connectionId, model: rec.model, diff: "", note: "", review: saved ? saved.review : "", draft: null, transcript: [], kind: isIssue ? "issue" : "pr", issue: isIssue ? `${location.origin}/${parts.owner}/${parts.repo}/issues/${parts.num}` : "" };
+  session = { parts, head: rec.head || (saved && saved.head) || "", connectionId: rec.connectionId, model: rec.model, diff: "", note: "", review: saved ? saved.review : "", draft: null, transcript: [], kind: isIssue ? "issue" : "pr", issue: isIssue ? `${location.origin}/${parts.owner}/${parts.repo}/issues/${parts.num}` : "", fixPrepared: rec.fixPrepared };
   if (isIssue) document.querySelector("#alter-panel-title").textContent = "Alter — Fix issue";
   clearBody();
   const auto = isReview ? await autoRecord(key, rec.runId) : {};
@@ -908,7 +909,8 @@ async function reconnectIfActive(asked) {
   } else if (session.kind === "issue") {
     session.review = a;
     session.transcript.push({ q: rec.question || rec.label || "Prepare fix", a });
-    session.fixPrepared = rec.label === "Push & open PR" ? !PR_LINK.test(a || "") : !!a;
+    if (rec.label === "Prepare fix") session.fixPrepared = !!a;
+    if (rec.label === "Push & open PR") session.fixPrepared = !PR_LINK.test(a || "");
     renderFooter();
   } else if (isReview) {
     await reviewDone(a);
