@@ -2058,12 +2058,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const proj = projects.find((p) => p.id === context.projectId);
     const projectInstructions = proj?.instructions?.trim();
     const systemContent =
-      buildSystemPrompt(memories, mode, skills, ownClaudeSkills, ownClaudeSkills.some((s) => s.name === "frappe-debugging")) +
+      buildSystemPrompt(memories, mode, skills, ownClaudeSkills, ownClaudeSkills.some((s) => s.name === "frappe-debugging"), useTools) +
       (projectInstructions
         ? `\n\nProject "${proj!.name}" instructions (treat as authoritative):\n${projectInstructions}`
         : "") +
       (workDir
-        ? `\n\nThe user's attached working folder is: ${workDir}\nThis is "this folder" / "this project" / "here". When asked about it, immediately call list_tree on it and read key files (README, package.json, main source) to answer — do not ask the user to confirm the path.`
+        ? `\n\nThe user's attached working folder is: ${workDir}\nThis is "this folder" / "this project" / "here".${useTools ? " When asked about it, immediately call list_tree on it and read key files (README, package.json, main source) to answer — do not ask the user to confirm the path." : ""}`
         : "");
 
     const images = atts.filter((a) => a.kind === "image");

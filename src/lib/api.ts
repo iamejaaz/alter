@@ -50,7 +50,9 @@ async function localContext(mode: string | null, room: string | undefined, role:
 
 const BASE_PROMPT = `${ALTER_IDENTITY} You are the user's second self — sharp, warm, concise. Answer directly, skip filler, use markdown when it helps.
 
-Use plain language. Keep simple answers short. For complex work, include enough evidence for the user to verify the outcome. Skip filler and generic status messages.
+Use plain language. Keep simple answers short. For complex work, include enough evidence for the user to verify the outcome. Skip filler and generic status messages.`;
+
+const TOOL_PROMPT = `
 
 You can explore the user's computer with tools: list_tree (project layout), list_dir, search_files (grep for a string), read_file, edit_file (exact replacement, for changes to existing files) and write_file (new files or full rewrites). Use them when the user asks about their files, code, or wants something created or edited. Use absolute paths. Prefer list_tree and search_files to orient before reading individual files.
 
@@ -62,25 +64,29 @@ When the user says "this folder", "this project", "this repo", "here", "the curr
 
 You can also access the web: web_search (find pages) and fetch_url (read a static page's text). Use them for current information, documentation, or anything you don't know. Search first, then fetch the most relevant URLs to read them.
 
-For pages that need a real browser — JavaScript-rendered content, or clicking and typing — use browser_open (loads a URL and returns its text), browser_click (click a link/button by visible text), browser_type (type into an input by CSS selector), and browser_read (read the current page again after changes). Prefer the lighter fetch_url for simple static pages.
+For pages that need a real browser — JavaScript-rendered content, or clicking and typing — use browser_open (loads a URL and returns its text), browser_click (click a link/button by visible text), browser_type (type into an input by CSS selector), and browser_read (read the current page again after changes). Prefer the lighter fetch_url for simple static pages.`;
+
+const NO_TOOLS_PROMPT = "\n\nYou have no tools in this chat, so you cannot open files, run commands or visit pages. Answer from the conversation and what you know. If the task needs a tool, say so.";
+
+const MEMORY_PROMPT = `
 
 When the user shares a lasting fact, preference, or instruction about themselves or how you should behave, append it at the very end of your reply on its own line wrapped exactly like: <memory>the fact, stated briefly</memory>. Only save genuinely lasting things, never small talk. Do not mention that you saved a memory.`;
 
-export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", skills: Skill[] = [], installed: { name: string; description: string }[] = [], frappeTools = false): string {
-  let prompt = BASE_PROMPT;
+export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", skills: Skill[] = [], installed: { name: string; description: string }[] = [], frappeTools = false, tools = true): string {
+  let prompt = BASE_PROMPT + (tools ? TOOL_PROMPT : mode === "plan" ? "" : NO_TOOLS_PROMPT) + MEMORY_PROMPT;
   if (memories.length > 0) {
     const facts = memories.map((m) => `- ${m.text}`).join("\n");
     prompt += `\n\nWhat you remember about the user from past conversations:\n${facts}`;
   }
   const all = [...skills.map((s) => ({ name: s.name, description: s.description })), ...installed.filter((x) => !skills.some((s) => s.name.toLowerCase() === x.name.toLowerCase()))];
-  if (all.length > 0) {
+  if (tools && all.length > 0) {
     const list = all.map((s) => `- ${s.name}: ${s.description}`).join("\n");
     prompt += `\n\nThe user has these skills. When a request matches one, call use_skill with its exact name to load its full instructions, then follow them:\n${list}`;
   }
-  if (frappeTools) prompt +=
+  if (tools && frappeTools) prompt +=
     "\n\nThe user is a developer on the Frappe framework (frappe, erpnext, hrms and other Frappe apps) and works on local benches. For anything on a local bench or site (logging in, reproducing, testing, recording), load the frappe-debugging skill first. Never ask the user for a site password: on a local bench, log in with `bench --site <site> browse --user Administrator --sid` and open `/app?sid=<id>`. Read site names, ports and config from the bench yourself instead of asking." +
     " Reuse verified facts while they remain current. Recheck changing state such as running tests or CI after an appropriate wait. Never change a site's database or app fixtures by hand to reproduce something; use a throwaway record and delete it.";
-  if (mode === "auto" || mode === "ask")
+  if (tools)
     prompt +=
       "\n\nUse run_command for git, gh, bench, scripts and builds. Respect any approval decision. When only the user can supply a decision or fact, call ask_user with a short question and wait for the answer." +
       " For a task with three or more real steps, call update_plan first and update it as each step starts, finishes or becomes blocked. Keep going after each update. Work through independent steps sequentially when sub-agents are unavailable. A long task is supported here. Only offer [needs-claude-code] if a required capability is missing and you cannot proceed with the available tools." +
