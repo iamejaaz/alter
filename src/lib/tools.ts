@@ -261,25 +261,48 @@ export function setSharedBrowser(on: boolean) {
   sharedBrowser = on;
 }
 
+const GIT = String.raw`\bgit\b(?:\s+(?:(?:-[cC]|--git-dir|--work-tree|--namespace)\s+(?:"[^"]*"|'[^']*'|\S+)|--?[\w-]+(?:=\S+)?))*\s+`;
+
+const DELETES = [
+  /(?:^|[\s;&|(/])rm\s/,
+  /\bfind\b[^;&|\n]*\s-(delete|exec(dir)?\s+(\S*\/)?rm)\b/,
+  /\bxargs\b[^;&|\n]*\brm\b/,
+  new RegExp(GIT + String.raw`clean\b`),
+];
+
 const RISKY = [
-  /\brm\s+(-\w*\s+)*-\w*[rRf]/,
+  /\brm\b[^;&|\n]*\s-(-recursive|-force|\w*[rRf])/,
+  DELETES[1],
+  DELETES[2],
   /\bsudo\b/,
-  /\bgit\s+(-C\s+\S+\s+)?(push|reset\s+--hard|clean\s+-\w*f|rebase|filter-branch|reflog\s+expire)\b/,
-  /\bgit\s+(-C\s+\S+\s+)?(branch\s+-D|stash\s+(drop|clear)|checkout\s+--\s|restore\s+(--staged\s+)?\.)/,
+  new RegExp(GIT + String.raw`(push\b|rebase\b|filter-branch\b|reflog\s+expire\b|reset\b[^;&|\n]*--hard\b|clean\b[^;&|\n]*\s-\w*f)`),
+  new RegExp(GIT + String.raw`(branch\b[^;&|\n]*\s-\w*D|stash\s+(drop|clear)|checkout\b[^;&|\n]*\s(-f\b|--\s|\.(\s|$))|restore\s+\S)`),
   /--force\b|\s-f\s.*\bpush\b/,
-  /\bgh\s+(pr\s+(merge|close|comment|review|create|edit)|issue\s+(close|comment|create|edit|delete)|release|repo\s+(delete|edit|rename)|workflow\s+run|secret|api\s+.*-X\s*(POST|PUT|PATCH|DELETE))\b/i,
+  /\bgh\s+(pr\s+(merge|close|comment|review|create|edit)|issue\s+(close|comment|create|edit|delete)|release|repo\s+(delete|edit|rename)|workflow\s+run|secret)\b/i,
+  /\bgh\s+api\b(?![^;&|\n]*\s(-X\s*|--method[=\s]+)GET\b)[^;&|\n]*\s(-X|--method\b|-f\b|--field\b|--raw-field\b|--input\b)/i,
   /\bdrop\s+(database|table|schema)\b|\btruncate\s+table\b/i,
   /\bbench\s+.*\b(drop-site|reinstall|restore|--force)\b/,
   /\b(mkfs|diskutil\s+erase|shutdown|reboot|halt)\b|\bdd\s+if=/,
-  /\b(chmod|chown)\s+-R\b/,
-  /\b(kill\s+-9|killall|pkill)\b/,
-  /\b(curl|wget)\b[^|]*\|\s*(ba|z)?sh\b/,
+  /\b(chmod|chown)\s+(-\w*R|--recursive)/,
+  /\b(kill\s+-(9|KILL|SIGKILL|s\s+(9|KILL|SIGKILL))|killall|pkill)\b/,
+  /\b(curl|wget)\b[^;&\n]*\|\s*(sudo\s+)?(env\s+)?(\S*\/)?((ba|z|da|k|fi)?sh|python[\d.]*|perl|ruby|node)\b/,
+  /(?:^|[\s;&|(])((ba|z|da|k|fi)?sh|eval|source|\.)\s+(-\w+\s+)*(\$\(|<\(|`)\s*(curl|wget)\b/,
   /\b(npm|yarn|pnpm)\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b/,
   /\blaunchctl\s+(unload|remove|bootout)\b|\bdefaults\s+delete\b|\bsecurity\s+delete/,
 ];
 
+const matches = (rules: RegExp[], cmd: string) => {
+  const flat = cmd.replace(/\\\r?\n/g, " ");
+  const bare = flat.replace(/["'\\]/g, "");
+  return rules.some((r) => r.test(flat) || r.test(bare));
+};
+
 export function riskyCommand(cmd: string): boolean {
-  return RISKY.some((r) => r.test(cmd));
+  return matches(RISKY, cmd);
+}
+
+export function deletesFiles(cmd: string): boolean {
+  return matches(DELETES, cmd);
 }
 
 const executableTools = new Set(

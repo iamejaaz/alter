@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { IS_MAC } from "../lib/store";
 import { ToolAsk } from "../lib/api";
+import { deletesFiles } from "../lib/tools";
 import Markdown from "./Markdown";
 
 type Answer = Record<string, unknown>;
@@ -89,7 +90,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
   const d = describe(ask);
   const command = ask.tool === "Bash" ? d.detail : "";
   const purpose = str(ask.input.description).trim() || ask.description?.trim();
-  const deletes = /(?:^|[\s;&|(/])rm\s/.test(command);
+  const deletes = deletesFiles(command);
   const profiling = /(?:^|\s)--cpu-prof(?:\s|$)/.test(command);
   const keys = first && !deletes;
   const answer = useRef(onAnswer);
