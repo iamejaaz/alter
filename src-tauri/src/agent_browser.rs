@@ -173,9 +173,13 @@ pub fn media_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 pub fn cdp_get(path: &str) -> Option<String> {
+    cdp_request("GET", path)
+}
+
+fn cdp_request(method: &str, path: &str) -> Option<String> {
     let mut s = std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], CDP_PORT).into(), Duration::from_millis(400)).ok()?;
     s.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
-    write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{CDP_PORT}\r\nConnection: close\r\n\r\n").ok()?;
+    write!(s, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{CDP_PORT}\r\nConnection: close\r\n\r\n").ok()?;
     let mut buf: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 8192];
     loop {
@@ -283,9 +287,13 @@ fn stop_running() {
     }
 }
 
-fn close_spare_blanks() {
+fn tidy_tabs() {
     let Some(list) = cdp_get("/json/list").and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok()) else { return };
     let pages: Vec<&serde_json::Value> = list.as_array().map(|a| a.iter().filter(|t| t["type"] == "page").collect()).unwrap_or_default();
+    if pages.is_empty() {
+        let _ = cdp_request("PUT", "/json/new?about:blank");
+        return;
+    }
     let blanks: Vec<&str> = pages.iter().filter(|t| t["url"] == "about:blank").filter_map(|t| t["id"].as_str()).collect();
     let keep = if blanks.len() == pages.len() { 1 } else { 0 };
     for id in blanks.iter().skip(keep) {
@@ -324,8 +332,8 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
     let _lock = START.lock().unwrap_or_else(|err| err.into_inner());
     touch();
     if is_up() {
+        tidy_tabs();
         if !front {
-            close_spare_blanks();
             return Ok(());
         }
         if !headless() {

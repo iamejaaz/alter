@@ -330,7 +330,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
       if (key === "l") addressRef.current?.focus();
       else if (key === "r") void act("pane_navigate", { action: "reload" });
       else if (key === "t") void createTab();
-      else if (shot?.target) void closeTab(shot.target);
+      else if (shot && shot.tabs.length > 1) void closeTab(shot.target);
       return;
     }
     if (e.metaKey || e.ctrlKey || (e.shiftKey && e.key === "Tab")) return;
