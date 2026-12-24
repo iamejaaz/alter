@@ -228,8 +228,19 @@ function restorePosted(saved) {
   if (session.review && session.autoSent) markSent();
 }
 
+function loadThreads(s = session) {
+  const { replies, resolve } = threadsOf(s.review);
+  if (s.loadingThreads || !(replies.length || resolve.length)) return;
+  s.loadingThreads = send({ type: "pr-threads", repo: `${s.parts.owner}/${s.parts.repo}`, num: s.parts.num }).then((r) => {
+    if (!r || !r.ok || !Array.isArray(r.data)) return (s.loadingThreads = null);
+    s.threads = r.data;
+    if (session === s && s.showThreads) s.showThreads();
+  });
+}
+
 async function reviewDone(raw) {
-  Object.assign(session, { review: raw, draft: null, replies: null, resolve: null, sent: null });
+  Object.assign(session, { review: raw, draft: null, replies: null, resolve: null, sent: null, threads: null, loadingThreads: null });
+  loadThreads();
   if (raw && session.autoRunId && !session.autoSent) {
     const s = session;
     const { sent } = await autoRecord(prKey(s.parts), s.autoRunId);
@@ -266,6 +277,7 @@ async function showSaved(parts, saved) {
   openPanel();
   session = { parts, author: prAuthor(), head: saved.head, connectionId: saved.connectionId, model: saved.model, review: saved.review, draft: null, transcript: [], autoSent: saved.sent, doneAt: saved.at };
   restorePosted(saved);
+  loadThreads();
   clearBody();
   const note = document.createElement("div");
   note.className = "alter-step alter-step-say";
@@ -867,6 +879,7 @@ async function reconnectIfActive(asked) {
   const auto = isReview ? await autoRecord(key, rec.runId) : {};
   Object.assign(session, { autoRunId: rec.auto && rec.runId, autoSent: auto.sent || (saved && saved.sent), doneAt: auto.doneAt || (saved && saved.at) });
   restorePosted(saved);
+  loadThreads();
   const note = document.createElement("div");
   note.className = "alter-step alter-step-say";
   note.textContent = r.data.done
@@ -1264,20 +1277,15 @@ function renderPostPreview(text, suggested) {
       : `<span class="alter-card-anchor">${text}</span>`;
   };
   const threadQuote = (id) => {
-    const t = threadOf(id);
-    return t && t.text ? `<div class="alter-card-quote" title="${escapeHtml(t.text)}">${escapeHtml(t.text)}</div>` : "";
+    const text = escapeHtml((threadOf(id) || {}).text || "");
+    return text || !session.threads ? `<div class="alter-card-quote" title="${text}">${text || "&nbsp;"}</div>` : "";
   };
-  const loadThreads = async () => {
-    const s = session;
-    if (s.threads || !(d.replies.length || d.resolve.length)) return;
-    const r = await send({ type: "pr-threads", repo: `${s.parts.owner}/${s.parts.repo}`, num: s.parts.num });
-    if (!r || !r.ok || !Array.isArray(r.data)) return;
-    s.threads = r.data;
-    if (!cards.isConnected || session !== s) return;
+  session.showThreads = () => {
     cards.querySelectorAll("[data-thread]").forEach((el) => {
       const id = el.dataset.verb === "Reply" ? Number(el.dataset.thread) : el.dataset.thread;
       el.querySelector(".alter-card-anchor").outerHTML = threadHead(el.dataset.verb, id);
-      el.querySelector(".alter-card-head").insertAdjacentHTML("afterend", threadQuote(id));
+      const quote = el.querySelector(".alter-card-quote");
+      if (quote) quote.title = quote.textContent = (threadOf(id) || {}).text || "\u00a0";
     });
   };
   const draw = () => {
