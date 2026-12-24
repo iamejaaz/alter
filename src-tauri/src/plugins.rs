@@ -25,7 +25,7 @@ fn skills_home() -> Result<PathBuf, String> {
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let mut cmd = std::process::Command::new("git");
     cmd.arg("-C").arg(dir).args(args).env("GIT_TERMINAL_PROMPT", "0");
-    let out = crate::own_group(cmd).output().map_err(|e| format!("Couldn't run git: {e}"))?;
+    let out = crate::run_within(&mut cmd, crate::bridge::CLI_SECS).map_err(|e| format!("Couldn't run git: {e}"))?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {
