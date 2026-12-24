@@ -2759,7 +2759,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const scheduleSend = (at: number) => {
     const typed = inputRef.current.trim();
     if (!typed) return;
-    const text = quote ? `> ${quote.replace(/\n/g, "\n> ")}\n\n${typed}` : typed;
+    const command = typed.match(/^\/(\S+)/)?.[1].toLowerCase();
+    if (command && !active?.peer && builtInCommands.has(command)) return setError(`/${command} can't be scheduled. Send it now instead.`);
     let cid = activeId;
     if (!cid) {
       cid = newId();
@@ -2778,7 +2779,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setActiveId(cid);
     }
     const pairedPeer = conversations.find((c) => c.id === cid)?.peer;
-    const item: Scheduled = { id: newId(), convId: cid, text, at, createdChat: !activeId || scheduled.some(x => x.convId === cid && x.createdChat), peer: pairedPeer ? { pid: pairedPeer.pid, routeId: pairedPeer.routeId, name: pairedPeer.name } : undefined };
+    const item: Scheduled = { id: newId(), convId: cid, text: typed, quote: quote ?? undefined, at, createdChat: !activeId || scheduled.some(x => x.convId === cid && x.createdChat), peer: pairedPeer ? { pid: pairedPeer.pid, routeId: pairedPeer.routeId, name: pairedPeer.name } : undefined };
     setScheduled((prev) => [...prev, item].sort((a, b) => a.at - b.at));
     setInput("");
     setQuote(null);
@@ -2826,12 +2827,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return;
     }
     const peer = item.peer ?? conversations.find((c) => c.id === item.convId)?.peer;
-    if (peer) return void sendToPeer(item.convId, peer, item.text);
+    if (peer) return void sendToPeer(item.convId, peer, withQuote(item.quote, item.text));
     if (streamingIds.includes(item.convId)) {
-      updateConversation(item.convId, (c) => ({ ...c, queue: [...(c.queue ?? []), { text: item.text }] }));
+      updateConversation(item.convId, (c) => ({ ...c, queue: [...(c.queue ?? []), { text: item.text, quote: item.quote, expand: true }] }));
       return;
     }
-    void send({ text: item.text, targetConvId: item.convId, resumed: item.resume ? { source: "manual", userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
+    void send({ text: item.text, quote: item.quote, expand: true, targetConvId: item.convId, resumed: item.resume ? { source: "manual", userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
   };
 
   const fireDueRef = useRef(() => {});
@@ -2858,8 +2859,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const conv = conversations.find((c) => c.id === item.convId);
       if (!conv) continue;
       const peer = item.peer ?? conv.peer;
-      if (peer) void sendToPeer(conv.id, peer, item.text);
-      else void send({ text: item.text, targetConvId: item.convId, resumed: item.resume ? { source: "automatic", corrected: item.resume.corrected, userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
+      if (peer) void sendToPeer(conv.id, peer, withQuote(item.quote, item.text));
+      else void send({ text: item.text, quote: item.quote, expand: true, targetConvId: item.convId, resumed: item.resume ? { source: "automatic", corrected: item.resume.corrected, userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
     }
   };
   useEffect(() => {
@@ -4433,6 +4434,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           </button>
                         </span>
                       </span>
+                      {item.quote && <blockquote className="mb-1 truncate border-l-2 pl-2 text-xs">{item.quote}</blockquote>}
                       {item.editDraft !== undefined ? (
                         <textarea aria-label="Scheduled message" autoFocus rows={3}
                           className="w-full min-w-[12rem] resize-y rounded bg-[var(--panel)] p-2 text-[var(--txt)]"

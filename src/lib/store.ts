@@ -97,6 +97,7 @@ export interface Scheduled {
   id: string;
   convId: string;
   text: string;
+  quote?: string;
   at: number;
   peer?: { pid: number; routeId?: string; name: string };
 }

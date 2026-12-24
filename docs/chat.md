@@ -159,7 +159,7 @@ Choose **+** and **Send later** to schedule the typed message.
 - Alter checks every 5 seconds while open, plus a tick from the backend every 15 seconds for a hidden window. A message whose time passed while Alter was closed sends when Alter next opens.
 - In a chat paired with a Claude Code session (picked with `@`), it is delivered to that session at the chosen time.
 - When a chat shows a session limit with a reset time ("resets 3pm"), a **Continue today at 3:01 PM** button schedules "Continue from where you stopped." one minute after the reset.
-- Text only. Attachments cannot be scheduled.
+- Text and quotes only. Attachments and built in commands such as `/compact` cannot be scheduled. A skill command uses its saved instructions when it sends.
 - Stored under `alter.scheduled`.
 
 ## Compact
