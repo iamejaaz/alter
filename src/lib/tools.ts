@@ -4,8 +4,8 @@ import { confirmDialog } from "./confirm";
 import { IS_MAC, IS_WINDOWS } from "./store";
 
 const SHELL_NOTE = IS_WINDOWS
-  ? "This computer runs Windows and the command runs in Windows PowerShell, so write PowerShell, not bash."
-  : `The command runs in ${IS_MAC ? "zsh on macOS" : "bash on Linux"}.`;
+  ? "This computer runs Windows and the command runs in Windows PowerShell, so write PowerShell, not bash. To leave a server running, use `Start-Process cmd -WindowStyle Hidden -ArgumentList '/c command > file.log 2>&1'`."
+  : `The command runs in ${IS_MAC ? "zsh on macOS" : "bash on Linux"}. To leave a server running, use \`command > file.log 2>&1 &\`.`;
 
 export const TOOL_DEFINITIONS = [
   {
