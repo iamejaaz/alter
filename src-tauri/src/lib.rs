@@ -224,7 +224,7 @@ mod agent_inbox;
 mod codex_follow_up;
 mod companion;
 mod claude_follow_up;
-#[cfg(test)]
+#[cfg(all(test, not(windows)))]
 mod follow_up_check;
 mod local_cli;
 mod dictation;
