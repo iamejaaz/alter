@@ -23,14 +23,15 @@ Also needed on PATH: `claude` or `codex` signed in, `gh` signed in, `fr`.
 | Summarize, Diagnose, Dig deeper, follow up, draft reply | Ticket panel | read only | 1 to 2 turns per verb, see `budgets` in `skills/frappe-support-diagnosis/prompts.json` | Read, Grep, Glob, WebFetch for GitHub, the Frappe and ERPNext docs and forum, PyPI, the Python docs and your helpdesk site, Skill, `fr` read verbs, `git` reads, `gh pr view/list/diff/checks`, `gh issue view/list`, `gh search`, the skill scripts `repro.sh`, `across-versions.sh`, `find-code.sh`, `context.py` | `fr` write verbs, every git write (push, commit, checkout, reset, config and the rest) |
 | PR review, PR reply | PR panel | read only | same | same | same |
 | Auto review, reply watcher | Nobody, they start on their own | auto | same | same, without `repro.sh` and `context.py`. The review says the reproduction was not run | same |
-| Verify on bench | PR panel | verify | | `git`, `bench`, `gh pr checkout`, the skill scripts | push, `git config`, `git -c` |
-| Fix this PR, Prepare fix | PR panel, ticket panel | pr | | Edit, Write, `git` (branch, commit), `bench`, `pre-commit`, `gh issue view`, `gh pr view` | `git push`, `git remote`, `git reset --hard`, `git clean`, rebase, merge, `gh pr create`, `gh pr merge` |
+| Verify on bench | PR panel | verify | | `git`, `bench`, `gh pr checkout`, the skill scripts, WebFetch for the same sites | push, `git config`, `git -c` |
+| Fix this PR, Prepare fix | PR panel, ticket panel | pr | | Edit, Write, `git` (branch, commit), `bench`, `pre-commit`, `gh issue view`, `gh pr view`, WebFetch for the same sites | `git push`, `git remote`, `git reset --hard`, `git clean`, rebase, merge, `gh pr create`, `gh pr merge` |
 | Push to PR, Push & open PR | PR panel, ticket panel, after confirmation | pr-push | | `git status/diff/log/show/branch/push/switch`, `gh pr create/view/list`, `gh repo view`. The push must go to the PR's own branch for Push to PR. On Claude Code, Push & open PR may push one branch, to a repository of your own account | everything else. On Claude Code that includes force, delete, `--all` and `--mirror` pushes and pushes to another host |
 
-Three guards sit under the allowlists:
+Four guards sit under the allowlists:
 
 - **Push guard.** Every run except the push step gets git config that rewrites every push URL to `blocked://alter-no-push/`, so fetches work and pushes do not. Claude Code verify and fix runs also check each git command before it runs: `push`, `config`, `remote` changes, `-c` options and git aliases are refused in any spelling, such as `git -C <app> push`.
 - **Reproduction only on your click.** `repro.sh` runs a Python script in a bench console. That script has the same access to this computer as you do, it is not confined to the bench. So only runs you start yourself may call it, and only for the benches `develop`, `version-16` and `version-15`.
+- **Private files.** On Claude Code, review, support, verify and fix runs may not open key and sign in files such as `~/.ssh`, `~/.aws`, `site_config.json`, `.env` and the app data folder, apart from the skills you added in Alter, with Read.
 - **Turn budget.** A run that uses up its budget is told to stop calling tools and write its answer from what it has. In the result this shows as parts marked unverified.
 
 ## The ticket flow

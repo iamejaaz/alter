@@ -278,6 +278,12 @@ const WEB_HOSTS: &[&str] = &[
     "erpnext.com", "discuss.frappe.io", "pypi.org", "docs.python.org",
 ];
 
+fn web_rules() -> Vec<String> {
+    let site = agent_site();
+    let site = site.split(['/', ':']).next().filter(|h| h.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')));
+    WEB_HOSTS.iter().copied().chain(site).map(|host| format!("WebFetch(domain:{host})")).collect()
+}
+
 fn support_scripts(names: &[&str]) -> Vec<String> {
     let Some(dir) = skill_dir().map(|d| d.join("scripts")) else { return Vec::new() };
     names
@@ -295,9 +301,7 @@ fn support_scripts(names: &[&str]) -> Vec<String> {
 
 fn agent_allowed_tools(unattended: bool) -> String {
     let mut t: Vec<String> = ["Read", "Grep", "Glob", "Skill"].iter().map(|s| s.to_string()).collect();
-    let site = agent_site();
-    let site = site.split(['/', ':']).next().filter(|h| h.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')));
-    t.extend(WEB_HOSTS.iter().copied().chain(site).map(|host| format!("WebFetch(domain:{host})")));
+    t.extend(web_rules());
     t.extend(fr_rules(FR_READ_VERBS));
     // `git -C <app> show …` is how the agent reads app repos (the bench root isn't
     // one), and a global flag before the subcommand can't match a `git show`
@@ -348,14 +352,29 @@ fn git_guard_settings(mode: &str) -> Option<String> {
 const PRIVATE_READS: &[&str] = &[
     "~/.ssh/**", "~/.aws/**", "~/.gnupg/**", "~/.config/gh/**", "~/.netrc", "~/.npmrc", "~/.pypirc", "~/.docker/**",
     "~/.kube/**", "~/.codex/auth.json", "~/.claude/.credentials.json", "~/Library/Keychains/**",
-    "~/Library/Application Support/com.ejaaz.alter/**", "**/site_config.json", "**/common_site_config.json",
+    "**/site_config.json", "**/common_site_config.json",
     "**/.env", "**/.env.*", "**/bridge.token", "**/*.pem", "**/id_rsa", "**/id_ed25519",
 ];
+
+fn private_read_denies() -> Vec<String> {
+    let dir = alter_support_dir();
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+    let ours = dir.strip_prefix(&home).map(|d| format!("~/{}", d.display())).unwrap_or_else(|_| format!("/{}", dir.display()));
+    let mut t: Vec<String> = PRIVATE_READS.iter().map(|p| format!("Read({p})")).collect();
+    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name != "skills" && !name.contains(['(', ')']) {
+            t.push(format!("Read({ours}/{name})"));
+            t.push(format!("Read({ours}/{name}/**)"));
+        }
+    }
+    t
+}
 
 fn agent_disallowed_tools() -> String {
     let mut t = fr_rules(FR_WRITE_VERBS);
     t.extend(git_write_denies());
-    t.extend(PRIVATE_READS.iter().map(|p| format!("Read({p})")));
+    t.extend(private_read_denies());
     t.join(" ")
 }
 
@@ -367,7 +386,8 @@ fn bench_rules() -> Vec<String> {
 }
 
 fn verify_allowed_tools() -> String {
-    let mut t: Vec<String> = ["Read", "Grep", "Glob", "WebFetch", "Bash(cd:*)", "Bash(pwd:*)", "Bash(ls:*)"].iter().map(|s| s.to_string()).collect();
+    let mut t: Vec<String> = ["Read", "Grep", "Glob", "Bash(cd:*)", "Bash(pwd:*)", "Bash(ls:*)"].iter().map(|s| s.to_string()).collect();
+    t.extend(web_rules());
     t.push("Bash(git:*)".to_string());
     t.extend(bench_rules());
     for g in ["gh pr view", "gh pr diff", "gh pr checkout", "gh pr checks", "gh pr list", "gh issue view"] {
@@ -385,7 +405,8 @@ fn verify_allowed_tools() -> String {
 // lands on a local branch for the user to review; pushing/opening the PR is a
 // separate, explicit step (pr_push_allowed_tools). No bypassPermissions, no rm.
 fn pr_allowed_tools() -> String {
-    let mut t: Vec<String> = ["Read", "Grep", "Glob", "Edit", "Write", "WebFetch"].iter().map(|s| s.to_string()).collect();
+    let mut t: Vec<String> = ["Read", "Grep", "Glob", "Edit", "Write"].iter().map(|s| s.to_string()).collect();
+    t.extend(web_rules());
     t.push("Bash(git:*)".to_string());
     t.extend(bench_rules());
     for g in ["gh issue view", "gh pr view", "gh search", "pre-commit"] {
@@ -808,7 +829,8 @@ fn spawn_agent_run(
     }
     if is_pr || is_verify {
         cmd.arg("--allowedTools").arg(if is_pr { pr_allowed_tools() } else { verify_allowed_tools() });
-        cmd.arg("--disallowedTools").arg(if is_pr { pr_disallowed_tools() } else { "Bash(git push:*) Bash(git config:*) Bash(git -c:*)".to_string() });
+        let denied = if is_pr { pr_disallowed_tools() } else { "Bash(git push:*) Bash(git config:*) Bash(git -c:*)".to_string() };
+        cmd.arg("--disallowedTools").arg(format!("{denied} {}", private_read_denies().join(" ")));
         if let Some(settings) = git_guard_settings("work") {
             cmd.arg("--settings").arg(settings);
         }
