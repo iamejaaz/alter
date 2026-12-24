@@ -299,6 +299,12 @@ import {
 
 const modeOrder: Mode[] = ["auto", "ask", "plan", "chat"];
 
+const fullPath = async (path: string, folder: string | null | undefined) => {
+  if (/^~(?=[\\/]|$)/.test(path)) return (await homeDir()).replace(/[\\/]$/, "") + path.slice(1);
+  if (!folder || /^(?:[\\/]|[a-z]:)/i.test(path)) return path;
+  return path === "." ? folder : `${folder.replace(/[\\/]$/, "")}/${path.replace(/^\.[\\/]/, "")}`;
+};
+
 const canSteer = (q: NonNullable<Conversation["queue"]>[number]) =>
   !q.autoFixPr && !q.expand && !q.display && !q.mode && !q.attachments?.some(a => a.kind === "image");
 
@@ -317,6 +323,7 @@ import { describeToolCall, executeTool, pickFolder, setSharedBrowser, toolsFor }
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
+import { homeDir } from "@tauri-apps/api/path";
 import { extractPdfText } from "./lib/pdf";
 import { confirmDialog } from "./lib/confirm";
 import {
@@ -2685,6 +2692,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             continue;
           }
           if (controller.signal.aborted || interruptsRef.current[convId]) break;
+          const here = convsRef.current.find(c => c.id === convId);
+          const chatFolder = here ? here.folder : workDir;
+          for (const key of ["path", "cwd"]) {
+            if (typeof args[key] === "string" && args[key]) args[key] = await fullPath(args[key], chatFolder);
+          }
           stepCount++;
           saveResults(tc);
           if (tc.function.name.startsWith("browser_")) showBrowser();
@@ -2701,8 +2713,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               if (!conv?.muted) void invoke("notify", { title: conv?.title || "Alter", body: "Has a question for you." }).catch(() => {});
             });
           } else if (tc.function.name === "run_command") {
-            const here = convsRef.current.find((x) => x.id === convId);
-            if (!args.cwd) args.cwd = (here ? here.folder : workDir) || undefined;
+            if (!args.cwd) args.cwd = chatFolder || undefined;
             const label = describeToolCall(tc.function.name, tc.function.arguments);
             output = await executeTool(tc.function.name, args, liveMode(), approveHere, {
               convId, signal: streamController.signal,
