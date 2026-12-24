@@ -13,7 +13,7 @@ const assert = require("node:assert/strict");
   try {
     await server.listen();
     browser = await chromium.launch();
-    for (const scenario of ["checking", "responsive", "unanswered", "ended", "codex", "unrelated", "quiet", "command", "progress", "task", "approval"]) {
+    for (const scenario of ["checking", "responsive", "unanswered", "ended", "codex", "unrelated", "quiet", "command", "progress", "task", "approval", "connector"]) {
       const page = await browser.newPage();
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
@@ -29,7 +29,7 @@ const assert = require("node:assert/strict");
             claude_code: [[[done, JSON.stringify({ type: "result", result: "Done" })]]],
             codex_chat: [[[done, JSON.stringify({ method:"turn/completed",params:{turn:{status:"completed"}} })]]],
           };
-          if (${scenario === "codex"}) {
+          if (${["codex", "connector"].includes(scenario)}) {
             const config = JSON.parse(localStorage.getItem("alter.settings"));
             config.connections.push({ id:"cx",baseUrl:"codex://local",name:"Codex",model:"codex",apiKey:"" });
             localStorage.setItem("alter.settings", JSON.stringify(config));
@@ -37,6 +37,7 @@ const assert = require("node:assert/strict");
           }
           const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
+          if (cmd === "agent_reply") (window.replies ??= []).push(args.message);
           if (cmd === "local_runs") {
             const run = window.__HARNESS_FOLLOW_UP__.runs[0];
             return run ? [{convId:run.convId, runId:${scenario === "unrelated"} ? "old" : run.runId, probe:${JSON.stringify(scenario)}, status:${JSON.stringify(["quiet", "command", "checking", "responsive", "unanswered"].includes(scenario) ? "running" : "failed")} }] : [];
@@ -51,6 +52,27 @@ const assert = require("node:assert/strict");
       await box.press("Enter");
       await page.waitForFunction(() => window.__HARNESS_FOLLOW_UP__.runs.length === 1);
       const emit = event => page.evaluate(event => window.__HARNESS_FOLLOW_UP__.emit(event), event);
+      if (scenario === "connector") {
+        const approve = (id, persist) => ({ id, method: "mcpServer/elicitation/request", params: { serverName: "docs", mode: "form", message: "Allow it?", requestedSchema: { type: "object", properties: {} },
+          _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "send", tool_params: { to: "person@example.com" }, persist } } });
+        const card = page.getByRole("group", { name: "Use send from docs?" });
+        const always = card.getByRole("button", { name: "Always allow in this chat" });
+        for (const [id, button, persist] of [[0, "Allow once", "session"], [1, "Deny"], [2, "Always allow in this chat", ["session", "always"]]]) {
+          await emit(approve(id, persist));
+          await card.getByText("person@example.com").waitFor();
+          assert.equal(await always.count(), persist ? 1 : 0);
+          await card.getByRole("button", { name: button, exact: true }).click();
+          await card.waitFor({ state: "detached" });
+        }
+        await emit({ id: 3, method: "mcpServer/elicitation/request", params: { serverName: "docs", mode: "url", _meta: null, message: "Sign in", url: "https://example.com", elicitationId: "e" } });
+        await page.getByText("Declined a question from docs that Alter can't show").first().waitFor();
+        const answer = (id, action, persist) => ({ id, result: { action, content: null, _meta: persist ? { persist } : null } });
+        assert.deepEqual(await page.evaluate(() => window.replies), [answer(0, "accept"), answer(1, "decline"), answer(2, "accept", "session"), answer(3, "decline")]);
+        assert.deepEqual(errors, []);
+        await page.close();
+        console.log(scenario, "passed");
+        continue;
+      }
       const calls = () => page.evaluate(() => window.__HARNESS_LOG__.filter(k => k === "local_runs").length);
       const baseline = await calls();
       const thinking = {type:"stream_event",event:{type:"content_block_delta",delta:{type:"thinking_delta",thinking:"Reviewing"}}};

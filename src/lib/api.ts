@@ -862,6 +862,21 @@ export async function codexChat(
       }));
       return onAsk?.({ ...common, tool: "AskUserQuestion", input: {}, suggestions: [], questions });
     }
+    if (ev.method === "mcpServer/elicitation/request") {
+      const meta = (p._meta ?? {}) as Record<string, unknown>;
+      if (p.mode === "form" && meta.codex_approval_kind === "mcp_tool_call") {
+        return onAsk?.({
+          ...common,
+          tool: `${meta.tool_name} from ${meta.connector_name ?? p.serverName}`,
+          input: (meta.tool_params ?? {}) as Record<string, unknown>,
+          suggestions: [meta.persist].flat().includes("session") ? [{ type: "addRules", decision: "session" }] : [],
+          elicitation: true,
+        });
+      }
+      reply({ id: ev.id, result: { action: "decline", content: null, _meta: null } });
+      activity(`Declined a question from ${p.serverName} that Alter can't show`);
+      return;
+    }
     reply({ id: ev.id, error: { code: -32601, message: "Alter does not support this request." } });
   };
 
@@ -1066,6 +1081,7 @@ export interface ToolAsk {
   questions?: AskQuestion[];
   engine?: "codex" | "local";
   rpcId?: number | string;
+  elicitation?: boolean;
 }
 
 const localWaiting = new Map<string, (response: Record<string, unknown>) => void>();
@@ -1124,8 +1140,9 @@ const codexAnswer = (ask: ToolAsk, a: Record<string, unknown>): Record<string, u
     for (const q of ask.questions) if (given[q.question]) answers[q.id ?? q.question] = { answers: [given[q.question]] };
     return { answers };
   }
-  if (a.behavior !== "allow") return { decision: "decline" };
   const rule = (a.updatedPermissions as { decision?: unknown }[] | undefined)?.[0]?.decision;
+  if (ask.elicitation) return { action: a.behavior === "allow" ? "accept" : "decline", content: null, _meta: rule ? { persist: rule } : null };
+  if (a.behavior !== "allow") return { decision: "decline" };
   return { decision: rule ?? "accept" };
 };
 

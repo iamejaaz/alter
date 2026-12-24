@@ -2244,7 +2244,7 @@ async fn run_codex<R: tauri::Runtime>(
                 }
                 continue;
             }
-            if method.starts_with("mcpServer/") || (method.starts_with("account/") && method != "account/rateLimits/updated") {
+            if (method.starts_with("mcpServer/") && v.get("id").is_none()) || (method.starts_with("account/") && method != "account/rateLimits/updated") {
                 continue;
             }
             if method == "turn/completed" {
