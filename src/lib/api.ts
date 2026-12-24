@@ -1313,6 +1313,7 @@ export async function claudeCodeChat(
         }
         const a: AgentRun = agents.get(ev.task_id) ?? { id: String(ev.task_id), desc: "", type: "", status: "running" };
         if (ev.subtype === "task_started") {
+          a.status = "running";
           a.desc = String(ev.description ?? a.desc);
           a.type = String(ev.subagent_type ?? "");
           a.backgroundTask = !a.type && ev.task_type !== "local_agent";
