@@ -8,12 +8,12 @@ const { onAction } = window.ALTER;
 const { escapeHtml, humanizeErr, mini, REVIEW_SYSTEM, COMMENT_VOICE, reviewJson, followupParams, FOLLOWUP_SYSTEM, REPLY_INTENT, nearBottom, stickBottom, pinToBottom, send, askQueue, floating, foldSteps } = window.ALTER;
 
 function prParts() {
-  const m = location.pathname.match(/^\/([^/]+)\/([^/]+)\/pull\/(\d+)/);
+  const m = location.pathname.match(/^\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)\/pull\/(\d+)/);
   return m ? { owner: m[1], repo: m[2], num: m[3] } : null;
 }
 
 function issueParts() {
-  const m = location.pathname.match(/^\/([^/]+)\/([^/]+)\/issues\/(\d+)/);
+  const m = location.pathname.match(/^\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)\/issues\/(\d+)/);
   return m ? { owner: m[1], repo: m[2], num: m[3] } : null;
 }
 

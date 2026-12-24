@@ -479,6 +479,15 @@ pub fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
+fn valid_pr(repo: &str, num: &str) -> bool {
+    let name = |s: &str, extra: &[u8]| !s.starts_with('-') && !matches!(s, "" | "." | "..") && s.bytes().all(|b| b.is_ascii_alphanumeric() || extra.contains(&b));
+    !num.is_empty() && num.len() < 10 && num.bytes().all(|b| b.is_ascii_digit()) && repo.split_once('/').is_some_and(|(owner, repo)| name(owner, b"-") && name(repo, b"-._"))
+}
+
+fn bad_pr() -> (u16, String) {
+    (400, "{\"error\":\"bad repo or number\"}".into())
+}
+
 fn pr_head(repo: &str, num: &str) -> Option<String> {
     let o = crate::run_within(std::process::Command::new("gh").args(["pr", "view", num, "-R", repo, "--json", "headRefOid", "--jq", ".headRefOid"]), CLI_SECS)
         .ok()?;
@@ -1314,6 +1323,14 @@ mod bridge_file_tests {
     }
 
     #[test]
+    fn pull_request_references_name_a_github_repository() {
+        assert!(valid_pr("frappe/frappe", "123") && valid_pr("some-org/.github", "7"));
+        for (repo, num) in [("git@example.com:x/y", "1"), ("frappe/frappe", "1; ls"), ("-R/x", "1"), ("https://example.com/x/y", "1"), ("frappe", "1"), ("a/b/c", "1"), ("frappe/..", "1")] {
+            assert!(!valid_pr(repo, num), "{repo} {num}");
+        }
+    }
+
+    #[test]
     fn token_permissions_are_repaired_without_changing_pairing() {
         let path = std::env::temp_dir().join(format!("alter-token-test-{}", gen_token()));
         let token = pairing_token(&path).unwrap();
@@ -1928,6 +1945,9 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Ok(r) => r,
                 Err(_) => return (400, "{\"error\":\"bad request\"}".into()),
             };
+            if !valid_pr(&req.repo, &req.num) {
+                return bad_pr();
+            }
             let me = crate::run_within(std::process::Command::new("gh").args(["api", "user", "--jq", ".login"]), CLI_SECS)
                 .ok()
                 .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -1984,6 +2004,9 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Ok(r) => r,
                 Err(_) => return (400, "{\"error\":\"bad request\"}".into()),
             };
+            if !valid_pr(&req.repo, &req.num) {
+                return bad_pr();
+            }
             // `gh pr checks` exits non-zero when checks fail/pending — capture stdout regardless.
             match crate::run_within(std::process::Command::new("gh").args(["pr", "checks", &req.num, "-R", &req.repo]), CLI_SECS)
             {
@@ -2016,6 +2039,9 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Ok(r) => r,
                 Err(e) => return (400, format!("{{\"error\":\"bad request: {e}\"}}")),
             };
+            if !valid_pr(&req.repo, &req.num) {
+                return bad_pr();
+            }
             if pr_moved(&req.repo, &req.num, &req.head) {
                 return stale_review();
             }
@@ -2095,8 +2121,8 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Ok(r) => r,
                 Err(_) => return (400, "{\"error\":\"bad request\"}".into()),
             };
-            if !req.num.chars().all(|c| c.is_ascii_digit()) || req.repo.split('/').count() != 2 {
-                return (400, "{\"error\":\"bad repo or number\"}".into());
+            if !valid_pr(&req.repo, &req.num) {
+                return bad_pr();
             }
             if pr_bot().is_empty() {
                 return (400, "{\"error\":\"no review bot configured — set one in Alter → Settings → Agents\"}".into());
