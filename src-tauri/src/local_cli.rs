@@ -284,8 +284,60 @@ pub fn apply_profile(cmd: &mut Command, alter_profile: bool, api_key: &str) -> R
     if !dir.is_absolute() {
         return Err("Cannot find the Alter profile folder.".into());
     }
-    configure_profile(cmd, &crate::storage_dir(dir)?);
+    let dir = crate::storage_dir(dir)?;
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        share_setup(&PathBuf::from(home).join(".claude"), &dir);
+    }
+    configure_profile(cmd, &dir);
     Ok(())
+}
+
+fn link(from: &std::path::Path, to: &std::path::Path) {
+    if to.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) && !to.exists() {
+        let _ = std::fs::remove_file(to);
+    }
+    if !from.exists() || to.symlink_metadata().is_ok() {
+        return;
+    }
+    #[cfg(unix)]
+    let _ = std::os::unix::fs::symlink(from, to);
+    #[cfg(windows)]
+    let _ = if from.is_dir() { std::os::windows::fs::symlink_dir(from, to) } else { std::os::windows::fs::symlink_file(from, to) };
+}
+
+fn share_setup(user: &std::path::Path, profile: &std::path::Path) {
+    for name in ["CLAUDE.md", "commands", "agents"] {
+        link(&user.join(name), &profile.join(name));
+    }
+    let skills = profile.join("skills");
+    let _ = std::fs::create_dir_all(&skills);
+    for entry in std::fs::read_dir(&skills).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) && !path.exists() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    for entry in std::fs::read_dir(user.join("skills")).into_iter().flatten().flatten() {
+        link(&entry.path(), &skills.join(entry.file_name()));
+    }
+}
+
+#[test]
+fn profile_sees_the_users_skills_and_rules() {
+    let user = tempfile::tempdir().unwrap();
+    let profile = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(user.path().join("skills/review")).unwrap();
+    std::fs::write(user.path().join("skills/review/SKILL.md"), "x").unwrap();
+    std::fs::write(user.path().join("CLAUDE.md"), "rules").unwrap();
+    std::fs::create_dir_all(profile.path().join("skills/own")).unwrap();
+    share_setup(user.path(), profile.path());
+    share_setup(user.path(), profile.path());
+    assert_eq!(std::fs::read_to_string(profile.path().join("skills/review/SKILL.md")).unwrap(), "x");
+    assert_eq!(std::fs::read_to_string(profile.path().join("CLAUDE.md")).unwrap(), "rules");
+    assert!(profile.path().join("skills/own").is_dir());
+    std::fs::remove_dir_all(user.path().join("skills/review")).unwrap();
+    share_setup(user.path(), profile.path());
+    assert!(profile.path().join("skills/review").symlink_metadata().is_err());
 }
 
 fn profile_binary(name: &str, alter_profile: bool) -> Option<PathBuf> {

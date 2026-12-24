@@ -26,7 +26,7 @@ To replace a protected key, enter the new value and save. To return to local set
 
 ## Separate sign-ins for Alter
 
-Choose **Claude Code** or **Codex**. **Terminal account** shares your command-line sign-in. To keep a separate account just for Alter, choose **Alter profile**, select **Sign in** if needed. You can keep both connections and switch from the model menu. Check the account shown on the connection before you send a message.
+Choose **Claude Code** or **Codex**. **Terminal account** shares your command-line sign-in. To keep a separate account just for Alter, choose **Alter profile**, select **Sign in** if needed. An Alter profile keeps its own sign-in but uses your skills, plugins, commands, agents and `CLAUDE.md` from `~/.claude`. You can keep both connections and switch from the model menu. Check the account shown on the connection before you send a message.
 
 Switching profiles in a chat starts a new provider session and sends earlier chat context to the selected account. Start a new chat if you want to keep those conversations separate. Each profile has its own usage readings. Terminal sign-in fallback and the browser extension are available only for the shared profiles.
 
