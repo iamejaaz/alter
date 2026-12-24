@@ -114,8 +114,10 @@ check("http", "text at output limit", [delta, finish("length")], "Hello");
 check("http", "missing arguments", [tool(""), done], /incomplete tool call/);
 check("http", "truncated arguments", [tool('{"a":'), done], /incomplete tool call/);
 check("http", "tool at output limit", [tool("{}"), finish("length"), done], /incomplete tool call/);
-check("http", "unlisted native command", [tool("{}", "import_frappe_credentials"), done], /unknown tool/);
-check("http", "reject entire mixed batch", [tool("{}"), tool("{}", "load_conversations", 1), done], /unknown tool/);
+const call = (name, id = "call") => ({ id, type: "function", function: { name, arguments: "{}" } });
+check("http", "unlisted tool name reaches the model as a result", [tool("{}", "import_frappe_credentials"), done], [call("import_frappe_credentials")]);
+check("http", "valid calls beside an unlisted name", [tool("{}"), tool("{}", "load_conversations", 1), done], [call("read_file"), call("load_conversations", "second")]);
+check("http", "missing arguments for a tool that needs none", [tool("", "browser_read"), done], [call("browser_read")]);
 check("http", "tools disabled by provider configuration", [tool("{}"), done], /tools were disabled/, { useTools: false });
 for (const mode of ["chat", "plan"]) {
   check("http", `unsolicited ${mode} tool`, [tool("{}", "use_skill"), done], /tools were disabled/, { mode });

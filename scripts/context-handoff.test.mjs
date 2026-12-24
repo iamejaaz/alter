@@ -139,8 +139,11 @@ test("the note after a compaction names the request, open steps and waiting mess
   assert.doesNotMatch(taskState({ ...planned, codexThreadId: "new" }, "codex"), /delta/);
   const corrected = [user("Build the export page"), assistant("Done"), user("Add CSV export"), { ...user("Stop CSV, make it XLSX"), followUpId: "f" }, assistant("")];
   assert.match(taskState({ messages: corrected, activeRun: { id: "r", start: 2 } }, "claude"), /Latest request: Stop CSV, make it XLSX$/);
-  const long = taskState({ messages: [user("x".repeat(9000)), user("y".repeat(9000))], queue: Array.from({ length: 30 }, () => ({ text: "z".repeat(900) })) });
-  assert.ok(long.length < 6000, String(long.length));
+  const long = { messages: [user("x".repeat(9000)), user("Use tabs"), user("w".repeat(30000)), user("y".repeat(9000))], queue: Array.from({ length: 30 }, () => ({ text: "z".repeat(900) })) };
+  assert.ok(taskState(long, "claude").length < 6000);
+  assert.ok(taskState(long).length < 26000);
+  assert.ok(taskState(long, undefined, 4000).length < 11000);
+  assert.match(taskState(long), /x{3900}[^]*- Use tabs[^]*y{3900}/);
   const compacted = [...chat.messages, { ...assistant("Summary"), summary: "Summary\n\n" + note }];
   assert.equal(buildHistory(compacted, true)[0].content.split("Original request:").length, 2);
   assert.equal(withoutTaskState(compacted).at(-1).summary, "Summary");
