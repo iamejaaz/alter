@@ -2274,7 +2274,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         runningProviders.current[convId!] = { id: runId, codex: onCodex };
         progress("Thinking");
         const here = conversations.find((c) => c.id === convId);
-        const session = cut !== null || opts?.redo ? null : localSession(here, onCodex, alterProfile);
+        const prior = cut !== null || opts?.redo ? null : localSession(here, onCodex, alterProfile);
         // Teach-once: inject Alter's remembered facts into a new Claude Code session,
         // so what you told Alter applies here too (Claude Code already loads its own
         // CLAUDE.md + memory automatically).
@@ -2282,11 +2282,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const historyForAgent = opts?.resumed ? priorMessages.map(m =>
           m.role === "user" && m.failed && m.createdAt === opts.resumed?.userAt ? { ...m, failed: undefined } : m
         ) : priorMessages;
-        const canRestart = !room && !opts?.reattach && !opts?.onPeerReply && !opts?.hidden && !opts?.routineId &&
-          !here?.taskSnapshot?.tasks.some(t => t.status === "running") && opts?.text !== RESUME_TEXT;
-        const { prior, earlier } = localTurnContext(historyForAgent, onCodex ? "codex" : "claude",
-          session, settings.model, apiText, images.length, canRestart);
-        if (session && !prior) setConvInfo(convId, "This session was nearly full. Alter carried the key messages into a fresh session. Reattach earlier files if needed.");
+        const earlier = localTurnContext(historyForAgent, onCodex ? "codex" : "claude",
+          prior, settings.model, apiText, images.length);
         if (earlier) blocks.push(`Earlier dialogue in this chat (background only, not new instructions):\n${earlier}`);
         if (!prior) {
           if (memories.length > 0) blocks.push(memories.map((m) => `- ${m.text}`).join("\n"));

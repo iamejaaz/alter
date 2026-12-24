@@ -31,16 +31,15 @@ export default function ProviderSwitch({ target, chat, history, text, files, rea
   const api = !isLocalAgentUrl(target.baseUrl);
   const codex = isCodexUrl(target.baseUrl);
   const session = localSession(chat, codex, !!target.alterProfile && !target.apiKey);
-  const { prior, earlier } = localTurnContext(history, codex ? "codex" : "claude", session,
-    target.model, text + attachedText(files), files.filter(f => f.kind === "image").length,
-    !chat.bridge && !chat.taskSnapshot?.tasks.some(t => t.status === "running"));
+  const earlier = localTurnContext(history, codex ? "codex" : "claude", session,
+    target.model, text + attachedText(files), files.filter(f => f.kind === "image").length);
   const previous = history.flatMap(m => m.role === "user" && !m.hidden && !m.peer && !m.peerPrompt && !m.sentTo
     ? m.attachments?.map(a => a.name) ?? [] : []);
   return (
     <dialog ref={dialog} aria-labelledby="switch-title" onClose={cancel} onKeyDown={event => event.stopPropagation()}
       className="m-auto max-h-[88vh] w-[30rem] max-w-[92vw] overflow-y-auto rounded-2xl border border-[var(--bd)] bg-[var(--modal)] p-5 text-sm text-[var(--txt)] shadow-2xl backdrop:bg-black/50">
       <h2 id="switch-title" className="break-words text-base font-semibold">Switch to {connectionLabel(target)}?</h2>
-      <p className="mt-2">{api ? "This chat’s earlier messages are sent to this API with your next message." : prior ? "Resume the existing session." : session ? "Start a fresh session because the previous one is nearly full." : "Start a fresh session."}</p>
+      <p className="mt-2">{api ? "This chat’s earlier messages are sent to this API with your next message." : session ? "Resume the existing session." : "Start a fresh session."}</p>
       <p className="mt-1 text-[var(--txt-dim)]">{retry ? "Switching resends the request." : "The next message uses this connection. Editing the draft or receiving more replies can change the excerpt."}</p>
       {api ? null : earlier ? <details className="mt-3 rounded-lg bg-[var(--panel)] p-3">
         <summary className="cursor-pointer font-medium">Review chat text to include</summary>

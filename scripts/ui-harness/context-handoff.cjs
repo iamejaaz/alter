@@ -57,15 +57,13 @@ const assert = require("node:assert/strict");
       };
       await send("Save the milestone.", "Context marker.");
       await send("Recall the milestone.", "Context restored.");
-      await page.getByText(/This session was nearly full/).waitFor();
       await send("Keep working.", "Session reused.");
       const calls = await page.evaluate(() => window.calls);
       assert.equal(calls.length, 3);
-      assert.equal(calls[1].session, null);
-      assert.match(calls[1].prompt, /User: Save the milestone\.\s+Assistant: Context marker\.[\s\S]*Recall the milestone\.$/);
+      assert.deepEqual(calls[1], { session:"first", prompt:"Recall the milestone." });
       assert.deepEqual(calls[2], { session:"second", prompt:"Keep working." });
       assert.deepEqual(errors, []);
-      console.log(command, "started fresh once and then reused the session");
+      console.log(command, "kept its nearly full session");
       await page.close();
     }
   } finally {

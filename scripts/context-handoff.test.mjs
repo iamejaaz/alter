@@ -67,20 +67,14 @@ test("Codex records current usage and window for the matching thread only", asyn
 });
 
 for (const agent of ["codex", "claude"]) {
-  test(`${agent} starts fresh only with a matching nearly full session and no active work`, () => {
+  test(`${agent} keeps a nearly full session and sends only what it missed`, () => {
     const history = [user("Goal"), {
-      ...assistant("Progress"), localReply: agent, localUsage: localUsage("A", "current", 79000, 100000),
+      ...assistant("Progress"), localReply: agent, localUsage: localUsage("A", "current", 99000, 100000),
     }, user("New goal")];
-    const next = (session, model, images, idle) => localTurnContext(history, agent, session, model, "Follow up", images, idle);
-    const existing = next("A", "current", 0, true);
-    assert.equal(existing.prior, "A");
-    assert.equal(existing.earlier, "User: New goal");
-    const fresh = next("A", "current", 1, true);
-    assert.equal(fresh.prior, null);
-    assert.equal(fresh.earlier, "User: Goal\n\nAssistant: Progress\n\nUser: New goal");
-    assert.equal(next("A", "current", 1, false).prior, "A");
-    assert.equal(next("B", "current", 1, true).prior, "B");
-    assert.equal(next("A", "other", 1, true).prior, "A");
+    const next = (session, prompt) => localTurnContext(history, agent, session, "current", prompt, 1);
+    assert.equal(next("A", "Follow up"), "User: New goal");
+    assert.equal(next("A", "x".repeat(60000)), "User: New goal");
+    assert.equal(next(null, "Follow up"), "User: Goal\n\nAssistant: Progress\n\nUser: New goal");
     assert.equal(localUsage("A", "current", 79000, undefined), undefined);
     assert.equal(localUsage("A", "current", 110000, 100000), undefined);
   });

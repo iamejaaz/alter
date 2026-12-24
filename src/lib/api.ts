@@ -203,19 +203,13 @@ export function localUsage(session: string | null, model: string, used: number |
   return { session, model, used, capacity };
 }
 
-export function localTurnContext(messages: Message[], provider: LocalProvider, session: string | null, model: string, prompt: string, images: number, canRestart: boolean) {
+export function localTurnContext(messages: Message[], provider: LocalProvider, session: string | null, model: string, prompt: string, images: number) {
   let last = messages.length - 1;
   while (last >= 0 && messages[last].localReply !== provider) last--;
   const usage = messages[last]?.localUsage;
-  const measured = usage && usage.session === session && usage.model === model ? usage : undefined;
-  const capacity = measured?.capacity ?? 128000;
+  const capacity = usage && usage.session === session && usage.model === model ? usage.capacity : 128000;
   const available = capacity - Math.min(Math.ceil(capacity / 4), 16000) - images * 8192 - bytes(prompt);
-  const budget = Math.max(0, Math.min(60000, available));
-  const remaining = available - (measured?.used ?? 0);
-  if (canRestart && measured && remaining < 2048 && budget >= 2048) {
-    return { prior: null, earlier: localHistory(messages, provider, false, budget, prompt) };
-  }
-  return { prior: session, earlier: localHistory(messages, provider, !!session, Math.max(0, Math.min(remaining, budget)), prompt) };
+  return localHistory(messages, provider, !!session, Math.max(0, Math.min(60000, available)), prompt);
 }
 
 export function transcriptOf(messages: Message[], limit = 60000, includeTools = true, clip = includeTools ? 4000 : Infinity, prompt = ""): string {

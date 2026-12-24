@@ -22,7 +22,7 @@ Switching between Codex and Claude Code in one chat keeps each provider's own se
 
 When you switch a chat between Claude Code and Codex, open **Review chat text to include** to see the excerpt for your current draft. It can change if you edit the draft or receive another reply. Alter shows whether the destination will resume a session, which draft files will go with your next message and which earlier files you may need to attach again. Limits come from the last reading for the selected profile. **Cancel** keeps your current connection and retry schedule. **Switch connection** cancels a pending automatic retry. Reaching a limit alone never switches providers.
 
-When the provider reports that its session is nearly full, Alter can start a fresh session in the same chat on your next message. It reserves space for your request, images and the agent's work. A notice tells you when this happens. Without a reliable context reading, Alter keeps the native session. Earlier attachments, hidden prompts and private peer messages stay out of the excerpt. Reattach any files the new session needs.
+A nearly full Claude Code or Codex session stays the same session. The provider compacts it when it needs room. Earlier attachments, hidden prompts and private peer messages stay out of the excerpt. Reattach any files a new session needs.
 
 The composer grows as you type, up to 200 pixels. You can keep typing after a file path without opening the command menu.
 
