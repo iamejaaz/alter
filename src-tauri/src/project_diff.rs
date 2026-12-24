@@ -1,23 +1,37 @@
 use std::io::Read;
 use std::path::{Component, Path};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 const LIMIT: u64 = 512 * 1024;
 
+fn folder_filters(cwd: &Path) -> Vec<String> {
+    let listed = crate::worktree::command(cwd)
+        .args(["config", "--show-scope", "-z", "--get-regexp", r"^filter\..*\.(clean|smudge|process|required)$"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    let Ok(listed) = listed else { return Vec::new() };
+    let mut parts = listed.stdout.split(|&b| b == 0);
+    let mut keys = Vec::new();
+    while let (Some(scope), Some(entry)) = (parts.next(), parts.next()) {
+        if scope == b"local" || scope == b"worktree" {
+            keys.extend(std::str::from_utf8(entry.split(|&b| b == b'\n').next().unwrap_or_default()).ok().map(str::to_owned));
+        }
+    }
+    keys
+}
+
 fn git(cwd: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let mut cmd = crate::own_group(Command::new("git"));
+    let mut cmd = crate::worktree::command(cwd);
+    if args.first() == Some(&"diff") {
+        let keys = folder_filters(cwd);
+        cmd.env("GIT_CONFIG_COUNT", keys.len().to_string());
+        for (index, key) in keys.iter().enumerate() {
+            cmd.env(format!("GIT_CONFIG_KEY_{index}"), key).env(format!("GIT_CONFIG_VALUE_{index}"), "");
+        }
+    }
     let mut child = cmd
-        .current_dir(cwd)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .args([
-            "--literal-pathspecs",
-            "--no-pager",
-            "-c",
-            "core.fsmonitor=false",
-        ])
+        .args(["--literal-pathspecs", "--no-pager"])
         .args(args)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -203,4 +217,24 @@ fn review_is_relative_to_the_attached_folder() {
     let stale = changes(&dir, Some("second"), Some(&scope)).unwrap();
     assert!(stale.files.is_empty() && stale.file.is_none() && stale.patch.is_empty());
     assert!(preview_new(&dir, "../outside").is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn review_does_not_run_filters_set_in_the_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("project");
+    let ran = root.path().join("ran");
+    std::fs::create_dir_all(&dir).unwrap();
+    git(&dir, &["init", "-q"]).unwrap();
+    std::fs::write(dir.join("file"), "old\n").unwrap();
+    git(&dir, &["add", "file"]).unwrap();
+    git(&dir, &["-c", "user.name=Test", "-c", "user.email=t@example.org", "commit", "--no-gpg-sign", "-qm", "initial"]).unwrap();
+    std::fs::write(dir.join(".git/info/attributes"), "* filter=mark\n").unwrap();
+    git(&dir, &["config", "filter.mark.clean", &format!("touch '{}'; cat", ran.display())]).unwrap();
+    git(&dir, &["config", "filter.mark.required", "true"]).unwrap();
+    std::fs::write(dir.join("file"), "changed\n").unwrap();
+    assert_eq!(folder_filters(&dir), ["filter.mark.clean", "filter.mark.required"]);
+    assert!(changes(&dir, None, None).unwrap().patch.contains("-old\n+changed"));
+    assert!(!ran.exists());
 }

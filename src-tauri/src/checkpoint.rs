@@ -3,7 +3,6 @@ use std::{
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
-    process::Command,
     sync::Mutex,
 };
 
@@ -52,13 +51,7 @@ impl Snapshot {
             return Err("Choose an absolute working folder.".into());
         }
         let root = cwd.canonicalize().map_err(|e| e.to_string())?;
-        let mut git = crate::own_group(Command::new("git"));
-        let out = git
-            .current_dir(&root)
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_COMMON_DIR")
-            .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_INDEX_FILE")
+        let out = crate::worktree::command(&root)
             .args(["ls-files", "--cached", "-z", "--", "."])
             .output()
             .map_err(|e| e.to_string())?;
@@ -246,7 +239,7 @@ fn checkpoint_preserves_prior_and_later_changes() {
     fs::write(&path, "initial").unwrap();
     fs::write(&other, "initial").unwrap();
     for args in [vec!["init", "-q"], vec!["add", "notes", "other"]] {
-        assert!(Command::new("git")
+        assert!(std::process::Command::new("git")
             .current_dir(root.path())
             .args(args)
             .status()

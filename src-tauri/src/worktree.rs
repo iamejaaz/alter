@@ -1,16 +1,22 @@
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-pub(super) fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
+pub(super) fn command(cwd: &Path) -> Command {
     let mut command = crate::own_group(Command::new("git"));
-    let child = command
+    command
         .current_dir(cwd)
-        .args(args)
         .env_remove("GIT_DIR")
         .env_remove("GIT_COMMON_DIR")
         .env_remove("GIT_INDEX_FILE")
         .env_remove("GIT_WORK_TREE")
         .env("GIT_TERMINAL_PROMPT", "0")
+        .args(["-c", "core.fsmonitor=false"]);
+    command
+}
+
+pub(super) fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
+    let child = command(cwd)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
