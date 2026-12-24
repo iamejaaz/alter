@@ -270,6 +270,7 @@ const GIT = String.raw`\bgit\b(?:\s+(?:(?:-[cC]|--git-dir|--work-tree|--namespac
 const ARG = String.raw`(?:"[^"]*"|'[^']*'|>&|[^;&|\n"'])`;
 const ARGS = ARG + "*";
 const GRAPHQL_READ = String.raw`\s+graphql\b${ARGS}\squery=["']?\s*(?:query\b|\{)(?![\s\S]*(?:\bmutation\b|=["']?@|--input\b))`;
+const SCRIPT_ON_STDIN = String.raw`(?:python[\d.]*|perl|ruby|node)(?:\s+(?!-\w*[cmep]|--(?:eval|print)\b)-[^\s;&|)]+)*(?:\s+(?:-|\/dev\/stdin)(?=\s|$)|\s*(?:$|[;&|)}\n#\x60]|\d?>))`;
 
 const DELETES = [
   /(?:^|[\s;&|(/])rm\s/,
@@ -295,8 +296,8 @@ const RISKY = [
   /\b(mkfs|diskutil\s+erase|shutdown|reboot|halt)\b|\bdd\s+if=/,
   /\b(chmod|chown)\s+(-\w*R|--recursive)/,
   /\b(kill\s+-(9|KILL|SIGKILL|s\s+(9|KILL|SIGKILL))|killall|pkill)\b/,
-  /\b(curl|wget)\b[^;&\n]*\|\s*(sudo\s+)?(env\s+)?(\S*\/)?((ba|z|da|k|fi)?sh|python[\d.]*|perl|ruby|node)\b/,
-  /(?:^|[\s;&|(])((ba|z|da|k|fi)?sh|eval|source|\.)\s+(-\w+\s+)*(\$\(|<\(|`)\s*(curl|wget)\b/,
+  new RegExp(String.raw`\b(curl|wget)\b(${ARGS}\|&?)+\s*(?:(?:sudo|env|command|exec|nohup|time|nice|xargs)\s+|-\S+\s+|\w+=\S*\s+)*(\S*\/)?((ba|z|da|k|fi)?sh\b|${SCRIPT_ON_STDIN})`),
+  /(?:^|[\s;&|(])((ba|z|da|k|fi)?sh|eval|source|\.|python[\d.]*|perl|ruby|node)\s+(-\w+\s+)*(\$\(|<\(|`)\s*(curl|wget)\b/,
   /\b(npm|yarn|pnpm)\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b/,
   /\blaunchctl\s+(unload|remove|bootout)\b|\bdefaults\s+delete\b|\bsecurity\s+delete/,
   /(?:^|[\s;&|({])(Remove-Item|ri|del|erase|rd|rmdir)\b[^;&|\n]*\s(-r|-fo|\/s\b|\/q\b)/i,
