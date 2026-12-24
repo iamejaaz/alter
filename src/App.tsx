@@ -1752,14 +1752,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }
         return;
       }
-      updateConversation(targetId, (c) => ({ ...c, queue: [...(c.queue ?? []), { text: typed, quote: q ?? undefined, display, attachments: atts }] }));
+      updateConversation(targetId, (c) => ({ ...c, queue: [...(c.queue ?? []), { text: typed, quote: q ?? undefined, display, attachments: atts, mode: opts?.mode }] }));
       clearDraft();
       return;
     }
     const destination = conversations.find((c) => c.id === targetId);
     if (destination?.connectionId && !settings.connections?.some((conn) => conn.id === destination.connectionId)) {
       setConvError(destination.id, "This chat’s connection was removed. Choose another connection in the composer.");
-      if (opts?.targetConvId && !opts.onPeerReply) updateConversation(destination.id, (c) => ({ ...c, queue: [...(c.queue ?? []), { text, display: opts.display, attachments: atts }] }));
+      if (opts?.targetConvId && !opts.onPeerReply) updateConversation(destination.id, (c) => ({ ...c, queue: [...(c.queue ?? []), { text, display: opts.display, attachments: atts, mode: opts.mode }] }));
       return;
     }
     if (!settings.apiKey && !isLoopbackEndpoint(settings.baseUrl) && !isLocalAgentUrl(settings.baseUrl)) {
@@ -1828,7 +1828,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     dismissFileReminder(convId);
     const runId = opts?.reattach?.runId ?? newId();
     const restore = opts?.reattach && destination?.activeRun;
-    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden, peerPrompt: !!opts?.onPeerReply || undefined };
+    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden, peerPrompt: !!opts?.onPeerReply || undefined };
     let priorMessages = opts?.historyOverride ?? (conversations.find((c) => c.id === convId)?.messages ?? []).slice(0, cut ?? undefined);
     const redoHandoff = !!destination?.parentId && (!!opts?.resumed || opts?.text === RESUME_TEXT ||
       !!destination.messages[destination.messages.length - 1]?.limitMessage ||
@@ -2885,13 +2885,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         text: "Resume the interrupted task from the latest results. Check the current state before retrying any action. Do not repeat completed work.",
         display: "Resume interrupted task",
         attachments: m.attachments,
+        mode: m.mode,
         targetConvId: active.id,
         historyOverride,
       });
       return;
     }
     const before = active.messages.slice(0, idx);
-    void send({ text: m.prompt ?? m.content, display: m.prompt ? m.content : undefined, retry: true, quote: m.quote, attachments: m.attachments, targetConvId: active.id, historyOverride: before });
+    void send({ text: m.prompt ?? m.content, display: m.prompt ? m.content : undefined, retry: true, quote: m.quote, attachments: m.attachments, mode: m.mode, targetConvId: active.id, historyOverride: before });
   };
   const editMessage = (idx: number) => {
     if (!active || activeStreaming) return;
@@ -3289,7 +3290,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const applyConnection = (conn: typeof connections[number], retry?: Message) => {
     const id = conn.id;
-    if (active && retry) setTimeout(() => void sendRef.current({ text: retry.prompt ?? retry.content, display: retry.prompt ? retry.content : undefined, attachments: retry.attachments, targetConvId: active.id }), 0);
+    if (active && retry) setTimeout(() => void sendRef.current({ text: retry.prompt ?? retry.content, display: retry.prompt ? retry.content : undefined, attachments: retry.attachments, mode: retry.mode, targetConvId: active.id }), 0);
     if (active && id !== (active.connectionId ?? settings.activeConnectionId) &&
         active.messages.some(m => m.role === "user" && !m.hidden && !m.peer && m.attachments?.length)) {
       setFileReminders(prev => ({ ...prev, [active.id]: true }));
