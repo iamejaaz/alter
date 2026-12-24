@@ -1429,17 +1429,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setFarFromBottom(el.scrollHeight - el.clientHeight - el.scrollTop >= 50);
     }
   }, [draftKey]);
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (el && atBottomRef.current) {
-      if (!finding && historyPage) setHistoryPage(undefined);
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [active?.messages, active?.queue, active?.followUps, scheduled, historyStart, finding]);
   const keepLatest = useCallback(() => {
-    const el = scrollRef.current;
-    if (el && atBottomRef.current) el.scrollTop = el.scrollHeight;
+    requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      if (el && atBottomRef.current) el.scrollTop = el.scrollHeight;
+    });
   }, []);
+  useLayoutEffect(() => {
+    if (atBottomRef.current && !finding && historyPage) setHistoryPage(undefined);
+    keepLatest();
+  }, [active?.messages, active?.queue, active?.followUps, scheduled, historyStart, finding]);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
