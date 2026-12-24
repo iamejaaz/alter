@@ -299,12 +299,16 @@ export function taskState(c: Conversation, provider?: LocalProvider, room = 2000
   return lines.length ? [stateHeading, ...lines].join("\n") : "";
 }
 
+const factsTitle = /^(?:[ \t]*#+[^\n]*?exact facts(?![a-z])[^:\n]*:?|[ \t*_>•\d.)-]*exact facts(?:[ \t*_]*(?:\([^)\n]*\))?[ \t*_]*(?::|$)|(?![a-z])[^:\n]*:(?=[ \t*_]*$)))[ \t*_]*/im;
+const noFacts = /^\W*(?:(?:none|nothing|no)(?: (?:new|or|changed|further|additional|other|facts?))*|n\/a)\W*$/i;
+
 export const splitFacts = (summary: string) => {
-  const [prose, ...rest] = summary.split(/^[ \t#*_>•\d.)-]*exact facts(?![a-z])[^:\n]*:?[ \t*_]*/im);
-  const level = (summary.match(/^#+(?=.*exact facts)/im) ?? prose.match(/^#+(?= )/gm)?.slice(-1))?.[0].length ?? 2;
-  const parts = rest.map(part => part.split(new RegExp(`^(?=#{1,${level}} )`, "m")));
+  const [prose, ...rest] = summary.split(factsTitle);
+  const title = summary.match(/^#+(?=.*exact facts)/im);
+  const level = (title ?? prose.match(/^#+(?= )/gm)?.slice(-1))?.[0].length ?? 2;
+  const parts = rest.map(part => part.split(new RegExp(`^(?=#{1,${title ? level : (part.match(/^\s*(#+) /)?.[1].length ?? level + 1) - 1}} )`, "m")));
   return { prose: [prose, ...parts.flatMap(([, ...sections]) => sections)].join("").trim(),
-    facts: parts.flatMap(([list]) => list.split("\n")).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(Boolean) };
+    facts: parts.flatMap(([list]) => list.split("\n")).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(fact => fact && !noFacts.test(fact)) };
 };
 
 const wordsOf = (text: string) => text.toLowerCase().match(/(?:(?<![\p{L}\p{M}\p{N}])-(?=\d))?[\p{L}\p{M}\p{N}]+/gu) ?? [];

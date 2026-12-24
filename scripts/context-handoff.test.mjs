@@ -173,6 +173,9 @@ test("the exact facts of a summary are read from any form of the heading", () =>
   assert.deepEqual(splitFacts("- goal\n\n**Exact facts:** port 1, id 2"), { prose: "- goal", facts: ["port 1, id 2"] });
   assert.deepEqual(splitFacts("## Goal\n- x\n\n## Exact facts\n- port 1\n\n### Ids\n- id 2\n\n## Pending work\n- deploy"),
     { prose: "## Goal\n- x\n\n## Pending work\n- deploy", facts: ["port 1", "### Ids", "id 2"] });
+  assert.deepEqual(splitFacts("- Exact facts from earlier are kept.\n- Next action: deploy\n\nExact facts:\n- none new"),
+    { prose: "- Exact facts from earlier are kept.\n- Next action: deploy", facts: [] });
+  assert.deepEqual(splitFacts("### Goal\n- x\n\n**Exact facts:**\n### Ports\n- port 1"), { prose: "### Goal\n- x", facts: ["### Ports", "port 1"] });
 });
 
 test("search_chat reads attached files, quotes, long lines and other scripts", () => {
