@@ -461,7 +461,7 @@ async function autoReviewTick() {
     const s = await bridge("/agent-start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ connectionId, system: ALTER.REVIEW_SYSTEM, prompt, includeMemory: true, model: claudeModel || undefined, runId, label: `Auto review ${key}`, url: pr.url, kind: "review" }),
+      body: JSON.stringify({ connectionId, system: ALTER.REVIEW_SYSTEM, prompt, includeMemory: true, model: claudeModel || undefined, runId, label: `Auto review ${key}`, url: pr.url, kind: "review", mode: "auto" }),
     });
     if (!s.ok) continue;
     runs[key] = { key, runId, connectionId, model: claudeModel || undefined, label: "review" };
@@ -555,7 +555,7 @@ async function autoReplyTick() {
       const s = await bridge("/agent-start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ connectionId, system: ALTER.REVIEW_SYSTEM, prompt, includeMemory: true, model: claudeModel || undefined, runId, label: `Reply on ${pr.repo}#${pr.num}`, url: t.url || "", kind: "reply" }),
+        body: JSON.stringify({ connectionId, system: ALTER.REVIEW_SYSTEM, prompt, includeMemory: true, model: claudeModel || undefined, runId, label: `Reply on ${pr.repo}#${pr.num}`, url: t.url || "", kind: "reply", mode: "auto" }),
       });
       if (!s.ok) continue;
       store[key] = { runId, url: t.url, title: pr.title, ts: Date.now(), notified: false, kind: "reply" };

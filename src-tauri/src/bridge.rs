@@ -273,8 +273,41 @@ fn fr_rules(verbs: &[&str]) -> Vec<String> {
         .collect()
 }
 
-fn agent_allowed_tools() -> String {
-    let mut t: Vec<String> = ["Read", "Grep", "Glob", "WebFetch", "Skill"].iter().map(|s| s.to_string()).collect();
+const WEB_HOSTS: &[&str] = &[
+    "github.com", "raw.githubusercontent.com", "docs.frappe.io", "frappe.io", "frappeframework.com", "docs.erpnext.com",
+    "erpnext.com", "discuss.frappe.io", "pypi.org", "docs.python.org",
+];
+
+fn web_rules() -> Vec<String> {
+    let site = agent_site();
+    let site = site.split(['/', ':']).next().filter(|h| h.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')));
+    WEB_HOSTS.iter().copied().chain(site).map(|host| format!("WebFetch(domain:{host})")).collect()
+}
+
+fn support_scripts(names: &[&str]) -> Vec<String> {
+    let Some(dir) = skill_dir().map(|d| d.join("scripts")) else { return Vec::new() };
+    names
+        .iter()
+        .flat_map(|name| {
+            let path = dir.join(name).display().to_string();
+            match *name {
+                "repro.sh" => ["develop", "version-16", "version-15"].iter().map(|v| format!("Bash({path} {v}:*)")).collect(),
+                "context.py" => vec![format!("Bash({path}:*)"), format!("Bash(python3 {path}:*)")],
+                _ => vec![format!("Bash({path}:*)")],
+            }
+        })
+        .collect()
+}
+
+fn review_scripts(names: &[&str]) -> Vec<String> {
+    let Some(home) = std::env::var_os("HOME").filter(|_| crate::plugins::trusted("frappe-pr-review")) else { return Vec::new() };
+    let dir = std::path::Path::new(&home).join(".claude/skills/frappe-pr-review/scripts");
+    names.iter().map(|name| format!("Bash({}:*)", dir.join(name).display())).collect()
+}
+
+fn agent_allowed_tools(unattended: bool) -> String {
+    let mut t: Vec<String> = ["Read", "Grep", "Glob", "Skill"].iter().map(|s| s.to_string()).collect();
+    t.extend(web_rules());
     t.extend(fr_rules(FR_READ_VERBS));
     // `git -C <app> show …` is how the agent reads app repos (the bench root isn't
     // one), and a global flag before the subcommand can't match a `git show`
@@ -284,28 +317,14 @@ fn agent_allowed_tools() -> String {
     for g in ["gh pr view", "gh pr list", "gh pr diff", "gh pr checks", "gh issue view", "gh issue list", "gh search"] {
         t.push(format!("Bash({g}:*)"));
     }
-    // The ONE bench-exec hole: the repro helper, by its installed absolute path.
-    // It runs a repro script on a LOCAL disposable bench (rollback, no residue) —
-    // the only way a read-only triage run can actually confirm a bug. Live-site
-    // writes stay blocked (fr writes are disallowed separately); this reaches the
-    // user's throwaway benches only. Scoped to this exact command, nothing else.
-    // Plus the read-only helpers beside it: the context bundle and the version
-    // triage / code search scripts. Each by absolute path (a `~` prefix is not
-    // matched by the permission rules).
-    let scripts = ".claude/skills/frappe-support-diagnosis/scripts";
-    if let Some(home) = std::env::var_os("HOME") {
-        let dir = std::path::Path::new(&home).join(scripts);
-        for name in ["repro.sh", "across-versions.sh", "find-code.sh"] {
-            t.push(format!("Bash({}:*)", dir.join(name).display()));
-        }
-        let ctx = dir.join("context.py");
-        t.push(format!("Bash({}:*)", ctx.display()));
-        t.push(format!("Bash(python3 {}:*)", ctx.display()));
-        let review = std::path::Path::new(&home).join(".claude/skills/frappe-pr-review/scripts");
-        for name in ["pr-threads.sh", "where.sh"] {
-            t.push(format!("Bash({}:*)", review.join(name).display()));
-        }
+    // repro.sh runs a script in a bench console, which is Python with the
+    // user's own access. Only a run the user started may call it. Scripts are
+    // listed by absolute path (a `~` prefix is not matched by the permission rules).
+    t.extend(support_scripts(&["across-versions.sh", "find-code.sh"]));
+    if !unattended {
+        t.extend(support_scripts(&["repro.sh", "context.py"]));
     }
+    t.extend(review_scripts(&["pr-threads.sh", "where.sh"]));
     t.join(" ")
 }
 
@@ -324,23 +343,39 @@ fn git_write_denies() -> Vec<String> {
     .collect()
 }
 
-fn read_only_settings() -> Option<String> {
+fn git_guard_settings(mode: &str) -> Option<String> {
     let exe = std::env::current_exe().ok()?;
-    let command = format!("'{}' {}", exe.to_str()?.replace('\'', "'\\''"), crate::git_guard::FLAG);
+    let quoted = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+    let command = format!("{} {} {}", quoted(exe.to_str()?), crate::git_guard::FLAG, quoted(mode));
     Some(serde_json::json!({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}]}}).to_string())
 }
 
 const PRIVATE_READS: &[&str] = &[
     "~/.ssh/**", "~/.aws/**", "~/.gnupg/**", "~/.config/gh/**", "~/.netrc", "~/.npmrc", "~/.pypirc", "~/.docker/**",
     "~/.kube/**", "~/.codex/auth.json", "~/.claude/.credentials.json", "~/Library/Keychains/**",
-    "~/Library/Application Support/com.ejaaz.alter/**", "**/site_config.json", "**/common_site_config.json",
+    "**/site_config.json", "**/common_site_config.json",
     "**/.env", "**/.env.*", "**/bridge.token", "**/*.pem", "**/id_rsa", "**/id_ed25519",
 ];
+
+fn private_read_denies() -> Vec<String> {
+    let dir = alter_support_dir();
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+    let ours = dir.strip_prefix(&home).map(|d| format!("~/{}", d.display())).unwrap_or_else(|_| format!("/{}", dir.display()));
+    let mut t: Vec<String> = PRIVATE_READS.iter().map(|p| format!("Read({p})")).collect();
+    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name != "skills" && !name.contains(['(', ')']) {
+            t.push(format!("Read({ours}/{name})"));
+            t.push(format!("Read({ours}/{name}/**)"));
+        }
+    }
+    t
+}
 
 fn agent_disallowed_tools() -> String {
     let mut t = fr_rules(FR_WRITE_VERBS);
     t.extend(git_write_denies());
-    t.extend(PRIVATE_READS.iter().map(|p| format!("Read({p})")));
+    t.extend(private_read_denies());
     t.join(" ")
 }
 
@@ -352,19 +387,15 @@ fn bench_rules() -> Vec<String> {
 }
 
 fn verify_allowed_tools() -> String {
-    let mut t: Vec<String> = ["Read", "Grep", "Glob", "WebFetch", "Bash(cd:*)", "Bash(pwd:*)", "Bash(ls:*)"].iter().map(|s| s.to_string()).collect();
+    let mut t: Vec<String> = ["Read", "Grep", "Glob", "Bash(cd:*)", "Bash(pwd:*)", "Bash(ls:*)"].iter().map(|s| s.to_string()).collect();
+    t.extend(web_rules());
     t.push("Bash(git:*)".to_string());
     t.extend(bench_rules());
     for g in ["gh pr view", "gh pr diff", "gh pr checkout", "gh pr checks", "gh pr list", "gh issue view"] {
         t.push(format!("Bash({g}:*)"));
     }
-    if let Some(home) = std::env::var_os("HOME") {
-        let dir = std::path::Path::new(&home).join(".claude/skills/frappe-support-diagnosis/scripts");
-        for name in ["repro.sh", "across-versions.sh", "find-code.sh"] {
-            t.push(format!("Bash({}:*)", dir.join(name).display()));
-        }
-        t.push(format!("Bash({}:*)", std::path::Path::new(&home).join(".claude/skills/frappe-pr-review/scripts/where.sh").display()));
-    }
+    t.extend(support_scripts(&["repro.sh", "across-versions.sh", "find-code.sh"]));
+    t.extend(review_scripts(&["where.sh"]));
     t.join(" ")
 }
 
@@ -373,19 +404,15 @@ fn verify_allowed_tools() -> String {
 // lands on a local branch for the user to review; pushing/opening the PR is a
 // separate, explicit step (pr_push_allowed_tools). No bypassPermissions, no rm.
 fn pr_allowed_tools() -> String {
-    let mut t: Vec<String> = ["Read", "Grep", "Glob", "Edit", "Write", "WebFetch"].iter().map(|s| s.to_string()).collect();
+    let mut t: Vec<String> = ["Read", "Grep", "Glob", "Edit", "Write"].iter().map(|s| s.to_string()).collect();
+    t.extend(web_rules());
     t.push("Bash(git:*)".to_string());
     t.extend(bench_rules());
     for g in ["gh issue view", "gh pr view", "gh search", "pre-commit"] {
         t.push(format!("Bash({g}:*)"));
     }
-    if let Some(home) = std::env::var_os("HOME") {
-        let dir = std::path::Path::new(&home).join(".claude/skills/frappe-support-diagnosis/scripts");
-        for name in ["repro.sh", "across-versions.sh", "find-code.sh"] {
-            t.push(format!("Bash({}:*)", dir.join(name).display()));
-        }
-        t.push(format!("Bash({}:*)", std::path::Path::new(&home).join(".claude/skills/frappe-pr-review/scripts/where.sh").display()));
-    }
+    t.extend(support_scripts(&["repro.sh", "across-versions.sh", "find-code.sh"]));
+    t.extend(review_scripts(&["where.sh"]));
     t.join(" ")
 }
 
@@ -469,6 +496,31 @@ pub fn base64_encode(bytes: &[u8]) -> String {
         }
     }
     out
+}
+
+fn valid_pr(repo: &str, num: &str) -> bool {
+    let name = |s: &str, extra: &[u8]| !s.starts_with('-') && !matches!(s, "" | "." | "..") && s.bytes().all(|b| b.is_ascii_alphanumeric() || extra.contains(&b));
+    !num.is_empty() && num.len() < 10 && num.bytes().all(|b| b.is_ascii_digit()) && repo.split_once('/').is_some_and(|(owner, repo)| name(owner, b"-_") && name(repo, b"-._"))
+}
+
+fn bad_pr() -> (u16, String) {
+    (400, "{\"error\":\"bad repo or number\"}".into())
+}
+
+fn push_target(verb: &str, issue: &str) -> Option<String> {
+    let gh = |args: &[&str]| {
+        crate::run_within(std::process::Command::new("gh").args(args), CLI_SECS)
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    if verb == "prfix_push" {
+        let (repo, num) = issue.split_once('#').filter(|(repo, num)| valid_pr(repo, num))?;
+        gh(&["pr", "view", num, "-R", repo, "--json", "headRepositoryOwner,headRepository,headRefName", "--jq", "\"\\(.headRepositoryOwner.login)/\\(.headRepository.name):\\(.headRefName)\""])
+    } else {
+        gh(&["api", "user", "--jq", ".login"]).map(|login| format!("{login}/:"))
+    }
 }
 
 fn pr_head(repo: &str, num: &str) -> Option<String> {
@@ -633,6 +685,18 @@ fn spawn_browser_agent(cmd: std::process::Command) -> std::io::Result<std::proce
     Ok(child)
 }
 
+fn spawn_with_prompt(mut cmd: std::process::Command, prompt: String) -> std::io::Result<std::process::Child> {
+    cmd.stdin(std::process::Stdio::piped());
+    let mut child = spawn_browser_agent(cmd)?;
+    if let Some(mut stdin) = child.stdin.take() {
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let _ = stdin.write_all(prompt.as_bytes());
+        });
+    }
+    Ok(child)
+}
+
 fn wrap_up(session_id: &str, model: Option<&str>, running: &Mutex<std::collections::HashMap<String, u32>>, run_id: &str) -> Result<String, String> {
     let mut cmd = crate::agent_cmd(crate::local_cli::claude_bin());
     cmd.arg("-p")
@@ -665,6 +729,19 @@ fn wrap_up(session_id: &str, model: Option<&str>, running: &Mutex<std::collectio
     }
     let v: serde_json::Value = serde_json::from_slice(&out.map_err(|e| e.to_string())?.stdout).map_err(|e| e.to_string())?;
     Ok(v["result"].as_str().unwrap_or("").to_string())
+}
+
+static STOPPED: Mutex<std::collections::BTreeMap<String, std::time::Instant>> = Mutex::new(std::collections::BTreeMap::new());
+const STOPPED_NOTE: &str = "The run was stopped before it finished.";
+
+fn remember_stop(run_id: &str) {
+    let mut stopped = STOPPED.lock().unwrap_or_else(|e| e.into_inner());
+    stopped.retain(|_, at| at.elapsed().as_secs() < 3600);
+    stopped.insert(run_id.to_string(), std::time::Instant::now());
+}
+
+fn was_stopped(run_id: &str) -> bool {
+    STOPPED.lock().unwrap_or_else(|e| e.into_inner()).contains_key(run_id)
 }
 
 fn push_step(progress: &Mutex<std::collections::HashMap<String, AgentProgress>>, rid: &str, s: String) {
@@ -715,9 +792,16 @@ fn spawn_agent_run(
     progress: Arc<Mutex<std::collections::HashMap<String, AgentProgress>>>,
     max_turns: Option<u32>,
     resume: Option<String>,
+    push_to: Option<String>,
 ) {
+    let unattended = mode.as_deref() == Some("auto");
+    let prompt = if unattended {
+        format!("{prompt}\n\nNobody started this run by hand, so the repro helper is not available. Do not call it. Say the reproduction was not run.")
+    } else {
+        prompt
+    };
     if conn.is_codex() {
-        return spawn_codex_run(conn, system, prompt, run_id, mode, repro_root, running, progress, resume);
+        return spawn_codex_run(conn, system, prompt, run_id, mode, repro_root, running, progress, resume, push_to);
     }
     let is_pr = mode.as_deref() == Some("pr");
     let is_pr_push = mode.as_deref() == Some("pr-push");
@@ -731,8 +815,7 @@ fn spawn_agent_run(
     };
     let full = format!("{}{}", if system.is_empty() { prompt } else { format!("{system}\n\n{prompt}") }, alter_skills_index());
     let mut cmd = crate::agent_cmd(crate::local_cli::claude_bin());
-    cmd.arg("-p")
-        .arg(&full);
+    cmd.arg("-p");
     if let Some(sid) = &session_id {
         cmd.arg("--session-id").arg(sid);
     }
@@ -754,17 +837,27 @@ fn spawn_agent_run(
     if let Some(sid) = resume.as_ref().filter(|s| !s.is_empty()) {
         cmd.arg("--resume").arg(sid);
     }
-    if is_pr {
-        cmd.arg("--allowedTools").arg(pr_allowed_tools());
-        cmd.arg("--disallowedTools").arg(pr_disallowed_tools());
+    if is_pr || is_verify {
+        cmd.arg("--allowedTools").arg(if is_pr { pr_allowed_tools() } else { verify_allowed_tools() });
+        let denied = if is_pr { pr_disallowed_tools() } else { "Bash(git push:*) Bash(git config:*) Bash(git -c:*)".to_string() };
+        cmd.arg("--disallowedTools").arg(format!("{denied} {}", private_read_denies().join(" ")));
+        if let Some(settings) = git_guard_settings("work") {
+            cmd.arg("--settings").arg(settings);
+        }
     } else if is_pr_push {
         cmd.arg("--allowedTools").arg(pr_push_allowed_tools());
-    } else if is_verify {
-        cmd.arg("--allowedTools").arg(verify_allowed_tools());
+        match git_guard_settings(&push_to.map(|to| format!("push={to}")).unwrap_or_else(|| "push".into())) {
+            Some(settings) => {
+                cmd.arg("--settings").arg(settings);
+            }
+            None => {
+                cmd.arg("--disallowedTools").arg("Bash(git push:*)");
+            }
+        }
     } else {
-        cmd.arg("--allowedTools").arg(agent_allowed_tools());
+        cmd.arg("--allowedTools").arg(agent_allowed_tools(unattended));
         cmd.arg("--disallowedTools").arg(agent_disallowed_tools());
-        match read_only_settings() {
+        match git_guard_settings("") {
             Some(settings) => {
                 cmd.arg("--settings").arg(settings);
             }
@@ -775,11 +868,9 @@ fn spawn_agent_run(
     }
     cmd.arg("--permission-mode").arg("default");
     if !is_pr_push {
-        cmd.env("GIT_CONFIG_COUNT", "3");
-        for (i, prefix) in ["https://", "git@", "ssh://"].iter().enumerate() {
-            cmd.env(format!("GIT_CONFIG_KEY_{i}"), "url.blocked://alter-no-push/.pushInsteadOf");
-            cmd.env(format!("GIT_CONFIG_VALUE_{i}"), prefix);
-        }
+        cmd.env("GIT_CONFIG_COUNT", "1");
+        cmd.env("GIT_CONFIG_KEY_0", "url.blocked://alter-no-push/.pushInsteadOf");
+        cmd.env("GIT_CONFIG_VALUE_0", "");
     }
     // Safety net only: the prompt's tool budget is the real limit. A run that
     // hits this ends with what it has instead of looping.
@@ -791,7 +882,10 @@ fn spawn_agent_run(
     }
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     std::thread::spawn(move || {
-        let mut child = match spawn_browser_agent(cmd) {
+        if was_stopped(&run_id) {
+            return finish_progress(&progress, &run_id, None, Some(STOPPED_NOTE.into()));
+        }
+        let mut child = match spawn_with_prompt(cmd, full) {
             Ok(c) => c,
             Err(e) => {
                 finish_progress(&progress, &run_id, None, Some(format!("can't run claude: {e}")));
@@ -800,6 +894,9 @@ fn spawn_agent_run(
         };
         let _awake = crate::awake::job();
         running.lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.clone(), child.id());
+        if was_stopped(&run_id) {
+            kill_group(child.id());
+        }
         // Drain stderr on its own thread so a full pipe can't deadlock stdout.
         let stderr_buf = Arc::new(Mutex::new(String::new()));
         if let Some(mut err) = child.stderr.take() {
@@ -810,7 +907,6 @@ fn spawn_agent_run(
                 *sb.lock().unwrap_or_else(|e| e.into_inner()) = s;
             });
         }
-        let mut final_text = String::new();
         if let Some(out) = child.stdout.take() {
             use std::io::BufRead;
             for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
@@ -853,7 +949,6 @@ fn spawn_agent_run(
                                         let txt = item["text"].as_str().unwrap_or("");
                                         if !txt.trim().is_empty() {
                                             push_step(&progress, &run_id, txt.trim().to_string());
-                                            final_text = txt.to_string();
                                         }
                                     }
                                     "tool_use" => {
@@ -903,11 +998,8 @@ fn spawn_agent_run(
         if let Some(p) = map.get_mut(&run_id) {
             if !p.done {
                 let err = stderr_buf.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                if !final_text.trim().is_empty() {
-                    if p.steps.last().map(|s| s.as_str()) == Some(final_text.trim()) {
-                        p.steps.pop();
-                    }
-                    p.text = final_text.trim().to_string();
+                if was_stopped(&run_id) {
+                    p.error = Some(STOPPED_NOTE.into());
                 } else if !err.trim().is_empty() {
                     p.error = Some(err.trim().to_string());
                 } else {
@@ -1016,13 +1108,27 @@ pub fn bridge_set_repro_root(
     // fr-assistant Terminal launch (a fresh login shell) exports them from the
     // `repro_env` string below.
     let mut exports = String::new();
+    static BEFORE: Mutex<std::collections::BTreeMap<String, Option<std::ffi::OsString>>> = Mutex::new(std::collections::BTreeMap::new());
+    let mut before = BEFORE.lock().unwrap_or_else(|e| e.into_inner());
     let mut set = |k: &str, v: &str| {
-        if !v.is_empty() {
+        if v.is_empty() {
+            match before.remove(k) {
+                Some(Some(old)) => std::env::set_var(k, old),
+                Some(None) => std::env::remove_var(k),
+                None => {}
+            }
+        } else {
+            before.entry(k.to_string()).or_insert_with(|| std::env::var_os(k));
             std::env::set_var(k, v);
             exports.push_str(&format!("export {}='{}'\n", k, v.replace('\'', "'\\''")));
         }
     };
     set("ALTER_REPRO_ROOT", &root);
+    for ver in ["develop", "version-16", "version-15"] {
+        if !benches.contains_key(ver) {
+            set(&format!("ALTER_REPRO_{}", ver.to_uppercase().replace('-', "_")), "");
+        }
+    }
     for (ver, path) in &benches {
         if !ver.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
             continue;
@@ -1060,10 +1166,24 @@ fn gen_uuid() -> String {
     format!("{}-{}-4{}-a{}-{}", &t[0..8], &t[8..12], &t[13..16], &t[17..20], &t[20..32])
 }
 
+#[cfg(not(unix))]
+fn agent_scratchpad(_session_id: &str) -> Option<std::path::PathBuf> {
+    None
+}
+
+#[cfg(unix)]
 fn agent_scratchpad(session_id: &str) -> Option<std::path::PathBuf> {
-    let uid = std::process::Command::new("id").arg("-u").output().ok().and_then(|o| String::from_utf8(o.stdout).ok())?.trim().to_string();
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    let uid = unsafe { libc::geteuid() };
+    let top = std::path::PathBuf::from(format!("/private/tmp/claude-{uid}"));
+    let _ = std::fs::DirBuilder::new().mode(0o700).create(&top);
+    let meta = std::fs::symlink_metadata(&top).ok()?;
+    if !meta.is_dir() || meta.uid() != uid {
+        return None;
+    }
+    std::fs::set_permissions(&top, std::fs::Permissions::from_mode(0o700)).ok()?;
     let slug = agent_workdir().replace('/', "-");
-    let dir = std::path::PathBuf::from(format!("/private/tmp/claude-{uid}/{slug}/{session_id}/scratchpad"));
+    let dir = top.join(slug).join(session_id).join("scratchpad");
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
 }
@@ -1109,7 +1229,7 @@ async fn run_completion(
             _ => prompt.to_string(),
         };
         let mut cmd = crate::agent_cmd(crate::local_cli::claude_bin());
-        cmd.arg("-p").arg(&full);
+        cmd.arg("-p");
         if !conn.model.is_empty() && conn.model != "claude-code" {
             cmd.arg("--model").arg(&conn.model);
         }
@@ -1118,7 +1238,7 @@ async fn run_completion(
             if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
                 cmd.current_dir(&dir);
             }
-            cmd.arg("--allowedTools").arg(agent_allowed_tools());
+            cmd.arg("--allowedTools").arg(agent_allowed_tools(false));
             cmd.arg("--disallowedTools").arg(agent_disallowed_tools());
             cmd.arg("--permission-mode").arg("default");
         } else {
@@ -1128,7 +1248,7 @@ async fn run_completion(
         // (claude + any tool subprocess), and register the pid for /cancel.
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
-        let child = spawn_browser_agent(cmd).map_err(|e| e.to_string())?;
+        let child = spawn_with_prompt(cmd, full).map_err(|e| e.to_string())?;
         if let Some((map, id)) = reg {
             map.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), child.id());
         }
@@ -1152,25 +1272,34 @@ async fn run_completion(
             Some(s) if !s.is_empty() => format!("{s}\n\n{prompt}"),
             _ => prompt.to_string(),
         };
-        let home = codex_home("agent", &codex_rules(&agent_allowed_tools(), &agent_disallowed_tools(), true))
-            .map_err(|e| format!("can't prepare the Codex folder: {e}"))?;
         let bin = crate::local_cli::find("codex").ok_or("Codex is not installed. Install it in Alter, Settings, Connections, Codex.")?;
+        if !agent && !codex_runs_without_tools(&bin) {
+            return Err("This action runs without tools, and the installed Codex cannot do that. Update Codex, or pick another model for this action in the Alter extension settings.".into());
+        }
+        let home = if agent {
+            codex_home("agent", &codex_rules(&agent_allowed_tools(false), &agent_disallowed_tools(), true), true)
+        } else {
+            codex_home("plain", "", false)
+        }
+        .map_err(|e| format!("can't prepare the Codex folder: {e}"))?;
         let mut cmd = crate::agent_cmd(&bin);
         cmd.args(["exec", "--json", "--skip-git-repo-check", "--ephemeral"]);
         cmd.args(["-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\""]);
+        if !agent {
+            cmd.args(["-c", "features.shell_tool=false", "-c", "web_search=\"disabled\""]);
+        }
         if !conn.model.is_empty() && conn.model != "codex" {
             cmd.arg("-m").arg(&conn.model);
         }
-        cmd.arg(&full);
+        cmd.arg("-");
         cmd.env("CODEX_HOME", &home);
-        let dir = if agent { agent_workdir() } else { String::new() };
+        let dir = if agent { agent_workdir() } else { home.join("empty").to_string_lossy().into_owned() };
         if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
             cmd.current_dir(&dir);
         }
-        cmd.stdin(std::process::Stdio::null());
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
-        let child = spawn_browser_agent(cmd).map_err(|e| e.to_string())?;
+        let child = spawn_with_prompt(cmd, full).map_err(|e| e.to_string())?;
         if let Some((map, id)) = reg {
             map.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), child.id());
         }
@@ -1283,6 +1412,56 @@ mod bridge_file_tests {
         let (system, prompt) = completion_text(&req);
         assert_eq!(system, "Fix grammar");
         assert_eq!(prompt, req.prompt);
+    }
+
+    #[test]
+    fn codex_runs_keep_the_model_settings_and_drop_the_connectors() {
+        let raw = "model = \"m\"\nnotify = [\n  \"say\",\n]\nmodel_provider = \"p\"\nmcp_servers.a.command = \"x\"\ndeveloper_instructions = \"\"\"\n[mcp_servers.b]\n\"\"\"\n[mcp_servers.c]\nargs = [\n  \"y\",\n]\n[mcp_servers.c.env]\nK = \"v\"\n[model_providers.p]\nbase_url = \"u\"\n[\"plugins\".\"d@e\"]\nenabled = true\n[features]\napps = true\n[tui]\nz = 1\n";
+        let kept: toml::Table = toml::from_str("model = \"m\"\nmodel_provider = \"p\"\ndeveloper_instructions = \"[mcp_servers.b]\\n\"\n[model_providers.p]\nbase_url = \"u\"\n[tui]\nz = 1\n[features]\napps = false\n").unwrap();
+        let read = |raw: &str| toml::from_str::<toml::Table>(&codex_config(raw, &["apps"]).unwrap()).unwrap();
+        assert_eq!(read(raw), kept);
+        let odd = "notify = [\n\"say\",\n]\n  mcp_servers.x.command = \"y\"\n  plugins = { a = 1 }\n  model = \"m\"\n[ mcp_servers . z ] # note\ncommand = \"c\"\n[[hooks.Stop]]\nb = 2\n";
+        assert_eq!(read(odd), toml::from_str("model = \"m\"\nfeatures.apps = false").unwrap());
+        assert_eq!(read(""), toml::from_str("features.apps = false").unwrap());
+        assert!(codex_config("notify = [", &["apps"]).is_err());
+    }
+
+    #[test]
+    fn a_mirrored_skill_is_updated_in_place() {
+        let base = std::env::temp_dir().join(format!("alter-mirror-test-{}", gen_token()));
+        let (src, dst) = (base.join("src"), base.join("dst"));
+        std::fs::create_dir_all(src.join("scripts")).unwrap();
+        std::fs::write(src.join("SKILL.md"), "one").unwrap();
+        std::fs::write(src.join("old.md"), "old").unwrap();
+        mirror_skill(&src, &dst).unwrap();
+        let written = || std::fs::metadata(dst.join("SKILL.md")).unwrap().modified().unwrap();
+        let first = written();
+        std::fs::remove_file(src.join("old.md")).unwrap();
+        mirror_skill(&src, &dst).unwrap();
+        assert!(written() == first && dst.join("scripts").is_dir() && std::fs::symlink_metadata(dst.join("old.md")).is_err());
+        std::fs::write(src.join("SKILL.md"), "two").unwrap();
+        mirror_skill(&src, &dst).unwrap();
+        assert_eq!(std::fs::read_to_string(dst.join("SKILL.md")).unwrap(), "two");
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_feedback_file_that_does_not_parse_is_left_alone() {
+        let path = std::env::temp_dir().join(format!("alter-feedback-test-{}", gen_token())).join("pr.json");
+        change_feedback(Some(path.clone()), |items| items.push(serde_json::json!({"id": "a"}))).unwrap();
+        assert_eq!(read_feedback(&path).unwrap().len(), 1);
+        std::fs::write(&path, "[{\"id\": \"a\"},]").unwrap();
+        assert!(change_feedback(Some(path.clone()), |items| items.clear()).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[{\"id\": \"a\"},]");
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn pull_request_references_name_a_github_repository() {
+        assert!(valid_pr("frappe/frappe", "123") && valid_pr("some-org/.github", "7") && valid_pr("octocat_acme/repo", "1"));
+        for (repo, num) in [("git@example.com:x/y", "1"), ("frappe/frappe", "1; ls"), ("-R/x", "1"), ("https://example.com/x/y", "1"), ("frappe", "1"), ("a/b/c", "1"), ("frappe/..", "1")] {
+            assert!(!valid_pr(repo, num), "{repo} {num}");
+        }
     }
 
     #[test]
@@ -1424,10 +1603,12 @@ fn cors_empty(status: u16) -> tiny_http::Response<std::io::Empty> {
     tiny_http::Response::empty(status)
 }
 
+const NOT_OFFICIAL: &str = "The installed frappe-support-diagnosis skill comes from another plugin. Remove that plugin, then install Frappe Support in Alter, Settings, Customize, Plugins.";
+
 // ---- Support prompts live in the skill (prompts.json); the bridge renders them
 // so every surface (helpdesk panel, Alter chat, terminal) uses the same text.
 fn skill_dir() -> Option<std::path::PathBuf> {
-    std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".claude/skills/frappe-support-diagnosis"))
+    std::env::var_os("HOME").filter(|_| crate::plugins::trusted("frappe-support-diagnosis")).map(|h| std::path::Path::new(&h).join(".claude/skills/frappe-support-diagnosis"))
 }
 
 // Literal per-version repro bench paths for the verify prompt. The agent can't
@@ -1464,7 +1645,7 @@ fn reply_voice(fallback: &str) -> String {
 }
 
 fn load_prompts() -> Result<serde_json::Value, String> {
-    let p = skill_dir().ok_or("no HOME")?.join("prompts.json");
+    let p = skill_dir().ok_or(NOT_OFFICIAL)?.join("prompts.json");
     let raw = std::fs::read_to_string(&p).map_err(|_| "prompts.json not installed — install the support skill".to_string())?;
     serde_json::from_str(&raw).map_err(|e| format!("prompts.json invalid: {e}"))
 }
@@ -1485,19 +1666,19 @@ fn fill(t: &str, vars: &[(&str, &str)]) -> String {
     out
 }
 
-// context.py output, cached briefly so the panel card and the agent start
-// share one run instead of hitting the helpdesk twice.
+// context.py output, kept just long enough that the panel card and the agent
+// start share one run instead of hitting the helpdesk twice.
 static CTX_CACHE: std::sync::OnceLock<Mutex<std::collections::HashMap<String, (std::time::Instant, String)>>> = std::sync::OnceLock::new();
-const CTX_TTL_SECS: u64 = 600;
+const CTX_TTL_SECS: u64 = 60;
 
-fn ticket_context(ticket: &str) -> Result<String, String> {
+fn ticket_context(ticket: &str, fresh: bool) -> Result<String, String> {
     let cache = CTX_CACHE.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
     if let Some((at, json)) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(ticket) {
-        if at.elapsed().as_secs() < CTX_TTL_SECS {
+        if !fresh && at.elapsed().as_secs() < CTX_TTL_SECS {
             return Ok(json.clone());
         }
     }
-    let script = skill_dir().ok_or("no HOME")?.join("scripts/context.py");
+    let script = skill_dir().ok_or(NOT_OFFICIAL)?.join("scripts/context.py");
     if !script.is_file() {
         return Err("context script not installed".into());
     }
@@ -1531,14 +1712,13 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 return (400, "{\"error\":\"area and text are required\"}".into());
             }
             let id = gen_token();
-            let mut items = read_feedback(area);
-            items.push(serde_json::json!({
+            let item = serde_json::json!({
                 "id": id,
                 "at": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
                 "ref": v["ref"].as_str().unwrap_or("").chars().take(200).collect::<String>(),
                 "text": text,
-            }));
-            match write_feedback(area, &items) {
+            });
+            match change_feedback(feedback_path(area), |items| items.push(item)) {
                 Ok(()) => (200, serde_json::json!({ "ok": true, "id": id }).to_string()),
                 Err(e) => (500, serde_json::json!({ "error": e }).to_string()),
             }
@@ -1547,8 +1727,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             let v: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let area = v["area"].as_str().unwrap_or("");
             let id = v["id"].as_str().unwrap_or("");
-            let items: Vec<serde_json::Value> = read_feedback(area).into_iter().filter(|x| x["id"].as_str() != Some(id)).collect();
-            match write_feedback(area, &items) {
+            match change_feedback(feedback_path(area), |items| items.retain(|x| x["id"].as_str() != Some(id))) {
                 Ok(()) => (200, "{\"ok\":true}".into()),
                 Err(e) => (500, serde_json::json!({ "error": e }).to_string()),
             }
@@ -1598,7 +1777,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             let skills = std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".claude/skills")).unwrap_or_default();
             (200, serde_json::json!({
                 "configured": configured, "versions": versions, "bot": pr_bot(),
-                "support": skills.join("frappe-support-diagnosis/prompts.json").is_file(),
+                "support": skill_dir().is_some_and(|d| d.join("prompts.json").is_file()),
                 "review": skills.join("frappe-pr-review/SKILL.md").is_file(),
             }).to_string())
         }
@@ -1615,7 +1794,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             if ticket.is_empty() || !ticket.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
                 return (400, "{\"error\":\"bad ticket id\"}".into());
             }
-            match ticket_context(&ticket) {
+            match ticket_context(&ticket, true) {
                 Ok(json) => (200, json),
                 Err(e) => (500, serde_json::json!({ "error": e }).to_string()),
             }
@@ -1704,7 +1883,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 }
             }
             if !resuming && matches!(req.verb.as_str(), "summarize" | "diagnose" | "draft" | "deepen" | "followup" | "pr_reply") {
-                if let Ok(json) = ticket_context(&ticket) {
+                if let Ok(json) = ticket_context(&ticket, false) {
                     if let Ok(v) = serde_json::from_str::<serde_json::Value>(&json) {
                         if let Some(md) = v["markdown"].as_str() {
                             let header = prompts["context_header"].as_str().unwrap_or("TICKET CONTEXT:\n");
@@ -1732,7 +1911,15 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             prune_progress(&mut state.progress.lock().unwrap_or_else(|e| e.into_inner()));
             let repro_root = state.repro_root.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let max_turns = prompts["budgets"][req.verb.as_str()].as_u64().map(|n| n as u32);
-            spawn_agent_run(conn, system, prompt, run_id.clone(), mode, repro_root, state.running.clone(), state.progress.clone(), max_turns, if resuming { req.resume.clone() } else { None });
+            let push_to = if mode.as_deref() == Some("pr-push") {
+                match push_target(&req.verb, &req.issue) {
+                    Some(to) => Some(to),
+                    None => return (502, "{\"error\":\"GitHub did not say where this push should go. Check that gh is signed in with gh auth status, then try again.\"}".into()),
+                }
+            } else {
+                None
+            };
+            spawn_agent_run(conn, system, prompt, run_id.clone(), mode, repro_root, state.running.clone(), state.progress.clone(), max_turns, if resuming { req.resume.clone() } else { None }, push_to);
             let verb = match req.verb.as_str() {
                 "summarize" | "summary" => "Summarize",
                 "diagnose" => "Diagnose",
@@ -1828,7 +2015,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 let num = match pr.get("number").and_then(|n| n.as_u64()) { Some(n) => n, None => continue };
                 let full = pr.pointer("/repository/nameWithOwner").and_then(|r| r.as_str()).unwrap_or("").to_string();
                 let (owner, name) = match full.split_once('/') { Some(p) => p, None => continue };
-                let res = crate::run_within(std::process::Command::new("gh").args(["api", "graphql", "-F", &format!("o={owner}"), "-F", &format!("r={name}"), "-F", &format!("n={num}"), "-f", &format!("query={query}"), "--jq", ".data.repository.pullRequest.reviewThreads.nodes"]), CLI_SECS);
+                let res = crate::run_within(std::process::Command::new("gh").args(["api", "graphql", "-f", &format!("o={owner}"), "-f", &format!("r={name}"), "-F", &format!("n={num}"), "-f", &format!("query={query}"), "--jq", ".data.repository.pullRequest.reviewThreads.nodes"]), CLI_SECS);
                 let threads: Vec<serde_json::Value> = res.ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or_default();
                 let mut pending = Vec::new();
                 for t in threads {
@@ -1900,6 +2087,9 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Ok(r) => r,
                 Err(_) => return (400, "{\"error\":\"bad request\"}".into()),
             };
+            if !valid_pr(&req.repo, &req.num) {
+                return bad_pr();
+            }
             let me = crate::run_within(std::process::Command::new("gh").args(["api", "user", "--jq", ".login"]), CLI_SECS)
                 .ok()
                 .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -1956,6 +2146,9 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Ok(r) => r,
                 Err(_) => return (400, "{\"error\":\"bad request\"}".into()),
             };
+            if !valid_pr(&req.repo, &req.num) {
+                return bad_pr();
+            }
             // `gh pr checks` exits non-zero when checks fail/pending — capture stdout regardless.
             match crate::run_within(std::process::Command::new("gh").args(["pr", "checks", &req.num, "-R", &req.repo]), CLI_SECS)
             {
@@ -1988,6 +2181,9 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Ok(r) => r,
                 Err(e) => return (400, format!("{{\"error\":\"bad request: {e}\"}}")),
             };
+            if !valid_pr(&req.repo, &req.num) {
+                return bad_pr();
+            }
             if pr_moved(&req.repo, &req.num, &req.head) {
                 return stale_review();
             }
@@ -2067,8 +2263,8 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Ok(r) => r,
                 Err(_) => return (400, "{\"error\":\"bad request\"}".into()),
             };
-            if !req.num.chars().all(|c| c.is_ascii_digit()) || req.repo.split('/').count() != 2 {
-                return (400, "{\"error\":\"bad repo or number\"}".into());
+            if !valid_pr(&req.repo, &req.num) {
+                return bad_pr();
             }
             if pr_bot().is_empty() {
                 return (400, "{\"error\":\"no review bot configured — set one in Alter → Settings → Agents\"}".into());
@@ -2145,7 +2341,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             let run_id = req.run_id.clone().unwrap_or_else(gen_token);
             prune_progress(&mut state.progress.lock().unwrap_or_else(|e| e.into_inner()));
             let repro_root = state.repro_root.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            spawn_agent_run(conn, system, prompt, run_id.clone(), req.mode, repro_root, state.running.clone(), state.progress.clone(), None, req.resume.filter(|s| !s.is_empty()));
+            spawn_agent_run(conn, system, prompt, run_id.clone(), req.mode, repro_root, state.running.clone(), state.progress.clone(), None, req.resume.filter(|s| !s.is_empty()), None);
             if !req.label.is_empty() {
                 tag_run(&state, &run_id, req.label.clone(), req.url.clone(), req.kind.clone());
             }
@@ -2177,6 +2373,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Ok(r) => r,
                 Err(_) => return (400, "{\"error\":\"bad request\"}".into()),
             };
+            remember_stop(&req.run_id);
             let pid = state.running.lock().unwrap_or_else(|e| e.into_inner()).get(&req.run_id).copied();
             match pid {
                 Some(pid) => {
@@ -2231,7 +2428,11 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
                 c.current_dir(&dir);
             }
-            match crate::run_within(&mut c, CLI_SECS) {
+            let ran = crate::run_within(&mut c, CLI_SECS);
+            if let Some(cache) = CTX_CACHE.get() {
+                cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            }
+            match ran {
                 Ok(out) => {
                     let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
                     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
@@ -2370,19 +2571,24 @@ fn feedback_path(area: &str) -> Option<std::path::PathBuf> {
     matches!(area, "pr" | "support").then(|| alter_support_dir().join("feedback").join(format!("{area}.json")))
 }
 
-fn read_feedback(area: &str) -> Vec<serde_json::Value> {
-    feedback_path(area)
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+fn read_feedback(path: &std::path::Path) -> Result<Vec<serde_json::Value>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => serde_json::from_str(&t).map_err(|e| format!("{} is not valid JSON ({e}). Fix the file, then try again.", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("Couldn't read {}: {e}", path.display())),
+    }
 }
 
-fn write_feedback(area: &str, items: &[serde_json::Value]) -> Result<(), String> {
-    let p = feedback_path(area).ok_or("unknown area")?;
-    if let Some(d) = p.parent() {
+fn change_feedback(path: Option<std::path::PathBuf>, change: impl FnOnce(&mut Vec<serde_json::Value>)) -> Result<(), String> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let path = path.ok_or("unknown area")?;
+    let mut items = read_feedback(&path)?;
+    change(&mut items);
+    if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&p, serde_json::to_string_pretty(items).unwrap_or_default()).map_err(|e| e.to_string())
+    put(&path, &serde_json::to_string_pretty(&items).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
 fn with_lessons(system: String, prompt: &str) -> String {
@@ -2393,7 +2599,7 @@ fn with_lessons(system: String, prompt: &str) -> String {
     } else {
         return system;
     };
-    let items = read_feedback(area);
+    let items = feedback_path(area).and_then(|p| read_feedback(&p).ok()).unwrap_or_default();
     if items.is_empty() {
         return system;
     }
@@ -2437,17 +2643,63 @@ fn codex_rules(allow: &str, deny: &str, sandboxed_git: bool) -> String {
         out.push_str(&line(&p, "allow"));
     }
     let mut denies = rule_patterns(deny);
-    denies.push(vec!["git".into(), "push".into()]);
+    for sub in ["push", "config", "-c", "--config-env"] {
+        denies.push(vec!["git".into(), sub.into()]);
+    }
     for p in denies {
         out.push_str(&line(&p, "forbidden"));
     }
     out
 }
 
+fn codex_push_rules(push_to: Option<&str>) -> String {
+    let rules = codex_rules(&pr_push_allowed_tools(), "", false).replace("prefix_rule(pattern=[\"git\", \"push\"], decision=\"forbidden\")\n", "");
+    let Some((repo, branch)) = push_to.and_then(|to| to.split_once(':')).filter(|(_, branch)| !branch.is_empty()) else { return rules };
+    let exact = ["git".into(), "push".into(), format!("https://github.com/{repo}.git"), format!("HEAD:{branch}")].map(|t: String| starlark_str(&t)).join(", ");
+    rules.replace("pattern=[\"git\", \"push\"]", &format!("pattern=[{exact}]"))
+}
+
+#[cfg(unix)]
 fn link(target: &std::path::Path, at: &std::path::Path) {
-    let _ = std::fs::remove_file(at);
-    #[cfg(unix)]
-    let _ = std::os::unix::fs::symlink(target, at);
+    if std::fs::read_link(at).is_ok_and(|now| now == target) {
+        return;
+    }
+    let tmp = at.with_extension("alter-tmp");
+    let _ = std::fs::remove_file(&tmp);
+    if std::os::unix::fs::symlink(target, &tmp).and_then(|()| std::fs::rename(&tmp, at)).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+#[cfg(not(unix))]
+fn link(target: &std::path::Path, at: &std::path::Path) {
+    if target.is_dir() {
+        let _ = crate::plugins::copy(target, at);
+    } else if std::fs::copy(target, at).is_err() {
+        let _ = std::fs::remove_file(at);
+    }
+}
+
+static CODEX_HOMES: Mutex<()> = Mutex::new(());
+
+fn put(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) && std::fs::read_to_string(path).is_ok_and(|now| now == text) {
+        return Ok(());
+    }
+    let tmp = path.with_extension("alter-tmp");
+    let _ = std::fs::remove_file(&tmp);
+    write_private(&tmp, text.as_bytes())?;
+    std::fs::rename(&tmp, path)
+}
+
+fn keep_only(dir: &std::path::Path, names: &std::collections::HashSet<std::ffi::OsString>) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name();
+        if names.contains(&name) || name.to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let _ = if e.file_type().is_ok_and(|t| t.is_dir()) { std::fs::remove_dir_all(e.path()) } else { std::fs::remove_file(e.path()) };
+    }
 }
 
 fn sync_codex_auth(home: &std::path::Path, real: &std::path::Path) {
@@ -2455,7 +2707,7 @@ fn sync_codex_auth(home: &std::path::Path, real: &std::path::Path) {
     let is_link = std::fs::symlink_metadata(&ours).map(|m| m.file_type().is_symlink()).unwrap_or(false);
     if !is_link && ours.is_file() {
         let newer = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-        if newer(&ours) > newer(&real.join("auth.json")) {
+        if newer(&real.join("auth.json")).is_some_and(|theirs| newer(&ours) > Some(theirs)) {
             let tmp = real.join("auth.json.alter-tmp");
             if std::fs::copy(&ours, &tmp).is_ok() {
                 let _ = std::fs::rename(&tmp, real.join("auth.json"));
@@ -2465,31 +2717,58 @@ fn sync_codex_auth(home: &std::path::Path, real: &std::path::Path) {
     link(&real.join("auth.json"), &ours);
 }
 
-fn codex_home(mode: &str, rules: &str) -> std::io::Result<std::path::PathBuf> {
+fn codex_runs_without_tools(bin: &std::path::Path) -> bool {
+    crate::run_within(crate::agent_cmd(bin).args(["features", "list"]), CLI_SECS)
+        .is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).lines().any(|l| l.split_whitespace().next() == Some("shell_tool")))
+}
+
+fn codex_config(raw: &str, off: &[&str]) -> std::io::Result<String> {
+    let bad = |what: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, format!("your Codex config.toml is not valid: {what}"));
+    let mut config: toml::Table = toml::from_str(raw).map_err(|e| bad(e.message()))?;
+    config.retain(|key, _| !["mcp_servers", "plugins", "marketplaces", "apps", "hooks", "notify", "projects"].contains(&key));
+    config.insert("features".into(), toml::Table::from_iter(off.iter().map(|f| (f.to_string(), false.into()))).into());
+    toml::to_string(&config).map_err(|e| bad(&e.to_string()))
+}
+
+fn codex_home(mode: &str, rules: &str, with_skills: bool) -> std::io::Result<std::path::PathBuf> {
     let user_home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
     let real = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| user_home.join(".codex"));
     let home = alter_support_dir().join("codex").join(mode);
+    let _lock = CODEX_HOMES.lock().unwrap_or_else(|e| e.into_inner());
     std::fs::create_dir_all(home.join("rules"))?;
-    std::fs::write(home.join("rules/alter.rules"), rules)?;
-    sync_codex_auth(&home, &real);
-    if real.join("config.toml").is_file() {
-        link(&real.join("config.toml"), &home.join("config.toml"));
+    put(&home.join("rules/alter.rules"), rules)?;
+    #[cfg(unix)]
+    if mode == "auto" {
+        let sessions = home.with_file_name("agent").join("sessions");
+        std::fs::create_dir_all(&sessions)?;
+        link(&sessions, &home.join("sessions"));
     }
+    sync_codex_auth(&home, &real);
+    let off: &[&str] = if with_skills { &["apps", "plugins"] } else { &["apps", "plugins", "view_image", "image_generation"] };
+    let config = codex_config(&std::fs::read_to_string(real.join("config.toml")).unwrap_or_default(), off)?;
+    put(&home.join("config.toml"), &config)?;
     let skills = home.join("skills");
-    let _ = std::fs::remove_dir_all(&skills);
     std::fs::create_dir_all(&skills)?;
+    let mut kept = std::collections::HashSet::new();
+    if !with_skills {
+        keep_only(&skills, &kept);
+        std::fs::create_dir_all(home.join("empty"))?;
+        return Ok(home);
+    }
     for src in [user_home.join(".claude/skills"), real.join("skills"), alter_skills_dir()] {
         if let Ok(rd) = std::fs::read_dir(&src) {
             for e in rd.flatten() {
                 let name = e.file_name();
                 let path = e.path();
-                if name.to_string_lossy().starts_with('.') || !path.join("SKILL.md").is_file() || skills.join(&name).exists() {
+                if name.to_string_lossy().starts_with('.') || !path.join("SKILL.md").is_file() || kept.contains(&name) {
                     continue;
                 }
                 let _ = mirror_skill(&path, &skills.join(&name));
+                kept.insert(name);
             }
         }
     }
+    keep_only(&skills, &kept);
     Ok(home)
 }
 
@@ -2508,14 +2787,17 @@ fn quote_frontmatter(raw: &str) -> String {
 
 fn mirror_skill(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;
+    let mut kept = std::collections::HashSet::new();
     for e in std::fs::read_dir(src)?.flatten() {
         let name = e.file_name();
         if name == "SKILL.md" {
-            std::fs::write(dst.join("SKILL.md"), quote_frontmatter(&std::fs::read_to_string(e.path())?))?;
+            put(&dst.join("SKILL.md"), &quote_frontmatter(&std::fs::read_to_string(e.path())?))?;
         } else {
             link(&e.path(), &dst.join(&name));
         }
+        kept.insert(name);
     }
+    keep_only(dst, &kept);
     Ok(())
 }
 
@@ -2553,21 +2835,23 @@ fn spawn_codex_run(
     running: Arc<Mutex<std::collections::HashMap<String, u32>>>,
     progress: Arc<Mutex<std::collections::HashMap<String, AgentProgress>>>,
     resume: Option<String>,
+    push_to: Option<String>,
 ) {
     progress.lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.clone(), AgentProgress::default());
     let mode_name = match mode.as_deref() {
         Some("pr") => "pr",
         Some("pr-push") => "pr-push",
         Some("verify") => "verify",
+        Some("auto") => "auto",
         _ => "agent",
     };
     let (rules, sandbox) = match mode_name {
         "pr" => (codex_rules(&pr_allowed_tools(), &pr_disallowed_tools(), false), "workspace-write"),
-        "pr-push" => (codex_rules(&pr_push_allowed_tools(), "", false).replace("prefix_rule(pattern=[\"git\", \"push\"], decision=\"forbidden\")\n", ""), "read-only"),
+        "pr-push" => (codex_push_rules(push_to.as_deref()), "read-only"),
         "verify" => (codex_rules(&verify_allowed_tools(), "", false), "read-only"),
-        _ => (codex_rules(&agent_allowed_tools(), &agent_disallowed_tools(), true), "read-only"),
+        _ => (codex_rules(&agent_allowed_tools(mode_name == "auto"), &agent_disallowed_tools(), true), "read-only"),
     };
-    let home = match codex_home(mode_name, &rules) {
+    let home = match codex_home(mode_name, &rules, true) {
         Ok(h) => h,
         Err(e) => return finish_progress(&progress, &run_id, None, Some(format!("can't prepare the Codex folder: {e}"))),
     };
@@ -2575,7 +2859,9 @@ fn spawn_codex_run(
         return finish_progress(&progress, &run_id, None, Some("Codex is not installed. Install it in Alter, Settings, Connections, Codex.".into()));
     };
     let resuming = resume.as_ref().filter(|s| !s.is_empty()).cloned();
-    let note = if sandbox == "read-only" {
+    let note = if mode_name == "auto" {
+        "\n\nYou cannot create or edit files in this run."
+    } else if sandbox == "read-only" {
         "\n\nYou cannot create or edit files in this run. Pipe any script to the repro helper on stdin with `-` instead of writing a file."
     } else {
         ""
@@ -2597,17 +2883,12 @@ fn spawn_codex_run(
     cmd.arg("-c").arg("approval_policy=\"never\"");
     cmd.arg("-c").arg("model_reasoning_effort=\"medium\"");
     if mode_name != "pr-push" {
-        let keys: Vec<String> = ["https://", "git@", "ssh://"]
-            .iter()
-            .enumerate()
-            .map(|(i, p)| format!("GIT_CONFIG_KEY_{i}=\"url.blocked://alter-no-push/.pushInsteadOf\",GIT_CONFIG_VALUE_{i}=\"{p}\""))
-            .collect();
-        cmd.arg("-c").arg(format!("shell_environment_policy.set={{GIT_CONFIG_COUNT=\"3\",{}}}", keys.join(",")));
+        cmd.arg("-c").arg("shell_environment_policy.set={GIT_CONFIG_COUNT=\"1\",GIT_CONFIG_KEY_0=\"url.blocked://alter-no-push/.pushInsteadOf\",GIT_CONFIG_VALUE_0=\"\"}");
     }
     if !conn.model.is_empty() && conn.model != "codex" {
         cmd.arg("-m").arg(&conn.model);
     }
-    cmd.arg(&full);
+    cmd.arg("-");
     cmd.env("CODEX_HOME", &home);
     if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
         cmd.current_dir(&dir);
@@ -2615,9 +2896,12 @@ fn spawn_codex_run(
     if !repro_root.is_empty() {
         cmd.env("ALTER_REPRO_ROOT", &repro_root);
     }
-    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     std::thread::spawn(move || {
-        let mut child = match spawn_browser_agent(cmd) {
+        if was_stopped(&run_id) {
+            return finish_progress(&progress, &run_id, None, Some(STOPPED_NOTE.into()));
+        }
+        let mut child = match spawn_with_prompt(cmd, full) {
             Ok(c) => c,
             Err(e) => {
                 finish_progress(&progress, &run_id, None, Some(format!("can't run codex: {e}")));
@@ -2626,6 +2910,9 @@ fn spawn_codex_run(
         };
         let _awake = crate::awake::job();
         running.lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.clone(), child.id());
+        if was_stopped(&run_id) {
+            kill_group(child.id());
+        }
         let stderr_buf = Arc::new(Mutex::new(String::new()));
         if let Some(mut err) = child.stderr.take() {
             let sb = stderr_buf.clone();
@@ -2702,17 +2989,16 @@ fn spawn_codex_run(
         running.lock().unwrap_or_else(|e| e.into_inner()).remove(&run_id);
         let user_home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
         let real = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| user_home.join(".codex"));
+        let lock = CODEX_HOMES.lock().unwrap_or_else(|e| e.into_inner());
         sync_codex_auth(&home, &real);
+        drop(lock);
         let mut map = progress.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(p) = map.get_mut(&run_id) {
             if !p.done {
                 let err = stderr_buf.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let tail = err.lines().filter(|l| !l.contains("models_manager") && !l.trim().is_empty() && !l.starts_with("Reading additional input")).last().unwrap_or("").to_string();
-                if !final_text.is_empty() {
-                    if p.steps.last().map(|s| s.as_str()) == Some(final_text.as_str()) {
-                        p.steps.pop();
-                    }
-                    p.text = final_text;
+                if was_stopped(&run_id) {
+                    p.error = Some(STOPPED_NOTE.into());
                 } else {
                     let m = [last_error, tail].into_iter().find(|s| !s.trim().is_empty()).unwrap_or_else(|| "Codex stopped without an answer (it may have been stopped).".into());
                     p.error = Some(crate::local_cli::signin_hint(&m).unwrap_or(m));

@@ -1410,6 +1410,15 @@ fn keep_awake(on: bool) {
     awake::refresh();
 }
 
+fn feed_prompt(child: &mut tokio::process::Child, prompt: String) {
+    if let Some(mut stdin) = child.stdin.take() {
+        tokio::spawn(async move {
+            use tokio::io::AsyncWriteExt;
+            let _ = stdin.write_all(prompt.as_bytes()).await;
+        });
+    }
+}
+
 // Generate a short chat title via a cheap Claude Code (haiku) call.
 #[tauri::command]
 async fn claude_title(text: String, alter_profile: Option<bool>) -> Result<String, String> {
@@ -1419,17 +1428,17 @@ async fn claude_title(text: String, alter_profile: Option<bool>) -> Result<Strin
     );
     let mut cmd = agent_cmd(crate::local_cli::claude_bin());
     local_cli::apply_profile(&mut cmd, alter_profile.unwrap_or(false), "")?;
-    let child = tokio::process::Command::from(own_group(cmd))
+    let mut child = tokio::process::Command::from(own_group(cmd))
         .arg("-p")
-        .arg(&prompt)
         .arg("--model")
         .arg("haiku")
-        .stdin(std::process::Stdio::null())
+        .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true)
         .spawn()
         .map_err(|e| e.to_string())?;
+    feed_prompt(&mut child, prompt);
     if let Some(pid) = child.id() {
         children::track(pid);
     }
@@ -1463,15 +1472,16 @@ async fn complete_once(
         let mut command = agent_cmd(crate::local_cli::claude_bin());
         local_cli::apply_profile(&mut command, alter_profile.unwrap_or(false), &api_key)?;
         let mut cmd = tokio::process::Command::from(own_group(command));
-        cmd.kill_on_drop(true).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        cmd.kill_on_drop(true).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
         if !api_key.is_empty() {
             cmd.env("ANTHROPIC_API_KEY", &api_key);
         }
-        cmd.arg("-p").arg(&full);
+        cmd.arg("-p");
         if !model.is_empty() && model != "claude-code" {
             cmd.arg("--model").arg(&model);
         }
-        let child = cmd.spawn().map_err(|e| e.to_string())?;
+        let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+        feed_prompt(&mut child, full);
         if let Some(pid) = child.id() {
             children::track(pid);
         }

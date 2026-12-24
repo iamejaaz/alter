@@ -4,7 +4,7 @@
 
 The desktop app runs a small HTTP server on `127.0.0.1:8765` (`src-tauri/src/bridge.rs`). Any local client holding the pairing token can use the bridge. The extension worker checks the sending page before making authenticated requests and rejects redirects.
 
-Ordinary web pages have the grammar action. GitHub and the configured helpdesk have their respective panel actions. Panel buttons and keyboard shortcuts ignore synthetic events dispatched by page scripts. Page summaries and grammar checks keep page text literal, with no expansion of local paths or review feedback. Claude Code runs those actions without tools or configured MCP servers.
+Ordinary web pages have the grammar action. GitHub and the configured helpdesk have their respective panel actions. Panel buttons and keyboard shortcuts ignore synthetic events dispatched by page scripts. Page summaries and grammar checks keep page text literal, with no expansion of local paths or review feedback. Claude Code and Codex run those actions without tools, skills or configured MCP servers. A Codex version that cannot run without its shell tool is refused for them, with a message to update Codex or pick another model.
 
 On Unix, Alter creates the token, pasted screenshots and Terminal handoff scripts with owner-only permissions. Existing token permissions are repaired on startup. The Terminal script removes itself before it exports the repro environment. Alter removes a failed handoff or a script that has not started after one minute.
 
@@ -61,7 +61,7 @@ GitHub pull requests get **Review with Alter**. Helpdesk tickets get **Summarize
 - streams the agent's steps, folded away once the run finishes, with a toggle to open them
 - can be dragged by its header and resized from any edge or corner, the size and position are remembered per site, double click the header to reset
 - takes follow up questions while a run is going: the message queues, **Send now** interrupts the run and continues it after answering
-- shows **Copy**, **Report a mistake** (thumbs down), minimise and close in the header. A mistake you report is saved in `feedback/pr.json` or `feedback/support.json` in the app data folder, and the last 20 go into every later PR review or ticket diagnosis as corrections to learn the general lesson from. **Undo** right after saving removes it, and you can edit the file by hand
+- shows **Copy**, **Report a mistake** (thumbs down), minimise and close in the header. A mistake you report is saved in `feedback/pr.json` or `feedback/support.json` in the app data folder, and the last 20 go into every later PR review or ticket diagnosis as corrections to learn the general lesson from. **Undo** right after saving removes it, and you can edit the file by hand. If an edit leaves it unreadable, Alter says so and saves nothing until you fix it
 
 PR panel extras: **Copy**, **Preview comments** and **Post review** (the preview is the confirmation: one click on Comment, Request changes or Post as the bot posts what the cards show, and the note under the buttons names the PR), **Fix this PR** (hidden when the verdict is READY) and **Push to PR**, **Verify on bench** (always shown; with no repro bench set it says where to set one), **Continue in Alter** (opens an Alter chat carrying the review and the follow-ups). A follow-up that asks to verify, reproduce, or run something on the bench or console runs on the repro bench with the Verify on bench permissions.
 

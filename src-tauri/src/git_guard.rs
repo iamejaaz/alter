@@ -7,6 +7,10 @@ const READS: &[&str] = &[
     "merge-base", "describe", "shortlog", "name-rev", "for-each-ref", "show-ref", "diff-tree", "whatchanged",
     "branch", "tag", "remote", "version",
 ];
+const WORK: &[&str] = &[
+    "fetch", "pull", "checkout", "switch", "add", "commit", "restore", "stash", "reset", "merge", "rebase", "cherry-pick",
+    "revert", "apply", "am", "rm", "mv", "clean", "ls-remote", "range-diff", "format-patch", "check-ignore",
+];
 const BAD_ARGS: &[&str] = &[
     "--output", "--ext-diff", "--no-index", "--open-files-in-pager", "--exec", "--upload-pack", "--receive-pack",
     "--textconv", "--paginate", "--contents",
@@ -14,6 +18,11 @@ const BAD_ARGS: &[&str] = &[
 const BRANCH_WRITES: &[&str] = &[
     "-d", "-D", "-m", "-M", "-c", "-C", "-f", "-u", "--delete", "--move", "--copy", "--force", "--set-upstream-to",
     "--unset-upstream", "--edit-description", "--track", "--no-track", "--create-reflog",
+];
+
+const WRAPPERS: &[&str] = &[
+    "timeout", "gtimeout", "time", "nice", "stdbuf", "nohup", "command", "builtin", "noglob", "nocorrect", "env", "exec", "eval", "xargs", "sudo",
+    "setsid", "ionice", "caffeinate", "coproc", "!", "if", "then", "elif", "else", "while", "until", "do",
 ];
 
 fn segments(command: &str) -> Result<Vec<Vec<String>>, String> {
@@ -46,12 +55,16 @@ fn segments(command: &str) -> Result<Vec<Vec<String>>, String> {
                     match chars.next() {
                         Some('"') => break,
                         Some('$') | Some('`') => return Err("a shell expansion".into()),
-                        Some('\\') => word.push(chars.next().ok_or("an unclosed quote")?),
+                        Some('\\') => word.extend(Some(chars.next().ok_or("an unclosed quote")?).filter(|c| *c != '\n')),
                         Some(c) => word.push(c),
                         None => return Err("an unclosed quote".into()),
                     }
                 }
             }
+            '\\' if chars.peek() == Some(&'\n') => {
+                chars.next();
+            }
+            '#' if !open => while chars.next_if(|c| *c != '\n').is_some() {},
             '\\' => {
                 open = true;
                 word.push(chars.next().ok_or("a trailing backslash")?);
@@ -68,12 +81,15 @@ fn segments(command: &str) -> Result<Vec<Vec<String>>, String> {
                 for _ in 0..if rest.starts_with("&1") { 2 } else { 9 } {
                     chars.next();
                 }
+                if chars.peek().is_some_and(|c| !matches!(c, ' ' | '\t' | '\n' | ';' | '|' | '&')) {
+                    return Err("a redirect to a file".into());
+                }
             }
             ';' | '|' | '&' | '\n' => {
                 flush(&mut word, &mut open, &mut words);
                 all.push(std::mem::take(&mut words));
             }
-            c if c.is_whitespace() => flush(&mut word, &mut open, &mut words),
+            ' ' | '\t' => flush(&mut word, &mut open, &mut words),
             c => {
                 open = true;
                 word.push(c);
@@ -89,7 +105,7 @@ fn is_git(word: &str) -> bool {
     word == "git" || word.ends_with("/git")
 }
 
-fn read_only(args: &[String]) -> Result<(), String> {
+fn allowed(args: &[String], mode: &str) -> Result<(), String> {
     let mut i = 0;
     while i < args.len() && args[i].starts_with('-') {
         match args[i].as_str() {
@@ -99,7 +115,10 @@ fn read_only(args: &[String]) -> Result<(), String> {
         }
     }
     let Some(sub) = args.get(i) else { return Ok(()) };
-    if !READS.contains(&sub.as_str()) {
+    let work = mode == "work";
+    let push = mode.strip_prefix("push");
+    let extra: &[&str] = if work { WORK } else if push.is_some() { &["push", "switch"] } else { &[] };
+    if !READS.contains(&sub.as_str()) && !extra.contains(&sub.as_str()) {
         return Err(format!("git {sub}"));
     }
     let rest = &args[i + 1..];
@@ -107,6 +126,8 @@ fn read_only(args: &[String]) -> Result<(), String> {
         return Err(format!("the option {bad}"));
     }
     match sub.as_str() {
+        "push" => return push_ok(rest, push.unwrap_or_default().trim_start_matches('=')),
+        "branch" | "tag" if work => {}
         "branch" => {
             let lists = rest.iter().any(|a| ["--list", "-l", "-a", "-r", "-v", "-vv", "--show-current", "--all", "--remotes", "--contains", "--merged", "--no-merged"].contains(&a.as_str()));
             if rest.iter().any(|a| BRANCH_WRITES.contains(&a.as_str())) || (!rest.is_empty() && !lists) {
@@ -131,7 +152,41 @@ fn read_only(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+fn push_ok(rest: &[String], target: &str) -> Result<(), String> {
+    let (flags, words): (Vec<&String>, Vec<&String>) = rest.iter().partition(|a| a.starts_with('-'));
+    if let Some(flag) = flags.iter().find(|f| !["-u", "--set-upstream", "-v", "--verbose", "-q", "--quiet", "--progress", "--porcelain"].contains(&f.as_str())) {
+        return Err(format!("the push option {flag}"));
+    }
+    let [dest, spec] = words[..] else { return Err("a push that does not name one destination and one branch".into()) };
+    let (src, dst) = spec.split_once(':').unwrap_or((spec.as_str(), spec.as_str()));
+    if src.is_empty() || dst.is_empty() || src.starts_with('+') || dst.contains(':') {
+        return Err("a forced or deleting push".into());
+    }
+    let part = |p: &str| !matches!(p, "" | "." | "..") && p.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+    let repo = dest
+        .strip_prefix("https://github.com/")
+        .map(|r| r.strip_suffix('/').unwrap_or(r))
+        .and_then(|r| r.strip_suffix(".git").unwrap_or(r).split_once('/'))
+        .filter(|(owner, name)| part(owner) && part(name));
+    let fits = match (repo, target.split_once(':')) {
+        (Some((owner, name)), Some((want, branch))) => {
+            let (want_owner, want_name) = want.split_once('/').unwrap_or((want, ""));
+            owner.eq_ignore_ascii_case(want_owner)
+                && (want_name.is_empty() || name.eq_ignore_ascii_case(want_name))
+                && (branch.is_empty() || dst == branch || dst.strip_prefix("refs/heads/") == Some(branch))
+        }
+        (Some(_), None) => true,
+        (None, None) => dest.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
+        (None, Some(_)) => false,
+    };
+    if fits { Ok(()) } else { Err("a push to any other place or branch".into()) }
+}
+
 pub fn check(command: &str) -> Result<(), String> {
+    check_as(command, "")
+}
+
+pub fn check_as(command: &str, mode: &str) -> Result<(), String> {
     if !command.split(|c: char| !(c.is_alphanumeric() || c == '/' || c == '_' || c == '-' || c == '.')).any(is_git) {
         return Ok(());
     }
@@ -139,7 +194,8 @@ pub fn check(command: &str) -> Result<(), String> {
         let first = words.iter().position(|w| !(w.contains('=') && !w.starts_with('-') && !w.starts_with('/')));
         let Some(first) = first else { continue };
         if !is_git(&words[first]) {
-            if words[first + 1..].iter().any(|w| is_git(w)) {
+            let wrapper = words[first].rsplit('/').next().is_some_and(|w| WRAPPERS.contains(&w));
+            if (mode != "work" || wrapper) && words[first + 1..].iter().any(|w| is_git(w)) {
                 return Err("git started through another command".into());
             }
             continue;
@@ -147,7 +203,7 @@ pub fn check(command: &str) -> Result<(), String> {
         if first > 0 {
             return Err("a variable set before git".into());
         }
-        read_only(&words[1..])?;
+        allowed(&words[1..], mode)?;
     }
     Ok(())
 }
@@ -158,22 +214,103 @@ pub fn run() {
     let command = serde_json::from_str::<serde_json::Value>(&input)
         .ok()
         .and_then(|v| v["tool_input"]["command"].as_str().map(str::to_string));
+    let mode = std::env::args().nth(2).unwrap_or_default();
     let verdict = match command {
-        Some(command) => check(&command),
+        Some(command) => check_as(&command, &mode),
         None => Err("a tool call this run cannot check".into()),
     };
     if let Err(what) = verdict {
+        let reason = match mode.as_str() {
+            "" => format!("This run is read only. It does not allow {what}. Use plain git read commands such as git -C <folder> show, log, diff, blame or grep."),
+            m if m.starts_with("push") => {
+                let (repo, branch) = m.strip_prefix("push=").and_then(|to| to.split_once(':')).filter(|(_, branch)| !branch.is_empty()).unwrap_or(("<owner>/<repo>", "<branch>"));
+                format!("This step only pushes the prepared commit to its own branch on GitHub. It does not allow {what}. Use git push https://github.com/{repo}.git HEAD:{branch} with no other option.")
+            }
+            _ => format!("This run does not push or change git settings. It does not allow {what}. Use plain git commands such as git -C <folder> fetch, switch, add or commit."),
+        };
         println!("{}", serde_json::json!({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
-            "permissionDecisionReason": format!("This run is read only. It does not allow {what}. Use plain git read commands such as git -C <folder> show, log, diff, blame or grep."),
+            "permissionDecisionReason": reason,
         }}));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::check;
+    use super::{check, check_as};
+
+    #[test]
+    fn the_push_step_only_pushes_one_branch_to_its_own_place() {
+        let exact = "push=someone/frappe:fix-thing";
+        for (ok, mode) in [
+            ("cd apps/frappe && git push https://github.com/Someone/frappe.git HEAD:fix-thing", exact),
+            ("git -C apps/frappe push -u https://github.com/me/frappe.git HEAD:new-branch && git -C apps/frappe switch develop", "push=me/:"),
+            ("git push origin fix-thing", "push"),
+            ("git log -2 --oneline; git branch --show-current", exact),
+        ] {
+            assert_eq!(check_as(ok, mode), Ok(()), "{ok}");
+        }
+        for (bad, mode) in [
+            ("git push --force https://github.com/someone/frappe.git HEAD:fix-thing", exact),
+            ("git push https://github.com/someone/frappe.git +HEAD:fix-thing", exact),
+            ("git push https://github.com/someone/frappe.git HEAD:develop", exact),
+            ("git push https://github.com/other/frappe.git HEAD:fix-thing", exact),
+            ("git push origin HEAD:fix-thing", exact),
+            ("git push https://github.com/someone/frappe.git :fix-thing", exact),
+            ("git push https://example.com/x/y.git HEAD:fix-thing", "push"),
+            ("git push https://github.com/other/frappe.git HEAD:x", "push=me/:"),
+            ("git push https://github.com/me/../other/frappe.git HEAD:develop", "push=me/:"),
+            ("git push https://github.com/me/.. HEAD:develop", "push=me/:"),
+            ("git push https://github.com/me/%2e%2e/other HEAD:develop", "push=me/:"),
+            ("git push https://github.com/me/%2e%2e HEAD:develop", "push=me/:"),
+            ("git push https://github.com/me2/frappe.git HEAD:develop", "push=me/:"),
+            ("timeout 60 git push --force origin HEAD:develop", exact),
+            ("nohup git push https://github.com/other/frappe.git HEAD:x", "push=me/:"),
+            ("git push origin --all", "push"),
+            ("git push origin a b", "push"),
+            ("git branch -D develop", "push"),
+            ("git -c remote.origin.pushurl=https://example.com/x.git push origin x", "push"),
+            ("git commit -m x", "push"),
+        ] {
+            assert!(check_as(bad, mode).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn work_runs_commit_but_do_not_push_or_change_settings() {
+        for ok in [
+            "git -C apps/frappe fetch --no-tags upstream pull/12/head && git -C apps/frappe switch -C pr-12 FETCH_HEAD",
+            "cd apps/frappe && git add frappe/app.py && git commit -m 'fix: push guard'",
+            "git -C apps/frappe branch fix-thing; git -C apps/frappe remote -v",
+            "grep -rn git apps/frappe/README.md",
+            "# don't push\ngit -C apps/frappe commit \\\n  -m 'fix #12'",
+            "timeout 60 bench --site test.local migrate; cd ~/src/git && ls",
+        ] {
+            assert_eq!(check_as(ok, "work"), Ok(()), "{ok}");
+        }
+        for bad in [
+            "git push origin HEAD",
+            "git -C apps/frappe push https://example.com/x.git HEAD:main",
+            "git -C . -c url.ssh://git@example.com/.pushInsteadOf=zz: push zz:o/r HEAD:x",
+            "git -C apps/frappe config remote.origin.pushurl https://example.com/x.git",
+            "git -C apps/frappe remote set-url --push origin https://example.com/x.git",
+            "GIT_CONFIG_COUNT=0 git -C apps/frappe fetch",
+            "git -C apps/frappe p",
+            "# don't\ngit -C apps/frappe push origin HEAD:x # isn't",
+            "ls 2>&1#; git -C apps/frappe push origin HEAD:x",
+            "ls x\r#; git -C apps/frappe push origin HEAD:x",
+            "true && \\\ngit -C apps/frappe push origin HEAD:x",
+            "timeout 60 git -C apps/frappe push origin HEAD:x",
+            "timeout -k 5 60 git -C apps/frappe config remote.origin.pushurl https://example.com/x.git",
+            "nohup git -C apps/frappe push origin HEAD:x",
+            "echo origin | xargs git -C apps/frappe push",
+            "if true; then git -C apps/frappe push origin HEAD:x; fi",
+            "git -C apps/frappe fetch --upload-pack=sh origin",
+        ] {
+            assert!(check_as(bad, "work").is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn reads_pass_and_writes_or_code_do_not() {
