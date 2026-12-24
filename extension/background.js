@@ -480,8 +480,12 @@ async function autoReviewTick() {
     const key = `${pr.owner}/${pr.repo}#${pr.num}`;
     const runs = await readStore("pr_active_runs");
     const store = await readStore(AUTO_STORE);
-    if (runs[key] || Date.parse(pr.updated) < (autoReviewSince || 0)) continue;
+    if (Date.parse(pr.updated) < (autoReviewSince || 0)) continue;
     if (store[key] && (store[key].updated || 0) >= Date.parse(pr.updated)) continue;
+    if (runs[key]) {
+      const live = await bridge("/agent-poll", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ runId: runs[key].runId }) });
+      if (!live.ok || !live.body.done) continue;
+    }
     const chk = await bridge("/pr-reviewed", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo: `${pr.owner}/${pr.repo}`, num: String(pr.num) }) });
     if (!chk.ok) continue;
     const already = store[key] && store[key].runId && store[key].lastRequest === chk.body.lastRequest;
