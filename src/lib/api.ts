@@ -126,9 +126,10 @@ export function sinceSummary(messages: Message[]): { summary?: string; rest: Mes
   let at = messages.length - 1;
   while (at >= 0 && !messages[at].summary) at--;
   if (at < 0) return { rest: messages };
-  const { summary = "", facts } = messages[at];
+  const { summary = "", facts = [], factsRoom = Infinity } = messages[at];
+  const shown = fitFacts(facts, factsRoom);
   const [prose, ...state] = summary.split("\n\n" + stateHeading);
-  const list = facts?.length ? `\n\n${factsHeading}\n${facts.map(fact => `- ${fact}`).join("\n")}` : "";
+  const list = shown.length ? `\n\n${factsHeading}\n${shown.map(fact => `- ${fact}`).join("\n")}` : "";
   return { summary: [prose + list, ...state].join("\n\n" + stateHeading), rest: messages.slice(at + 1) };
 }
 
@@ -310,15 +311,19 @@ const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/g
 
 const repeats = (older: string[], newer: string[]) => newer.reduce((at, word) => word === older[at] ? at + 1 : at, 0) === older.length;
 
-export function keepFacts(facts: string[], messages: Message[], room = 40_000): string[] {
+function fitFacts(facts: string[], room: number): string[] {
+  let over = facts.reduce((n, fact) => n + fact.length + 3, -room);
+  const dropped = new Set([...facts].sort((a, b) => b.length - a.length).filter(fact => over > 0 && (over -= fact.length + 3, true)));
+  return facts.filter(fact => !dropped.has(fact));
+}
+
+export function keepFacts(facts: string[], messages: Message[]): string[] {
   const kept = (messages.filter(m => m.summary).pop()?.facts ?? []).map(fact => ({ fact, words: wordsOf(fact) }));
   for (const fact of facts) {
     const words = wordsOf(fact);
     kept.splice(0, kept.length, ...kept.filter(k => !repeats(k.words, words)), { fact, words });
   }
-  let over = kept.reduce((n, k) => n + k.fact.length + 3, -room);
-  const dropped = new Set([...kept].sort((a, b) => b.fact.length - a.fact.length).filter(k => over > 0 && (over -= k.fact.length + 3, true)));
-  return kept.filter(k => !dropped.has(k)).map(k => k.fact);
+  return fitFacts(kept.map(k => k.fact), 40_000);
 }
 
 export const withoutTaskState = (messages: Message[]) =>

@@ -2572,9 +2572,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const { prose, facts } = written ? splitFacts(written) : { prose: transcriptOf(withoutTaskState(conv.messages.slice(0, -1)), limit / 8), facts: [] };
           const summary = summaryMessage(prose, [], taskState(conv, undefined, Math.min(20_000, limit / 12)));
           const left = room / 2 - textSize([...buildHistory([summary], useTools), ...payload.slice(cut).filter(m => !asked.includes(m))]) - 100;
-          summary.facts = keepFacts(facts, conv.messages, Math.min(40_000, limit / 5, left));
+          summary.facts = keepFacts(facts, conv.messages);
+          summary.factsRoom = limit / 5;
           const kept = payload[cut]?.tool_calls ? payload.slice(cut).filter(m => m.tool_calls).length : 0;
-          payload.splice(1, cut - 1, ...buildHistory([summary], useTools), ...older.filter(m => asked.includes(m)));
+          payload.splice(1, cut - 1, ...buildHistory([{ ...summary, factsRoom: Math.min(limit / 5, left) }], useTools), ...older.filter(m => asked.includes(m)));
           updateConversation(convId!, c => {
             const starts = c.messages.flatMap((m, i) => (kept ? m.tool_calls?.length && m.toolResults?.length : m.role === "user") ? [i] : []);
             let at = starts[starts.length - (kept || 1)];

@@ -186,6 +186,13 @@ test("search_chat reads attached files, quotes, long lines and other scripts", (
   assert.match(searchChat([user("Go"), step("登录服务的端口是 8123")], "登录服务端口"), /8123/);
 });
 
+test("facts without room in one summary are shown again in the next one", () => {
+  const facts = ["port 8123", "id 77"];
+  const tight = { ...assistant(""), summary: "Goal", facts, factsRoom: -10 };
+  assert.doesNotMatch(buildHistory([tight], true)[0].content, /8123|77/);
+  assert.match(buildHistory([{ ...assistant(""), summary: "Goal", facts: keepFacts(["pid 9"], [tight]) }], true)[0].content, /- port 8123\n- id 77\n- pid 9/);
+});
+
 test("facts with the same words in another order are both kept, a repeated one is not", () => {
   const facts = ["worker is 10.0.0.1", "worker is 10.0.1.0", "port 80"];
   assert.deepEqual(keepFacts(["port 80 is for web"], [{ ...assistant(""), summary: "Goal", facts }]), [...facts.slice(0, 2), "port 80 is for web"]);
