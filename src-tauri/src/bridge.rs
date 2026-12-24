@@ -907,7 +907,6 @@ fn spawn_agent_run(
                 *sb.lock().unwrap_or_else(|e| e.into_inner()) = s;
             });
         }
-        let mut final_text = String::new();
         if let Some(out) = child.stdout.take() {
             use std::io::BufRead;
             for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
@@ -950,7 +949,6 @@ fn spawn_agent_run(
                                         let txt = item["text"].as_str().unwrap_or("");
                                         if !txt.trim().is_empty() {
                                             push_step(&progress, &run_id, txt.trim().to_string());
-                                            final_text = txt.to_string();
                                         }
                                     }
                                     "tool_use" => {
@@ -1000,11 +998,8 @@ fn spawn_agent_run(
         if let Some(p) = map.get_mut(&run_id) {
             if !p.done {
                 let err = stderr_buf.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                if !final_text.trim().is_empty() {
-                    if p.steps.last().map(|s| s.as_str()) == Some(final_text.trim()) {
-                        p.steps.pop();
-                    }
-                    p.text = final_text.trim().to_string();
+                if was_stopped(&run_id) {
+                    p.error = Some(STOPPED_NOTE.into());
                 } else if !err.trim().is_empty() {
                     p.error = Some(err.trim().to_string());
                 } else {
@@ -3003,11 +2998,8 @@ fn spawn_codex_run(
             if !p.done {
                 let err = stderr_buf.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let tail = err.lines().filter(|l| !l.contains("models_manager") && !l.trim().is_empty() && !l.starts_with("Reading additional input")).last().unwrap_or("").to_string();
-                if !final_text.is_empty() {
-                    if p.steps.last().map(|s| s.as_str()) == Some(final_text.as_str()) {
-                        p.steps.pop();
-                    }
-                    p.text = final_text;
+                if was_stopped(&run_id) {
+                    p.error = Some(STOPPED_NOTE.into());
                 } else {
                     let m = [last_error, tail].into_iter().find(|s| !s.trim().is_empty()).unwrap_or_else(|| "Codex stopped without an answer (it may have been stopped).".into());
                     p.error = Some(crate::local_cli::signin_hint(&m).unwrap_or(m));
