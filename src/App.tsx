@@ -819,7 +819,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setFolder(p?.folder || null);
     if (p?.folder) localStorage.setItem("alter.folder", p.folder);
     else localStorage.removeItem("alter.folder");
-    if (id) setActiveId(null);
+    if (id && (!active || sidebarProject(active, projects)?.id !== id)) setActiveId(null);
   };
 
   const overlayRef = useRef<HTMLDivElement>(null);
