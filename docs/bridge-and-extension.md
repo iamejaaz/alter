@@ -47,12 +47,13 @@ After pulling new extension code: reload it on the extensions page, then refresh
 
 | Field | Stored as | What it does |
 | --- | --- | --- |
-| Pairing token | `token` | Sent as bearer on every bridge call |
+| Pairing token | `token` | Never sent. Every bridge call is signed with it, and the extension accepts an answer only when the app signs it with the same token |
 | Model per action (PR review, grammar, support, page summary) | `models` | Connection id per action. Stale ids are repaired to the Claude Code connection on load |
 | Claude Code model | `claudeModel` | Opus, Sonnet or Haiku for the Claude Code actions |
 | Helpdesk site | `helpdeskSite` | Your own helpdesk origin. `support.frappe.io` is built in. A custom origin registers the support panel on it after you grant the site permission |
 | Grammar everywhere | `grammarEverywhere` | Show the grammar pill on every editable field, not only GitHub and helpdesk |
-| Auto review | `autoReview`, `autoReviewPost` | Every minute, review PRs where you were requested as reviewer. With post on, the result is posted as the bot. A reply watcher runs every 5 minutes |
+| Auto review | `autoReview`, `autoReviewPost` | Every minute, review PRs where you were requested as reviewer. With post on, the result is posted as the bot when the PR author is an owner, member or collaborator of the repo. For any other author you get a notification and post it from the PR page. A reply watcher runs every 5 minutes and posts an answer only when the comment it answers is from an owner, member or collaborator. For anyone else no run starts and you get a notification that links to the comment |
+| Your browser | `tabOrigins` | Sites that Claude and Codex chats may open and use in your own browser. A site is added when you share a tab (**Let Alter use this tab**) or click **Allow this site** in the window that opens the first time a chat asks for it. Only http and https pages can be used. When a tab moves to a site that is not on the list, the chat gets no page content until you allow it. **Remove** takes a site off the list |
 
 ## Panels
 
@@ -63,7 +64,7 @@ GitHub pull requests get **Review with Alter**. Helpdesk tickets get **Summarize
 - takes follow up questions while a run is going: the message queues, **Send now** interrupts the run and continues it after answering
 - shows **Copy**, **Report a mistake** (thumbs down), minimise and close in the header. A mistake you report is saved in `feedback/pr.json` or `feedback/support.json` in the app data folder, and the last 20 go into every later PR review or ticket diagnosis as corrections to learn the general lesson from. **Undo** right after saving removes it, and you can edit the file by hand. If an edit leaves it unreadable, Alter says so and saves nothing until you fix it
 
-PR panel extras: **Copy**, **Preview comments** and **Post review** (the preview is the confirmation: one click on Comment, Request changes or Post as the bot posts what the cards show, and the note under the buttons names the PR), **Fix this PR** (hidden when the verdict is READY) and **Push to PR**, **Verify on bench** (always shown; with no repro bench set it says where to set one), **Continue in Alter** (opens an Alter chat carrying the review and the follow-ups; when Alter is set to Auto, this first turn runs in Ask first mode, so edits and commands wait for your approval, also when you retry it). A follow-up that asks to verify, reproduce, or run something on the bench or console runs on the repro bench with the Verify on bench permissions.
+PR panel extras: **Copy**, **Preview comments** and **Post review** (the preview is the confirmation: one click on Comment, Request changes or Post as the bot posts what the cards show, and the note under the buttons names the PR; thread replies and thread resolves that only the bot sends have their own cards, each with × to drop it), **Fix this PR** (hidden when the verdict is READY) and **Push to PR**, **Verify on bench** (always shown; with no repro bench set it says where to set one), **Continue in Alter** (opens an Alter chat carrying the review and the follow-ups; when Alter is set to Auto, this first turn runs in Ask first mode, so edits and commands wait for your approval, also when you retry it). A follow-up that asks to verify, reproduce, or run something on the bench or console runs on the repro bench with the Verify on bench permissions.
 
 Ticket panel extras: **Continue in** Alter chat, fr assistant, or Prepare fix. **Approve & run** cards for any site write the agent proposes.
 

@@ -42,6 +42,8 @@
       .ok { color: #4ade80; }
       .err { color: #f87171; }
       .hint { color: #71717a; }
+      .site { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 4px 0; font-size: 12px; }
+      .site button { padding: 4px 10px; }
     </style>
   </head>
   <body>
@@ -80,7 +82,7 @@
         </label>
         <label class="check">
           <input id="auto-review-post" type="checkbox" checked />
-          <span>Post the finished review as the bot automatically <span class="hint">(needs a bot account in Alter → Settings → Browser extension; off = only notify, you post from the PR page)</span></span>
+          <span>Post the finished review as the bot automatically <span class="hint">(needs a bot account in Alter → Settings → Browser extension; off = only notify, you post from the PR page; a PR whose author is not an owner, member or collaborator of the repo is never posted automatically, and neither is an answer to a comment from anyone else)</span></span>
         </label>
       </div>
 
@@ -99,6 +101,12 @@
           <input id="grammar-everywhere" type="checkbox" checked />
           <span>Show the grammar pill on every site <span class="hint">(off = GitHub + helpdesk only; right-click works everywhere)</span></span>
         </label>
+      </div>
+
+      <div class="card">
+        <h2>Your browser</h2>
+        <label>Sites Alter chats may open and use <span class="hint">(added when you share a tab or allow a site a chat asked for)</span></label>
+        <div id="tab-sites"></div>
       </div>
 
       <div class="status" id="status"></div>

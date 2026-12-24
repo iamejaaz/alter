@@ -12,7 +12,7 @@ const GRAMMAR_SYSTEM = [
   "Reply with ONLY the corrected text — no quotes, no commentary, no explanation.",
 ].join(" ");
 
-const send = (msg) => new Promise((res) => chrome.runtime.sendMessage(msg, res));
+const { send, RELOADED } = window.ALTER;
 
 let pill = null;
 let target = null; // { kind, el, start?, end?, text, rect }
@@ -62,7 +62,8 @@ function currentTarget() {
     const host = contentEditableHost(sel.anchorNode);
     const text = sel.toString();
     if (host && text.trim()) {
-      return { kind: "ce", el: host, text, rect: sel.getRangeAt(0).getBoundingClientRect() };
+      const range = sel.getRangeAt(0).cloneRange();
+      return { kind: "ce", el: host, text, range, rangeText: range.toString(), rect: range.getBoundingClientRect() };
     }
   }
   return null;
@@ -91,23 +92,55 @@ function showPill(t) {
   document.body.appendChild(pill);
 }
 
-function cleanGrammar(raw) {
+function quoteAround(text) {
+  const s = text.trim().replace(/[“”]/g, "\"").replace(/[‘’]/g, "'");
+  return s.length > 1 && /["']/.test(s[0]) && s.endsWith(s[0]) ? s[0] : "";
+}
+
+function cleanGrammar(raw, original) {
   if (!raw) return "";
   let s = String(raw)
     .replace(/<think>[\s\S]*?<\/think>/gi, "")
     .replace(/<\/?think>/gi, "")
     .trim();
   const wrapped = s.match(/^"([\s\S]+)"$/) || s.match(/^'([\s\S]+)'$/);
-  if (wrapped) s = wrapped[1].trim();
+  const own = String(original || "").trim();
+  const quote = quoteAround(own);
+  const extraPair = wrapped && quoteAround(wrapped[1]) === quote && quoteAround(own.slice(1, -1)) !== quote;
+  if (wrapped && (!quote || extraPair)) s = wrapped[1].trim();
   return s;
 }
 
+let fixing = false;
 async function fix(t) {
+  if (fixing) {
+    if (pill) pill.textContent = "Still fixing the last selection";
+    return;
+  }
+  fixing = true;
+  const p = pill;
+  try {
+    await fixOnce(t);
+  } finally {
+    fixing = false;
+    if (pill && pill !== p) pill.textContent = "Fix grammar";
+  }
+}
+
+async function fixOnce(t) {
   // Hold a local ref — a scroll during the await calls removePill() and nulls
   // the global `pill`, which would make the post-await mutations throw.
   const p = pill;
   if (!p) return;
-  const { models } = await chrome.storage.local.get("models");
+  const dropAfter = (ms) => setTimeout(() => pill === p && removePill(), ms);
+  let models;
+  try {
+    ({ models } = await chrome.storage.local.get("models"));
+  } catch {
+    p.textContent = RELOADED;
+    dropAfter(4500);
+    return;
+  }
   const connectionId = models && models.grammar;
   if (!connectionId) {
     p.textContent = "Pick a grammar model in the extension's settings";
@@ -117,12 +150,12 @@ async function fix(t) {
   p.disabled = true;
   const r = await send({ type: "run", connectionId, system: GRAMMAR_SYSTEM, prompt: t.text });
   const raw = r && r.data && r.data.content;
-  const corrected = cleanGrammar(raw);
+  const corrected = cleanGrammar(raw, t.text);
   if (!r || !r.ok || !corrected) {
     const failed = !r || !r.ok;
     p.textContent = failed ? window.ALTER.humanizeErr(r && r.error) : "No change";
     p.disabled = false;
-    setTimeout(removePill, failed ? 4500 : 1500);
+    dropAfter(failed ? 4500 : 1500);
     return;
   }
   const changed = replace(t, corrected);
@@ -132,10 +165,10 @@ async function fix(t) {
   if (/<think[\s>]/i.test(String(raw)) && !warnedReasoning) {
     warnedReasoning = true;
     p.textContent = "✓ Fixed — slow reasoning model; set a faster grammar model in Alter";
-    setTimeout(removePill, 4500);
+    dropAfter(4500);
   } else {
     p.textContent = changed ? "✓ Fixed" : "✓ Copied";
-    setTimeout(removePill, 1000);
+    dropAfter(1000);
   }
 }
 
@@ -143,6 +176,8 @@ async function fix(t) {
 // clipboard (so the caller can say "✓ Copied" — paste to use it).
 function replace(t, corrected) {
   try {
+    const same = t.kind === "input" ? t.el.value.slice(t.start, t.end) === t.text : t.range.toString() === t.rangeText;
+    if (!t.el.isConnected || !same) throw new Error("changed");
     if (t.kind === "input") {
       t.el.focus();
       try {
@@ -157,6 +192,9 @@ function replace(t, corrected) {
       return true;
     }
     t.el.focus();
+    const live = window.getSelection();
+    live.removeAllRanges();
+    live.addRange(t.range);
     // execCommand keeps the site's own undo stack and framework bindings happy.
     let ok = document.execCommand && document.execCommand("insertText", false, corrected);
     if (!ok) {
@@ -171,7 +209,7 @@ function replace(t, corrected) {
     t.el.dispatchEvent(new InputEvent("input", { bubbles: true }));
     if (ok) return true;
   } catch {}
-  // Couldn't write it back (editor closed/moved) — put it on the clipboard.
+  // Couldn't write it back (editor closed, moved or edited meanwhile) — put it on the clipboard.
   navigator.clipboard.writeText(corrected).catch(() => {});
   return false;
 }
@@ -241,6 +279,10 @@ document.addEventListener(
 document.addEventListener("keydown", (e) => {
   if (!e.isTrusted) return;
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "l") {
+    if (fixing) {
+      e.preventDefault();
+      return;
+    }
     const active = deepActive();
     let t = currentTarget();
     if (!t && isEditableInput(active) && active.value.trim()) {
@@ -251,7 +293,7 @@ document.addEventListener("keydown", (e) => {
       const sel = window.getSelection();
       sel.removeAllRanges();
       sel.addRange(range);
-      t = { kind: "ce", el: active, text: active.textContent, rect: active.getBoundingClientRect() };
+      t = { kind: "ce", el: active, text: active.textContent, range, rangeText: range.toString(), rect: active.getBoundingClientRect() };
     }
     if (t) {
       e.preventDefault();

@@ -167,7 +167,7 @@ pub fn mcp(body: &str) -> (u16, String) {
 
 #[tauri::command]
 pub fn tab_control_mcp(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
-    let token = app.try_state::<crate::bridge::BridgeState>().map(|s| s.token.lock().unwrap_or_else(|e| e.into_inner()).clone()).unwrap_or_default();
+    let token = app.try_state::<crate::bridge::BridgeState>().filter(|s| s.listening.load(std::sync::atomic::Ordering::Acquire)).map(|s| s.token.lock().unwrap_or_else(|e| e.into_inner()).clone()).unwrap_or_default();
     if token.is_empty() {
         return Err("The Alter bridge is not running.".into());
     }

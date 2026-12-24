@@ -6,15 +6,35 @@ importScripts("shared.js");
 
 const BRIDGE = "http://127.0.0.1:8765";
 
+const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+async function sign(token, parts) {
+  const text = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", text.encode(token), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", key, text.encode(parts.join("\n"))));
+}
+
 async function bridge(path, opts = {}) {
   const { token } = await chrome.storage.local.get("token");
+  if (!token) return { ok: false, status: 401, body: {} };
+  const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
+  const time = String(Date.now());
   const res = await fetch(BRIDGE + path, {
     ...opts,
     redirect: "error",
     signal: opts.signal || AbortSignal.timeout(180_000),
-    headers: { ...(opts.headers || {}), Authorization: "Bearer " + (token || "") },
+    headers: {
+      ...(opts.headers || {}),
+      "X-Alter-Nonce": nonce,
+      "X-Alter-Time": time,
+      "X-Alter-Sign": await sign(token, [opts.method || "GET", path, nonce, time, opts.body || ""]),
+    },
   });
-  const body = await res.json().catch(() => ({}));
+  const text = await res.text();
+  if (res.headers.get("X-Alter-Proof") !== (await sign(token, [nonce, String(res.status), text]))) return { ok: false, status: 401, body: {} };
+  let body = {};
+  try {
+    body = JSON.parse(text);
+  } catch {}
   return { ok: res.ok, status: res.status, body };
 }
 
@@ -46,7 +66,8 @@ chrome.runtime.onInstalled.addListener(createMenus);
 chrome.runtime.onStartup.addListener(createMenus);
 
 // Injected into the page to swap the current selection for the corrected text.
-function replaceSelectionInPage(corrected) {
+function replaceSelectionInPage(corrected, original) {
+  const flat = (text) => String(text || "").replace(/\s+/g, " ").trim();
   function deepActive() {
     let a = document.activeElement;
     while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
@@ -56,7 +77,7 @@ function replaceSelectionInPage(corrected) {
   if (el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT")) {
     // Only replace a real range — never insertText into an input with a
     // collapsed selection, which would append the fix alongside the original.
-    if (el.selectionStart != null && el.selectionEnd > el.selectionStart) {
+    if (el.selectionStart != null && el.selectionEnd > el.selectionStart && flat(el.value.slice(el.selectionStart, el.selectionEnd)) === flat(original)) {
       el.setRangeText(corrected, el.selectionStart, el.selectionEnd, "end");
       el.dispatchEvent(new Event("input", { bubbles: true }));
       return true;
@@ -64,6 +85,9 @@ function replaceSelectionInPage(corrected) {
     return false;
   }
   // contenteditable / rich editors: insertText replaces the live selection.
+  const root = el && el.getRootNode();
+  const sel = (root && root.getSelection && root.getSelection()) || window.getSelection();
+  if (!sel || flat(sel) !== flat(original)) return false;
   const ok = document.execCommand && document.execCommand("insertText", false, corrected);
   return !!ok;
 }
@@ -133,7 +157,8 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     return;
   }
   await badge(false);
-  chrome.scripting.executeScript({ target: { tabId: tab.id }, func: replaceSelectionInPage, args: [r.body.content] });
+  const done = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: replaceSelectionInPage, args: [r.body.content, text] }).catch(() => null);
+  if (done && done[0] && done[0].result === false) tell("The text or the selection changed while it was being fixed, so nothing was replaced. Select it and try again.");
 });
 
 async function stale() {
@@ -413,7 +438,19 @@ chrome.storage.onChanged.addListener((c) => {
 const AUTO_ALARM = "alter-auto-review";
 const AUTO_POLL = "alter-auto-poll";
 const AUTO_STORE = "auto_reviews";
-const notifyUrls = {};
+
+let storeChain = Promise.resolve();
+function patchStore(name, change) {
+  const next = storeChain.then(async () => {
+    const data = (await chrome.storage.local.get(name))[name] || {};
+    const out = change(data);
+    await chrome.storage.local.set({ [name]: data });
+    return out;
+  });
+  storeChain = next.catch(() => {});
+  return next;
+}
+const readStore = async (name) => (await chrome.storage.local.get(name))[name] || {};
 
 async function syncAutoReview() {
   const { autoReview } = await chrome.storage.local.get("autoReview");
@@ -429,31 +466,40 @@ async function syncAutoReview() {
 
 function notify(id, title, message, url) {
   chrome.notifications.create(id, { type: "basic", iconUrl: "icons/icon128.png", title, message, priority: 1 });
-  if (url) notifyUrls[id] = url;
+  if (url) chrome.storage.session.set({ ["notify:" + id]: url });
 }
-chrome.notifications.onClicked.addListener((id) => {
-  if (notifyUrls[id]) chrome.tabs.create({ url: notifyUrls[id] });
+chrome.notifications.onClicked.addListener(async (id) => {
+  const key = "notify:" + id;
+  const url = (await chrome.storage.session.get(key))[key];
+  if (url) chrome.tabs.create({ url });
+  chrome.storage.session.remove(key);
   chrome.notifications.clear(id);
 });
 
 async function autoReviewTick() {
-  const { models, claudeModel, pr_active_runs, autoReviewSince } = await chrome.storage.local.get(["models", "claudeModel", "pr_active_runs", "autoReviewSince"]);
+  const { models, claudeModel, autoReviewSince } = await chrome.storage.local.get(["models", "claudeModel", "autoReviewSince"]);
   const connectionId = models && models.prReview;
   if (!connectionId) return;
-  const store = (await chrome.storage.local.get(AUTO_STORE))[AUTO_STORE] || {};
   const r = await bridge("/review-requests");
   if (!r.ok || !Array.isArray(r.body)) return;
-  const runs = pr_active_runs || {};
   let started = 0;
   for (const pr of r.body) {
     const key = `${pr.owner}/${pr.repo}#${pr.num}`;
-    if (runs[key] || Date.parse(pr.updated) < (autoReviewSince || 0)) continue;
+    const runs = await readStore("pr_active_runs");
+    const store = await readStore(AUTO_STORE);
+    if (Date.parse(pr.updated) < (autoReviewSince || 0)) continue;
     if (store[key] && (store[key].updated || 0) >= Date.parse(pr.updated)) continue;
+    if (runs[key]) {
+      const live = await bridge("/agent-poll", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ runId: runs[key].runId }) });
+      if (!live.ok || !live.body.done) continue;
+    }
     const chk = await bridge("/pr-reviewed", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo: `${pr.owner}/${pr.repo}`, num: String(pr.num) }) });
     if (!chk.ok) continue;
     const already = store[key] && store[key].runId && store[key].lastRequest === chk.body.lastRequest;
     if (!chk.body.open || chk.body.reviewed || chk.body.own || already) {
-      store[key] = { ...(store[key] || {}), url: pr.url, title: pr.title, ts: Date.now(), updated: Date.parse(pr.updated), lastRequest: chk.body.lastRequest, notified: store[key] ? store[key].notified : true, skipped: !chk.body.open ? "closed or merged" : chk.body.own ? "own PR" : already ? "run already started for this request" : "already reviewed" };
+      await patchStore(AUTO_STORE, (s) => {
+        s[key] = { ...(s[key] || {}), url: pr.url, title: pr.title, ts: Date.now(), updated: Date.parse(pr.updated), lastRequest: chk.body.lastRequest, notified: s[key] ? s[key].notified : true, skipped: !chk.body.open ? "closed or merged" : chk.body.own ? "own PR" : already ? "run already started for this request" : "already reviewed" };
+      });
       continue;
     }
     const runId = crypto.randomUUID();
@@ -464,15 +510,21 @@ async function autoReviewTick() {
       body: JSON.stringify({ connectionId, system: ALTER.REVIEW_SYSTEM, prompt, includeMemory: true, model: claudeModel || undefined, runId, label: `Auto review ${key}`, url: pr.url, kind: "review", mode: "auto" }),
     });
     if (!s.ok) continue;
-    runs[key] = { key, runId, connectionId, model: claudeModel || undefined, label: "review" };
-    store[key] = { runId, url: pr.url, title: pr.title, ts: Date.now(), updated: Date.parse(pr.updated), lastRequest: chk.body.lastRequest, head: chk.body.head || "", notified: false };
+    await patchStore("pr_active_runs", (s) => {
+      s[key] = { key, runId, connectionId, model: claudeModel || undefined, label: "review", head: chk.body.head || "" };
+    });
+    await patchStore(AUTO_STORE, (s) => {
+      s[key] = { runId, url: pr.url, title: pr.title, ts: Date.now(), updated: Date.parse(pr.updated), lastRequest: chk.body.lastRequest, head: chk.body.head || "", trusted: !!chk.body.authorTrusted, notified: false };
+    });
     notify("start-" + runId, `Reviewing #${pr.num} (${pr.reason === "assign" ? "assigned" : "review requested"})`, pr.title, pr.url);
     started++;
   }
   const week = 7 * 24 * 3600 * 1000;
-  for (const k of Object.keys(store)) if (Date.now() - store[k].ts > week) delete store[k];
-  await chrome.storage.local.set({ pr_active_runs: runs, [AUTO_STORE]: store });
-  if (started || Object.values(store).some((x) => !x.notified)) chrome.alarms.create(AUTO_POLL, { periodInMinutes: 0.5 });
+  const waiting = await patchStore(AUTO_STORE, (s) => {
+    for (const k of Object.keys(s)) if (Date.now() - s[k].ts > week) delete s[k];
+    return Object.values(s).some((x) => !x.notified);
+  });
+  if (started || waiting) chrome.alarms.create(AUTO_POLL, { periodInMinutes: 0.5 });
 }
 
 let polling = false;
@@ -487,7 +539,7 @@ async function autoPollTick() {
 }
 
 async function autoPollOnce() {
-  const store = (await chrome.storage.local.get(AUTO_STORE))[AUTO_STORE] || {};
+  const store = await readStore(AUTO_STORE);
   let pending = 0;
   for (const [key, rec] of Object.entries(store)) {
     if (rec.notified) continue;
@@ -497,10 +549,22 @@ async function autoPollOnce() {
       pending++;
       continue;
     }
-    rec.notified = true;
-    await chrome.storage.local.set({ [AUTO_STORE]: store });
+    const mine = await patchStore(AUTO_STORE, (s) => {
+      if (!s[key] || s[key].notified || s[key].runId !== rec.runId) return false;
+      s[key].notified = true;
+      return true;
+    });
+    if (!mine) continue;
     const num = key.split("#")[1];
-    if (p.error === "run not found") continue;
+    if (p.error === "run not found") {
+      await patchStore(AUTO_STORE, (s) => {
+        if (!s[key] || s[key].runId !== rec.runId) return;
+        if (rec.kind === "reply") delete s[key];
+        else Object.assign(s[key], { runId: null, updated: 0 });
+      });
+      notify("lost-" + rec.runId, `${rec.kind === "reply" ? "Reply" : "Review"} for #${num} was interrupted`, "Alter restarted during the run. It starts again on the next check.", rec.url);
+      continue;
+    }
     if (p.error) notify("done-" + rec.runId, `Review failed for #${num}`, p.error.slice(0, 120), rec.url);
     else {
       const verdict = ((p.text || "").split("\n").find((l) => l.trim()) || "Review ready").replace(/[*_`#]/g, "").slice(0, 120);
@@ -509,7 +573,8 @@ async function autoPollOnce() {
       // post by hand, so don't dispatch a workflow that would just fail.
       const info = await bridge("/repro-info");
       const hasBot = !!(info.ok && info.body && info.body.bot);
-      const j = autoReviewPost !== false && hasBot ? ALTER.reviewJson(p.text) : null;
+      const held = !rec.trusted;
+      const j = autoReviewPost !== false && hasBot && !held ? ALTER.reviewJson(p.text) : null;
       const replies = (j && Array.isArray(j.replies) ? j.replies : []).filter((x) => x && typeof x.in_reply_to === "number" && (x.body || "").trim());
       const discussion = (j && Array.isArray(j.discussion) ? j.discussion : []).filter((x) => typeof x === "string" && x.trim());
       if (j && (j.comments.length || (j.body || "").trim() || replies.length || discussion.length || ALTER.resolveIds(j).length)) {
@@ -519,16 +584,15 @@ async function autoPollOnce() {
         const post = await bridge("/gh-bot", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo, num: prNum, review_b64: b64, head: rec.head || "" }) });
         if (!post.ok && post.body && post.body.stale) {
           notify("stale-" + rec.runId, `#${num} changed during the review`, "New commits landed while it was being reviewed, so nothing was posted. It will be reviewed again.", rec.url);
-          rec.runId = null;
-          rec.updated = 0;
+          await patchStore(AUTO_STORE, (s) => {
+            if (s[key] && s[key].runId === rec.runId) Object.assign(s[key], { runId: null, updated: 0 });
+          });
           continue;
         }
-        const what = rec.kind === "reply" ? "Replied" : "Posted";
-        notify("done-" + rec.runId, post.ok ? `${what} as the review bot on #${num}` : `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}, bot post failed`, post.ok ? verdict : (post.body.error || "").slice(0, 120), rec.url);
-      } else notify("done-" + rec.runId, `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}`, verdict, rec.url);
+        notify("done-" + rec.runId, post.ok ? `${rec.kind === "reply" ? "Reply" : "Review"} sent to the review bot for #${num}` : `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}, bot post failed`, post.ok ? verdict : (post.body.error || "").slice(0, 120), rec.url);
+      } else notify("done-" + rec.runId, `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}${held && autoReviewPost !== false && hasBot ? (rec.kind === "reply" ? ", not posted" : ", post it from the PR page") : ""}`, verdict, rec.url);
     }
   }
-  await chrome.storage.local.set({ [AUTO_STORE]: store });
   if (!pending) chrome.alarms.clear(AUTO_POLL);
 }
 
@@ -539,14 +603,20 @@ async function autoReplyTick() {
   const { models, claudeModel, autoReview, autoReviewPost } = await chrome.storage.local.get(["models", "claudeModel", "autoReview", "autoReviewPost"]);
   const connectionId = models && models.prReview;
   if (!autoReview || !connectionId || autoReviewPost === false) return;
-  const store = (await chrome.storage.local.get(AUTO_STORE))[AUTO_STORE] || {};
   const r = await bridge("/bot-replies", { signal: AbortSignal.timeout(170_000) });
   if (!r.ok || !Array.isArray(r.body)) return;
   let started = 0;
   for (const pr of r.body) {
     for (const t of pr.threads || []) {
       const key = `${pr.repo}#${pr.num}#c${t.commentId}`;
-      if (store[key]) continue;
+      if ((await readStore(AUTO_STORE))[key]) continue;
+      if (!t.trusted) {
+        await patchStore(AUTO_STORE, (s) => {
+          s[key] = { url: t.url, title: pr.title, ts: Date.now(), notified: true, kind: "reply" };
+        });
+        notify("reply-" + t.commentId, `${t.author} answered on #${pr.num}`, "Not an owner, member or collaborator, so no automatic answer. Open the comment to answer it.", t.url);
+        continue;
+      }
       const runId = crypto.randomUUID();
       const where = t.kind === "conversation"
         ? `conversation comment ${t.commentId} on ${pr.repo}#${pr.num} (by ${t.author}, ${t.url}), which has no review thread — put your answer in \`discussion\` as one plain comment, and if it disputes an inline ask of yours that they are right about, resolve that thread too`
@@ -558,12 +628,13 @@ async function autoReplyTick() {
         body: JSON.stringify({ connectionId, system: ALTER.REVIEW_SYSTEM, prompt, includeMemory: true, model: claudeModel || undefined, runId, label: `Reply on ${pr.repo}#${pr.num}`, url: t.url || "", kind: "reply", mode: "auto" }),
       });
       if (!s.ok) continue;
-      store[key] = { runId, url: t.url, title: pr.title, ts: Date.now(), notified: false, kind: "reply" };
+      await patchStore(AUTO_STORE, (s) => {
+        s[key] = { runId, url: t.url, title: pr.title, ts: Date.now(), trusted: !!t.trusted, notified: false, kind: "reply" };
+      });
       notify("start-" + runId, `Reading a reply on #${pr.num}`, t.kind === "conversation" ? `${t.author} answered in the conversation` : `${t.author} answered at ${t.path}:${t.line}`, t.url);
       started++;
     }
   }
-  await chrome.storage.local.set({ [AUTO_STORE]: store });
   if (started) chrome.alarms.create(AUTO_POLL, { periodInMinutes: 0.5 });
 }
 
