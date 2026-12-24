@@ -3421,7 +3421,7 @@ async fn fetch_url(url: String) -> Result<String, String> {
         for _ in 0..=10 {
             let resp = client.get(target.clone()).send().await.map_err(|e| e.to_string())?;
             let next = resp.status().is_redirection().then(|| resp.headers().get(reqwest::header::LOCATION)).flatten()
-                .and_then(|to| to.to_str().ok()).and_then(|to| target.join(to).ok());
+                .and_then(|to| std::str::from_utf8(to.as_bytes()).ok()).and_then(|to| target.join(to).ok());
             let Some(next) = next else {
                 let mut resp = resp;
                 let status = resp.status();
