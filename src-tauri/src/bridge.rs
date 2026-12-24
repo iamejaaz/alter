@@ -800,6 +800,9 @@ fn spawn_agent_run(
         };
         let _awake = crate::awake::job();
         running.lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.clone(), child.id());
+        if stopped_early().lock().unwrap_or_else(|e| e.into_inner()).remove(&run_id) {
+            kill_group(child.id());
+        }
         // Drain stderr on its own thread so a full pipe can't deadlock stdout.
         let stderr_buf = Arc::new(Mutex::new(String::new()));
         if let Some(mut err) = child.stderr.take() {
@@ -2241,7 +2244,18 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Ok(r) => r,
                 Err(_) => return (400, "{\"error\":\"bad request\"}".into()),
             };
-            let pid = state.running.lock().unwrap_or_else(|e| e.into_inner()).get(&req.run_id).copied();
+            let pid = {
+                let running = state.running.lock().unwrap_or_else(|e| e.into_inner());
+                let pid = running.get(&req.run_id).copied();
+                if pid.is_none() {
+                    let mut early = stopped_early().lock().unwrap_or_else(|e| e.into_inner());
+                    if early.len() > 500 {
+                        early.clear();
+                    }
+                    early.insert(req.run_id);
+                }
+                pid
+            };
             match pid {
                 Some(pid) => {
                     kill_group(pid);
@@ -2412,6 +2426,11 @@ pub fn kill_all_agents(app: &AppHandle) {
     for pid in pids {
         kill_group(pid);
     }
+}
+
+fn stopped_early() -> &'static Mutex<std::collections::HashSet<String>> {
+    static EARLY: std::sync::OnceLock<Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+    EARLY.get_or_init(Default::default)
 }
 
 fn kill_group(pid: u32) {
@@ -2690,6 +2709,9 @@ fn spawn_codex_run(
         };
         let _awake = crate::awake::job();
         running.lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.clone(), child.id());
+        if stopped_early().lock().unwrap_or_else(|e| e.into_inner()).remove(&run_id) {
+            kill_group(child.id());
+        }
         let stderr_buf = Arc::new(Mutex::new(String::new()));
         if let Some(mut err) = child.stderr.take() {
             let sb = stderr_buf.clone();
