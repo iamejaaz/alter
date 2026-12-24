@@ -306,6 +306,7 @@ async function runPrReply() {
     model: supSession.model,
     support: { ticket: supSession.id, verb: "pr_reply", site: SITE, question: supSession.prUrl, voice: REPLY_VOICE },
     label: "Draft reply",
+    question: "Draft reply about the PR",
   });
   if (supSession !== s) return;
   record("Draft reply about the PR", a);
@@ -396,6 +397,7 @@ async function followUp(q, images) {
     includeMemory: true,
     model: supSession.model,
     label: wantsReply ? "Draft reply" : "Follow-up",
+    question: q,
     support: { ticket: supSession.id, verb: "followup", site: SITE, transcript: t, question, resume: supSession.sessionId, images: images || [], voice: wantsReply ? "Output ONLY the message text for the customer. " + REPLY_VOICE : "" },
   });
   if (supSession !== s) return;
@@ -585,6 +587,7 @@ function streamAgent(el, params) {
     model: params.model,
     mode: params.mode || null,
     label: params.label || "Run",
+    question: params.question,
   });
   return pollRun(el, runId, {
     start: (rid) =>
@@ -627,6 +630,8 @@ async function reconnectIfActive() {
   const transcript = rec.transcript || [];
   supSession = { id, verb, connectionId: rec.connectionId, model: SUPPORT_MODEL, fixModel: claudeModel ?? SUPPORT_MODEL, transcript, last: transcript.length ? transcript[transcript.length - 1].a : "" };
   drawTranscript();
+  const asked = rec.question || rec.label || "Run";
+  if (asked !== VERB_LABELS[verb]) appendBlock("user").textContent = asked;
   const note = document.createElement("div");
   note.className = "sup-step sup-step-say";
   note.textContent = r.data.done ? "This run finished while you were away." : "Reconnected to a run in progress…";
@@ -639,7 +644,7 @@ async function reconnectIfActive() {
     await exclusive(async () => {
       const a = await pollRun(block, rec.runId, {});
       if (supSession !== session) return;
-      if (a) record(rec.label || "Run", a);
+      if (a) record(asked, a);
       restoreNextStep();
       renderFooter();
       if (a && !r.data.done && rec.label === VERB_LABELS.diagnose) {
