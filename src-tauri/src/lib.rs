@@ -2244,7 +2244,10 @@ async fn run_codex<R: tauri::Runtime>(
                 if let Some(note) = states.codex_note(&conv_id, &thread_id) {
                     codex_send(&mut stdin, note).await?;
                     if method == "turn/completed" {
-                        let _ = codex_result(&mut lines, 0, &stop).await;
+                        let saved = tokio::time::timeout(std::time::Duration::from_secs(5), codex_result(&mut lines, 0, &stop)).await;
+                        if !matches!(saved, Ok(Ok(_))) {
+                            kept = None;
+                        }
                     }
                 }
             }
