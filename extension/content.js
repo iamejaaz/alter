@@ -877,7 +877,7 @@ async function reconnectIfActive(asked) {
   const isIssue = !!issueParts();
   const isReview = !rec.label || rec.label === "review";
   const saved = isIssue || isReview ? null : await savedReview(key);
-  session = { parts, head: rec.head || (saved && saved.head) || "", connectionId: rec.connectionId, model: rec.model, diff: "", note: "", review: saved ? saved.review : "", draft: null, transcript: [], kind: isIssue ? "issue" : "pr", issue: isIssue ? `${location.origin}/${parts.owner}/${parts.repo}/issues/${parts.num}` : "", fixPrepared: rec.fixPrepared };
+  session = { parts, head: rec.head || (saved && saved.head) || "", connectionId: rec.connectionId, model: rec.model, diff: "", note: "", review: saved ? saved.review : "", draft: null, transcript: [], kind: isIssue ? "issue" : "pr", issue: isIssue ? `${location.origin}/${parts.owner}/${parts.repo}/issues/${parts.num}` : "", fixPrepared: !!rec.fixPrepared && !/^Push/.test(rec.label) };
   if (isIssue) document.querySelector("#alter-panel-title").textContent = "Alter — Fix issue";
   clearBody();
   const auto = isReview ? await autoRecord(key, rec.runId) : {};
@@ -917,6 +917,7 @@ async function reconnectIfActive(asked) {
   } else {
     session.transcript.push({ q: rec.question || rec.label, a });
     if (rec.label === "Fix PR") session.fixPrepared = /Commit:\s*`?[0-9a-f]{7,40}/i.test(a || "");
+    if (rec.label === "Push to PR") session.fixPrepared = !a;
     if (!document.getElementById("alter-cards")) renderFooter();
   }
   return true;
