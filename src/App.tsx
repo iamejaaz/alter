@@ -428,6 +428,20 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(view === "settings" ? "connections" : "general");
   const [settingsProjectId, setSettingsProjectId] = useState<string | null>(null);
   const closeSettings = () => setView("chat");
+  const workspace = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (view !== "settings") return;
+    const block = () => workspace.current?.setAttribute("inert", "");
+    let timer: ReturnType<typeof setTimeout>;
+    const frame = requestAnimationFrame(() => { timer = setTimeout(block); });
+    window.addEventListener("keydown", block, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      window.removeEventListener("keydown", block, true);
+      workspace.current?.removeAttribute("inert");
+    };
+  }, [view]);
   const [settingsRoutineId, setSettingsRoutineId] = useState<string>();
   const openSettings = (tab: SettingsTab = "general", routineId?: string) => {
     setSettingsRoutineId(routineId);
@@ -4086,7 +4100,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       <div className="contents" {...(showPalette ? { inert: "" } : {})}>
       <NavigationRail active={view === "settings" ? settingsTab : null} hidden={hideSidebar} waiting={waitingChats} toggle={toggleSidebar} create={startChat}
         switchChat={() => showCommands(true)} usage={() => setShowUsage("all")} commands={() => showCommands()} settings={openSettings} />
-      <div className="contents" {...(view === "settings" ? { inert: "" } : {})}>
+      <div ref={workspace} className="contents">
       <Sidebar hidden={hideSidebar}
         conversations={conversations}
         activeId={activeId}
