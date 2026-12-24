@@ -7,6 +7,7 @@ function setStatus(text, cls, id = "status") {
   const el = $(id);
   el.textContent = text;
   el.className = "status " + (cls || "");
+  if (id !== "status") el.scrollIntoView({ block: "nearest" });
 }
 
 const modelOptions = [
