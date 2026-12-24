@@ -127,7 +127,7 @@ function ToolSteps({ lines, live, start, end }: { lines: string[]; live: boolean
   );
 }
 
-type RenderItem = { kind: "tools"; lines: string[]; key: string; live: boolean; start?: number; end?: number } | { kind: "msg"; m: Message; i: number } | { kind: "stopped"; key: string; index: number; partial?: boolean };
+type RenderItem = { kind: "tools"; lines: string[]; key: string; live: boolean; start?: number; end?: number } | { kind: "msg"; m: Message; i: number } | { kind: "stopped"; key: string; index: number; partial?: boolean; begun?: boolean };
 
 const savedUsage = (name: string): UsageReading | undefined => {
   try {
@@ -185,6 +185,7 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
   let steps: string[] = [];
   let activity: Extract<RenderItem, { kind: "tools" }> | undefined;
   let waiting: number | null = null;
+  let begun: number | null = null;
   let worked = false;
   let turnAt: number | undefined;
   let turnEnd: number | undefined;
@@ -194,8 +195,8 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
     activity.end = turnEnd;
   };
   const closeTurn = () => {
-    if (waiting !== null && worked && !messages[waiting].failed) items.push({ kind: "stopped", key: `s${waiting}`, index: waiting });
-    waiting = null;
+    if (waiting !== null && worked && !messages[waiting].failed) items.push({ kind: "stopped", key: `s${waiting}`, index: waiting, begun: begun !== null });
+    waiting = begun = null;
     worked = false;
   };
   let asked = -1;
@@ -208,8 +209,10 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
       if (!m.followUpId || waiting === null) closeTurn();
       if (!m.hidden) waiting = i;
     } else if (m.role === "assistant" && (m.content || m.peer || m.handoff)) {
+      begun = plainReply(m) && !m.stopped ? waiting ?? begun : null;
       waiting = null;
     } else if (m.role === "tool" || m.role === "assistant") {
+      if (m.role === "tool" && !m.handoff) waiting ??= begun;
       worked = true;
     }
     if (m.role === "user" && !m.peer) {
@@ -4367,7 +4370,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <ToolSteps key={item.key} lines={item.lines} live={item.live} start={item.start} end={item.end} />
                 ) : item.kind === "stopped" ? (
                   <p key={item.key} className="flex items-center gap-2 text-[0.8125rem] text-[var(--txt-dim)]">
-                    {item.partial ? "You stopped this answer." : "Stopped before an answer arrived."}
+                    {item.partial ? "You stopped this answer." : item.begun ? "Stopped before the answer was finished." : "Stopped before an answer arrived."}
                     {!activeStreaming && item === renderItems[renderItems.length - 1] && (
                       <button type="button" className="underline hover:text-[var(--txt)]" onClick={() => retryFailed(item.index)}>Resume</button>
                     )}
