@@ -337,24 +337,27 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
     }
     let chrome = chrome_app().ok_or("No Chromium based browser found (Brave, Chrome, Edge, Chromium, Vivaldi, Opera or Arc). Safari and Firefox can't be driven. Install one of those to use the agent browser.")?;
     let profile = profile_dir(app)?;
-    let args: Vec<String> = [
-        format!("--user-data-dir={}", profile.display()),
-        format!("--remote-debugging-port={CDP_PORT}"),
-        "--no-first-run".into(),
-        "--no-default-browser-check".into(),
-        "--use-mock-keychain".into(),
-    ]
-    .into_iter()
-    .chain(cfg!(target_os = "linux").then(|| "--no-sandbox".to_string()))
-    .collect();
     #[cfg(target_os = "macos")]
     let exe = chrome.join("Contents/MacOS").join(chrome.file_stem().unwrap_or_default());
     #[cfg(not(target_os = "macos"))]
     let exe = chrome.clone();
+    if launch(&exe, &profile, front, true)? {
+        return Ok(());
+    }
+    if cfg!(target_os = "linux") && cdp_get("/json/version").is_none() && launch(&exe, &profile, front, false)? {
+        return Ok(());
+    }
+    Err(busy)
+}
+
+fn launch(exe: &std::path::Path, profile: &std::path::Path, front: bool, sandbox: bool) -> Result<bool, String> {
     // Keep the PID for visible browsers too. LaunchServices' open command
     // returns the launcher's PID, leaving no owned process to stop at quit.
-    let mut command = crate::own_group(std::process::Command::new(&exe));
-    command.args(&args);
+    let mut command = crate::own_group(std::process::Command::new(exe));
+    command.arg(format!("--user-data-dir={}", profile.display())).arg(format!("--remote-debugging-port={CDP_PORT}")).args(["--no-first-run", "--no-default-browser-check", "--use-mock-keychain"]);
+    if !sandbox {
+        command.arg("--no-sandbox");
+    }
     if !front {
         command.args(["--headless=new", "--window-size=1280,900", "--force-device-scale-factor=2"]);
     }
@@ -367,8 +370,11 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
         .map_err(|e| format!("Couldn't start the agent browser ({e})"))?;
     let pid = child.id();
     crate::children::track(pid);
+    let gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let left = gone.clone();
     std::thread::spawn(move || {
         let _ = child.wait();
+        left.store(true, Ordering::SeqCst);
         let mut owned = owned();
         if owned.as_ref().is_some_and(|o| o.pid == pid) {
             owned.take();
@@ -378,14 +384,17 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
         if let Some(path) = version_path() {
             if listens(pid) {
                 *owned() = Some(Owned { pid, path, headless: !front });
-                return Ok(());
+                return Ok(true);
             }
+            break;
+        }
+        if gone.load(Ordering::SeqCst) {
             break;
         }
         std::thread::sleep(Duration::from_millis(250));
     }
     crate::children::stop(pid);
-    Err(busy)
+    Ok(false)
 }
 
 fn node_bin() -> Option<PathBuf> {
