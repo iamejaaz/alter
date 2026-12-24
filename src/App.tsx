@@ -3051,9 +3051,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const limit = 200_000;
           const part = pdf ? f : f.slice(0, 4 * limit);
           const decode = (bytes: ArrayBuffer) => {
+            const read = (fatal: boolean) => new TextDecoder(utf16 || "utf-8", { fatal }).decode(bytes, { stream: f.size > part.size });
             try {
-              return { text: new TextDecoder(utf16 || "utf-8", { fatal: true }).decode(bytes, { stream: f.size > part.size }), excerpt: undefined };
+              return { text: read(!utf16), excerpt: undefined };
             } catch {
+              const text = read(false);
+              const valid = text.match(/[^\x00-\x7f\ufffd]/gu)?.length ?? 0;
+              if (valid && valid >= (text.match(/\ufffd/g)?.length ?? 0)) return { text, excerpt: undefined };
               return { text: new TextDecoder("windows-1252").decode(bytes), excerpt: "Not UTF-8, read as Windows-1252" };
             }
           };
