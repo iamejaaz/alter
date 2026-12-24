@@ -218,6 +218,7 @@ import {
   answerAsk,
   cliInstallTerminal,
   localAsk,
+  forgetAllowed,
   localQuestion,
   setChatMcp,
   ChatResult,
@@ -3227,6 +3228,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const s = { ...settings, mode };
     setSettings(s);
     storage.saveSettings(s);
+    if (mode === "ask") forgetAllowed();
   };
   // For Claude Code mode: change the model on the active connection (respawns warm on next send).
   const setClaudeModel = (model: string) => {
@@ -4850,11 +4852,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 </ChatPopover>
                 <SelectField variant="composer" className="max-w-[220px] shrink-0"
                   value={settings.mode ?? "auto"}
-                  onChange={(v) => {
-                    const s = { ...settings, mode: v as typeof settings.mode };
-                    setSettings(s);
-                    storage.saveSettings(s);
-                  }}
+                  onChange={(v) => applyMode(v as NonNullable<Settings["mode"]>)}
                   options={[
                     { value: "auto", label: "Auto", description: "Runs tools without asking" },
                     { value: "ask", label: "Ask first", description: "Asks before changes and commands" },

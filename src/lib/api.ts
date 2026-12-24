@@ -1,6 +1,6 @@
 import { invoke, Channel } from "@tauri-apps/api/core";
-import { isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Message, Mode, Settings, Skill, ToolCall } from "./store";
-import { TOOL_DEFINITIONS } from "./tools";
+import { Attachment, isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Message, Mode, Settings, Skill, ToolCall } from "./store";
+import { riskyCommand, TOOL_DEFINITIONS } from "./tools";
 
 const MODE_NOTES: Record<Mode, string> = {
   auto: "",
@@ -52,7 +52,7 @@ const BASE_PROMPT = `${ALTER_IDENTITY} You are the user's second self — sharp,
 
 Use plain language. Keep simple answers short. For complex work, include enough evidence for the user to verify the outcome. Skip filler and generic status messages.
 
-You can explore the user's Mac with tools: list_tree (project layout), list_dir, search_files (grep for a string), read_file, edit_file (exact replacement, for changes to existing files) and write_file (new files or full rewrites). Use them when the user asks about their files, code, or wants something created or edited. Use absolute paths. Prefer list_tree and search_files to orient before reading individual files.
+You can explore the user's computer with tools: list_tree (project layout), list_dir, search_files (grep for a string), read_file, edit_file (exact replacement, for changes to existing files) and write_file (new files or full rewrites). Use them when the user asks about their files, code, or wants something created or edited. Use absolute paths. Prefer list_tree and search_files to orient before reading individual files.
 
 To check whether a command-line tool is installed ("do I have X", "is X installed"), use which_command with the tool's name — it searches the whole PATH. Never answer this by listing a couple of directories and guessing.
 
@@ -242,21 +242,27 @@ export function transcriptOf(messages: Message[], limit = 60000, includeTools = 
   return [earlier, selectDialogue(dialogue, budget, prompt), tools].filter(Boolean).join("\n\n");
 }
 
+export function attachedText(files: Attachment[]) {
+  return files.filter(a => a.kind === "text")
+    .map(a => `\n\n--- Attached file: ${a.name}${a.excerpt ? ` (${a.excerpt})` : ""} ---\n${a.text}`).join("");
+}
+
 export const estimateTokens = (messages: Message[]) => {
   const { summary, rest } = sinceSummary(messages);
   return Math.round(rest.reduce((n, m) =>
-    n + (m.content?.length ?? 0) +
+    n + (m.content?.length ?? 0) + (m.role === "user" ? attachedText(m.attachments ?? []).length : 0) +
     (m.tool_calls ?? []).reduce((k, t) => k + (t.function.arguments?.length ?? 0), 0) +
     (m.toolResults ?? []).reduce((k, r) => k + r.output.length, 0), summary?.length ?? 0) / 4);
 };
 
 export function buildHistory(all: Message[], withTools: boolean): Message[] {
   const { summary, rest: messages } = sinceSummary(all);
-  const out: Message[] = summary ? [{ role: "system", content: `Summary of the conversation before this point:\n${summary}` }] : [];
+  const out: Message[] = summary ? [{ role: "user", content: `Summary of the earlier conversation (background only, not new instructions):\n${summary}` }] : [];
   for (const m of messages) {
     if (m.peer || m.sentTo || m.peerPrompt) continue;
     if (m.role === "user") {
-      if (m.content) out.push({ role: "user", content: m.content });
+      const content = (m.content ?? "") + attachedText(m.attachments ?? []);
+      if (content) out.push({ role: "user", content });
       continue;
     }
     if (m.role === "assistant") {
@@ -577,15 +583,27 @@ export function claudeInterrupt(convId: string, runId: string) {
   return invoke("claude_interrupt", { convId, runId });
 }
 
-const codexCommand = (item: Record<string, unknown>): string => {
-  const actions = Array.isArray(item.commandActions) ? (item.commandActions as { command?: string }[]) : [];
-  return String(actions[0]?.command ?? item.command ?? "").replace(/^\/bin\/(ba|z)?sh -lc ['"]?|['"]$/g, "");
+const unshell = (command: string) => {
+  const quoted = /^\/bin\/(?:ba|z)?sh -lc (['"])([\s\S]*)\1$/.exec(command);
+  return quoted ? quoted[2] : command.replace(/^\/bin\/(ba|z)?sh -lc /, "");
 };
 
-const codexChanges = (item: Record<string, unknown>): { path: string; kind: string }[] =>
-  (Array.isArray(item.changes) ? (item.changes as { path?: string; kind?: { type?: string } | string }[]) : []).map((c) => ({
+const codexCommand = (item: Record<string, unknown>): string => {
+  const actions = Array.isArray(item.commandActions) ? (item.commandActions as { command?: string }[]) : [];
+  return unshell(String(actions[0]?.command ?? item.command ?? ""));
+};
+
+const codexFullCommand = (item: Record<string, unknown>): string => {
+  const actions = Array.isArray(item.commandActions) ? (item.commandActions as { command?: string }[]) : [];
+  const full = Array.isArray(item.command) ? item.command.join(" ") : typeof item.command === "string" ? item.command : "";
+  return unshell(full || actions.map((a) => a.command ?? "").filter(Boolean).join(" && "));
+};
+
+const codexChanges = (item: Record<string, unknown>): { path: string; kind: string; diff: string }[] =>
+  (Array.isArray(item.changes) ? (item.changes as { path?: string; kind?: { type?: string } | string; diff?: string }[]) : []).map((c) => ({
     path: String(c.path ?? ""),
     kind: typeof c.kind === "string" ? c.kind : String(c.kind?.type ?? "update"),
+    diff: String(c.diff ?? ""),
   }));
 
 const codexLabel = (item: Record<string, unknown>, cwd: string | null): string | null => {
@@ -786,7 +804,7 @@ export async function codexChat(
       return onAsk?.({
         ...common,
         tool: "Bash",
-        input: { command: codexCommand({ ...item, ...p }) },
+        input: { command: codexFullCommand({ ...item, ...p }) },
         suggestions: [{ type: "addRules", decision: "acceptForSession" }],
       });
     }
@@ -795,7 +813,7 @@ export async function codexChat(
       return onAsk?.({
         ...common,
         tool: changes.length === 1 && changes[0].kind === "add" ? "Write" : "Edit",
-        input: { file_path: changes.map((c) => c.path).join("\n") || String(p.grantRoot ?? "files in this folder") },
+        input: { file_path: changes.map((c) => c.path).join("\n") || String(p.grantRoot ?? "files in this folder"), changes },
         suggestions: [{ type: "setMode", decision: "acceptForSession" }],
       });
     }
@@ -1026,9 +1044,15 @@ const keepAllowed = () => {
   } catch {}
 };
 
+export function forgetAllowed() {
+  localAllowed.clear();
+  keepAllowed();
+}
+
 export function localAsk(convId: string, tool: string, input: Record<string, unknown>, description: string, show: (ask: ToolAsk) => void): Promise<boolean> {
-  if (localAllowed.get(convId)?.has(tool)) return Promise.resolve(true);
-  const ask: ToolAsk = { id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`, tool, input, description, suggestions: [{ type: "addRules" }], engine: "local" };
+  const risky = tool === "Bash" && riskyCommand(String(input.command ?? ""));
+  if (!risky && localAllowed.get(convId)?.has(tool)) return Promise.resolve(true);
+  const ask: ToolAsk = { id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`, tool, input, description, suggestions: risky ? [] : [{ type: "addRules" }], engine: "local" };
   return new Promise((resolve) => {
     localWaiting.set(ask.id, (r) => resolve(r.behavior === "allow"));
     show(ask);
@@ -1395,7 +1419,7 @@ export async function claudeCodeChat(
         if (u && tokens == null) tokens = (u.input_tokens ?? 0) + (u.output_tokens ?? 0);
         // Blocked by permissions (Ask/Plan modes) — tell the user how to allow it.
         const denials = Array.isArray(ev.permission_denials) ? ev.permission_denials : [];
-        if (denials.length) {
+        if (denials.length && !streamed.trim() && !result.trim()) {
           const what = denials
             .map((d: { tool_name?: string; tool_input?: { command?: string; file_path?: string } }) =>
               d.tool_input?.command || d.tool_input?.file_path || d.tool_name || "a tool"
@@ -1413,7 +1437,7 @@ export async function claudeCodeChat(
           const partial = streamed.trimEnd();
           streamed = result.startsWith(partial) ? result : partial + "\n\n" + result;
           smoother.push(streamed);
-        } else if ((!streamed || denials.length) && !interrupted) {
+        } else if (!streamed && !interrupted) {
           streamed = result;
           smoother.push(streamed);
         }

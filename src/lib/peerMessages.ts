@@ -61,7 +61,7 @@ export async function deliverPeer(
   try {
     if (!peer.pid) throw new Error("Choose a running session with @ before replying.");
     const files = await Promise.all(attachments.map(async (a) => {
-      if (a.kind === "text") return { name: a.name, text: a.text };
+      if (a.kind === "text") return { name: /\.pdf$/i.test(a.name) ? a.name + ".txt" : a.name, text: (a.excerpt ? `[${a.excerpt}]\n` : "") + (a.text ?? "") };
       const dataUrl = a.dataUrl || (a.stored && await invoke<string>("load_attachment", { id: a.id }));
       if (!dataUrl) throw new Error("Couldn’t load " + a.name + ". Attach it again.");
       return { name: a.name, dataUrl };

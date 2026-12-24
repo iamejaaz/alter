@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { IS_MAC } from "../lib/store";
 import { ToolAsk } from "../lib/api";
+import { deletesFiles } from "../lib/tools";
 import Markdown from "./Markdown";
 
 type Answer = Record<string, unknown>;
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
-const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
 
-function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean } {
+function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean; caption?: string } {
   const i = ask.input;
   switch (ask.tool) {
     case "Bash":
@@ -24,8 +24,10 @@ function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean 
       return { title: "Search the web?", detail: str(i.query), mono: false };
     case "ExitPlanMode":
       return { title: "Go ahead with this plan?", detail: str(i.plan), mono: false };
-    default:
-      return { title: `Use ${ask.tool}?`, detail: ask.description || clip(JSON.stringify(i, null, 2), 600), mono: true };
+    default: {
+      const input = Object.keys(i).length ? JSON.stringify(i, null, 2) : "";
+      return { title: `Use ${ask.tool}?`, detail: input || ask.description || "", mono: true, caption: input ? ask.description?.trim() : undefined };
+    }
   }
 }
 
@@ -46,8 +48,21 @@ export function diffLines(before: string, after: string): Line[] {
   ];
 }
 
+function changeLines({ kind, diff }: { kind: string; diff: string }): Line[] {
+  const lines = diff.replace(/\n$/, "").split("\n");
+  if (kind === "add" || kind === "delete") return lines.map((text) => ({ sign: kind === "add" ? "+" : "-", text }));
+  return lines.map((text) => {
+    const sign = text[0];
+    return sign === "+" || sign === "-" || sign === " " ? { sign, text: text.slice(1) } : { sign: " ", text };
+  });
+}
+
 function editDiff(ask: ToolAsk): Line[] | null {
   const i = ask.input;
+  if (Array.isArray(i.changes)) {
+    const changes = (i.changes as { path: string; kind: string; diff: string }[]).filter((c) => c.diff);
+    return changes.flatMap((c) => [...(changes.length > 1 ? [{ sign: " " as const, text: c.path }] : []), ...changeLines(c)]);
+  }
   if (ask.tool === "Edit") return diffLines(str(i.old_string), str(i.new_string));
   if (ask.tool === "MultiEdit" && Array.isArray(i.edits))
     return (i.edits as Record<string, unknown>[]).flatMap((e, k) => [
@@ -89,7 +104,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
   const d = describe(ask);
   const command = ask.tool === "Bash" ? d.detail : "";
   const purpose = str(ask.input.description).trim() || ask.description?.trim();
-  const deletes = /(?:^|[\s;&|(/])rm\s/.test(command);
+  const deletes = deletesFiles(command);
   const profiling = /(?:^|\s)--cpu-prof(?:\s|$)/.test(command);
   const keys = first && !deletes;
   const answer = useRef(onAnswer);
@@ -113,8 +128,20 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
   const diff = editDiff(ask);
   const plan = ask.tool === "ExitPlanMode";
   const [allLines, setAllLines] = useState(false);
-  const long = ask.tool === "Write" && !!diff && diff.length > 400;
+  const long = (ask.tool === "Write" || ask.engine === "codex") && !!diff && diff.length > 400;
   const [changes, setChanges] = useState<string>();
+  const detail = useRef<HTMLPreElement>(null);
+  const [cut, setCut] = useState(false);
+  const [allDetail, setAllDetail] = useState(false);
+  useLayoutEffect(() => {
+    const el = detail.current;
+    if (!el) return;
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [d.detail]);
   const rules = ask.suggestions.filter((s) => RULE_LABEL[str(s.type)] && (edits || s.type !== "setMode")).slice(0, 2);
   return (
     <>
@@ -129,14 +156,22 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
         </p>
       )}
       {plan && d.detail && <div className="mt-1.5 rounded-md bg-[var(--bg)] px-3 py-2 text-sm"><Markdown text={d.detail} /></div>}
+      {d.caption && <p className="mt-1 break-words text-sm text-[var(--txt-dim)]">{d.caption}</p>}
       {!plan && d.detail && (
         <pre
-          className={`mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--bg)] px-2 py-1.5 text-[0.8125rem] text-[var(--txt-dim)] ${
+          ref={detail}
+          className={`mt-1.5 ${allDetail ? "" : "max-h-40"} overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--bg)] px-2 py-1.5 text-[0.8125rem] text-[var(--txt-dim)] ${
             d.mono ? "font-mono" : "font-sans"
           }`}
         >
           {d.detail}
         </pre>
+      )}
+      {!plan && cut && !allDetail && (
+        <p className="mt-1 flex items-center gap-2 text-xs text-[var(--txt-dim)]">
+          There is more below.
+          <button className="underline hover:text-[var(--txt)]" onClick={() => setAllDetail(true)}>Show all</button>
+        </p>
       )}
       {diff && diff.length > 0 && <Diff lines={long && !allLines ? diff.slice(0, 400) : diff} />}
       {long && !allLines && (

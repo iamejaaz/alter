@@ -1,6 +1,11 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { confirmDialog } from "./confirm";
+import { IS_MAC, IS_WINDOWS } from "./store";
+
+const SHELL_NOTE = IS_WINDOWS
+  ? "This computer runs Windows and the command runs in Windows PowerShell, so write PowerShell, not bash."
+  : `The command runs in ${IS_MAC ? "zsh on macOS" : "bash on Linux"}.`;
 
 export const TOOL_DEFINITIONS = [
   {
@@ -178,7 +183,7 @@ export const TOOL_DEFINITIONS = [
     function: {
       name: "run_command",
       description:
-        "Run a command in the chat folder or cwd and return its output and exit code. Default timeout is 5 minutes, or 1 hour for --watch and gh run watch. Set timeout_seconds for long builds or tests. For CI, prefer periodic status checks so you can report changes. A timeout does not indicate a failed check.",
+        `Run a command in the chat folder or cwd and return its output and exit code. ${SHELL_NOTE} Default timeout is 5 minutes, or 1 hour for --watch and gh run watch. Set timeout_seconds for long builds or tests. For CI, prefer periodic status checks so you can report changes. A timeout does not indicate a failed check.`,
       parameters: {
         type: "object",
         properties: {
@@ -261,25 +266,64 @@ export function setSharedBrowser(on: boolean) {
   sharedBrowser = on;
 }
 
+const GIT = String.raw`\bgit\b(?:\s+(?:(?:-[cC]|--git-dir|--work-tree|--namespace)\s+(?:"[^"]*"|'[^']*'|[^-\s"']\S*)|-[\w-]+(?:=\S+)?))*\s+`;
+const ARG = String.raw`(?:"[^"]*"|'[^']*'|>&|[^;&|\n"'])`;
+const ARGS = ARG + "*";
+const GRAPHQL_READ = String.raw`\s+graphql\b${ARGS}\squery=["']?\s*(?:query\b|\{)(?![\s\S]*(?:\bmutation\b|=["']?@|--input\b))`;
+const RUNS_RM = String.raw`(?:\S*\/)?(?:rm|(?:ba|z)?sh\s+-c\s+["']?rm)\b`;
+const SCRIPT_ON_STDIN = String.raw`(?:python[\d.]*|perl|ruby|node)(?:\s+(?!-\w*[cmep]|--(?:eval|print)\b)-[^\s;&|)]+)*(?:\s+(?:-|\/dev\/stdin)(?=\s|$)|\s*(?:$|[;&|)}\n#\x60]|\d?>))`;
+const WINDOWS_DELETE = String.raw`(?:^|[;&|({\n]|\bcmd(?:\.exe)?\s+\/c\s|\b(?:powershell|pwsh)(?:\.exe)?\s[^;&|\n]*-c(?:ommand)?\s)\s*["']?(?:ri|del|erase|rd)\b`;
+
+const DELETES = [
+  /(?:^|[\s;&|(/])rm\s/,
+  new RegExp(String.raw`\bfind\b[^;&|\n]*\s-(delete\b|(exec|ok)(dir)?\s+${RUNS_RM})`),
+  new RegExp(String.raw`\bxargs\b(?:\s+-(?:[InPLsdEa]\s+[^-\s]\S*|\S+))*\s+${RUNS_RM}`),
+  new RegExp(GIT + String.raw`clean\b`),
+  /(?:^|[\s;&|({])(Remove-Item|rmdir)\s/i,
+  ...(IS_WINDOWS ? [new RegExp(WINDOWS_DELETE + String.raw`\s`, "i")] : []),
+];
+
 const RISKY = [
-  /\brm\s+(-\w*\s+)*-\w*[rRf]/,
+  /\brm\b[^;&|\n]*\s-(-recursive|-force|\w*[rRf])/,
+  DELETES[1],
+  DELETES[2],
   /\bsudo\b/,
-  /\bgit\s+(-C\s+\S+\s+)?(push|reset\s+--hard|clean\s+-\w*f|rebase|filter-branch|reflog\s+expire)\b/,
-  /\bgit\s+(-C\s+\S+\s+)?(branch\s+-D|stash\s+(drop|clear)|checkout\s+--\s|restore\s+(--staged\s+)?\.)/,
+  new RegExp(GIT + String.raw`(push\b|rebase\b|filter-branch\b|reflog\s+expire\b|reset\b[^;&|\n]*--(hard|merge|keep)\b|clean\b[^;&|\n]*\s-\w*f)`),
+  new RegExp(GIT + String.raw`(branch\b[^;&|\n]*\s-\w*D|stash\s+(drop|clear)|checkout\b[^;&|\n]*\s(-f\b|-B\b|--\s|\.(\s|$))|switch\b[^;&|\n]*\s(-f\b|-C\b|--discard-changes\b))`),
+  new RegExp(GIT + String.raw`checkout[ \t]+(-q[ \t]+)?[^-\s;&|<>#)][^\s;&|<>)]*[ \t]+(?!\d?>)[^-\s;&|<#)]`),
+  new RegExp(GIT + String.raw`restore\b(?![^;&|\n]*\s(-S|--staged)\b)`),
+  new RegExp(GIT + String.raw`restore\b[^;&|\n]*\s(-W|--worktree)\b`),
   /--force\b|\s-f\s.*\bpush\b/,
-  /\bgh\s+(pr\s+(merge|close|comment|review|create|edit)|issue\s+(close|comment|create|edit|delete)|release|repo\s+(delete|edit|rename)|workflow\s+run|secret|api\s+.*-X\s*(POST|PUT|PATCH|DELETE))\b/i,
+  /\bgh\s+(pr\s+(merge|close|comment|review|create|edit)|issue\s+(close|comment|create|edit|delete)|release|repo\s+(delete|edit|rename)|workflow\s+run|secret)\b/i,
+  new RegExp(String.raw`\bgh\s+api\b${ARGS}\s(-X|--method\b)(?!["'=\s]*GET\b)`),
+  new RegExp(String.raw`\bgh\s+api\b(?!(?:(?!\s#)${ARG})*\s(-X|--method\b)["'=\s]*GET\b)(?!${GRAPHQL_READ})${ARGS}\s(-[fF]|--(raw-)?field\b|--input\b)`),
   /\bdrop\s+(database|table|schema)\b|\btruncate\s+table\b/i,
   /\bbench\s+.*\b(drop-site|reinstall|restore|--force)\b/,
   /\b(mkfs|diskutil\s+erase|shutdown|reboot|halt)\b|\bdd\s+if=/,
-  /\b(chmod|chown)\s+-R\b/,
-  /\b(kill\s+-9|killall|pkill)\b/,
-  /\b(curl|wget)\b[^|]*\|\s*(ba|z)?sh\b/,
+  /\b(chmod|chown)\s+(-\w*R|--recursive)/,
+  /\b(kill\s+-(9|KILL|SIGKILL|[sn]\s+(9|KILL|SIGKILL))|killall|pkill)\b/,
+  new RegExp(String.raw`\b(curl|wget)\b(${ARGS}\|&?)+\s*(?:(?:sudo|env|command|exec|nohup|time|nice|xargs)\s+|-\S+\s+|\w+=\S*\s+)*(\S*\/)?((ba|z|da|k|fi)?sh\b|${SCRIPT_ON_STDIN})`),
+  /(?:^|[\s;&|(])((ba|z|da|k|fi)?sh|eval|source|\.|python[\d.]*|perl|ruby|node)\s+(-\w+\s+)*(\$\(|<\(|`)\s*(curl|wget)\b/,
   /\b(npm|yarn|pnpm)\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b/,
   /\blaunchctl\s+(unload|remove|bootout)\b|\bdefaults\s+delete\b|\bsecurity\s+delete/,
+  /(?:^|[\s;&|({])(Remove-Item|rmdir)\b[^;&|\n]*\s(-r|-fo|\/s\b|\/q\b)/i,
+  ...(IS_WINDOWS ? [new RegExp(WINDOWS_DELETE + String.raw`[^;&|\n]*\s(-r|-fo|\/s\b|\/q\b)`, "i"), /\bkill\s[^;&|\n]*-Name\b/i] : []),
+  /\b(Format-Volume|Clear-Disk|Stop-Process|spps|taskkill|Stop-Computer|Restart-Computer)\b/i,
+  /\|\s*(iex|Invoke-Expression)\b|\b(iex|Invoke-Expression)\b[^;\n]*\b(iwr|irm|curl|wget|Invoke-WebRequest|Invoke-RestMethod|DownloadString)\b/i,
 ];
 
+const matches = (rules: RegExp[], cmd: string) => {
+  const flat = cmd.replace(/\\\r?\n/g, " ");
+  const bare = flat.replace(/["'\\]/g, "");
+  return rules.some((r) => r.test(flat) || r.test(bare));
+};
+
 export function riskyCommand(cmd: string): boolean {
-  return RISKY.some((r) => r.test(cmd));
+  return matches(RISKY, cmd);
+}
+
+export function deletesFiles(cmd: string): boolean {
+  return matches(DELETES, cmd);
 }
 
 const executableTools = new Set(
@@ -323,24 +367,27 @@ export async function executeTool(
     const path = String(args.path ?? "");
     const oldS = String(args.old_string ?? "");
     const newS = String(args.new_string ?? "");
-    let text: string;
+    if (!oldS) return "Error: old_string is empty. Use write_file to create a file.";
+    const edit = (apply: boolean) => invoke<number>("edit_file", { path, oldString: oldS, newString: newS, replaceAll: !!args.replace_all, apply });
+    const problem = (n: number) =>
+      !n ? "Error: old_string was not found. Read the file again and copy the text exactly."
+      : n > 1 && !args.replace_all ? `Error: old_string matches ${n} places. Add more surrounding lines to make it unique, or set replace_all.`
+      : "";
+    let count: number;
     try {
-      text = await invoke<string>("read_file", { path });
+      count = await edit(false);
     } catch (e) {
       return `Error: ${String(e)}`;
     }
-    if (!oldS) return "Error: old_string is empty. Use write_file to create a file.";
-    const count = text.split(oldS).length - 1;
-    if (!count) return "Error: old_string was not found. Read the file again and copy the text exactly.";
-    if (count > 1 && !args.replace_all) return `Error: old_string matches ${count} places. Add more surrounding lines to make it unique, or set replace_all.`;
+    if (problem(count)) return problem(count);
     const ok = mode === "auto" || (await ask("Edit", { file_path: path, old_string: oldS, new_string: newS }, count > 1 ? `${count} replacements` : ""));
     if (!ok) return "User denied the edit.";
-    const next = args.replace_all ? text.split(oldS).join(newS) : text.replace(oldS, () => newS);
     try {
-      await invoke("write_file", { path, content: next });
+      count = await edit(true);
     } catch (e) {
       return `Error: ${String(e)}`;
     }
+    if (problem(count)) return problem(count);
     return `Edited ${path} (${count} replacement${count > 1 ? "s" : ""}).`;
   }
   try {

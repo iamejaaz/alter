@@ -2,7 +2,7 @@ import { MutableRefObject, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { IconCheck, IconChevronRight, IconMic } from "./Icons";
-import { IS_MAC } from "../lib/store";
+import { IS_MAC, IS_WINDOWS } from "../lib/store";
 import { DictationAudio, speechRate } from "../lib/dictation";
 import PanelClose from "./PanelClose";
 
@@ -188,7 +188,7 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
       const name = (e as { name?: string })?.name;
       if (name === "NotAllowedError" || name === "SecurityError") {
         setProblem(IS_MAC ? { text: "Alter can't use the microphone.", pane: "microphone" } : {
-          text: navigator.userAgent.includes("Windows")
+          text: IS_WINDOWS
             ? "Allow desktop apps to use your microphone in Windows Settings under Privacy → Microphone, then try again."
             : "Allow microphone access for Alter in system privacy settings and check your sound input, then try again.",
         });
