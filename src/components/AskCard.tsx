@@ -168,6 +168,26 @@ const RULE_LABEL: Record<string, string> = {
   addDirectories: "Allow this folder",
 };
 
+const LOCAL_SCOPE: Record<string, string> = {
+  Bash: "every command in this chat, except risky ones",
+  Edit: "every file edit in this chat",
+  Write: "every file write in this chat",
+};
+
+function ruleScope(ask: ToolAsk, rule: Record<string, unknown>): string {
+  if (ask.engine === "codex") return "";
+  if (rule.type === "addDirectories" && Array.isArray(rule.directories)) return rule.directories.join(", ");
+  if (rule.type !== "addRules") return "";
+  if (ask.engine === "local") return LOCAL_SCOPE[ask.tool] ?? `every use of ${ask.tool} in this chat`;
+  if (!Array.isArray(rule.rules)) return "";
+  return (rule.rules as { toolName?: string; ruleContent?: string }[]).map(({ toolName, ruleContent }) => {
+    const command = toolName === "Bash" || toolName === "PowerShell";
+    if (!ruleContent) return command ? "every command" : `every use of ${toolName}`;
+    const prefix = ruleContent.match(/^(.+?)(?::| )\*$/)?.[1];
+    return command ? (prefix ? `commands that start with ${prefix}` : ruleContent) : `${toolName} ${ruleContent}`;
+  }).join(", ");
+}
+
 const primary = "min-h-8 rounded-md border border-transparent bg-[var(--txt)] px-2.5 py-1 text-[0.8125rem] font-medium text-[var(--bg)] disabled:opacity-50";
 const plain = "min-h-8 rounded-md border border-[var(--bd)] px-2.5 py-1 text-[0.8125rem] text-[var(--txt)] hover:bg-[var(--panel-2)]";
 
@@ -284,6 +304,10 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
         <button className={plain} title={hint(IS_MAC ? "⌫" : "Backspace")} onClick={() => onAnswer({ behavior: "deny", message: "The user denied this action." })}>
           {plan ? "Reject" : "Deny"}
         </button>
+        {rules.map((s, k) => {
+          const scope = ruleScope(ask, s);
+          return scope && <p key={k} className="w-full break-words text-xs text-[var(--txt-dim)]">{s.type === "addDirectories" ? "Allow this folder" : "Always allow"} covers {scope}.</p>;
+        })}
         </>}
       </div>
     </>
