@@ -596,6 +596,7 @@ fn codex_interrupt(registry: tauri::State<'_, local_runs::Registry>, conv_id: St
 enum ChatEvent {
     Idle,
     Progress,
+    Closing,
     Finished,
 }
 
@@ -616,9 +617,11 @@ fn chat_event(line: &str) -> ChatEvent {
         || !response["error"].is_null()
         || !choice["error"].is_null()
         || choice["message"].is_object()
-        || choice["finish_reason"].as_str().is_some_and(|reason| !reason.is_empty())
     {
         return ChatEvent::Finished;
+    }
+    if choice["finish_reason"].as_str().is_some_and(|reason| !reason.is_empty()) {
+        return ChatEvent::Closing;
     }
     if choice["delta"].as_object().is_some_and(|delta| {
         delta.values().any(|v| !v.is_null() && v != "")
@@ -670,8 +673,9 @@ async fn stream_chat(
     let mut stream = resp.bytes_stream();
     let mut buffer = Vec::<u8>::new();
     let mut last_event = std::time::Instant::now();
+    let mut closing = None;
     loop {
-        if state.is_cancelled(&id) {
+        if state.is_cancelled(&id) || closing.is_some_and(|at: std::time::Instant| at.elapsed() > std::time::Duration::from_secs(2)) {
             break;
         }
         if last_event.elapsed() > std::time::Duration::from_secs(180) {
@@ -696,6 +700,7 @@ async fn stream_chat(
                 let _ = on_chunk.send(line);
                 match event {
                     ChatEvent::Finished => return Ok(()),
+                    ChatEvent::Closing => closing = closing.or(Some(std::time::Instant::now())),
                     ChatEvent::Progress => last_event = std::time::Instant::now(),
                     ChatEvent::Idle => {}
                 }
@@ -2344,7 +2349,9 @@ mod local_turn_tests {
 
     #[test]
     fn terminal_chat_events_do_not_wait_for_the_connection_to_close() {
-        for line in ["data: [DONE]", r#"data: {"choices":[{"finish_reason":"tool_calls"}]}"#,
+        assert_eq!(chat_event(r#"data: {"choices":[{"finish_reason":"tool_calls"}]}"#), ChatEvent::Closing);
+        assert_eq!(chat_event(r#"data: {"choices":[],"usage":{"total_tokens":9}}"#), ChatEvent::Idle);
+        for line in ["data: [DONE]",
             r#"{"choices":[{"message":{"content":"done"}}]}"#,
             r#"data: {"error":{"message":"quota"}}"#] {
             assert_eq!(chat_event(line), ChatEvent::Finished);
