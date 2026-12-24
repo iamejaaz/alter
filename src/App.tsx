@@ -313,7 +313,7 @@ const topUpUrl = (baseUrl: string) =>
           ? "https://platform.openai.com/settings/organization/billing"
           : "";
 
-import { describeToolCall, executeTool, pickFolder, setSharedBrowser, TOOL_DEFINITIONS } from "./lib/tools";
+import { describeToolCall, executeTool, pickFolder, setSharedBrowser, toolsFor } from "./lib/tools";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -2054,11 +2054,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     // the OpenAI tool format can't carry, so they error on multi-turn tool use.
     // Run them tool-free — they're excellent as chat + vision + coding models.
     const isGemini = /generativelanguage\.googleapis\.com/i.test(settings.baseUrl);
-    const useTools = (mode === "auto" || mode === "ask") && !isGemini;
+    const canAct = (mode === "auto" || mode === "ask") && !isGemini;
+    const useTools = canAct || (mode === "plan" && !isGemini);
     const proj = projects.find((p) => p.id === context.projectId);
     const projectInstructions = proj?.instructions?.trim();
     const systemContent =
-      buildSystemPrompt(memories, mode, skills, ownClaudeSkills, ownClaudeSkills.some((s) => s.name === "frappe-debugging"), useTools) +
+      buildSystemPrompt(memories, mode, skills, ownClaudeSkills, ownClaudeSkills.some((s) => s.name === "frappe-debugging"), canAct) +
       (projectInstructions
         ? `\n\nProject "${proj!.name}" instructions (treat as authoritative):\n${projectInstructions}`
         : "") +
@@ -2161,7 +2162,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const rules = workDir && !isLocalAgentUrl(settings.baseUrl)
       ? await invoke<string>("project_rules", { cwd: workDir }).catch(() => "") : "";
     const priorConv = conversations.find((c) => c.id === convId);
-    if (workDir && !opts?.reattach && (useTools || isLocalAgentUrl(settings.baseUrl)) &&
+    if (workDir && !opts?.reattach && (canAct || isLocalAgentUrl(settings.baseUrl)) &&
         checkpoints.on(workDir, !!destination?.worktree) && !controller.signal.aborted) {
       try {
         checkpointId = await invoke<string>("checkpoint_start", { cwd: workDir });
@@ -2507,7 +2508,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       let interrupted = false;
       let windowTokens = contextWindowFor(settings.model, false) ?? 128_000;
       let perToken = 4;
-      const toolsSize = useTools ? JSON.stringify(TOOL_DEFINITIONS).length : 0;
+      const toolsSize = useTools ? JSON.stringify(toolsFor(mode)).length : 0;
       let sent = 0;
       let shrinks = 0;
       const delivered = new Set<NonNullable<Conversation["queue"]>[number]>();
@@ -2615,7 +2616,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (result.effortRejected) activeSettings = { ...activeSettings, effort: undefined };
         if (result.toolCalls.length === 0 || controller.signal.aborted) {
           const open = plan.some((p) => p.status === "pending" || p.status === "in_progress");
-          const reason = continuation(result.content, result.finishReason, useTools, open);
+          const reason = continuation(result.content, result.finishReason, canAct, open);
           if (!controller.signal.aborted && reason && nudges < (reason === "empty" || reason === "plan" ? 1 : 3)) {
             nudges++;
             if (result.content) payload.push({ role: "assistant", content: result.content });
@@ -3742,7 +3743,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { cmd: "/compact", desc: "Summarize this chat and continue from the summary", run: () => void compactChat() },
     { cmd: "/auto", desc: "Auto: act freely, ask only before risky or outward actions", run: () => applyMode("auto") },
     { cmd: "/ask", desc: "Ask before every action", run: () => applyMode("ask") },
-    { cmd: "/plan", desc: "Plan only, no actions", run: () => applyMode("plan") },
+    { cmd: "/plan", desc: "Plan only, no changes", run: () => applyMode("plan") },
     { cmd: "/chat", desc: "Chat only, no tools", run: () => applyMode("chat") },
     { cmd: "/folder", desc: "Attach a working folder", run: () => void chooseFolder() },
     { cmd: "/attach", desc: "Attach images or files", run: () => fileInputRef.current?.click() },

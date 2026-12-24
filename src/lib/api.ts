@@ -1,11 +1,11 @@
 import { invoke, Channel } from "@tauri-apps/api/core";
 import { Attachment, Conversation, isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Message, Mode, Settings, Skill, ToolCall } from "./store";
-import { riskyCommand, TOOL_DEFINITIONS } from "./tools";
+import { riskyCommand, TOOL_DEFINITIONS, toolsFor } from "./tools";
 
 const MODE_NOTES: Record<Mode, string> = {
   auto: "",
   ask: "",
-  plan: "\n\nYou are in PLAN mode. Do not use any tools or take any actions. Instead, lay out a clear, numbered plan of the steps you would take, then stop and wait for the user to approve.",
+  plan: "\n\nYou are in PLAN mode. Do not change anything. Any tools you have here only read: use them first, so the plan names real files. Then lay out a clear, numbered plan of the steps you would take, then stop and wait for the user to approve.",
   chat: "",
 };
 
@@ -388,14 +388,14 @@ export async function streamChat(
   cancelId = "default"
 ): Promise<ChatResult> {
   const url = settings.baseUrl.replace(/\/+$/, "") + "/chat/completions";
-  const toolsEnabled = useTools && (settings.mode === undefined || settings.mode === "auto" || settings.mode === "ask");
+  const tools = useTools ? toolsFor(settings.mode) : [];
   const bodyFor = (effort: string | undefined) =>
     JSON.stringify({
       model: settings.model,
       messages,
       stream: true,
       ...(effort ? { reasoning_effort: effort } : {}),
-      ...(toolsEnabled ? { tools: TOOL_DEFINITIONS } : {}),
+      ...(tools.length ? { tools } : {}),
     });
 
   let full = "";
@@ -465,7 +465,7 @@ export async function streamChat(
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
     if (failure) throw new Error(failure);
     if (!complete && !finishReason) throw new Error("The provider closed the stream before finishing. Try again.");
-    if (toolCalls.length && !toolsEnabled) throw new Error("The provider requested tools while tools were disabled. No tools were run.");
+    if (toolCalls.length && !tools.length) throw new Error("The provider requested tools while tools were disabled. No tools were run.");
     for (const call of toolCalls) {
       const known = TOOL_DEFINITIONS.find((tool) => tool.function.name === call.function.name)?.function.parameters as { required?: string[] } | undefined;
       if (!call.function.arguments && known && !known.required?.length) call.function.arguments = "{}";

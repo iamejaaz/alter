@@ -64,7 +64,7 @@ The mode menu sits beside the attachment button below the message field. It is a
 | --- | --- | --- | --- |
 | Auto | File, web and browser tools run freely | `--permission-mode bypassPermissions`. Claude can still request approval. Alter shows the command and highlights common file deletion commands. Profiling instructions ask for fresh output folders to avoid unnecessary cleanup | approval `never`, full access |
 | Ask first | Tools run, writes confirm | `--permission-mode default`, every command or edit shows a permission card | approval `untrusted`, workspace write |
-| Plan | No actions | `--permission-mode plan` | read only |
+| Plan | Reads files, searches and web pages, and may ask you a question. No commands, no changes | `--permission-mode plan` | read only |
 | Chat only | No tools | No tools | read only |
 
 The composer offers Auto, Ask first and Chat only. Choose Plan from the command palette or type `/plan` for a planning session. Plan stays visible while selected. Codex uses a read-only sandbox for both modes. Plan asks it to inspect relevant files and suggest steps. Chat only asks it to answer from the conversation. Both omit Alter’s browser and connector servers for Codex.
