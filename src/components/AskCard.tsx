@@ -245,7 +245,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
           onChange={(e) => setChanges(e.target.value)}
           className="mt-2 w-full shrink-0 resize-y rounded-md border border-[var(--bd)] bg-transparent px-2.5 py-1.5 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none" />
       )}
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      <div className="sticky -bottom-2.5 -mb-2.5 flex flex-wrap items-center gap-1.5 bg-[var(--bg)] bg-[linear-gradient(var(--panel),var(--panel))] pb-2.5 pt-2">
         {changes !== undefined ? (
           <>
             <button className={primary} disabled={!changes.trim()}
