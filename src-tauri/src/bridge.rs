@@ -1768,7 +1768,15 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
     match (method, path) {
         (tiny_http::Method::Get, "/runs") => (200, serde_json::Value::Array(runs_snapshot(&state)).to_string()),
         (tiny_http::Method::Post, "/update") => {
-            let v = self_update();
+            let v = if repo_root().join(".git").exists() {
+                self_update()
+            } else {
+                serde_json::json!({
+                    "ok": false,
+                    "error": "Download the newest Alter from GitHub, replace the extension folder with the new one and reload it.",
+                    "url": "https://github.com/iamejaaz/alter/archive/refs/heads/master.zip"
+                })
+            };
             (if v["ok"].as_bool() == Some(true) { 200 } else { 409 }, v.to_string())
         }
         (tiny_http::Method::Post, "/feedback") => {

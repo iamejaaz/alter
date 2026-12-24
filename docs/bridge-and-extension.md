@@ -83,7 +83,7 @@ The panel reads `bridge_run` from the bridge's in memory list, so a run is gone 
 
 ## Popup
 
-**Update** runs `git pull --ff-only` in Alter's own repo through the bridge (`POST /update`), lists the new commits, and reloads the extension when files under `extension/` changed. Refresh open GitHub and helpdesk tabs after that. The same button is in the app, Settings, General, Update Alter.
+**Update** runs `git pull --ff-only` in Alter's own repo through the bridge (`POST /update`), lists the new commits, and reloads the extension when files under `extension/` changed. Refresh open GitHub and helpdesk tabs after that. The same button is in the app, Settings, General, Update Alter. A copy of Alter installed from a release has no repo, so the button tells you to download the newest extension instead.
 
 Shows connection status, runs in progress with Stop, and runs finished in the last 12 hours with × and Clear. **Describe this page** summarises the active tab.
 
