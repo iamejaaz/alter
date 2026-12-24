@@ -62,11 +62,11 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
   const { width, separator } = useSideWidth("alter.tasksWidth", 320, 240, 480);
   const projectOpen = !!(project && cwd);
   useLayoutEffect(() => {
-    if (projectOpen) return;
+    if (projectOpen || hidden) return;
     const shell = document.querySelector(".alter-shell");
     shell?.classList.add("has-work");
     return () => shell?.classList.remove("has-work");
-  }, [projectOpen]);
+  }, [projectOpen, hidden]);
   if (project && cwd) return <ProjectPane hidden={hidden} cwd={cwd} file={project.file} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} />;
   return (
     <aside
