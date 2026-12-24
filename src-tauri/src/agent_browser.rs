@@ -332,8 +332,8 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
     let _lock = START.lock().unwrap_or_else(|err| err.into_inner());
     touch();
     if is_up() {
-        tidy_tabs();
         if !front {
+            tidy_tabs();
             return Ok(());
         }
         if !headless() {
