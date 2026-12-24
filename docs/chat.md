@@ -58,7 +58,7 @@ Use **Cmd F** to find text in the current chat. Enter moves forward, Shift Enter
 
 ## Modes
 
-The mode menu sits beside the attachment button below the message field. It is a global setting and applies to the next turn of any chat. On an API connection a stricter mode also applies to the next step of a running turn, so switching from Auto to Ask first stops the next command until you approve it. A looser mode waits for the next turn. A routine keeps its own mode.
+The mode menu sits beside the attachment button below the message field. It is a global setting and applies to the next turn of any chat. On an API connection, choosing any other mode while an Auto turn runs makes that turn ask first from its next step, so the next command waits until you approve it. This covers every running Auto turn, also in other chats. Any other change waits for the next turn. A routine keeps its own mode.
 
 | Mode | HTTP connections | Claude Code | Codex |
 | --- | --- | --- | --- |

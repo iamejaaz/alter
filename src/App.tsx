@@ -297,8 +297,6 @@ import {
   tooLong,
 } from "./lib/api";
 
-const modeOrder: Mode[] = ["auto", "ask", "plan", "chat"];
-
 const fullPath = async (path: string, folder: string | null | undefined) => {
   if (/^~(?=[\\/]|$)/.test(path)) return (await homeDir()).replace(/[\\/]$/, "") + path.slice(1);
   if (!folder || /^(?:[\\/]|[a-z]:)/i.test(path)) return path;
@@ -2062,7 +2060,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (freshConv && !opts?.title) void generateTitle(convId, titleText, settings.activeConnectionId);
 
     const mode = settings.mode ?? "auto";
-    const liveMode = () => opts?.routineId ? mode : modeOrder[Math.max(modeOrder.indexOf(mode), modeOrder.indexOf(modeRef.current))];
+    const liveMode = () => mode === "auto" && !opts?.routineId && modeRef.current !== "auto" ? "ask" : mode;
     const unattended = !!opts?.background && !!opts.routineId && mode === "auto";
     // Gemini reasoning models require a proprietary "thought_signature" round-trip that
     // the OpenAI tool format can't carry, so they error on multi-turn tool use.

@@ -18,6 +18,23 @@ const scenarios = {
       assert.equal(await evaluate(() => calls.length), count);
     },
   },
+  "mode-elsewhere": {
+    model: n => n < 6 ? { tools: [["run_command", { command: "step " + n }]] } : { text: "Finished." },
+    async test({ send, until, page, box, evaluate }) {
+      await evaluate(() => { window.delay = 500; });
+      await send("Run the steps");
+      await until(() => calls.length === 2);
+      await page.keyboard.press("Meta+n");
+      await box.fill("/chat");
+      await box.press("Enter");
+      await page.waitForTimeout(1500);
+      const count = await evaluate(() => calls.length);
+      await page.getByText("Fix the login redirect", { exact: true }).first().click();
+      await page.getByRole("button", { name: /Allow once/ }).click();
+      await until(n => calls.length === n, count + 1);
+      assert.ok(await evaluate(() => !JSON.stringify(bodies).includes("disabled in")));
+    },
+  },
   "routine-auto": {
     boot: nightly("auto"),
     model: (n, m) => m.at(-1).role === "user" ? { tools: [["run_command", { command: "git push origin nightly" }], ["ask_user", { question: "Which branch?", options: ["a", "b"] }]] } : { text: "Report." },
