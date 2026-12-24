@@ -308,7 +308,7 @@ const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/g
 
 const repeats = (older: string[], newer: string[]) => newer.reduce((at, word) => word === older[at] ? at + 1 : at, 0) === older.length;
 
-export function keepFacts(facts: string[], messages: Message[], room = 20000): string[] {
+export function keepFacts(facts: string[], messages: Message[], room = 40_000): string[] {
   const kept = (messages.filter(m => m.summary).pop()?.facts ?? []).map(fact => ({ fact, words: wordsOf(fact) }));
   for (const fact of facts) {
     const words = wordsOf(fact);
