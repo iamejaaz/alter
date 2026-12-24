@@ -57,7 +57,7 @@ const assert = require("node:assert/strict");
     const run = async (command, expected) => {
       const count = await page.evaluate(() => window.sent.length);
       await box.fill(command);
-      await page.getByRole("button").getByText(command, { exact: true }).click();
+      await page.getByRole("option").getByText(command, { exact: true }).click();
       await box.press("Enter");
       await page.waitForFunction(n => window.sent.length === n + 1, count);
       assert.ok((await page.evaluate(() => window.sent.at(-1))).includes(expected));
