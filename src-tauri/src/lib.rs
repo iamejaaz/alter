@@ -99,8 +99,11 @@ pub(crate) fn run_within(cmd: &mut std::process::Command, seconds: u64) -> std::
 pub(crate) fn kill_tree(pid: u32) {
     #[cfg(unix)]
     {
-        let started = children::descendants(pid);
+        let (started, groups) = children::tree(pid);
         unsafe { libc::kill(-(pid as i32), libc::SIGKILL); }
+        for group in groups {
+            unsafe { libc::kill(-(group as i32), libc::SIGKILL); }
+        }
         for pid in started {
             unsafe { libc::kill(pid as i32, libc::SIGKILL); }
         }

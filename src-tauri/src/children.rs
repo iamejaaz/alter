@@ -48,22 +48,44 @@ fn alive(list: &[(u32, String)]) -> Vec<(u32, String)> {
     list.iter().filter(|e| now.contains(e) || (!now.iter().any(|(pid, _)| *pid == e.0) && group_left(e.0))).cloned().collect()
 }
 
-pub(crate) fn descendants(root: u32) -> Vec<u32> {
-    let Ok(out) = std::process::Command::new("ps").args(["-axo", "pid=,ppid="]).output() else { return Vec::new() };
-    let pairs: Vec<(u32, u32)> = String::from_utf8_lossy(&out.stdout).lines().filter_map(|line| {
+#[cfg(target_os = "macos")]
+fn owned(rows: &[(u32, u32, u32)], root: u32) -> Vec<u32> {
+    extern "C" {
+        fn responsibility_get_pid_responsible_for_pid(pid: libc::pid_t) -> libc::pid_t;
+    }
+    let owner = |pid: u32| unsafe { responsibility_get_pid_responsible_for_pid(pid as libc::pid_t) };
+    if owner(root) != root as libc::pid_t {
+        return Vec::new();
+    }
+    rows.iter().map(|row| row.0).filter(|pid| *pid != root && owner(*pid) == root as libc::pid_t).collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn owned(_: &[(u32, u32, u32)], _: u32) -> Vec<u32> {
+    Vec::new()
+}
+
+pub(crate) fn tree(root: u32) -> (Vec<u32>, Vec<u32>) {
+    let Ok(out) = std::process::Command::new("ps").args(["-axo", "pid=,ppid=,pgid="]).output() else { return Default::default() };
+    let rows: Vec<(u32, u32, u32)> = String::from_utf8_lossy(&out.stdout).lines().filter_map(|line| {
         let mut parts = line.split_whitespace();
-        Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+        Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
     }).collect();
     let mut found = vec![root];
     let mut next = 0;
     while next < found.len() {
         let parent = found[next];
-        let more: Vec<u32> = pairs.iter().filter(|(pid, ppid)| *ppid == parent && !found.contains(pid)).map(|(pid, _)| *pid).collect();
+        let more: Vec<u32> = rows.iter().filter(|(pid, ppid, _)| *ppid == parent && !found.contains(pid)).map(|(pid, _, _)| *pid).collect();
         found.extend(more);
         next += 1;
     }
     found.remove(0);
-    found
+    found.extend(owned(&rows, root).into_iter().filter(|pid| !found.contains(pid)).collect::<Vec<_>>());
+    let own = unsafe { libc::getpgrp() } as u32;
+    let mut groups: Vec<u32> = rows.iter().filter(|(pid, _, group)| found.contains(pid) && *group > 1 && *group != root && *group != own).map(|(_, _, group)| *group).collect();
+    groups.sort_unstable();
+    groups.dedup();
+    (found, groups)
 }
 
 pub fn track(pid: u32) {
@@ -151,5 +173,29 @@ mod tests {
         stop(child.id());
         assert!(!child.wait().unwrap().success());
         assert!(!group_left(child.id()));
+    }
+
+    #[test]
+    fn stopping_an_agent_stops_a_job_whose_parent_exited_in_another_session() {
+        let script = "perl -MPOSIX -e 'POSIX::setsid(); exec q(/bin/sh), q(-c), q((sleep 300 >/dev/null & echo $!); sleep 300)'; true";
+        let mut cmd = crate::own_group(std::process::Command::new("/bin/sh"));
+        let mut child = cmd.args(["-c", script]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        let job: i32 = line.trim().parse().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let (pids, groups) = tree(child.id());
+        assert!(!pids.contains(&(job as u32)));
+        assert_eq!(groups, [unsafe { libc::getpgid(job) } as u32]);
+        crate::kill_tree(child.id());
+        let mut left = true;
+        for _ in 0..50 {
+            left = unsafe { libc::kill(job, 0) } == 0;
+            if !left { break; }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        child.wait().unwrap();
+        unsafe { libc::kill(job, libc::SIGKILL); }
+        assert!(!left);
     }
 }
