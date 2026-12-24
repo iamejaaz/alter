@@ -17,7 +17,7 @@ const SITE = location.host;
 const SUPPORT_MODEL = "sonnet";
 
 // Shared helpers + reply voice live in shared.js (window.ALTER) — loaded first.
-const { escapeHtml, humanizeErr, mini, REPLY_VOICE, REPLY_INTENT, nearBottom, stickBottom, pinToBottom, send, askQueue, floating, foldSteps } = window.ALTER;
+const { escapeHtml, humanizeErr, mini, REPLY_VOICE, REPLY_INTENT, nearBottom, stickBottom, pinToBottom, send, askQueue, floating, foldSteps, ago, confirmIn } = window.ALTER;
 
 function ticketId() {
   const m = location.pathname.match(/\/helpdesk\/tickets\/(\d+)/);
@@ -84,25 +84,80 @@ function renderSimilar(data) {
   body.appendChild(el);
 }
 
-async function runVerb(verb) {
+async function runVerb(verb, fresh) {
   if (supRunning) return;
   supRunning = true;
   const btns = document.querySelectorAll("#sup-actions .sup-btn");
   btns.forEach((b) => (b.disabled = true));
   try {
-    await exclusive(() => runVerbInner(verb));
+    await exclusive(() => runVerbInner(verb, fresh));
   } finally {
     supRunning = false;
     btns.forEach((b) => b.isConnected && (b.disabled = false));
   }
 }
 
-async function runVerbInner(verb) {
+function record(q, a) {
+  supSession.transcript.push({ q, a });
+  if (!a) return;
+  supSession.last = a;
+  saveAnswers();
+}
+
+const ANSWER_STORE = "sup_answers";
+const ANSWER_DAYS = 3;
+const ANSWER_LIMIT = 20;
+const answerKey = (id, verb) => `${SITE}/${id}/${verb}`;
+async function keepAnswers(key, rec) {
+  try {
+    const all = (await chrome.storage.local.get(ANSWER_STORE))[ANSWER_STORE] || {};
+    if (rec) all[key] = rec;
+    const keep = Object.entries(all)
+      .filter(([, x]) => Date.now() - Date.parse(x.at) < ANSWER_DAYS * 86400000)
+      .sort((a, b) => Date.parse(b[1].at) - Date.parse(a[1].at))
+      .slice(0, ANSWER_LIMIT);
+    await chrome.storage.local.set({ [ANSWER_STORE]: Object.fromEntries(keep) });
+    return (keep.find(([k]) => k === key) || [])[1] || null;
+  } catch (_) {
+    return null;
+  }
+}
+function saveAnswers() {
+  const { id, verb, connectionId, transcript } = supSession;
+  return keepAnswers(answerKey(id, verb), { at: new Date().toISOString(), connectionId, transcript: transcript.filter((x) => x.a) });
+}
+
+const PR_LINK = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/;
+function restoreNextStep() {
+  supSession.transcript.filter((x) => x.a).forEach(({ q, a }) => {
+    if (q === "Prepare fix") supSession.fixPrepared = true;
+    const link = q === "Push & open PR" && a.match(PR_LINK);
+    if (link) Object.assign(supSession, { prUrl: link[0], fixPrepared: false });
+  });
+}
+
+function showSaved(id, verb, saved, fixModel) {
+  const { transcript } = saved;
+  supSession = { id, verb, connectionId: saved.connectionId, model: SUPPORT_MODEL, fixModel, transcript, last: transcript[transcript.length - 1].a };
+  const note = document.createElement("div");
+  note.className = "sup-step sup-step-say";
+  note.innerHTML = `Answered ${escapeHtml(ago(saved.at))}. <button type="button" class="sup-link">Run again</button>`;
+  onAction(note.querySelector("button"), "click", () => runVerb(verb, true));
+  document.querySelector("#sup-body").appendChild(note);
+  drawTranscript();
+  offerBenchCheck();
+  restoreNextStep();
+  renderFooter();
+}
+
+async function runVerbInner(verb, fresh) {
   const id = ticketId();
   if (!id) return;
   const { models, claudeModel } = await chrome.storage.local.get(["models", "claudeModel"]);
   const connectionId = models && models.support;
+  const saved = fresh ? null : await keepAnswers(answerKey(id, verb));
   openPanel(verb);
+  if (saved) return showSaved(id, verb, saved, claudeModel ?? SUPPORT_MODEL);
   if (!connectionId)
     return setBody('<span class="sup-err">Pick a model for support in the Alter extension settings (Claude Code or Codex, it needs tools).</span>');
 
@@ -110,8 +165,9 @@ async function runVerbInner(verb) {
   // read task and a heavy model there is pure latency (7-8 min vs ~1-2). The
   // user's chosen model (claudeModel, e.g. opus) is used where reasoning changes
   // the output: the deep confirm-on-bench pass and writing the fix in Create-PR.
-  supSession = {
+  const s = supSession = {
     id,
+    verb,
     connectionId,
     model: SUPPORT_MODEL,
     fixModel: claudeModel != null ? claudeModel : SUPPORT_MODEL,
@@ -121,6 +177,7 @@ async function runVerbInner(verb) {
   // spends no tool calls re-reading the thread. Falls back to the agent doing it.
   renderFooter();
   const context = await loadContext(id);
+  if (supSession !== s) return;
   const block = appendBlock("assistant");
   const raw = await streamAgent(block, {
     connectionId,
@@ -129,10 +186,10 @@ async function runVerbInner(verb) {
     support: { ticket: id, verb, site: SITE, voice: verb === "draft" ? REPLY_VOICE : "" },
     label: VERB_LABELS[verb] || verb,
   });
-  supSession.last = raw;
+  if (supSession !== s) return;
   // Seed the transcript with this result so follow-ups carry the diagnosis as
   // context — otherwise each follow-up is a fresh run that can't see what it said.
-  if (raw) supSession.transcript.push({ q: VERB_LABELS[verb] || verb, a: raw });
+  if (raw) record(VERB_LABELS[verb] || verb, raw);
   if (verb === "diagnose") {
     // The fast read is a first take; the bench pass always verifies it in code
     // before the verdict is trusted.
@@ -144,13 +201,14 @@ async function runVerbInner(verb) {
   } else {
     renderFooter();
   }
-  if (raw) renderSimilar(context);
+  if (raw && supSession === s) renderSimilar(context);
 }
 
 // The opt-in heavy pass: full version triage + reproduction + gh, continuing from
 // the fast diagnosis. This is where the slow work happens — only when asked.
 async function runDeepDiagnose() {
   if (!supSession) return;
+  const s = supSession;
   appendBlock("user").textContent = "Confirm on bench";
   const t = supSession.transcript.map((x) => `\n\nUser: ${x.q}\nYou: ${x.a}`).join("");
   const block = appendBlock("assistant");
@@ -161,7 +219,29 @@ async function runDeepDiagnose() {
     support: { ticket: supSession.id, verb: "deepen", site: SITE, transcript: t, resume: supSession.sessionId },
     label: "Confirm on bench",
   });
-  supSession.transcript.push({ q: "Confirm on bench", a });
+  if (supSession !== s) return;
+  record("Confirm on bench", a);
+  if (!a) offerBenchCheck();
+}
+
+function offerBenchCheck() {
+  const answered = (label) => supSession.transcript.some((x) => x.q === label && x.a);
+  if (!answered(VERB_LABELS.diagnose) || answered("Confirm on bench")) return;
+  const row = document.createElement("div");
+  row.className = "sup-msg sup-offer";
+  row.innerHTML = '<span>Not checked on the bench yet.</span><button type="button" class="sup-write-run">Confirm on bench</button>';
+  onAction(row.querySelector("button"), "click", () => {
+    row.remove();
+    exclusive(runDeepDiagnose);
+  });
+  document.querySelector("#sup-body").appendChild(row);
+}
+
+function drawTranscript() {
+  supSession.transcript.forEach((x, i) => {
+    if (i || x.q !== VERB_LABELS[supSession.verb]) appendBlock("user").textContent = x.q;
+    appendBlock("assistant").innerHTML = mini(x.a.replace(/```alter-write[\s\S]*?```/g, "A change was proposed here. Ask for it again to run it.").trim());
+  });
 }
 
 const VERB_LABELS = {
@@ -172,6 +252,7 @@ const VERB_LABELS = {
 
 async function runPr() {
   if (!supSession) return;
+  const s = supSession;
   appendBlock("user").textContent = "Prepare fix";
   const t = supSession.transcript.map((x) => `\n\nUser: ${x.q}\nYou: ${x.a}`).join("");
   const block = appendBlock("assistant");
@@ -183,13 +264,16 @@ async function runPr() {
     support: { ticket: supSession.id, verb: "pr", site: SITE, transcript: t },
     label: "Prepare fix",
   });
-  supSession.transcript.push({ q: "Prepare fix", a });
-  supSession.fixPrepared = true;
+  if (supSession !== s) return;
+  record("Prepare fix", a);
+  supSession.fixPrepared = !!a;
   renderFooter();
 }
 
 async function runPrPush() {
   if (!supSession) return;
+  const s = supSession;
+  if (!(await confirmIn(document.querySelector("#sup-foot-note"), "Push the prepared fix and open a pull request. This is public.", "Push"))) return;
   appendBlock("user").textContent = "Push & open PR";
   const t = supSession.transcript.map((x) => `\n\nUser: ${x.q}\nYou: ${x.a}`).join("");
   const block = appendBlock("assistant");
@@ -201,8 +285,9 @@ async function runPrPush() {
     support: { ticket: supSession.id, verb: "pr_push", site: SITE, transcript: t },
     label: "Push & open PR",
   });
-  supSession.transcript.push({ q: "Push & open PR", a });
-  const m = (a || "").match(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/);
+  if (supSession !== s) return;
+  record("Push & open PR", a);
+  const m = (a || "").match(PR_LINK);
   if (m) {
     supSession.prUrl = m[0];
     supSession.fixPrepared = false;
@@ -212,6 +297,7 @@ async function runPrPush() {
 
 async function runPrReply() {
   if (!supSession || !supSession.prUrl) return;
+  const s = supSession;
   appendBlock("user").textContent = "Draft reply about the PR";
   const block = appendBlock("assistant");
   const a = await streamAgent(block, {
@@ -220,8 +306,10 @@ async function runPrReply() {
     model: supSession.model,
     support: { ticket: supSession.id, verb: "pr_reply", site: SITE, question: supSession.prUrl, voice: REPLY_VOICE },
     label: "Draft reply",
+    question: "Draft reply about the PR",
   });
-  supSession.transcript.push({ q: "Draft reply about the PR", a });
+  if (supSession !== s) return;
+  record("Draft reply about the PR", a);
 }
 
 function toast(text, isErr) {
@@ -286,6 +374,7 @@ async function openInAlter() {
 
 async function followUp(q, images) {
   if (!supSession || !q.trim()) return;
+  const s = supSession;
   const u = appendBlock("user");
   u.textContent = q;
   (images || []).forEach((src) => {
@@ -308,13 +397,14 @@ async function followUp(q, images) {
     includeMemory: true,
     model: supSession.model,
     label: wantsReply ? "Draft reply" : "Follow-up",
+    question: q,
     support: { ticket: supSession.id, verb: "followup", site: SITE, transcript: t, question, resume: supSession.sessionId, images: images || [], voice: wantsReply ? "Output ONLY the message text for the customer. " + REPLY_VOICE : "" },
   });
-  supSession.transcript.push({ q, a });
-  if (carry && a) supSession.last = a;
+  if (supSession !== s) return;
+  record(q, a);
 }
 
-let activeRun = null; // { runId, stop } while an agent run is in flight
+let activeRun = null; // { runId, stop, detach } while an agent run is in flight
 
 // A run's runId is persisted per ticket so a page-tab reload can RECONNECT to
 // the still-running bridge job (it lives server-side) instead of orphaning it.
@@ -352,7 +442,7 @@ async function getActiveRun(id) {
 // reconnecting to an already-running one after reload (no start).
 function pollRun(el, runId, opts) {
   opts = opts || {};
-  const ticket = ticketId();
+  const ticket = supSession.id;
   return new Promise((resolve) => {
     const t0 = Date.now();
     el.innerHTML =
@@ -406,6 +496,15 @@ function pollRun(el, runId, opts) {
         workEl.textContent = "Stopped.";
         resolve("");
       },
+      detach: () => {
+        if (done) return;
+        done = true;
+        clearInterval(tick);
+        clearInterval(poll);
+        activeRun = null;
+        showStop(false);
+        resolve("");
+      },
     };
     showStop(true);
 
@@ -425,6 +524,7 @@ function pollRun(el, runId, opts) {
     const doPoll = async () => {
       if (done) return;
       const r = await send({ type: "agent-poll", runId });
+      if (done) return;
       if (r && r.reloaded) return fail(r.error);
       if (!r || !r.ok || !r.data) {
         if (++misses >= 15) fail("Lost contact with Alter. Check the app is running, then run this again.");
@@ -478,16 +578,17 @@ function pollRun(el, runId, opts) {
 function streamAgent(el, params) {
   const runId =
     (self.crypto && crypto.randomUUID && crypto.randomUUID()) || "r" + Date.now() + Math.random();
-  const id = ticketId();
-  if (id)
-    saveActiveRun({
-      id,
-      runId,
-      connectionId: params.connectionId,
-      model: params.model,
-      mode: params.mode || null,
-      label: params.label || "Run",
-    });
+  saveActiveRun({
+    id: supSession.id,
+    verb: supSession.verb,
+    transcript: supSession.transcript.filter((x) => x.a),
+    runId,
+    connectionId: params.connectionId,
+    model: params.model,
+    mode: params.mode || null,
+    label: params.label || "Run",
+    question: params.question,
+  });
   return pollRun(el, runId, {
     start: (rid) =>
       params.support
@@ -521,31 +622,40 @@ async function reconnectIfActive() {
     clearActiveRun(id);
     return;
   }
-  const verb = /diagn/i.test(rec.label) ? "diagnose" : /draft/i.test(rec.label) ? "draft" : "summarize";
+  const verb = rec.verb || (/diagn/i.test(rec.label) ? "diagnose" : /draft/i.test(rec.label) ? "draft" : "summarize");
   const { claudeModel } = await chrome.storage.local.get("claudeModel");
   if (supRunning || document.getElementById("sup-panel")) return;
   supRunning = true;
   openPanel(verb);
-  supSession = { id, connectionId: rec.connectionId, model: rec.model, fixModel: claudeModel || rec.model, transcript: [] };
+  const transcript = rec.transcript || [];
+  supSession = { id, verb, connectionId: rec.connectionId, model: SUPPORT_MODEL, fixModel: claudeModel ?? SUPPORT_MODEL, transcript, last: transcript.length ? transcript[transcript.length - 1].a : "" };
+  drawTranscript();
+  const asked = rec.question || rec.label || "Run";
+  if (asked !== VERB_LABELS[verb]) appendBlock("user").textContent = asked;
   const note = document.createElement("div");
   note.className = "sup-step sup-step-say";
-  note.textContent = "Reconnected to a run in progress…";
+  note.textContent = r.data.done ? "This run finished while you were away." : "Reconnected to a run in progress…";
   document.querySelector("#sup-body").appendChild(note);
   const block = appendBlock("assistant");
   const session = supSession;
   const btns = document.querySelectorAll("#sup-actions .sup-btn");
   btns.forEach((b) => (b.disabled = true));
-  let a = "";
   try {
-    a = await exclusive(() => pollRun(block, rec.runId, {}));
+    await exclusive(async () => {
+      const a = await pollRun(block, rec.runId, {});
+      if (supSession !== session) return;
+      if (a) record(asked, a);
+      restoreNextStep();
+      renderFooter();
+      if (a && !r.data.done && rec.label === VERB_LABELS.diagnose) {
+        toast("Verifying in code on the bench…");
+        await runDeepDiagnose();
+      } else offerBenchCheck();
+    });
   } finally {
     supRunning = false;
     btns.forEach((b) => b.isConnected && (b.disabled = false));
   }
-  if (supSession !== session) return;
-  supSession.last = a;
-  if (a) supSession.transcript.push({ q: rec.label || "Run", a });
-  renderFooter();
 }
 
 // Render the answer, pulling any ```alter-write blocks out into Approve & run
@@ -605,6 +715,8 @@ function buildWriteCard(w) {
 function showStop(on) {
   const b = document.getElementById("sup-stop");
   if (b) b.style.display = on ? "" : "none";
+  const x = document.getElementById("sup-close");
+  if (x) x.title = on ? "Stop and close" : "Close";
 }
 
 let pluginOff = false;
@@ -643,7 +755,7 @@ function openPanel(verb) {
         <span id="sup-title"></span>
         <div>
           <button id="sup-stop" title="Stop the agent" style="display:none">Stop</button>
-          <button id="sup-copy" title="Copy" aria-label="Copy">${window.ALTER.ICON_COPY}</button>
+          <button id="sup-copy" title="Copy the newest answer" aria-label="Copy">${window.ALTER.ICON_COPY}</button>
           <button id="sup-wrong" title="Something wrong in this answer? Tell Alter" aria-label="Report a mistake">${window.ALTER.ICON_WRONG}</button>
           <button id="sup-min" title="Minimize">–</button>
           <button id="sup-close" title="Close">×</button>
@@ -673,7 +785,8 @@ function openPanel(verb) {
     });
     onAction(el.querySelector("#sup-copy"), "click", () => {
       const copy = el.querySelector("#sup-copy");
-      navigator.clipboard.writeText(supSession && supSession.last ? supSession.last : "");
+      if (!supSession || !supSession.last) return;
+      navigator.clipboard.writeText(supSession.last);
       window.ALTER.copiedFlash(copy);
     });
   }
@@ -712,7 +825,8 @@ function renderFooter() {
       ${supSession && supSession.prUrl ? '<button id="sup-pr-reply">✉️ Draft reply about the PR</button>' : ""}
     </div>
     <div id="sup-queue"></div>
-    <div id="sup-foot-ask"><div id="sup-ask-wrap"><div id="sup-ask-images"></div><textarea id="sup-ask" rows="1" placeholder="Ask a follow-up…" title="Enter to send · Shift+Enter for a new line · paste a screenshot to attach it"></textarea></div><button id="sup-ask-send">Send</button></div>`;
+    <div id="sup-foot-ask"><div id="sup-ask-wrap"><div id="sup-ask-images"></div><textarea id="sup-ask" rows="1" placeholder="Ask a follow-up…" title="Enter to send · Shift+Enter for a new line · paste a screenshot to attach it"></textarea></div><button id="sup-ask-send">Send</button></div>
+    <div id="sup-foot-note"></div>`;
   const menu = foot.querySelector("#sup-menu");
   onAction(foot.querySelector("#sup-continue"), "click", (e) => {
     e.stopPropagation();
@@ -728,7 +842,7 @@ function renderFooter() {
     })
   );
   const pushBtn = foot.querySelector("#sup-pr-push");
-  if (pushBtn) onAction(pushBtn, "click", () => exclusive(runPrPush));
+  if (pushBtn) onAction(pushBtn, "click", (e) => { e.target.disabled = true; exclusive(runPrPush).finally(() => { if (e.target.isConnected) e.target.disabled = false; }); });
   const replyBtn = foot.querySelector("#sup-pr-reply");
   if (replyBtn) onAction(replyBtn, "click", (e) => { e.target.disabled = true; exclusive(runPrReply).finally(() => { if (e.target.isConnected) e.target.disabled = false; }); });
   const input = foot.querySelector("#sup-ask");
@@ -810,11 +924,12 @@ let lastTicketId = ticketId();
 setInterval(() => {
   const id = ticketId();
   if (id !== lastTicketId) {
+    reconnected.delete(lastTicketId);
     lastTicketId = id;
     const panel = document.getElementById("sup-panel");
     if (panel) {
       queue.clear();
-      if (activeRun) activeRun.stop();
+      if (activeRun) activeRun.detach();
       panel.remove();
       supSession = null;
     }
@@ -826,5 +941,6 @@ checkPlugin();
 setInterval(checkPlugin, 60000);
 ensureButtons();
 reconnectIfActive();
+keepAnswers();
 console.log("[Alter] support agent ready");
 })();

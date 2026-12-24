@@ -2252,6 +2252,32 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Err(e) => (500, serde_json::json!({ "error": format!("can't run gh: {e}") }).to_string()),
             }
         }
+        (tiny_http::Method::Post, "/pr-threads") => {
+            #[derive(serde::Deserialize)]
+            struct T {
+                repo: String,
+                num: String,
+            }
+            let req: T = match serde_json::from_str(body) {
+                Ok(r) => r,
+                Err(_) => return (400, "{\"error\":\"bad request\"}".into()),
+            };
+            if !valid_pr(&req.repo, &req.num) {
+                return bad_pr();
+            }
+            let (owner, name) = req.repo.split_once('/').unwrap_or_default();
+            let query = "query($o:String!,$r:String!,$n:Int!,$endCursor:String){ repository(owner:$o,name:$r){ pullRequest(number:$n){ reviewThreads(first:100,after:$endCursor){ pageInfo{ hasNextPage endCursor } nodes{ id path line originalLine comments(first:1){ nodes{ databaseId bodyText } } } } } } }";
+            let jq = ".data.repository.pullRequest.reviewThreads.nodes[] | {id, path, line: (.line // .originalLine), comment: .comments.nodes[0].databaseId, text: ((.comments.nodes[0].bodyText // \"\") | gsub(\"\\\\s+\"; \" \") | .[0:160])}";
+            let out = crate::run_within(std::process::Command::new("gh").args(["api", "graphql", "--paginate", "-f", &format!("o={owner}"), "-f", &format!("r={name}"), "-F", &format!("n={}", req.num), "-f", &format!("query={query}"), "--jq", jq]), CLI_SECS);
+            match out {
+                Ok(o) if o.status.success() => {
+                    let threads: Vec<serde_json::Value> = String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+                    (200, serde_json::json!(threads).to_string())
+                }
+                Ok(o) => (502, serde_json::json!({ "error": String::from_utf8_lossy(&o.stderr).trim() }).to_string()),
+                Err(e) => (502, serde_json::json!({ "error": format!("can't run gh: {e}") }).to_string()),
+            }
+        }
         (tiny_http::Method::Post, "/gh-checks") => {
             #[derive(serde::Deserialize)]
             struct C {

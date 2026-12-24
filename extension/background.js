@@ -15,7 +15,7 @@ async function sign(token, parts) {
 
 async function bridge(path, opts = {}) {
   const { token } = await chrome.storage.local.get("token");
-  if (!token) return { ok: false, status: 401, body: {} };
+  if (!token) return { ok: false, status: 401, unpaired: true, body: {} };
   const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
   const time = String(Date.now());
   const res = await fetch(BRIDGE + path, {
@@ -35,6 +35,7 @@ async function bridge(path, opts = {}) {
   try {
     body = JSON.parse(text);
   } catch {}
+  if (res.status === 404 && body.error === "not found") body.error = "Alter is older than this extension. Update Alter.";
   return { ok: res.ok, status: res.status, body };
 }
 
@@ -78,6 +79,7 @@ function replaceSelectionInPage(corrected, original) {
     // Only replace a real range — never insertText into an input with a
     // collapsed selection, which would append the fix alongside the original.
     if (el.selectionStart != null && el.selectionEnd > el.selectionStart && flat(el.value.slice(el.selectionStart, el.selectionEnd)) === flat(original)) {
+      if (document.execCommand("insertText", false, corrected)) return true;
       el.setRangeText(corrected, el.selectionStart, el.selectionEnd, "end");
       el.dispatchEvent(new Event("input", { bubbles: true }));
       return true;
@@ -203,7 +205,7 @@ async function permitted(msg, sender) {
   if (msg.type === "run") return !msg.agent && !msg.includeMemory && !msg.model && !msg.runId;
   const common = ["agent-start", "agent-poll", "cancel", "support-start", "open-chat", "feedback", "feedback-remove"];
   if (origin === "https://github.com") {
-    return common.includes(msg.type) || ["gh", "gh-bot", "gh-checks", "pr-reviewed", "open-options", "cli-update", "repro-info"].includes(msg.type);
+    return common.includes(msg.type) || ["gh", "gh-bot", "gh-checks", "pr-reviewed", "pr-threads", "open-options", "cli-update", "repro-info"].includes(msg.type);
   }
   if (!common.includes(msg.type) && !["ticket-context", "support-prompt", "assistant", "fr-write"].includes(msg.type)) return false;
   if (origin === "https://support.frappe.io") return true;
@@ -248,6 +250,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse(r.ok ? { ok: true, data: r.body } : { ok: false, error: r.body && r.body.error ? r.body.error : hint(r) });
       } else if (msg.type === "pr-reviewed") {
         const r = await bridge("/pr-reviewed", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo: msg.repo, num: String(msg.num) }) });
+        sendResponse(r.ok ? { ok: true, data: r.body } : { ok: false, error: hint(r) });
+      } else if (msg.type === "pr-threads") {
+        const r = await bridge("/pr-threads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo: msg.repo, num: String(msg.num) }) });
         sendResponse(r.ok ? { ok: true, data: r.body } : { ok: false, error: hint(r) });
       } else if (msg.type === "open-options") {
         chrome.runtime.openOptionsPage();
@@ -387,7 +392,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 function hint(r) {
-  if (r.status === 401) return "Wrong or missing token — set it in the Alter extension settings.";
+  if (r.unpaired) return "Not paired. Add your token in the Alter extension settings.";
+  if (r.status === 401) return "The token does not match, or Alter is older than this extension. Copy the token again, then update Alter.";
   return (r.body && r.body.error) || "Bridge error " + r.status;
 }
 
@@ -511,7 +517,7 @@ async function autoReviewTick() {
     });
     if (!s.ok) continue;
     await patchStore("pr_active_runs", (s) => {
-      s[key] = { key, runId, connectionId, model: claudeModel || undefined, label: "review", head: chk.body.head || "" };
+      s[key] = { key, runId, connectionId, model: claudeModel || undefined, label: "review", head: chk.body.head || "", auto: true };
     });
     await patchStore(AUTO_STORE, (s) => {
       s[key] = { runId, url: pr.url, title: pr.title, ts: Date.now(), updated: Date.parse(pr.updated), lastRequest: chk.body.lastRequest, head: chk.body.head || "", trusted: !!chk.body.authorTrusted, notified: false };
@@ -552,6 +558,7 @@ async function autoPollOnce() {
     const mine = await patchStore(AUTO_STORE, (s) => {
       if (!s[key] || s[key].notified || s[key].runId !== rec.runId) return false;
       s[key].notified = true;
+      s[key].doneAt = new Date().toISOString();
       return true;
     });
     if (!mine) continue;
@@ -588,6 +595,11 @@ async function autoPollOnce() {
             if (s[key] && s[key].runId === rec.runId) Object.assign(s[key], { runId: null, updated: 0 });
           });
           continue;
+        }
+        if (post.ok) {
+          await patchStore(AUTO_STORE, (s) => {
+            if (s[key] && s[key].runId === rec.runId) s[key].sent = { at: new Date().toISOString(), by: info.body.bot };
+          });
         }
         notify("done-" + rec.runId, post.ok ? `${rec.kind === "reply" ? "Reply" : "Review"} sent to the review bot for #${num}` : `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}, bot post failed`, post.ok ? verdict : (post.body.error || "").slice(0, 120), rec.url);
       } else notify("done-" + rec.runId, `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}${held && autoReviewPost !== false && hasBot ? (rec.kind === "reply" ? ", not posted" : ", post it from the PR page") : ""}`, verdict, rec.url);

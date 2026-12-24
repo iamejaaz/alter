@@ -103,7 +103,8 @@
   font-size: 12px;
   line-height: 1.45;
 }
-#alter-panel-body .alter-err {
+#alter-panel-body .alter-err,
+#alter-foot-note .alter-err {
   color: #f87171;
 }
 #alter-panel-body .alter-banner {
@@ -148,7 +149,10 @@
   color: #e4e4e7;
   border-radius: 8px;
   padding: 8px 6px;
-  font: 12px/1 inherit;
+  white-space: nowrap;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
   cursor: pointer;
 }
 #alter-foot-btns button:hover,
@@ -193,7 +197,9 @@
   color: #e4e4e7;
   border-radius: 8px;
   padding: 7px 9px;
-  font: 12px/1.3 inherit;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.3;
 }
 #alter-ask:focus {
   outline: none;
@@ -205,7 +211,9 @@
   border: 0;
   border-radius: 8px;
   padding: 0 12px;
-  font: 12px/1 inherit;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
   font-weight: 600;
   cursor: pointer;
 }
@@ -327,6 +335,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+a.alter-card-anchor {
+  text-decoration: underline;
+}
+.alter-card-quote {
+  padding: 6px 8px;
+  font-size: 12px;
+  color: #a1a1aa;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .alter-finding {
   padding: 8px 10px;
 }
@@ -355,6 +374,8 @@
 .alter-card-hint {
   color: #71717a;
   margin-left: auto;
+  flex: none;
+  white-space: nowrap;
 }
 .alter-card-x {
   background: transparent;
@@ -403,30 +424,6 @@
   font: inherit;
   cursor: pointer;
   text-decoration: underline;
-}
-.alter-confirm {
-  background: rgba(245, 158, 11, 0.1);
-  border: 1px solid rgba(245, 158, 11, 0.35);
-  color: #e4e4e7;
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-size: 12px;
-  line-height: 1.45;
-}
-.alter-confirm-btns {
-  display: flex;
-  gap: 6px;
-  margin-top: 8px;
-}
-.alter-confirm-btns button {
-  background: #4f46e5;
-  border: 1px solid #4f46e5;
-  color: #fff;
-  border-radius: 8px;
-  padding: 6px 12px;
-  font: 12px/1 inherit;
-  font-weight: 600;
-  cursor: pointer;
 }
 .alter-switch {
   display: flex;

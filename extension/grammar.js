@@ -132,7 +132,10 @@ async function fixOnce(t) {
   // the global `pill`, which would make the post-await mutations throw.
   const p = pill;
   if (!p) return;
-  const dropAfter = (ms) => setTimeout(() => pill === p && removePill(), ms);
+  const dropAfter = (ms) => {
+    held = p;
+    setTimeout(() => pill === p && removePill(), ms);
+  };
   let models;
   try {
     ({ models } = await chrome.storage.local.get("models"));
@@ -183,6 +186,7 @@ function replace(t, corrected) {
       try {
         t.el.setSelectionRange(t.start, t.end);
       } catch {}
+      if (document.execCommand("insertText", false, corrected)) return true;
       if (typeof t.el.setRangeText === "function") {
         t.el.setRangeText(corrected, t.start, t.end, "end");
       } else {
@@ -218,6 +222,8 @@ function replace(t, corrected) {
 // firing, so it survives shadow DOM, custom editors, and stopped-propagation —
 // whatever GitHub or a site does, reading selectionStart/End still works.
 let lastKey = "";
+let held = null;
+const keepPill = () => fixing || (pill && pill === held);
 // The pill can be limited to GitHub + the helpdesk (options page); the right-click
 // menu still works everywhere.
 let pillEnabled = true;
@@ -230,6 +236,7 @@ chrome.storage.onChanged.addListener((c) => {
 });
 setInterval(() => {
   if (!pillEnabled) return;
+  if (keepPill()) return;
   if (pill && pill.matches(":hover")) return; // don't yank it while aiming at it
   const t = currentTarget();
   if (t) {
@@ -247,6 +254,7 @@ setInterval(() => {
 document.addEventListener(
   "scroll",
   () => {
+    if (keepPill()) return;
     removePill();
     lastKey = "";
   },

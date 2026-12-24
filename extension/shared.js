@@ -417,6 +417,31 @@ globalThis.ALTER = globalThis.ALTER || (() => {
     });
   }
 
+  function ago(iso) {
+    const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+    if (s < 90) return "just now";
+    if (s < 5400) return `${Math.round(s / 60)}m ago`;
+    if (s < 129600) return `${Math.round(s / 3600)}h ago`;
+    return `${Math.round(s / 86400)}d ago`;
+  }
+
+  function confirmIn(note, summary, yes) {
+    if (!note) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      note.innerHTML = `<div class="alter-confirm"><div>${summary}</div><div class="alter-confirm-btns"><button class="alter-confirm-yes">${yes}</button><button class="alter-confirm-no">Cancel</button></div></div>`;
+      const box = note.firstChild;
+      note.scrollIntoView({ block: "nearest" });
+      const done = (v) => {
+        clearInterval(gone);
+        if (box.isConnected) note.innerHTML = "";
+        resolve(v);
+      };
+      const gone = setInterval(() => box.isConnected || done(false), 500);
+      onAction(note.querySelector(".alter-confirm-yes"), "click", () => done(true));
+      onAction(note.querySelector(".alter-confirm-no"), "click", () => done(false));
+    });
+  }
+
   function copiedFlash(btn) {
     btn.innerHTML = ICON_CHECK;
     setTimeout(() => (btn.innerHTML = ICON_COPY), 1500);
@@ -424,5 +449,5 @@ globalThis.ALTER = globalThis.ALTER || (() => {
 
   const botEvent = (j) => (j && j.event === "REQUEST_CHANGES" ? "REQUEST_CHANGES" : "COMMENT");
 
-  return { onAction, RELOADED, botEvent, ICON_COPY, ICON_WRONG, feedbackBox, copiedFlash, escapeHtml, humanizeErr, mini, REVIEW_SYSTEM, COMMENT_VOICE, NO_DASH, reviewJson, resolveIds, REPLY_VOICE, FOLLOWUP_SYSTEM, REPLY_INTENT, followupParams, nearBottom, stickBottom, pinToBottom, send, askQueue, floating, foldSteps };
+  return { onAction, RELOADED, botEvent, ICON_COPY, ICON_WRONG, feedbackBox, copiedFlash, escapeHtml, humanizeErr, mini, REVIEW_SYSTEM, COMMENT_VOICE, NO_DASH, reviewJson, resolveIds, REPLY_VOICE, FOLLOWUP_SYSTEM, REPLY_INTENT, followupParams, nearBottom, stickBottom, pinToBottom, send, askQueue, floating, foldSteps, ago, confirmIn };
 })();

@@ -38,10 +38,11 @@
         padding: 8px 14px; font: inherit; cursor: pointer;
       }
       button.ghost { background: #232329; border: 1px solid #34343c; color: #e4e4e7; }
-      .status { margin-top: 14px; font-size: 12px; min-height: 16px; }
+      .status { margin-top: 8px; font-size: 12px; min-height: 16px; }
+      #helpdesk-status:empty { display: none; }
       .ok { color: #4ade80; }
       .err { color: #f87171; }
-      .hint { color: #71717a; }
+      .hint { color: #a1a1aa; }
       .site { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 4px 0; font-size: 12px; }
       .site button { padding: 4px 10px; }
     </style>
@@ -53,11 +54,12 @@
 
       <div class="card">
         <h2>Connection</h2>
-        <label>Pairing token <span class="hint">(Alter → Settings → Browser extension)</span></label>
+        <label for="token">Pairing token <span class="hint">(Alter → Settings → Browser extension)</span></label>
         <div class="row">
           <input id="token" type="password" placeholder="paste token" />
           <button id="save" class="ghost">Save</button>
         </div>
+        <div class="status" id="status" role="status"></div>
         <label>Claude Code model <span class="hint">(when an action uses Claude Code)</span></label>
         <button type="button" id="claude-model" aria-label="Claude Code model" class="alter-choice-trigger" disabled>—</button>
       </div>
@@ -88,11 +90,12 @@
 
       <div class="card">
         <h2>Helpdesk</h2>
-        <label>Helpdesk site <span class="hint">(Frappe Helpdesk URL; default support.frappe.io)</span></label>
+        <label for="helpdesk-site">Helpdesk site <span class="hint">(Frappe Helpdesk URL; default support.frappe.io)</span></label>
         <div class="row">
           <input id="helpdesk-site" placeholder="https://support.example.com" />
           <button id="helpdesk-save" class="ghost">Enable</button>
         </div>
+        <div class="status" id="helpdesk-status" role="status"></div>
       </div>
 
       <div class="card">
@@ -108,8 +111,6 @@
         <label>Sites Alter chats may open and use <span class="hint">(added when you share a tab or allow a site a chat asked for)</span></label>
         <div id="tab-sites"></div>
       </div>
-
-      <div class="status" id="status"></div>
     </div>
     <script src="choice.js"></script>
     <script src="options.js"></script>
