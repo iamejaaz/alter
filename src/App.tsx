@@ -131,10 +131,10 @@ function useSavedUsage(name: string) {
 type TurnOutcome = "finished" | "stopped" | "limited" | "failed";
 
 const RUNS_KEPT = 50;
-const keepRecentRuns = (chats: Conversation[], open: string | null) => {
+const keepRecentRuns = (chats: Conversation[], inUse: (id: string) => boolean) => {
   const runs = new Map<string, Conversation[]>();
   for (const c of chats) {
-    if (!c.routineId || c.pinned || c.messages.length > 2 || c.id === open) continue;
+    if (!c.routineId || c.pinned || c.titled || c.messages.length > 2 || c.queue?.length || c.activeRun || inUse(c.id)) continue;
     runs.set(c.routineId, [...(runs.get(c.routineId) ?? []), c]);
   }
   const old = new Set([...runs.values()].flatMap(list =>
@@ -3120,6 +3120,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const routineErrorRef = useRef(routineError);
   routineErrorRef.current = routineError;
+  const chatInUse = (id: string) => {
+    const draft = draftsRef.current[id];
+    return id === activeId || !!abortsRef.current[id] || scheduled.some((x) => x.convId === id) ||
+      !!(draft && (draft.input.trim() || draft.attachments.length || draft.quote || draft.editAt));
+  };
+  const chatInUseRef = useRef(chatInUse);
+  chatInUseRef.current = chatInUse;
   useEffect(() => {
     const timer = setInterval(async () => {
       try {
@@ -3150,7 +3157,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             };
           }),
           ...prev,
-        ], activeIdRef.current));
+        ], (id) => chatInUseRef.current(id)));
         const told = results.filter((r) => {
           const s = routinesRef.current.find((x) => r.routineId ? x.id === r.routineId : x.name === r.name)?.schedule;
           return r.failed || (!!s && s.kind !== "interval");
