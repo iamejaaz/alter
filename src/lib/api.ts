@@ -371,7 +371,7 @@ export const estimateTokens = (messages: Message[]) => {
 
 const staleNote = "These lines are in step order, and the oldest ones may be out of date: a later step can change a value in other words. Before you give a value as the current one, search once more with other words for a later change of it (moved, instead, now, new, set to). If you did not find out, say which step the value is from and that it may have changed.";
 
-const shapeOf = (line: string) => line.trim().replace(/\S*\d\S*/g, "0");
+const shapeOf = (line: string) => line.trim().replace(/\w*\d\w*/g, "0");
 
 export function searchChat(messages: Message[], query: string): string {
   const terms = [...new Set(`${query} ${query.replace(/([a-z\d])([A-Z])/g, "$1 $2")}`.toLowerCase().match(/[\p{L}\p{N}_.-]{2,}/gu))];
@@ -383,7 +383,7 @@ export function searchChat(messages: Message[], query: string): string {
     return parts.flatMap(([from, text]) => {
       const source = from.toLowerCase();
       const named = terms.map(term => source.includes(term));
-      return text.split("\n").map(line => {
+      return text.split("\n").flatMap(line => line.length > 500 ? Array.from({ length: Math.ceil(line.length / 400) }, (_, i) => line.slice(i * 400, i * 400 + 500)) : line).map(line => {
         const lower = line.toLowerCase();
         return { step, from, line, hits: terms.map((term, i) => lower.includes(term) ? 1 : named[i] ? 0.5 : 0) };
       });
@@ -402,12 +402,7 @@ export function searchChat(messages: Message[], query: string): string {
   const later = distinct.filter(([l]) => l.step > ranked[0].step).sort((a, b) => b[0].score / b.length - a[0].score / a.length)
     .filter(([l]) => !steps.has(l.step) && steps.add(l.step));
   const found = [...new Set([...distinct.slice(0, 12), ...later.slice(0, 8)])].sort(([a], [b]) => a.step - b.step);
-  const shown = found.map(([{ step, from, line }, ...others]) => {
-    const lower = line.toLowerCase();
-    const first = terms.map(term => lower.indexOf(term)).filter(i => i >= 0).sort((a, b) => a - b)[0] ?? 0;
-    const at = Math.max(0, first - 200);
-    return `[step ${step}, ${from}${others.length ? `, ${others.length} similar lines left out` : ""}] ${line.length > 500 ? line.slice(at, at + 500) : line.trim()}`;
-  });
+  const shown = found.map(([{ step, from, line }, ...others]) => `[step ${step}, ${from}${others.length ? `, ${others.length} similar lines left out` : ""}] ${line.trim()}`);
   return shown.length ? [...shown, staleNote].join("\n") : "Nothing in this chat matches. Try other words.";
 }
 

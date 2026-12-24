@@ -174,4 +174,6 @@ test("search_chat reads attached files, quotes, long lines and other scripts", (
   const ask = query => searchChat([notes, user("Go on")], query);
   assert.match(ask("staging port"), /notes\.txt\] Staging port is 8123/);
   assert.match(ask("queue called"), /amber-7/);
+  const services = Array.from({ length: 150 }, (_, i) => ({ name: i === 120 ? "payments" : `service-${i}`, port: 9000 + i }));
+  assert.match(searchChat([user("Go"), step(JSON.stringify(services))], "payments service port"), /"payments","port":9120/);
 });
