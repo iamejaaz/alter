@@ -154,7 +154,7 @@ const assert = require("node:assert/strict");
     await button("Discard").waitFor({ state: "hidden" });
     assert.equal(await name.inputValue(), "Sample");
     await button("Start chat").click();
-    await button("Model and reasoning").waitFor();
+    await button(/Model and reasoning$/).waitFor();
     await reopen();
     await page.getByRole("region", { name: "Settings" }).getByText("Sample", { exact: true }).click();
     await page.getByText("Diagnostics", { exact: true }).click();

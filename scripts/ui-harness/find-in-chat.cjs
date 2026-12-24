@@ -73,7 +73,7 @@ const assert = require("node:assert/strict");
     assert.equal(await box.inputValue(), "/सारांश ");
     await box.press("Enter");
     await page.waitForFunction(() => window.sent?.includes("Summarize in Hindi"));
-    await button("Chat folder and project").click();
+    await button(/Chat folder and project$/).click();
     const project = page.getByTitle("Project for this chat");
     assert.match(await project.textContent(), /By folder/);
     await project.click();

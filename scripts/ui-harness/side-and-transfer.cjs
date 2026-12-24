@@ -72,7 +72,7 @@ const assert = require("node:assert/strict");
       await box.press("Enter");
       await page.locator('[data-chat-message="user"]').getByText("Read the log.").waitFor();
       await button("Send message").waitFor();
-      await button("Model and reasoning").click();
+      await button(/Model and reasoning$/).click();
       await page.getByTitle("Connection", { exact: true }).click();
       await page.getByText("Claude Code", { exact: true }).first().click();
       await button("Switch connection").click();
