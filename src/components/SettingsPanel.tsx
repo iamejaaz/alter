@@ -875,7 +875,9 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
     setKeyError(null);
     const conn = { id: form.id, alterProfile: form.alterProfile, name: form.name.trim() || form.model || "Connection", baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: form.model.trim() };
     const version = testVersion.current;
-    if (form.isNew && (!form.local || form.claudeApi) && !foundModels && !saveAnyway) {
+    const old = syncedConnections().find((c) => c.id === form.id);
+    const changed = form.isNew || old?.apiKey !== conn.apiKey || old?.baseUrl !== conn.baseUrl;
+    if (changed && (!form.local || form.claudeApi) && !foundModels && !saveAnyway) {
       setCheckingKey(true);
       setTestResult(null);
       try {
