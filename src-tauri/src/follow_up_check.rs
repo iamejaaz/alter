@@ -46,10 +46,15 @@ impl Chat {
         }
     }
 
-    async fn turn(&self, run: &str, prompt: String) {
+    async fn turn(&self, run: &str, prompt: String) -> Option<String> {
         let (log, session, working) = (self.log.clone(), self.session.clone(), self.working.clone());
+        let failure: Arc<Mutex<Option<String>>> = Arc::default();
+        let failed = failure.clone();
         let channel = tauri::ipc::Channel::new(move |body| {
             let line: String = body.deserialize()?;
+            if let Some(error) = line.strip_prefix("alter_stream_error:") {
+                *failed.lock().unwrap() = Some(error.to_string());
+            }
             let Ok(event) = serde_json::from_str::<Value>(&line) else { return Ok(()) };
             if let Some(id) = event["thread_id"].as_str().or(event["session_id"].as_str()) {
                 *session.lock().unwrap() = Some(id.to_string());
@@ -73,7 +78,15 @@ impl Chat {
         } else {
             claude_code(app, prompt, folder, chat, run_id, session, model, effort, Some("bypassPermissions".into()), None, None, None, None, None, channel).await
         };
-        note(&self.log, json!({ "ended": run, "error": result.err() }));
+        let error = result.err().or(failure.lock().unwrap().take());
+        note(&self.log, json!({ "ended": run, "error": error }));
+        error
+    }
+
+    async fn kept(&self) -> Option<u32> {
+        let slot = self.app.state::<ClaudeState>().slot("check").await;
+        let guard = slot.lock().await;
+        guard.as_ref().and_then(|p| p.pid)
     }
 
     async fn follow_up(&self, id: &str, text: String) -> bool {
@@ -111,12 +124,47 @@ async fn drive() {
         };
         <[bool; 3]>::from(tokio::join!(one(1), one(2), one(3)))
     };
-    let ((), queued) = tokio::join!(chat.turn("task", task), send);
+    let (_, queued) = tokio::join!(chat.turn("task", task), send);
     for (i, _) in queued.iter().enumerate().filter(|(_, queued)| **queued) {
         chat.turn(&format!("queued-{}", i + 1), ask(i + 1)).await;
     }
     chat.turn("next", "Reply with the word ready.".into()).await;
     chat.app.state::<ClaudeState>().close("check").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "started by scripts/three-tasks.mjs"]
+async fn codex_stays_open_only_while_idle() {
+    let dir = std::path::PathBuf::from(var("ALTER_CHECK_DIR").expect("run scripts/three-tasks.mjs"));
+    let mut chat = Chat::open(true, &dir);
+    chat.turn("goal", "start a goal".into()).await;
+    assert_eq!(chat.kept().await, None, "an active goal");
+    chat.turn("resumed-goal", "ready".into()).await;
+    assert_eq!(chat.kept().await, None, "a resumed active goal");
+    chat.turn("goal-done", "finish the goal".into()).await;
+    let first = chat.kept().await;
+    assert!(first.is_some(), "a finished goal");
+    chat.turn("same", "ready".into()).await;
+    assert_eq!(chat.kept().await, first, "the same settings");
+    chat.model = Some("other".into());
+    chat.turn("model", "ready".into()).await;
+    let second = chat.kept().await;
+    assert!(second.is_some() && second != first, "another model");
+    chat.app.state::<ClaudeState>().close_stale().await;
+    assert_eq!(chat.kept().await, second, "an idle process");
+    chat.turn("wakes", "wake up later".into()).await;
+    for _ in 0..100 {
+        chat.app.state::<ClaudeState>().close_stale().await;
+        if chat.kept().await.is_none() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(chat.kept().await, None, "a turn that Codex started by itself");
+    chat.turn("command", "leave a command".into()).await;
+    assert_eq!(chat.kept().await, None, "a command that is still running");
+    assert!(chat.turn("failed", "fail".into()).await.is_some());
+    assert_eq!(chat.kept().await, None, "a failed turn");
 }
 
 #[test]

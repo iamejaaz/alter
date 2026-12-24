@@ -37,7 +37,7 @@ impl Routes {
             return Err("This Codex turn is already running.".into());
         }
         routes.insert(key.clone(), tx);
-        Ok(Turn { routes: self, key, rx, next_id: 6, workers: HashMap::new(), commands: HashSet::new(), pending: HashMap::new() })
+        Ok(Turn { routes: self, key, rx, next_id: 6, workers: HashMap::new(), commands: HashSet::new(), goal_active: false, pending: HashMap::new() })
     }
 
     async fn send(&self, key: Key, text: String, follow_up_id: String, child: Option<String>) -> Result<bool, String> {
@@ -115,6 +115,7 @@ pub struct Turn<'a> {
     next_id: u64,
     workers: HashMap<String, String>,
     commands: HashSet<String>,
+    goal_active: bool,
     pending: HashMap<u64, Pending>,
 }
 
@@ -131,6 +132,13 @@ impl Turn<'_> {
             match event["method"].as_str() {
                 Some("item/started") => { self.commands.insert(id.into()); }
                 Some("item/completed") => { self.commands.remove(id); }
+                _ => {}
+            }
+        }
+        if params["threadId"] == thread {
+            match event["method"].as_str() {
+                Some("thread/goal/updated") => self.goal_active = params["goal"]["status"] == "active",
+                Some("thread/goal/cleared") => self.goal_active = false,
                 _ => {}
             }
         }
@@ -223,7 +231,7 @@ impl Turn<'_> {
                 }
             }
         }).await;
-        let quiet = self.pending.is_empty() && self.workers.is_empty() && self.commands.is_empty();
+        let quiet = !self.goal_active && self.pending.is_empty() && self.workers.is_empty() && self.commands.is_empty();
         self.pending.clear();
         quiet
     }

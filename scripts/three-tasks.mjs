@@ -35,6 +35,7 @@ function run() {
     };
     harness("drive", env);
     if (!report(provider, dir)) failed = true;
+    if (!real && provider === "codex") harness("codex_stays_open_only_while_idle", env);
     if (args.includes("--keep")) console.log(`  Log: ${join(dir, "log.jsonl")}`);
     else rmSync(dir, { recursive: true, force: true });
   }
@@ -174,13 +175,19 @@ async function agent(name, args) {
     }
   }
   const threadId = "thread-1";
+  const history = join(process.env.ALTER_CHECK_DIR, "history.jsonl");
+  const goal = join(process.env.ALTER_CHECK_DIR, "goal");
+  const tellGoal = status => say({ method: "thread/goal/updated", params: { threadId, goal: { threadId, status } } });
   let turns = 0;
   input.on("line", async line => {
     record("in", line);
     const m = JSON.parse(line);
     const ok = result => say({ id: m.id, result });
     if (m.method === "initialize") ok({});
-    else if (m.method === "thread/start" || m.method === "thread/resume") ok({ thread: { id: threadId } });
+    else if (m.method === "thread/start" || m.method === "thread/resume") {
+      ok({ thread: { id: threadId, path: history } });
+      if (existsSync(goal)) tellGoal("active");
+    }
     else if (m.method === "turn/steer") {
       if (!busy || m.params.expectedTurnId !== busy) return say({ id: m.id, error: { code: -32600, message: "no active turn to steer" } });
       waiting.push(m.params.input);
@@ -192,14 +199,20 @@ async function agent(name, args) {
         item("completed", { type: "userMessage", id: "user", content });
         return content[0].text;
       };
+      const text = m.params.input[0].text;
+      appendFileSync(history, '{"type":"task_started"}\n');
       ok({ turn: { id: turnId } });
       say({ method: "turn/started", params: { threadId, turn: { id: turnId } } });
       await work(read(m.params.input), (command, n, done) => item(done ? "completed" : "started",
         { type: "commandExecution", id: "command-" + n, command, status: done ? "completed" : "inProgress", exitCode: done ? 0 : null }), read);
       item("started", { type: "agentMessage", id: "answer", text: "" });
       item("completed", { type: "agentMessage", id: "answer", text: "done" });
+      if (text === "start a goal") { writeFileSync(goal, ""); tellGoal("active"); }
+      if (text === "finish the goal") { rmSync(goal); tellGoal("complete"); }
+      if (text === "leave a command") item("started", { type: "commandExecution", id: "left", command: "sleep 60" });
       busy = false;
-      say({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
+      say({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: text === "fail" ? "failed" : "completed" } } });
+      if (text === "wake up later") setTimeout(() => appendFileSync(history, '{"type":"task_started"}\n'), 300);
     } else if (m.id !== undefined && m.method) ok({});
   }).on("close", () => process.exit(0));
 }

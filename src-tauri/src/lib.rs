@@ -560,7 +560,9 @@ impl ClaudeState {
         let slots: Vec<ClaudeSlot> = self.slots.lock().await.values().cloned().collect();
         for slot in slots {
             if let Ok(mut guard) = slot.try_lock() {
-                if guard.as_ref().is_some_and(|p| p.last_used.elapsed() >= WARM_IDLE) {
+                if guard.as_ref().is_some_and(|p| {
+                    p.last_used.elapsed() >= WARM_IDLE || p.codex.as_ref().is_some_and(CodexThread::continued_elsewhere)
+                }) {
                     close_claude(&mut guard).await;
                 }
             }
@@ -2223,9 +2225,9 @@ async fn run_codex<R: tauri::Runtime>(
                 continue;
             }
             if method == "turn/completed" {
+                codex.history_len = codex.history.as_ref().and_then(|path| path.metadata().ok()).map_or(0, |file| file.len());
                 let quiet = follow_ups.finish(&mut lines, |event| { on_chunk.send(event); }).await;
                 if quiet && v["params"]["turn"]["status"] == "completed" {
-                    codex.history_len = codex.history.as_ref().and_then(|path| path.metadata().ok()).map_or(0, |file| file.len());
                     kept = Some(thread_id.clone());
                 }
             }
