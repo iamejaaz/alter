@@ -65,6 +65,8 @@ The composer offers Auto, Ask first and Chat only. Choose Plan from the command 
 
 Slash commands `/auto`, `/ask`, `/plan`, `/chat` switch the mode.
 
+The first time a Claude Code chat uses a folder that has its own `.claude/settings.json`, `.claude/settings.local.json` or `.mcp.json`, Alter asks whether to trust that folder. Until you choose **Trust folder**, chats there use only your own Claude Code settings, so the folder's hooks, permission rules and MCP servers stay off in every mode. Trusted folders are remembered. Trust covers subfolders and the worktrees Alter creates from that folder.
+
 ## Permission and question cards
 
 In Ask first mode a Claude Code or Codex turn pauses and shows a card above the composer:
@@ -188,7 +190,7 @@ Skills live in Settings, under Customize. The command palette (Cmd K, Open skill
 - A skill is a name, a one line description and instructions. The model sees names and descriptions, and the full instructions load when a request matches or when you type `/<name> args`. Quoted replies, retries and edits use the saved instructions too. The chat shows your command and any quote.
 - Type `/` after a space or newline to find a skill inside a draft. Selecting it puts the command first and keeps the draft as its arguments. Escape closes the menu without changing your text. Shift+Enter adds a line break even while the menu is open.
 - Built-in commands keep their names. A saved or imported skill called Usage gets `/usage-skill`, leaving `/usage` available for the usage window. Settings shows the command beside the skill if it differs from the name. If two imported skills share a name, the second includes its folder name.
-- Claude Code's own skills in `~/.claude/skills` and `~/.claude/commands` also appear in the slash menu and pass through to the CLI unchanged.
+- Claude Code's own skills in `~/.claude/skills` and `~/.claude/commands` also appear in the slash menu and pass through to the CLI unchanged. HTTP models can load them with `use_skill`. Skills and commands in the chat folder's own `.claude` appear in the slash menu for Claude Code only, and HTTP models are not told about them.
 - **Import skills** in Settings, Skills: from `~/.claude/skills` (copies, originals untouched) or from a SKILL.md file. A skill with the same name is not imported twice. An imported skill starts with a line naming its original folder, so its scripts still resolve. Keep that folder.
 - Alter ships nine skills and installs them into `~/.claude/skills` on start:
   - Kept up to date (refreshed whenever the bundled copy changes, so local edits are overwritten): `frappe-debugging`, `frappe-pr-review`, `frappe-support-diagnosis`, `plain-writing`.

@@ -107,7 +107,7 @@ pub(crate) fn kill_tree(pid: u32) {
         }
     }
     #[cfg(windows)]
-    let _ = std::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).status();
+    let _ = own_group(std::process::Command::new("taskkill")).args(["/PID", &pid.to_string(), "/T", "/F"]).status();
 }
 
 pub(crate) async fn stop_group(child: &mut tokio::process::Child) {
@@ -115,7 +115,7 @@ pub(crate) async fn stop_group(child: &mut tokio::process::Child) {
         #[cfg(unix)]
         kill_tree(pid);
         #[cfg(windows)]
-        let _ = tokio::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).status().await;
+        let _ = tokio::process::Command::from(own_group(std::process::Command::new("taskkill"))).args(["/PID", &pid.to_string(), "/T", "/F"]).status().await;
     }
     let _ = child.kill().await;
 }
@@ -599,6 +599,7 @@ fn codex_interrupt(registry: tauri::State<'_, local_runs::Registry>, conv_id: St
 enum ChatEvent {
     Idle,
     Progress,
+    Closing,
     Finished,
 }
 
@@ -619,9 +620,11 @@ fn chat_event(line: &str) -> ChatEvent {
         || !response["error"].is_null()
         || !choice["error"].is_null()
         || choice["message"].is_object()
-        || choice["finish_reason"].as_str().is_some_and(|reason| !reason.is_empty())
     {
         return ChatEvent::Finished;
+    }
+    if choice["finish_reason"].as_str().is_some_and(|reason| !reason.is_empty()) {
+        return ChatEvent::Closing;
     }
     if choice["delta"].as_object().is_some_and(|delta| {
         delta.values().any(|v| !v.is_null() && v != "")
@@ -673,9 +676,13 @@ async fn stream_chat(
     let mut stream = resp.bytes_stream();
     let mut buffer = Vec::<u8>::new();
     let mut last_event = std::time::Instant::now();
+    let mut closing = None;
     loop {
         if state.is_cancelled(&id) {
             break;
+        }
+        if closing.is_some_and(|at: std::time::Instant| at.elapsed() > std::time::Duration::from_secs(2)) {
+            return Ok(());
         }
         if last_event.elapsed() > std::time::Duration::from_secs(180) {
             return Err("No response from the model (timed out after 180s without a data event).".into());
@@ -688,7 +695,11 @@ async fn stream_chat(
             Some(c) => c,
             None => break,
         };
-        let bytes = chunk.map_err(|e| e.to_string())?;
+        let bytes = match chunk {
+            Ok(bytes) => bytes,
+            Err(_) if closing.is_some() => return Ok(()),
+            Err(e) => return Err(e.to_string()),
+        };
         let previous_len = buffer.len();
         buffer.extend_from_slice(&bytes);
         let mut start = 0;
@@ -699,6 +710,7 @@ async fn stream_chat(
                 let _ = on_chunk.send(line);
                 match event {
                     ChatEvent::Finished => return Ok(()),
+                    ChatEvent::Closing => closing = closing.or(Some(std::time::Instant::now())),
                     ChatEvent::Progress => last_event = std::time::Instant::now(),
                     ChatEvent::Idle => {}
                 }
@@ -803,9 +815,21 @@ struct Dictation {
     request: *mut objc2::runtime::AnyObject,
     task: *mut objc2::runtime::AnyObject,
     format: *mut objc2::runtime::AnyObject,
+    ended: bool,
 }
 #[cfg(target_os = "macos")]
 unsafe impl Send for Dictation {}
+#[cfg(target_os = "macos")]
+impl Drop for Dictation {
+    fn drop(&mut self) {
+        for object in [self.request, self.task, self.format] {
+            unsafe { objc2::ffi::objc_release(object) };
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+static RECOGNIZER: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
 
 #[cfg(target_os = "macos")]
 static DICTATION: std::sync::Mutex<Option<Dictation>> = std::sync::Mutex::new(None);
@@ -842,10 +866,17 @@ async fn dictation_start(app: tauri::AppHandle, sample_rate: f64) -> Result<(), 
         use objc2::{class, msg_send};
         use tauri::Emitter;
         unsafe {
-            if let Some(old) = DICTATION.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            if let Some(old) = DICTATION.lock().unwrap_or_else(|e| e.into_inner()).take().filter(|old| !old.ended) {
                 let _: () = msg_send![old.task, cancel];
             }
-            let recognizer: *mut AnyObject = msg_send![class!(SFSpeechRecognizer), new];
+            let recognizer = {
+                let mut shared = RECOGNIZER.lock().unwrap_or_else(|e| e.into_inner());
+                if *shared == 0 {
+                    let created: *mut AnyObject = msg_send![class!(SFSpeechRecognizer), new];
+                    *shared = created as usize;
+                }
+                *shared as *mut AnyObject
+            };
             if recognizer.is_null() {
                 return Err("Speech recognition is not available for this Mac's language.".into());
             }
@@ -868,8 +899,11 @@ async fn dictation_start(app: tauri::AppHandle, sample_rate: f64) -> Result<(), 
                     let _ = app.emit("alter://dictation", serde_json::json!({ "error": speech_text(desc), "final": true }));
                 }
             });
-            let task: *mut AnyObject = msg_send![recognizer, recognitionTaskWithRequest: request, resultHandler: &*handler];
-            *DICTATION.lock().unwrap_or_else(|e| e.into_inner()) = Some(Dictation { request, task, format });
+            let task = objc2::rc::autoreleasepool(|_| {
+                let task: *mut AnyObject = msg_send![recognizer, recognitionTaskWithRequest: request, resultHandler: &*handler];
+                objc2::ffi::objc_retain(task)
+            });
+            *DICTATION.lock().unwrap_or_else(|e| e.into_inner()) = Some(Dictation { request, task, format, ended: false });
         }
         Ok(())
     }
@@ -887,7 +921,7 @@ fn dictation_feed(samples: Vec<f32>) {
         use objc2::msg_send;
         use objc2::runtime::AnyObject;
         let guard = DICTATION.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(d) = guard.as_ref() else { return };
+        let Some(d) = guard.as_ref().filter(|d| !d.ended) else { return };
         if samples.is_empty() {
             return;
         }
@@ -903,6 +937,7 @@ fn dictation_feed(samples: Vec<f32>) {
             std::ptr::copy_nonoverlapping(samples.as_ptr(), *channels, samples.len());
             let _: () = msg_send![d.request, appendAudioPCMBuffer: buf];
         }
+        objc2::ffi::objc_release(buf);
     }
     #[cfg(not(target_os = "macos"))]
     let _ = samples;
@@ -913,10 +948,13 @@ fn dictation_stop(cancel: bool) {
     #[cfg(target_os = "macos")]
     unsafe {
         use objc2::msg_send;
-        if let Some(d) = DICTATION.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let mut session = DICTATION.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(d) = session.as_mut().filter(|d| !d.ended) {
             if cancel {
                 let _: () = msg_send![d.task, cancel];
+                *session = None;
             } else {
+                d.ended = true;
                 let _: () = msg_send![d.request, endAudio];
             }
         }
@@ -931,8 +969,14 @@ fn open_privacy_settings(pane: String) -> Result<(), String> {
     std::process::Command::new("open")
         .arg(format!("x-apple.systempreferences:com.apple.preference.security?{anchor}"))
         .spawn()
-        .map(|_| ())
+        .map(reap)
         .map_err(|e| e.to_string())
+}
+
+fn reap(mut child: std::process::Child) {
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
 }
 fn external_url(raw: &str) -> Result<reqwest::Url, String> {
     let invalid = "Only valid HTTP or HTTPS links can be opened.";
@@ -955,6 +999,7 @@ fn open_external(url: String) -> Result<(), String> {
     std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" })
         .arg(url.as_str())
         .spawn()
+        .map(reap)
         .map_err(|e| e.to_string())?;
     #[cfg(windows)]
     {
@@ -1119,14 +1164,14 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
 // Turn GitHub's own auto-merge on or off for a PR. Merging stays GitHub's job:
 // it waits for the checks and the approval, so Alter never has to poll to merge.
 #[tauri::command]
-async fn pr_auto_merge(pr: String, on: bool) -> Result<String, String> {
+async fn pr_auto_merge(pr: String, head: String, on: bool) -> Result<String, String> {
     use std::process::Command;
     tauri::async_runtime::spawn_blocking(move || {
     let (repo, num) = pr.split_once('#').ok_or("bad pr ref")?;
     let mut cmd = Command::new("gh");
     cmd.args(["pr", "merge", num, "-R", repo]);
     if on {
-        cmd.args(["--auto", "--squash"]);
+        cmd.args(["--auto", "--squash", "--match-head-commit", &head]);
     } else {
         cmd.arg("--disable-auto");
     }
@@ -1226,6 +1271,36 @@ fn load_conversations(app: tauri::AppHandle) -> Result<Option<String>, String> {
     read_chats(&dir)
 }
 
+fn pair_surrogates(json: &str) -> String {
+    let unit = |at: usize| {
+        json.get(at..at + 6).filter(|e| e.starts_with("\\u")).and_then(|e| u16::from_str_radix(&e[2..], 16).ok())
+    };
+    let bytes = json.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'\\' {
+            out.push(bytes[i]);
+            i += 1;
+            continue;
+        }
+        let len = match unit(i) {
+            Some(0xD800..=0xDBFF) if matches!(unit(i + 6), Some(0xDC00..=0xDFFF)) => 12,
+            Some(0xD800..=0xDFFF) => {
+                out.extend_from_slice(b"\\ufffd");
+                i += 6;
+                continue;
+            }
+            Some(_) => 6,
+            None => 2,
+        };
+        let end = (i + len).min(bytes.len());
+        out.extend_from_slice(&bytes[i..end]);
+        i = end;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| json.to_string())
+}
+
 fn read_chats(dir: &std::path::Path) -> Result<Option<String>, String> {
     let order = match std::fs::read_to_string(storage_file(dir.join("_order.json"))?) {
         Ok(data) => data,
@@ -1244,7 +1319,9 @@ fn read_chats(dir: &std::path::Path) -> Result<Option<String>, String> {
     for id in ids {
         let path = chat_file(dir, &id)?;
         let data = std::fs::read_to_string(path).map_err(|e| format!("Cannot read {id}.json: {e}"))?;
-        let chat: serde_json::Value = serde_json::from_str(&data).map_err(|e| format!("Invalid {id}.json: {e}"))?;
+        let chat: serde_json::Value = serde_json::from_str(&data)
+            .or_else(|_| serde_json::from_str(&pair_surrogates(&data)))
+            .map_err(|e| format!("Invalid {id}.json: {e}"))?;
         if chat["id"].as_str() != Some(&id) || !chat["messages"].is_array() {
             return Err(format!("Invalid chat data in {id}.json"));
         }
@@ -1367,6 +1444,16 @@ mod local_boundary_tests {
         assert!(chat_file(&inside, "chat").is_err());
         assert!(storage_dir(inside.join("loop")).is_err());
         assert!(search_files(inside.display().to_string(), "marker".into()).unwrap().starts_with("No matches"));
+        assert!(search_files(outside.display().to_string(), "MARK".into()).unwrap().ends_with("outside.txt:1: marker"));
+        assert!(search_files(base.path().join("missing").display().to_string(), "marker".into()).is_err());
+        fs::write(base.path().join("many.txt"), "marker\n".repeat(201)).unwrap();
+        assert!(search_files(base.path().display().to_string(), "marker".into()).unwrap().ends_with("narrow the query]"));
+        let large = base.path().join("large.log");
+        fs::write(&large, "marker\n".repeat(300_000)).unwrap();
+        assert!(search_files(large.display().to_string(), "marker".into()).is_err());
+        assert!(search_files(base.path().display().to_string(), "absent".into()).unwrap().ends_with("[files over 2 MB not searched: 1]"));
+        fs::write(base.path().join("image.bin"), [0xff, 0xfe, 0x00]).unwrap();
+        assert!(search_files(base.path().join("image.bin").display().to_string(), "marker".into()).is_err());
         write_chats(&inside, vec![], vec![], vec![]).unwrap();
         assert_eq!(fs::read_to_string(outside).unwrap(), "marker");
     }
@@ -1396,6 +1483,9 @@ mod chat_storage_tests {
         assert!(read_chats(&dir).is_err());
         save().unwrap();
         assert!(read_chats(&dir).unwrap().unwrap().contains("new"));
+        fs::write(dir.join("new.json"), r#"{"id":"new","title":"a\\\ud83d \ud83d\ude00 \ude00","messages":[]}"#).unwrap();
+        let read = read_chats(&dir).unwrap().unwrap();
+        assert!(read.contains("a\\\\\u{fffd} \u{1f600} \u{fffd}"), "{read}");
         write_chats(&dir, vec![], vec![], vec!["new".into()]).unwrap();
         assert_eq!(read_chats(&dir).unwrap().as_deref(), Some("[]"));
         assert!(!dir.join("new.json").exists());
@@ -1426,26 +1516,9 @@ async fn claude_title(text: String, alter_profile: Option<bool>) -> Result<Strin
     let prompt = format!(
         "Generate a 3-6 word title in Title Case (no quotes, no trailing punctuation) for a chat that starts with this message. Reply with ONLY the title.\n\nMessage: {snippet}"
     );
-    let mut cmd = agent_cmd(crate::local_cli::claude_bin());
-    local_cli::apply_profile(&mut cmd, alter_profile.unwrap_or(false), "")?;
-    let mut child = tokio::process::Command::from(own_group(cmd))
-        .arg("-p")
-        .arg("--model")
-        .arg("haiku")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    feed_prompt(&mut child, prompt);
-    if let Some(pid) = child.id() {
-        children::track(pid);
-    }
-    let out = output_within(child, 120)
-        .await
-        .ok_or("Claude Code took too long to name the chat.")?
-        .map_err(|e| e.to_string())?;
+    let out = claude_once(alter_profile.unwrap_or(false), "", "haiku", prompt, false, 120)
+        .await?
+        .ok_or("Claude Code took too long to name the chat.")?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {
@@ -1465,30 +1538,66 @@ async fn complete_once(
     system: String,
     prompt: String,
 ) -> Result<String, String> {
+    complete(alter_profile, base_url, api_key, model, system, prompt, false).await
+}
+
+fn claude_once_args(model: &str, tools: bool) -> Vec<&str> {
+    let mut args = vec!["-p", "--permission-mode", "default", "--setting-sources", "user"];
+    if !tools {
+        args.extend(["--tools", "", "--strict-mcp-config"]);
+    }
+    if !model.is_empty() && model != "claude-code" {
+        args.extend(["--model", model]);
+    }
+    args
+}
+
+#[test]
+fn only_routine_calls_get_tools() {
+    assert_eq!(claude_once_args("claude-code", true).join(" "), "-p --permission-mode default --setting-sources user");
+    assert_eq!(claude_once_args("haiku", false).join(" "), "-p --permission-mode default --setting-sources user --tools  --strict-mcp-config --model haiku");
+}
+
+async fn claude_once(
+    alter_profile: bool,
+    api_key: &str,
+    model: &str,
+    text: String,
+    tools: bool,
+    seconds: u64,
+) -> Result<Option<std::process::Output>, String> {
+    let mut command = agent_cmd(crate::local_cli::claude_bin());
+    local_cli::apply_profile(&mut command, alter_profile, api_key)?;
+    let mut cmd = tokio::process::Command::from(own_group(command));
+    cmd.kill_on_drop(true).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    if !api_key.is_empty() {
+        cmd.env("ANTHROPIC_API_KEY", api_key);
+    }
+    cmd.args(claude_once_args(model, tools)).current_dir(std::env::temp_dir());
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    if let Some(pid) = child.id() {
+        children::track(pid);
+    }
+    feed_prompt(&mut child, text);
+    output_within(child, seconds).await.transpose().map_err(|e| e.to_string())
+}
+
+async fn complete(
+    alter_profile: Option<bool>,
+    base_url: String,
+    api_key: String,
+    model: String,
+    system: String,
+    prompt: String,
+    tools: bool,
+) -> Result<String, String> {
     let _awake = awake::job();
     if base_url.starts_with("claude-code") {
         let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
         let full = if system.is_empty() { prompt } else { format!("{system}\n\n{prompt}") };
-        let mut command = agent_cmd(crate::local_cli::claude_bin());
-        local_cli::apply_profile(&mut command, alter_profile.unwrap_or(false), &api_key)?;
-        let mut cmd = tokio::process::Command::from(own_group(command));
-        cmd.kill_on_drop(true).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-        if !api_key.is_empty() {
-            cmd.env("ANTHROPIC_API_KEY", &api_key);
-        }
-        cmd.arg("-p");
-        if !model.is_empty() && model != "claude-code" {
-            cmd.arg("--model").arg(&model);
-        }
-        let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-        feed_prompt(&mut child, full);
-        if let Some(pid) = child.id() {
-            children::track(pid);
-        }
-        let out = output_within(child, 300)
-            .await
-            .ok_or("Claude Code timed out after five minutes.")?
-            .map_err(|e| e.to_string())?;
+        let out = claude_once(alter_profile.unwrap_or(false), &api_key, &model, full, tools, 300)
+            .await?
+            .ok_or("Claude Code timed out after five minutes.")?;
         if out.status.success() {
             Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
         } else {
@@ -1594,8 +1703,15 @@ async fn codex_send(stdin: &mut tokio::process::ChildStdin, msg: serde_json::Val
     use tokio::io::AsyncWriteExt;
     let mut line = msg.to_string();
     line.push('\n');
-    stdin.write_all(line.as_bytes()).await.map_err(|_| "Codex closed unexpectedly.".to_string())?;
-    stdin.flush().await.map_err(|_| "Codex closed unexpectedly.".to_string())
+    let write = async {
+        stdin.write_all(line.as_bytes()).await?;
+        stdin.flush().await
+    };
+    match tokio::time::timeout(std::time::Duration::from_secs(10), write).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(_)) => Err("Codex closed unexpectedly.".to_string()),
+        Err(_) => Err("Codex did not accept the request in time.".to_string()),
+    }
 }
 
 async fn codex_result(lines: &mut CodexLines, id: u64, cancel: &LocalTurnCancel<'_>) -> Result<serde_json::Value, String> {
@@ -2281,7 +2397,9 @@ mod local_turn_tests {
 
     #[test]
     fn terminal_chat_events_do_not_wait_for_the_connection_to_close() {
-        for line in ["data: [DONE]", r#"data: {"choices":[{"finish_reason":"tool_calls"}]}"#,
+        assert_eq!(chat_event(r#"data: {"choices":[{"finish_reason":"tool_calls"}]}"#), ChatEvent::Closing);
+        assert_eq!(chat_event(r#"data: {"choices":[],"usage":{"total_tokens":9}}"#), ChatEvent::Idle);
+        for line in ["data: [DONE]",
             r#"{"choices":[{"message":{"content":"done"}}]}"#,
             r#"data: {"error":{"message":"quota"}}"#] {
             assert_eq!(chat_event(line), ChatEvent::Finished);
@@ -2655,6 +2773,101 @@ mod local_turn_tests {
     }
 }
 
+fn folder_runs_code(cwd: &std::path::Path) -> bool {
+    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    cwd.ancestors().filter(|dir| *dir != home).any(|dir| {
+        [".mcp.json", ".claude/settings.json", ".claude/settings.local.json"].iter().any(|file| dir.join(file).exists())
+    })
+}
+
+fn trust_root(cwd: &std::path::Path, worktrees: &std::path::Path) -> std::path::PathBuf {
+    let dir = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+    if !dir.starts_with(worktrees.canonicalize().unwrap_or_else(|_| worktrees.to_path_buf())) {
+        return dir;
+    }
+    let source = dir.ancestors().find_map(|d| {
+        let link = std::fs::read_to_string(d.join(".git")).ok()?;
+        let git = d.join(link.trim().strip_prefix("gitdir:")?.trim());
+        Some(git.canonicalize().unwrap_or(git))
+    });
+    source
+        .and_then(|git| git.ancestors().find(|a| a.file_name().is_some_and(|n| n == ".git")).and_then(|a| a.parent()).map(|p| p.to_path_buf()))
+        .unwrap_or(dir)
+}
+
+fn folder_listed(list: &[std::path::PathBuf], root: &std::path::Path) -> bool {
+    list.iter().any(|folder| root.starts_with(folder))
+}
+
+fn trusted_folders(file: &std::path::Path) -> Vec<std::path::PathBuf> {
+    std::fs::read_to_string(file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+async fn folder_trusted(app: tauri::AppHandle, cwd: String) -> bool {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    static ASKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    static DECLINED: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+    let cwd = std::path::Path::new(&cwd);
+    if !folder_runs_code(cwd) {
+        return true;
+    }
+    let root = trust_root(cwd, &data_dir().join("worktrees"));
+    let file = data_dir().join("trusted-folders.json");
+    let answered = || {
+        if folder_listed(&trusted_folders(&file), &root) {
+            return Some(true);
+        }
+        folder_listed(&DECLINED.lock().unwrap(), &root).then_some(false)
+    };
+    if let Some(answer) = answered() {
+        return answer;
+    }
+    let _asking = ASKING.lock().await;
+    if let Some(answer) = answered() {
+        return answer;
+    }
+    let dialog = app.dialog()
+        .message(format!(
+            "{} has its own Claude Code settings. Its hooks and MCP servers can run commands on this computer.\n\nTrust this folder to use them? Without trust, chats here use only your own settings.",
+            root.display()
+        ))
+        .title("Trust this folder?")
+        .buttons(MessageDialogButtons::OkCancelCustom("Trust folder".into(), "Not now".into()));
+    if !tokio::task::spawn_blocking(move || dialog.blocking_show()).await.unwrap_or(false) {
+        DECLINED.lock().unwrap().push(root);
+        return false;
+    }
+    let mut trusted = trusted_folders(&file);
+    trusted.push(root);
+    let saved = serde_json::to_vec(&trusted).map_err(|e| e.to_string())
+        .and_then(|bytes| storage_dir(data_dir()).and_then(|_| replace_storage_file(&file, &bytes)));
+    if let Err(e) = saved {
+        eprintln!("[alter] could not save trusted folders: {e}");
+    }
+    true
+}
+
+#[test]
+fn project_settings_need_trust_once_per_folder() {
+    let base = tempfile::tempdir().unwrap();
+    let base = base.path().canonicalize().unwrap();
+    let (repo, worktrees) = (base.join("repo"), base.join("worktrees"));
+    let tree = worktrees.join("task");
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    std::fs::create_dir_all(&tree).unwrap();
+    assert!(!folder_runs_code(&repo.join("src")));
+    std::fs::write(repo.join(".mcp.json"), "{}").unwrap();
+    assert!(folder_runs_code(&repo.join("src")));
+    assert_eq!(trust_root(&repo.join("src"), &worktrees), repo.join("src"));
+    std::fs::write(tree.join(".git"), format!("gitdir: {}\n", repo.join(".git/worktrees/task").display())).unwrap();
+    assert_eq!(trust_root(&tree, &worktrees), repo);
+    std::fs::create_dir_all(repo.join(".git/worktrees/task")).unwrap();
+    std::fs::write(tree.join(".git"), "gitdir: ../../repo/.git/worktrees/task\n").unwrap();
+    assert_eq!(trust_root(&tree, &worktrees), repo);
+    assert!(folder_listed(&[repo.clone()], &repo.join("src")));
+    assert!(!folder_listed(&[repo.join("src")], &repo));
+}
+
 fn reviewer_args(mode: &str) -> Vec<&'static str> {
     let mut args = vec![
         "--permission-mode", "default", "--restricted", "--disable-slash-commands",
@@ -2779,6 +2992,22 @@ async fn run_claude(
         } else {
             cmd.arg("--permission-mode").arg(&perm);
         }
+        if !perm.starts_with("review-") && !cwd.is_empty() {
+            let mut trust = tokio::spawn(folder_trusted(app.clone(), cwd.clone()));
+            let trusted = loop {
+                tokio::select! {
+                    answer = &mut trust => break answer.unwrap_or(false),
+                    _ = tokio::time::sleep(std::time::Duration::from_millis(100)) => {
+                        if stop.stopped() {
+                            return Ok(true);
+                        }
+                    }
+                }
+            };
+            if !trusted {
+                cmd.args(["--setting-sources", "user"]);
+            }
+        }
         if let Some(id) = identity.as_deref().filter(|i| !i.is_empty()) {
             cmd.arg("--append-system-prompt").arg(id);
         }
@@ -2880,9 +3109,33 @@ async fn run_claude(
             close_claude(&mut guard).await;
             return Ok(true);
         }
-        if p.stdin.write_all(msg.as_bytes()).await.is_err() || p.stdin.flush().await.is_err() {
+        let sent = {
+            let write = async {
+                p.stdin.write_all(msg.as_bytes()).await?;
+                p.stdin.flush().await
+            };
+            tokio::pin!(write);
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+            loop {
+                tokio::select! {
+                    result = &mut write => break Some(result.is_ok()),
+                    _ = tokio::time::sleep(std::time::Duration::from_millis(100)) => {
+                        if stop.stopped() {
+                            break None;
+                        }
+                        if tokio::time::Instant::now() > deadline {
+                            break Some(false);
+                        }
+                    }
+                }
+            }
+        };
+        if sent != Some(true) {
             close_claude(&mut guard).await;
-            return Err("Claude Code process closed — try again.".to_string());
+            return match sent {
+                None => Ok(true),
+                Some(_) => Err("Claude Code process closed — try again.".to_string()),
+            };
         }
     }
 
@@ -2906,8 +3159,10 @@ async fn run_claude(
                     .map(|d| d.as_millis())
                     .unwrap_or(0)
             );
-            let _ = p.stdin.write_all(req.as_bytes()).await;
-            let _ = p.stdin.flush().await;
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                let _ = p.stdin.write_all(req.as_bytes()).await;
+                let _ = p.stdin.flush().await;
+            }).await;
             interrupted_at = Some(std::time::Instant::now());
             turn.pending = None;
             turn.backlog.clear();
@@ -2946,7 +3201,11 @@ async fn run_claude(
         }
         for mut reply in replies.take(&conv_id) {
             reply.push('\n');
-            if p.stdin.write_all(reply.as_bytes()).await.is_err() || p.stdin.flush().await.is_err() {
+            let write = async {
+                p.stdin.write_all(reply.as_bytes()).await?;
+                p.stdin.flush().await
+            };
+            if !matches!(tokio::time::timeout(std::time::Duration::from_secs(5), write).await, Ok(Ok(()))) {
                 close_claude(&mut guard).await;
                 return Err("Claude Code closed before receiving your answer. Please retry.".into());
             }
@@ -3125,23 +3384,91 @@ fn slice_between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
     Some(&rest[..j])
 }
 
+fn local_address(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(ip) => ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified(),
+        std::net::IpAddr::V6(ip) => {
+            ip.is_loopback() || ip.is_unspecified() || ip.segments()[0] & 0xfe00 == 0xfc00 || ip.segments()[0] & 0xffc0 == 0xfe80
+                || ip.to_ipv4_mapped().is_some_and(|ip| local_address(ip.into()))
+        }
+    }
+}
+
+async fn local_host(url: &reqwest::Url) -> bool {
+    let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
+    match host.parse() {
+        Ok(ip) => local_address(ip),
+        Err(_) => tokio::net::lookup_host((host, 0)).await.is_ok_and(|mut found| found.any(|address| local_address(address.ip()))),
+    }
+}
+
+#[test]
+fn only_public_addresses_count_as_remote() {
+    for local in ["127.0.0.1", "10.1.2.3", "192.168.1.1", "169.254.169.254", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1"] {
+        assert!(local_address(local.parse().unwrap()), "{local}");
+    }
+    for remote in ["93.184.216.34", "2606:2800:220:1::1"] {
+        assert!(!local_address(remote.parse().unwrap()), "{remote}");
+    }
+}
+
+#[tokio::test]
+async fn fetched_pages_report_the_address_they_ended_on() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = server.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        for reply in ["HTTP/1.1 302 Found\r\nLocation: /done\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"] {
+            let (mut stream, _) = server.accept().await.unwrap();
+            let _ = stream.read(&mut [0; 2048]).await;
+            stream.write_all(reply.as_bytes()).await.unwrap();
+        }
+    });
+    let page = fetch_url(format!("http://127.0.0.1:{port}/start")).await.unwrap();
+    assert!(page.starts_with(&format!("HTTP 200 — http://127.0.0.1:{port}/done")), "{page}");
+    assert!(page.ends_with("hello"));
+}
+
 #[tauri::command]
 async fn fetch_url(url: String) -> Result<String, String> {
-    let client = http_client()?;
-    let resp = client
-        .get(&url)
-        .timeout(std::time::Duration::from_secs(20))
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let status = resp.status();
-    let body = resp.text().await.map_err(|e| e.to_string())?;
+    let client = http_builder().redirect(reqwest::redirect::Policy::none()).build().map_err(|e| e.to_string())?;
+    let mut target = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
+    let page = async {
+        let local = local_host(&target).await;
+        for _ in 0..=10 {
+            let resp = client.get(target.clone()).send().await.map_err(|e| e.to_string())?;
+            let next = resp.status().is_redirection().then(|| resp.headers().get(reqwest::header::LOCATION)).flatten()
+                .and_then(|to| std::str::from_utf8(to.as_bytes()).ok()).and_then(|to| target.join(to).ok());
+            let Some(next) = next else {
+                let mut resp = resp;
+                let status = resp.status();
+                let mut body = Vec::new();
+                while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+                    body.extend_from_slice(&chunk);
+                    if body.len() > 2_000_000 {
+                        break;
+                    }
+                }
+                if body.starts_with(b"%PDF-") || body.iter().take(8000).any(|byte| *byte == 0) {
+                    return Err(format!("{target} is not a text page."));
+                }
+                return Ok((status, String::from_utf8_lossy(&body).into_owned()));
+            };
+            if !local && local_host(&next).await {
+                return Err(format!("{target} redirects to {next}, an address on this computer or its local network, so it was not opened."));
+            }
+            target = next;
+        }
+        Err("Too many redirects.".to_string())
+    };
+    let (status, body) = tokio::time::timeout(std::time::Duration::from_secs(20), page).await
+        .map_err(|_| "The page took longer than 20 seconds.".to_string())??;
     let mut text = html_to_text(&body);
     if text.len() > 12_000 {
         text.truncate(text.floor_char_boundary(12_000));
         text.push_str("\n[truncated]");
     }
-    Ok(format!("HTTP {} — {}\n\n{}", status.as_u16(), url, text))
+    Ok(format!("HTTP {} — {}\n\n{}", status.as_u16(), target, text))
 }
 
 fn ddg_real_url(href: &str) -> String {
@@ -3168,14 +3495,21 @@ async fn web_search(query: String) -> Result<String, String> {
         .send()
         .await
         .map_err(|e| e.to_string())?;
+    let status = resp.status();
+    if !status.is_success() || status == reqwest::StatusCode::ACCEPTED {
+        return Err(format!("Search is unavailable right now (HTTP {}).", status.as_u16()));
+    }
     let html = resp.text().await.map_err(|e| e.to_string())?;
+    if !html.contains("class=\"result__a\"") && !html.contains("no-results") && !html.contains("No results") {
+        return Err("Search is unavailable right now.".into());
+    }
 
     let mut results = Vec::new();
     let mut idx = 0;
     while let Some(pos) = html[idx..].find("class=\"result__a\"") {
         let base = idx + pos;
         idx = base + 17;
-        let block = &html[base..(base + 3000).min(html.len())];
+        let block = &html[base..html.floor_char_boundary((base + 3000).min(html.len()))];
         let href = slice_between(block, "href=\"", "\"").unwrap_or("");
         let url = ddg_real_url(href);
         if url.is_empty() || url.contains("duckduckgo.com") {
@@ -3221,6 +3555,7 @@ fn now_millis() -> u64 {
 struct SkillEntry {
     name: String,
     description: String,
+    project: bool,
 }
 
 fn read_frontmatter(path: &std::path::Path) -> (Option<String>, String) {
@@ -3233,7 +3568,7 @@ fn read_frontmatter(path: &std::path::Path) -> (Option<String>, String) {
                 break;
             }
             if let Some(v) = line.strip_prefix("name:") {
-                name = Some(v.trim().to_string());
+                name = Some(v.trim().trim_matches(['"', '\'']).to_string()).filter(|n| !n.is_empty());
             } else if let Some(v) = line.strip_prefix("description:") {
                 desc = v.trim().trim_matches('"').to_string();
             }
@@ -3242,19 +3577,64 @@ fn read_frontmatter(path: &std::path::Path) -> (Option<String>, String) {
     (name, desc)
 }
 
+fn claude_skill_files(root: &std::path::Path) -> Vec<(String, String, std::path::PathBuf)> {
+    let mut out = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(root.join("skills")) {
+        for e in rd.flatten() {
+            let p = e.path().join("SKILL.md");
+            if !p.is_file() {
+                continue;
+            }
+            let (name, description) = read_frontmatter(&p);
+            out.push((name.unwrap_or_else(|| e.file_name().to_string_lossy().to_string()), description, p));
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(root.join("commands")) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().map_or(true, |x| x != "md") {
+                continue;
+            }
+            let (_, description) = read_frontmatter(&p);
+            let name = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            if !name.is_empty() {
+                out.push((name, description, p));
+            }
+        }
+    }
+    out
+}
+
 #[tauri::command]
 fn read_claude_skill(name: String) -> Result<String, String> {
-    if name.is_empty() || name == "." || name.contains(['/', '\\', ':']) || name.contains("..") {
-        return Err("bad skill name".into());
-    }
     let home = std::env::var("HOME").map_err(|e| e.to_string())?;
-    let dir = std::path::Path::new(&home).join(".claude/skills").join(&name);
-    let raw = std::fs::read_to_string(dir.join("SKILL.md")).map_err(|_| format!("no skill named {name}"))?;
+    read_skill(&std::path::Path::new(&home).join(".claude"), &name)
+}
+
+fn read_skill(root: &std::path::Path, name: &str) -> Result<String, String> {
+    let (_, _, file) = claude_skill_files(root).into_iter().find(|(listed, _, _)| listed == name).ok_or_else(|| format!("no skill named {name}"))?;
+    let raw = std::fs::read_to_string(&file).map_err(|_| format!("no skill named {name}"))?;
     let body = raw
         .strip_prefix("---\n")
         .and_then(|r| r.find("\n---").map(|i| r[i + 4..].trim_start().to_string()))
         .unwrap_or(raw);
-    Ok(format!("This skill's folder: {}\n\n{}", dir.display(), body))
+    Ok(format!("This skill's folder: {}\n\n{}", file.parent().unwrap_or(root).display(), body))
+}
+
+#[test]
+fn listed_skills_and_commands_load_by_their_listed_name() {
+    let base = tempfile::tempdir().unwrap();
+    let skill = base.path().join("skills/folder-name");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::create_dir_all(base.path().join("commands")).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "---\nname: \"shown-name\"\ndescription: d\n---\nskill body").unwrap();
+    std::fs::write(base.path().join("commands/ship.md"), "command body").unwrap();
+    let names: Vec<String> = claude_skill_files(base.path()).into_iter().map(|(name, _, _)| name).collect();
+    assert_eq!(names, ["shown-name", "ship"]);
+    assert!(read_skill(base.path(), "shown-name").unwrap().ends_with("skill body"));
+    assert!(read_skill(base.path(), "ship").unwrap().ends_with("command body"));
+    assert!(read_skill(base.path(), "folder-name").is_err());
+    assert!(read_skill(base.path(), "../commands/ship").is_err());
 }
 
 #[tauri::command]
@@ -3294,39 +3674,18 @@ fn claude_models(alter_profile: Option<bool>) -> Vec<String> {
 
 #[tauri::command]
 fn list_claude_skills(cwd: Option<String>) -> Vec<SkillEntry> {
-    let mut roots: Vec<std::path::PathBuf> = Vec::new();
+    let mut roots: Vec<(std::path::PathBuf, bool)> = Vec::new();
     if let Ok(h) = std::env::var("HOME") {
-        roots.push(std::path::PathBuf::from(h).join(".claude"));
+        roots.push((std::path::PathBuf::from(h).join(".claude"), false));
     }
     if let Some(c) = cwd.filter(|c| !c.is_empty()) {
-        roots.push(std::path::PathBuf::from(c).join(".claude"));
+        roots.push((std::path::PathBuf::from(c).join(".claude"), true));
     }
     let mut out: Vec<SkillEntry> = Vec::new();
-    for root in roots {
-        if let Ok(rd) = std::fs::read_dir(root.join("skills")) {
-            for e in rd.flatten() {
-                let p = e.path().join("SKILL.md");
-                if !p.is_file() {
-                    continue;
-                }
-                let (name, description) = read_frontmatter(&p);
-                let name = name.unwrap_or_else(|| e.file_name().to_string_lossy().to_string());
-                if !out.iter().any(|s| s.name == name) {
-                    out.push(SkillEntry { name, description });
-                }
-            }
-        }
-        if let Ok(rd) = std::fs::read_dir(root.join("commands")) {
-            for e in rd.flatten() {
-                let p = e.path();
-                if p.extension().map_or(true, |x| x != "md") {
-                    continue;
-                }
-                let (_, description) = read_frontmatter(&p);
-                let name = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-                if !name.is_empty() && !out.iter().any(|s| s.name == name) {
-                    out.push(SkillEntry { name, description });
-                }
+    for (root, project) in roots {
+        for (name, description, _) in claude_skill_files(&root) {
+            if !out.iter().any(|s| s.name == name) {
+                out.push(SkillEntry { name, description, project });
             }
         }
     }
@@ -3413,7 +3772,7 @@ fn claim_routine(
 }
 
 async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks: &mut RoutineChecks) {
-    let previous = std::mem::take(checks);
+    let mut previous = std::mem::take(checks);
     let Ok(state_path) = storage_file(dir.join("state.json")) else { return };
     let Ok(runs_path) = storage_file(dir.join("runs.json")) else { return };
     let state_raw = match std::fs::read_to_string(&state_path) {
@@ -3477,19 +3836,24 @@ async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks:
 
         let last = runs.get(id).copied().unwrap_or(0).max(r["since"].as_u64().unwrap_or(0));
         let since = previous.get(id).filter(|(schedule, _)| schedule == &r["schedule"]).map(|(_, at)| *at);
-        checks.insert(id.to_string(), (r["schedule"].clone(), now));
         if !routine_due(&r["schedule"], r["everyMinutes"].as_u64().unwrap_or(60), last, now, since) {
+            checks.insert(id.to_string(), (r["schedule"].clone(), now));
             continue;
         }
 
-        if !allowed() || std::fs::read_to_string(&state_path).ok().as_ref() != Some(&state_raw) {
+        if !allowed() {
             return;
         }
         let started_at = now_millis();
-        if claim_routine(&runs_path, &mut runs, id, started_at).is_err() {
+        if std::fs::read_to_string(&state_path).ok().as_ref() != Some(&state_raw)
+            || claim_routine(&runs_path, &mut runs, id, started_at).is_err()
+        {
+            previous.extend(checks.drain());
+            *checks = previous;
             return;
         }
-        let (content, failed) = match complete_once(connection["alterProfile"].as_bool(), base_url.into(), api_key.into(), model.into(), system.clone(), prompt.into()).await {
+        checks.insert(id.to_string(), (r["schedule"].clone(), now));
+        let (content, failed) = match complete(connection["alterProfile"].as_bool(), base_url.into(), api_key.into(), model.into(), system.clone(), prompt.into(), true).await {
             Ok(text) if !text.trim().is_empty() => (text, false),
             Ok(_) => ("The model returned an empty answer.".to_string(), true),
             Err(e) => (e, true),
@@ -4000,7 +4364,7 @@ fn which_command(name: String) -> Result<String, String> {
     ))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_tree(path: String, depth: Option<usize>) -> Result<String, String> {
     let root = std::path::Path::new(&path);
     if !root.is_dir() {
@@ -4011,12 +4375,42 @@ fn list_tree(path: String, depth: Option<usize>) -> Result<String, String> {
     Ok(out.join("\n"))
 }
 
-#[tauri::command]
+fn too_large_to_search(path: &std::path::Path) -> bool {
+    path.metadata().is_ok_and(|meta| meta.len() > 2_000_000)
+}
+
+fn search_file(path: &std::path::Path, needle: &str, hits: &mut Vec<String>) -> std::io::Result<()> {
+    let content = std::fs::read_to_string(path)?;
+    for (i, line) in content.lines().enumerate() {
+        if line.to_lowercase().contains(needle) {
+            let excerpt: String = line.trim().chars().take(1000).collect();
+            hits.push(format!("{}:{}: {}", path.display(), i + 1, excerpt));
+            if hits.len() >= 200 {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
 fn search_files(path: String, query: String) -> Result<String, String> {
     let root = std::path::Path::new(&path);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let mut hits = Vec::new();
+    let mut note = String::new();
+    let mut too_large = 0;
     let needle = query.to_lowercase();
-    let mut stack = vec![root.to_path_buf()];
+    let mut stack = Vec::new();
+    if std::fs::metadata(root).map_err(|e| format!("Cannot search {path}: {e}"))?.is_file() {
+        if too_large_to_search(root) {
+            return Err(format!("Cannot search {path}: the file is over 2 MB."));
+        }
+        search_file(root, &needle, &mut hits).map_err(|e| format!("Cannot search {path}: {e}"))?;
+    } else {
+        std::fs::read_dir(root).map_err(|e| format!("Cannot search {path}: {e}"))?;
+        stack.push(root.to_path_buf());
+    }
     'search: while let Some(dir) = stack.pop() {
         let entries = match std::fs::read_dir(&dir) {
             Ok(e) => e,
@@ -4027,28 +4421,36 @@ fn search_files(path: String, query: String) -> Result<String, String> {
             if name.starts_with('.') || name == "node_modules" || name == "target" {
                 continue;
             }
+            if std::time::Instant::now() > deadline {
+                note = "\n[search stopped after 10 seconds, narrow the path or the query]".into();
+                break 'search;
+            }
             let Ok(kind) = entry.file_type() else { continue };
             let p = entry.path();
             if kind.is_dir() {
                 stack.push(p);
             } else if kind.is_file() {
-                let Ok(content) = std::fs::read_to_string(&p) else { continue };
-                for (i, line) in content.lines().enumerate() {
-                    if line.to_lowercase().contains(&needle) {
-                        let excerpt: String = line.trim().chars().take(1000).collect();
-                        hits.push(format!("{}:{}: {}", p.display(), i + 1, excerpt));
-                        if hits.len() >= 200 {
-                            break 'search;
-                        }
-                    }
+                if too_large_to_search(&p) {
+                    too_large += 1;
+                    continue;
+                }
+                let _ = search_file(&p, &needle, &mut hits);
+                if hits.len() >= 200 {
+                    break 'search;
                 }
             }
         }
     }
+    if hits.len() >= 200 {
+        note = "\n[more matches not shown, narrow the query]".into();
+    }
+    if too_large > 0 {
+        note += &format!("\n[files over 2 MB not searched: {too_large}]");
+    }
     if hits.is_empty() {
-        Ok(format!("No matches for \"{}\".", query))
+        Ok(format!("No matches for \"{}\".{}", query, note))
     } else {
-        Ok(hits.join("\n"))
+        Ok(hits.join("\n") + &note)
     }
 }
 
@@ -4082,10 +4484,10 @@ pub fn install_bundled_skills() {
         ("demo-video", "compositor.py", include_str!("../../skills/demo-video/compositor.py"), false),
         ("demo-video", "example-multicase.py", include_str!("../../skills/demo-video/example-multicase.py"), false),
     ];
-    let repo = bridge::repo_root().join("skills");
+    let repo = (cfg!(debug_assertions) || !updater::use_releases()).then(|| bridge::repo_root().join("skills"));
     let write = |skill: &str, rel: &str, body: &str, exec: bool| {
         let path = root.join(skill).join(rel);
-        let disk = std::fs::read_to_string(repo.join(skill).join(rel)).ok();
+        let disk = repo.as_ref().and_then(|repo| std::fs::read_to_string(repo.join(skill).join(rel)).ok());
         let body = disk.as_deref().unwrap_or(body);
         if std::fs::read_to_string(&path).map(|cur| cur == body).unwrap_or(false) {
             return;

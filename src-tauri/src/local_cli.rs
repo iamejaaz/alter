@@ -182,7 +182,7 @@ fn find_in_apps(name: &str, keys: &[&str]) -> Option<PathBuf> {
 }
 
 fn version_of(p: &std::path::Path) -> Option<Vec<u32>> {
-    let out = std::process::Command::new(p).arg("--version").output().ok()?;
+    let out = crate::own_group(Command::new(p)).arg("--version").output().ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
     let v = text.split_whitespace().next()?;
     let parts: Vec<u32> = v.split('.').map(|x| x.parse().ok()).collect::<Option<_>>()?;
@@ -497,7 +497,7 @@ fn isolated_codex_profile_is_process_local() {
 }
 
 fn profile_output(name: &str, bin: &PathBuf, args: &[&str], alter_profile: bool) -> Option<(bool, String)> {
-    let mut cmd = Command::new(bin);
+    let mut cmd = crate::own_group(Command::new(bin));
     apply_cli_profile(&mut cmd, name, alter_profile).ok()?;
     let o = cmd.args(args).stdin(Stdio::null()).output().ok()?;
     let mut text = String::from_utf8_lossy(&o.stdout).to_string();
