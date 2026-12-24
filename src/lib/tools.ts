@@ -290,7 +290,7 @@ const RISKY = [
   /\bsudo\b/,
   new RegExp(GIT + String.raw`(push\b|rebase\b|filter-branch\b|reflog\s+expire\b|reset\b[^;&|\n]*--(hard|merge|keep)\b|clean\b[^;&|\n]*\s-\w*f)`),
   new RegExp(GIT + String.raw`(branch\b[^;&|\n]*\s-\w*D|stash\s+(drop|clear)|checkout\b[^;&|\n]*\s(-f\b|-B\b|--\s|\.(\s|$))|switch\b[^;&|\n]*\s(-f\b|-C\b|--discard-changes\b))`),
-  new RegExp(GIT + String.raw`checkout[ \t]+(-q[ \t]+)?[^-\s;&|<>#)]\S*[ \t]+(?!\d?>)[^-\s;&|<#)]`),
+  new RegExp(GIT + String.raw`checkout[ \t]+(-q[ \t]+)?[^-\s;&|<>#)][^\s;&|<>)]*[ \t]+(?!\d?>)[^-\s;&|<#)]`),
   new RegExp(GIT + String.raw`restore\b(?![^;&|\n]*\s(-S|--staged)\b)`),
   new RegExp(GIT + String.raw`restore\b[^;&|\n]*\s(-W|--worktree)\b`),
   /--force\b|\s-f\s.*\bpush\b/,
