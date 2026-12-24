@@ -213,14 +213,17 @@ fn folder_size(dir: &std::path::Path) -> u64 {
 }
 
 fn clear_folder(dir: &std::path::Path) -> std::io::Result<()> {
+    let mut result = Ok(());
     for entry in std::fs::read_dir(dir)?.flatten() {
-        if entry.file_type()?.is_dir() {
-            std::fs::remove_dir_all(entry.path())?;
+        let path = entry.path();
+        let deleted = if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            clear_folder(&path).and_then(|_| std::fs::remove_dir(&path))
         } else {
-            std::fs::remove_file(entry.path())?;
-        }
+            std::fs::remove_file(&path)
+        };
+        result = result.and(deleted);
     }
-    Ok(())
+    result
 }
 
 #[tauri::command(async)]

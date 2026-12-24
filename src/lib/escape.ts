@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-export function useEscapeHold(active: boolean) {
+export function useEscapeHold(active: boolean, onEscape?: () => void) {
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
@@ -8,7 +8,8 @@ export function useEscapeHold(active: boolean) {
       if (e.target instanceof Element && e.target.closest('[role="dialog"][aria-modal="true"], [role="combobox"][aria-expanded="true"]')) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      (document.activeElement as HTMLElement | null)?.blur?.();
+      if (!onEscape) (document.activeElement as HTMLElement | null)?.blur?.();
+      else if (!e.isComposing) onEscape();
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);

@@ -570,7 +570,8 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
     }
   }, [tab, form?.id]);
   const [justConnected, setJustConnected] = useState(false);
-  useEscapeHold(form !== null && tab === "connections");
+  const leaveForm = useRef(async () => {});
+  useEscapeHold(form !== null && tab === "connections", () => void leaveForm.current());
   const [bridge, setBridge] = useState<{ port: number; token: string } | null>(null);
   const [importing, setImporting] = useState(false);
   const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -1121,7 +1122,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                     </>
                   }
                   control={
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       {draft.agentBrowser !== false && (
                         <button
                           onClick={async () => {
@@ -1258,25 +1259,19 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
               const saved = syncedConnections().find((c) => c.id === editing.id);
               const dirty =
                 editing.isNew || !saved || saved.name !== editing.name || saved.baseUrl !== editing.baseUrl || saved.apiKey !== editing.apiKey || isSystemKey(saved.apiKey) !== !!editing.systemKey || saved.model !== editing.model;
-              const leaveForm = async () => {
+              leaveForm.current = async () => {
                 if (connectionDraft.current && dirty && !(await confirmDialog("Discard your changes to this connection?", { confirmLabel: "Discard", destructive: true }))) return;
                 editConnection(null);
               };
               const canSave = !savingKey && !checkingKey && !testing && !needsLogin && !needsCli && dirty && !problem;
               return (
                 <div onKeyDown={(e) => {
-                  if (e.key === "Escape" && !e.nativeEvent.isComposing && !e.defaultPrevented) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    void leaveForm();
-                    return;
-                  }
                   if (e.key !== "Enter" || e.nativeEvent.isComposing || !canSave || !(e.target instanceof HTMLInputElement) || !["connection-name", "connection-url", "connection-key"].includes(e.target.id)) return;
                   e.preventDefault();
                   void saveForm();
                 }}>
                   <button
-                    onClick={() => void leaveForm()}
+                    onClick={() => void leaveForm.current()}
                     className="mt-1 flex min-h-7 items-center gap-1.5 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)] transition-colors"
                   >
                     <span aria-hidden className="rotate-180"><IconChevronRight /></span> All connections
@@ -1469,7 +1464,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                   )}
                   <div className="flex items-center justify-end gap-2 pt-4">
                     {dirty && problem && !needsLogin && <span role="status" className="mr-auto text-[0.8125rem] text-[var(--txt-dim)]">{problem}</span>}
-                    <button onClick={() => void leaveForm()} className={cancelAction}>
+                    <button onClick={() => void leaveForm.current()} className={cancelAction}>
                       Cancel
                     </button>
                     <button onClick={() => saveForm()} hidden={needsLogin || (agent && !dirty)} disabled={!canSave} className={editing.isNew ? "rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50" : `${action} bg-[var(--panel-2)]`}>
