@@ -358,6 +358,7 @@ pub fn agent_browser_close(app: tauri::AppHandle) {
 pub fn start_reaper(app: tauri::AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(60));
+        crate::browser::close_idle(&app.state::<crate::browser::BrowserState>());
         if now().saturating_sub(LAST_USE.load(Ordering::SeqCst)) >= IDLE_SECS && !crate::updater::busy(&app) {
             stop_headless();
         }

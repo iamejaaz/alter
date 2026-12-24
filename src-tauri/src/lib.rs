@@ -4734,6 +4734,7 @@ pub fn run() {
         ])
         .setup(|app| {
             children::sweep();
+            let _ = std::fs::remove_dir_all(browser::own_profile());
             let _ = std::fs::remove_dir_all(agent_browser::config_dir());
             #[cfg(unix)]
             if let Ok(exe) = std::env::current_exe() {
