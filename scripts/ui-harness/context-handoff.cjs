@@ -41,6 +41,7 @@ const assert = require("node:assert/strict");
           event({ type: "result", result: "", session_id: "second" }),
         ],
         response("second", "Queue delivered.", 1200),
+        response("third", "Fresh session used.", 1300),
       ] };
       await page.route("**/@harness/boot.js", async route => {
         const res = await route.fetch();
@@ -54,8 +55,11 @@ const assert = require("node:assert/strict");
           if (${codex}) Object.assign(window.__HARNESS_CHATS__[1], {connectionId:"cx",model:"codex"});
           const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
+          if (cmd === "save_conversations") await new Promise(done => setTimeout(done));
+          if (cmd === "complete_once" && window.refused) { await new Promise(done => setTimeout(done, 1500)); return "The report is half done."; }
           if (cmd === "set_task_state") window.states.push(args.text);
-          if (cmd === "${command}") window.calls.push({session:args.sessionId,prompt:args.prompt});`);
+          if (cmd === "${command}") window.calls.push({session:args.sessionId,prompt:args.prompt});
+          if (cmd === "${command}" && args.prompt === "/compact" && window.calls.length > 5) { window.refused = true; throw "Could not resume this chat."; }`);
         await route.fulfill({ response: res, body });
       });
       await page.goto(server.resolvedUrls.local[0]);
@@ -88,8 +92,27 @@ const assert = require("node:assert/strict");
       await page.waitForFunction(() => window.states.at(-1) === "");
       assert.equal(await page.getByText("/compact", {exact:true}).count(), 0);
       assert.equal(await page.getByText(/Task state kept by Alter/).count(), 0);
+      if (!codex) {
+        await box.fill("/compact");
+        await box.press("Enter");
+        await page.waitForFunction(() => window.refused);
+        await page.getByRole("button", {name:"Stop"}).click();
+        await page.getByText("Compacting stopped.", {exact:true}).waitFor({timeout:1000});
+        await page.evaluate(() => { window.refused = false; });
+      }
+      await box.fill("/compact");
+      await box.press("Enter");
+      await page.waitForFunction(() => window.refused);
+      await box.fill("Send it again.");
+      await box.press("Enter");
+      await page.getByText("Fresh session used.", {exact:true}).waitFor();
+      const fresh = (await page.evaluate(() => window.calls)).at(-1);
+      assert.equal(fresh.session, null);
+      assert.match(fresh.prompt, codex ? /Save the milestone/ : /The report is half done/);
+      assert.match(fresh.prompt, /Send it again\.$/);
+      assert.equal(await page.getByText("The chat changed before the summary was ready", {exact:false}).count(), 0);
       assert.deepEqual(errors, []);
-      console.log(command, "kept its nearly full session, also through /compact");
+      console.log(command, "kept its nearly full session, also through /compact, and starts from the summary when it is refused");
       await page.close();
     }
   } finally {

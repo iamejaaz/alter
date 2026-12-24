@@ -3700,7 +3700,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e);
       if (controller.signal.aborted || interruptsRef.current[id]) setConvInfo(id, "Compacting stopped.");
-      else if (/could not resume|could not find this saved session|context window|too long/i.test(reason)) return false;
+      else if (/could not resume|could not find this saved session|context window|too long/i.test(reason)) {
+        delete runningProviders.current[id];
+        await summarizeInto(c);
+      }
       else setConvInfo(id, `Compact failed: ${errText(e).slice(0, 200)}`);
       return true;
     } finally {
@@ -3719,13 +3722,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setConvInfo(id, "Run /compact after this turn finishes.");
       return;
     }
+    if (!(await compactSession(active))) await summarizeInto(active);
+  };
+  const summarizeInto = async (active: Conversation) => {
+    const id = active.id;
     const codex = isCodexUrl(settingsFor(id).baseUrl);
-    if (await compactSession(active)) return;
-    if (!codex) setConvInfo(id, "Compacting context · This can take a few minutes");
+    const run = abortsRef.current[id];
+    if (!codex && !run) setConvInfo(id, "Compacting context · This can take a few minutes");
     try {
-      const summary = await summarizeChat(active);
+      const summary = await Promise.race([summarizeChat(active),
+        new Promise<never>((_, reject) => run?.signal.addEventListener("abort", () => reject(new Error("Stopped"))))]);
       const current = convsRef.current.find(c => c.id === id);
-      if (!current || current.messages !== active.messages || abortsRef.current[id]) {
+      if (!current || current.messages !== active.messages || abortsRef.current[id] !== run) {
         setConvInfo(id, "The chat changed before the summary was ready. Run /compact again.");
         return;
       }
@@ -3734,7 +3742,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       updateConversation(id, (c) => ({ ...c, claudeSessionId: undefined, codexThreadId: undefined, lastTokens: undefined, messages: [...c.messages, summaryMessage(summary, taskState(c, codex ? "codex" : undefined), heading)] }));
       setConvInfo(id, "");
     } catch (e) {
-      setConvInfo(id, `Compact failed: ${errText(e).slice(0, 200)}`);
+      setConvInfo(id, run?.signal.aborted ? "Compacting stopped." : `Compact failed: ${errText(e).slice(0, 200)}`);
     }
   };
 
