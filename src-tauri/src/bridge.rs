@@ -499,7 +499,7 @@ pub fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
-fn valid_pr(repo: &str, num: &str) -> bool {
+pub(crate) fn valid_pr(repo: &str, num: &str) -> bool {
     let name = |s: &str, extra: &[u8]| !s.starts_with('-') && !matches!(s, "" | "." | "..") && s.bytes().all(|b| b.is_ascii_alphanumeric() || extra.contains(&b));
     !num.is_empty() && num.len() < 10 && num.bytes().all(|b| b.is_ascii_digit()) && repo.split_once('/').is_some_and(|(owner, repo)| name(owner, b"-_") && name(repo, b"-._"))
 }

@@ -18,6 +18,7 @@ import AskCard from "./components/AskCard";
 import SettingsPanel, { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
 import { CopyIconButton, messageAction } from "./components/CopyButton";
 import Markdown from "./components/Markdown";
+import LinkPreview from "./components/LinkPreview";
 import ChatPopover from "./components/ChatPopover";
 import SelectField from "./components/SelectField";
 import FoldedText from "./components/FoldedText";
@@ -5295,6 +5296,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       {showUsage && (
         <UsageDialog providers={usageProviders} apiUsage={apiUsage} onClose={() => setShowUsage(null)} />
       )}
+      <LinkPreview />
       <ConfirmHost />
 
     </div>

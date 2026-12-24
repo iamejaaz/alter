@@ -16,6 +16,14 @@
   const answers = {
     load_conversations: () => CHATS,
     save_conversations: () => null,
+    link_preview: ({ repo, number, pull }) => {
+      if (repo === "sample/private") throw "Could not load this from GitHub.";
+      return {
+        pull, title: "Keep the mapped rate when updating an order", state: "OPEN", isDraft: false, author: "sample-author",
+        createdAt: new Date(Date.now() - 3 * 86400000 - 60000).toISOString(), additions: pull ? 36 : null, deletions: pull ? 4 : null,
+        ci: pull ? "passing" : "none", ...window.__HARNESS_LINKS__?.[repo + "#" + number],
+      };
+    },
     app_version_info: () => ({ root: "/Users/example/alter", head: "harness" }),
     plugin_list: () => [],
     update_status: () => ({ phase: "idle", text: "" }),

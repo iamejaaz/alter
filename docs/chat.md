@@ -10,6 +10,8 @@ Wide tables keep their horizontal position as a reply streams. Tab to a table an
 
 Prices such as $5 and $12.50 stay readable. Write inline equations like `$x^2$` with no space inside either dollar sign. Use `$$` on both sides for display math.
 
+Point at a GitHub pull request or issue link in an answer, or move to it with Tab, to see a small card with its title, state, author and age. Pull requests also show changed lines and the check result. Press Escape, scroll or move away to close it. Alter asks GitHub through your `gh` sign in only when you point at a link, and keeps each answer for five minutes. Other links show their full address when you point at them.
+
 A web image in an answer shows as a link with its description. Click it to open the picture in your browser.
 
 Long chats open at the latest 80 entries. Choose **Show earlier messages** at the top to load another page without losing your place. Find in chat searches the full transcript. Screen readers can move from message to message by heading: **You** for yours and **Alter** or the session’s name for answers. Returning to the bottom restores the compact view. Paging only changes what is drawn on screen.

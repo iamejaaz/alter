@@ -36,21 +36,21 @@ interface Watch {
 
 const MAX_PASSES = 3;
 
-const CI_DOT: Record<string, string> = {
+export const CI_DOT: Record<string, string> = {
   passing: "bg-green-500",
   failing: "bg-red-500",
   pending: "bg-amber-400 animate-pulse",
   none: "bg-[var(--txt-faint)]",
 };
 
-const CI_LABEL: Record<string, string> = {
+export const CI_LABEL: Record<string, string> = {
   passing: "Passing",
   failing: "Failing",
   pending: "In progress",
   none: "No checks",
 };
 
-const CLOSED_STYLE: Record<string, { ink: string; label: string }> = {
+export const CLOSED_STYLE: Record<string, { ink: string; label: string }> = {
   MERGED: { ink: "text-violet-400 [[data-theme=light]_&]:text-violet-700", label: "Merged" },
   CLOSED: { ink: "text-[var(--danger)]", label: "Closed" },
 };

@@ -1,5 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { setupCopyIcon } from "./CopyButton";
+import { githubTarget } from "./LinkPreview";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
@@ -23,6 +24,13 @@ function linkRemoteImage(img: HTMLImageElement) {
   link.href = src;
   link.textContent = text;
   img.replaceWith(link);
+}
+
+function nameLink(link: HTMLAnchorElement) {
+  const href = link.getAttribute("href")!;
+  const url = /^https?:/i.test(href) ? link.href : href;
+  if (githubTarget(url)) link.removeAttribute("title");
+  else link.title = link.title ? `${link.title}\n${url}` : url;
 }
 
 const parsed = new Map<string, string>();
@@ -55,6 +63,7 @@ function Block({ raw, links, heading, tail }: { raw: string; links: string; head
       RETURN_DOM: true,
     }) as HTMLElement;
     body.querySelectorAll("img").forEach(linkRemoteImage);
+    body.querySelectorAll<HTMLAnchorElement>("a[href]").forEach(nameLink);
     const clean = body.innerHTML;
     if (tail) return clean;
     if (parsed.size >= 4000) parsed.delete(parsed.keys().next().value!);
