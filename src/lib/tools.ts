@@ -63,7 +63,7 @@ export const TOOL_DEFINITIONS = [
     function: {
       name: "list_tree",
       description:
-        "Show a recursive tree of a directory (skips hidden files, node_modules, target). Use to understand a project's layout.",
+        "Show a recursive tree of a directory (skips hidden files, node_modules, target, and files after the first 100 in a folder). Use to understand a project's layout.",
       parameters: {
         type: "object",
         properties: {
@@ -79,12 +79,12 @@ export const TOOL_DEFINITIONS = [
     function: {
       name: "search_files",
       description:
-        "Search all text files under a directory for a string (case-insensitive) and return matching file:line: results. Like grep.",
+        "Search the text files under a directory (case-insensitive) and return matching file:line: results. In a Git project the query is a regular expression and ignored files are left out. Elsewhere it is plain text and hidden files are left out.",
       parameters: {
         type: "object",
         properties: {
           path: { type: "string", description: "Absolute directory to search" },
-          query: { type: "string", description: "Text to search for" },
+          query: { type: "string", description: "Pattern or text to search for" },
         },
         required: ["path", "query"],
       },

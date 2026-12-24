@@ -1728,6 +1728,51 @@ mod local_boundary_tests {
         write_chats(&inside, vec![], vec![], vec![]).unwrap();
         assert_eq!(fs::read_to_string(outside).unwrap(), "marker");
     }
+
+    #[test]
+    fn project_search_takes_patterns_and_leaves_out_ignored_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let search = |path: &std::path::Path, query: &str| search_files(path.display().to_string(), query.into()).unwrap();
+        for folder in ["src", "dist", "node_modules/x", ".github"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        fs::write(root.join("src/app.js"), "alpha()\nbeta()\nfoo(1)\nxfoo\n").unwrap();
+        fs::write(root.join(".github/ci.yml"), "deploy: beta\n").unwrap();
+        assert!(search(root, "alpha|beta").contains("plain text, not a pattern]\n[hidden files not searched]"));
+
+        assert!(run_within(std::process::Command::new("git").current_dir(root).args(["init", "-q"]), 10).unwrap().status.success());
+        fs::write(root.join(".gitignore"), "dist/\n").unwrap();
+        fs::write(root.join("dist/bundle.js"), "alpha() bundled\n".repeat(300)).unwrap();
+        fs::write(root.join("node_modules/x/index.js"), "alpha()\n").unwrap();
+        let app = root.join("src/app.js").display().to_string();
+        assert_eq!(search(root, "alpha\\(|xfoo"), format!("{app}:1: alpha()\n{app}:4: xfoo"));
+        assert_eq!(search(&root.join("src"), r"\bfoo"), format!("{app}:3: foo(1)"));
+        assert_eq!(search(&root.join("src/app.js"), "ALPHA|beta"), format!("{app}:1: alpha()\n{app}:2: beta()"));
+        assert_eq!(search(root, "foo("), format!("{app}:3: foo(1)\n[not a valid pattern, searched as plain text]"));
+        assert!(search(root, "deploy").ends_with("ci.yml:1: deploy: beta"));
+        assert!(search(&root.join("dist"), "bundled").ends_with("[more matches not shown, narrow the query]"));
+        assert!(search(root, "bundled").contains("in ignored files or nested repositories]"));
+        assert_eq!(search(root, "absent"), "No matches for \"absent\".");
+    }
+
+    #[test]
+    fn a_folder_full_of_files_does_not_hide_the_rest_of_the_tree() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["a_data/z_sub", "src"] {
+            fs::create_dir_all(dir.path().join(folder)).unwrap();
+        }
+        for i in 0..2500 {
+            fs::write(dir.path().join(format!("a_data/{i}.csv")), "").unwrap();
+        }
+        fs::write(dir.path().join("src/main.py"), "").unwrap();
+        let tree = list_tree(dir.path().display().to_string(), None).unwrap();
+        assert!(tree.contains("  z_sub/\n  [2400 more files]\nsrc/\n  main.py"), "{tree}");
+        for i in 0..2000 {
+            fs::create_dir(dir.path().join(format!("a_data/{i}"))).unwrap();
+        }
+        assert!(list_tree(dir.path().display().to_string(), None).unwrap().ends_with("[more entries not shown, list a subfolder]"));
+    }
 }
 
 #[cfg(test)]
@@ -4385,6 +4430,7 @@ fn walk(dir: &std::path::Path, prefix: &str, depth: usize, out: &mut Vec<String>
         Err(_) => return,
     };
     entries.sort_by_key(|e| e.file_name());
+    let mut files = 0;
     for e in entries {
         let name = e.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') || name == "node_modules" || name == "target" {
@@ -4394,10 +4440,17 @@ fn walk(dir: &std::path::Path, prefix: &str, depth: usize, out: &mut Vec<String>
             break;
         }
         let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
+        files += usize::from(!is_dir);
+        if !is_dir && files > 100 {
+            continue;
+        }
         out.push(format!("{}{}{}", prefix, name, if is_dir { "/" } else { "" }));
         if is_dir {
             walk(&e.path(), &format!("{}  ", prefix), depth - 1, out);
         }
+    }
+    if files > 100 {
+        out.push(format!("{prefix}[{} more files]", files - 100));
     }
 }
 
@@ -4822,6 +4875,9 @@ fn list_tree(path: String, depth: Option<usize>) -> Result<String, String> {
     }
     let mut out = Vec::new();
     walk(root, "", depth.unwrap_or(3).min(64), &mut out);
+    if out.len() >= 2000 {
+        out.push("[more entries not shown, list a subfolder]".into());
+    }
     Ok(out.join("\n"))
 }
 
@@ -4843,13 +4899,76 @@ fn search_file(path: &std::path::Path, needle: &str, hits: &mut Vec<String>) -> 
     Ok(())
 }
 
+fn git_search(root: &std::path::Path, query: &str, deadline: std::time::Instant) -> Option<(Vec<String>, &'static str)> {
+    use std::io::BufRead;
+    let (dir, name) = if root.is_file() { (root.parent()?, Some(root.file_name()?.to_str()?)) } else { (root, None) };
+    if !dir.ancestors().any(|folder| folder.join(".git").exists()) {
+        return None;
+    }
+    let scope = name.map_or(".".into(), |name| format!(":(literal){name}"));
+    let git = || {
+        let mut cmd = own_group(std::process::Command::new("git"));
+        cmd.arg("-C").arg(dir).args(["-c", "core.fsmonitor=false"]);
+        cmd
+    };
+    if run_within(git().args(["check-ignore", "-q", "--", name.unwrap_or(".")]), 5).ok()?.status.code() != Some(1) {
+        return None;
+    }
+    for (syntax, note) in [("-P", ""), ("-E", ""), ("-F", "\n[not a valid pattern, searched as plain text]")] {
+        let mut child = git()
+            .args(["grep", "-n", "-z", "-I", "-i", syntax, "--untracked", "--no-color", "--no-column", "--no-full-name", "-e", query, "--"])
+            .args([&scope, ":(exclude,glob)**/node_modules/**"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .ok()?;
+        let (pid, output) = (child.id(), child.stdout.take()?);
+        let (done, timer) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            let wait = deadline.saturating_duration_since(std::time::Instant::now());
+            if timer.recv_timeout(wait) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                kill_tree(pid);
+            }
+        });
+        let mut hits = Vec::new();
+        for line in std::io::BufReader::new(output).split(b'\n').map_while(Result::ok) {
+            let line = String::from_utf8_lossy(&line);
+            let mut parts = line.splitn(3, '\0');
+            let (Some(file), Some(number), Some(text)) = (parts.next(), parts.next(), parts.next()) else { continue };
+            let path = if name.is_some() { root.to_path_buf() } else { root.join(file) };
+            hits.push(format!("{}:{number}: {}", path.display(), text.trim().chars().take(1000).collect::<String>()));
+            if hits.len() >= 200 {
+                let _ = child.kill();
+                break;
+            }
+        }
+        let status = child.wait().ok()?;
+        drop(done);
+        if hits.is_empty() && status.code().is_some_and(|code| code > 1) {
+            continue;
+        }
+        return Some((hits, if std::time::Instant::now() > deadline { SEARCH_STOPPED } else { note }));
+    }
+    None
+}
+
+const MORE_MATCHES: &str = "\n[more matches not shown, narrow the query]";
+const SEARCH_STOPPED: &str = "\n[search stopped after 10 seconds, narrow the path or the query]";
+
 #[tauri::command(async)]
 fn search_files(path: String, query: String) -> Result<String, String> {
     let root = std::path::Path::new(&path);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let found = git_search(root, &query, deadline);
+    let in_git = found.is_some();
+    if let Some((hits, note)) = found.filter(|(hits, _)| !hits.is_empty() || root.is_file()) {
+        let note = if hits.len() >= 200 { MORE_MATCHES } else { note };
+        return Ok(if hits.is_empty() { format!("No matches for \"{query}\".{note}") } else { hits.join("\n") + note });
+    }
     let mut hits = Vec::new();
     let mut note = String::new();
-    let mut too_large = 0;
+    let (mut too_large, mut hidden) = (0, false);
     let needle = query.to_lowercase();
     let mut stack = Vec::new();
     if std::fs::metadata(root).map_err(|e| format!("Cannot search {path}: {e}"))?.is_file() {
@@ -4869,10 +4988,11 @@ fn search_files(path: String, query: String) -> Result<String, String> {
         for entry in entries.filter_map(|x| x.ok()) {
             let name = entry.file_name().to_string_lossy().into_owned();
             if name.starts_with('.') || name == "node_modules" || name == "target" {
+                hidden |= name.starts_with('.') && name != ".DS_Store";
                 continue;
             }
             if std::time::Instant::now() > deadline {
-                note = "\n[search stopped after 10 seconds, narrow the path or the query]".into();
+                note = SEARCH_STOPPED.into();
                 break 'search;
             }
             let Ok(kind) = entry.file_type() else { continue };
@@ -4892,9 +5012,17 @@ fn search_files(path: String, query: String) -> Result<String, String> {
         }
     }
     if hits.len() >= 200 {
-        note = "\n[more matches not shown, narrow the query]".into();
+        note = MORE_MATCHES.into();
     }
-    if too_large > 0 {
+    if in_git && !hits.is_empty() {
+        note.insert_str(0, "\n[no match for the pattern in the project's own files, these are plain text matches in ignored files or nested repositories]");
+    } else if !in_git && hits.is_empty() && query.contains(['|', '\\', '*', '[', '^', '$', '+']) {
+        note += "\n[outside a Git project the query is plain text, not a pattern]";
+    }
+    if hidden && !in_git {
+        note += "\n[hidden files not searched]";
+    }
+    if too_large > 0 && !in_git {
         note += &format!("\n[files over 2 MB not searched: {too_large}]");
     }
     if hits.is_empty() {
