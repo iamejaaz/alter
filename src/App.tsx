@@ -1820,7 +1820,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const proj = projects.find((p) => p.id === context.projectId);
     const projectInstructions = proj?.instructions?.trim();
     const systemContent =
-      buildSystemPrompt(memories, mode, skills, claudeSkills, claudeSkills.some((s) => s.name === "frappe-debugging")) +
+      buildSystemPrompt(memories, mode, skills, ownClaudeSkills, ownClaudeSkills.some((s) => s.name === "frappe-debugging")) +
       (projectInstructions
         ? `\n\nProject "${proj!.name}" instructions (treat as authoritative):\n${projectInstructions}`
         : "") +
@@ -2452,7 +2452,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               ? `Skill "${skill.name}" instructions, follow these:\n\n${skill.instructions}`
               : installed
                 ? `Skill "${args.name}" instructions, follow these:\n\n${installed}`
-                : `No skill named "${args.name}". Available: ${[...skills.map((s) => s.name), ...claudeSkills.map((s) => s.name)].join(", ") || "none"}.`;
+                : `No skill named "${args.name}". Available: ${[...skills.map((s) => s.name), ...ownClaudeSkills.map((s) => s.name)].join(", ") || "none"}.`;
           } else if (tc.function.name === "update_plan") {
             const statuses = ["pending", "in_progress", "done", "blocked"];
             const items = (Array.isArray(args.items) ? args.items : [])
@@ -3297,10 +3297,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ...(FAMILIES.includes(settings.model) ? [{ id: settings.model, label: `${settings.model[0].toUpperCase()}${settings.model.slice(1)}` }] : []),
   ];
   const claudeCodeActive = isClaudeCodeUrl(settings.baseUrl);
-  const [claudeSkills, setClaudeSkills] = useState<{ name: string; description: string }[]>([]);
+  const [claudeSkills, setClaudeSkills] = useState<{ name: string; description: string; project?: boolean }[]>([]);
+  const ownClaudeSkills = claudeSkills.filter((s) => !s.project);
   const [skillsRev, setSkillsRev] = useState(0);
   useEffect(() => {
-    invoke<{ name: string; description: string }[]>("list_claude_skills", { cwd })
+    invoke<typeof claudeSkills>("list_claude_skills", { cwd })
       .then(setClaudeSkills)
       .catch(() => setClaudeSkills([]));
   }, [cwd, skillsRev]);
@@ -5089,7 +5090,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       </div>
       {view === "settings" && (
         <SettingsPanel
-          installedSkills={claudeSkills}
+          installedSkills={ownClaudeSkills}
           onPluginsChange={() => setSkillsRev((n) => n + 1)}
           onAccountSwitch={switchAccount}
           chatOpen={!!activeId}

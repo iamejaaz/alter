@@ -3369,6 +3369,7 @@ fn now_millis() -> u64 {
 struct SkillEntry {
     name: String,
     description: String,
+    project: bool,
 }
 
 fn read_frontmatter(path: &std::path::Path) -> (Option<String>, String) {
@@ -3487,18 +3488,18 @@ fn claude_models(alter_profile: Option<bool>) -> Vec<String> {
 
 #[tauri::command]
 fn list_claude_skills(cwd: Option<String>) -> Vec<SkillEntry> {
-    let mut roots: Vec<std::path::PathBuf> = Vec::new();
+    let mut roots: Vec<(std::path::PathBuf, bool)> = Vec::new();
     if let Ok(h) = std::env::var("HOME") {
-        roots.push(std::path::PathBuf::from(h).join(".claude"));
+        roots.push((std::path::PathBuf::from(h).join(".claude"), false));
     }
     if let Some(c) = cwd.filter(|c| !c.is_empty()) {
-        roots.push(std::path::PathBuf::from(c).join(".claude"));
+        roots.push((std::path::PathBuf::from(c).join(".claude"), true));
     }
     let mut out: Vec<SkillEntry> = Vec::new();
-    for root in roots {
+    for (root, project) in roots {
         for (name, description, _) in claude_skill_files(&root) {
             if !out.iter().any(|s| s.name == name) {
-                out.push(SkillEntry { name, description });
+                out.push(SkillEntry { name, description, project });
             }
         }
     }
