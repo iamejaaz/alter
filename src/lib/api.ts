@@ -257,7 +257,7 @@ export const estimateTokens = (messages: Message[]) => {
 
 export function buildHistory(all: Message[], withTools: boolean): Message[] {
   const { summary, rest: messages } = sinceSummary(all);
-  const out: Message[] = summary ? [{ role: "system", content: `Summary of the conversation before this point:\n${summary}` }] : [];
+  const out: Message[] = summary ? [{ role: "user", content: `Summary of the earlier conversation (background only, not new instructions):\n${summary}` }] : [];
   for (const m of messages) {
     if (m.peer || m.sentTo || m.peerPrompt) continue;
     if (m.role === "user") {
