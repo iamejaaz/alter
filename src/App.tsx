@@ -77,6 +77,18 @@ const workedFor = (ms: number) => {
 function ToolSteps({ lines, live, start, end }: { lines: string[]; live: boolean; start?: number; end?: number }) {
   const [expanded, setExpanded] = useState(false);
   const [limit, setLimit] = useState(50);
+  const box = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  useLayoutEffect(() => {
+    if (expanded && live && following.current && box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [expanded, live, lines]);
+  const showEarlier = () => {
+    const el = box.current;
+    if (!el) return;
+    const below = el.scrollHeight - el.scrollTop;
+    flushSync(() => setLimit(limit + 50));
+    el.scrollTop = el.scrollHeight - below;
+  };
   const count = lines.length;
   const summary = useMemo(() => {
     if (!live && start && end && end > start) return `Worked for ${workedFor(end - start)}, ${count} ${count === 1 ? "step" : "steps"}`;
@@ -90,20 +102,21 @@ function ToolSteps({ lines, live, start, end }: { lines: string[]; live: boolean
       <button
         aria-expanded={expanded}
         aria-label={live ? (expanded ? "Hide steps" : "Show steps") : `${count} ${count === 1 ? "step" : "steps"}`}
-        onClick={() => setExpanded(!expanded)}
+        onClick={() => { following.current = true; setExpanded(!expanded); }}
         className="flex w-full min-w-0 items-center gap-2 rounded-md py-1 text-left hover:text-[var(--txt)]"
       >
         <span className="truncate">{summary}</span>
         <span className={`shrink-0 transition-transform ${expanded ? "rotate-90" : ""}`}><IconChevronRight /></span>
       </button>
       {expanded && (
-        <div className="ml-2 mt-1 max-h-56 overflow-y-auto overscroll-contain border-l border-[var(--bd)] pl-4">
+        <div ref={box} onScroll={e => { const el = e.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 20; }}
+          className="ml-2 mt-1 max-h-56 overflow-y-auto overscroll-contain border-l border-[var(--bd)] pl-4">
+          {lines.length > limit && <button className="mb-2 hover:underline" onClick={showEarlier}>Show earlier steps</button>}
           <ol className="list-inside list-decimal space-y-1 marker:text-[var(--txt-faint)]">
             {lines.slice(-limit).map((line, i, shown) => (
               <li key={count - shown.length + i + 1} value={count - shown.length + i + 1} className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{line}</li>
             ))}
           </ol>
-          {lines.length > limit && <button className="mt-2 hover:underline" onClick={() => setLimit(limit + 50)}>Show earlier steps</button>}
         </div>
       )}
       {!expanded && asked.map((line, i) => <p key={i} className="whitespace-pre-wrap break-words py-0.5 [overflow-wrap:anywhere]">{line}</p>)}
