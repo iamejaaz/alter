@@ -266,16 +266,18 @@ export function setSharedBrowser(on: boolean) {
   sharedBrowser = on;
 }
 
-const GIT = String.raw`\bgit\b(?:\s+(?:(?:-[cC]|--git-dir|--work-tree|--namespace)\s+(?:"[^"]*"|'[^']*'|\S+)|--?[\w-]+(?:=\S+)?))*\s+`;
+const GIT = String.raw`\bgit\b(?:\s+(?:(?:-[cC]|--git-dir|--work-tree|--namespace)\s+(?:"[^"]*"|'[^']*'|[^-\s"']\S*)|-[\w-]+(?:=\S+)?))*\s+`;
 const ARG = String.raw`(?:"[^"]*"|'[^']*'|>&|[^;&|\n"'])`;
 const ARGS = ARG + "*";
 const GRAPHQL_READ = String.raw`\s+graphql\b${ARGS}\squery=["']?\s*(?:query\b|\{)(?![\s\S]*(?:\bmutation\b|=["']?@|--input\b))`;
+const RUNS_RM = String.raw`(?:\S*\/)?(?:rm|(?:ba|z)?sh\s+-c\s+["']?rm)\b`;
 const SCRIPT_ON_STDIN = String.raw`(?:python[\d.]*|perl|ruby|node)(?:\s+(?!-\w*[cmep]|--(?:eval|print)\b)-[^\s;&|)]+)*(?:\s+(?:-|\/dev\/stdin)(?=\s|$)|\s*(?:$|[;&|)}\n#\x60]|\d?>))`;
+
 
 const DELETES = [
   /(?:^|[\s;&|(/])rm\s/,
-  /\bfind\b[^;&|\n]*\s-(delete|exec(dir)?\s+(\S*\/)?rm)\b/,
-  /\bxargs\b[^;&|\n]*\brm\b/,
+  new RegExp(String.raw`\bfind\b[^;&|\n]*\s-(delete\b|(exec|ok)(dir)?\s+${RUNS_RM})`),
+  new RegExp(String.raw`\bxargs\b(?:\s+-(?:[InPLsdEa]\s+[^-\s]\S*|\S+))*\s+${RUNS_RM}`),
   new RegExp(GIT + String.raw`clean\b`),
   /(?:^|[\s;&|({])(Remove-Item|ri|del|erase|rd|rmdir)\s/i,
 ];
@@ -285,8 +287,11 @@ const RISKY = [
   DELETES[1],
   DELETES[2],
   /\bsudo\b/,
-  new RegExp(GIT + String.raw`(push\b|rebase\b|filter-branch\b|reflog\s+expire\b|reset\b[^;&|\n]*--hard\b|clean\b[^;&|\n]*\s-\w*f)`),
-  new RegExp(GIT + String.raw`(branch\b[^;&|\n]*\s-\w*D|stash\s+(drop|clear)|checkout\b[^;&|\n]*\s(-f\b|--\s|\.(\s|$))|restore\s+\S)`),
+  new RegExp(GIT + String.raw`(push\b|rebase\b|filter-branch\b|reflog\s+expire\b|reset\b[^;&|\n]*--(hard|merge|keep)\b|clean\b[^;&|\n]*\s-\w*f)`),
+  new RegExp(GIT + String.raw`(branch\b[^;&|\n]*\s-\w*D|stash\s+(drop|clear)|checkout\b[^;&|\n]*\s(-f\b|-B\b|--\s|\.(\s|$))|switch\b[^;&|\n]*\s(-f\b|-C\b|--discard-changes\b))`),
+  new RegExp(GIT + String.raw`checkout[ \t]+(-q[ \t]+)?[^-\s;&|<>#)]\S*[ \t]+(?!\d?>)[^-\s;&|<#)]`),
+  new RegExp(GIT + String.raw`restore\b(?![^;&|\n]*\s(-S|--staged)\b)`),
+  new RegExp(GIT + String.raw`restore\b[^;&|\n]*\s(-W|--worktree)\b`),
   /--force\b|\s-f\s.*\bpush\b/,
   /\bgh\s+(pr\s+(merge|close|comment|review|create|edit)|issue\s+(close|comment|create|edit|delete)|release|repo\s+(delete|edit|rename)|workflow\s+run|secret)\b/i,
   new RegExp(String.raw`\bgh\s+api\b${ARGS}\s(-X|--method\b)(?!["'=\s]*GET\b)`),
@@ -295,7 +300,7 @@ const RISKY = [
   /\bbench\s+.*\b(drop-site|reinstall|restore|--force)\b/,
   /\b(mkfs|diskutil\s+erase|shutdown|reboot|halt)\b|\bdd\s+if=/,
   /\b(chmod|chown)\s+(-\w*R|--recursive)/,
-  /\b(kill\s+-(9|KILL|SIGKILL|s\s+(9|KILL|SIGKILL))|killall|pkill)\b/,
+  /\b(kill\s+-(9|KILL|SIGKILL|[sn]\s+(9|KILL|SIGKILL))|killall|pkill)\b/,
   new RegExp(String.raw`\b(curl|wget)\b(${ARGS}\|&?)+\s*(?:(?:sudo|env|command|exec|nohup|time|nice|xargs)\s+|-\S+\s+|\w+=\S*\s+)*(\S*\/)?((ba|z|da|k|fi)?sh\b|${SCRIPT_ON_STDIN})`),
   /(?:^|[\s;&|(])((ba|z|da|k|fi)?sh|eval|source|\.|python[\d.]*|perl|ruby|node)\s+(-\w+\s+)*(\$\(|<\(|`)\s*(curl|wget)\b/,
   /\b(npm|yarn|pnpm)\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b/,
