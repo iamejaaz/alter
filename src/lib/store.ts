@@ -39,6 +39,7 @@ export interface Message {
   failed?: string;
   stopped?: boolean;
   summary?: string;
+  facts?: string[];
   quote?: string; // the passage of an earlier answer this message replies to
   handoff?: { id: string; title: string; summary: string; failed?: boolean };
   needsClaudeCode?: boolean;

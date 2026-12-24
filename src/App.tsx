@@ -2569,7 +2569,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           };
           const written = await write(useTools) || useTools && await write(false);
           const conv = convsRef.current.find(c => c.id === convId)!;
-          const summary = summaryMessage(keepFacts(written || transcriptOf(withoutTaskState(conv.messages.slice(0, -1)), limit / 8), conv.messages, Math.min(40_000, limit / 5)), taskState(conv, undefined, Math.min(20_000, limit / 12)));
+          const { prose, facts } = written ? splitFacts(written) : { prose: transcriptOf(withoutTaskState(conv.messages.slice(0, -1)), limit / 8), facts: [] };
+          const summary = summaryMessage(prose, keepFacts(facts, conv.messages, Math.min(40_000, limit / 5)), taskState(conv, undefined, Math.min(20_000, limit / 12)));
           const kept = payload[cut]?.tool_calls ? payload.slice(cut).filter(m => m.tool_calls).length : 0;
           payload.splice(1, cut - 1, ...buildHistory([summary], useTools), ...older.filter(m => asked.includes(m)));
           updateConversation(convId!, c => {
@@ -3695,11 +3696,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!out.trim()) throw new Error("The summary came back empty.");
     return out.trim();
   };
-  const summaryMessage = (summary: string, state: string, heading = "**Context compacted.** The next turn starts from this summary."): Message => ({
+  const summaryMessage = (summary: string, facts: string[], state: string, heading = "**Context compacted.** The next turn starts from this summary."): Message => ({
     role: "assistant",
     createdAt: Date.now(),
-    content: `${heading}\n\n${splitFacts(summary).prose}`,
+    content: `${heading}\n\n${summary}`,
     summary: state ? `${summary}\n\n${state}` : summary,
+    facts,
   });
   const compactSession = async (c: Conversation): Promise<boolean> => {
     const id = c.id;
@@ -3771,7 +3773,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       }
       const heading = !codex ? undefined : "**Started a fresh Codex session with recent messages from this chat.**" +
         (summary === transcriptOf(withoutTaskState(active.messages), Infinity, true, Infinity) ? "" : " Some older or longer text was left out.");
-      updateConversation(id, (c) => ({ ...c, claudeSessionId: undefined, codexThreadId: undefined, lastTokens: undefined, messages: [...c.messages, summaryMessage(keepFacts(summary, c.messages), taskState(c, codex ? "codex" : undefined), heading)] }));
+      const { prose, facts } = codex ? { prose: summary, facts: [] } : splitFacts(summary);
+      updateConversation(id, (c) => ({ ...c, claudeSessionId: undefined, codexThreadId: undefined, lastTokens: undefined, messages: [...c.messages, summaryMessage(prose, keepFacts(facts, c.messages), taskState(c, codex ? "codex" : undefined), heading)] }));
       setConvInfo(id, "");
     } catch (e) {
       setConvInfo(id, run?.signal.aborted ? "Compacting stopped." : `Compact failed: ${errText(e).slice(0, 200)}`);
