@@ -4,6 +4,7 @@ import { IconClose } from "./Icons";
 import CopyButton from "./CopyButton";
 import { useMemo, useRef, useState } from "react";
 import { useDialogFocus } from "../lib/dialogFocus";
+import { confirmDiscard } from "../lib/settingsForm";
 
 const PROMPT = `I am moving to another assistant and want to take my context with me. List everything you have stored or learned about me from our past conversations.
 
@@ -50,7 +51,15 @@ interface Props {
 export default function MemoryImport({ existing, onImport, onClose }: Props) {
   const [raw, setRaw] = useState("");
   const box = useRef<HTMLDivElement>(null);
-  useDialogFocus(box, true, onClose);
+  const [asking, setAsking] = useState(false);
+  const leave = async () => {
+    if (raw.trim()) {
+      setAsking(true);
+      if (!await confirmDiscard("import")) return setAsking(false);
+    }
+    onClose();
+  };
+  useDialogFocus(box, !asking, () => void leave());
   const [dropped, setDropped] = useState<string[]>([]);
   const { found, left } = useMemo(() => parseMemories(raw, existing), [raw, existing]);
   const items = found.filter((t) => !dropped.includes(t));
@@ -68,7 +77,7 @@ export default function MemoryImport({ existing, onImport, onClose }: Props) {
       >
         <div className="flex items-center justify-between px-5 pt-4">
           <h2 className="text-sm font-semibold text-[var(--txt)]">Import memory</h2>
-          <PanelClose label="Close" onClose={onClose} />
+          <PanelClose label="Close" onClose={() => void leave()} />
         </div>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           <div>
@@ -118,7 +127,7 @@ export default function MemoryImport({ existing, onImport, onClose }: Props) {
           )}
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-[var(--bd-soft)] px-5 py-3">
-          <button onClick={onClose} className={cancelAction}>
+          <button onClick={() => void leave()} className={cancelAction}>
             Cancel
           </button>
           <button onClick={() => onImport(items)} disabled={!items.length} className={`${btn} bg-[var(--panel-2)]`}>
