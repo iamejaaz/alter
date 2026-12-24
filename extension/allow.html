@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Alter</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body { margin: 0; padding: 22px; font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #16161a; color: #e4e4e7; }
+      h1 { font-size: 15px; margin: 0 0 8px; }
+      p { color: #a1a1aa; margin: 0 0 6px; }
+      #site { color: #e4e4e7; font-weight: 600; word-break: break-all; }
+      .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+      button { background: #4f46e5; color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer; }
+      button.ghost { background: #232329; border: 1px solid #34343c; color: #e4e4e7; }
+    </style>
+  </head>
+  <body>
+    <h1>Let Alter use this site?</h1>
+    <p id="site"></p>
+    <p>A chat in Alter asked to open this site in your browser. It will be able to read pages, click and type there with your sign-in. You can remove the site later in the extension settings.</p>
+    <div class="row">
+      <button id="deny" class="ghost">Don't allow</button>
+      <button id="allow">Allow this site</button>
+    </div>
+    <script src="allow.js"></script>
+  </body>
+</html>

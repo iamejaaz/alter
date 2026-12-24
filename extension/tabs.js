@@ -46,16 +46,75 @@ async function addToGroup(tabId) {
   lastTab = tabId;
 }
 
+const SITES = "tabOrigins";
+const SITE_ASKS = "tabSiteAsks";
+
+function siteOf(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+async function allowedSites() {
+  return (await chrome.storage.local.get(SITES))[SITES] || [];
+}
+
+async function allowSite(origin) {
+  const list = await allowedSites();
+  if (!list.includes(origin)) await chrome.storage.local.set({ [SITES]: [...list, origin] });
+}
+
+async function siteAllowed(url) {
+  const origin = siteOf(url);
+  return !!origin && (await allowedSites()).includes(origin);
+}
+
+async function askSite(origin) {
+  const asks = (await chrome.storage.session.get(SITE_ASKS))[SITE_ASKS] || {};
+  const ask = asks[origin] || {};
+  if (ask.denied && Date.now() - ask.denied < 600_000) return "deny";
+  let open = ask.window != null && (await chrome.windows.get(ask.window).catch(() => null));
+  if (!open) {
+    open = await chrome.windows.create({ url: chrome.runtime.getURL("allow.html") + "#" + encodeURIComponent(origin), type: "popup", width: 440, height: 260, focused: true });
+    asks[origin] = { window: open.id };
+    await chrome.storage.session.set({ [SITE_ASKS]: asks });
+  }
+  for (let i = 0; i < 60; i++) {
+    await sleep(500);
+    if ((await allowedSites()).includes(origin)) return "allow";
+    const now = ((await chrome.storage.session.get(SITE_ASKS))[SITE_ASKS] || {})[origin] || {};
+    if (now.denied) return "deny";
+    if (!(await chrome.windows.get(open.id).catch(() => null))) return "closed";
+  }
+  return "waiting";
+}
+
+async function requireSite(url) {
+  const origin = siteOf(url);
+  if (!origin) throw new Error(`Alter can only use http and https pages, not ${String(url).slice(0, 80)}.`);
+  if ((await allowedSites()).includes(origin)) return;
+  const answer = await askSite(origin);
+  if (answer === "allow") return;
+  if (answer === "deny") throw new Error(`The user did not allow Alter to use ${origin}. Do not try this site again unless the user asks for it.`);
+  throw new Error(`The user has not allowed ${origin} yet. A window in their browser asks them to allow it. Ask the user to answer it, then try again.`);
+}
+
 async function shareTab(tabId) {
+  const origin = siteOf((await chrome.tabs.get(tabId)).url);
+  if (origin) await allowSite(origin);
   await addToGroup(tabId);
   pollTabs();
 }
 
-async function pickTab(args) {
+async function pickTab(args, anySite) {
   const tabs = await alterTabs();
   const want = args.tab ?? lastTab;
   const tab = tabs.find((t) => t.id === want) || tabs.find((t) => t.active) || tabs[0];
   if (!tab) throw new Error("No tab is shared with Alter yet. Use tab_open with a URL, or ask the user to click the Alter extension button on a tab and choose \"Let Alter use this tab\".");
+  if (!anySite) await requireSite(tab.url);
   lastTab = tab.id;
   return tab.id;
 }
@@ -177,6 +236,8 @@ async function clearField(tabId, backendNodeId) {
 
 async function after(tabId, note) {
   await settle(tabId);
+  const { url } = await chrome.tabs.get(tabId);
+  if (!(await siteAllowed(url))) return { text: `${note}\n\nTab ${tabId} is now on ${siteOf(url) || String(url).slice(0, 80)}, which the user has not allowed Alter to use. The next command on this tab asks them.` };
   const snap = await snapshot(tabId);
   return { text: `${note}\n\n${snap.text}` };
 }
@@ -188,6 +249,7 @@ const TOOLS = {
     return { text: tabs.map((t) => `${t.id}${t.id === lastTab ? " (last used)" : ""}: ${t.title}\n  ${t.url}`).join("\n") };
   },
   async tab_open({ url }) {
+    await requireSite(url);
     const group = await alterGroup();
     let windowId;
     if (group != null) windowId = (await chrome.tabGroups.get(group)).windowId;
@@ -196,7 +258,9 @@ const TOOLS = {
     return after(tab.id, `Opened tab ${tab.id}.`);
   },
   async navigate(args) {
-    const tabId = await pickTab(args);
+    const step = args.url === "back" || args.url === "forward";
+    if (!step) await requireSite(args.url);
+    const tabId = await pickTab(args, !step);
     if (args.url === "back") await chrome.tabs.goBack(tabId);
     else if (args.url === "forward") await chrome.tabs.goForward(tabId);
     else await chrome.tabs.update(tabId, { url: args.url });

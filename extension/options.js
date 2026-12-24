@@ -116,3 +116,34 @@ $("helpdesk-save").addEventListener("click", async () => {
   await chrome.storage.local.set({ helpdeskSite: origin });
   setStatus("Support panel enabled on " + origin + " — reload that tab.", "ok");
 });
+
+async function drawTabSites() {
+  const { tabOrigins = [] } = await chrome.storage.local.get("tabOrigins");
+  const box = $("tab-sites");
+  box.textContent = "";
+  if (!tabOrigins.length) {
+    const none = document.createElement("div");
+    none.className = "hint";
+    none.textContent = "No sites yet.";
+    box.appendChild(none);
+  }
+  for (const origin of tabOrigins) {
+    const row = document.createElement("div");
+    row.className = "site";
+    const name = document.createElement("span");
+    name.textContent = origin;
+    const remove = document.createElement("button");
+    remove.className = "ghost";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", async () => {
+      const now = (await chrome.storage.local.get("tabOrigins")).tabOrigins || [];
+      await chrome.storage.local.set({ tabOrigins: now.filter((o) => o !== origin) });
+    });
+    row.append(name, remove);
+    box.appendChild(row);
+  }
+}
+drawTabSites();
+chrome.storage.onChanged.addListener((c) => {
+  if (c.tabOrigins) drawTabSites();
+});

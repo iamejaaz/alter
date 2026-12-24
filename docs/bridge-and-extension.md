@@ -53,6 +53,7 @@ After pulling new extension code: reload it on the extensions page, then refresh
 | Helpdesk site | `helpdeskSite` | Your own helpdesk origin. `support.frappe.io` is built in. A custom origin registers the support panel on it after you grant the site permission |
 | Grammar everywhere | `grammarEverywhere` | Show the grammar pill on every editable field, not only GitHub and helpdesk |
 | Auto review | `autoReview`, `autoReviewPost` | Every minute, review PRs where you were requested as reviewer. With post on, the result is posted as the bot. A reply watcher runs every 5 minutes |
+| Your browser | `tabOrigins` | Sites that Claude and Codex chats may open and use in your own browser. A site is added when you share a tab (**Let Alter use this tab**) or click **Allow this site** in the window that opens the first time a chat asks for it. Only http and https pages can be used. When a tab moves to a site that is not on the list, the chat gets no page content until you allow it. **Remove** takes a site off the list |
 
 ## Panels
 
