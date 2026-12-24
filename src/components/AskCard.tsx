@@ -26,7 +26,7 @@ function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean;
       return { title: "Go ahead with this plan?", detail: str(i.plan), mono: false };
     default: {
       const input = Object.keys(i).length ? JSON.stringify(i, null, 2) : "";
-      return { title: `Use ${ask.tool}?`, detail: input || ask.description || "", mono: true, caption: input && ask.engine !== "local" ? ask.description?.trim() : undefined };
+      return { title: `Use ${ask.tool}?`, detail: input || ask.description || "", mono: true, caption: input ? ask.description?.trim() : undefined };
     }
   }
 }
