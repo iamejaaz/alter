@@ -68,7 +68,7 @@ const assert = require("node:assert/strict");
           }
           if (cmd === "project_diff") {
             const file = window.stale ? "other.ts" : args.file;
-            return {files:["src/login.ts","src/report.ts","other.ts"], file, patch:"@@ -1 +1 @@\\\\n+changed "+file};
+            return {files:["src/login.ts",...(window.stale ? [] : ["src/report.ts"]),"other.ts"], file, patch:"@@ -1 +1 @@\\\\n+changed "+file};
           }
         `);
       await route.fulfill({ response, body });

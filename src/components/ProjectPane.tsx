@@ -55,8 +55,8 @@ function DiffView({ cwd, onComment, file, scope }: DiffProps) {
       void invoke<Changes>("project_diff", { cwd, file: request.file, scope }).then(
         result => {
           if (closed) return;
-          if (!scope) return setData(result);
-          const files = result.files.filter(f => scope.includes(f));
+          if (!scope && (!request.file || result.file === request.file)) return setData(result);
+          const files = scope ? result.files.filter(f => scope.includes(f)) : result.files;
           setData(result.file === request.file && files.includes(request.file ?? "")
             ? { ...result, files } : { files, file: null, patch: "" });
         },
@@ -65,13 +65,15 @@ function DiffView({ cwd, onComment, file, scope }: DiffProps) {
     });
     return () => { closed = true; };
   }, [cwd, request, scope]);
+  const open = data?.file ?? (data?.files.length ? request.file : undefined);
+  const gone = open && !data!.file ? [open] : [];
   return (
     <>
       <div className="flex items-center gap-2 border-b border-[var(--bd-soft)] px-3 py-2">
-        {data?.file ? (
-          <SelectField className="flex-1" variant="compact" title="Changed file" value={data.file}
-            options={data.files.map(file => ({ value: file, label: file.slice(file.lastIndexOf("/") + 1), description: folder(file) }))}
-            detail={folder(data.file)} tooltip={data.file}
+        {data && open ? (
+          <SelectField className="flex-1" variant="compact" title="Changed file" value={open}
+            options={[...gone, ...data.files].map(file => ({ value: file, label: file.slice(file.lastIndexOf("/") + 1), description: folder(file), disabled: gone.includes(file) }))}
+            detail={folder(open)} tooltip={open}
             onChange={file => setRequest({ file })} />
         ) : <p className="flex-1 text-sm text-[var(--txt-dim)]">{error || (data ? "No local changes" : "Reading changes…")}</p>}
         {data?.file && data.files.length > 1 && <span className="shrink-0 text-xs text-[var(--txt-dim)]">{data.files.indexOf(data.file) + 1} of {data.files.length}</span>}
@@ -79,6 +81,7 @@ function DiffView({ cwd, onComment, file, scope }: DiffProps) {
           <IconReload />
         </button>
       </div>
+      {gone.length > 0 && <p className="px-3 py-2 text-sm text-[var(--txt-dim)]">No changes left in this file</p>}
       {data?.file && <>
         <p className="px-3 py-2 text-xs text-[var(--txt-faint)]">Click a line to draft feedback in the chat.</p>
         <div key={data.file} className="min-h-0 flex-1 overflow-auto bg-[var(--code-bg)] font-mono text-xs leading-5">
