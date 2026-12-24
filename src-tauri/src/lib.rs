@@ -53,7 +53,23 @@ pub fn own_group(mut cmd: std::process::Command) -> std::process::Command {
     cmd
 }
 
-pub(crate) fn wait_within(child: std::process::Child, seconds: u64) -> std::io::Result<std::process::Output> {
+fn drain(pipe: Option<impl std::io::Read + Send + 'static>) -> (std::sync::Arc<Mutex<Vec<u8>>>, std::sync::mpsc::Receiver<()>) {
+    let bytes = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let (open, closed) = std::sync::mpsc::channel();
+    if let Some(mut pipe) = pipe {
+        let bytes = bytes.clone();
+        std::thread::spawn(move || {
+            let mut chunk = [0; 8192];
+            while let Ok(n @ 1..) = pipe.read(&mut chunk) {
+                bytes.lock().unwrap_or_else(|e| e.into_inner()).extend_from_slice(&chunk[..n]);
+            }
+            drop(open);
+        });
+    }
+    (bytes, closed)
+}
+
+pub(crate) fn wait_within(mut child: std::process::Child, seconds: u64) -> std::io::Result<std::process::Output> {
     let pid = child.id();
     #[cfg(not(test))]
     children::track(pid);
@@ -63,9 +79,15 @@ pub(crate) fn wait_within(child: std::process::Child, seconds: u64) -> std::io::
             kill_tree(pid);
         }
     });
-    let out = child.wait_with_output();
+    let pipes = [drain(child.stdout.take()), drain(child.stderr.take())];
+    let status = child.wait();
     drop(done);
-    out
+    let grace = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    let [stdout, stderr] = pipes.map(|(bytes, closed)| {
+        let _ = closed.recv_timeout(grace.saturating_duration_since(std::time::Instant::now()));
+        std::mem::take(&mut *bytes.lock().unwrap_or_else(|e| e.into_inner()))
+    });
+    Ok(std::process::Output { status: status?, stdout, stderr })
 }
 
 pub(crate) fn run_within(cmd: &mut std::process::Command, seconds: u64) -> std::io::Result<std::process::Output> {
@@ -97,15 +119,38 @@ pub(crate) async fn stop_group(child: &mut tokio::process::Child) {
     let _ = child.kill().await;
 }
 
-pub(crate) async fn output_within(child: tokio::process::Child, seconds: u64) -> Option<std::io::Result<std::process::Output>> {
+pub(crate) async fn output_within(mut child: tokio::process::Child, seconds: u64) -> Option<std::io::Result<std::process::Output>> {
+    use tokio::io::AsyncReadExt;
     let pid = child.id();
-    let wait = child.wait_with_output();
-    tokio::pin!(wait);
-    let out = tokio::time::timeout(std::time::Duration::from_secs(seconds), &mut wait).await.ok();
-    if let (None, Some(pid)) = (&out, pid) {
+    let (mut out, mut err) = (child.stdout.take(), child.stderr.take());
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let status = {
+        let pipes = async {
+            tokio::join!(
+                async { if let Some(pipe) = out.as_mut() { let _ = pipe.read_to_end(&mut stdout).await; } },
+                async { if let Some(pipe) = err.as_mut() { let _ = pipe.read_to_end(&mut stderr).await; } },
+            );
+        };
+        tokio::pin!(pipes);
+        let run = async {
+            let mut closed = false;
+            let status = loop {
+                tokio::select! {
+                    _ = &mut pipes, if !closed => closed = true,
+                    status = child.wait() => break status,
+                }
+            };
+            if !closed {
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(1), &mut pipes).await;
+            }
+            status
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(seconds), run).await.ok()
+    };
+    if let (None, Some(pid)) = (&status, pid) {
         kill_tree(pid);
     }
-    out
+    Some(status?.map(|status| std::process::Output { status, stdout, stderr }))
 }
 
 pub fn data_dir() -> std::path::PathBuf {
@@ -3814,6 +3859,39 @@ mod command_tests {
         let pid: i32 = std::fs::read_to_string(file).unwrap().trim().parse().unwrap();
         std::thread::sleep(Duration::from_millis(300));
         assert_ne!(unsafe { libc::kill(pid, 0) }, 0);
+    }
+
+    fn holder(file: &std::path::Path) -> String {
+        format!("perl -MPOSIX -e 'POSIX::setsid(); exec q(sleep), q(8)' & echo $! > '{}'; echo ready", file.display())
+    }
+
+    fn stop_holder(file: &std::path::Path) {
+        let pid: i32 = std::fs::read_to_string(file).unwrap().trim().parse().unwrap();
+        unsafe { libc::kill(pid, libc::SIGKILL); }
+    }
+
+    #[test]
+    fn a_blocking_command_returns_when_another_session_holds_its_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pid");
+        let started = std::time::Instant::now();
+        let out = run_within(std::process::Command::new("/bin/sh").args(["-c", &holder(&file)]), 30).unwrap();
+        let took = started.elapsed();
+        stop_holder(&file);
+        assert!(took < Duration::from_secs(4), "{took:?}");
+        assert_eq!(out.stdout, b"ready\n");
+    }
+
+    #[tokio::test]
+    async fn a_command_returns_when_another_session_holds_its_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pid");
+        let started = std::time::Instant::now();
+        let out = output_within(shell(&holder(&file)), 30).await.unwrap().unwrap();
+        let took = started.elapsed();
+        stop_holder(&file);
+        assert!(took < Duration::from_secs(4), "{took:?}");
+        assert_eq!(out.stdout, b"ready\n");
     }
 
     #[test]
