@@ -573,6 +573,17 @@ export const builtInCommands = new Set([
   "ask", "plan", "chat", "folder", "attach", "routine", "routines", "settings",
 ]);
 
+export const taskCommands = new Set(["bridge", "handoff", "handoff-full", "routine"]);
+
+export function nearCommand(name: string) {
+  return [...builtInCommands].find((c) => {
+    let i = 0;
+    while (i < name.length && name[i] === c[i]) i++;
+    return name.slice(i + 1) === c.slice(i + 1) || name.slice(i + 1) === c.slice(i) || name.slice(i) === c.slice(i + 1) ||
+      (name[i] === c[i + 1] && name[i + 1] === c[i] && name.slice(i + 2) === c.slice(i + 2));
+  });
+}
+
 export function skillCommands(skills: Pick<Skill, "name">[]) {
   const slugs = skills.map((s) => slugify(s.name));
   const reserved = new Set([...builtInCommands, ...slugs]);

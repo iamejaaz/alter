@@ -298,6 +298,8 @@ import {
   PlanItem,
   PROVIDER_PRESETS,
   builtInCommands,
+  nearCommand,
+  taskCommands,
   skillCommands,
 } from "./lib/store";
 
@@ -1574,6 +1576,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return { skill, typed, text: withQuote(q, typed) };
   };
 
+  const commandWarned = useRef("");
+  const commandProblem = (typed: string) => {
+    const [, word, rest] = typed.match(/^\/([\p{L}\p{N}\p{M}_:-]+)(?:\s+([\s\S]*))?$/u) ?? [];
+    const name = word?.toLowerCase();
+    if (!name || taskCommands.has(name)) return;
+    if (builtInCommands.has(name)) {
+      return rest && !(claudeCodeActive && name === "compact")
+        ? `/${name} takes no extra text. Remove it to run the command, or send again to send it as a message.` : undefined;
+    }
+    if (claudeSkills.some(s => s.name.toLowerCase() === name)) return;
+    const near = nearCommand(name);
+    if (!near && claudeCodeActive) return;
+    return `No command called /${word}.${near ? ` Did you mean /${near}?` : ""} Send again to send it as a message.`;
+  };
+
   const checkingSchedule = useRef(new Set<string>());
   const send = async (opts?: {
     text?: string;
@@ -1618,6 +1635,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setSlashIdx(0);
       setShowUsage("chat");
       return;
+    }
+    if (opts?.text === undefined && !skill && !active?.peer) {
+      const command = slashCommands.find(c => c.run && c.cmd === typed.toLowerCase() && !taskCommands.has(c.cmd.slice(1)));
+      if (command) return runSlash(command);
+      const problem = commandProblem(typed);
+      if (problem && commandWarned.current !== typed) {
+        commandWarned.current = typed;
+        return setError(problem);
+      }
+      commandWarned.current = "";
     }
     const display = skill ? raw : opts?.display;
     const shown = display ?? typed;
@@ -3777,6 +3804,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return;
     }
     setInput("");
+    setError(null);
     c.run?.();
   };
   const queueButton = activeStreaming && !readingFiles && (input.trim() || attachments.length > 0) && (
