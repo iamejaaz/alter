@@ -134,7 +134,7 @@ function changeLines({ kind, diff }: { kind: string; diff: string }): Line[] {
 
 function editDiff(ask: ToolAsk): Line[] | null {
   const i = ask.input;
-  if (Array.isArray(i.changes)) {
+  if (["Edit", "Write"].includes(ask.tool) && Array.isArray(i.changes)) {
     const changes = fileChanges(ask);
     return changes.flatMap((c) => [
       ...(changes.length > 1 ? [{ sign: " " as const, text: c.path + (c.kind === "add" ? " (new)" : c.kind === "delete" ? " (deleted)" : ""), file: true }] : []),

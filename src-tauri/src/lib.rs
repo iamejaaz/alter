@@ -2460,7 +2460,12 @@ async fn run_codex<R: tauri::Runtime>(
                 }
                 continue;
             }
-            if method.starts_with("mcpServer/") || (method.starts_with("account/") && method != "account/rateLimits/updated") {
+            if (method.starts_with("mcpServer/") && v.get("id").is_none()) || (method.starts_with("account/") && method != "account/rateLimits/updated") {
+                continue;
+            }
+            if method == "mcpServer/elicitation/request" && (v["params"]["mode"] != "form" || v["params"]["_meta"]["codex_approval_kind"] != "mcp_tool_call") {
+                codex_send(&mut stdin, serde_json::json!({ "id": v["id"], "result": { "action": "decline", "content": null, "_meta": null } })).await?;
+                on_chunk.send(serde_json::json!({ "type": "alter_declined", "server": v["params"]["serverName"] }).to_string());
                 continue;
             }
             if method == "turn/completed" {

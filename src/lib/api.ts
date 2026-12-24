@@ -929,6 +929,16 @@ export async function codexChat(
       }));
       return onAsk?.({ ...common, tool: "AskUserQuestion", input: {}, suggestions: [], questions });
     }
+    if (ev.method === "mcpServer/elicitation/request") {
+      const meta = (p._meta ?? {}) as Record<string, unknown>;
+      return onAsk?.({
+        ...common,
+        tool: `${meta.tool_name} from ${meta.connector_name ?? p.serverName}`,
+        input: (meta.tool_params ?? {}) as Record<string, unknown>,
+        suggestions: [meta.persist].flat().includes("session") ? [{ type: "addRules", decision: "session" }] : [],
+        elicitation: true,
+      });
+    }
     reply({ id: ev.id, error: { code: -32601, message: "Alter does not support this request." } });
   };
 
@@ -949,6 +959,10 @@ export async function codexChat(
       }
       if (ev.type === "alter_browser_error") {
         activity(`Agent browser is off for this message. ${ev.message}`);
+        return;
+      }
+      if (ev.type === "alter_declined") {
+        activity(`Declined a question from ${ev.server} that Alter can't show`);
         return;
       }
       if (ev.type === "alter_thread" && ev.thread_id) {
@@ -1133,6 +1147,7 @@ export interface ToolAsk {
   questions?: AskQuestion[];
   engine?: "codex" | "local";
   rpcId?: number | string;
+  elicitation?: boolean;
 }
 
 const localWaiting = new Map<string, (response: Record<string, unknown>) => void>();
@@ -1191,8 +1206,9 @@ const codexAnswer = (ask: ToolAsk, a: Record<string, unknown>): Record<string, u
     for (const q of ask.questions) if (given[q.question]) answers[q.id ?? q.question] = { answers: [given[q.question]] };
     return { answers };
   }
-  if (a.behavior !== "allow") return { decision: "decline" };
   const rule = (a.updatedPermissions as { decision?: unknown }[] | undefined)?.[0]?.decision;
+  if (ask.elicitation) return { action: a.behavior === "allow" ? "accept" : "decline", content: null, _meta: rule ? { persist: rule } : null };
+  if (a.behavior !== "allow") return { decision: "decline" };
   return { decision: rule ?? "accept" };
 };
 
