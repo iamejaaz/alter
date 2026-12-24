@@ -216,6 +216,7 @@
   flex-direction: column;
   gap: 6px;
 }
+#sup-foot-note:empty,
 #sup-foot:empty {
   display: none;
 }

@@ -17,7 +17,7 @@ const SITE = location.host;
 const SUPPORT_MODEL = "sonnet";
 
 // Shared helpers + reply voice live in shared.js (window.ALTER) — loaded first.
-const { escapeHtml, humanizeErr, mini, REPLY_VOICE, REPLY_INTENT, nearBottom, stickBottom, pinToBottom, send, askQueue, floating, foldSteps, ago } = window.ALTER;
+const { escapeHtml, humanizeErr, mini, REPLY_VOICE, REPLY_INTENT, nearBottom, stickBottom, pinToBottom, send, askQueue, floating, foldSteps, ago, confirmIn } = window.ALTER;
 
 function ticketId() {
   const m = location.pathname.match(/\/helpdesk\/tickets\/(\d+)/);
@@ -256,13 +256,14 @@ async function runPr() {
   });
   if (supSession !== s) return;
   record("Prepare fix", a);
-  supSession.fixPrepared = true;
+  supSession.fixPrepared = !!a;
   renderFooter();
 }
 
 async function runPrPush() {
   if (!supSession) return;
   const s = supSession;
+  if (!(await confirmIn(document.querySelector("#sup-foot-note"), "Push the prepared fix and open a pull request. This is public.", "Push"))) return;
   appendBlock("user").textContent = "Push & open PR";
   const t = supSession.transcript.map((x) => `\n\nUser: ${x.q}\nYou: ${x.a}`).join("");
   const block = appendBlock("assistant");
@@ -806,7 +807,8 @@ function renderFooter() {
       ${supSession && supSession.prUrl ? '<button id="sup-pr-reply">✉️ Draft reply about the PR</button>' : ""}
     </div>
     <div id="sup-queue"></div>
-    <div id="sup-foot-ask"><div id="sup-ask-wrap"><div id="sup-ask-images"></div><textarea id="sup-ask" rows="1" placeholder="Ask a follow-up…" title="Enter to send · Shift+Enter for a new line · paste a screenshot to attach it"></textarea></div><button id="sup-ask-send">Send</button></div>`;
+    <div id="sup-foot-ask"><div id="sup-ask-wrap"><div id="sup-ask-images"></div><textarea id="sup-ask" rows="1" placeholder="Ask a follow-up…" title="Enter to send · Shift+Enter for a new line · paste a screenshot to attach it"></textarea></div><button id="sup-ask-send">Send</button></div>
+    <div id="sup-foot-note"></div>`;
   const menu = foot.querySelector("#sup-menu");
   onAction(foot.querySelector("#sup-continue"), "click", (e) => {
     e.stopPropagation();
@@ -822,7 +824,7 @@ function renderFooter() {
     })
   );
   const pushBtn = foot.querySelector("#sup-pr-push");
-  if (pushBtn) onAction(pushBtn, "click", () => exclusive(runPrPush));
+  if (pushBtn) onAction(pushBtn, "click", (e) => { e.target.disabled = true; exclusive(runPrPush).finally(() => { if (e.target.isConnected) e.target.disabled = false; }); });
   const replyBtn = foot.querySelector("#sup-pr-reply");
   if (replyBtn) onAction(replyBtn, "click", (e) => { e.target.disabled = true; exclusive(runPrReply).finally(() => { if (e.target.isConnected) e.target.disabled = false; }); });
   const input = foot.querySelector("#sup-ask");

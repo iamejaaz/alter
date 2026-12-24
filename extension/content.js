@@ -5,7 +5,7 @@
 const { onAction } = window.ALTER;
 
 // Shared helpers + reply voice live in shared.js (window.ALTER) — loaded first.
-const { escapeHtml, humanizeErr, mini, REVIEW_SYSTEM, COMMENT_VOICE, reviewJson, followupParams, FOLLOWUP_SYSTEM, REPLY_INTENT, nearBottom, stickBottom, pinToBottom, send, askQueue, floating, foldSteps, ago } = window.ALTER;
+const { escapeHtml, humanizeErr, mini, REVIEW_SYSTEM, COMMENT_VOICE, reviewJson, followupParams, FOLLOWUP_SYSTEM, REPLY_INTENT, nearBottom, stickBottom, pinToBottom, send, askQueue, floating, foldSteps, ago, confirmIn } = window.ALTER;
 
 function prParts() {
   const m = location.pathname.match(/^\/([A-Za-z0-9_-]+)\/([A-Za-z0-9._-]+)\/pull\/(\d+)/);
@@ -980,18 +980,7 @@ function setStatus(text, isError) {
 // The one irreversible step gets its confirm inside the panel, showing what
 // posts, where, and as whom, instead of a browser dialog.
 function panelConfirm(summary, yes = "Post") {
-  const note = document.querySelector("#alter-foot-note");
-  if (!note) return Promise.resolve(false);
-  return new Promise((resolve) => {
-    note.innerHTML = `<div class="alter-confirm"><div>${summary}</div><div class="alter-confirm-btns"><button id="alter-confirm-yes">${yes}</button><button id="alter-confirm-no" class="alter-ghost">Cancel</button></div></div>`;
-    note.scrollIntoView({ block: "nearest" });
-    const done = (v) => {
-      note.innerHTML = "";
-      resolve(v);
-    };
-    onAction(note.querySelector("#alter-confirm-yes"), "click", () => done(true));
-    onAction(note.querySelector("#alter-confirm-no"), "click", () => done(false));
-  });
+  return confirmIn(document.querySelector("#alter-foot-note"), summary, yes);
 }
 
 // A missing model is a settings problem, so the message carries the way there.
