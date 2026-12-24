@@ -22,6 +22,14 @@ chrome.tabs.onRemoved.addListener((id) => {
   if (lastTab === id) lastTab = null;
 });
 
+const dialogs = [];
+chrome.debugger.onEvent.addListener((src, method, params) => {
+  if (method !== "Page.javascriptDialogOpening" || !attached.has(src.tabId)) return;
+  const accept = params.type === "alert" || params.type === "beforeunload";
+  dialogs.push(`The page in tab ${src.tabId} opened a ${params.type} dialog, which was ${accept ? "closed" : "cancelled"}: ${String(params.message || "").slice(0, 300)}`);
+  chrome.debugger.sendCommand({ tabId: src.tabId }, "Page.handleJavaScriptDialog", { accept }).catch(() => {});
+});
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function alterGroup() {
@@ -82,7 +90,7 @@ async function askSite(origin) {
     asks[origin] = { window: open.id };
     await chrome.storage.session.set({ [SITE_ASKS]: asks });
   }
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 50; i++) {
     await sleep(500);
     if ((await allowedSites()).includes(origin)) return "allow";
     const now = ((await chrome.storage.session.get(SITE_ASKS))[SITE_ASKS] || {})[origin] || {};
@@ -126,6 +134,7 @@ async function cdp(tabId, method, params = {}) {
   if (!attached.has(tabId)) {
     await chrome.debugger.attach({ tabId }, CDP);
     attached.add(tabId);
+    await chrome.debugger.sendCommand({ tabId }, "Page.enable").catch(() => {});
   }
   return chrome.debugger.sendCommand({ tabId }, method, params);
 }
@@ -326,7 +335,17 @@ const TOOLS = {
 async function runTabCommand(cmd) {
   const fn = TOOLS[cmd.tool];
   if (!fn) throw new Error(`Unknown browser tool ${cmd.tool}.`);
-  return fn(cmd.args || {});
+  dialogs.length = 0;
+  const out = await fn(cmd.args || {});
+  return dialogs.length ? { ...out, text: `${dialogs.splice(0).join("\n")}\n\n${out.text || ""}` } : out;
+}
+
+function withLimit(work, ms) {
+  let timer;
+  const late = new Promise((_, fail) => {
+    timer = setTimeout(() => fail(new Error("The browser did not finish this in time. A dialog or a question from Alter may be open in the user's browser. Ask the user to look, then try again.")), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
 async function pollTabs() {
@@ -339,7 +358,7 @@ async function pollTabs() {
       if (!r || !r.ok) break;
       const cmd = r.body;
       if (!cmd || !cmd.id) continue;
-      const out = await runTabCommand(cmd).then(
+      const out = await withLimit(runTabCommand(cmd), cmd.tool === "wait" ? 14000 : 40000).then(
         (result) => ({ id: cmd.id, ok: true, result }),
         (e) => ({ id: cmd.id, ok: false, error: String((e && e.message) || e) }),
       );
