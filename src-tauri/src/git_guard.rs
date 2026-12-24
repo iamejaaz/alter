@@ -20,6 +20,11 @@ const BRANCH_WRITES: &[&str] = &[
     "--unset-upstream", "--edit-description", "--track", "--no-track", "--create-reflog",
 ];
 
+const WRAPPERS: &[&str] = &[
+    "timeout", "gtimeout", "time", "nice", "stdbuf", "nohup", "command", "builtin", "noglob", "nocorrect", "env", "exec", "eval", "xargs", "sudo",
+    "setsid", "ionice", "caffeinate", "coproc", "!", "if", "then", "elif", "else", "while", "until", "do",
+];
+
 fn segments(command: &str) -> Result<Vec<Vec<String>>, String> {
     let mut all = Vec::new();
     let mut words: Vec<String> = Vec::new();
@@ -175,7 +180,8 @@ pub fn check_as(command: &str, mode: &str) -> Result<(), String> {
         let first = words.iter().position(|w| !(w.contains('=') && !w.starts_with('-') && !w.starts_with('/')));
         let Some(first) = first else { continue };
         if !is_git(&words[first]) {
-            if mode.is_empty() && words[first + 1..].iter().any(|w| is_git(w)) {
+            let wrapper = words[first].rsplit('/').next().is_some_and(|w| WRAPPERS.contains(&w));
+            if (mode != "work" || wrapper) && words[first + 1..].iter().any(|w| is_git(w)) {
                 return Err("git started through another command".into());
             }
             continue;
@@ -240,6 +246,8 @@ mod tests {
             ("git push https://github.com/someone/frappe.git :fix-thing", exact),
             ("git push https://example.com/x/y.git HEAD:fix-thing", "push"),
             ("git push https://github.com/other/frappe.git HEAD:x", "push=me/:"),
+            ("timeout 60 git push --force origin HEAD:develop", exact),
+            ("nohup git push https://github.com/other/frappe.git HEAD:x", "push=me/:"),
             ("git push origin --all", "push"),
             ("git push origin a b", "push"),
             ("git branch -D develop", "push"),
@@ -257,6 +265,7 @@ mod tests {
             "cd apps/frappe && git add frappe/app.py && git commit -m 'fix: push guard'",
             "git -C apps/frappe branch fix-thing; git -C apps/frappe remote -v",
             "grep -rn git apps/frappe/README.md",
+            "timeout 60 bench --site test.local migrate; cd ~/src/git && ls",
         ] {
             assert_eq!(check_as(ok, "work"), Ok(()), "{ok}");
         }
@@ -268,6 +277,11 @@ mod tests {
             "git -C apps/frappe remote set-url --push origin https://example.com/x.git",
             "GIT_CONFIG_COUNT=0 git -C apps/frappe fetch",
             "git -C apps/frappe p",
+            "timeout 60 git -C apps/frappe push origin HEAD:x",
+            "timeout -k 5 60 git -C apps/frappe config remote.origin.pushurl https://example.com/x.git",
+            "nohup git -C apps/frappe push origin HEAD:x",
+            "echo origin | xargs git -C apps/frappe push",
+            "if true; then git -C apps/frappe push origin HEAD:x; fi",
             "git -C apps/frappe fetch --upload-pack=sh origin",
         ] {
             assert!(check_as(bad, "work").is_err(), "{bad}");
