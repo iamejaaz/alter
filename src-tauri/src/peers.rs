@@ -35,7 +35,7 @@ pub struct Peer {
 const CLOSED: &str = "This session closed or changed. Choose a running session with @.";
 
 fn route(entry: &serde_json::Value) -> String {
-    sha256_hex(&format!("{}:{}", entry["sessionId"].as_str().unwrap_or(""), entry["messagingSocketPath"].as_str().unwrap_or("")))
+    sha256_hex(&format!("{}:{}", entry["procStart"].as_str().unwrap_or(""), entry["messagingSocketPath"].as_str().unwrap_or("")))
 }
 
 fn sessions_dir() -> Option<PathBuf> {
@@ -509,6 +509,14 @@ mod peer_tests {
 
     fn route_of(dir: &Path, pid: u32) -> String {
         route(&read_registry(dir).into_iter().find(|(p, _)| *p == pid).unwrap().1)
+    }
+
+    #[test]
+    fn a_route_lasts_as_long_as_the_process() {
+        let entry = |session: &str, start: &str| json!({"messagingSocketPath":"/tmp/cc-socks/42.sock","sessionId":session,"procStart":start});
+        let paired = route(&entry("one", "Tue Dec 22 22:46:51 2026"));
+        assert_eq!(route(&entry("two", "Tue Dec 22 22:46:51 2026")), paired);
+        assert_ne!(route(&entry("one", "Wed Dec 23 05:02:11 2026")), paired);
     }
 
     #[test]
