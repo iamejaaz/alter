@@ -81,10 +81,14 @@ export default function CommandPalette({ commands, onClose, chatsOnly, findInsid
             }
           }}
           aria-label={chatsOnly ? "Search chats" : "Command palette"}
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="palette-list"
+          aria-activedescendant={filtered[idx] ? `palette-${idx}` : undefined}
           placeholder={chatsOnly ? "Search chats…" : "Search chats, models, actions…"}
           className="w-full shrink-0 border-b border-[var(--bd-soft)] bg-transparent px-4 py-3 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none"
         />
-        <div ref={listRef} className="min-h-0 max-h-80 overflow-y-auto overscroll-contain py-1">
+        <div ref={listRef} id="palette-list" role="listbox" aria-label="Results" className="min-h-0 max-h-80 overflow-y-auto overscroll-contain py-1">
           {filtered.length === 0 && (
             <p className="px-4 py-6 text-center text-sm text-[var(--txt-faint)]">No matches.</p>
           )}
@@ -92,13 +96,16 @@ export default function CommandPalette({ commands, onClose, chatsOnly, findInsid
             const header = c.section !== lastSection ? c.section : null;
             lastSection = c.section;
             return (
-              <div key={c.id}>
+              <div key={c.id} role="presentation">
                 {header && (
-                  <p className="px-4 pb-1 pt-2 text-xs font-medium text-[var(--txt-faint)]">
+                  <p role="presentation" className="px-4 pb-1 pt-2 text-xs font-medium text-[var(--txt-faint)]">
                     {header}
                   </p>
                 )}
                 <button
+                  id={`palette-${i}`}
+                  role="option"
+                  aria-selected={i === idx}
                   data-active={i === idx}
                   onFocus={() => setIdx(i)}
                   onMouseMove={() => setIdx(i)}
