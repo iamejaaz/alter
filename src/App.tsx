@@ -2396,7 +2396,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               const m = e instanceof Error ? e.message : String(e);
               if (interruptsRef.current[convId] || controller.signal.aborted || roundPartial || !isRetryable(m) || attempt >= 4) throw e;
               progress("Waiting to retry");
-              setConvInfo(convId, `${connLabel(activeSettings)} didn't answer${m.match(/\b[45]\d\d\b/) ? ` (${m.match(/\b[45]\d\d\b/)![0]})` : ""}. Trying again in ${[2, 5, 15, 30][attempt]}s, attempt ${attempt + 2} of 5…`);
+              setConvInfo(convId, `${connLabel(activeSettings)} didn't answer${m.match(/\b[45]\d\d\b/) ? ` (${m.match(/\b[45]\d\d\b/)![0]})` : ""}. Trying again at ${new Date(Date.now() + [2000, 5000, 15000, 30000][attempt]).toLocaleTimeString()}, attempt ${attempt + 2} of 5…`);
               await new Promise<void>((r) => {
                 const signal = streamController.signal;
                 const finish = () => {
@@ -2410,6 +2410,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               });
               setConvInfo(convId, "");
               if (interruptsRef.current[convId] || controller.signal.aborted) throw new DOMException("Stopped", "AbortError");
+              progress("Thinking");
             }
           }
           lastFinish = result.finishReason;
