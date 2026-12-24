@@ -409,7 +409,7 @@ textarea.composer-text {
   stroke-linecap: round;
   fill: none;
 }
-.rail-action:hover, .rail-action:focus-visible, .rail-action[aria-pressed="true"], .rail-action[aria-current="page"] {
+.rail-action:hover, .rail-action:focus-visible, .rail-main, .rail-action[aria-current="page"] {
   color: var(--txt);
   background: var(--panel-2);
 }
@@ -452,8 +452,13 @@ textarea.composer-text {
   padding-inline-start: calc(var(--list-inset) + var(--space-4) + var(--space-2));
 }
 .chat-list .chat-group {
-  padding: var(--space-3) var(--space-2) var(--space-1) var(--list-inset);
+  min-height: calc(var(--row-height) + var(--space-2));
+  padding: var(--space-2) var(--space-2) 0 var(--list-inset);
   font-size: var(--type-meta);
+}
+.chat-list nav > div:first-child .chat-group {
+  min-height: calc(var(--row-height) + var(--space-1));
+  padding-top: var(--space-1);
 }
 .chat-list svg {
   max-width: var(--action-icon);

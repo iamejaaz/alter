@@ -29,7 +29,7 @@ const styles = {
   field: "border border-[var(--bd)] bg-[var(--input)] py-1.5 pl-[calc(0.625rem+1px)] pr-7 text-sm",
   compact: "border border-[var(--bd)] bg-[var(--input)] h-8 pl-[calc(0.5rem+1px)] pr-6 text-[0.8125rem]",
   composer: "h-8 pl-2 pr-5 font-medium text-[var(--txt-dim)] hover:text-[var(--txt)]",
-  project: "h-8 pl-2 pr-6 text-sm font-medium text-[var(--txt)]",
+  project: "h-7 pl-2 pr-6 text-sm font-medium text-[var(--txt)]",
 };
 
 export default function SelectField(props: Props) {

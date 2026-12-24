@@ -129,16 +129,17 @@ const assert = require("node:assert/strict");
     const expanded = await icon.innerHTML();
     assert.ok(Math.abs((await chat.boundingBox()).x - (await project.getByText("Demo").boundingBox()).x) < 2);
     const sidebarColumns = async () => {
-      const controls = [sidebar.getByTitle("Project", { exact: true }), button("Daily checks", sidebar)];
-      const bounds = await Promise.all(controls.map((control) => control.boundingBox()));
-      for (const { x, width } of bounds) {
-        assert.equal(x, bounds[0].x);
-        assert.equal(width, bounds[0].width);
-      }
+      const filter = await sidebar.getByTitle("Project", { exact: true }).boundingBox();
+      const routine = await button("Daily checks", sidebar).boundingBox();
+      assert.equal(filter.x + filter.width, routine.x + routine.width);
+      assert.ok(filter.y + filter.height <= (await sidebar.locator("nav").boundingBox()).y);
+      assert.equal(filter.height, routine.height);
       const plus = await button("New chat in Demo", sidebar).boundingBox();
       const more = await button("More actions for Fix the login redirect", sidebar).boundingBox();
       assert.equal(plus.x + plus.width / 2, more.x + more.width / 2);
     };
+    assert.equal(await button("Daily checks", sidebar).count(), 0);
+    await button("Routines", sidebar).click();
     await sidebarColumns();
     const loginTitle = sidebar.getByTitle("Fix the login redirect", { exact: true });
     await page.mouse.move(0, 0);

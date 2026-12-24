@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Conversation, Project, Routine, routineLabels } from "../lib/store";
+import { Conversation, IS_MAC, Project, Routine, routineLabels } from "../lib/store";
 import { projectLabel, sidebarProject } from "../lib/chatProject";
 import { confirmDialog } from "../lib/confirm";
 import type { ToolAsk } from "../lib/api";
 import { useSideWidth } from "../lib/useSideWidth";
-import Logo from "./Logo";
 import SelectField from "./SelectField";
 import { IconBellOff, IconCheck, IconChevronRight, IconClock, IconFolder, IconFolderOpen, IconPlus } from "./Icons";
 
@@ -239,7 +238,7 @@ export default function Sidebar({
       return [];
     }
   });
-  const startsFolded = ["archived"];
+  const startsFolded = ["routines", "archived"];
   const isFolded = (key: string) => startsFolded.includes(key) ? !collapsed.includes(`${key}:open`) : collapsed.includes(key);
   const toggleGroup = (group: string) =>
     setCollapsed((prev) => {
@@ -300,6 +299,15 @@ export default function Sidebar({
   const labels = routineLabels(routines);
   const routineRows = routines.map((r) => ({ routine: r, runs: runsByRoutine.get(r.id) ?? [] }));
 
+  const routineNews = routineRows.some(({ runs }) => runs.some((c) => needsInput(c) || c.unread || c.id === activeId));
+  const [routinesShown, setRoutinesShown] = useState(false);
+  useEffect(() => { if (routineNews) setRoutinesShown(true); }, [routineNews]);
+  const routinesFolded = isFolded("routines") && !routinesShown;
+  const toggleRoutines = () => {
+    if (routinesFolded || !isFolded("routines")) toggleGroup("routines");
+    setRoutinesShown(false);
+  };
+
   const openChat = (id: string) => {
     onSelect(id);
   };
@@ -357,7 +365,7 @@ export default function Sidebar({
           )}
           <span className="min-w-0 flex-1">
             <span title={c.title} className={`block truncate leading-snug ${c.unread && c.id !== activeId ? "text-[var(--txt)]" : ""}`}>
-              {c.pinned && <span className="mr-1.5 text-[var(--txt-faint)]">★</span>}
+              {c.pinned && !pinned.includes(c) && <span className="mr-1.5 text-[var(--txt-faint)]">★</span>}
               {c.title}
             </span>
             {c.snoozedUntil && (
@@ -554,27 +562,18 @@ export default function Sidebar({
   return (
     <aside style={hidden ? { display: "none" } : { width: listWidth }} aria-label="Chat sidebar" className="chat-list relative pr-2 min-w-[220px] flex flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
       <div {...separator} aria-label="Resize chat list" className="pane-grip right-0" />
-      <div data-tauri-drag-region className="h-[var(--header-height)] shrink-0 flex items-center justify-center px-4">
-        <div className="flex items-center gap-2 pointer-events-none">
-          <Logo size={18} />
-          <span className="text-[length:var(--type-ui)] font-semibold tracking-tight text-[var(--txt)]">Alter</span>
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-0.5 px-2 pt-2">
-        <div className="relative border-b border-[var(--bd-soft)] pb-1.5">
-          <SelectField variant="project" title="Project" value={activeProjectId ?? ""}
-            options={[
-              { value: "", label: "All chats" },
-              ...projects.map(project => ({ value: project.id, label: projectLabel(project, projects) })),
-              { value: "__new__", label: "＋ New project…", action: true },
-            ]}
-            onChange={value => {
-              if (value === "__new__") onNewProject();
-              else onSelectProject(value || null);
-            }}
-          />
-        </div>
+      <div data-tauri-drag-region className={`h-[var(--header-height)] shrink-0 flex items-center pr-2 ${IS_MAC ? "pl-11" : "pl-2"}`}>
+        <SelectField variant="project" title="Project" className="flex-1" value={activeProjectId ?? ""}
+          options={[
+            { value: "", label: "All chats" },
+            ...projects.map(project => ({ value: project.id, label: projectLabel(project, projects) })),
+            { value: "__new__", label: "＋ New project…", action: true },
+          ]}
+          onChange={value => {
+            if (value === "__new__") onNewProject();
+            else onSelectProject(value || null);
+          }}
+        />
       </div>
 
       <nav ref={navRef} aria-label="Chats" className="flex-1 overflow-y-scroll pl-2 pb-4">
@@ -582,8 +581,8 @@ export default function Sidebar({
         {routineRows.length > 0 && (
           <div>
             <GroupHeader label="Routines" needsInput={routineRows.some(({ runs }) => runs.some(needsInput))}
-              unread={routineRows.reduce((n, { runs }) => n + runs.filter((c) => c.unread && c.id !== activeId).length, 0)} folded={collapsed.includes("routines")} onToggle={() => toggleGroup("routines")} />
-            {!collapsed.includes("routines") && <div className="space-y-0.5">
+              unread={routineRows.reduce((n, { runs }) => n + runs.filter((c) => c.unread && c.id !== activeId).length, 0)} folded={routinesFolded} onToggle={toggleRoutines} />
+            {!routinesFolded && <div className="space-y-0.5">
               {routineRows.map(({ routine, runs }) => {
                 const activeHere = runs.some((x) => x.id === activeId);
                 const waiting = runs.some(needsInput);
@@ -591,7 +590,7 @@ export default function Sidebar({
                 return (
                   <button
                     key={routine.id}
-                    className={`group flex h-8 w-full items-center rounded-lg px-2 text-left text-sm cursor-pointer transition-colors ${
+                    className={`group flex h-7 w-full items-center rounded-lg pl-[var(--list-inset)] pr-2 text-left cursor-pointer transition-colors ${
                       activeHere
                         ? "bg-[var(--selected-row)] text-[var(--txt)]"
                         : "text-[var(--chat-title)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"

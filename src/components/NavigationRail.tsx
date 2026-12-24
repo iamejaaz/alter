@@ -18,7 +18,7 @@ export default function NavigationRail({ active, hidden, waiting, toggle, create
   const section = active === "routines" ? "Routines" : active ? "Settings" : null;
   const mod = IS_MAC ? "⌘" : "Ctrl+";
   const item = (label: string, icon: ReactNode, onClick: () => void, shortcut?: string, pressed?: boolean, note?: string) => (
-    <button type="button" className="rail-action" aria-label={note ? `${label}, ${note}` : label} aria-pressed={pressed} aria-current={label === section ? "page" : undefined} onClick={onClick}>
+    <button type="button" className={`rail-action ${label === "New chat" ? "rail-main" : ""}`} aria-label={note ? `${label}, ${note}` : label} aria-pressed={pressed} aria-current={label === section ? "page" : undefined} onClick={onClick}>
       {icon}
       {note && <span aria-hidden className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[var(--txt)]" />}
       <span className="rail-hint" aria-hidden>{label}{note && <span className="text-[var(--txt-dim)]">{note}</span>}{shortcut && <kbd>{mod}{shortcut}</kbd>}</span>
