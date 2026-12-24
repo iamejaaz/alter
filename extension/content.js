@@ -163,7 +163,7 @@ async function runInner() {
 
   const state = await send({ type: "pr-reviewed", repo: `${parts.owner}/${parts.repo}`, num: parts.num });
   const head = state && state.ok && state.data ? state.data.head || "" : "";
-  session = { parts, author, head, connectionId, model: claudeModel || undefined, review: "", draft: "", transcript: [] };
+  session = { parts, author, head, connectionId, model: claudeModel || undefined, review: "", draft: null, transcript: [] };
   clearBody();
   renderFooter();
   const block = appendBlock("assistant");
@@ -181,7 +181,7 @@ async function runInner() {
 }
 
 async function reviewDone(raw) {
-  session.review = raw;
+  Object.assign(session, { review: raw, draft: null, replies: null, resolve: null });
   if (raw) await saveReview(prKey(session.parts), { at: new Date().toISOString(), head: session.head, review: raw, connectionId: session.connectionId, model: session.model });
   renderFooter();
   loadBot();
@@ -207,7 +207,7 @@ async function continueReview(q) {
 
 async function showSaved(parts, saved) {
   openPanel();
-  session = { parts, author: prAuthor(), head: saved.head, connectionId: saved.connectionId, model: saved.model, review: saved.review, draft: "", transcript: [] };
+  session = { parts, author: prAuthor(), head: saved.head, connectionId: saved.connectionId, model: saved.model, review: saved.review, draft: null, transcript: [] };
   clearBody();
   const note = document.createElement("div");
   note.className = "alter-step alter-step-say";
@@ -794,7 +794,7 @@ async function reconnectIfActive() {
   const isIssue = !!issueParts();
   const isReview = !rec.label || rec.label === "review";
   const saved = isIssue || isReview ? null : await savedReview(key);
-  session = { parts, head: rec.head || (saved && saved.head) || "", connectionId: rec.connectionId, model: rec.model, diff: "", note: "", review: saved ? saved.review : "", draft: "", transcript: [], kind: isIssue ? "issue" : "pr", issue: isIssue ? `${location.origin}/${parts.owner}/${parts.repo}/issues/${parts.num}` : "" };
+  session = { parts, head: rec.head || (saved && saved.head) || "", connectionId: rec.connectionId, model: rec.model, diff: "", note: "", review: saved ? saved.review : "", draft: null, transcript: [], kind: isIssue ? "issue" : "pr", issue: isIssue ? `${location.origin}/${parts.owner}/${parts.repo}/issues/${parts.num}` : "" };
   if (isIssue) document.querySelector("#alter-panel-title").textContent = "Alter — Fix issue";
   clearBody();
   const note = document.createElement("div");
@@ -883,7 +883,7 @@ async function runIssueFix() {
     clearBody();
     if (!connectionId) return needModel();
     const issue = `${location.origin}/${parts.owner}/${parts.repo}/issues/${parts.num}`;
-    session = { parts, issue, connectionId, model: claudeModel || undefined, review: "", draft: "", transcript: [], kind: "issue" };
+    session = { parts, issue, connectionId, model: claudeModel || undefined, review: "", draft: null, transcript: [], kind: "issue" };
     appendBlock("user").textContent = `Fix ${parts.owner}/${parts.repo}#${parts.num}`;
     renderFooter();
     const block = appendBlock("assistant");
@@ -1072,8 +1072,8 @@ function renderFooter() {
   const postBtn = foot.querySelector("#alter-post-review");
   if (postBtn)
     onAction(postBtn, "click", (e) => {
-      const ready = session.draft || extractDraft(session.review);
-      if (ready) return renderPostPreview(ready, extractEvent(session.review));
+      const ready = session.draft ?? extractDraft(session.review);
+      if (ready || session.draft != null) return renderPostPreview(ready, extractEvent(session.review));
       e.target.disabled = true;
       draftComment().finally(() => {
         if (e.target.isConnected) e.target.disabled = false;
@@ -1115,9 +1115,13 @@ function renderPostPreview(text, suggested) {
   const foot = document.querySelector("#alter-panel-foot");
   const ev = suggested || (session && extractEvent(session.review)) || "comment";
   const d = parseDraft(text);
-  const j = botLogin && session ? reviewJson(session.review) : null;
-  d.replies = (j && Array.isArray(j.replies) ? j.replies : []).filter((x) => x && typeof x.in_reply_to === "number" && (x.body || "").trim()).map((x) => ({ in_reply_to: x.in_reply_to, body: x.body }));
-  d.resolve = window.ALTER.resolveIds(j);
+  if (botLogin && session && !session.replies) {
+    const j = reviewJson(session.review);
+    session.replies = (j && Array.isArray(j.replies) ? j.replies : []).filter((x) => x && typeof x.in_reply_to === "number" && (x.body || "").trim()).map((x) => ({ in_reply_to: x.in_reply_to, body: x.body }));
+    session.resolve = window.ALTER.resolveIds(j);
+  }
+  d.replies = (session && session.replies) || [];
+  d.resolve = (session && session.resolve) || [];
   foot.innerHTML = `
     <div id="alter-cards"></div>
     <div id="alter-foot-btns">
