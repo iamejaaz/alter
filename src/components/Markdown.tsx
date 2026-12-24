@@ -120,7 +120,8 @@ function Block({ raw, links, heading, tail }: { raw: string; links: string; head
       const el = block as HTMLElement;
       if (el.dataset.highlighted) return;
       const given = el.className.match(/language-(\S+)/)?.[1] ?? "";
-      hljs.highlightElement(el);
+      if (given) hljs.highlightElement(el);
+      else el.classList.add("hljs");
       const pre = el.parentElement;
       if (!pre || pre.parentElement?.classList.contains("code-box")) return;
       const box = document.createElement("div");

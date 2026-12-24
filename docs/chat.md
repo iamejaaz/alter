@@ -40,7 +40,7 @@ In **Settings → General → Text size**, choose Compact, Default, Large or Ext
 
 The left rail keeps the sidebar toggle, New chat, chat search, Routines, command palette and Settings available when the chat list is hidden. The rail stays visible in Routines, Skills and Settings. The top arrow or Escape returns to the chat you were reading. Hover or focus an icon for its label. Hiding the list preserves the scroll position. The search icon on the rail finds chats by title, and by the text of their messages, with the matching line shown beside the chat. Use Tab or Shift Tab to move within the command palette. Press Escape to close it.
 
-Long code blocks show the first 15 lines. Use **Show more** to expand the block and **Show less** to collapse it again. Use the **Preview** and **Code** tabs to switch views. The copy icon beside the close button copies the source in either view.
+Code is coloured when the block names its language. Long code blocks show the first 15 lines. Use **Show more** to expand the block and **Show less** to collapse it again. Use the **Preview** and **Code** tabs to switch views. The copy icon beside the close button copies the source in either view.
 
 Hover over a message or use Tab to focus a message action to see the local time. Point at the time for the full date. Older messages without a saved time stay blank. Hover over a message to copy its text. The copy icon sits beside the pencil on your messages. Code blocks have their own copy icon for the full snippet, including collapsed lines. A checkmark confirms the copy.
 
