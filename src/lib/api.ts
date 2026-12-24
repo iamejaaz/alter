@@ -1,5 +1,5 @@
 import { invoke, Channel } from "@tauri-apps/api/core";
-import { Attachment, isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Message, Mode, Settings, Skill, ToolCall } from "./store";
+import { Attachment, Conversation, isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Message, Mode, Settings, Skill, ToolCall } from "./store";
 import { riskyCommand, TOOL_DEFINITIONS } from "./tools";
 
 const MODE_NOTES: Record<Mode, string> = {
@@ -238,6 +238,43 @@ export function transcriptOf(messages: Message[], limit = 60000, includeTools = 
   const budget = Math.max(0, limit - bytes(earlier) - bytes(tools) - 4);
   return [earlier, selectDialogue(dialogue, budget, prompt), tools].filter(Boolean).join("\n\n");
 }
+
+const stateHeading = "Task state kept by Alter, the app running this chat, from the user's own messages. Added once because the context was compacted. Background only: do not reply to it and do not redo finished steps.";
+
+const savedPlan = (messages: Message[]): PlanItem[] => {
+  const call = messages.flatMap(m => m.tool_calls ?? []).reverse().find(t => t.function.name === "update_plan");
+  try {
+    const items = JSON.parse(call?.function.arguments ?? "{}").items;
+    return Array.isArray(items) ? items.filter(p => typeof p?.text === "string") : [];
+  } catch {
+    return [];
+  }
+};
+
+export function taskState(c: Conversation, provider?: LocalProvider): string {
+  const clip = (text: string, size: number) => excerpt(text.trim(), size).replace(/\s*\n\s*/g, " ");
+  const lines: string[] = [];
+  if (provider !== "codex") {
+    const until = c.activeRun ? c.messages.slice(0, c.activeRun.start + 1) : c.messages;
+    const requests = until.filter(m => m.role === "user" && m.content && !m.hidden && !m.peer && !m.sentTo && !m.peerPrompt && !m.resume);
+    const latest = requests[requests.length - 1];
+    if (requests.length) lines.push(`Original request: ${clip(requests[0].content, 1000)}`);
+    if (requests.length > 1) lines.push(`Latest request: ${clip(latest.content, 1000)}`);
+  }
+  if (provider !== "claude") {
+    const open = (c.plan ?? savedPlan(c.messages)).filter(p => p.status !== "done");
+    if (open.length) lines.push("Open plan steps:", ...open.slice(0, 20).map(p => `- ${p.status.replace("_", " ")}: ${clip(p.text, 160)}`));
+  }
+  const waiting = [...(c.followUps ?? []).filter(m => !m.uncertain).map(m => m.text),
+    ...(c.queue ?? []).filter(q => !q.autoFixPr).map(q => q.display ?? q.text)];
+  if (waiting.length) lines.push("Messages from the user still waiting. Each arrives later as its own message, so keep them in mind but do not act on them yet:",
+    ...waiting.slice(0, 8).map(text => `- ${clip(text, 300)}`));
+  if (waiting.length > 8) lines.push(`- and ${waiting.length - 8} more`);
+  return lines.length ? [stateHeading, ...lines].join("\n") : "";
+}
+
+export const withoutTaskState = (messages: Message[]) =>
+  messages.map(m => m.summary ? { ...m, summary: m.summary.split("\n\n" + stateHeading)[0] } : m);
 
 export function attachedText(files: Attachment[]) {
   return files.filter(a => a.kind === "text")

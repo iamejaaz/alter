@@ -233,6 +233,7 @@ mod local_runs;
 mod browser;
 mod agent_browser;
 mod tab_control;
+mod task_state;
 mod browser_pane;
 mod pane_link;
 mod html_preview;
@@ -1937,6 +1938,7 @@ async fn run_codex<R: tauri::Runtime>(
     let cancel = app.state::<ChatCancel>();
     let routes = app.state::<codex_follow_up::Routes>();
     let replies = app.state::<AskReplies>();
+    let states = app.state::<task_state::TaskStates>();
     use tokio::io::{AsyncBufReadExt, BufReader};
     let stop = LocalTurnCancel::new(&cancel, &conv_id, &run_id);
     if stop.stopped() {
@@ -2157,6 +2159,11 @@ async fn run_codex<R: tauri::Runtime>(
             }
             if method.starts_with("mcpServer/") || (method.starts_with("account/") && method != "account/rateLimits/updated") {
                 continue;
+            }
+            if interrupt_sent.is_none() && !stop.stopped() && task_state::codex_compacting(&v, &thread_id) {
+                if let Some(note) = states.codex_note(&conv_id, &thread_id) {
+                    codex_send(&mut stdin, note).await?;
+                }
             }
             if method == "turn/completed" {
                 follow_ups.finish(&mut lines, |event| { on_chunk.send(event); }).await;
@@ -3070,6 +3077,7 @@ async fn run_claude<R: tauri::Runtime>(
     let cancel = app.state::<ChatCancel>();
     let procs = app.state::<ClaudeState>();
     let replies = app.state::<AskReplies>();
+    let states = app.state::<task_state::TaskStates>();
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::process::Command;
     let stop = LocalTurnCancel::new(&cancel, &conv_id, &run_id);
@@ -3249,6 +3257,9 @@ async fn run_claude<R: tauri::Runtime>(
         })
         .to_string();
         msg.push('\n');
+        if !reuse && !perm.starts_with("review-") {
+            msg.insert_str(0, &format!("{}\n", task_state::claude_hooks()));
+        }
         if stop.stopped() {
             close_claude(&mut guard).await;
             return Ok(true);
@@ -3368,6 +3379,15 @@ async fn run_claude<R: tauri::Runtime>(
                     continue;
                 }
                 last_output = std::time::Instant::now();
+                if let Some(event) = task_state::claude_hook(&line) {
+                    if let Some(answer) = states.claude_answer(&conv_id, &event, interrupted_at.is_some() || stop.stopped()) {
+                        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                            let _ = p.stdin.write_all(format!("{answer}\n").as_bytes()).await;
+                            let _ = p.stdin.flush().await;
+                        }).await;
+                    }
+                    continue;
+                }
                 if let Some(marker) = turn.replay(&line) {
                     on_chunk.send(marker);
                     continue;
@@ -4727,6 +4747,7 @@ pub fn run() {
         .manage(companion::Companion::default())
         .manage(ClaudeState::default())
         .manage(AskReplies::default())
+        .manage(task_state::TaskStates::default())
         .manage(browser_pane::PaneState::default())
         .manage(bridge::BridgeState::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -4788,6 +4809,7 @@ pub fn run() {
             claude_close,
             claude_interrupt,
             agent_reply,
+            task_state::set_task_state,
             import_frappe_credentials,
             open_external,
             credentials::store_api_key,

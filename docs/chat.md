@@ -172,6 +172,8 @@ Choose **+** and **Send later** to schedule the typed message.
 
 When Claude Code or Codex reports context compaction, the chat shows “Compacting context” while earlier messages are summarized. This does not count as a tool step.
 
+After each compaction, Alter gives the agent one short note with what could be lost: the original request, the plan steps still open and your messages still waiting. Claude Code keeps its own plan and Codex keeps your messages, so those parts are left out there. The note is not shown in the chat and is not sent after Stop.
+
 Wait for the current turn to finish before using `/compact`. If you send a new message while a summary is being prepared, Alter keeps the new conversation intact and discards the outdated summary.
 
 `/compact` asks the chat's own connection to summarize the chat (goal, decisions, facts with paths, what changed, what is open), adds the summary to the chat, and starts a fresh Claude Code session. The next turn starts from that summary. Summaries include recent tool evidence, such as test failures and plan updates. On Codex no summary is written. Alter starts a fresh Codex session with recent messages from the chat and says when older or longer text was left out.

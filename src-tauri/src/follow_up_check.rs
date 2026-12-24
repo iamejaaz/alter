@@ -6,6 +6,7 @@ use tauri::test::MockRuntime;
 use tokio::sync::watch;
 
 const STEPS: usize = 6;
+const NOTE: &str = "Task state kept by Alter. Messages from the user still waiting. Each arrives later as its own message, so keep them in mind but do not act on them yet:\n- Send the report to KESTREL.";
 
 fn var(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
@@ -34,6 +35,8 @@ impl Chat {
         app.manage(codex_follow_up::Routes::default());
         app.manage(ClaudeState::default());
         app.manage(AskReplies::default());
+        app.manage(task_state::TaskStates::default());
+        app.state::<task_state::TaskStates>().set("check".into(), NOTE.into());
         let log = std::fs::OpenOptions::new().append(true).create(true).open(dir.join("log.jsonl")).unwrap();
         Self {
             app,

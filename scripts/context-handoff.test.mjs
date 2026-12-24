@@ -22,7 +22,7 @@ function provider(events = []) {
   return api;
 }
 
-const { localTurnContext, localHistory, localUsage } = provider();
+const { localTurnContext, localHistory, localUsage, taskState, withoutTaskState, buildHistory } = provider();
 const user = content => ({ role: "user", content });
 const assistant = content => ({ role: "assistant", content });
 const start = ["Inspect", [], null, "id"];
@@ -104,3 +104,26 @@ for (const agent of ["codex", "claude"]) {
     assert.doesNotMatch(result, /private|�/);
   });
 }
+
+const planCall = items => ({ role: "tool", content: "Plan", tool_calls: [{ id: "p", type: "function", function: { name: "update_plan", arguments: JSON.stringify({ items }) } }] });
+
+test("the note after a compaction names the request, open steps and waiting messages once", () => {
+  const chat = {
+    messages: [{ ...user("private"), hidden: true }, user("Rename the files. Never delete."), assistant("On it"),
+      planCall([{ text: "alpha", status: "done" }, { text: "beta", status: "in_progress" }]), user("Go on"), assistant("Working")],
+    followUps: [{ text: "Steered", runId: "r" }, { text: "Unsure", runId: "r", uncertain: true }],
+    queue: [{ text: "Then run tests" }, { text: "fix ci", autoFixPr: "a#1" }],
+  };
+  const note = taskState(chat);
+  for (const part of [/Original request: Rename the files\. Never delete\./, /Latest request: Go on/, /- in progress: beta/, /- Steered\n- Then run tests$/])
+    assert.match(note, part);
+  assert.doesNotMatch(note, /private|alpha|Unsure|fix ci/);
+  assert.doesNotMatch(taskState(chat, "claude"), /beta/);
+  assert.doesNotMatch(taskState(chat, "codex"), /Rename/);
+  assert.equal(taskState({ messages: [user("Goal")] }, "codex"), "");
+  const long = taskState({ messages: [user("x".repeat(9000)), user("y".repeat(9000))], queue: Array.from({ length: 30 }, () => ({ text: "z".repeat(900) })) });
+  assert.ok(long.length < 6000, String(long.length));
+  const compacted = [...chat.messages, { ...assistant("Summary"), summary: "Summary\n\n" + note }];
+  assert.equal(buildHistory(compacted, true)[0].content.split("Original request:").length, 2);
+  assert.equal(withoutTaskState(compacted).at(-1).summary, "Summary");
+});
