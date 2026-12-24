@@ -117,6 +117,7 @@ async function runVerbInner(verb) {
   // the output: the deep confirm-on-bench pass and writing the fix in Create-PR.
   const s = supSession = {
     id,
+    verb,
     connectionId,
     model: SUPPORT_MODEL,
     fixModel: claudeModel != null ? claudeModel : SUPPORT_MODEL,
@@ -170,6 +171,27 @@ async function runDeepDiagnose() {
   });
   if (supSession !== s) return;
   record("Confirm on bench", a);
+  if (!a) offerBenchCheck();
+}
+
+function offerBenchCheck() {
+  const answered = (label) => supSession.transcript.some((x) => x.q === label && x.a);
+  if (!answered(VERB_LABELS.diagnose) || answered("Confirm on bench")) return;
+  const row = document.createElement("div");
+  row.className = "sup-msg sup-offer";
+  row.innerHTML = '<span>Not checked on the bench yet.</span><button type="button" class="sup-write-run">Confirm on bench</button>';
+  onAction(row.querySelector("button"), "click", () => {
+    row.remove();
+    exclusive(runDeepDiagnose);
+  });
+  document.querySelector("#sup-body").appendChild(row);
+}
+
+function drawTranscript() {
+  supSession.transcript.forEach((x, i) => {
+    if (i || x.q !== VERB_LABELS[supSession.verb]) appendBlock("user").textContent = x.q;
+    appendBlock("assistant").innerHTML = mini(x.a.replace(/```alter-write[\s\S]*?```/g, "A change was proposed here. Ask for it again to run it.").trim());
+  });
 }
 
 const VERB_LABELS = {
@@ -367,7 +389,7 @@ async function getActiveRun(id) {
 // reconnecting to an already-running one after reload (no start).
 function pollRun(el, runId, opts) {
   opts = opts || {};
-  const ticket = ticketId();
+  const ticket = supSession.id;
   return new Promise((resolve) => {
     const t0 = Date.now();
     el.innerHTML =
@@ -503,16 +525,16 @@ function pollRun(el, runId, opts) {
 function streamAgent(el, params) {
   const runId =
     (self.crypto && crypto.randomUUID && crypto.randomUUID()) || "r" + Date.now() + Math.random();
-  const id = ticketId();
-  if (id)
-    saveActiveRun({
-      id,
-      runId,
-      connectionId: params.connectionId,
-      model: params.model,
-      mode: params.mode || null,
-      label: params.label || "Run",
-    });
+  saveActiveRun({
+    id: supSession.id,
+    verb: supSession.verb,
+    transcript: supSession.transcript.filter((x) => x.a),
+    runId,
+    connectionId: params.connectionId,
+    model: params.model,
+    mode: params.mode || null,
+    label: params.label || "Run",
+  });
   return pollRun(el, runId, {
     start: (rid) =>
       params.support
@@ -546,30 +568,37 @@ async function reconnectIfActive() {
     clearActiveRun(id);
     return;
   }
-  const verb = /diagn/i.test(rec.label) ? "diagnose" : /draft/i.test(rec.label) ? "draft" : "summarize";
+  const verb = rec.verb || (/diagn/i.test(rec.label) ? "diagnose" : /draft/i.test(rec.label) ? "draft" : "summarize");
   const { claudeModel } = await chrome.storage.local.get("claudeModel");
   if (supRunning || document.getElementById("sup-panel")) return;
   supRunning = true;
   openPanel(verb);
-  supSession = { id, connectionId: rec.connectionId, model: rec.model, fixModel: claudeModel || rec.model, transcript: [] };
+  const transcript = rec.transcript || [];
+  supSession = { id, verb, connectionId: rec.connectionId, model: SUPPORT_MODEL, fixModel: claudeModel ?? SUPPORT_MODEL, transcript, last: transcript.length ? transcript[transcript.length - 1].a : "" };
+  drawTranscript();
   const note = document.createElement("div");
   note.className = "sup-step sup-step-say";
-  note.textContent = "Reconnected to a run in progress…";
+  note.textContent = r.data.done ? "This run finished while you were away." : "Reconnected to a run in progress…";
   document.querySelector("#sup-body").appendChild(note);
   const block = appendBlock("assistant");
   const session = supSession;
   const btns = document.querySelectorAll("#sup-actions .sup-btn");
   btns.forEach((b) => (b.disabled = true));
-  let a = "";
   try {
-    a = await exclusive(() => pollRun(block, rec.runId, {}));
+    await exclusive(async () => {
+      const a = await pollRun(block, rec.runId, {});
+      if (supSession !== session) return;
+      if (a) record(rec.label || "Run", a);
+      renderFooter();
+      if (a && !r.data.done && rec.label === VERB_LABELS.diagnose) {
+        toast("Verifying in code on the bench…");
+        await runDeepDiagnose();
+      } else offerBenchCheck();
+    });
   } finally {
     supRunning = false;
     btns.forEach((b) => b.isConnected && (b.disabled = false));
   }
-  if (supSession !== session) return;
-  if (a) record(rec.label || "Run", a);
-  renderFooter();
 }
 
 // Render the answer, pulling any ```alter-write blocks out into Approve & run

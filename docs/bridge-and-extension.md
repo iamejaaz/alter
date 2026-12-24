@@ -67,7 +67,7 @@ GitHub pull requests get **Review with Alter**. Helpdesk tickets get **Summarize
 
 PR panel extras: **Copy**, **Preview comments** and **Post review** (the preview is the confirmation: one click on Comment, Request changes or Post as the bot posts what the cards show, and the note under the buttons names the PR; thread replies and thread resolves that only the bot sends have their own cards, each with × to drop it; what you edit or drop stays that way after **Back**, until a new review; after a good post the button says Posted and the same text cannot be sent twice), **Fix this PR** (hidden when the verdict is READY) and **Push to PR**, **Verify on bench** (always shown; with no repro bench set it says where to set one), **Continue in Alter** (opens an Alter chat carrying the review and the follow-ups; when Alter is set to Auto, this first turn runs in Ask first mode, so edits and commands wait for your approval, also when you retry it). A follow-up that asks to verify, reproduce, or run something on the bench or console runs on the repro bench with the Verify on bench permissions.
 
-Ticket panel extras: **Continue in** Alter chat, fr assistant, or Prepare fix. **Approve & run** cards for any site write the agent proposes.
+Ticket panel extras: **Diagnose** gives a first take, then checks it on the bench. Reloading the page during either step keeps both answers and carries on. If the first take finished while the page was closed, the panel says it is not checked yet and offers **Confirm on bench**. **Continue in** Alter chat, fr assistant, or Prepare fix. **Approve & run** cards for any site write the agent proposes.
 
 What the agents behind these panels are allowed to do is in [agents.md](agents.md).
 

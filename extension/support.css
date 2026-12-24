@@ -433,3 +433,11 @@
   align-items: center;
   vertical-align: middle;
 }
+
+.sup-offer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #a1a1aa;
+}
