@@ -4346,8 +4346,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   {!uncertain && <span role="status" className="text-xs text-[var(--txt-dim)]">Waiting for {liveRun?.provider === "codex" ? "Codex" : "Claude"} to read this…</span>}
                   {uncertain && <div className="flex items-center gap-2 text-xs text-[var(--txt-dim)]" role="status">
                     {scheduled.some(x => x.convId === active.id && x.resume?.pendingIds?.includes(m.id))
-                      ? "Delivery unconfirmed. Only the original task will resume. Dismissing this message cancels the retry."
+                      ? "Delivery unconfirmed. Only the original task will resume. Editing or dismissing this message cancels the retry."
                       : "Delivery unconfirmed. Check the reply before resending."}
+                    <button className="underline disabled:opacity-50" disabled={composerBusy}
+                      title={composerBusy ? "Finish your current draft before editing this message" : "Move this message back to the message box"}
+                      onClick={() => {
+                        updateConversation(active.id, c => ({ ...c, followUps: c.followUps?.filter(f => f.id !== m.id) }));
+                        restoreDraft({ input: m.text, attachments: [], quote: m.quote ?? null });
+                        composerRef.current?.focus();
+                      }}>Edit</button>
                     <button className="underline" onClick={() => updateConversation(active.id, c => ({
                       ...c, followUps: c.followUps?.filter(f => f.id !== m.id)
                     }))}>Dismiss</button>
