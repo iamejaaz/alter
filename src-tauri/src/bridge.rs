@@ -1354,6 +1354,25 @@ mod bridge_file_tests {
     }
 
     #[test]
+    fn a_mirrored_skill_is_updated_in_place() {
+        let base = std::env::temp_dir().join(format!("alter-mirror-test-{}", gen_token()));
+        let (src, dst) = (base.join("src"), base.join("dst"));
+        std::fs::create_dir_all(src.join("scripts")).unwrap();
+        std::fs::write(src.join("SKILL.md"), "one").unwrap();
+        std::fs::write(src.join("old.md"), "old").unwrap();
+        mirror_skill(&src, &dst).unwrap();
+        let written = || std::fs::metadata(dst.join("SKILL.md")).unwrap().modified().unwrap();
+        let first = written();
+        std::fs::remove_file(src.join("old.md")).unwrap();
+        mirror_skill(&src, &dst).unwrap();
+        assert!(written() == first && dst.join("scripts").is_dir() && std::fs::symlink_metadata(dst.join("old.md")).is_err());
+        std::fs::write(src.join("SKILL.md"), "two").unwrap();
+        mirror_skill(&src, &dst).unwrap();
+        assert_eq!(std::fs::read_to_string(dst.join("SKILL.md")).unwrap(), "two");
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn pull_request_references_name_a_github_repository() {
         assert!(valid_pr("frappe/frappe", "123") && valid_pr("some-org/.github", "7"));
         for (repo, num) in [("git@example.com:x/y", "1"), ("frappe/frappe", "1; ls"), ("-R/x", "1"), ("https://example.com/x/y", "1"), ("frappe", "1"), ("a/b/c", "1"), ("frappe/..", "1")] {
@@ -2548,8 +2567,14 @@ fn codex_push_rules(push_to: Option<&str>) -> String {
 
 #[cfg(unix)]
 fn link(target: &std::path::Path, at: &std::path::Path) {
-    let _ = std::fs::remove_file(at);
-    let _ = std::os::unix::fs::symlink(target, at);
+    if std::fs::read_link(at).is_ok_and(|now| now == target) {
+        return;
+    }
+    let tmp = at.with_extension("alter-tmp");
+    let _ = std::fs::remove_file(&tmp);
+    if std::os::unix::fs::symlink(target, &tmp).and_then(|()| std::fs::rename(&tmp, at)).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
 }
 
 #[cfg(not(unix))]
@@ -2558,6 +2583,28 @@ fn link(target: &std::path::Path, at: &std::path::Path) {
         let _ = crate::plugins::copy(target, at);
     } else if std::fs::copy(target, at).is_err() {
         let _ = std::fs::remove_file(at);
+    }
+}
+
+static CODEX_HOMES: Mutex<()> = Mutex::new(());
+
+fn put(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) && std::fs::read_to_string(path).is_ok_and(|now| now == text) {
+        return Ok(());
+    }
+    let tmp = path.with_extension("alter-tmp");
+    let _ = std::fs::remove_file(&tmp);
+    write_private(&tmp, text.as_bytes())?;
+    std::fs::rename(&tmp, path)
+}
+
+fn keep_only(dir: &std::path::Path, names: &std::collections::HashSet<std::ffi::OsString>) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name();
+        if names.contains(&name) || name.to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let _ = if e.file_type().is_ok_and(|t| t.is_dir()) { std::fs::remove_dir_all(e.path()) } else { std::fs::remove_file(e.path()) };
     }
 }
 
@@ -2614,17 +2661,18 @@ fn codex_home(mode: &str, rules: &str, with_skills: bool) -> std::io::Result<std
     let user_home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
     let real = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| user_home.join(".codex"));
     let home = alter_support_dir().join("codex").join(mode);
+    let _lock = CODEX_HOMES.lock().unwrap_or_else(|e| e.into_inner());
     std::fs::create_dir_all(home.join("rules"))?;
-    std::fs::write(home.join("rules/alter.rules"), rules)?;
+    put(&home.join("rules/alter.rules"), rules)?;
     sync_codex_auth(&home, &real);
     let off: &[&str] = if with_skills { &["apps", "plugins"] } else { &["apps", "plugins", "view_image", "image_generation"] };
     let config = codex_config(&std::fs::read_to_string(real.join("config.toml")).unwrap_or_default(), off);
-    let _ = std::fs::remove_file(home.join("config.toml"));
-    write_private(&home.join("config.toml"), config.as_bytes())?;
+    put(&home.join("config.toml"), &config)?;
     let skills = home.join("skills");
-    let _ = std::fs::remove_dir_all(&skills);
     std::fs::create_dir_all(&skills)?;
+    let mut kept = std::collections::HashSet::new();
     if !with_skills {
+        keep_only(&skills, &kept);
         std::fs::create_dir_all(home.join("empty"))?;
         return Ok(home);
     }
@@ -2633,13 +2681,15 @@ fn codex_home(mode: &str, rules: &str, with_skills: bool) -> std::io::Result<std
             for e in rd.flatten() {
                 let name = e.file_name();
                 let path = e.path();
-                if name.to_string_lossy().starts_with('.') || !path.join("SKILL.md").is_file() || skills.join(&name).exists() {
+                if name.to_string_lossy().starts_with('.') || !path.join("SKILL.md").is_file() || kept.contains(&name) {
                     continue;
                 }
                 let _ = mirror_skill(&path, &skills.join(&name));
+                kept.insert(name);
             }
         }
     }
+    keep_only(&skills, &kept);
     Ok(home)
 }
 
@@ -2658,14 +2708,17 @@ fn quote_frontmatter(raw: &str) -> String {
 
 fn mirror_skill(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;
+    let mut kept = std::collections::HashSet::new();
     for e in std::fs::read_dir(src)?.flatten() {
         let name = e.file_name();
         if name == "SKILL.md" {
-            std::fs::write(dst.join("SKILL.md"), quote_frontmatter(&std::fs::read_to_string(e.path())?))?;
+            put(&dst.join("SKILL.md"), &quote_frontmatter(&std::fs::read_to_string(e.path())?))?;
         } else {
             link(&e.path(), &dst.join(&name));
         }
+        kept.insert(name);
     }
+    keep_only(dst, &kept);
     Ok(())
 }
 
@@ -2848,7 +2901,9 @@ fn spawn_codex_run(
         running.lock().unwrap_or_else(|e| e.into_inner()).remove(&run_id);
         let user_home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
         let real = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| user_home.join(".codex"));
+        let lock = CODEX_HOMES.lock().unwrap_or_else(|e| e.into_inner());
         sync_codex_auth(&home, &real);
+        drop(lock);
         let mut map = progress.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(p) = map.get_mut(&run_id) {
             if !p.done {
