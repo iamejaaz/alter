@@ -4149,7 +4149,7 @@ fn which_command(name: String) -> Result<String, String> {
     ))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_tree(path: String, depth: Option<usize>) -> Result<String, String> {
     let root = std::path::Path::new(&path);
     if !root.is_dir() {
@@ -4160,10 +4160,12 @@ fn list_tree(path: String, depth: Option<usize>) -> Result<String, String> {
     Ok(out.join("\n"))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn search_files(path: String, query: String) -> Result<String, String> {
     let root = std::path::Path::new(&path);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let mut hits = Vec::new();
+    let mut note = "";
     let needle = query.to_lowercase();
     let mut stack = vec![root.to_path_buf()];
     'search: while let Some(dir) = stack.pop() {
@@ -4176,11 +4178,18 @@ fn search_files(path: String, query: String) -> Result<String, String> {
             if name.starts_with('.') || name == "node_modules" || name == "target" {
                 continue;
             }
+            if std::time::Instant::now() > deadline {
+                note = "\n[search stopped after 10 seconds, narrow the path or the query]";
+                break 'search;
+            }
             let Ok(kind) = entry.file_type() else { continue };
             let p = entry.path();
             if kind.is_dir() {
                 stack.push(p);
             } else if kind.is_file() {
+                if entry.metadata().map_or(true, |meta| meta.len() > 2_000_000) {
+                    continue;
+                }
                 let Ok(content) = std::fs::read_to_string(&p) else { continue };
                 for (i, line) in content.lines().enumerate() {
                     if line.to_lowercase().contains(&needle) {
@@ -4195,9 +4204,9 @@ fn search_files(path: String, query: String) -> Result<String, String> {
         }
     }
     if hits.is_empty() {
-        Ok(format!("No matches for \"{}\".", query))
+        Ok(format!("No matches for \"{}\".{}", query, note))
     } else {
-        Ok(hits.join("\n"))
+        Ok(hits.join("\n") + note)
     }
 }
 
