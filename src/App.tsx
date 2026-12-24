@@ -1797,8 +1797,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const restore = opts?.reattach && destination?.activeRun;
     const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden, peerPrompt: !!opts?.onPeerReply || undefined };
     let priorMessages = opts?.historyOverride ?? (conversations.find((c) => c.id === convId)?.messages ?? []).slice(0, cut ?? undefined);
+    const redoHandoff = !!destination?.parentId && (!!opts?.resumed || opts?.text === RESUME_TEXT ||
+      !!destination.messages[destination.messages.length - 1]?.limitMessage ||
+      !![...destination.messages].reverse().find(m => m.role === "user" && !m.hidden)?.failed);
     updateConversation(convId, (c) => ({
       ...c,
+      handoffDone: redoHandoff ? undefined : c.handoffDone,
       title: c.messages.length === 0 ? opts?.title ?? shown.slice(0, 40) : c.title,
       activeRun: restore || (isLocalAgentUrl(settings.baseUrl) ? {
         id: runId, start: priorMessages.length, mode: settings.mode ?? "auto",
@@ -3513,7 +3517,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     for (const c of conversations) {
       if (!c.parentId || c.handoffDone || c.activeRun || recovering.includes(c.id) || recovering.includes(c.parentId) ||
-          streamingIds.includes(c.id) || streamingIds.includes(c.parentId)) continue;
+          streamingIds.includes(c.id) || streamingIds.includes(c.parentId) ||
+          scheduled.some(x => x.convId === c.id && x.resume)) continue;
       const last = c.messages[c.messages.length - 1];
       const failure = [...c.messages].reverse().find(m => m.role === "user" && !m.hidden)?.failed;
       if (!failure && (last?.role !== "assistant" || !last.content)) continue;
@@ -3530,15 +3535,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const parentId = c.parentId;
       if (convInfos[parentId]?.startsWith("Handed off:")) setConvInfo(parentId, null);
       updateConversation(c.id, (x) => ({ ...x, handoffDone: true }));
+      const card: Message = { role: "tool", content: "", handoff: { id: c.id, title: c.title, summary, failed: !!failure } };
       updateConversation(parentId, (p) => ({
         ...p,
         unread: !(p.id === activeIdRef.current && document.hasFocus()),
         messages: p.messages.some((m) => m.handoff?.id === c.id)
-          ? p.messages
-          : [...p.messages, { role: "tool", content: "", handoff: { id: c.id, title: c.title, summary, failed: !!failure } }],
+          ? p.messages.map((m) => m.handoff?.id === c.id ? card : m)
+          : [...p.messages, card],
       }));
     }
-  }, [conversations, streamingIds, recovering]);
+  }, [conversations, streamingIds, recovering, scheduled]);
 
   useLayoutEffect(() => {
     if (view === "chat") composerRef.current?.focus({ preventScroll: true });
