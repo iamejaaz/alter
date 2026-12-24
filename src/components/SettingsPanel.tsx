@@ -1121,7 +1121,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                     </>
                   }
                   control={
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       {draft.agentBrowser !== false && (
                         <button
                           onClick={async () => {
