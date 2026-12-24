@@ -3784,7 +3784,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!text.includes("/") || (pos < text.length && !/\s/.test(text[pos]))) return;
     return /(?:^|\s)(\/[\p{L}\p{N}\p{M}_.:-]*)$/u.exec(text.slice(0, pos))?.[1];
   };
-
   const pendingCaret = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (pendingCaret.current === null) return;
@@ -4939,6 +4938,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   onKeyDown={(e) => {
                     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
                     if (e.key === "Enter" && e.shiftKey) return;
+                    if (e.key === "Enter" && e.altKey) {
+                      e.preventDefault();
+                      document.execCommand("insertText", false, "\n");
+                      return;
+                    }
                     if (showPeers) {
                       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                         e.preventDefault();
