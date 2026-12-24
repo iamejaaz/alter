@@ -784,8 +784,10 @@ async fn stream_chat(
             .map_err(|e| e.to_string())?;
         let status = resp.status();
         if !status.is_success() {
+            let wait = resp.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()?.trim().parse::<u64>().ok());
+            let wait = wait.map_or(String::new(), |seconds| format!(" (retry after {seconds}s)"));
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("HTTP {} — {}", status.as_u16(), text.chars().take(400).collect::<String>()));
+            return Err(format!("HTTP {}{wait} — {}", status.as_u16(), text.chars().take(400).collect::<String>()));
         }
         Ok(resp)
     };
