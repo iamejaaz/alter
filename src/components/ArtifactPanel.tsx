@@ -55,7 +55,7 @@ export default function ArtifactPanel({ artifact, onClose }: { artifact: Artifac
         <CopyIconButton text={artifact.code} label="Copy code" className={panelAction} />
         <PanelClose onClose={onClose} label="Close preview" />
       </div>
-      <div className="flex-1 overflow-auto bg-white">
+      <div className={`flex-1 overflow-auto ${view === "code" ? "bg-[var(--code-bg)]" : "bg-white"}`}>
         {view === "preview" ? (
           error ? <p role="alert" className="p-6 text-center text-sm text-red-700">{error}</p> : src && <iframe
             title="artifact"
@@ -64,7 +64,7 @@ export default function ArtifactPanel({ artifact, onClose }: { artifact: Artifac
             className="h-full w-full border-0 bg-white"
           />
         ) : (
-          <pre className="hljs h-full overflow-auto bg-[var(--code-bg)] p-4 text-[0.8125rem] font-mono whitespace-pre-wrap"
+          <pre className="hljs p-4 text-[0.8125rem] font-mono whitespace-pre-wrap"
             dangerouslySetInnerHTML={{ __html: source }} />
         )}
       </div>
