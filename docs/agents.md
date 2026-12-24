@@ -20,7 +20,7 @@ Also needed on PATH: `claude` or `codex` signed in, `gh` signed in, `fr`.
 
 | Kind | Started by | Mode | Budget | May do | May not do |
 | --- | --- | --- | --- | --- | --- |
-| Summarize, Diagnose, Dig deeper, follow up, draft reply | Ticket panel | read only | 1 to 2 turns per verb, see `budgets` in `skills/frappe-support-diagnosis/prompts.json` | Read, Grep, Glob, WebFetch, Skill, `fr` read verbs, `git` reads, `gh pr view/list/diff/checks`, `gh issue view/list`, `gh search`, the skill scripts `repro.sh`, `across-versions.sh`, `find-code.sh`, `context.py` | `fr` write verbs, every git write (push, commit, checkout, reset, config and the rest) |
+| Summarize, Diagnose, Dig deeper, follow up, draft reply | Ticket panel | read only | 1 to 2 turns per verb, see `budgets` in `skills/frappe-support-diagnosis/prompts.json` | Read, Grep, Glob, WebFetch for GitHub, the Frappe and ERPNext docs and forum, PyPI, the Python docs and your helpdesk site, Skill, `fr` read verbs, `git` reads, `gh pr view/list/diff/checks`, `gh issue view/list`, `gh search`, the skill scripts `repro.sh`, `across-versions.sh`, `find-code.sh`, `context.py` | `fr` write verbs, every git write (push, commit, checkout, reset, config and the rest) |
 | PR review, PR reply | PR panel | read only | same | same | same |
 | Verify on bench | PR panel | verify | | `git`, `bench`, `gh pr checkout`, the skill scripts | push |
 | Fix this PR, Prepare fix | PR panel, ticket panel | pr | | Edit, Write, `git` (branch, commit), `bench`, `pre-commit`, `gh issue view`, `gh pr view` | `git push`, `git remote`, `git reset --hard`, `git clean`, rebase, merge, `gh pr create`, `gh pr merge` |

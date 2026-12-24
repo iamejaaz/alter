@@ -273,8 +273,16 @@ fn fr_rules(verbs: &[&str]) -> Vec<String> {
         .collect()
 }
 
+const WEB_HOSTS: &[&str] = &[
+    "github.com", "raw.githubusercontent.com", "docs.frappe.io", "frappe.io", "frappeframework.com", "docs.erpnext.com",
+    "erpnext.com", "discuss.frappe.io", "pypi.org", "docs.python.org",
+];
+
 fn agent_allowed_tools() -> String {
-    let mut t: Vec<String> = ["Read", "Grep", "Glob", "WebFetch", "Skill"].iter().map(|s| s.to_string()).collect();
+    let mut t: Vec<String> = ["Read", "Grep", "Glob", "Skill"].iter().map(|s| s.to_string()).collect();
+    let site = agent_site();
+    let site = site.split(['/', ':']).next().filter(|h| h.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')));
+    t.extend(WEB_HOSTS.iter().copied().chain(site).map(|host| format!("WebFetch(domain:{host})")));
     t.extend(fr_rules(FR_READ_VERBS));
     // `git -C <app> show …` is how the agent reads app repos (the bench root isn't
     // one), and a global flag before the subcommand can't match a `git show`
