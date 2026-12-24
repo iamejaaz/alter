@@ -198,7 +198,7 @@ export default function Sidebar({
     else
       groups.push({
         key,
-        label: project ? projectLabel(project, projects) : (dir!.replace(/\/+$/, "").split("/").pop() || dir!),
+        label: project ? projectLabel(project, projects) : (dir!.split(/[\\/]/).filter(Boolean).pop() || dir!),
         items,
         projectId: project?.id ?? null,
         folder: dir ?? "",
@@ -208,7 +208,7 @@ export default function Sidebar({
   const names = [...projects.map((p) => p.name), ...groups.filter((g) => !g.projectId).map((g) => g.label)].map((n) => n.trim().toLowerCase());
   for (const g of groups) {
     if (g.projectId || names.filter((n) => n === g.label.toLowerCase()).length < 2) continue;
-    g.label = g.folder!.replace(/\/+$/, "").split("/").slice(-2).join("/");
+    g.label = g.folder!.split(/[\\/]/).filter(Boolean).slice(-2).join("/");
   }
   const filled = groups.filter((g) => g.items.length);
   const grouped: Section[] = [...filled, ...(other.length ? [{ key: "other", label: "Other chats", items: other }] : [])];

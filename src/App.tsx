@@ -4,7 +4,7 @@ import { reconcileReplay } from "./lib/reconcileReplay";
 import { hasWords, messageSnippet } from "./lib/chatSearch";
 import { liveLabel, stepSummary } from "./lib/activity";
 import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeRound } from "./lib/agentBridge";
-import { chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
+import { baseName, chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
 import NavigationRail from "./components/NavigationRail";
 import { sizeShortcut, subscribeSize } from "./lib/textSize";
 import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "./lib/peerMessages";
@@ -2935,7 +2935,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!path) return;
     try {
       await invoke("write_file", { path, content: md });
-      setInfo(`Exported to ${path.split("/").pop()}.`);
+      setInfo(`Exported to ${baseName(path)}.`);
     } catch (e) {
       setError(`Couldn't write ${path}: ${humanizeError(String(e))}`);
     }
@@ -3747,7 +3747,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return {
       id: c.id,
       label: c.title,
-      hint: c.id === activeId ? "Current" : jobs[c.id]?.step ?? projects.find((p) => p.id === c.projectId)?.name ?? c.folder?.split("/").pop(),
+      hint: c.id === activeId ? "Current" : jobs[c.id]?.step ?? projects.find((p) => p.id === c.projectId)?.name ?? (c.folder && baseName(c.folder)),
       section: c.id === activeId ? "Current chat" : section,
       rank,
       recent: recent === -1 ? Infinity : recent,
@@ -3813,7 +3813,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ...conversations.map((c) => ({
       id: `chat-${c.id}`,
       label: c.title,
-      hint: projects.find((p) => p.id === c.projectId)?.name ?? c.folder?.split("/").pop(),
+      hint: projects.find((p) => p.id === c.projectId)?.name ?? (c.folder && baseName(c.folder)),
       section: "Chats",
       run: () => openChat(c.id),
     })),
@@ -3927,7 +3927,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 <IconPlus /><span>{creatingWorktree ? "Creating worktree…" : "New chat in worktree"}</span>
               </button>}
               {cwd && <button onClick={() => { clearFolder(); close(); }} title={cwd} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
-                <IconClose /><span className="truncate">Detach {cwd.split("/").pop()}</span>
+                <IconClose /><span className="truncate">Detach {baseName(cwd)}</span>
               </button>}
               {active && <label className="flex items-center justify-between gap-1 border-t border-[var(--bd-soft)] px-2 py-2">
                 Project
@@ -3952,11 +3952,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               type="button"
               onClick={clearFolder}
               title={`Detach folder · ${cwd}`}
-              aria-label={`Detach folder ${cwd.split("/").pop() || cwd}`}
+              aria-label={`Detach folder ${baseName(cwd) || cwd}`}
               className={`flex h-8 min-w-0 max-w-[30%] items-center gap-1.5 rounded-lg px-2 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] ${active?.worktree ? "" : "max-[900px]:hidden"}`}
             >
               <IconFolder />
-              <span className="truncate">{active?.worktree ? (taskBranch?.folder === cwd ? taskBranch.name : active.worktree.branch) : cwd.split("/").pop() || cwd}</span>
+              <span className="truncate">{active?.worktree ? (taskBranch?.folder === cwd ? taskBranch.name : active.worktree.branch) : baseName(cwd) || cwd}</span>
               <IconClose />
             </button>
           )}
@@ -4044,7 +4044,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           {!active || (active.messages.length === 0 && !scheduled.some((x) => x.convId === active.id)) ? (
             <div className="min-h-full flex flex-col items-center justify-center text-center px-8 py-4">
               <Logo size={32} />
-              <h1 className="mt-5 max-w-full [overflow-wrap:anywhere] text-[1.75rem] font-semibold tracking-tight text-[var(--txt)]">{cwd ? `Work in ${cwd.split("/").pop()}` : "What would you like to work on?"}</h1>
+              <h1 className="mt-5 max-w-full [overflow-wrap:anywhere] text-[1.75rem] font-semibold tracking-tight text-[var(--txt)]">{cwd ? `Work in ${baseName(cwd)}` : "What would you like to work on?"}</h1>
               <p className="mt-2 text-sm text-[var(--txt-faint)] max-w-md [overflow-wrap:anywhere] leading-relaxed">
                 {setupNeeded ? setupMessage : cwd ? cwd : "Attach a folder to work with local files, or start a chat below."}
               </p>
