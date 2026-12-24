@@ -1,7 +1,7 @@
 // Best-known context windows per model family, in tokens. Unknown → null (hidden in the UI).
 const WINDOWS: [RegExp, number][] = [
-  [/haiku|claude-3/i, 200_000],
-  [/claude|opus|sonnet/i, 1_000_000],
+  [/claude-3|(?:opus|sonnet|haiku)-4(?![.-][6-9]\b)/i, 200_000],
+  [/claude|opus|sonnet|haiku/i, 1_000_000],
   [/gemini/i, 1_048_576],
   [/gpt-4\.1/i, 1_047_576],
   [/gpt-5/i, 400_000],
