@@ -109,7 +109,7 @@ impl Terminal {
 
     #[cfg(windows)]
     fn busy(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None))
+        matches!(self.child.try_wait(), Ok(None)) && self.child.process_id().is_some_and(crate::children::has_child)
     }
 }
 
