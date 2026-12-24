@@ -3425,16 +3425,15 @@ async fn fetch_url(url: String) -> Result<String, String> {
             let Some(next) = next else {
                 let mut resp = resp;
                 let status = resp.status();
-                let kind = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|kind| kind.to_str().ok()).unwrap_or("text/").to_ascii_lowercase();
-                if !["text/", "json", "xml", "javascript"].iter().any(|text| kind.contains(text)) {
-                    return Err(format!("{target} is {kind}, not a text page."));
-                }
                 let mut body = Vec::new();
                 while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
                     body.extend_from_slice(&chunk);
                     if body.len() > 2_000_000 {
                         break;
                     }
+                }
+                if body.starts_with(b"%PDF-") || body.iter().take(8000).any(|byte| *byte == 0) {
+                    return Err(format!("{target} is not a text page."));
                 }
                 return Ok((status, String::from_utf8_lossy(&body).into_owned()));
             };
