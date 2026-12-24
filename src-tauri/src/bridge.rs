@@ -1873,7 +1873,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 let num = match pr.get("number").and_then(|n| n.as_u64()) { Some(n) => n, None => continue };
                 let full = pr.pointer("/repository/nameWithOwner").and_then(|r| r.as_str()).unwrap_or("").to_string();
                 let (owner, name) = match full.split_once('/') { Some(p) => p, None => continue };
-                let res = crate::run_within(std::process::Command::new("gh").args(["api", "graphql", "-F", &format!("o={owner}"), "-F", &format!("r={name}"), "-F", &format!("n={num}"), "-f", &format!("query={query}"), "--jq", ".data.repository.pullRequest.reviewThreads.nodes"]), CLI_SECS);
+                let res = crate::run_within(std::process::Command::new("gh").args(["api", "graphql", "-f", &format!("o={owner}"), "-f", &format!("r={name}"), "-F", &format!("n={num}"), "-f", &format!("query={query}"), "--jq", ".data.repository.pullRequest.reviewThreads.nodes"]), CLI_SECS);
                 let threads: Vec<serde_json::Value> = res.ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or_default();
                 let mut pending = Vec::new();
                 for t in threads {
