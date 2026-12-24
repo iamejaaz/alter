@@ -1183,12 +1183,12 @@ function renderPostPreview(text, suggested) {
       onAction(add, "click", () => {
         d.showBody = true;
         draw();
-        cards.querySelector(".alter-card:last-child textarea").focus();
+        cards.querySelector(".alter-card-body textarea").focus();
       });
       cards.appendChild(add);
     } else {
       const bodyCard = document.createElement("div");
-      bodyCard.className = "alter-card";
+      bodyCard.className = "alter-card alter-card-body";
       bodyCard.innerHTML = `<div class="alter-card-head"><span class="alter-card-anchor">Review body</span><span class="alter-card-hint">${d.comments.length ? "posted with the inline comments" : "the whole review"}</span></div><textarea class="alter-post-text" rows="2"></textarea>`;
       const bta = bodyCard.querySelector("textarea");
       bta.value = d.body || "";
