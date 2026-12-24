@@ -297,6 +297,9 @@ import {
   tooLong,
 } from "./lib/api";
 
+const canSteer = (q: NonNullable<Conversation["queue"]>[number]) =>
+  !q.autoFixPr && !q.expand && !q.display && !q.mode && !q.attachments?.some(a => a.kind === "image");
+
 const topUpUrl = (baseUrl: string) =>
   /openrouter\.ai/.test(baseUrl)
     ? "https://openrouter.ai/settings/credits"
@@ -2497,6 +2500,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const toolsSize = useTools ? JSON.stringify(TOOL_DEFINITIONS).length : 0;
       let sent = 0;
       let shrinks = 0;
+      const delivered = new Set<NonNullable<Conversation["queue"]>[number]>();
       const asked = [apiUserMsg as unknown as Message];
       const compact = async (limit: number) => {
         const cut = tailStart(payload, asked[asked.length - 1], limit / 4);
@@ -2520,6 +2524,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       };
       for (;;) {
         if (controller.signal.aborted) break;
+        const chat = convsRef.current.find(c => c.id === convId);
+        const waiting = stepCount && !chat?.queueHeld ? (chat?.queue ?? []).filter(q => !delivered.has(q)) : [];
+        const stop = waiting.findIndex(q => !canSteer(q));
+        const steers = stop < 0 ? waiting : waiting.slice(0, stop);
+        if (steers.length) {
+          steers.forEach(q => delivered.add(q));
+          const added = steers.map((q): Message => ({ role: "user", followUpId: newId(), createdAt: Date.now(), content: q.text, quote: q.quote, attachments: q.attachments }));
+          const read = buildHistory(added, useTools);
+          payload.push(...read);
+          asked.push(...read);
+          updateConversation(convId, c => {
+            const queue = c.queue?.filter(q => !delivered.has(q));
+            return { ...c, queue: queue?.length ? queue : undefined, messages: [...c.messages.slice(0, -1), ...added, c.messages[c.messages.length - 1]] };
+          });
+        }
         progress("Thinking");
         roundPartial = "";
         let result: ChatResult;
@@ -4623,7 +4642,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <div key={`q${k}`} className="flex justify-end animate-fade-up">
                     <div className="max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--txt-dim)] [transform:translateZ(0)]">
                       <span className="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-[var(--txt-faint)]">
-                        {active.queueHeld ? active.queueHeld === "limit" ? "Paused at usage limit" : "Queue paused" : activeStreaming ? q.autoFixPr ? "Auto-fix will run after this turn" : "Queued until this turn finishes" : "Choose a connection to send this message"}
+                        {active.queueHeld ? active.queueHeld === "limit" ? "Paused at usage limit" : "Queue paused" : activeStreaming ? q.autoFixPr ? "Auto-fix will run after this turn" : !isLocalAgentUrl(settings.baseUrl) && canSteer(q) ? "Will be read after the current step" : "Queued until this turn finishes" : "Choose a connection to send this message"}
                         <span className="ml-auto flex items-center gap-2 whitespace-nowrap">
                           {active.queueHeld && !activeStreaming && k === 0 && !scheduled.some(x => x.convId === activeId && x.resume) && (
                             <button type="button" className="min-h-6 text-[var(--txt)] underline" onClick={() => updateConversation(activeId, c => ({ ...c, queueHeld: undefined }))}>Resume queue</button>
