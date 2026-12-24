@@ -359,7 +359,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
                       <button
                         ref={active ? activeTab : undefined}
                         aria-pressed={active}
-                        title={tab.url}
+                        title={tab.title ? `${tab.title} · ${tab.url}` : tab.url}
                         onClick={() => selectTab(tab.id)}
                         className="flex h-full min-w-0 items-center gap-1.5 pl-2 pr-1"
                       >

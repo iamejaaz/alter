@@ -56,7 +56,7 @@ export default function ProviderSwitch({ target, chat, history, text, files, rea
       {scheduled && <p className="mt-3">Switching cancels this chat’s automatic retry.</p>}
       <div className="mt-5 flex justify-end gap-2">
         <button onClick={cancel} className="rounded-lg px-3 py-2 hover:bg-[var(--panel)]">Cancel</button>
-        <button ref={main} onClick={confirm} className="rounded-lg bg-[var(--txt)] px-3 py-2 text-[var(--bg)]">{retry ? "Switch and retry" : "Switch connection"}</button>
+        <button ref={main} onClick={confirm} className="rounded-lg bg-indigo-600 px-3 py-2 font-medium text-white hover:bg-indigo-500">{retry ? "Switch and retry" : "Switch connection"}</button>
       </div>
     </dialog>
   );

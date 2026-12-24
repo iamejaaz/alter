@@ -60,7 +60,7 @@ export default function CommandPalette({ commands, onClose, chatsOnly, findInsid
             items[(i + (e.shiftKey ? -1 : 1) + items.length) % items.length]?.focus();
           }
         }}
-        className="flex max-h-[76vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-2xl shadow-black/40"
+        className="flex max-h-[76vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[var(--bd)] bg-[var(--modal)] shadow-2xl shadow-black/40"
         onClick={(e) => e.stopPropagation()}
       >
         <input

@@ -9,7 +9,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId, sameMemory } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
 import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, streamChat, testConnection } from "../lib/api";
-import { IconBlocks, IconChevronRight, IconClose, IconBookmark, IconClock, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
+import { IconGlobe, IconBlocks, IconChevronRight, IconClose, IconBookmark, IconClock, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
 import SkillsPage from "./SkillsPage";
 import SelectField from "./SelectField";
 import RoutinesPage from "./RoutinesPage";
@@ -318,7 +318,7 @@ const NAV: { heading: string; items: { id: SettingsTab; label: string; icon: Rea
     heading: "Agents",
     items: [
       { id: "support", label: "Support agent", icon: <IconLifebuoy /> },
-      { id: "extension", label: "Browser extension", icon: <IconPuzzle /> },
+      { id: "extension", label: "Browser extension", icon: <IconGlobe /> },
     ],
   },
   {

@@ -66,7 +66,7 @@ const assert = require("node:assert/strict");
     const chat = sidebar.getByText("Fix the login redirect", { exact: true });
     await project.waitFor();
     const resize = async (pane, x, width) => {
-      const grip = await pane.getByTitle("Drag to resize", { exact: true }).boundingBox();
+      const grip = await pane.getByTitle("Drag to resize. Double-click to reset.", { exact: true }).boundingBox();
       await page.mouse.move(grip.x + grip.width / 2, grip.y + 100);
       await page.mouse.down();
       await page.mouse.move(x, grip.y + 100);
@@ -75,7 +75,7 @@ const assert = require("node:assert/strict");
       assert.equal((await pane.boundingBox()).width, width);
     };
     const left = (await sidebar.boundingBox()).x;
-    const handle = sidebar.getByTitle("Drag to resize", { exact: true });
+    const handle = sidebar.getByTitle("Drag to resize. Double-click to reset.", { exact: true });
     const list = await sidebar.locator("nav").boundingBox();
     assert.ok(list.x + list.width <= (await handle.boundingBox()).x);
     await handle.click();

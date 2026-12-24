@@ -24,7 +24,7 @@ export function useSideWidth(key: string, initial: number, min: number, max: num
     "aria-valuemin": min,
     "aria-valuemax": max,
     "aria-valuetext": `${width} pixels preferred`,
-    title: "Drag to resize",
+    title: "Drag to resize. Double-click to reset.",
     onPointerDown: startDrag,
     onDoubleClick: () => save(initial),
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {

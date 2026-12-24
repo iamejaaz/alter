@@ -111,7 +111,7 @@ export default function ProjectsEditor({ projects, onChange, initialSelectedId }
         <textarea
           value={editing.instructions ?? ""}
           onChange={(e) => upsert({ ...editing, instructions: e.target.value || undefined })}
-          placeholder="This is the frappe monorepo. Prefer FrappeTestCase."
+          placeholder="This is the web app. Run the tests before you finish."
           className={`${field} h-32 resize-none leading-[1.5]`}
         />
       </Row>
