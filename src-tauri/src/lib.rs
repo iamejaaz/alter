@@ -805,9 +805,21 @@ struct Dictation {
     request: *mut objc2::runtime::AnyObject,
     task: *mut objc2::runtime::AnyObject,
     format: *mut objc2::runtime::AnyObject,
+    ended: bool,
 }
 #[cfg(target_os = "macos")]
 unsafe impl Send for Dictation {}
+#[cfg(target_os = "macos")]
+impl Drop for Dictation {
+    fn drop(&mut self) {
+        for object in [self.request, self.task, self.format] {
+            unsafe { objc2::ffi::objc_release(object) };
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+static RECOGNIZER: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
 
 #[cfg(target_os = "macos")]
 static DICTATION: std::sync::Mutex<Option<Dictation>> = std::sync::Mutex::new(None);
@@ -844,10 +856,17 @@ async fn dictation_start(app: tauri::AppHandle, sample_rate: f64) -> Result<(), 
         use objc2::{class, msg_send};
         use tauri::Emitter;
         unsafe {
-            if let Some(old) = DICTATION.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            if let Some(old) = DICTATION.lock().unwrap_or_else(|e| e.into_inner()).take().filter(|old| !old.ended) {
                 let _: () = msg_send![old.task, cancel];
             }
-            let recognizer: *mut AnyObject = msg_send![class!(SFSpeechRecognizer), new];
+            let recognizer = {
+                let mut shared = RECOGNIZER.lock().unwrap_or_else(|e| e.into_inner());
+                if *shared == 0 {
+                    let created: *mut AnyObject = msg_send![class!(SFSpeechRecognizer), new];
+                    *shared = created as usize;
+                }
+                *shared as *mut AnyObject
+            };
             if recognizer.is_null() {
                 return Err("Speech recognition is not available for this Mac's language.".into());
             }
@@ -870,8 +889,11 @@ async fn dictation_start(app: tauri::AppHandle, sample_rate: f64) -> Result<(), 
                     let _ = app.emit("alter://dictation", serde_json::json!({ "error": speech_text(desc), "final": true }));
                 }
             });
-            let task: *mut AnyObject = msg_send![recognizer, recognitionTaskWithRequest: request, resultHandler: &*handler];
-            *DICTATION.lock().unwrap_or_else(|e| e.into_inner()) = Some(Dictation { request, task, format });
+            let task = objc2::rc::autoreleasepool(|_| {
+                let task: *mut AnyObject = msg_send![recognizer, recognitionTaskWithRequest: request, resultHandler: &*handler];
+                objc2::ffi::objc_retain(task)
+            });
+            *DICTATION.lock().unwrap_or_else(|e| e.into_inner()) = Some(Dictation { request, task, format, ended: false });
         }
         Ok(())
     }
@@ -889,7 +911,7 @@ fn dictation_feed(samples: Vec<f32>) {
         use objc2::msg_send;
         use objc2::runtime::AnyObject;
         let guard = DICTATION.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(d) = guard.as_ref() else { return };
+        let Some(d) = guard.as_ref().filter(|d| !d.ended) else { return };
         if samples.is_empty() {
             return;
         }
@@ -905,6 +927,7 @@ fn dictation_feed(samples: Vec<f32>) {
             std::ptr::copy_nonoverlapping(samples.as_ptr(), *channels, samples.len());
             let _: () = msg_send![d.request, appendAudioPCMBuffer: buf];
         }
+        objc2::ffi::objc_release(buf);
     }
     #[cfg(not(target_os = "macos"))]
     let _ = samples;
@@ -915,10 +938,13 @@ fn dictation_stop(cancel: bool) {
     #[cfg(target_os = "macos")]
     unsafe {
         use objc2::msg_send;
-        if let Some(d) = DICTATION.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let mut session = DICTATION.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(d) = session.as_mut().filter(|d| !d.ended) {
             if cancel {
                 let _: () = msg_send![d.task, cancel];
+                *session = None;
             } else {
+                d.ended = true;
                 let _: () = msg_send![d.request, endAudio];
             }
         }
