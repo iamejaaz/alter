@@ -117,7 +117,7 @@ export default function CommandPalette({ commands, onClose, chatsOnly, findInsid
                   }`}
                 >
                   <span className="truncate">{c.label}</span>
-                  {c.hint && <span className="max-w-[45%] shrink-0 truncate text-[0.8125rem] text-[var(--txt-faint)]">{c.hint}</span>}
+                  {c.hint && <span className={`max-w-[45%] shrink-0 truncate text-[0.8125rem] ${i === idx ? "text-[var(--selected-dim)]" : "text-[var(--txt-faint)]"}`}>{c.hint}</span>}
                 </button>
               </div>
             );

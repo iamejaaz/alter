@@ -327,7 +327,9 @@ export default function Sidebar({
   const openChat = (id: string) => {
     onSelect(id);
   };
-  const renderChat = (c: Conversation, nested: boolean) => (
+  const renderChat = (c: Conversation, nested: boolean) => {
+    const dim = c.id === activeId ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]";
+    return (
     <div
       key={c.id}
       onContextMenu={(e) => {
@@ -391,7 +393,7 @@ export default function Sidebar({
               {c.title}
             </span>
             {c.snoozedUntil && (
-              <span className="block truncate text-xs text-[var(--txt-dim)]">
+              <span className={`block truncate text-xs ${dim}`}>
                 Until {new Date(c.snoozedUntil).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}
               </span>
             )}
@@ -400,7 +402,7 @@ export default function Sidebar({
                 {asks[c.id][0].questions ? "Waiting for your answer" : "Waiting for approval"}
               </span>
             ) : streamingIds.includes(c.id) && jobs[c.id] && (
-              <span className="flex gap-2 pb-1 text-xs leading-4 text-[var(--txt-dim)]" title={jobs[c.id].step}>
+              <span className={`flex gap-2 pb-1 text-xs leading-4 ${dim}`} title={jobs[c.id].step}>
                 <span className="min-w-0 flex-1 truncate">{jobs[c.id].step || "Thinking"}</span>
                 <span className="shrink-0 tabular-nums">{since(jobs[c.id].since)}</span>
               </span>
@@ -573,7 +575,8 @@ export default function Sidebar({
         </>
       )}
     </div>
-  );
+    );
+  };
 
   return (
     <aside style={hidden ? { display: "none" } : { width: listWidth }} aria-label="Chat sidebar" className="chat-list relative pr-2 min-w-[220px] flex flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
@@ -601,6 +604,7 @@ export default function Sidebar({
             {!routinesFolded && <div className="space-y-0.5">
               {routineRows.map(({ routine, runs }) => {
                 const activeHere = runs.some((x) => x.id === activeId);
+                const faint = activeHere ? "text-[var(--selected-dim)]" : "text-[var(--txt-faint)]";
                 const waiting = runs.some(needsInput);
                 const running = !waiting && runs.some((x) => streamingIds.includes(x.id));
                 return (
@@ -617,9 +621,9 @@ export default function Sidebar({
                     {/* A dot means running, nothing else — a permanent one would read
                         as "this is going" on a routine that is merely scheduled. */}
                     {running && <span className="mr-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt-dim)] animate-pulse" />}
-                    <span className={`flex-1 truncate ${routine.enabled ? "" : "text-[var(--txt-faint)]"}`}>{labels.get(routine.id) ?? routine.name}</span>
+                    <span className={`flex-1 truncate ${routine.enabled ? "" : faint}`}>{labels.get(routine.id) ?? routine.name}</span>
                     {waiting ? <span className="ml-1.5 shrink-0 text-xs font-medium text-[var(--txt)]">Needs input</span> : runs.length > 0 && (
-                      <span className="ml-1.5 flex shrink-0 items-center gap-1.5 text-xs text-[var(--txt-faint)]">
+                      <span className={`ml-1.5 flex shrink-0 items-center gap-1.5 text-xs ${faint}`}>
                         {runs.some((c) => c.unread && c.id !== activeId) && <span className="h-1.5 w-1.5 rounded-full bg-[var(--txt)]" title="New result" />}
                         {runs.length}
                       </span>

@@ -377,9 +377,11 @@ textarea.composer-text {
   --rail-width: 40px;
   --list-inset: 0.625rem;
   --selected-row: #45464b;
+  --selected-dim: #b8b8bb;
 }
 [data-theme="light"] .alter-shell {
   --selected-row: var(--panel-2);
+  --selected-dim: var(--txt-dim);
 }
 .navigation-rail {
   display: flex;

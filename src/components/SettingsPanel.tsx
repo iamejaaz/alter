@@ -1176,7 +1176,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                               <span className="flex items-center gap-2">
                                 <span className="truncate text-sm text-[var(--txt)]">{c.name}</span>
                                 {c.apiKey && <span className="shrink-0 text-xs text-[var(--txt-dim)]">{keyLocation(c.apiKey)}</span>}
-                                {on && <span className="shrink-0 rounded-md bg-[var(--panel-2)] px-1.5 py-px text-xs text-[var(--txt-dim)]">Default</span>}
+                                {on && <span className="shrink-0 rounded-md bg-[var(--panel-2)] px-1.5 py-px text-xs text-[var(--selected-dim)]">Default</span>}
                               </span>
                               <span className="mt-0.5 block truncate text-xs text-[var(--txt-dim)]" title={base && `${c.model} · ${base}`}>
                                 {isLocalAgentUrl(c.baseUrl)
