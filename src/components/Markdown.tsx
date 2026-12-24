@@ -38,6 +38,7 @@ function Block({ raw, links, heading, tail }: { raw: string; links: string; head
   const expanded = useRef<Set<number>>(new Set());
   const long = useRef<Set<number>>(new Set());
   const tableOffsets = useRef<number[]>([]);
+  const folds = useRef<Map<number, boolean>>(new Map());
 
   const html = useMemo(() => {
     const key = links + raw;
@@ -69,6 +70,10 @@ function Block({ raw, links, heading, tail }: { raw: string; links: string; head
       cell.classList.toggle("description-cell", text.length > 24);
       cell.classList.toggle("measurement", text.length <= 32 && /^[+−-]?[$€£₹]?[\d.,]+(?:\s?[a-zA-Z%µ]+)?$/.test(text));
     }
+    root.querySelectorAll("details").forEach((details, index) => {
+      details.open = folds.current.get(index) ?? details.open;
+      details.ontoggle = () => { folds.current.set(index, details.open); };
+    });
     const tables = root.querySelectorAll("table");
     tableOffsets.current.length = tables.length;
     tables.forEach((table, index) => {
