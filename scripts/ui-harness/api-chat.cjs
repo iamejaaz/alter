@@ -122,6 +122,15 @@ const scenarios = {
       const body = await evaluate(() => bodies[0]);
       assert.equal(body.tools, undefined);
       assert.match(body.messages[0].content, /You have no tools/);
+  "plan-without-tools": {
+    boot: `const s = JSON.parse(localStorage.getItem("alter.settings")); s.mode = "plan"; localStorage.setItem("alter.settings", JSON.stringify(s));`,
+    model: (n, m, body) => body.tools ? { error: 'HTTP 400 — {"error":{"message":"example/model does not support tools"}}' } : { text: "1. Add the page." },
+    async test({ send, until, page, evaluate }) {
+      await send("Plan a login page");
+      await page.getByText("Add the page.").first().waitFor();
+      assert.deepEqual(await evaluate(() => bodies.map(b => [!!b.tools, !!b.stream_options])), [[true, true], [false, true]]);
+    },
+  },
       assert.doesNotMatch(body.messages[0].content, /list_tree|USE THE TOOLS/);
     },
   },

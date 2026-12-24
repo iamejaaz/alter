@@ -393,7 +393,7 @@ export async function streamChat(
   cancelId = "default"
 ): Promise<ChatResult> {
   const url = settings.baseUrl.replace(/\/+$/, "") + "/chat/completions";
-  const tools = useTools ? toolsFor(settings.mode) : [];
+  let tools = useTools ? toolsFor(settings.mode) : [];
   const bodyFor = (effort: string | undefined, usage: boolean) =>
     JSON.stringify({
       model: settings.model,
@@ -502,6 +502,10 @@ export async function streamChat(
         const message = String(e);
         if (signal.aborted || full || toolCalls.length) throw e;
         if (settings.effort && !effortRejected && /reasoning[ _-]effort/i.test(message)) effortRejected = true;
+        else if (settings.mode === "plan" && tools.length && /HTTP 4(?:00|04|22)\b/.test(message) && /\btools?\b|function.call/i.test(message) && !tooLong.test(message)) {
+          tools = [];
+          messages = messages.flatMap(({ tool_calls, ...m }) => m.role === "tool" || !m.content ? [] : [m]);
+        }
         else if (usage && /HTTP 4(?:00|22)\b/.test(message) && !tooLong.test(message)) usage = false;
         else throw e;
       }
