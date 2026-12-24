@@ -187,12 +187,17 @@ function ruleScope(ask: ToolAsk, rule: Record<string, unknown>): string {
   if (rule.type !== "addRules") return "";
   if (ask.engine === "local") return LOCAL_SCOPE[ask.tool] ?? `every use of ${ask.tool} in this chat`;
   if (!Array.isArray(rule.rules)) return "";
-  return (rule.rules as { toolName?: string; ruleContent?: string }[]).map(({ toolName, ruleContent }) => {
+  const starts: string[] = [];
+  const others: string[] = [];
+  for (const { toolName, ruleContent } of rule.rules as { toolName?: string; ruleContent?: string }[]) {
     const command = toolName === "Bash" || toolName === "PowerShell";
-    if (!ruleContent) return command ? "every command" : `every use of ${toolName}`;
-    const prefix = ruleContent.match(/^(.+?)(?::| )\*$/)?.[1];
-    return command ? (prefix ? `commands that start with ${prefix}` : ruleContent) : `${toolName} ${ruleContent}`;
-  }).join(", ");
+    const prefix = command && ruleContent?.match(/^(.+?)(?::| )\*$/s)?.[1];
+    if (prefix) starts.push(prefix);
+    else if (!ruleContent) others.push(command ? "every command" : `every use of ${toolName}`);
+    else if (!command) others.push(`${toolName} ${ruleContent}`);
+    else others.push(ruleContent.trim() === str(ask.input.command).trim() ? "this exact command" : `exactly ${ruleContent}`);
+  }
+  return [...(starts.length ? [`commands that start with ${starts.join(" or ")}`] : []), ...others].join(", and ");
 }
 
 const primary = "min-h-8 rounded-md border border-transparent bg-[var(--txt)] px-2.5 py-1 text-[0.8125rem] font-medium text-[var(--bg)] disabled:opacity-50";
@@ -260,7 +265,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
       {!plan && d.detail && (
         <pre
           ref={detail}
-          className={`mt-1.5 ${allDetail ? "" : "max-h-40"} overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--bg)] px-2 py-1.5 text-[0.8125rem] text-[var(--txt-dim)] ${
+          className={`mt-1.5 ${allDetail ? "shrink-0" : cut ? "max-h-40 min-h-20" : "max-h-40 shrink-0"} overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--bg)] px-2 py-1.5 text-[0.8125rem] text-[var(--txt-dim)] ${
             d.mono ? "font-mono" : "font-sans"
           }`}
         >
@@ -286,6 +291,10 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
           onChange={(e) => setChanges(e.target.value)}
           className="mt-2 w-full shrink-0 resize-y rounded-md border border-[var(--bd)] bg-transparent px-2.5 py-1.5 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:border-[var(--txt-faint)] focus:outline-none" />
       )}
+      {changes === undefined && rules.map((s, k) => {
+        const scope = ruleScope(ask, s);
+        return scope && <p key={k} title={scope} className="mt-1.5 line-clamp-2 shrink-0 break-words text-xs text-[var(--txt-dim)]">{s.type === "addDirectories" ? "Allow this folder" : "Always allow"} covers {scope}.</p>;
+      })}
       <div className="sticky -bottom-2.5 -mb-2.5 flex flex-wrap items-center gap-1.5 bg-[var(--bg)] bg-[linear-gradient(var(--panel),var(--panel))] pb-2.5 pt-2">
         {changes !== undefined ? (
           <>
@@ -313,10 +322,6 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
         <button className={plain} title={hint(IS_MAC ? "⌫" : "Backspace")} onClick={() => onAnswer({ behavior: "deny", message: "The user denied this action." })}>
           {plan ? "Reject" : "Deny"}
         </button>
-        {rules.map((s, k) => {
-          const scope = ruleScope(ask, s);
-          return scope && <p key={k} className="w-full break-words text-xs text-[var(--txt-dim)]">{s.type === "addDirectories" ? "Allow this folder" : "Always allow"} covers {scope}.</p>;
-        })}
         </>}
       </div>
     </>
