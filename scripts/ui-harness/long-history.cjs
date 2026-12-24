@@ -104,7 +104,7 @@ const assert = require("node:assert/strict");
     assert.ok(Math.abs(scroll.drift) < 2);
     await viewport.evaluate(el => el.scrollTop = 0);
     const first = await rows.first().innerText();
-    const anchor = rows.filter({ hasText: first.trim().split("\n")[0] }).first();
+    const anchor = rows.filter({ hasText: first.split("\n").find(line => line.trim() && !/^(You|Alter)$/.test(line)) }).first();
     const top = (await anchor.boundingBox()).y;
     await page.getByRole("button", { name: "Show earlier messages" }).click();
     assert.ok(await rows.count() > 80);
