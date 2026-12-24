@@ -2101,6 +2101,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       });
       updateConversation(convId!, c => {
         if (c.queue?.length && outcome === "limited") c = { ...c, queueHeld: "limit" };
+        if (c.queue?.length && !c.queue[0].autoFixPr && outcome === "failed" && !isLocalAgentUrl(settings.baseUrl)) c = { ...c, queueHeld: "stopped" };
         if (c.queueHeld === "limit" && outcome === "finished") c = { ...c, queueHeld: undefined };
         const snapshot = c.taskSnapshot;
         if (!snapshot?.tasks.some(t => t.status === "running")) return c;
