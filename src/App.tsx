@@ -2969,7 +2969,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (dir) {
         setFolder(dir);
         localStorage.setItem("alter.folder", dir);
-        if (active) updateConversation(active.id, (c) => ({ ...c, folder: dir, worktree: undefined }));
+        if (active) updateConversation(active.id, (c) => ({ ...c, folder: dir, worktree: undefined, claudeSessionId: c.folder === dir && !c.worktree ? c.claudeSessionId : undefined }));
       }
     } catch {
       setError("Folder picker is only available in the desktop app (npm run dev).");
@@ -2977,7 +2977,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const clearFolder = () => {
-    if (active) updateConversation(active.id, (c) => ({ ...c, folder: undefined, worktree: undefined }));
+    if (active) updateConversation(active.id, (c) => ({ ...c, folder: undefined, worktree: undefined, claudeSessionId: c.folder || c.worktree ? undefined : c.claudeSessionId }));
     setFolder(null);
     localStorage.removeItem("alter.folder");
   };
