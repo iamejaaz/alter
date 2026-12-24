@@ -304,7 +304,7 @@ export const splitFacts = (summary: string) => {
     facts: parts.flatMap(([list]) => list.split("\n")).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(Boolean) };
 };
 
-const wordsOf = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu));
+const wordsOf = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu));
 
 export function keepFacts(facts: string[], messages: Message[], room = 20000): string[] {
   const kept = (messages.filter(m => m.summary).pop()?.facts ?? []).map(fact => ({ fact, words: wordsOf(fact) }));
@@ -374,7 +374,7 @@ const staleNote = "These lines are in step order, and the oldest ones may be out
 const shapeOf = (line: string) => line.trim().replace(/\w*\d\w*/g, "0");
 
 export function searchChat(messages: Message[], query: string): string {
-  const terms = [...new Set(`${query} ${query.replace(/([a-z\d])([A-Z])/g, "$1 $2")}`.toLowerCase().match(/[\p{L}\p{N}_.-]{2,}/gu))];
+  const terms = [...new Set(`${query} ${query.replace(/([a-z\d])([A-Z])/g, "$1 $2")}`.toLowerCase().match(/[\p{L}\p{M}\p{N}_.-]{2,}/gu)?.flatMap(term => [...term.matchAll(/(?=([\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]{2}))/gu)].map(pair => pair[1]).concat(term)))];
   const asked = messages.map(m => m.role).lastIndexOf("user");
   const lines = messages.flatMap((m, step) => {
     if (step === asked || m.summary || m.peer || m.sentTo || m.peerPrompt || m.hidden) return [];
