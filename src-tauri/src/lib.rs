@@ -689,7 +689,11 @@ async fn stream_chat(
             Some(c) => c,
             None => break,
         };
-        let bytes = chunk.map_err(|e| e.to_string())?;
+        let bytes = match chunk {
+            Ok(bytes) => bytes,
+            Err(_) if closing.is_some() => break,
+            Err(e) => return Err(e.to_string()),
+        };
         let previous_len = buffer.len();
         buffer.extend_from_slice(&bytes);
         let mut start = 0;
