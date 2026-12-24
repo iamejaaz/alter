@@ -3184,8 +3184,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const switchConnection = (id: string, retry?: Message) => {
     const conn = connections.find(c => c.id === id);
     if (!conn) return;
-    if (active && usageConnection && isLocalAgentUrl(usageConnection.baseUrl) && isLocalAgentUrl(conn.baseUrl) &&
-        isCodexUrl(conn.baseUrl) !== isCodexUrl(usageConnection.baseUrl)) {
+    const kind = (c: typeof conn) => isCodexUrl(c.baseUrl) ? "codex" : isClaudeCodeUrl(c.baseUrl) ? "claude" : c.baseUrl;
+    if (active && usageConnection && kind(conn) !== kind(usageConnection) &&
+        active.messages.some(m => m.role === "user" && !m.hidden)) {
       setPendingSwitch({ chat: active.id, id, retry });
       return;
     }
