@@ -7,7 +7,11 @@ fn home() -> PathBuf {
 
 fn shell_path() -> Option<String> {
     let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/zsh".into());
-    let mut child = Command::new(&shell)
+    printed_path(&mut Command::new(&shell))
+}
+
+fn printed_path(shell: &mut Command) -> Option<String> {
+    let mut child = shell
         .args(["-ilc", "printf '__ALTER_PATH__%s__ALTER_PATH__' \"$PATH\""])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -15,23 +19,39 @@ fn shell_path() -> Option<String> {
         .spawn()
         .ok()?;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(50)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
+    let mut pipe = child.stdout.take()?;
+    let (found, path) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        use std::io::Read;
+        let (mut out, mut chunk) = (Vec::new(), [0; 4096]);
+        while let Ok(n @ 1..) = pipe.read(&mut chunk) {
+            out.extend_from_slice(&chunk[..n]);
+            let text = String::from_utf8_lossy(&out);
+            let mut parts = text.split("__ALTER_PATH__");
+            if let (Some(_), Some(path), Some(_)) = (parts.next(), parts.next(), parts.next()) {
+                let _ = found.send(path.to_string());
+                return;
             }
         }
+    });
+    let path = path.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())).ok();
+    while matches!(child.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    let mut out = String::new();
-    use std::io::Read;
-    child.stdout.take()?.read_to_string(&mut out).ok()?;
-    let start = out.find("__ALTER_PATH__")? + "__ALTER_PATH__".len();
-    let end = out[start..].find("__ALTER_PATH__")? + start;
-    Some(out[start..end].to_string())
+    let _ = child.kill();
+    let _ = child.wait();
+    path
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn shell_path_does_not_wait_for_a_background_job() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(home.path().join(".zshrc"), "sleep 8 &\n").unwrap();
+    let started = std::time::Instant::now();
+    let path = printed_path(Command::new("/bin/zsh").env("ZDOTDIR", home.path()));
+    assert!(path.is_some_and(|path| path.contains("/bin")));
+    assert!(started.elapsed() < std::time::Duration::from_secs(4));
 }
 
 #[cfg(unix)]
