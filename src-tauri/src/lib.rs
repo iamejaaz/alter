@@ -3416,8 +3416,8 @@ async fn fetched_pages_report_the_address_they_ended_on() {
 async fn fetch_url(url: String) -> Result<String, String> {
     let client = http_builder().redirect(reqwest::redirect::Policy::none()).build().map_err(|e| e.to_string())?;
     let mut target = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
-    let local = local_host(&target).await;
     let page = async {
+        let local = local_host(&target).await;
         for _ in 0..=10 {
             let resp = client.get(target.clone()).send().await.map_err(|e| e.to_string())?;
             let next = resp.status().is_redirection().then(|| resp.headers().get(reqwest::header::LOCATION)).flatten()
