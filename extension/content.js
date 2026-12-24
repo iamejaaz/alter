@@ -1235,7 +1235,8 @@ function renderPostPreview(text, suggested) {
     const bot = foot.querySelector("#alter-post-bot");
     if (bot) {
       bot.disabled = !threads && (!!sentBy || (empty && sent.size > 0));
-      bot.textContent = bot.disabled ? `Sent to ${botLogin}` : `Post as ${botLogin}`;
+      const byBot = sentBy === "bot" || [...d.replies, ...d.resolve].some((x) => sent.has(threadKey(x)));
+      bot.textContent = bot.disabled && byBot ? `Sent to ${botLogin}` : `Post as ${botLogin}`;
     }
     btn("approve").classList.toggle("alter-primary", !asks && !empty && !sentBy);
     btn("request_changes").classList.toggle("alter-primary", asks && !sentBy);
