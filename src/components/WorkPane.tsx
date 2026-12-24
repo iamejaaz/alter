@@ -65,6 +65,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
     if (next && cwd) openProjects.set(chatKey, { ...next, cwd });
     else openProjects.delete(chatKey);
     if (next) opened.current = next.file ?? "";
+    else opened.current ??= project?.file ?? "";
     showProject(next);
   };
   const [files, setFiles] = useState<string[]>([]);
