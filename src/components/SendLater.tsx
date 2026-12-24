@@ -27,28 +27,31 @@ export function WhenPicker({ onPick }: { onPick: (at: number) => void }) {
   const soon = new Date(Date.now() + 60 * 60_000);
   const [day, setDay] = useState(soon.getDate() === new Date().getDate() ? 0 : 1);
   const [time, setTime] = useState(`${pad(soon.getHours())}:${pad(soon.getMinutes())}`);
-  const now = Date.now();
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  tomorrow.setHours(9, 0, 0, 0);
+  const [, refresh] = useState(0);
   const presets = [
-    { label: "In 30 minutes", at: now + 30 * 60_000 },
-    { label: "In 1 hour", at: now + 60 * 60_000 },
-    { label: "Tomorrow morning", at: tomorrow.getTime() },
+    { label: "In 30 minutes", at: () => Date.now() + 30 * 60_000 },
+    { label: "In 1 hour", at: () => Date.now() + 60 * 60_000 },
+    { label: "Tomorrow morning", at: () => dayStart(1).setHours(9, 0, 0, 0) },
   ];
   const [h, m] = time.split(":").map(Number);
-  const customAt = time ? dayStart(day).setHours(h, m, 0, 0) : NaN;
-  const valid = customAt > now;
+  const custom = () => (time ? dayStart(day).setHours(h, m, 0, 0) : NaN);
+  const customAt = custom();
+  const valid = customAt > Date.now();
+  const pickCustom = () => {
+    const at = custom();
+    if (at > Date.now()) onPick(at);
+    else refresh(n => n + 1);
+  };
   return (
         <div className="border-t border-[var(--bd-soft)] text-sm">
           {presets.map((p) => (
             <button
               key={p.label}
-              onClick={() => onPick(p.at)}
+              onClick={() => onPick(p.at())}
               className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-2.5 py-1 text-left text-[var(--txt)] hover:bg-[var(--panel-2)]"
             >
               <span className="whitespace-nowrap">{p.label}</span>
-              <span className="shrink-0 whitespace-nowrap text-xs text-[var(--txt-faint)]">{whenLabel(p.at)}</span>
+              <span className="shrink-0 whitespace-nowrap text-xs text-[var(--txt-faint)]">{whenLabel(p.at())}</span>
             </button>
           ))}
           <div className="border-t border-[var(--bd-soft)] px-2.5 pt-2 pb-1">
@@ -64,7 +67,7 @@ export function WhenPicker({ onPick }: { onPick: (at: number) => void }) {
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && valid) {
                     e.preventDefault();
-                    onPick(customAt);
+                    pickCustom();
                   }
                 }}
                 aria-label="Time"
@@ -72,7 +75,7 @@ export function WhenPicker({ onPick }: { onPick: (at: number) => void }) {
               />
             </div>
             <button
-              onClick={() => onPick(customAt)}
+              onClick={pickCustom}
               disabled={!valid}
               className="mt-2 w-full rounded-lg border border-[var(--bd)] px-2.5 py-1 text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40"
             >

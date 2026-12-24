@@ -26,11 +26,19 @@ if "alter.settings" in storage:
     settings["apiKey"] = "sk-harness" if settings.get("apiKey") else ""
     for c in settings.get("connections", []):
         c["apiKey"] = "sk-harness" if c.get("apiKey") else ""
+    for key in ("mariadbRootPassword", "frappeApiKey", "frappeApiSecret"):
+        settings.pop(key, None)
+    for c in settings.get("connectors", []):
+        c.pop("headers", None)
+        c.pop("env", None)
     storage["alter.settings"] = json.dumps(settings)
 storage.pop("alter.localAllowed", None)
 
 out = os.path.join(here, "data")
-os.makedirs(out, exist_ok=True)
-json.dump(chats, open(os.path.join(out, "chats.json"), "w"))
-json.dump(storage, open(os.path.join(out, "storage.json"), "w"))
-print(f"Exported {len(chats)} chats and {len(storage)} settings keys to {out} (API keys replaced).")
+os.makedirs(out, mode=0o700, exist_ok=True)
+for name, data in (("chats.json", chats), ("storage.json", storage)):
+    path = os.path.join(out, name)
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        os.chmod(path, 0o600)
+        json.dump(data, f)
+print(f"Exported {len(chats)} chats and {len(storage)} settings keys to {out} (API keys replaced, other saved secrets removed).")

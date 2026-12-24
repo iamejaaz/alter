@@ -818,7 +818,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
     conns[0].baseUrl === DEFAULT_SETTINGS.baseUrl && conns[0].model === DEFAULT_SETTINGS.model);
   const syncedConnections = () =>
     conns.map((c) =>
-      c.id === currentId ? { ...c, baseUrl: draft.baseUrl, apiKey: draft.apiKey, model: draft.model } : c
+      c.id === currentId ? { ...c, baseUrl: draft.baseUrl, apiKey: draft.apiKey } : c
     );
 
   const makeDefault = (id: string) => {
@@ -900,10 +900,11 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
     const synced = syncedConnections();
     const next = firstSetup ? [conn] : form.isNew ? [...synced, conn] : synced.map((c) => (c.id === conn.id ? { ...c, ...conn } : c));
     const top = firstSetup || conn.id === currentId ? conn : null;
+    const sameModel = !firstSetup && form.model === conns.find((c) => c.id === conn.id)?.model;
     const saved = persistConnections({
       ...draft,
       connections: next,
-      ...(top ? { activeConnectionId: top.id, baseUrl: top.baseUrl, apiKey: top.apiKey, model: top.model } : {}),
+      ...(top ? { activeConnectionId: top.id, baseUrl: top.baseUrl, apiKey: top.apiKey, model: sameModel ? draft.model : top.model } : {}),
       ...(firstSetup ? { defaultConnectionId: conn.id } : {}),
     }, firstSetup && (!form.local || !!form.claudeApi));
     if (!saved && created) void discardKey(created);
@@ -918,7 +919,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
       ...draft, connections: remaining,
       defaultConnectionId: id === activeId ? next?.id : draft.defaultConnectionId,
       ...(id === currentId || !remaining.length ? {
-        activeConnectionId: next?.id, baseUrl: next?.baseUrl ?? "", apiKey: next?.apiKey ?? "", model: next?.model ?? "",
+        activeConnectionId: next?.id, baseUrl: next?.baseUrl ?? "", apiKey: next?.apiKey ?? "", model: replacement?.id === id ? draft.model : next?.model ?? "",
       } : {}),
     });
   };

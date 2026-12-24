@@ -4145,7 +4145,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       )}
                       {m.content ? (
                         <>
-                          <Markdown key={activeId} text={m.content} />
+                          <Markdown key={activeId} text={m.content} live={activeStreaming && i === active.messages.length - 1} />
                           {!(activeStreaming && i === active.messages.length - 1) && (
                             <MediaStrip text={m.content} base={active.folder || undefined} onPreview={setPreview} />
                           )}

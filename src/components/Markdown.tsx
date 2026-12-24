@@ -22,7 +22,7 @@ function measureLater(read: () => () => void) {
   requestAnimationFrame(() => measures.splice(0).map(run => run()).forEach(write => write()));
 }
 
-function Block({ raw, links, heading }: { raw: string; links: string; heading: boolean }) {
+function Block({ raw, links, heading, tail }: { raw: string; links: string; heading: boolean; tail: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const expanded = useRef<Set<number>>(new Set());
   const long = useRef<Set<number>>(new Set());
@@ -37,14 +37,15 @@ function Block({ raw, links, heading }: { raw: string; links: string; heading: b
     const tokens = lexer.lex(raw);
     const clean = DOMPurify.sanitize(marked.parser(tokens), {
       USE_PROFILES: { html: true },
-      FORBID_TAGS: ["style", "form", "button", "input", "select", "textarea", "dialog", "base", "link", "meta"],
-      FORBID_ATTR: ["style", "autofocus", "contenteditable", "popover", "tabindex"],
+      FORBID_TAGS: ["style", "form", "button", "input", "select", "textarea", "dialog", "base", "link", "meta", "map", "area"],
+      FORBID_ATTR: ["style", "autofocus", "contenteditable", "popover", "tabindex", "usemap"],
       ALLOW_DATA_ATTR: false,
     });
+    if (tail) return clean;
     if (parsed.size >= 4000) parsed.delete(parsed.keys().next().value!);
     parsed.set(key, clean);
     return clean;
-  }, [raw, links]);
+  }, [raw, links, tail]);
 
   useLayoutEffect(() => {
     const root = ref.current;
@@ -149,15 +150,26 @@ function Block({ raw, links, heading }: { raw: string; links: string; heading: b
 }
 
 const MemoBlock = memo(Block);
+const opening = /<details[\s>]/gi;
+const closing = /<\/details\s*>/gi;
+const detailsCount = (raw: string, tag: RegExp) => raw.replace(/<!--[\s\S]*?-->/g, "").match(tag)?.length ?? 0;
 
-function Markdown({ text }: { text: string }) {
+function Markdown({ text, live }: { text: string; live?: boolean }) {
   const { blocks, links } = useMemo(() => {
     const tokens = marked.lexer(text);
-    return { blocks: tokens.filter(token => token.type !== "space" && token.type !== "def"), links: JSON.stringify(tokens.links) };
+    const blocks: { raw: string; heading: boolean }[] = [];
+    let depth = 0;
+    for (const token of tokens) {
+      if (depth) blocks[blocks.length - 1].raw += token.raw;
+      else if (token.type !== "space" && token.type !== "def") blocks.push({ raw: token.raw, heading: token.type === "heading" });
+      else continue;
+      if (token.type === "html" || (depth && token.type !== "code")) depth = Math.max(0, depth + detailsCount(token.raw, opening) - detailsCount(token.raw, closing));
+    }
+    return { blocks, links: JSON.stringify(tokens.links) };
   }, [text]);
   return (
     <div className="prose-alter [&_pre]:text-[length:var(--type-meta)] [&_pre]:leading-[1.55] break-words [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-[var(--code-bg)] [&_pre]:p-3 [&_code]:font-mono [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-[var(--input)] [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-px [&_:not(pre)>code]:text-[0.86em] [&_a]:text-[var(--link)] [&_a]:underline [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:list-decimal [&_ol]:pl-6 [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:text-[1.0625rem] [&_h2]:font-semibold [&_h3]:text-[1rem] [&_h3]:font-semibold [&_table]:block [&_table]:overflow-x-auto [&_th]:border [&_th]:border-[var(--bd)] [&_th]:px-2 [&_th]:py-1 [&_td]:border [&_td]:border-[var(--bd)] [&_td]:px-2 [&_td]:py-1 [&_blockquote]:border-l-2 [&_blockquote]:border-[var(--bd)] [&_blockquote]:pl-3 [&_blockquote]:text-[var(--txt-dim)] [&_details]:my-2 [&_details]:rounded-lg [&_details]:border [&_details]:border-[var(--bd)] [&_details]:bg-[var(--panel)] [&_summary]:cursor-pointer [&_summary]:select-none [&_summary]:px-3 [&_summary]:py-1.5 [&_summary]:text-[0.8125rem] [&_summary]:text-[var(--txt-dim)] [&_summary]:marker:text-[var(--txt-faint)] [&_details[open]>summary]:border-b [&_details[open]>summary]:border-[var(--bd)] [&_details[open]>summary]:text-[var(--txt)] [&_details>*:not(summary)]:px-3 [&_details>*:not(summary)]:py-1">
-      {blocks.map((token, index) => <MemoBlock key={index} raw={token.raw} links={links} heading={token.type === "heading"} />)}
+      {blocks.map((block, index) => <MemoBlock key={index} raw={block.raw} links={links} heading={block.heading} tail={!!live && index === blocks.length - 1} />)}
     </div>
   );
 }
