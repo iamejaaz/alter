@@ -478,18 +478,45 @@ fn toml_str(s: &str) -> String {
 
 pub const BRIDGE_TOKEN_ENV: &str = "ALTER_BRIDGE_TOKEN";
 
+fn codex_key(name: &str) -> String {
+    name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
+}
+
+fn header_vars(key: &str, server: &serde_json::Value) -> Vec<(String, String, String)> {
+    let Some(url) = server["url"].as_str() else { return Vec::new() };
+    if url.starts_with(&format!("http://127.0.0.1:{}/", crate::bridge::BRIDGE_PORT)) {
+        return Vec::new();
+    }
+    let prefix = key.to_uppercase().replace('-', "_");
+    server["headers"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(header, value)| Some((header, value.as_str()?)))
+        .enumerate()
+        .map(|(at, (header, value))| (header.clone(), format!("ALTER_MCP_{prefix}_{at}"), value.to_string()))
+        .collect()
+}
+
+pub fn codex_env(mcp: &Option<serde_json::Value>) -> Vec<(String, String)> {
+    let Some(map) = mcp.as_ref().and_then(|m| m.as_object()) else { return Vec::new() };
+    map.iter().flat_map(|(name, s)| header_vars(&codex_key(name), s)).map(|(_, var, value)| (var, value)).collect()
+}
+
 pub fn codex_overrides(mcp: &Option<serde_json::Value>) -> Vec<String> {
     let mut out = Vec::new();
     let Some(map) = mcp.as_ref().and_then(|m| m.as_object()) else { return out };
     for (name, s) in map {
-        let key: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+        let key = codex_key(name);
         if let Some(url) = s["url"].as_str() {
             out.push(format!("mcp_servers.{key}.url={}", toml_str(url)));
             if url.starts_with(&format!("http://127.0.0.1:{}/", crate::bridge::BRIDGE_PORT)) {
                 out.push(format!("mcp_servers.{key}.bearer_token_env_var={}", toml_str(BRIDGE_TOKEN_ENV)));
-            } else if let Some(headers) = s["headers"].as_object().filter(|h| !h.is_empty()) {
-                let pairs: Vec<String> = headers.iter().filter_map(|(k, v)| v.as_str().map(|v| format!("{}={}", toml_str(k), toml_str(v)))).collect();
-                out.push(format!("mcp_servers.{key}.http_headers={{{}}}", pairs.join(",")));
+            } else {
+                let pairs: Vec<String> = header_vars(&key, s).iter().map(|(header, var, _)| format!("{}={}", toml_str(header), toml_str(var))).collect();
+                if !pairs.is_empty() {
+                    out.push(format!("mcp_servers.{key}.env_http_headers={{{}}}", pairs.join(",")));
+                }
             }
             continue;
         }
@@ -526,6 +553,15 @@ fn local_media_path(raw: &str, base: Option<&str>, media: Option<PathBuf>) -> Op
 #[cfg(test)]
 mod media_tests {
     use super::*;
+
+    #[test]
+    fn codex_gets_connector_headers_by_variable_name() {
+        let mcp = Some(serde_json::json!({ "my docs": { "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer placeholder", "X-Team": "docs" } } }));
+        let overrides = codex_overrides(&mcp).join("\n");
+        assert!(overrides.contains(r#"mcp_servers.my_docs.env_http_headers={"Authorization"="ALTER_MCP_MY_DOCS_0","X-Team"="ALTER_MCP_MY_DOCS_1"}"#), "{overrides}");
+        assert!(!overrides.contains("placeholder"));
+        assert_eq!(codex_env(&mcp), vec![("ALTER_MCP_MY_DOCS_0".to_string(), "Bearer placeholder".to_string()), ("ALTER_MCP_MY_DOCS_1".to_string(), "docs".to_string())]);
+    }
 
     #[test]
     fn control_port_listeners_are_read_with_their_user() {
