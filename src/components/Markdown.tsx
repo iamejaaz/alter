@@ -37,8 +37,8 @@ function Block({ raw, links, heading }: { raw: string; links: string; heading: b
     const tokens = lexer.lex(raw);
     const clean = DOMPurify.sanitize(marked.parser(tokens), {
       USE_PROFILES: { html: true },
-      FORBID_TAGS: ["style", "form", "button", "input", "select", "textarea", "dialog", "base", "link", "meta"],
-      FORBID_ATTR: ["style", "autofocus", "contenteditable", "popover", "tabindex"],
+      FORBID_TAGS: ["style", "form", "button", "input", "select", "textarea", "dialog", "base", "link", "meta", "map", "area"],
+      FORBID_ATTR: ["style", "autofocus", "contenteditable", "popover", "tabindex", "usemap"],
       ALLOW_DATA_ATTR: false,
     });
     if (parsed.size >= 4000) parsed.delete(parsed.keys().next().value!);
