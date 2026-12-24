@@ -1369,6 +1369,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         .find(Boolean)
         ?.replace(/^["'“]|["'”]$/g, "")
         .slice(0, 120);
+      const now = convsRef.current.find((c) => c.id === cid);
+      if (abortsRef.current[cid] || now?.messages.length !== conv.messages.length) return;
       if (hint && !/^none\.?$/i.test(hint)) setNextHints((h) => ({ ...h, [cid]: hint }));
     } catch {
       /* a suggestion is optional */
