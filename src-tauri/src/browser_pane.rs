@@ -340,8 +340,14 @@ pub async fn pane_click(state: tauri::State<'_, PaneState>, target: String, x: f
 
 #[tauri::command]
 pub async fn pane_type(state: tauri::State<'_, PaneState>, target: String, text: String) -> Result<(), String> {
+    if text.chars().count() > 200_000 {
+        return Err("You can paste up to 200,000 characters into the page at once.".into());
+    }
     blocking(state.inner(), move |state| {
-        let r = tab(state, &target).and_then(|t| t.type_str(&text).map(|_| ()).map_err(|e| e.to_string()));
+        let r = tab(state, &target).and_then(|t| {
+            let typed = if text.chars().nth(1).is_some() { t.send_character(&text) } else { t.type_str(&text) };
+            typed.map(|_| ()).map_err(|e| e.to_string())
+        });
         drop_on_error(state, r)
     }).await
 }
@@ -457,7 +463,8 @@ mod tests {
         let tab = browser.new_tab().unwrap();
         tab.evaluate(r#"document.body.innerHTML = '<input><button onclick="document.title=document.querySelector(\'input\').value">Save</button><div style="height:100px;overflow:auto"><p style="height:900px">Items</p></div><main style="height:3000px">Page</main>'"#, false).unwrap();
         tab.wait_for_element("input").unwrap().click().unwrap();
-        tab.type_str("Alter").unwrap();
+        tab.type_str("A").unwrap();
+        tab.send_character("lter").unwrap();
         tab.find_element("button").unwrap().click().unwrap();
         assert_eq!(tab.get_title().unwrap(), "Alter");
         for (y, expression) in [(80., "document.querySelector('div').scrollTop"), (210., "scrollY")] {
