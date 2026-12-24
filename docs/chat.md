@@ -22,7 +22,7 @@ When the provider reports that its session is nearly full, Alter can start a fre
 
 The composer grows as you type, up to 200 pixels. You can keep typing after a file path without opening the command menu.
 
-Unsent text is saved on this device and comes back after a reload or restart, including new chat drafts for each project. If you were editing an earlier message, your original draft comes back. Files and quotes stay in memory only. Switch back to restore your text and files. If projects share a name, the project menu and **Move to project** show the folder too. Editing a project's folder updates a new chat started from its **+** button. Existing chats keep their own working folders.
+Unsent text is saved on this device and comes back after a reload or restart, including new chat drafts for each project. **New chat** started from a project chat brings along a draft that has no project yet, unless that project already has its own draft. If you were editing an earlier message, your original draft comes back. Files and quotes stay in memory only. Switch back to restore your text and files. If projects share a name, the project menu and **Move to project** show the folder too. Editing a project's folder updates a new chat started from its **+** button. Existing chats keep their own working folders.
 
 When you send a follow-up during a Claude or Codex run, Alter starts saving it immediately. If the window reloads before the agent confirms receipt, Alter checks the original run for confirmation and avoids sending the same instruction twice.
 

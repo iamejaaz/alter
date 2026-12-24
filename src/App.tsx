@@ -478,6 +478,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [composerFocus, focusComposer] = useReducer((n: number) => n + 1, 0);
   const startChat = () => {
     const projectId = active ? sidebarProject(active, projects)?.id ?? null : draftProjectId;
+    const drafts = draftsRef.current;
+    const hasDraft = (d?: Draft) => !!d && (!!d.input.trim() || !!d.attachments.length || !!d.quote);
+    if (active && projectId && hasDraft(drafts["new:"]) && !hasDraft(drafts[`new:${projectId}`])) {
+      drafts[`new:${projectId}`] = drafts["new:"];
+      delete drafts["new:"];
+    }
     openChat(null);
     focusComposer();
     setDraftProjectId(projectId);
