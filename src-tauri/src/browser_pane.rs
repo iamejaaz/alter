@@ -161,11 +161,21 @@ fn fit_page(tab: &Tab, width: Option<f64>, height: Option<f64>, scale: Option<f6
     if w < 200.0 || h < 200.0 || ((cw - w).abs() < 2.0 && (ch - h).abs() < 2.0) {
         return Ok(size);
     }
-    set_size(tab, w, h, scale)?;
+    {
+        let _sizing = SIZING.lock().unwrap_or_else(|e| e.into_inner());
+        set_size(tab, w, h, scale)?;
+    }
     Ok(page_size(tab))
 }
 
+static SIZING: Mutex<()> = Mutex::new(());
+
 fn set_size(tab: &Tab, w: f64, h: f64, scale: Option<f64>) -> Result<(), String> {
+    if let Some(answer) = crate::pane_link::call(tab.get_target_id(), "Emulation.setDeviceMetricsOverride", serde_json::json!({
+        "width": w as u32, "height": h as u32, "deviceScaleFactor": scale.unwrap_or(1.0).clamp(1.0, 2.0), "mobile": false,
+    })) {
+        return answer.map(|_| ());
+    }
     tab.call_method(Emulation::SetDeviceMetricsOverride {
         width: w as u32,
         height: h as u32,
@@ -236,20 +246,32 @@ pub async fn pane_stream(
     frames: tauri::ipc::Channel<String>,
 ) -> Result<(u64, Vec<f64>), String> {
     blocking(state.inner(), move |state| {
-        let r = tab(state, &target).and_then(|t| {
-            t.bring_to_front().map_err(|e| e.to_string())?;
-            if width >= 200.0 && height >= 200.0 {
-                set_size(&t, width.round(), height.round(), scale)?;
-            }
-            let size = page_size(&t);
-            let scale = scale.unwrap_or(1.0).clamp(1.0, 2.0);
-            let id = crate::pane_link::start(crate::agent_browser::CDP_PORT, &target, (width * scale) as u32, (height * scale) as u32, move |frame| {
-                let _ = frames.send(frame);
-            })?;
-            Ok((id, size))
-        });
+        let r = tab(state, &target).and_then(|t| stream(&t, crate::agent_browser::CDP_PORT, width, height, scale, move |frame| {
+            let _ = frames.send(frame);
+        }));
         drop_on_error(state, r)
     }).await
+}
+
+fn stream(tab: &Tab, port: u16, width: f64, height: f64, scale: Option<f64>, frame: impl Fn(String) + Send + 'static) -> Result<(u64, Vec<f64>), String> {
+    let target = tab.get_target_id();
+    tab.bring_to_front().map_err(|e| e.to_string())?;
+    let id = {
+        let _sizing = SIZING.lock().unwrap_or_else(|e| e.into_inner());
+        if !crate::pane_link::live(target) {
+            tab.call_method(Emulation::ClearDeviceMetricsOverride(None)).map_err(|e| e.to_string())?;
+        }
+        let id = crate::pane_link::start(port, target, frame)?;
+        if width >= 200.0 && height >= 200.0 {
+            set_size(tab, width.round(), height.round(), scale).inspect_err(|_| crate::pane_link::stop(Some(id)))?;
+        }
+        id
+    };
+    let scale = scale.unwrap_or(1.0).clamp(1.0, 2.0);
+    crate::pane_link::send(target, "Page.startScreencast", serde_json::json!({
+        "format": "jpeg", "quality": 80, "maxWidth": (width * scale) as u32, "maxHeight": (height * scale) as u32,
+    }));
+    Ok((id, page_size(tab)))
 }
 
 #[tauri::command]
@@ -487,10 +509,18 @@ mod tests {
         let frames = Arc::new(Mutex::new(0));
         let seen = frames.clone();
         let port = browser.get_ws_url().split(':').nth(2).and_then(|rest| rest.split('/').next()).unwrap().parse().unwrap();
-        let id = crate::pane_link::start(port, tab.get_target_id(), 1000, 1400, move |frame| {
+        let earlier = Browser::connect(browser.get_ws_url()).unwrap();
+        fit_page(&find_tab(&earlier, tab.get_target_id()).unwrap(), Some(400.), Some(600.), None).unwrap();
+        let (first, _) = stream(&find_tab(&earlier, tab.get_target_id()).unwrap(), port, 420., 700., None, |_| {}).unwrap();
+        drop(earlier);
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(page_size(&tab), vec![420., 700.]);
+        let (id, size) = stream(&tab, port, 500., 700., Some(2.), move |frame| {
             assert!(!frame.is_empty());
             *seen.lock().unwrap() += 1;
         }).unwrap();
+        assert!(id > first);
+        assert_eq!(size, vec![500., 700.]);
         mouse(&tab, "move", 2., 15., 0, 0).unwrap();
         mouse(&tab, "down", 2., 15., 1, 1).unwrap();
         mouse(&tab, "move", 80., 15., 1, 0).unwrap();
