@@ -16,7 +16,13 @@ export default defineConfig({
     {
       name: "alter-ui-harness",
       configureServer(server) {
-        server.middlewares.use("/@harness/boot.js", (_req, res) => {
+        server.middlewares.use("/@harness/boot.js", (req, res) => {
+          const site = req.headers["sec-fetch-site"];
+          if (site && site !== "same-origin" && site !== "none") {
+            res.statusCode = 403;
+            res.end();
+            return;
+          }
           res.setHeader("Content-Type", "text/javascript");
           res.end(
             `window.__HARNESS_CHATS__=${read("chats.json")};window.__HARNESS_LS__=${read("storage.json")};window.__HARNESS_REPLAY__=${replay()};\n` +

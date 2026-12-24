@@ -97,7 +97,7 @@ To see and click through a UI change without building the app, run the real fron
 
 ```sh
 npm run ui-harness         # example chats and settings from scripts/ui-harness/sample
-npm run ui-harness:mine    # your own chats and settings, API keys replaced (exported to scripts/ui-harness/data, git ignored)
+npm run ui-harness:mine    # your own chats and settings, API keys replaced and other saved secrets removed (exported to scripts/ui-harness/data, git ignored)
 ```
 
 Run `node scripts/ui-harness/credentials.cjs` for simulated system key migration, failed writes, account switches, routine snapshots, duplicate connections and replacement. Run `cargo test --manifest-path src-tauri/Cargo.toml --lib credentials::tests` for mock credential origin checks. The `apiKey` field holds an opaque `alter-keyring:` reference for protected keys. Resolve it only in Rust at the point of use.
