@@ -615,7 +615,18 @@ fn write_private(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-fn save_pasted_images(images: &[String]) -> Vec<String> {
+#[derive(Default)]
+struct Pasted(Vec<String>);
+
+impl Drop for Pasted {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+fn save_pasted_images(images: &[String]) -> Pasted {
     let mut paths = Vec::new();
     for data_url in images.iter().take(6) {
         let Some((head, body)) = data_url.split_once(",") else { continue };
@@ -626,7 +637,16 @@ fn save_pasted_images(images: &[String]) -> Vec<String> {
             paths.push(path.to_string_lossy().to_string());
         }
     }
-    paths
+    Pasted(paths)
+}
+
+#[test]
+fn pasted_images_end_with_their_run() {
+    let pasted = save_pasted_images(&["data:image/png;base64,aGk=".into()]);
+    let path = std::path::PathBuf::from(&pasted.0[0]);
+    assert_eq!(std::fs::read(&path).unwrap(), b"hi");
+    drop(pasted);
+    assert!(!path.exists());
 }
 
 fn without_section(md: &str, heading: &str) -> String {
@@ -794,6 +814,7 @@ fn spawn_agent_run(
     max_turns: Option<u32>,
     resume: Option<String>,
     push_to: Option<String>,
+    pasted: Pasted,
 ) {
     let unattended = mode.as_deref() == Some("auto");
     let prompt = if unattended {
@@ -802,7 +823,7 @@ fn spawn_agent_run(
         prompt
     };
     if conn.is_codex() {
-        return spawn_codex_run(conn, system, prompt, run_id, mode, repro_root, running, progress, resume, push_to);
+        return spawn_codex_run(conn, system, prompt, run_id, mode, repro_root, running, progress, resume, push_to, pasted);
     }
     let is_pr = mode.as_deref() == Some("pr");
     let is_pr_push = mode.as_deref() == Some("pr-push");
@@ -883,6 +904,7 @@ fn spawn_agent_run(
     }
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     std::thread::spawn(move || {
+        let _pasted = pasted;
         if was_stopped(&run_id) {
             return finish_progress(&progress, &run_id, None, Some(STOPPED_NOTE.into()));
         }
@@ -1509,6 +1531,7 @@ mod bridge_file_tests {
 }
 
 pub fn start(app: AppHandle) {
+    std::thread::spawn(|| crate::agent_browser::delete_old(&std::env::temp_dir(), std::time::Duration::from_secs(3600), |name| name.starts_with("alter-paste-")));
     // Load or mint the pairing token, persisted in the app data dir.
     let token = (|| {
         let dir = app.path().app_data_dir().ok()?;
@@ -1943,9 +1966,9 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             }
             // Attach the context bundle to the read verbs (deepen/pr carry the transcript instead).
             let pasted = save_pasted_images(&req.images);
-            if !pasted.is_empty() {
+            if !pasted.0.is_empty() {
                 prompt.push_str("\n\nATTACHED SCREENSHOTS (pasted by the user just now — Read each path to see it before answering):");
-                for path in &pasted {
+                for path in &pasted.0 {
                     prompt.push_str(&format!("\n- Read `{path}`"));
                 }
             }
@@ -1986,7 +2009,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             } else {
                 None
             };
-            spawn_agent_run(conn, system, prompt, run_id.clone(), mode, repro_root, state.running.clone(), state.progress.clone(), max_turns, if resuming { req.resume.clone() } else { None }, push_to);
+            spawn_agent_run(conn, system, prompt, run_id.clone(), mode, repro_root, state.running.clone(), state.progress.clone(), max_turns, if resuming { req.resume.clone() } else { None }, push_to, pasted);
             let verb = match req.verb.as_str() {
                 "summarize" | "summary" => "Summarize",
                 "diagnose" => "Diagnose",
@@ -2415,7 +2438,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             let run_id = req.run_id.clone().unwrap_or_else(gen_token);
             prune_progress(&mut state.progress.lock().unwrap_or_else(|e| e.into_inner()));
             let repro_root = state.repro_root.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            spawn_agent_run(conn, system, prompt, run_id.clone(), req.mode, repro_root, state.running.clone(), state.progress.clone(), None, req.resume.filter(|s| !s.is_empty()), None);
+            spawn_agent_run(conn, system, prompt, run_id.clone(), req.mode, repro_root, state.running.clone(), state.progress.clone(), None, req.resume.filter(|s| !s.is_empty()), None, Pasted::default());
             if !req.label.is_empty() {
                 tag_run(&state, &run_id, req.label.clone(), req.url.clone(), req.kind.clone());
             }
@@ -2910,6 +2933,7 @@ fn spawn_codex_run(
     progress: Arc<Mutex<std::collections::HashMap<String, AgentProgress>>>,
     resume: Option<String>,
     push_to: Option<String>,
+    pasted: Pasted,
 ) {
     progress.lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.clone(), AgentProgress::default());
     let mode_name = match mode.as_deref() {
@@ -2972,6 +2996,7 @@ fn spawn_codex_run(
     }
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     std::thread::spawn(move || {
+        let _pasted = pasted;
         if was_stopped(&run_id) {
             return finish_progress(&progress, &run_id, None, Some(STOPPED_NOTE.into()));
         }
