@@ -456,13 +456,16 @@ pub fn claude_config(mcp: &Option<serde_json::Value>) -> Option<PathBuf> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     body.hash(&mut h);
-    let path = std::env::temp_dir().join(format!("alter-mcp-{:x}.json", h.finish()));
+    let dir = crate::data_dir().join("mcp");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(format!("alter-mcp-{:x}.json", h.finish()));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).ok()?;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
     use std::io::Write;
     options.open(&path).and_then(|mut f| f.write_all(body.as_bytes())).ok()?;
