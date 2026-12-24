@@ -3482,10 +3482,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!out.trim()) throw new Error("The summary came back empty.");
     return out.trim();
   };
-  const summaryMessage = (summary: string): Message => ({
+  const summaryMessage = (summary: string, heading = "**Context compacted.** The next turn starts from this summary."): Message => ({
     role: "assistant",
     createdAt: Date.now(),
-    content: `**Context compacted.** The next turn starts from this summary.\n\n${summary}`,
+    content: `${heading}\n\n${summary}`,
     summary,
   });
   const compactChat = async () => {
@@ -3495,7 +3495,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setConvInfo(id, "Run /compact after this turn finishes.");
       return;
     }
-    setConvInfo(id, "Compacting context · This can take a few minutes");
+    const codex = isCodexUrl(settingsFor(id).baseUrl);
+    if (!codex) setConvInfo(id, "Compacting context · This can take a few minutes");
     try {
       const summary = await summarizeChat(active);
       const current = convsRef.current.find(c => c.id === id);
@@ -3503,7 +3504,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         setConvInfo(id, "The chat changed before the summary was ready. Run /compact again.");
         return;
       }
-      updateConversation(id, (c) => ({ ...c, claudeSessionId: undefined, codexThreadId: undefined, lastTokens: undefined, messages: [...c.messages, summaryMessage(summary)] }));
+      const heading = !codex ? undefined : "**Started a fresh Codex session with recent messages from this chat.**" +
+        (summary === transcriptOf(active.messages, Infinity, true, Infinity) ? "" : " Some older or longer text was left out.");
+      updateConversation(id, (c) => ({ ...c, claudeSessionId: undefined, codexThreadId: undefined, lastTokens: undefined, messages: [...c.messages, summaryMessage(summary, heading)] }));
       setConvInfo(id, "");
     } catch (e) {
       setConvInfo(id, `Compact failed: ${errText(e).slice(0, 200)}`);
@@ -3528,7 +3531,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { cmd: "/handoff", desc: "Hand a task to a background chat (task only)", run: () => setInput("/handoff ") },
     { cmd: "/handoff-full", desc: "Hand a task to a background chat with this conversation", run: () => setInput("/handoff-full ") },
     { cmd: "/usage", desc: "See limits and reset times for this connection", run: () => setShowUsage("chat") },
-    { cmd: "/compact", desc: "Summarize this chat and continue from the summary", run: () => void compactChat() },
+    { cmd: "/compact", desc: isCodexUrl(settings.baseUrl) ? "Start a fresh Codex session with recent messages" : "Summarize this chat and continue from the summary", run: () => void compactChat() },
     { cmd: "/auto", desc: "Auto: act freely, ask only before risky or outward actions", run: () => applyMode("auto") },
     { cmd: "/ask", desc: "Ask before every action", run: () => applyMode("ask") },
     { cmd: "/plan", desc: "Plan only, no actions", run: () => applyMode("plan") },
