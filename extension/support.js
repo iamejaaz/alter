@@ -42,12 +42,9 @@ const { exclusive } = queue;
 
 // Ignore re-clicks while a run is in flight: a second runVerb() would clear the
 // panel body, detach the live block, and leave the first run un-stoppable.
-const ctxCache = {};
 async function loadContext(id) {
-  if (ctxCache[id]) return ctxCache[id];
   const r = await send({ type: "ticket-context", ticket: id });
   const data = r && r.ok && r.data && r.data.markdown ? r.data : null;
-  if (data) ctxCache[id] = data;
   renderContextCard(id, data, r && !r.ok ? r.error : null);
   return data;
 }
@@ -123,7 +120,7 @@ async function runVerbInner(verb) {
   // One deterministic bundle (~2s) shown as a card and handed to the agent, so it
   // spends no tool calls re-reading the thread. Falls back to the agent doing it.
   renderFooter();
-  await loadContext(id);
+  const context = await loadContext(id);
   const block = appendBlock("assistant");
   const raw = await streamAgent(block, {
     connectionId,
@@ -147,7 +144,7 @@ async function runVerbInner(verb) {
   } else {
     renderFooter();
   }
-  if (raw) renderSimilar(ctxCache[id]);
+  if (raw) renderSimilar(context);
 }
 
 // The opt-in heavy pass: full version triage + reproduction + gh, continuing from

@@ -1607,15 +1607,15 @@ fn fill(t: &str, vars: &[(&str, &str)]) -> String {
     out
 }
 
-// context.py output, cached briefly so the panel card and the agent start
-// share one run instead of hitting the helpdesk twice.
+// context.py output, kept just long enough that the panel card and the agent
+// start share one run instead of hitting the helpdesk twice.
 static CTX_CACHE: std::sync::OnceLock<Mutex<std::collections::HashMap<String, (std::time::Instant, String)>>> = std::sync::OnceLock::new();
-const CTX_TTL_SECS: u64 = 600;
+const CTX_TTL_SECS: u64 = 60;
 
-fn ticket_context(ticket: &str) -> Result<String, String> {
+fn ticket_context(ticket: &str, fresh: bool) -> Result<String, String> {
     let cache = CTX_CACHE.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
     if let Some((at, json)) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(ticket) {
-        if at.elapsed().as_secs() < CTX_TTL_SECS {
+        if !fresh && at.elapsed().as_secs() < CTX_TTL_SECS {
             return Ok(json.clone());
         }
     }
@@ -1737,7 +1737,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             if ticket.is_empty() || !ticket.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
                 return (400, "{\"error\":\"bad ticket id\"}".into());
             }
-            match ticket_context(&ticket) {
+            match ticket_context(&ticket, true) {
                 Ok(json) => (200, json),
                 Err(e) => (500, serde_json::json!({ "error": e }).to_string()),
             }
@@ -1826,7 +1826,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 }
             }
             if !resuming && matches!(req.verb.as_str(), "summarize" | "diagnose" | "draft" | "deepen" | "followup" | "pr_reply") {
-                if let Ok(json) = ticket_context(&ticket) {
+                if let Ok(json) = ticket_context(&ticket, false) {
                     if let Ok(v) = serde_json::from_str::<serde_json::Value>(&json) {
                         if let Some(md) = v["markdown"].as_str() {
                             let header = prompts["context_header"].as_str().unwrap_or("TICKET CONTEXT:\n");
@@ -2370,7 +2370,11 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
                 c.current_dir(&dir);
             }
-            match crate::run_within(&mut c, CLI_SECS) {
+            let ran = crate::run_within(&mut c, CLI_SECS);
+            if let Some(cache) = CTX_CACHE.get() {
+                cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            }
+            match ran {
                 Ok(out) => {
                     let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
                     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
