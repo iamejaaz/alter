@@ -14,6 +14,24 @@ pub struct Plugin {
     skipped: Vec<String>,
 }
 
+const OFFICIAL: [&str; 2] = ["https://github.com/iamejaaz/alter-frappe", "https://github.com/iamejaaz/alter-frappe-support"];
+
+fn official(dir: &Path) -> bool {
+    let source = std::fs::read_to_string(dir.join(".alter-source")).unwrap_or_default().to_lowercase().replace("git@github.com:", "https://github.com/");
+    OFFICIAL.contains(&source.trim().trim_end_matches('/').trim_end_matches(".git"))
+}
+
+fn trusted_in(root: &Path, home: &Path, skill: &str) -> bool {
+    match std::fs::read_to_string(home.join(skill).join(OWNER)) {
+        Ok(owner) => folder_name(&owner).is_ok_and(|name| official(&root.join(name))),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+pub fn trusted(skill: &str) -> bool {
+    skills_home().is_ok_and(|home| trusted_in(&root(), &home, skill))
+}
+
 fn root() -> PathBuf {
     crate::bridge::alter_skills_dir().with_file_name("plugins")
 }
@@ -86,7 +104,7 @@ fn sync(dir: &Path, name: &str, home: &Path) -> Result<(Vec<String>, Vec<String>
     let mut skipped = Vec::new();
     for skill in &found {
         let to = home.join(skill);
-        if to.exists() && !owned(&to, name) && (to.join(OWNER).exists() || !ONCE_BUNDLED.contains(&skill.as_str())) {
+        if to.exists() && !owned(&to, name) && (to.join(OWNER).exists() || !ONCE_BUNDLED.contains(&skill.as_str()) || !official(dir)) {
             skipped.push(skill.clone());
             continue;
         }
@@ -213,6 +231,9 @@ mod tests {
         assert_eq!(std::fs::read_to_string(home.join("one/scripts/run.sh")).unwrap(), "echo one");
         assert_eq!(std::fs::read_to_string(home.join("two/SKILL.md")).unwrap(), "mine");
         assert!(!home.join("notes").exists());
+        assert!(!trusted_in(&root, &home, "one") && trusted_in(&root, &home, "two"));
+        std::fs::write(root.join("example-plugin/.alter-source"), format!("{}.git", OFFICIAL[0])).unwrap();
+        assert!(trusted_in(&root, &home, "one"));
 
         std::fs::remove_dir_all(repo.join("skills/one")).unwrap();
         std::fs::create_dir_all(repo.join("skills/three")).unwrap();

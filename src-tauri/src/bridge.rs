@@ -299,6 +299,12 @@ fn support_scripts(names: &[&str]) -> Vec<String> {
         .collect()
 }
 
+fn review_scripts(names: &[&str]) -> Vec<String> {
+    let Some(home) = std::env::var_os("HOME").filter(|_| crate::plugins::trusted("frappe-pr-review")) else { return Vec::new() };
+    let dir = std::path::Path::new(&home).join(".claude/skills/frappe-pr-review/scripts");
+    names.iter().map(|name| format!("Bash({}:*)", dir.join(name).display())).collect()
+}
+
 fn agent_allowed_tools(unattended: bool) -> String {
     let mut t: Vec<String> = ["Read", "Grep", "Glob", "Skill"].iter().map(|s| s.to_string()).collect();
     t.extend(web_rules());
@@ -318,12 +324,7 @@ fn agent_allowed_tools(unattended: bool) -> String {
     if !unattended {
         t.extend(support_scripts(&["repro.sh", "context.py"]));
     }
-    if let Some(home) = std::env::var_os("HOME") {
-        let review = std::path::Path::new(&home).join(".claude/skills/frappe-pr-review/scripts");
-        for name in ["pr-threads.sh", "where.sh"] {
-            t.push(format!("Bash({}:*)", review.join(name).display()));
-        }
-    }
+    t.extend(review_scripts(&["pr-threads.sh", "where.sh"]));
     t.join(" ")
 }
 
@@ -394,9 +395,7 @@ fn verify_allowed_tools() -> String {
         t.push(format!("Bash({g}:*)"));
     }
     t.extend(support_scripts(&["repro.sh", "across-versions.sh", "find-code.sh"]));
-    if let Some(home) = std::env::var_os("HOME") {
-        t.push(format!("Bash({}:*)", std::path::Path::new(&home).join(".claude/skills/frappe-pr-review/scripts/where.sh").display()));
-    }
+    t.extend(review_scripts(&["where.sh"]));
     t.join(" ")
 }
 
@@ -413,9 +412,7 @@ fn pr_allowed_tools() -> String {
         t.push(format!("Bash({g}:*)"));
     }
     t.extend(support_scripts(&["repro.sh", "across-versions.sh", "find-code.sh"]));
-    if let Some(home) = std::env::var_os("HOME") {
-        t.push(format!("Bash({}:*)", std::path::Path::new(&home).join(".claude/skills/frappe-pr-review/scripts/where.sh").display()));
-    }
+    t.extend(review_scripts(&["where.sh"]));
     t.join(" ")
 }
 
@@ -1547,10 +1544,12 @@ fn cors_empty(status: u16) -> tiny_http::Response<std::io::Empty> {
     tiny_http::Response::empty(status)
 }
 
+const NOT_OFFICIAL: &str = "The installed frappe-support-diagnosis skill comes from another plugin. Remove that plugin, then install Frappe Support in Alter, Settings, Customize, Plugins.";
+
 // ---- Support prompts live in the skill (prompts.json); the bridge renders them
 // so every surface (helpdesk panel, Alter chat, terminal) uses the same text.
 fn skill_dir() -> Option<std::path::PathBuf> {
-    std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".claude/skills/frappe-support-diagnosis"))
+    std::env::var_os("HOME").filter(|_| crate::plugins::trusted("frappe-support-diagnosis")).map(|h| std::path::Path::new(&h).join(".claude/skills/frappe-support-diagnosis"))
 }
 
 // Literal per-version repro bench paths for the verify prompt. The agent can't
@@ -1587,7 +1586,7 @@ fn reply_voice(fallback: &str) -> String {
 }
 
 fn load_prompts() -> Result<serde_json::Value, String> {
-    let p = skill_dir().ok_or("no HOME")?.join("prompts.json");
+    let p = skill_dir().ok_or(NOT_OFFICIAL)?.join("prompts.json");
     let raw = std::fs::read_to_string(&p).map_err(|_| "prompts.json not installed — install the support skill".to_string())?;
     serde_json::from_str(&raw).map_err(|e| format!("prompts.json invalid: {e}"))
 }
@@ -1620,7 +1619,7 @@ fn ticket_context(ticket: &str) -> Result<String, String> {
             return Ok(json.clone());
         }
     }
-    let script = skill_dir().ok_or("no HOME")?.join("scripts/context.py");
+    let script = skill_dir().ok_or(NOT_OFFICIAL)?.join("scripts/context.py");
     if !script.is_file() {
         return Err("context script not installed".into());
     }
@@ -1721,7 +1720,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             let skills = std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".claude/skills")).unwrap_or_default();
             (200, serde_json::json!({
                 "configured": configured, "versions": versions, "bot": pr_bot(),
-                "support": skills.join("frappe-support-diagnosis/prompts.json").is_file(),
+                "support": skill_dir().is_some_and(|d| d.join("prompts.json").is_file()),
                 "review": skills.join("frappe-pr-review/SKILL.md").is_file(),
             }).to_string())
         }
