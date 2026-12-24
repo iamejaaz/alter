@@ -1,8 +1,58 @@
-#[tauri::command]
-fn read_file(path: String) -> Result<String, String> {
+const PAGE: usize = 28_000;
+
+fn is_binary(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"%PDF-") || bytes.iter().take(8000).any(|byte| *byte == 0)
+}
+
+fn read_page(path: &str, offset: usize, limit: Option<usize>) -> Result<String, String> {
+    use std::io::BufRead;
+    let mut file = std::io::BufReader::new(std::fs::File::open(path).map_err(|e| e.to_string())?);
+    if is_binary(file.fill_buf().map_err(|e| e.to_string())?) {
+        return Err("This is a binary file, not text.".into());
+    }
+    let first = offset.max(1);
+    let limit = limit.unwrap_or(usize::MAX).max(1);
+    let (mut page, mut size, mut last, mut total) = (String::new(), 0, first - 1, 0);
+    let (mut full, mut cut) = (false, "");
+    let mut line = Vec::new();
+    while file.read_until(b'\n', &mut line).map_err(|e| e.to_string())? > 0 {
+        total += 1;
+        if total >= first && total - first < limit && !full {
+            let text = String::from_utf8_lossy(&line);
+            let length = text.encode_utf16().count();
+            full = size + length > PAGE;
+            if !full {
+                page.push_str(&text);
+                (size, last) = (size + length, total);
+            } else if size == 0 {
+                page = text.chars().scan(0, |used, c| { *used += c.len_utf16(); (*used <= PAGE).then_some(c) }).collect();
+                last = total;
+                cut = " The rest of this long line is not shown, use run_command to read it.";
+            }
+        }
+        line.clear();
+    }
+    if total == 0 {
+        return Ok("[The file is empty.]".into());
+    }
+    if first > total {
+        return Err(format!("The file has only {total} lines."));
+    }
+    if first == 1 && last == total && cut.is_empty() {
+        return Ok(page);
+    }
+    let next = if last < total { format!(" Use offset {} to continue.", last + 1) } else { String::new() };
+    Ok(format!("{page}{}[Lines {first} to {last} of {total}.{cut}{next}]", if page.ends_with('\n') { "" } else { "\n" }))
+}
+
+#[tauri::command(async)]
+fn read_file(path: String, offset: Option<usize>, limit: Option<usize>) -> Result<String, String> {
     use std::io::Read;
     if !std::fs::metadata(&path).map_err(|e| e.to_string())?.is_file() {
         return Err("Choose a regular file.".into());
+    }
+    if let Some(offset) = offset {
+        return read_page(&path, offset, limit);
     }
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
@@ -1596,7 +1646,43 @@ mod local_boundary_tests {
         let file = dir.path().join("sample.txt");
         let prefix = "a".repeat(99_999);
         fs::write(&file, format!("{prefix}💻more")).unwrap();
-        assert_eq!(read_file(file.display().to_string()).unwrap(), format!("{prefix}\n[truncated]"));
+        assert_eq!(read_file(file.display().to_string(), None, None).unwrap(), format!("{prefix}\n[truncated]"));
+    }
+
+    #[test]
+    fn pages_join_back_to_the_whole_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("large.txt");
+        let read = |offset, limit| read_file(file.display().to_string(), Some(offset), limit);
+        let body: String = (1..=5600).map(|i| format!("{i} {}💻\n", "é".repeat(i % 60))).collect();
+        fs::write(&file, &body).unwrap();
+        let (mut joined, mut next, mut pages) = (String::new(), 1, 0);
+        while next <= 5600 {
+            let page = read(next, None).unwrap();
+            assert!(page.encode_utf16().count() < 30_000);
+            let (text, note) = page.rsplit_once("[Lines ").unwrap();
+            joined.push_str(text);
+            next = note.split_once("Use offset ").map_or(5601, |(_, rest)| rest.split(' ').next().unwrap().parse().unwrap());
+            pages += 1;
+        }
+        assert_eq!(joined, body);
+        assert!(pages > 5);
+        assert_eq!(read(5599, Some(1)).unwrap(), format!("{}\n[Lines 5599 to 5599 of 5600. Use offset 5600 to continue.]", body.lines().nth(5598).unwrap()));
+        assert_eq!(read(5601, None).unwrap_err(), "The file has only 5600 lines.");
+
+        fs::write(&file, format!("one\n{}\nthree", "é".repeat(40_000))).unwrap();
+        assert_eq!(read(1, None).unwrap(), "one\n[Lines 1 to 1 of 3. Use offset 2 to continue.]");
+        let long = read(2, None).unwrap();
+        assert!(long.starts_with(&format!("{}\n[Lines 2 to 2 of 3. The rest of this long line", "é".repeat(PAGE))));
+        assert!(long.ends_with("Use offset 3 to continue.]"));
+        assert_eq!(read(3, None).unwrap(), "three\n[Lines 3 to 3 of 3.]");
+
+        fs::write(&file, "short\n").unwrap();
+        assert_eq!(read(1, None).unwrap(), "short\n");
+        fs::write(&file, "").unwrap();
+        assert_eq!(read(1, None).unwrap(), "[The file is empty.]");
+        fs::write(&file, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
+        assert_eq!(read(1, None).unwrap_err(), "This is a binary file, not text.");
     }
 
     #[test]
@@ -3793,7 +3879,7 @@ async fn fetch_url(url: String) -> Result<String, String> {
                         break;
                     }
                 }
-                if body.starts_with(b"%PDF-") || body.iter().take(8000).any(|byte| *byte == 0) {
+                if is_binary(&body) {
                     return Err(format!("{target} is not a text page."));
                 }
                 return Ok((status, String::from_utf8_lossy(&body).into_owned()));

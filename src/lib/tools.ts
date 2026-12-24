@@ -212,10 +212,15 @@ export const TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "read_file",
-      description: "Read a text file from the user's computer by absolute path.",
+      description:
+        "Read a text file from the user's computer by absolute path. A long file comes in pages: the last line then gives the lines shown, the total and the offset of the next page.",
       parameters: {
         type: "object",
-        properties: { path: { type: "string", description: "Absolute file path" } },
+        properties: {
+          path: { type: "string", description: "Absolute file path" },
+          offset: { type: "integer", minimum: 1, description: "Line to start from (default 1)" },
+          limit: { type: "integer", minimum: 1, description: "How many lines to read (optional)" },
+        },
         required: ["path"],
       },
     },
@@ -332,6 +337,8 @@ export function forcePushes(cmd: string): boolean {
   return matches(FORCE_PUSH, cmd);
 }
 
+const count = (value: unknown) => Math.max(1, Math.trunc(Number(value))) || undefined;
+
 const executableTools = new Set(
   TOOL_DEFINITIONS.map((tool) => tool.function.name).filter((name) => !["ask_user", "update_plan", "use_skill"].includes(name))
 );
@@ -398,6 +405,7 @@ export async function executeTool(
   }
   try {
     if (name === "browser_open") args.shared = sharedBrowser;
+    if (name === "read_file") args = { path: args.path, offset: count(args.offset) ?? 1, limit: count(args.limit) };
     if (name === "run_command" && commandRun) {
       const { signal, onProgress } = commandRun;
       if (signal.aborted) return "Stopped by user.";
