@@ -3329,8 +3329,20 @@ async fn fetch_url(url: String) -> Result<String, String> {
             let next = resp.status().is_redirection().then(|| resp.headers().get(reqwest::header::LOCATION)).flatten()
                 .and_then(|to| to.to_str().ok()).and_then(|to| target.join(to).ok());
             let Some(next) = next else {
+                let mut resp = resp;
                 let status = resp.status();
-                return Ok((status, resp.text().await.map_err(|e| e.to_string())?));
+                let kind = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|kind| kind.to_str().ok()).unwrap_or("text/").to_ascii_lowercase();
+                if !["text/", "json", "xml", "javascript"].iter().any(|text| kind.contains(text)) {
+                    return Err(format!("{target} is {kind}, not a text page."));
+                }
+                let mut body = Vec::new();
+                while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+                    body.extend_from_slice(&chunk);
+                    if body.len() > 2_000_000 {
+                        break;
+                    }
+                }
+                return Ok((status, String::from_utf8_lossy(&body).into_owned()));
             };
             if !local && local_host(&next).await {
                 return Err(format!("{target} redirects to {next}, an address on this computer or its local network, so it was not opened."));
