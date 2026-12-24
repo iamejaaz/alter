@@ -84,8 +84,24 @@ fn endpoint() -> Option<String> {
     ws
 }
 
-fn tab(state: &PaneState, target: &str) -> Result<Arc<Tab>, String> {
-    with_browser(state, |browser| find_tab(browser, target))
+pub(crate) struct HeldTab {
+    pub(crate) tab: Arc<Tab>,
+    pub(crate) _browser: Option<Browser>,
+}
+
+impl std::ops::Deref for HeldTab {
+    type Target = Tab;
+    fn deref(&self) -> &Tab {
+        &self.tab
+    }
+}
+
+fn hold(browser: &Browser, target: &str) -> Result<HeldTab, String> {
+    Ok(HeldTab { tab: find_tab(browser, target)?, _browser: Some(browser.clone()) })
+}
+
+fn tab(state: &PaneState, target: &str) -> Result<HeldTab, String> {
+    with_browser(state, |browser| hold(browser, target))
 }
 
 pub(crate) fn find_tab(browser: &Browser, target: &str) -> Result<Arc<Tab>, String> {
@@ -213,7 +229,7 @@ pub async fn pane_snapshot(
                 let tabs = pages(&serde_json::from_str(&list).map_err(|e| e.to_string())?);
                 let target = FOLLOW.lock().map_err(|e| e.to_string())?.target(&tabs, selected.as_deref())
                     .ok_or("The agent browser has no open tab.")?;
-                Ok((find_tab(browser, &target)?, tabs))
+                Ok((hold(browser, &target)?, tabs))
             })?;
             let (size, img) = if image == Some(false) {
                 (page_size(&t), Vec::new())

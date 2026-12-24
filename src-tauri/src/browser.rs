@@ -1,7 +1,7 @@
 use headless_chrome::protocol::cdp::Page;
 use headless_chrome::{Browser, Tab};
 use std::sync::{Arc, Mutex};
-use crate::browser_pane::blocking;
+use crate::browser_pane::{blocking, HeldTab};
 use tauri::Manager;
 
 #[derive(Default, Clone)]
@@ -16,7 +16,7 @@ pub struct Session {
 
 const OWN_IDLE: std::time::Duration = std::time::Duration::from_secs(600);
 
-fn tab(state: &BrowserState) -> Result<Arc<Tab>, String> {
+fn tab(state: &BrowserState) -> Result<HeldTab, String> {
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
     let shared = crate::agent_browser::ws_url();
     let mut keep = None;
@@ -53,7 +53,8 @@ fn tab(state: &BrowserState) -> Result<Arc<Tab>, String> {
         };
         *guard = Some(Session { browser, tab, endpoint: shared, since: std::time::Instant::now() });
     }
-    Ok(guard.as_ref().unwrap().tab.clone())
+    let session = guard.as_ref().unwrap();
+    Ok(HeldTab { tab: session.tab.clone(), _browser: session.endpoint.is_some().then(|| session.browser.clone()) })
 }
 
 fn page_text(tab: &Tab) -> Result<String, String> {
