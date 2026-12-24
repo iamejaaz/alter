@@ -308,66 +308,116 @@ mod children;
 #[path = "children_windows.rs"]
 mod children;
 
-pub(crate) fn html_to_text(html: &str) -> String {
-    let mut out = String::with_capacity(html.len() / 2);
-    let bytes = html.as_bytes();
-    let mut i = 0;
-    let mut in_tag = false;
-    let mut skip_until: Option<&[u8]> = None;
-    let lower = html.to_ascii_lowercase();
-    while i < bytes.len() {
-        if let Some(close) = skip_until {
-            if lower.as_bytes()[i..].starts_with(close) {
-                i += close.len();
-                skip_until = None;
-            } else {
-                i += 1;
-            }
-            continue;
-        }
-        let c = bytes[i];
-        if c == b'<' {
-            if lower[i..].starts_with("<script") {
-                skip_until = Some(b"</script>");
-                i += 1;
-                continue;
-            }
-            if lower[i..].starts_with("<style") {
-                skip_until = Some(b"</style>");
-                i += 1;
-                continue;
-            }
-            in_tag = true;
-        } else if c == b'>' {
-            in_tag = false;
+const BLOCKS: &[&str] = &[
+    "br", "p", "div", "ul", "ol", "li", "tr", "table", "section", "article", "header", "footer", "nav", "main", "aside", "blockquote",
+    "dt", "dd", "title", "form", "hr", "option", "h1", "h2", "h3", "h4", "h5", "h6",
+];
+
+fn new_line(out: &mut String) {
+    if out.ends_with("\n- ") {
+        return;
+    }
+    out.truncate(out.trim_end_matches(' ').len());
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+}
+
+fn push_words(out: &mut String, text: &str) {
+    for c in text.chars() {
+        if !c.is_whitespace() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with([' ', '\n']) {
             out.push(' ');
-        } else if !in_tag {
-            let ch = html[i..].chars().next().unwrap();
-            out.push(ch);
-            i += ch.len_utf8();
+        }
+    }
+}
+
+pub(crate) fn html_to_text(html: &str, address: &str) -> String {
+    let address = reqwest::Url::parse(address).ok();
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::with_capacity(html.len() / 2);
+    let mut link: Option<(usize, String)> = None;
+    let (mut pre, mut menus) = (false, 0usize);
+    let mut at = 0;
+    while at < html.len() {
+        let is_tag = lower[at..].starts_with('<') && lower[at + 1..].starts_with(|c: char| c.is_ascii_alphabetic() || "/!?".contains(c));
+        if !is_tag {
+            let first = html[at..].chars().next().map_or(1, char::len_utf8);
+            let end = html[at + first..].find('<').map_or(html.len(), |i| at + first + i);
+            let text = decode_entities(&html[at..end]);
+            if pre { out.push_str(&text) } else { push_words(&mut out, &text) }
+            at = end;
             continue;
         }
-        i += 1;
-    }
-    let mut text = String::new();
-    let mut last_ws = true;
-    for ch in out.chars() {
-        if ch.is_whitespace() {
-            if !last_ws {
-                text.push(' ');
-                last_ws = true;
+        let skip = [("<script", "</script>"), ("<style", "</style>"), ("<!--", "-->")].into_iter().find(|(open, _)| lower[at..].starts_with(open));
+        let close = skip.map_or(">", |(_, close)| close);
+        let end = lower[at..].find(close).map_or(html.len(), |i| at + i + close.len());
+        let tag = &html[at..end];
+        let name = lower[at + 1..end].split(|c: char| !c.is_ascii_alphanumeric() && c != '/').next().unwrap_or_default().trim_end_matches('/');
+        at = end;
+        if skip.is_some() {
+            continue;
+        }
+        match name {
+            "nav" | "header" | "footer" => menus += 1,
+            "/nav" | "/header" | "/footer" => menus = menus.saturating_sub(1),
+            _ => {}
+        }
+        match name {
+            "pre" | "/pre" => {
+                new_line(&mut out);
+                pre = name == "pre";
             }
-        } else {
-            text.push(ch);
-            last_ws = false;
+            "li" => {
+                new_line(&mut out);
+                if !out.ends_with("\n- ") {
+                    out.push_str("- ");
+                }
+            }
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                new_line(&mut out);
+                out.push_str(&"#".repeat(name[1..].parse().unwrap_or(1)));
+                out.push(' ');
+            }
+            "a" => {
+                let href = [('"', "href=\""), ('\'', "href='")].into_iter().find_map(|(quote, open)| slice_between(tag, open, &quote.to_string())).unwrap_or_default();
+                let href = decode_entities(href);
+                let target = address.as_ref().and_then(|page| page.join(&href).ok()).filter(|to| menus == 0 && !href.starts_with('#') && ["http", "https"].contains(&to.scheme()));
+                link = target.map(|to| (out.len(), to.to_string()));
+            }
+            "/a" => {
+                if let Some((start, to)) = link.take() {
+                    if out.get(start..).is_some_and(|text| !text.trim().is_empty()) {
+                        out.truncate(out.trim_end().len());
+                        out.push_str(&format!(" ({to})"));
+                    }
+                }
+            }
+            _ if BLOCKS.contains(&name.trim_start_matches('/')) => new_line(&mut out),
+            _ if !pre => push_words(&mut out, " "),
+            _ => {}
         }
     }
-    text.trim().to_string()
+    out.trim().to_string()
+}
+
+pub(crate) fn first_page(mut text: String) -> String {
+    if text.len() > PAGE {
+        text.truncate(text.floor_char_boundary(PAGE));
+        text.push_str("\n[truncated]");
+    }
+    text
 }
 
 #[test]
-fn page_text_preserves_non_ascii_content() {
-    assert_eq!(html_to_text("<style>/* 💡 */</style><p>İstanbul भारत</p><script>let x = '中'</script>日本語"), "İstanbul भारत 日本語");
+fn page_text_keeps_structure_code_and_links() {
+    let html = r##"<title>API</title><style>/* 💡 */</style><!-- <p>old</p> --><h2>İstanbul भारत</h2><p>See <a href="/docs/auth?a=1&amp;b=2"><b>auth</b></a>
+        and <a href="#top">top</a>.<br>R&amp;D &amp;lt; 5</p><script>let x = '中'</script><pre><code>def f(x):
+    if x &lt; 3:
+        <span>return</span> 1
+</code></pre><ul><li></li><li><p>one</p></li><li>two</li></ul><p>1 < 2 日本語"##;
+    assert_eq!(html_to_text(html, "https://example.com/guide"), "API\n## İstanbul भारत\nSee auth (https://example.com/docs/auth?a=1&b=2) and top.\nR&D &lt; 5\ndef f(x):\n    if x < 3:\n        return 1\n- one\n- two\n1 < 2 日本語");
 }
 
 use std::collections::HashSet;
@@ -3845,13 +3895,13 @@ fn http_builder() -> reqwest::ClientBuilder {
 }
 
 fn decode_entities(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
+    s.replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
         .replace("&#x27;", "'")
         .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
 }
 
 fn slice_between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
@@ -3919,6 +3969,7 @@ async fn fetch_url(url: String) -> Result<String, String> {
             let Some(next) = next else {
                 let mut resp = resp;
                 let status = resp.status();
+                let kind = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|kind| kind.to_str().ok()).map(str::to_ascii_lowercase);
                 let mut body = Vec::new();
                 while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
                     body.extend_from_slice(&chunk);
@@ -3929,7 +3980,9 @@ async fn fetch_url(url: String) -> Result<String, String> {
                 if is_binary(&body) {
                     return Err(format!("{target} is not a text page."));
                 }
-                return Ok((status, String::from_utf8_lossy(&body).into_owned()));
+                let body = String::from_utf8_lossy(&body).into_owned();
+                let is_html = kind.map_or(body.trim_start().starts_with('<'), |kind| kind.contains("html"));
+                return Ok((status, if is_html { html_to_text(&body, target.as_str()) } else { body }));
             };
             if !local && local_host(&next).await {
                 return Err(format!("{target} redirects to {next}, an address on this computer or its local network, so it was not opened."));
@@ -3938,14 +3991,9 @@ async fn fetch_url(url: String) -> Result<String, String> {
         }
         Err("Too many redirects.".to_string())
     };
-    let (status, body) = tokio::time::timeout(std::time::Duration::from_secs(20), page).await
+    let (status, text) = tokio::time::timeout(std::time::Duration::from_secs(20), page).await
         .map_err(|_| "The page took longer than 20 seconds.".to_string())??;
-    let mut text = html_to_text(&body);
-    if text.len() > 12_000 {
-        text.truncate(text.floor_char_boundary(12_000));
-        text.push_str("\n[truncated]");
-    }
-    Ok(format!("HTTP {} — {}\n\n{}", status.as_u16(), target, text))
+    Ok(format!("HTTP {} — {}\n\n{}", status.as_u16(), target, first_page(text)))
 }
 
 fn ddg_real_url(href: &str) -> String {
@@ -3993,11 +4041,11 @@ async fn web_search(query: String) -> Result<String, String> {
             continue;
         }
         let title = slice_between(block, ">", "</a>")
-            .map(|t| decode_entities(&html_to_text(t)))
+            .map(|t| html_to_text(t, ""))
             .unwrap_or_default();
         let snippet = slice_between(&html[base..], "class=\"result__snippet\"", "</a>")
             .and_then(|s| s.find('>').map(|p| &s[p + 1..]))
-            .map(|t| decode_entities(&html_to_text(t)))
+            .map(|t| html_to_text(t, ""))
             .unwrap_or_default();
         if title.is_empty() {
             continue;
