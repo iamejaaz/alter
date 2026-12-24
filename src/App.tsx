@@ -1308,7 +1308,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       paletteWasOpen.current = false;
       if (view === "chat" && finding) scrollRef.current?.parentElement?.querySelector<HTMLInputElement>('input[aria-label="Find in chat"]')?.select();
       else if (view === "chat") composerRef.current?.focus({ preventScroll: true });
-      else if (view === "settings") document.querySelector<HTMLButtonElement>('[aria-label="Settings"] nav [aria-current="page"]')?.focus();
+      else if (view === "settings" && document.activeElement === document.body) document.querySelector<HTMLButtonElement>('[aria-label="Settings"] nav [aria-current="page"]')?.focus();
     }
   }, [showPalette]);
   const shownChatRef = useRef(draftKey);
