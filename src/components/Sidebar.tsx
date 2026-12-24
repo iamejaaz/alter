@@ -329,6 +329,8 @@ export default function Sidebar({
   };
   const renderChat = (c: Conversation, nested: boolean) => {
     const dim = c.id === activeId ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]";
+    const twoLines = editingId !== c.id && (!!c.snoozedUntil || needsInput(c) || (streamingIds.includes(c.id) && !!jobs[c.id]));
+    const onTitle = twoLines ? "self-start mt-[0.6875em] -translate-y-1/2" : "";
     return (
     <div
       key={c.id}
@@ -383,7 +385,7 @@ export default function Sidebar({
         >
           {!needsInput(c) && streamingIds.includes(c.id) && (
             <span
-              className={`${nested ? "absolute left-3" : "mr-2"} h-2 w-2 shrink-0 rounded-full bg-indigo-500 motion-safe:animate-pulse`}
+              className={`${onTitle} ${nested ? "absolute left-3" : "mr-2"} h-2 w-2 shrink-0 rounded-full bg-indigo-500 motion-safe:animate-pulse`}
               title="Running"
             />
           )}
@@ -409,17 +411,17 @@ export default function Sidebar({
             )}
           </span>
           {c.muted && (
-            <span className="ml-1 shrink-0 scale-75 text-[var(--txt-faint)]" role="img" aria-label="Notifications muted" title="Notifications muted">
+            <span className={`${onTitle} ml-1 shrink-0 scale-75 text-[var(--txt-faint)]`} role="img" aria-label="Notifications muted" title="Notifications muted">
               <IconBellOff />
             </span>
           )}
           {scheduledIds.includes(c.id) && (
-            <span className="ml-1 shrink-0 scale-75 text-[var(--txt-faint)]" title="Has a message scheduled to send later">
+            <span className={`${onTitle} ml-1 shrink-0 scale-75 text-[var(--txt-faint)]`} title="Has a message scheduled to send later">
               <IconClock />
             </span>
           )}
           {c.unread && c.id !== activeId && !streamingIds.includes(c.id) && (
-            <span className={`absolute ${nested ? "left-3" : "left-0"} h-1.5 w-1.5 rounded-full bg-[var(--txt)]`} title="New reply" />
+            <span className={`${onTitle} absolute ${nested ? "left-3" : "left-0"} h-1.5 w-1.5 rounded-full bg-[var(--txt)]`} title="New reply" />
           )}
         </button>
       )}
@@ -429,7 +431,7 @@ export default function Sidebar({
           openMenu(c.id, e.currentTarget);
         }}
         data-more
-        className={`ml-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] transition-opacity ${
+        className={`${onTitle} ml-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] transition-opacity ${
           menu?.id === c.id ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus:opacity-100 group-has-[:focus-visible]:opacity-100"
         } ${!needsInput(c) && !streamingIds.includes(c.id) && menu?.id !== c.id ?
           "absolute right-1 group-hover:static focus:static group-has-[:focus-visible]:static" : ""

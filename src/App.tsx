@@ -447,6 +447,20 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(view === "settings" ? "connections" : "general");
   const [settingsProjectId, setSettingsProjectId] = useState<string | null>(null);
   const closeSettings = () => setView("chat");
+  const workspace = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (view !== "settings") return;
+    const block = () => workspace.current?.setAttribute("inert", "");
+    let timer: ReturnType<typeof setTimeout>;
+    const frame = requestAnimationFrame(() => { timer = setTimeout(block); });
+    window.addEventListener("keydown", block, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      window.removeEventListener("keydown", block, true);
+      workspace.current?.removeAttribute("inert");
+    };
+  }, [view]);
   const [settingsRoutineId, setSettingsRoutineId] = useState<string>();
   const openSettings = (tab: SettingsTab = "general", routineId?: string) => {
     setSettingsRoutineId(routineId);
@@ -520,7 +534,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const projectId = active ? sidebarProject(active, projects)?.id ?? null : draftProjectId;
     const drafts = draftsRef.current;
     const hasDraft = (d?: Draft) => !!d && (!!d.input.trim() || !!d.attachments.length || !!d.quote);
-    if (active && projectId && hasDraft(drafts["new:"]) && !hasDraft(drafts[`new:${projectId}`])) {
+    if (active && projectId && !fileReads["new:"] && !checkingSchedule.current.has("new:") && hasDraft(drafts["new:"]) && !hasDraft(drafts[`new:${projectId}`])) {
       drafts[`new:${projectId}`] = drafts["new:"];
       delete drafts["new:"];
     }
@@ -1328,7 +1342,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [hideSidebar, compactSplit, view, activeId, showPalette, quickSwitch, preview, artifact, runsRoutineId, browserPane, active?.projectId, active?.folder, projects, draftProjectId]);
+  }, [hideSidebar, compactSplit, view, activeId, showPalette, quickSwitch, preview, artifact, runsRoutineId, browserPane, active?.projectId, active?.folder, projects, draftProjectId, fileReads]);
   const draftsRef = useRef<Record<string, Draft & { editAt?: typeof editAt }>>({});
   const liveDraftRef = useRef({ input, attachments, quote, editAt });
   liveDraftRef.current = { input, attachments, quote, editAt };
@@ -4106,7 +4120,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       <div className="contents" {...(showPalette ? { inert: "" } : {})}>
       <NavigationRail active={view === "settings" ? settingsTab : null} hidden={hideSidebar} waiting={waitingChats} toggle={toggleSidebar} create={startChat}
         switchChat={() => showCommands(true)} usage={() => setShowUsage("all")} commands={() => showCommands()} settings={openSettings} />
-      <div className="contents" {...(view === "settings" ? { inert: "" } : {})}>
+      <div ref={workspace} className="contents">
       <Sidebar hidden={hideSidebar}
         conversations={conversations}
         activeId={activeId}
@@ -5531,14 +5545,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         <CommandPalette
           key={quickSwitch ? "chats" : "all"}
           chatsOnly={quickSwitch}
-          findInside={q => conversations.flatMap(c => {
+          chats={conversations}
+          findInside={(c, q) => {
             const hint = hasWords(c.title, q) ? "" : messageSnippet(c, q);
-            return hint ? [{ id: `inside-${c.id}`, label: c.title, hint, section: "Messages", run: () => {
+            return hint ? { id: `inside-${c.id}`, label: c.title, hint, section: "Messages", run: () => {
               findSeed.current = q;
               openChat(c.id);
               setFinding(true);
-            } }] : [];
-          })}
+            } } : undefined;
+          }}
           commands={paletteCommands}
           onClose={() => setShowPalette(false)}
         />
