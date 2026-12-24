@@ -124,7 +124,7 @@ function Shell({ shell, restart }: { shell: ProjectShell; restart: () => void })
   </>;
 }
 
-export default function ProjectPane({ chatKey, cwd, onClose, onComment, scope, file, hidden }: DiffProps & { chatKey: string; onClose: () => void; hidden: boolean }) {
+export default function ProjectPane({ chatKey, cwd, onClose, onComment, scope, file, hidden, focus }: DiffProps & { chatKey: string; focus: boolean; onClose: () => void; hidden: boolean }) {
   const [session, setSession] = useState(() => projectShell(chatKey));
   const [shell, setShell] = useState(!!session?.shown);
   const show = (terminal: boolean) => {
@@ -140,7 +140,7 @@ export default function ProjectPane({ chatKey, cwd, onClose, onComment, scope, f
   return (
     <ResizablePane name="project" hidden={hidden} className="flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
       <div className="flex h-[var(--header-height)] shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2">
-        <button className={action} aria-pressed={!shell} onClick={() => show(false)}>Changes</button>
+        <button autoFocus={focus} className={action} aria-pressed={!shell} onClick={() => show(false)}>Changes</button>
         <button className={action} aria-pressed={shell} onClick={() => show(true)}>Terminal</button>
         <div className="flex-1" />
         <PanelClose onClose={() => void close()} label="Close project pane" hint={session ? "Close pane and stop terminal" : "Close pane"} />

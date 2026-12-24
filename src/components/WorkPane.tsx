@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps, useLayoutEffect } from "react";
+import { useEffect, useRef, useState, type ComponentProps, useLayoutEffect } from "react";
 import { useSideWidth } from "../lib/useSideWidth";
 import { invoke } from "@tauri-apps/api/core";
 import { IconChevronRight } from "./Icons";
@@ -59,9 +59,12 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
     const saved = openProjects.get(chatKey);
     return saved?.cwd === cwd ? saved : undefined;
   });
+  const opened = useRef<string>();
+  const pane = useRef<HTMLElement>(null);
   const setProject = (next?: { file?: string }) => {
     if (next && cwd) openProjects.set(chatKey, { ...next, cwd });
     else openProjects.delete(chatKey);
+    if (next) opened.current = next.file ?? "";
     showProject(next);
   };
   const [files, setFiles] = useState<string[]>([]);
@@ -91,9 +94,16 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
     closeProject.current = close;
     return () => { if (closeProject.current === close) closeProject.current = null; };
   });
-  if (project && cwd) return <ProjectPane chatKey={chatKey} hidden={hidden} cwd={cwd} file={project.file} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} />;
+  useEffect(() => {
+    if (projectOpen || opened.current === undefined) return;
+    const rows = [...pane.current!.querySelectorAll<HTMLElement>("[data-project]")];
+    if (document.activeElement === document.body) (rows.find(row => row.dataset.project === opened.current) ?? rows[rows.length - 1])?.focus();
+    opened.current = undefined;
+  }, [projectOpen]);
+  if (project && cwd) return <ProjectPane focus={opened.current !== undefined} chatKey={chatKey} hidden={hidden} cwd={cwd} file={project.file} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} />;
   return (
     <aside
+      ref={pane}
       id="background-tasks"
       aria-label="Work"
       onKeyDown={event => {
@@ -115,11 +125,12 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
             {(prs.keys.length > 0 || prs.hiddenCount > 0) && <PrChips {...prs} />}
             {prs.monitor.chatId && <Previews convId={prs.monitor.chatId} />}
             {files.length > 0 && <WorkSection label="Changed files" count={files.length}>
-              {files.map(file => <button key={file} className={entry + " [overflow-wrap:anywhere]"} onClick={() => setProject({ file })}>{file}</button>)}
+              {files.map(file => <button key={file} data-project={file} className={entry + " [overflow-wrap:anywhere]"} onClick={() => setProject({ file })}>{file}</button>)}
             </WorkSection>}
             {checkpoints && <Checkpoints {...checkpoints} />}
             {cwd && (
               <button
+                data-project=""
                 className="flex w-full items-center justify-between gap-2 rounded-lg p-2 text-left text-[length:var(--type-meta)] leading-5 font-medium text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
                 onClick={() => setProject({})}
               >

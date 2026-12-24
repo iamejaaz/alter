@@ -65,6 +65,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState("");
   const [actError, setActError] = useState<{ message: string; address?: string; at?: number; page?: string } | null>(null);
   const addressRef = useRef<HTMLInputElement>(null);
+  const closedTab = useRef("");
   const [address, setAddress] = useState("");
   const [editing, setEditing] = useState(false);
   const [loading, setLoading] = useState<{ target: string; url: string } | null>(null);
@@ -229,6 +230,12 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     }
   }, [shot?.target]);
 
+  useEffect(() => {
+    if (!closedTab.current || !shot || shot.tabs.some(tab => tab.id === closedTab.current)) return;
+    closedTab.current = "";
+    if (document.activeElement === document.body) activeTab.current?.focus();
+  }, [shot]);
+
   const selectTab = (id: string) => {
     selected.current = id;
     wheel.current = null;
@@ -239,6 +246,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const closeTab = async (id: string) => {
     try {
       await invoke("pane_close_tab", { target: id });
+      closedTab.current = id;
       if (selected.current === id) selected.current = null;
       afterInput.current?.();
     } catch (e) {
@@ -500,7 +508,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
                 e.currentTarget.blur();
               } else if (e.key === "Enter" && address.trim()) {
                 void openAddress(address);
-                (e.target as HTMLInputElement).blur();
+                viewRef.current?.querySelector<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
               }
             }}
             aria-label="Browser address"
