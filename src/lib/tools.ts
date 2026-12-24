@@ -329,7 +329,7 @@ const RISKY = [
   new RegExp(GIT + String.raw`restore\b(?![^;&|\n]*\s(-S|--staged)\b)`),
   new RegExp(GIT + String.raw`restore\b[^;&|\n]*\s(-W|--worktree)\b`),
   /(?:^|[;&|\n])(?!\s*(?:npm|pnpm|yarn)\s+(?:i|install|ci|add)\b)[^;&|\n]*--force\b|\s-f\s.*\bpush\b/,
-  /\bgh\s+(pr\s+(merge|close|comment|review|create|edit)|issue\s+(close|comment|create|edit|delete)|release\s+(create|delete|delete-asset|edit|upload)|repo\s+(delete|edit|rename)|workflow\s+run|secret)\b/i,
+  /\bgh\s+(pr\s+(merge|close|comment|review|create|edit)|issue\s+(close|comment|create|edit|delete)|release\b(?!(?:\s+(?:-R\s*|--repo[=\s]\s*)\S+)?\s+(?:list|ls|view|download|verify|verify-asset|--help)\b)|repo\s+(delete|edit|rename)|workflow\s+run|secret)\b/i,
   new RegExp(String.raw`\bgh\s+api\b${ARGS}\s(-X|--method\b)(?!["'=\s]*GET\b)`),
   new RegExp(String.raw`\bgh\s+api\b(?!(?:(?!\s#)${ARG})*\s(-X|--method\b)["'=\s]*GET\b)(?!${GRAPHQL_READ})${ARGS}\s(-[fF]|--(raw-)?field\b|--input\b)`),
   /\bdrop\s+(database|table|schema)\b|\btruncate\s+table\b/i,
