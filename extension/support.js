@@ -17,7 +17,7 @@ const SITE = location.host;
 const SUPPORT_MODEL = "sonnet";
 
 // Shared helpers + reply voice live in shared.js (window.ALTER) — loaded first.
-const { escapeHtml, humanizeErr, mini, REPLY_VOICE, REPLY_INTENT, nearBottom, stickBottom, pinToBottom, send, askQueue, floating, foldSteps } = window.ALTER;
+const { escapeHtml, humanizeErr, mini, REPLY_VOICE, REPLY_INTENT, nearBottom, stickBottom, pinToBottom, send, askQueue, floating, foldSteps, ago } = window.ALTER;
 
 function ticketId() {
   const m = location.pathname.match(/\/helpdesk\/tickets\/(\d+)/);
@@ -84,13 +84,13 @@ function renderSimilar(data) {
   body.appendChild(el);
 }
 
-async function runVerb(verb) {
+async function runVerb(verb, fresh) {
   if (supRunning) return;
   supRunning = true;
   const btns = document.querySelectorAll("#sup-actions .sup-btn");
   btns.forEach((b) => (b.disabled = true));
   try {
-    await exclusive(() => runVerbInner(verb));
+    await exclusive(() => runVerbInner(verb, fresh));
   } finally {
     supRunning = false;
     btns.forEach((b) => b.isConnected && (b.disabled = false));
@@ -99,15 +99,55 @@ async function runVerb(verb) {
 
 function record(q, a) {
   supSession.transcript.push({ q, a });
-  if (a) supSession.last = a;
+  if (!a) return;
+  supSession.last = a;
+  saveAnswers();
 }
 
-async function runVerbInner(verb) {
+const ANSWER_STORE = "sup_answers";
+const ANSWER_DAYS = 3;
+const ANSWER_LIMIT = 20;
+const answerKey = (id, verb) => `${SITE}/${id}/${verb}`;
+async function keepAnswers(key, rec) {
+  try {
+    const all = (await chrome.storage.local.get(ANSWER_STORE))[ANSWER_STORE] || {};
+    if (rec) all[key] = rec;
+    const keep = Object.entries(all)
+      .filter(([, x]) => Date.now() - Date.parse(x.at) < ANSWER_DAYS * 86400000)
+      .sort((a, b) => Date.parse(b[1].at) - Date.parse(a[1].at))
+      .slice(0, ANSWER_LIMIT);
+    await chrome.storage.local.set({ [ANSWER_STORE]: Object.fromEntries(keep) });
+    return (keep.find(([k]) => k === key) || [])[1] || null;
+  } catch (_) {
+    return null;
+  }
+}
+function saveAnswers() {
+  const { id, verb, connectionId, transcript } = supSession;
+  return keepAnswers(answerKey(id, verb), { at: new Date().toISOString(), connectionId, transcript: transcript.filter((x) => x.a) });
+}
+
+function showSaved(id, verb, saved, fixModel) {
+  const { transcript } = saved;
+  supSession = { id, verb, connectionId: saved.connectionId, model: SUPPORT_MODEL, fixModel, transcript, last: transcript[transcript.length - 1].a };
+  const note = document.createElement("div");
+  note.className = "sup-step sup-step-say";
+  note.innerHTML = `Answered ${escapeHtml(ago(saved.at))}. <button type="button" class="sup-link">Run again</button>`;
+  onAction(note.querySelector("button"), "click", () => runVerb(verb, true));
+  document.querySelector("#sup-body").appendChild(note);
+  drawTranscript();
+  offerBenchCheck();
+  renderFooter();
+}
+
+async function runVerbInner(verb, fresh) {
   const id = ticketId();
   if (!id) return;
   const { models, claudeModel } = await chrome.storage.local.get(["models", "claudeModel"]);
   const connectionId = models && models.support;
+  const saved = fresh ? null : await keepAnswers(answerKey(id, verb));
   openPanel(verb);
+  if (saved) return showSaved(id, verb, saved, claudeModel ?? SUPPORT_MODEL);
   if (!connectionId)
     return setBody('<span class="sup-err">Pick a model for support in the Alter extension settings (Claude Code or Codex, it needs tools).</span>');
 
@@ -881,5 +921,6 @@ checkPlugin();
 setInterval(checkPlugin, 60000);
 ensureButtons();
 reconnectIfActive();
+keepAnswers();
 console.log("[Alter] support agent ready");
 })();

@@ -149,6 +149,7 @@
   flex: 1;
   min-width: 0;
 }
+.sup-link,
 .sup-queued button {
   background: transparent;
   border: 0;
