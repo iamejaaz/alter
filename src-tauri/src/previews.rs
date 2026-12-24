@@ -167,6 +167,16 @@ fn scan(chat: &str) -> Vec<(Preview, Arc<Owner>)> {
     }).collect()
 }
 
+pub fn stop_chat(chat: &str) {
+    let mut pids: Vec<u32> = ROOTS.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|r| r.chat == chat).map(|r| r.pid).collect();
+    pids.sort_unstable();
+    pids.dedup();
+    for pid in &pids {
+        crate::children::stop(*pid);
+    }
+    ROOTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|r| r.chat != chat || !pids.contains(&r.pid));
+}
+
 #[tauri::command]
 pub async fn chat_previews(conv_id: String) -> Vec<Preview> {
     tauri::async_runtime::spawn_blocking(move || scan(&conv_id).into_iter().map(|(p, _)| p).collect::<Vec<_>>())
@@ -240,6 +250,27 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
         assert!(scan("test-left").is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deleting_a_chat_stops_what_its_command_left_running() {
+        let left = |chat: &str| {
+            let mut child = crate::own_group(std::process::Command::new("/bin/sh")).args(["-c", "sleep 0.5; sleep 300 >/dev/null 2>&1 &"]).spawn().unwrap();
+            let group = child.id();
+            crate::children::track_only(group);
+            let root = Root::new(chat, Some(group), "/sample");
+            child.wait().unwrap();
+            drop(root);
+            assert!(group_left(group));
+            group
+        };
+        let (gone, kept) = (left("test-gone"), left("test-kept"));
+        stop_chat("test-gone");
+        assert!(!group_left(gone));
+        assert!(group_left(kept));
+        stop_chat("test-kept");
+        assert!(!group_left(kept));
     }
 
     #[test]

@@ -6,7 +6,7 @@ The desktop app runs a small HTTP server on `127.0.0.1:8765` (`src-tauri/src/bri
 
 Ordinary web pages have the grammar action. GitHub and the configured helpdesk have their respective panel actions. Panel buttons and keyboard shortcuts ignore synthetic events dispatched by page scripts. Page summaries and grammar checks keep page text literal, with no expansion of local paths or review feedback. Claude Code and Codex run those actions without tools, skills or configured MCP servers. A Codex version that cannot run without its shell tool is refused for them, with a message to update Codex or pick another model.
 
-On Unix, Alter creates the token, pasted screenshots and Terminal handoff scripts with owner-only permissions. Existing token permissions are repaired on startup. The Terminal script removes itself before it exports the repro environment. Alter removes a failed handoff or a script that has not started after one minute.
+On Unix, Alter creates the token, pasted screenshots and Terminal handoff scripts with owner-only permissions. Existing token permissions are repaired on startup. Pasted screenshots are deleted when their run finishes with an answer. Those from a stopped or failed run stay so a follow-up can still read them. Once they are an hour old, they are deleted at the next pasted screenshot or when Alter next starts. The Terminal script removes itself before it exports the repro environment. Alter removes a failed handoff or a script that has not started after one minute.
 
 Run `node --test extension/tests/access.test.mjs` and `cargo test --offline --manifest-path src-tauri/Cargo.toml --lib bridge_file_tests` for the offline access and file checks.
 

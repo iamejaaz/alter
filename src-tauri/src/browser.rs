@@ -12,9 +12,30 @@ pub struct Session {
     tab: Arc<Tab>,
     endpoint: Option<String>,
     since: std::time::Instant,
+    used: std::time::Instant,
+    _profile: Option<OwnProfile>,
+}
+
+struct OwnProfile(std::path::PathBuf);
+
+impl Drop for OwnProfile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn own_profile() -> std::path::PathBuf {
+    crate::data_dir().join("own-browser-profile")
 }
 
 const OWN_IDLE: std::time::Duration = std::time::Duration::from_secs(600);
+
+pub fn close_idle(state: &BrowserState) {
+    let Ok(mut guard) = state.0.try_lock() else { return };
+    let idle = guard.take_if(|session| session.endpoint.is_none() && session.used.elapsed() >= OWN_IDLE);
+    drop(guard);
+    drop(idle);
+}
 
 fn tab(state: &BrowserState) -> Result<HeldTab, String> {
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
@@ -35,10 +56,15 @@ fn tab(state: &BrowserState) -> Result<HeldTab, String> {
         *guard = None;
     }
     if guard.is_none() {
+        let profile = shared.is_none().then(|| OwnProfile(own_profile()));
+        if let Some(OwnProfile(dir)) = &profile {
+            let _ = std::fs::remove_dir_all(dir);
+        }
         let browser = match &shared {
             Some(ws) => Browser::connect_with_timeout(ws.clone(), crate::browser_pane::CALL_WAIT).map_err(|e| format!("Could not attach to the agent browser: {e}"))?,
             None => headless_chrome::LaunchOptions::default_builder()
-                .idle_browser_timeout(OWN_IDLE)
+                .idle_browser_timeout(OWN_IDLE + std::time::Duration::from_secs(120))
+                .user_data_dir(Some(own_profile()))
                 .build()
                 .map_err(|e| e.to_string())
                 .and_then(|options| Browser::new(options).map_err(|e| e.to_string()))
@@ -51,9 +77,10 @@ fn tab(state: &BrowserState) -> Result<HeldTab, String> {
             Some(tab) => tab,
             None => browser.new_tab().map_err(|e| e.to_string())?,
         };
-        *guard = Some(Session { browser, tab, endpoint: shared, since: std::time::Instant::now() });
+        *guard = Some(Session { browser, tab, endpoint: shared, since: std::time::Instant::now(), used: std::time::Instant::now(), _profile: profile });
     }
-    let session = guard.as_ref().unwrap();
+    let session = guard.as_mut().unwrap();
+    session.used = std::time::Instant::now();
     Ok(HeldTab { tab: session.tab.clone(), _browser: session.endpoint.is_some().then(|| session.browser.clone()) })
 }
 

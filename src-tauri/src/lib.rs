@@ -594,7 +594,7 @@ async fn claude_close(
     registry.stop(&conv_id, None, None);
     cancel.request(&conv_id);
     procs.close(&conv_id).await;
-    Ok(())
+    tauri::async_runtime::spawn_blocking(move || previews::stop_chat(&conv_id)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1603,6 +1603,7 @@ async fn claude_once(
     if !api_key.is_empty() {
         cmd.env("ANTHROPIC_API_KEY", api_key);
     }
+    cmd.env("CLAUDE_CODE_SKIP_PROMPT_HISTORY", "1");
     cmd.args(claude_once_args(model, tools)).current_dir(std::env::temp_dir());
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     if let Some(pid) = child.id() {
@@ -4705,6 +4706,8 @@ pub fn run() {
             app_version_info,
             agent_browser::media_allow,
             agent_browser::media_reveal,
+            agent_browser::media_size,
+            agent_browser::media_clear,
             project_diff::project_diff,
             project_terminal::terminal_start,
             project_terminal::terminal_io,
@@ -4734,6 +4737,7 @@ pub fn run() {
         ])
         .setup(|app| {
             children::sweep();
+            let _ = std::fs::remove_dir_all(browser::own_profile());
             let _ = std::fs::remove_dir_all(agent_browser::config_dir());
             #[cfg(unix)]
             if let Ok(exe) = std::env::current_exe() {
@@ -4808,6 +4812,7 @@ pub fn run() {
             peers::start(app.handle().clone());
             updater::start(app.handle().clone());
             agent_browser::start_reaper(app.handle().clone());
+            std::thread::spawn(|| agent_browser::delete_old_records(&data_dir().join("media")));
 
             let show = MenuItem::with_id(app, "show", "Show Alter", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;

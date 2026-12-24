@@ -88,6 +88,11 @@ pub(crate) fn tree(root: u32) -> (Vec<u32>, Vec<u32>) {
     (found, groups)
 }
 
+#[cfg(test)]
+pub(crate) fn track_only(pid: u32) {
+    TRACKED.lock().unwrap_or_else(|e| e.into_inner()).extend(start_times(&[pid]));
+}
+
 pub fn track(pid: u32) {
     let mut list = TRACKED.lock().unwrap_or_else(|e| e.into_inner());
     let mut pids: Vec<u32> = list.iter().map(|(p, _)| *p).collect();
