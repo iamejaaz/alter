@@ -64,7 +64,7 @@ test("synthetic grammar shortcuts do not read the focused field", () => {
     get activeElement() { throw new Error("unexpected field access"); },
   };
   vm.runInNewContext(readFileSync(new URL("../grammar.js", import.meta.url), "utf8"), {
-    chrome, document, setInterval() {}, location: { hostname: "example.org" },
+    chrome, document, setInterval() {}, location: { hostname: "example.org" }, window: { ALTER: context.ALTER },
   });
   listeners.keydown({ key: "l", ctrlKey: true, shiftKey: true, isTrusted: false });
 });
