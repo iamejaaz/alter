@@ -502,15 +502,18 @@ function chatEndpoint(value: string): { base?: string; problem?: string; suggest
   }
 }
 
+const CLAUDE_API = "https://api.anthropic.com";
+
 function connectionFailure(raw: string, finding: boolean, baseUrl: string) {
   if (/error sending request/i.test(raw)) {
     let host = "";
     try { host = new URL(baseUrl).host; } catch {}
-    if (!isLoopbackEndpoint(baseUrl)) return `Alter couldn't reach ${host || "the server"}. Check the Base URL and your internet connection.`;
+    if (!isLoopbackEndpoint(baseUrl)) return `Alter couldn't reach ${host || "the server"}. Check ${baseUrl === CLAUDE_API ? "" : "the Base URL and "}your internet connection.`;
     const app = ["Ollama", "LM Studio"].find((name) => serverOrigin(PROVIDER_PRESETS[name].baseUrl) === serverOrigin(baseUrl));
     return `Nothing is running at ${host}. Start ${app ?? "your local server"}, then try again.`;
   }
   const status = raw.match(/^HTTP (\d{3})\b/)?.[1];
+  if (status === "401" && baseUrl === CLAUDE_API) return "Claude rejected this API key (HTTP 401). Check the key and try again.";
   if (status === "401") return "The server rejected the API key (HTTP 401). Check the key and Base URL.";
   if (status === "403") return finding
     ? "The server denied access to the model list (HTTP 403). Check the API key or enter a model ID manually."
@@ -872,7 +875,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
     setKeyError(null);
     const conn = { id: form.id, alterProfile: form.alterProfile, name: form.name.trim() || form.model || "Connection", baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: form.model.trim() };
     const version = testVersion.current;
-    if (form.isNew && !form.local && !foundModels && !saveAnyway) {
+    if (form.isNew && (!form.local || form.claudeApi) && !foundModels && !saveAnyway) {
       setCheckingKey(true);
       setTestResult(null);
       try {
@@ -880,7 +883,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
       } catch (e) {
         if (testVersion.current !== version) return;
         const raw = e instanceof Error ? e.message : String(e);
-        setTestResult({ ok: false, msg: connectionFailure(raw, true, conn.baseUrl) });
+        setTestResult({ ok: false, msg: connectionFailure(raw, true, form.claudeApi ? CLAUDE_API : conn.baseUrl) });
         setSaveAnyway(!/^HTTP 401\b/.test(raw));
         return;
       } finally {

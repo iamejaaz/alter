@@ -452,7 +452,7 @@ export async function testConnection(settings: Settings, alterProfile = false): 
     const s = await cliStatus("claude", alterProfile && !settings.apiKey);
     if (!s.installed) throw new Error("Claude Code isn't installed. Settings, Connections, Claude Code has an Install button.");
     if (settings.apiKey?.trim()) {
-      await invoke<string>("test_connection", { url: "claude-code://local", apiKey: settings.apiKey.trim(), model: "claude-haiku-5-5" });
+      await invoke<string>("test_connection", { url: "claude-code://local", apiKey: settings.apiKey.trim(), model: settings.model && "claude-haiku-5-5" });
       return `Claude Code ready · ${s.version} · billed to your API key`;
     }
     if (s.signedIn === false) throw new Error("Claude Code is installed but not signed in. Click Sign in.");

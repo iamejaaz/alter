@@ -3359,7 +3359,12 @@ async fn test_connection(url: String, api_key: String, model: String) -> Result<
 
     // No model set: just verify the endpoint lists models.
     let models_url = format!("{}/models", base);
-    let resp = with_api_key(client.get(&models_url), &api_key)
+    let request = client.get(&models_url);
+    let resp = if url == credentials::CLAUDE {
+        request.header("x-api-key", &api_key).header("anthropic-version", "2023-06-01")
+    } else {
+        with_api_key(request, &api_key)
+    }
         .timeout(std::time::Duration::from_secs(15))
         .send()
         .await
