@@ -66,7 +66,8 @@ chrome.runtime.onInstalled.addListener(createMenus);
 chrome.runtime.onStartup.addListener(createMenus);
 
 // Injected into the page to swap the current selection for the corrected text.
-function replaceSelectionInPage(corrected) {
+function replaceSelectionInPage(corrected, original) {
+  const flat = (text) => String(text || "").replace(/\s+/g, " ").trim();
   function deepActive() {
     let a = document.activeElement;
     while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
@@ -76,7 +77,7 @@ function replaceSelectionInPage(corrected) {
   if (el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT")) {
     // Only replace a real range — never insertText into an input with a
     // collapsed selection, which would append the fix alongside the original.
-    if (el.selectionStart != null && el.selectionEnd > el.selectionStart) {
+    if (el.selectionStart != null && el.selectionEnd > el.selectionStart && flat(el.value.slice(el.selectionStart, el.selectionEnd)) === flat(original)) {
       el.setRangeText(corrected, el.selectionStart, el.selectionEnd, "end");
       el.dispatchEvent(new Event("input", { bubbles: true }));
       return true;
@@ -84,6 +85,7 @@ function replaceSelectionInPage(corrected) {
     return false;
   }
   // contenteditable / rich editors: insertText replaces the live selection.
+  if (flat(window.getSelection()) !== flat(original)) return false;
   const ok = document.execCommand && document.execCommand("insertText", false, corrected);
   return !!ok;
 }
@@ -153,7 +155,8 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     return;
   }
   await badge(false);
-  chrome.scripting.executeScript({ target: { tabId: tab.id }, func: replaceSelectionInPage, args: [r.body.content] });
+  const done = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: replaceSelectionInPage, args: [r.body.content, text] }).catch(() => null);
+  if (done && done[0] && done[0].result === false) tell("The text or the selection changed while it was being fixed, so nothing was replaced. Select it and try again.");
 });
 
 async function stale() {

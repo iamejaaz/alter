@@ -62,7 +62,8 @@ function currentTarget() {
     const host = contentEditableHost(sel.anchorNode);
     const text = sel.toString();
     if (host && text.trim()) {
-      return { kind: "ce", el: host, text, rect: sel.getRangeAt(0).getBoundingClientRect() };
+      const range = sel.getRangeAt(0).cloneRange();
+      return { kind: "ce", el: host, text, range, rangeText: range.toString(), rect: range.getBoundingClientRect() };
     }
   }
   return null;
@@ -102,7 +103,18 @@ function cleanGrammar(raw) {
   return s;
 }
 
+let fixing = false;
 async function fix(t) {
+  if (fixing) return;
+  fixing = true;
+  try {
+    await fixOnce(t);
+  } finally {
+    fixing = false;
+  }
+}
+
+async function fixOnce(t) {
   // Hold a local ref — a scroll during the await calls removePill() and nulls
   // the global `pill`, which would make the post-await mutations throw.
   const p = pill;
@@ -143,6 +155,8 @@ async function fix(t) {
 // clipboard (so the caller can say "✓ Copied" — paste to use it).
 function replace(t, corrected) {
   try {
+    const same = t.kind === "input" ? t.el.value.slice(t.start, t.end) === t.text : t.range.toString() === t.rangeText;
+    if (!t.el.isConnected || !same) throw new Error("changed");
     if (t.kind === "input") {
       t.el.focus();
       try {
@@ -157,6 +171,9 @@ function replace(t, corrected) {
       return true;
     }
     t.el.focus();
+    const live = window.getSelection();
+    live.removeAllRanges();
+    live.addRange(t.range);
     // execCommand keeps the site's own undo stack and framework bindings happy.
     let ok = document.execCommand && document.execCommand("insertText", false, corrected);
     if (!ok) {
@@ -171,7 +188,7 @@ function replace(t, corrected) {
     t.el.dispatchEvent(new InputEvent("input", { bubbles: true }));
     if (ok) return true;
   } catch {}
-  // Couldn't write it back (editor closed/moved) — put it on the clipboard.
+  // Couldn't write it back (editor closed, moved or edited meanwhile) — put it on the clipboard.
   navigator.clipboard.writeText(corrected).catch(() => {});
   return false;
 }
@@ -251,7 +268,7 @@ document.addEventListener("keydown", (e) => {
       const sel = window.getSelection();
       sel.removeAllRanges();
       sel.addRange(range);
-      t = { kind: "ce", el: active, text: active.textContent, rect: active.getBoundingClientRect() };
+      t = { kind: "ce", el: active, text: active.textContent, range, rangeText: range.toString(), rect: active.getBoundingClientRect() };
     }
     if (t) {
       e.preventDefault();
