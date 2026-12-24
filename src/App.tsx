@@ -291,6 +291,7 @@ import {
   clipResults,
   clipText,
   estimateTokens,
+  retryAfter,
   shorten,
   tailStart,
   textSize,
@@ -2503,9 +2504,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const delivered = new Set<NonNullable<Conversation["queue"]>[number]>();
       const asked = [apiUserMsg as unknown as Message];
       const waitToRetry = async (message: string, tried: number, tries: number) => {
-        const hint = message.match(/(?:retry after|try again in) (\d+(?:\.\d+)?) ?(m?s)/i);
-        const asks = hint ? Number(hint[1]) * (hint[2] === "ms" ? 1 : 1000) : 0;
-        const wait = Math.min(600_000, Math.max(asks, [2000, 5000, 15000, 30000][tried] ?? 60_000));
+        const wait = Math.min(600_000, Math.max(retryAfter(message), [2000, 5000, 15000, 30000][tried] ?? 60_000));
         const code = message.match(/\b[45]\d\d\b/)?.[0];
         progress("Waiting to retry");
         setConvInfo(convId!, `${connLabel(activeSettings)} didn't answer${code ? ` (${code})` : ""}. Trying again at ${new Date(Date.now() + wait).toLocaleTimeString()}, attempt ${tried + 2} of ${tries}…`);
@@ -2590,7 +2589,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             continue;
           }
           const broken = /closed the stream|incomplete tool call|error decoding response body|connection (?:was )?(?:reset|aborted)|unexpected eof/i.test(message);
-          const tries = /incomplete tool call|\b402\b|payment|credit|balance|quota/i.test(message) ? 3 : 10;
+          const tries = !retryAfter(message) && /incomplete tool call|\b402\b|payment|credit|\bbalance\b|quota/i.test(message) ? 3 : 10;
           if (controller.signal.aborted || streamController.signal.aborted || attempt >= tries - 1 || !(broken || isRetryable(message))) throw e;
           if (roundPartial) {
             const partial = roundPartial;

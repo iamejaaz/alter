@@ -287,6 +287,11 @@ export function attachedText(files: Attachment[]) {
 
 export const tooLong = /context.?(?:length|window|size)|maximum context|(?:prompt|input|request) (?:is )?too long|input token count|exceeds? the (?:maximum|available|model)[^.]*(?:tokens|context)/i;
 
+export function retryAfter(message: string) {
+  const [, h = 0, m = 0, s = 0, ms = 0] = message.match(/(?:retry after|retry in|try again in) (?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+(?:\.\d+)?) ?s)?(?:(\d+(?:\.\d+)?) ?ms)?/i) ?? [];
+  return Number(h) * 3_600_000 + Number(m) * 60_000 + Number(s) * 1000 + Number(ms);
+}
+
 export const clipText = (text: string, size: number) => text.length <= size ? text :
   `${text.slice(0, Math.floor(size * 0.4))}\n[${text.length - size} characters cut]\n${text.slice(-Math.floor(size * 0.6))}`;
 
