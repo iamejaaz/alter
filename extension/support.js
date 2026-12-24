@@ -123,22 +123,27 @@ async function keepAnswers(key, rec) {
   }
 }
 function saveAnswers() {
-  const { id, verb, connectionId, transcript } = supSession;
-  return keepAnswers(answerKey(id, verb), { at: new Date().toISOString(), connectionId, transcript: transcript.filter((x) => x.a) });
+  const { id, verb, connectionId, transcript, fixPrepared, prUrl } = supSession;
+  return keepAnswers(answerKey(id, verb), { at: new Date().toISOString(), connectionId, transcript: transcript.filter((x) => x.a), fixPrepared, prUrl });
+}
+async function clearSavedFix(id) {
+  try {
+    const all = (await chrome.storage.local.get(ANSWER_STORE))[ANSWER_STORE] || {};
+    Object.keys(all).filter((k) => k.startsWith(answerKey(id, ""))).forEach((k) => (all[k].fixPrepared = false));
+    await chrome.storage.local.set({ [ANSWER_STORE]: all });
+  } catch (_) {}
 }
 
 const PR_LINK = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/;
-function restoreNextStep() {
-  supSession.transcript.filter((x) => x.a).forEach(({ q, a }) => {
-    if (q === "Prepare fix") supSession.fixPrepared = true;
-    const link = q === "Push & open PR" && a.match(PR_LINK);
-    if (link) Object.assign(supSession, { prUrl: link[0], fixPrepared: false });
-  });
+function setNextStep(label, a) {
+  if (label === "Prepare fix") supSession.fixPrepared = !!a;
+  const link = label === "Push & open PR" && (a || "").match(PR_LINK);
+  if (link) Object.assign(supSession, { prUrl: link[0], fixPrepared: false });
 }
 
 function showSaved(id, verb, saved, fixModel) {
-  const { transcript } = saved;
-  supSession = { id, verb, connectionId: saved.connectionId, model: SUPPORT_MODEL, fixModel, transcript, last: transcript[transcript.length - 1].a };
+  const { transcript, fixPrepared, prUrl } = saved;
+  supSession = { id, verb, connectionId: saved.connectionId, model: SUPPORT_MODEL, fixModel, transcript, fixPrepared, prUrl, last: transcript[transcript.length - 1].a };
   const note = document.createElement("div");
   note.className = "sup-step sup-step-say";
   note.innerHTML = `Answered ${escapeHtml(ago(saved.at))}. <button type="button" class="sup-link">Run again</button>`;
@@ -146,7 +151,6 @@ function showSaved(id, verb, saved, fixModel) {
   document.querySelector("#sup-body").appendChild(note);
   drawTranscript();
   offerBenchCheck();
-  restoreNextStep();
   renderFooter();
 }
 
@@ -253,6 +257,9 @@ const VERB_LABELS = {
 async function runPr() {
   if (!supSession) return;
   const s = supSession;
+  s.fixPrepared = false;
+  clearSavedFix(s.id);
+  renderFooter();
   appendBlock("user").textContent = "Prepare fix";
   const t = supSession.transcript.map((x) => `\n\nUser: ${x.q}\nYou: ${x.a}`).join("");
   const block = appendBlock("assistant");
@@ -265,8 +272,8 @@ async function runPr() {
     label: "Prepare fix",
   });
   if (supSession !== s) return;
+  setNextStep("Prepare fix", a);
   record("Prepare fix", a);
-  supSession.fixPrepared = !!a;
   renderFooter();
 }
 
@@ -286,13 +293,9 @@ async function runPrPush() {
     label: "Push & open PR",
   });
   if (supSession !== s) return;
+  setNextStep("Push & open PR", a);
   record("Push & open PR", a);
-  const m = (a || "").match(PR_LINK);
-  if (m) {
-    supSession.prUrl = m[0];
-    supSession.fixPrepared = false;
-    renderFooter();
-  }
+  renderFooter();
 }
 
 async function runPrReply() {
@@ -588,6 +591,8 @@ function streamAgent(el, params) {
     mode: params.mode || null,
     label: params.label || "Run",
     question: params.question,
+    fixPrepared: supSession.fixPrepared,
+    prUrl: supSession.prUrl,
   });
   return pollRun(el, runId, {
     start: (rid) =>
@@ -628,7 +633,7 @@ async function reconnectIfActive() {
   supRunning = true;
   openPanel(verb);
   const transcript = rec.transcript || [];
-  supSession = { id, verb, connectionId: rec.connectionId, model: SUPPORT_MODEL, fixModel: claudeModel ?? SUPPORT_MODEL, transcript, last: transcript.length ? transcript[transcript.length - 1].a : "" };
+  supSession = { id, verb, connectionId: rec.connectionId, model: SUPPORT_MODEL, fixModel: claudeModel ?? SUPPORT_MODEL, transcript, fixPrepared: rec.fixPrepared, prUrl: rec.prUrl, last: transcript.length ? transcript[transcript.length - 1].a : "" };
   drawTranscript();
   const asked = rec.question || rec.label || "Run";
   if (asked !== VERB_LABELS[verb]) appendBlock("user").textContent = asked;
@@ -644,8 +649,8 @@ async function reconnectIfActive() {
     await exclusive(async () => {
       const a = await pollRun(block, rec.runId, {});
       if (supSession !== session) return;
+      setNextStep(rec.label, a);
       if (a) record(asked, a);
-      restoreNextStep();
       renderFooter();
       if (a && !r.data.done && rec.label === VERB_LABELS.diagnose) {
         toast("Verifying in code on the bench…");
