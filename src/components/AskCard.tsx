@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { IS_MAC } from "../lib/store";
 import { ToolAsk } from "../lib/api";
-import { deletesFiles } from "../lib/tools";
+import { deletesFiles, forcePushes } from "../lib/tools";
 import Markdown from "./Markdown";
 
 type Answer = Record<string, unknown>;
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+const fileChanges = (ask: ToolAsk) => (Array.isArray(ask.input.changes) ? ask.input.changes as { path: string; kind: string; diff: string }[] : []);
 
 function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean; caption?: string } {
   const i = ask.input;
@@ -16,8 +17,16 @@ function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean;
     case "Edit":
     case "MultiEdit":
     case "Write":
-    case "NotebookEdit":
-      return { title: ask.tool === "Write" ? "Write this file?" : "Edit this file?", detail: str(i.file_path) || str(i.notebook_path), mono: true };
+    case "NotebookEdit": {
+      const changes = fileChanges(ask);
+      if (changes.length > 1) {
+        const count = (kind: string) => changes.filter((c) => c.kind === kind).length;
+        const parts = [count("add") && `${count("add")} new`, count("delete") && `${count("delete")} deleted`].filter(Boolean).join(", ");
+        return { title: `Change ${changes.length} files?${parts ? ` ${parts}` : ""}`, detail: "", mono: true };
+      }
+      const kind = changes[0]?.kind;
+      return { title: kind === "delete" ? "Delete this file?" : kind === "add" ? "Create this file?" : ask.tool === "Write" ? "Write this file?" : "Edit this file?", detail: str(i.file_path) || str(i.notebook_path), mono: true };
+    }
     case "WebFetch":
       return { title: "Fetch this page?", detail: str(i.url), mono: true };
     case "WebSearch":
@@ -31,7 +40,74 @@ function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean;
   }
 }
 
-type Line = { sign: " " | "-" | "+"; text: string };
+export function askTitle(ask: ToolAsk): string {
+  const command = ask.tool === "Bash" ? str(ask.input.command) : "";
+  if (deletesFiles(command)) return "Allow a command that can delete files?";
+  if (forcePushes(command)) return "Allow a command that can overwrite pushed work?";
+  return describe(ask).title;
+}
+
+type Line = { sign: " " | "-" | "+"; text: string; file?: boolean };
+
+const MAX_DIFF_STEPS = 1000;
+
+function lineDiff(a: string[], b: string[]): Line[] {
+  const max = Math.min(a.length + b.length, MAX_DIFF_STEPS);
+  const reach = new Int32Array(2 * max + 3);
+  const trace: Int32Array[] = [];
+  const down = (row: Int32Array, mid: number, d: number, k: number) => k === -d || (k !== d && row[mid + k - 1] < row[mid + k + 1]);
+  let steps = -1;
+  for (let d = 0; d <= max && steps < 0; d++) {
+    trace.push(reach.slice(max - d, max + d + 3));
+    for (let k = -d; k <= d; k += 2) {
+      let x = down(reach, max + 1, d, k) ? reach[max + 1 + k + 1] : reach[max + 1 + k - 1] + 1;
+      while (x < a.length && x - k < b.length && a[x] === b[x - k]) x++;
+      reach[max + 1 + k] = x;
+      if (x >= a.length && x - k >= b.length) {
+        steps = d;
+        break;
+      }
+    }
+  }
+  if (steps < 0) return [...a.map((text) => ({ sign: "-" as const, text })), ...b.map((text) => ({ sign: "+" as const, text }))];
+  const kept: [number, number][] = [];
+  let x = a.length;
+  let y = b.length;
+  for (let d = steps; d >= 0; d--) {
+    const row = trace[d];
+    const k = x - y;
+    const from = down(row, d + 1, d, k) ? k + 1 : k - 1;
+    const fromX = d ? row[d + 1 + from] : 0;
+    const fromY = d ? fromX - from : 0;
+    while (x > fromX && y > fromY) kept.push([--x, --y]);
+    x = fromX;
+    y = fromY;
+  }
+  const lines: Line[] = [];
+  let i = 0;
+  let j = 0;
+  for (const [m, n] of [...kept.reverse(), [a.length, b.length]]) {
+    while (i < m) lines.push({ sign: "-", text: a[i++] });
+    while (j < n) lines.push({ sign: "+", text: b[j++] });
+    if (m < a.length) lines.push({ sign: " ", text: a[m] });
+    i = m + 1;
+    j = n + 1;
+  }
+  return lines;
+}
+
+function foldUnchanged(lines: Line[]): Line[] {
+  const out: Line[] = [];
+  for (let i = 0; i < lines.length; ) {
+    let end = i;
+    while (end < lines.length && lines[end].sign === " ") end++;
+    if (end - i > 5) out.push(...lines.slice(i, i + 2), { sign: " ", text: `⋯ ${end - i - 4} unchanged lines` }, ...lines.slice(end - 2, end));
+    else out.push(...lines.slice(i, end));
+    if (end < lines.length) out.push(lines[end]);
+    i = end + 1;
+  }
+  return out;
+}
 
 export function diffLines(before: string, after: string): Line[] {
   const a = before.split("\n");
@@ -42,8 +118,7 @@ export function diffLines(before: string, after: string): Line[] {
   while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
   return [
     ...a.slice(Math.max(0, head - 2), head).map((text) => ({ sign: " " as const, text })),
-    ...a.slice(head, a.length - tail).map((text) => ({ sign: "-" as const, text })),
-    ...b.slice(head, b.length - tail).map((text) => ({ sign: "+" as const, text })),
+    ...foldUnchanged(lineDiff(a.slice(head, a.length - tail), b.slice(head, b.length - tail))),
     ...a.slice(a.length - tail, a.length - tail + 2).map((text) => ({ sign: " " as const, text })),
   ];
 }
@@ -60,8 +135,11 @@ function changeLines({ kind, diff }: { kind: string; diff: string }): Line[] {
 function editDiff(ask: ToolAsk): Line[] | null {
   const i = ask.input;
   if (Array.isArray(i.changes)) {
-    const changes = (i.changes as { path: string; kind: string; diff: string }[]).filter((c) => c.diff);
-    return changes.flatMap((c) => [...(changes.length > 1 ? [{ sign: " " as const, text: c.path }] : []), ...changeLines(c)]);
+    const changes = fileChanges(ask);
+    return changes.flatMap((c) => [
+      ...(changes.length > 1 ? [{ sign: " " as const, text: c.path + (c.kind === "add" ? " (new)" : c.kind === "delete" ? " (deleted)" : ""), file: true }] : []),
+      ...(c.diff ? changeLines(c) : []),
+    ]);
   }
   if (ask.tool === "Edit") return diffLines(str(i.old_string), str(i.new_string));
   if (ask.tool === "MultiEdit" && Array.isArray(i.edits))
@@ -80,10 +158,10 @@ export function Diff({ lines }: { lines: Line[] }) {
         <div
           key={k}
           className={`whitespace-pre-wrap break-words px-2 ${
-            l.sign === "-" ? "bg-red-500/10 text-[var(--danger)]" : l.sign === "+" ? "bg-green-500/10 text-[var(--ok)]" : "text-[var(--txt-faint)]"
+            l.sign === "-" ? "bg-red-500/10 text-[var(--danger)]" : l.sign === "+" ? "bg-green-500/10 text-[var(--ok)]" : l.file ? "font-medium text-[var(--txt)]" : "text-[var(--txt-faint)]"
           }`}
         >
-          <span className="mr-2 select-none opacity-60">{l.sign}</span>
+          {!l.file && <span className="mr-2 select-none opacity-60">{l.sign}</span>}
           {l.text || " "}
         </div>
       ))}
@@ -97,6 +175,31 @@ const RULE_LABEL: Record<string, string> = {
   addDirectories: "Allow this folder",
 };
 
+const LOCAL_SCOPE: Record<string, string> = {
+  Bash: "every command in this chat, except risky ones",
+  Edit: "every file edit in this chat",
+  Write: "every file write in this chat",
+};
+
+function ruleScope(ask: ToolAsk, rule: Record<string, unknown>): string {
+  if (ask.engine === "codex") return "";
+  if (rule.type === "addDirectories" && Array.isArray(rule.directories)) return rule.directories.join(", ");
+  if (rule.type !== "addRules") return "";
+  if (ask.engine === "local") return LOCAL_SCOPE[ask.tool] ?? `every use of ${ask.tool} in this chat`;
+  if (!Array.isArray(rule.rules)) return "";
+  const starts: string[] = [];
+  const others: string[] = [];
+  for (const { toolName, ruleContent } of rule.rules as { toolName?: string; ruleContent?: string }[]) {
+    const command = toolName === "Bash" || toolName === "PowerShell";
+    const prefix = command && ruleContent?.match(/^(.+?)(?::| )\*$/s)?.[1];
+    if (prefix) starts.push(prefix);
+    else if (!ruleContent) others.push(command ? "every command" : `every use of ${toolName}`);
+    else if (!command) others.push(`${toolName} ${ruleContent}`);
+    else others.push(ruleContent.trim() === str(ask.input.command).trim() ? "this exact command" : `exactly ${ruleContent}`);
+  }
+  return [...(starts.length ? [`commands that start with ${starts.join(" or ")}`] : []), ...others].join(", and ");
+}
+
 const primary = "min-h-8 rounded-md border border-transparent bg-[var(--txt)] px-2.5 py-1 text-[0.8125rem] font-medium text-[var(--bg)] disabled:opacity-50";
 const plain = "min-h-8 rounded-md border border-[var(--bd)] px-2.5 py-1 text-[0.8125rem] text-[var(--txt)] hover:bg-[var(--panel-2)]";
 
@@ -106,7 +209,8 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
   const purpose = str(ask.input.description).trim() || ask.description?.trim();
   const deletes = deletesFiles(command);
   const profiling = /(?:^|\s)--cpu-prof(?:\s|$)/.test(command);
-  const keys = first && !deletes;
+  const forced = forcePushes(command);
+  const keys = first && !deletes && !forced;
   const answer = useRef(onAnswer);
   answer.current = onAnswer;
   useEffect(() => {
@@ -142,10 +246,10 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
     observer.observe(el);
     return () => observer.disconnect();
   }, [d.detail]);
-  const rules = ask.suggestions.filter((s) => RULE_LABEL[str(s.type)] && (edits || s.type !== "setMode")).slice(0, 2);
+  const rules = forced ? [] : ask.suggestions.filter((s) => RULE_LABEL[str(s.type)] && (edits || s.type !== "setMode")).slice(0, 2);
   return (
     <>
-      <p className="text-sm text-[var(--txt)]">{deletes ? "Allow a command that can delete files?" : d.title}</p>
+      <p className="text-sm text-[var(--txt)]">{askTitle(ask)}</p>
       {command && purpose && !command.startsWith(purpose.replace(/…$/, "")) && (
         <p className="mt-1 break-words text-sm text-[var(--txt-dim)]">{purpose}</p>
       )}
@@ -155,12 +259,13 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
           {/\/\*/.test(command) && " The * can select multiple files for deletion."}
         </p>
       )}
+      {forced && <p className="mt-1 text-sm text-[var(--txt-dim)]">This is a force push. It can replace commits that are already on the remote.</p>}
       {plan && d.detail && <div className="mt-1.5 rounded-md bg-[var(--bg)] px-3 py-2 text-sm"><Markdown text={d.detail} /></div>}
       {d.caption && <p className="mt-1 break-words text-sm text-[var(--txt-dim)]">{d.caption}</p>}
       {!plan && d.detail && (
         <pre
           ref={detail}
-          className={`mt-1.5 ${allDetail ? "" : "max-h-40"} overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--bg)] px-2 py-1.5 text-[0.8125rem] text-[var(--txt-dim)] ${
+          className={`mt-1.5 ${allDetail ? "shrink-0" : cut ? "max-h-40 min-h-20" : "max-h-40 shrink-0"} overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--bg)] px-2 py-1.5 text-[0.8125rem] text-[var(--txt-dim)] ${
             d.mono ? "font-mono" : "font-sans"
           }`}
         >
@@ -184,9 +289,13 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
       {changes !== undefined && (
         <textarea autoFocus rows={3} aria-label="Changes to the plan" placeholder="What should change?" value={changes}
           onChange={(e) => setChanges(e.target.value)}
-          className="mt-2 w-full shrink-0 resize-y rounded-md border border-[var(--bd)] bg-transparent px-2.5 py-1.5 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none" />
+          className="mt-2 w-full shrink-0 resize-y rounded-md border border-[var(--bd)] bg-transparent px-2.5 py-1.5 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:border-[var(--txt-faint)] focus:outline-none" />
       )}
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      {changes === undefined && rules.map((s, k) => {
+        const scope = ruleScope(ask, s);
+        return scope && <p key={k} title={scope} className="mt-1.5 line-clamp-2 shrink-0 break-words text-xs text-[var(--txt-dim)]">{s.type === "addDirectories" ? "Allow this folder" : "Always allow"} covers {scope}.</p>;
+      })}
+      <div className="sticky -bottom-2.5 -mb-2.5 flex flex-wrap items-center gap-1.5 bg-[var(--bg)] bg-[linear-gradient(var(--panel),var(--panel))] pb-2.5 pt-2">
         {changes !== undefined ? (
           <>
             <button className={primary} disabled={!changes.trim()}
@@ -204,7 +313,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
           <button
             key={k}
             className={plain}
-            title="Stops asking for this in this chat"
+            title={ask.engine === "codex" && s.type === "setMode" ? "Stops asking in this chat, also for new and deleted files" : "Stops asking for this in this chat"}
             onClick={() => onAnswer({ behavior: "allow", updatedInput: ask.input, updatedPermissions: [{ ...s, destination: "session" }] })}
           >
             {RULE_LABEL[str(s.type)]}
@@ -295,7 +404,7 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
             if (e.key === "Enter") advance();
           }}
           placeholder="Something else…"
-          className="rounded-md border border-[var(--bd-soft)] bg-transparent px-2.5 py-1.5 text-[0.8125rem] text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:border-[var(--bd)] focus:outline-none"
+          className="rounded-md border border-[var(--bd-soft)] bg-transparent px-2.5 py-1.5 text-[0.8125rem] text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:border-[var(--txt-faint)] focus:outline-none"
         />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -315,16 +424,25 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
   );
 }
 
-export default function AskCard({ ask, first, nextTitle, onAnswer }: {
+export default function AskCard({ ask, first, nextTitle, onAnswer, onLeave }: {
   ask: ToolAsk;
   first: boolean;
   nextTitle?: string;
   onAnswer: (a: Answer, advance: boolean) => void;
+  onLeave: () => void;
 }) {
   const [advance, setAdvance] = useState(false);
-  const send = (answer: Answer) => onAnswer(answer, !!nextTitle && advance);
+  const card = useRef<HTMLDivElement>(null);
+  const send = (answer: Answer) => {
+    const el = card.current;
+    const focused = el?.contains(document.activeElement);
+    const next = el?.nextElementSibling ?? el?.previousElementSibling;
+    const leaving = !!nextTitle && advance;
+    onAnswer(answer, leaving);
+    if (focused && !leaving) requestAnimationFrame(() => next instanceof HTMLElement ? next.focus() : onLeave());
+  };
   return (
-    <div className="flex flex-col only:max-h-[55vh] overflow-y-auto overscroll-contain break-words rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-2.5">
+    <div ref={card} tabIndex={-1} role="group" aria-label={ask.questions?.length ? "Question" : askTitle(ask)} className="flex flex-col only:max-h-[55vh] overflow-y-auto overscroll-contain break-words rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-2.5 focus:outline-none focus-visible:border-[var(--txt-faint)]">
       {nextTitle && (
         <label className="mb-2 flex items-center gap-2 text-[length:var(--type-meta)] text-[var(--txt-dim)]">
           <input type="checkbox" checked={advance} onChange={e => setAdvance(e.target.checked)} />

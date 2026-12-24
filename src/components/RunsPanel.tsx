@@ -31,10 +31,12 @@ function runLabel(c: Conversation) {
   return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} at ${time}`;
 }
 
-// A run that produced nothing came back empty — the model errored or was stopped
-// before it wrote a word. Anything with an answer counts as completed.
-function statusOf(c: Conversation, running: boolean): "running" | "failed" | "completed" {
+function statusOf(c: Conversation, running: boolean): "running" | "failed" | "stopped" | "completed" {
   if (running) return "running";
+  const asked = c.messages.map((m) => m.role === "user" && !m.hidden).lastIndexOf(true);
+  if (c.messages[asked]?.failed) return "failed";
+  if (c.messages[c.messages.length - 1]?.stopped) return "stopped";
+  if (c.messages.slice(asked + 1).filter((m) => (m.content || "").trim()).pop()?.role === "tool") return "stopped";
   const answered = c.messages.some((m) => m.role === "assistant" && (m.content || "").trim());
   return answered ? "completed" : "failed";
 }
@@ -55,6 +57,7 @@ export default function RunsPanel({
   const groups = [
     { label: "Running", items: rows.filter((r) => r.status === "running") },
     { label: "Failed", items: rows.filter((r) => r.status === "failed") },
+    { label: "Stopped", items: rows.filter((r) => r.status === "stopped") },
     { label: "Completed", items: rows.filter((r) => r.status === "completed") },
   ].filter((g) => g.items.length);
 
@@ -102,6 +105,8 @@ export default function RunsPanel({
                       <span className="mx-auto block h-1.5 w-1.5 rounded-full bg-[var(--txt-dim)] animate-pulse" />
                     ) : status === "failed" ? (
                       <span className="text-[var(--danger)]"><IconClose /></span>
+                    ) : status === "stopped" ? (
+                      <span className="h-2 w-2 rounded-sm bg-[var(--txt-faint)]" />
                     ) : (
                       <span className="text-[var(--txt-faint)]"><IconCheck /></span>
                     )}

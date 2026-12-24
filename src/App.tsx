@@ -15,7 +15,7 @@ import { continuation } from "./lib/continuation";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
 import { useCheckpoints } from "./components/Checkpoints";
-import AskCard from "./components/AskCard";
+import AskCard, { askTitle } from "./components/AskCard";
 import SettingsPanel, { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
 import { CopyIconButton, messageAction } from "./components/CopyButton";
 import Markdown from "./components/Markdown";
@@ -80,6 +80,18 @@ const workedFor = (ms: number) => {
 function ToolSteps({ lines, live, start, end }: { lines: string[]; live: boolean; start?: number; end?: number }) {
   const [expanded, setExpanded] = useState(false);
   const [limit, setLimit] = useState(50);
+  const box = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  useLayoutEffect(() => {
+    if (expanded && live && following.current && box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [expanded, live, lines]);
+  const showEarlier = () => {
+    const el = box.current;
+    if (!el) return;
+    const below = el.scrollHeight - el.scrollTop;
+    flushSync(() => setLimit(limit + 50));
+    el.scrollTop = el.scrollHeight - below;
+  };
   const count = lines.length;
   const summary = useMemo(() => {
     if (!live && start && end && end > start) return `Worked for ${workedFor(end - start)}, ${count} ${count === 1 ? "step" : "steps"}`;
@@ -93,20 +105,21 @@ function ToolSteps({ lines, live, start, end }: { lines: string[]; live: boolean
       <button
         aria-expanded={expanded}
         aria-label={live ? (expanded ? "Hide steps" : "Show steps") : `${count} ${count === 1 ? "step" : "steps"}`}
-        onClick={() => setExpanded(!expanded)}
+        onClick={() => { following.current = true; setExpanded(!expanded); }}
         className="flex w-full min-w-0 items-center gap-2 rounded-md py-1 text-left hover:text-[var(--txt)]"
       >
         <span className="truncate">{summary}</span>
         <span className={`shrink-0 transition-transform ${expanded ? "rotate-90" : ""}`}><IconChevronRight /></span>
       </button>
       {expanded && (
-        <div className="ml-2 mt-1 max-h-56 overflow-y-auto overscroll-contain border-l border-[var(--bd)] pl-4">
+        <div ref={box} onScroll={e => { const el = e.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 20; }}
+          className="ml-2 mt-1 max-h-56 overflow-y-auto overscroll-contain border-l border-[var(--bd)] pl-4">
+          {lines.length > limit && <button className="mb-2 hover:underline" onClick={showEarlier}>Show earlier steps</button>}
           <ol className="list-inside list-decimal space-y-1 marker:text-[var(--txt-faint)]">
             {lines.slice(-limit).map((line, i, shown) => (
               <li key={count - shown.length + i + 1} value={count - shown.length + i + 1} className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{line}</li>
             ))}
           </ol>
-          {lines.length > limit && <button className="mt-2 hover:underline" onClick={() => setLimit(limit + 50)}>Show earlier steps</button>}
         </div>
       )}
       {!expanded && asked.map((line, i) => <p key={i} className="whitespace-pre-wrap break-words py-0.5 [overflow-wrap:anywhere]">{line}</p>)}
@@ -132,6 +145,8 @@ function useSavedUsage(name: string) {
 }
 
 type TurnOutcome = "finished" | "stopped" | "limited" | "failed";
+
+const modeLabels = { auto: "Auto", ask: "Ask first", plan: "Plan", chat: "Chat only" };
 
 const RUNS_KEPT = 50;
 const keepRecentRuns = (chats: Conversation[], inUse: (id: string) => boolean) => {
@@ -174,7 +189,7 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
   messages.forEach((m, i) => {
     if (m.role === "user" && !m.peer && !m.hidden) asked = i;
     if (m.role === "user" && !m.peer) {
-      closeTurn();
+      if (!m.followUpId || waiting === null) closeTurn();
       if (!m.hidden) waiting = i;
     } else if (m.role === "assistant" && (m.content || m.peer || m.handoff)) {
       waiting = null;
@@ -498,6 +513,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setSidebarHidden(hide);
   };
   const [planOpen, setPlanOpen] = useState(false);
+  const [untrustedFolders, setUntrustedFolders] = useState<string[]>([]);
+  const trustFolder = async (folder: string) => {
+    try {
+      if (!await invoke<boolean>("trust_folder", { cwd: folder })) return;
+      setUntrustedFolders([]);
+      setInfo("This folder is trusted. Its settings apply from your next message.");
+    } catch (e) { setError(String(e)); }
+  };
   const [changingTime, setChangingTime] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const work = useWorkPanels();
@@ -743,6 +766,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [dictating, setDictating] = useState("");
   const [farFromBottom, setFarFromBottom] = useState(false);
   const atBottomRef = useRef(true);
+  const pinnedHeight = useRef(0);
 
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -1342,6 +1366,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const keepLatest = useCallback(() => {
     const el = scrollRef.current;
     if (el && atBottomRef.current) el.scrollTop = el.scrollHeight;
+  }, []);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      pinnedHeight.current = el.clientHeight;
+      if (atBottomRef.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
 
   const updateConversation = (id: string, fn: (c: Conversation) => Conversation) => {
@@ -2008,7 +2042,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           updateConversation(convId, c => ({ ...c, checkpoint }));
         }
       } catch (e) {
-        const reason = `Could not start checkpoint. ${String(e)} Turn off checkpoints in the folder menu to continue without one.`;
+        const reason = `Could not start checkpoint. ${String(e).replace(/[.\s]*$/, ".")} Turn off Git checkpoints in the chat title menu to continue without one.`;
         setConvError(convId, reason);
         markFailed(convId, reason);
         await endStream();
@@ -2275,7 +2309,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           localConn?.apiKey,
           progress,
           priorConv?.bridge?.room,
-          recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers
+          recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers,
+          () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); }
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: "claude", limitMessage, stopped: interrupted || halted() || undefined,
           localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
@@ -2389,7 +2424,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               const m = e instanceof Error ? e.message : String(e);
               if (interruptsRef.current[convId] || controller.signal.aborted || roundPartial || !isRetryable(m) || attempt >= 4) throw e;
               progress("Waiting to retry");
-              setConvInfo(convId, `${connLabel(activeSettings)} didn't answer${m.match(/\b[45]\d\d\b/) ? ` (${m.match(/\b[45]\d\d\b/)![0]})` : ""}. Trying again in ${[2, 5, 15, 30][attempt]}s, attempt ${attempt + 2} of 5…`);
+              setConvInfo(convId, `${connLabel(activeSettings)} didn't answer${m.match(/\b[45]\d\d\b/) ? ` (${m.match(/\b[45]\d\d\b/)![0]})` : ""}. Trying again at ${new Date(Date.now() + [2000, 5000, 15000, 30000][attempt]).toLocaleTimeString()}, attempt ${attempt + 2} of 5…`);
               await new Promise<void>((r) => {
                 const signal = streamController.signal;
                 const finish = () => {
@@ -2403,6 +2438,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               });
               setConvInfo(convId, "");
               if (interruptsRef.current[convId] || controller.signal.aborted) throw new DOMException("Stopped", "AbortError");
+              progress("Thinking");
             }
           }
           lastFinish = result.finishReason;
@@ -3257,6 +3293,24 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     (/out of credits \(HTTP 402\)/.test(bannerText) && !!topUpUrl(settings.baseUrl)) ||
     (!!usageProvider && !!usageConnection && bannerText === loginError(usageConnection.baseUrl));
   const lastAsked = active?.messages.filter(m => m.role === "user" && !m.hidden).pop();
+  const [spoken, setSpoken] = useState("");
+  const heard = useRef<{ id: string | null; streaming: boolean; ask?: ToolAsk }>({ id: activeId, streaming: activeStreaming });
+  useEffect(() => {
+    const was = heard.current;
+    const ask = activeId ? asks[activeId]?.[0] : undefined;
+    heard.current = { id: activeId, streaming: activeStreaming, ask };
+    if (was.id !== activeId) return setSpoken("");
+    if (ask && ask !== was.ask) return setSpoken(ask.questions?.length ? `Question: ${ask.questions[0].question}` : `Approval needed: ${askTitle(ask)}`);
+    if (activeStreaming) return ask ? undefined : setSpoken("");
+    if (!was.streaming) return;
+    const last = active?.messages[active.messages.length - 1];
+    setSpoken(lastAsked?.failed ? `Failed: ${lastAsked.failed}` : last?.role !== "assistant" || last.stopped ? "Stopped" : last.limitMessage || "Answer ready");
+  }, [activeId, activeStreaming, asks]);
+  const liveJob = activeId ? jobs[activeId] : undefined;
+  const liveAsk = activeId ? asks[activeId]?.[0] : undefined;
+  const liveStatus = liveAsk ? (liveAsk.questions ? "Waiting for your answer" : "Waiting for approval") : liveJob?.step || "Thinking";
+  const liveSeconds = Math.max(0, Math.floor((now - (liveJob?.since ?? now)) / 1000));
+  const liveTime = liveSeconds < 60 ? `${liveSeconds}s` : `${Math.floor(liveSeconds / 60)}m ${String(liveSeconds % 60).padStart(2, "0")}s`;
   const showBanner = !!bannerText && (bannerAction || lastAsked?.failed !== bannerText);
   const usageProviders = showUsage === "all" ? available.flatMap(conn => {
     const provider = providerReading(conn);
@@ -3525,7 +3579,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           .filter((cs) => !builtInCommands.has(cs.name.toLowerCase()) && !commands.includes(cs.name.toLowerCase()))
           .map((cs) => ({
             cmd: "/" + cs.name,
-            desc: (cs.description || "Claude Code skill").slice(0, 90),
+            desc: (cs.project && cwd && untrustedFolders.includes(cwd) ? "Off until you trust this folder" : cs.description || "Claude Code skill").slice(0, 90),
             skill: true,
           }))
       : []),
@@ -3848,7 +3902,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     })),
     ...(["auto", "ask", "plan", "chat"] as const).map((m) => ({
       id: `mode-${m}`,
-      label: `Mode: ${{ auto: "Auto", ask: "Ask first", plan: "Plan", chat: "Chat only" }[m]}`,
+      label: `Mode: ${modeLabels[m]}`,
       section: "Mode",
       run: () => applyMode(m),
     })),
@@ -3984,7 +4038,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               <button onClick={() => { close(); void chooseFolder(); }} title={cwd ?? "Attach a working folder"} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
                 <IconFolder /><span className="truncate">{cwd ? "Change folder" : "Attach folder"}</span>
               </button>
-              {cwd && <button role="switch" aria-checked={checkpoints.on(cwd, !!active?.worktree)} aria-label="Git checkpoints" onClick={() => checkpoints.toggle(cwd, !!active?.worktree)}
+              {cwd && <button role="switch" aria-checked={checkpoints.on(cwd, !!active?.worktree)} aria-label="Git checkpoints" onClick={() => void checkpoints.toggle(cwd, !!active?.worktree).then(ok => { if (!ok) setInfo("This folder does not use Git, so checkpoints cannot be turned on."); })}
                 className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]" title="Review tracked text files changed during future turns in this Git folder">
                 Git checkpoints <span className="text-[var(--txt-dim)]">{checkpoints.on(cwd, !!active?.worktree) ? "On" : "Off"}</span>
               </button>}
@@ -4068,6 +4122,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           )}
         </header>
 
+        <p role="status" className="sr-only">{spoken}</p>
         {shared && <Companion key={shared.id} chat={shared} here={shared.id === activeId} closeSetup={closeSharing} ask={asks[shared.id]?.[0]}
           onAnswer={(ask, allow) => respondOnce(shared.id, ask, allow
             ? { behavior: "allow", updatedInput: ask.input }
@@ -4092,7 +4147,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             if (!el) return;
             if (selMenu) setSelMenu(null);
             const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
-            atBottomRef.current = gap < 50;
+            atBottomRef.current = gap < 50 || (atBottomRef.current && el.clientHeight !== pinnedHeight.current);
             if (activeId) {
               if (atBottomRef.current) {
                 scrollPositions.current.delete(activeId);
@@ -4337,6 +4392,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </div>
                 ))(item.m, item.i)
               )}
+              {claudeCodeActive && cwd && untrustedFolders.includes(cwd) && (
+                <p className="flex items-center gap-2 text-[0.8125rem] text-[var(--txt-dim)]">
+                  This folder's settings are off.
+                  <button type="button" className="underline hover:text-[var(--txt)]" onClick={() => void trustFolder(cwd)}>Trust folder</button>
+                </p>
+              )}
               {active?.followUps?.map(m => {
                 const uncertain = m.uncertain || liveRun?.id !== m.runId;
                 return <div key={m.id} className="flex flex-col items-end gap-1">
@@ -4344,8 +4405,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   {!uncertain && <span role="status" className="text-xs text-[var(--txt-dim)]">Waiting for {liveRun?.provider === "codex" ? "Codex" : "Claude"} to read this…</span>}
                   {uncertain && <div className="flex items-center gap-2 text-xs text-[var(--txt-dim)]" role="status">
                     {scheduled.some(x => x.convId === active.id && x.resume?.pendingIds?.includes(m.id))
-                      ? "Delivery unconfirmed. Only the original task will resume. Dismissing this message cancels the retry."
+                      ? "Delivery unconfirmed. Only the original task will resume. Editing or dismissing this message cancels the retry."
                       : "Delivery unconfirmed. Check the reply before resending."}
+                    <button className="underline disabled:opacity-50" disabled={composerBusy}
+                      title={composerBusy ? "Finish your current draft before editing this message" : "Move this message back to the message box"}
+                      onClick={() => {
+                        updateConversation(active.id, c => ({ ...c, followUps: c.followUps?.filter(f => f.id !== m.id) }));
+                        restoreDraft({ input: m.text, attachments: [], quote: m.quote ?? null });
+                        composerRef.current?.focus();
+                      }}>Edit</button>
                     <button className="underline" onClick={() => updateConversation(active.id, c => ({
                       ...c, followUps: c.followUps?.filter(f => f.id !== m.id)
                     }))}>Dismiss</button>
@@ -4452,7 +4520,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             e.preventDefault();
                             editScheduled(item, { editDraft: undefined });
                           }} />
-                      ) : resumePaused(item) ? `Switch back to ${item.resume?.mode} mode to resume automatically within 24 hours of the reset.` : item.resume?.corrected ? "The provider moved the reset time. Alter will try once more." : item.resume ? "Usage limit reached. Alter will try once after the reset." : item.text}
+                      ) : resumePaused(item) ? `Switch back to ${modeLabels[item.resume?.mode ?? "auto"]} to resume automatically within 24 hours of the reset.` : item.resume?.corrected ? "The provider moved the reset time. Alter will try once more." : item.resume ? "Usage limit reached. Alter will try once after the reset." : item.text}
                       {changingTime === item.id && item.editDraft === undefined && <div className="mt-2 whitespace-normal">
                         <WhenPicker onPick={at => { editScheduled(item, { at }); setChangingTime(null); }} />
                       </div>}
@@ -4460,23 +4528,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </div>
                 ))}
             {activeStreaming && active && (() => {
-              const job = jobs[active.id];
-              const ask = asks[active.id]?.[0];
-              const status = ask ? (ask.questions ? "Waiting for your answer" : "Waiting for approval") : job?.step || "Thinking";
-              const quiet = !ask && !runningTasks && now - (lastProgress.current.get(active.id) ?? job?.since ?? now) >= 15 * 60000;
-              const elapsed = Math.max(0, Math.floor((now - (job?.since ?? now)) / 1000));
-              const duration = elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${String(elapsed % 60).padStart(2, "0")}s`;
+              const quiet = !liveAsk && !runningTasks && now - (lastProgress.current.get(active.id) ?? liveJob?.since ?? now) >= 15 * 60000;
               return (
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
                   <span aria-hidden="true" className="live-dots shrink-0"><i /><i /><i /></span>
                   <div className="min-w-0">
                     {quiet && active.activeRun ? (
-                      <RunCheck key={active.activeRun.id} convId={active.id} runId={active.activeRun.id} phase={status} />
-                    ) : status === "Compacting context" ? (
+                      <RunCheck key={active.activeRun.id} convId={active.id} runId={active.activeRun.id} phase={liveStatus} />
+                    ) : liveStatus === "Compacting context" ? (
                       <div role="status" aria-live="polite">Compacting context <span className="text-[var(--txt-faint)]">· This can take a few minutes</span></div>
-                    ) : <div role="status" aria-live="polite" className="truncate" title={status}>{status}</div>}
+                    ) : <div role={liveAsk ? undefined : "status"} aria-live={liveAsk ? undefined : "polite"} className="truncate" title={liveStatus}>{liveStatus}</div>}
                   </div>
-                  <span aria-hidden="true" className="shrink-0 tabular-nums">{job?.steps ? `${job.steps} ${job.steps === 1 ? "step" : "steps"} · ` : ""}{duration}</span>
+                  <span aria-hidden="true" className="shrink-0 tabular-nums">{liveJob?.steps ? `${liveJob.steps} ${liveJob.steps === 1 ? "step" : "steps"} · ` : ""}{liveTime}</span>
                   {compactSplit && queueButton}
                 </div>
               );
@@ -4498,9 +4561,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 el.scrollTo({ top: el.scrollHeight, behavior: instant ? "instant" : "smooth" });
               }}
               className="latest-button absolute bottom-full z-10 mb-2 flex items-center justify-center rounded-full border border-[var(--bd)] bg-[var(--panel)] text-sm text-[var(--txt-dim)] shadow-md hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
-              title="Scroll to the latest message"
+              title={activeStreaming ? `${liveStatus}. Scroll to the latest message` : "Scroll to the latest message"}
               aria-label="Scroll to bottom"
             >
+              {activeStreaming && <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 h-2 w-2 animate-pulse rounded-full bg-indigo-500" />}
               <span className="rotate-180"><IconArrowUp /></span>
             </button>
           )}
@@ -4523,7 +4587,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               );
             })()}
             {showBanner && (
-              <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--danger-bd)] bg-[var(--danger-bg)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--danger)]">
+              <div role={lastAsked?.failed === bannerText ? undefined : "alert"} className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--danger-bd)] bg-[var(--danger-bg)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--danger)]">
                 <span className="min-w-0 flex-[1_1_10rem] [overflow-wrap:anywhere]">{(activeId && convErrors[activeId]) || error}</span>
                 {activeId && (
                   <ResumeButton
@@ -4583,7 +4647,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             )}
             {((activeId && convInfos[activeId]) || info) && (
               <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-[var(--bd)] bg-[var(--panel)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
-                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{(activeId && convInfos[activeId]) || info}</span>
+                <span role="status" className="min-w-0 flex-1 [overflow-wrap:anywhere]">{(activeId && convInfos[activeId]) || info}</span>
                 {active?.bridge && !activeStreaming && convInfos[active.id] === unreadBridgeNotice && bridgePair(conversations, settings, active.bridge.room) && (
                   <button className="font-medium text-[var(--txt)] hover:underline" onClick={() => void send({
                     targetConvId: active.id,
@@ -4642,6 +4706,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   key={JSON.stringify([active.id, ask.id])}
                   ask={ask}
                   nextTitle={nextWaiting?.title}
+                  onLeave={() => composerRef.current?.focus({ preventScroll: true })}
                   onAnswer={(response, advance) => {
                     respondOnce(active.id, ask, response);
                     if (advance && nextWaiting) openChat(nextWaiting.id);

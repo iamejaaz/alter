@@ -385,6 +385,7 @@ struct ClaudeProc {
     mcp: String,
     api_key: String,
     alter_profile: bool,
+    untrusted: bool,
     last_used: std::time::Instant,
     pid: Option<u32>,
     child: tokio::process::Child,
@@ -2924,10 +2925,23 @@ fn trusted_folders(file: &std::path::Path) -> Vec<std::path::PathBuf> {
     std::fs::read_to_string(file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
+static DECLINED: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+#[tauri::command]
+async fn trust_folder(app: tauri::AppHandle, cwd: String) -> bool {
+    let root = trust_root(std::path::Path::new(&cwd), &data_dir().join("worktrees"));
+    DECLINED.lock().unwrap().retain(|folder| !root.starts_with(folder));
+    folder_trusted(app, cwd).await
+}
+
+fn trusted_now(cwd: &str) -> bool {
+    let root = trust_root(std::path::Path::new(cwd), &data_dir().join("worktrees"));
+    folder_listed(&trusted_folders(&data_dir().join("trusted-folders.json")), &root)
+}
+
 async fn folder_trusted(app: tauri::AppHandle, cwd: String) -> bool {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
     static ASKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    static DECLINED: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
     let cwd = std::path::Path::new(&cwd);
     if !folder_runs_code(cwd) {
         return true;
@@ -3095,6 +3109,7 @@ async fn run_claude(
             let alive = matches!(p.child.try_wait(), Ok(None));
             alive && p.rx.is_empty() && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
                 && p.model == model && p.cwd == cwd && p.effort == effort && p.perm == perm && p.mcp == mcp_key && p.api_key == api_key && p.alter_profile == alter_profile
+                && !(p.untrusted && trusted_now(&cwd))
         }
         None => false,
     };
@@ -3119,6 +3134,7 @@ async fn run_claude(
         } else {
             cmd.arg("--permission-mode").arg(&perm);
         }
+        let mut untrusted = false;
         if !perm.starts_with("review-") && !cwd.is_empty() {
             let mut trust = tokio::spawn(folder_trusted(app.clone(), cwd.clone()));
             let trusted = loop {
@@ -3132,6 +3148,7 @@ async fn run_claude(
                 }
             };
             if !trusted {
+                untrusted = true;
                 cmd.args(["--setting-sources", "user"]);
             }
         }
@@ -3201,11 +3218,16 @@ async fn run_claude(
             mcp: mcp_key.clone(),
             api_key: api_key.clone(),
             alter_profile,
+            untrusted,
             last_used: std::time::Instant::now(),
             child,
             stdin,
             rx,
         });
+    }
+
+    if guard.as_ref().is_some_and(|p| p.untrusted) {
+        on_chunk.send(serde_json::json!({ "type": "alter_untrusted" }).to_string());
     }
 
     let initial_uuid = uuid::Uuid::new_v4().to_string();
@@ -4336,6 +4358,7 @@ mod command_tests {
             mcp: String::new(),
             api_key: String::new(),
             alter_profile: false,
+            untrusted: false,
         });
         state.close("helper").await;
         let eof = tokio::time::timeout(Duration::from_secs(2), lines.next_line()).await;
@@ -4369,6 +4392,7 @@ mod command_tests {
             mcp: String::new(),
             api_key: String::new(),
             alter_profile: false,
+            untrusted: false,
         });
         close_claude(&mut slot).await;
         let eof = tokio::time::timeout(Duration::from_secs(2), lines.next_line()).await;
@@ -4740,6 +4764,7 @@ pub fn run() {
             save_attachment,
             load_attachment,
             list_claude_skills,
+            trust_folder,
             claude_models,
             read_claude_skill,
             delete_attachments,
