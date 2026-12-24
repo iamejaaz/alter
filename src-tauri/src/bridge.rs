@@ -682,12 +682,81 @@ fn without_section(md: &str, heading: &str) -> String {
     out
 }
 
+const PERSONAL_RULES: &str = ".claude/CLAUDE.md";
+
+fn read_rules(path: &std::path::Path, max: usize) -> String {
+    std::fs::read_to_string(path).unwrap_or_default().chars().take(max).collect()
+}
+
 fn shared_memory() -> String {
-    std::env::var("HOME")
-        .ok()
-        .and_then(|home| std::fs::read_to_string(std::path::Path::new(&home).join(".claude/CLAUDE.md")).ok())
-        .map(|s| s.chars().take(8000).collect())
-        .unwrap_or_default()
+    std::env::var("HOME").map(|home| read_rules(&std::path::Path::new(&home).join(PERSONAL_RULES), 8000)).unwrap_or_default()
+}
+
+fn folder_rules(cwd: &std::path::Path, home: &std::path::Path, mut room: usize) -> String {
+    let (Ok(cwd), Ok(home)) = (cwd.canonicalize(), home.canonicalize()) else { return String::new() };
+    let personal = home.join(PERSONAL_RULES).canonicalize().ok();
+    let levels = if cwd.starts_with(&home) { usize::MAX } else { 1 };
+    let mut parts = Vec::new();
+    for dir in cwd.ancestors().take_while(|dir| *dir != home).take(levels) {
+        let listed = |name: &&str| {
+            let path = dir.join(name);
+            path.is_file() && path.canonicalize().ok() != personal
+        };
+        let mut names: Vec<&str> = ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"].into_iter().filter(listed).collect();
+        if names.is_empty() {
+            names = ["AGENTS.md"].into_iter().filter(listed).collect();
+        }
+        for name in names.into_iter().rev() {
+            let path = dir.join(name);
+            let text = read_rules(&path, room);
+            if text.trim().is_empty() {
+                continue;
+            }
+            room -= text.chars().count();
+            let cut = if room == 0 { "\n[The rest was cut]" } else { "" };
+            parts.push(format!("From {}:\n{}{cut}", path.display(), text.trim()));
+        }
+    }
+    parts.reverse();
+    parts.join("\n\n")
+}
+
+#[tauri::command(async)]
+pub fn project_rules(cwd: String) -> String {
+    folder_rules(std::path::Path::new(&cwd), std::path::Path::new(&std::env::var("HOME").unwrap_or_default()), 32_768)
+}
+
+#[test]
+fn project_rules_come_from_the_folder_up_to_home_without_the_personal_file() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    let app = home.join("work/repo/app");
+    std::fs::create_dir_all(app.join(".claude")).unwrap();
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    std::fs::create_dir_all(root.path().join("other")).unwrap();
+    for (path, text) in [
+        ("home/.claude/CLAUDE.md", "personal"),
+        ("home/CLAUDE.md", "home"),
+        ("home/work/AGENTS.md", "outer agents"),
+        ("home/work/repo/CLAUDE.md", "repo rules"),
+        ("home/work/repo/AGENTS.md", "unused agents"),
+        ("home/work/repo/app/.claude/CLAUDE.md", "app rules"),
+        ("home/work/repo/app/CLAUDE.local.md", "local rules é"),
+        ("CLAUDE.md", "outside"),
+        ("other/AGENTS.md", "other rules"),
+    ] {
+        std::fs::write(root.path().join(path), text).unwrap();
+    }
+    let bodies = |cwd: &std::path::Path, room| {
+        folder_rules(cwd, &home, room).split("\n\n").filter_map(|part| part.split_once('\n')).map(|(_, text)| text.to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(bodies(&app, 1000), ["outer agents", "repo rules", "app rules", "local rules é"]);
+    assert_eq!(bodies(&app, 26), ["repo\n[The rest was cut]", "app rules", "local rules é"]);
+    assert_eq!(bodies(&app, 5), ["local\n[The rest was cut]"]);
+    assert_eq!(bodies(&root.path().join("other"), 1000), ["other rules"]);
+    for cwd in [home.clone(), home.join(".claude"), home.join("missing")] {
+        assert_eq!(folder_rules(&cwd, &home, 1000), "");
+    }
 }
 
 // Fold in the user's ~/.claude/CLAUDE.md so models get the same standing

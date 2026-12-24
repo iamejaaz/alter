@@ -2158,6 +2158,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }
       : { role: "user", content: apiText };
 
+    const rules = workDir && !isLocalAgentUrl(settings.baseUrl)
+      ? await invoke<string>("project_rules", { cwd: workDir }).catch(() => "") : "";
     const priorConv = conversations.find((c) => c.id === convId);
     if (workDir && !opts?.reattach && (useTools || isLocalAgentUrl(settings.baseUrl)) &&
         checkpoints.on(workDir, !!destination?.worktree) && !controller.signal.aborted) {
@@ -2187,7 +2189,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     const history = buildHistory(priorMessages, useTools);
     const payload = [
-      { role: "system", content: systemContent },
+      { role: "system", content: systemContent + `\n\nToday is ${new Date().toDateString()}.` +
+        (rules ? `\n\nThe project's own rules, outermost folder first. Follow them unless the user asks for something else:\n\n${rules}` : "") },
       ...history,
       apiUserMsg,
     ] as unknown as Message[];

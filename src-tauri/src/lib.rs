@@ -4972,6 +4972,7 @@ pub fn run() {
             pr_auto_merge,
             pr_merge_plan,
             bridge::bridge_info,
+            bridge::project_rules,
             bridge::bridge_sync,
             bridge::bridge_set_skills,
             bridge::bridge_set_repro_root,
