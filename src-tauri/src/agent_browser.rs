@@ -274,10 +274,10 @@ fn headless() -> bool {
 fn stop_running() {
     owned().take();
     #[cfg(unix)]
-    let _ = std::process::Command::new("pkill").args(["-f", "--", &format!("--remote-debugging-port={CDP_PORT}")]).status();
+    let _ = std::process::Command::new("pkill").args(["-f", "--", &format!("browser-profile --remote-debugging-port={CDP_PORT}")]).status();
     #[cfg(windows)]
     let _ = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-Command", &format!("Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*--remote-debugging-port={CDP_PORT}*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}")])
+        .args(["-NoProfile", "-Command", &format!("Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*browser-profile*--remote-debugging-port={CDP_PORT}*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}")])
         .status();
     for _ in 0..40 {
         if cdp_get("/json/version").is_none() {
