@@ -278,7 +278,22 @@ const WEB_HOSTS: &[&str] = &[
     "erpnext.com", "discuss.frappe.io", "pypi.org", "docs.python.org",
 ];
 
-fn agent_allowed_tools() -> String {
+fn support_scripts(names: &[&str]) -> Vec<String> {
+    let Some(dir) = skill_dir().map(|d| d.join("scripts")) else { return Vec::new() };
+    names
+        .iter()
+        .flat_map(|name| {
+            let path = dir.join(name).display().to_string();
+            match *name {
+                "repro.sh" => ["develop", "version-16", "version-15"].iter().map(|v| format!("Bash({path} {v}:*)")).collect(),
+                "context.py" => vec![format!("Bash({path}:*)"), format!("Bash(python3 {path}:*)")],
+                _ => vec![format!("Bash({path}:*)")],
+            }
+        })
+        .collect()
+}
+
+fn agent_allowed_tools(unattended: bool) -> String {
     let mut t: Vec<String> = ["Read", "Grep", "Glob", "Skill"].iter().map(|s| s.to_string()).collect();
     let site = agent_site();
     let site = site.split(['/', ':']).next().filter(|h| h.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')));
@@ -292,23 +307,14 @@ fn agent_allowed_tools() -> String {
     for g in ["gh pr view", "gh pr list", "gh pr diff", "gh pr checks", "gh issue view", "gh issue list", "gh search"] {
         t.push(format!("Bash({g}:*)"));
     }
-    // The ONE bench-exec hole: the repro helper, by its installed absolute path.
-    // It runs a repro script on a LOCAL disposable bench (rollback, no residue) —
-    // the only way a read-only triage run can actually confirm a bug. Live-site
-    // writes stay blocked (fr writes are disallowed separately); this reaches the
-    // user's throwaway benches only. Scoped to this exact command, nothing else.
-    // Plus the read-only helpers beside it: the context bundle and the version
-    // triage / code search scripts. Each by absolute path (a `~` prefix is not
-    // matched by the permission rules).
-    let scripts = ".claude/skills/frappe-support-diagnosis/scripts";
+    // repro.sh runs a script in a bench console, which is Python with the
+    // user's own access. Only a run the user started may call it. Scripts are
+    // listed by absolute path (a `~` prefix is not matched by the permission rules).
+    t.extend(support_scripts(&["across-versions.sh", "find-code.sh"]));
+    if !unattended {
+        t.extend(support_scripts(&["repro.sh", "context.py"]));
+    }
     if let Some(home) = std::env::var_os("HOME") {
-        let dir = std::path::Path::new(&home).join(scripts);
-        for name in ["repro.sh", "across-versions.sh", "find-code.sh"] {
-            t.push(format!("Bash({}:*)", dir.join(name).display()));
-        }
-        let ctx = dir.join("context.py");
-        t.push(format!("Bash({}:*)", ctx.display()));
-        t.push(format!("Bash(python3 {}:*)", ctx.display()));
         let review = std::path::Path::new(&home).join(".claude/skills/frappe-pr-review/scripts");
         for name in ["pr-threads.sh", "where.sh"] {
             t.push(format!("Bash({}:*)", review.join(name).display()));
@@ -367,11 +373,8 @@ fn verify_allowed_tools() -> String {
     for g in ["gh pr view", "gh pr diff", "gh pr checkout", "gh pr checks", "gh pr list", "gh issue view"] {
         t.push(format!("Bash({g}:*)"));
     }
+    t.extend(support_scripts(&["repro.sh", "across-versions.sh", "find-code.sh"]));
     if let Some(home) = std::env::var_os("HOME") {
-        let dir = std::path::Path::new(&home).join(".claude/skills/frappe-support-diagnosis/scripts");
-        for name in ["repro.sh", "across-versions.sh", "find-code.sh"] {
-            t.push(format!("Bash({}:*)", dir.join(name).display()));
-        }
         t.push(format!("Bash({}:*)", std::path::Path::new(&home).join(".claude/skills/frappe-pr-review/scripts/where.sh").display()));
     }
     t.join(" ")
@@ -388,11 +391,8 @@ fn pr_allowed_tools() -> String {
     for g in ["gh issue view", "gh pr view", "gh search", "pre-commit"] {
         t.push(format!("Bash({g}:*)"));
     }
+    t.extend(support_scripts(&["repro.sh", "across-versions.sh", "find-code.sh"]));
     if let Some(home) = std::env::var_os("HOME") {
-        let dir = std::path::Path::new(&home).join(".claude/skills/frappe-support-diagnosis/scripts");
-        for name in ["repro.sh", "across-versions.sh", "find-code.sh"] {
-            t.push(format!("Bash({}:*)", dir.join(name).display()));
-        }
         t.push(format!("Bash({}:*)", std::path::Path::new(&home).join(".claude/skills/frappe-pr-review/scripts/where.sh").display()));
     }
     t.join(" ")
@@ -763,6 +763,12 @@ fn spawn_agent_run(
     resume: Option<String>,
     push_to: Option<String>,
 ) {
+    let unattended = mode.as_deref() == Some("auto");
+    let prompt = if unattended {
+        format!("{prompt}\n\nNobody started this run by hand, so the repro helper is not available. Do not call it. Say the reproduction was not run.")
+    } else {
+        prompt
+    };
     if conn.is_codex() {
         return spawn_codex_run(conn, system, prompt, run_id, mode, repro_root, running, progress, resume, push_to);
     }
@@ -817,7 +823,7 @@ fn spawn_agent_run(
             }
         }
     } else {
-        cmd.arg("--allowedTools").arg(agent_allowed_tools());
+        cmd.arg("--allowedTools").arg(agent_allowed_tools(unattended));
         cmd.arg("--disallowedTools").arg(agent_disallowed_tools());
         match git_guard_settings("") {
             Some(settings) => {
@@ -1171,7 +1177,7 @@ async fn run_completion(
             if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
                 cmd.current_dir(&dir);
             }
-            cmd.arg("--allowedTools").arg(agent_allowed_tools());
+            cmd.arg("--allowedTools").arg(agent_allowed_tools(false));
             cmd.arg("--disallowedTools").arg(agent_disallowed_tools());
             cmd.arg("--permission-mode").arg("default");
         } else {
@@ -1210,7 +1216,7 @@ async fn run_completion(
             return Err("This action runs without tools, and the installed Codex cannot do that. Update Codex, or pick another model for this action in the Alter extension settings.".into());
         }
         let home = if agent {
-            codex_home("agent", &codex_rules(&agent_allowed_tools(), &agent_disallowed_tools(), true), true)
+            codex_home("agent", &codex_rules(&agent_allowed_tools(false), &agent_disallowed_tools(), true), true)
         } else {
             codex_home("plain", "", false)
         }
@@ -2664,6 +2670,12 @@ fn codex_home(mode: &str, rules: &str, with_skills: bool) -> std::io::Result<std
     let _lock = CODEX_HOMES.lock().unwrap_or_else(|e| e.into_inner());
     std::fs::create_dir_all(home.join("rules"))?;
     put(&home.join("rules/alter.rules"), rules)?;
+    #[cfg(unix)]
+    if mode == "auto" {
+        let sessions = home.with_file_name("agent").join("sessions");
+        std::fs::create_dir_all(&sessions)?;
+        link(&sessions, &home.join("sessions"));
+    }
     sync_codex_auth(&home, &real);
     let off: &[&str] = if with_skills { &["apps", "plugins"] } else { &["apps", "plugins", "view_image", "image_generation"] };
     let config = codex_config(&std::fs::read_to_string(real.join("config.toml")).unwrap_or_default(), off);
@@ -2763,13 +2775,14 @@ fn spawn_codex_run(
         Some("pr") => "pr",
         Some("pr-push") => "pr-push",
         Some("verify") => "verify",
+        Some("auto") => "auto",
         _ => "agent",
     };
     let (rules, sandbox) = match mode_name {
         "pr" => (codex_rules(&pr_allowed_tools(), &pr_disallowed_tools(), false), "workspace-write"),
         "pr-push" => (codex_push_rules(push_to.as_deref()), "read-only"),
         "verify" => (codex_rules(&verify_allowed_tools(), "", false), "read-only"),
-        _ => (codex_rules(&agent_allowed_tools(), &agent_disallowed_tools(), true), "read-only"),
+        _ => (codex_rules(&agent_allowed_tools(mode_name == "auto"), &agent_disallowed_tools(), true), "read-only"),
     };
     let home = match codex_home(mode_name, &rules, true) {
         Ok(h) => h,
@@ -2779,7 +2792,9 @@ fn spawn_codex_run(
         return finish_progress(&progress, &run_id, None, Some("Codex is not installed. Install it in Alter, Settings, Connections, Codex.".into()));
     };
     let resuming = resume.as_ref().filter(|s| !s.is_empty()).cloned();
-    let note = if sandbox == "read-only" {
+    let note = if mode_name == "auto" {
+        "\n\nYou cannot create or edit files in this run."
+    } else if sandbox == "read-only" {
         "\n\nYou cannot create or edit files in this run. Pipe any script to the repro helper on stdin with `-` instead of writing a file."
     } else {
         ""
