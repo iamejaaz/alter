@@ -480,9 +480,26 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
             >
               {starting ? "Starting…" : "Start browser"}
             </button>
+            {actError && <p role="alert" className="max-w-xs text-[0.8125rem] text-[var(--danger)]">{actError.message}</p>}
           </div>
         )}
-        {state === "error" && <p className="p-6 text-center text-sm text-[var(--danger)]">{error}</p>}
+        {state === "error" && (
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+            <p className="text-sm text-[var(--txt)]">Alter lost its link to the agent browser</p>
+            <p className="max-w-xs break-words text-[0.8125rem] text-[var(--txt-faint)]">{error}</p>
+            <button
+              disabled={starting}
+              onClick={async () => {
+                setStarting(true);
+                await act("agent_browser_open", { embedded: true });
+                setStarting(false);
+              }}
+              className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40"
+            >
+              {starting ? "Starting…" : "Try again"}
+            </button>
+          </div>
+        )}
       </div>
       <p className={`shrink-0 border-t border-[var(--bd-soft)] px-3 py-1.5 text-xs ${actError ? "text-[var(--danger)]" : "text-[var(--txt-faint)]"}`}>
         {actError?.message || (state === "live" ? "Click the page to type, select or scroll. Shift + Tab returns to the toolbar." : "Live view of the agent browser.")}
