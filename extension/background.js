@@ -35,6 +35,7 @@ async function bridge(path, opts = {}) {
   try {
     body = JSON.parse(text);
   } catch {}
+  if (res.status === 404 && body.error === "not found") body.error = "Alter is older than this extension. Update Alter.";
   return { ok: res.ok, status: res.status, body };
 }
 
@@ -393,7 +394,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 function hint(r) {
   if (r.unpaired) return "Not paired. Add your token in the Alter extension settings.";
   if (r.status === 401) return "The token does not match, or Alter is older than this extension. Copy the token again, then update Alter.";
-  if (r.status === 404 && r.body && r.body.error === "not found") return "Alter is older than this extension. Update Alter.";
   return (r.body && r.body.error) || "Bridge error " + r.status;
 }
 
