@@ -2542,7 +2542,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           };
           const written = await write(useTools) || useTools && await write(false);
           const conv = convsRef.current.find(c => c.id === convId)!;
-          const summary = summaryMessage(written || transcriptOf(withoutTaskState(conv.messages.slice(0, -1)), limit / 8), taskState(conv, undefined, Math.min(20_000, limit / 16)));
+          const summary = summaryMessage(written || transcriptOf(withoutTaskState(conv.messages.slice(0, -1)), limit / 8), taskState(conv, undefined, Math.min(20_000, limit / 12)));
           const kept = payload[cut]?.tool_calls ? payload.slice(cut).filter(m => m.tool_calls).length : 0;
           payload.splice(1, cut - 1, ...buildHistory([summary], useTools), ...older.filter(m => asked.includes(m)));
           updateConversation(convId!, c => {

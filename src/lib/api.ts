@@ -259,10 +259,13 @@ export function taskState(c: Conversation, provider?: LocalProvider, room = 2000
   if (provider !== "codex") {
     const requests = c.messages.filter(m => m.role === "user" && m.content && !m.hidden && !m.peer && !m.sentTo && !m.peerPrompt && !m.resume);
     const latest = requests[requests.length - 1];
-    const whole = (text: string) => provider ? clip(text, 1000) : excerpt(text.trim(), room * 0.4);
+    const whole = (text: string) => provider ? clip(text, 1000) : excerpt(text.trim(), Math.max(1000, room * 0.4));
     if (requests.length) lines.push(`Original request: ${whole(requests[0].content)}`);
     let left = provider ? 0 : room;
-    const earlier = requests.slice(1, -1).reverse().map(m => excerpt(m.content.trim(), room / 5)).filter(text => (left -= text.length) > 0).reverse();
+    const others = requests.slice(1, -1).map(m => m.content.trim());
+    const spare = room - others.reduce((n, text) => n + text.length, 0);
+    const most = spare >= 0 ? Infinity : Math.max(room / 5, spare + Math.max(...others.map(text => text.length)));
+    const earlier = others.reverse().map(text => excerpt(text, most)).filter(text => (left -= text.length) >= 0).reverse();
     if (earlier.length) lines.push("Other messages from the user, oldest first:", ...earlier.map(text => `- ${text}`));
     if (requests.length > 1) lines.push(`Latest request: ${whole(latest.content)}`);
   }
