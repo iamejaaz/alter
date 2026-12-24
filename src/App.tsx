@@ -3084,6 +3084,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (f) files.push(f);
       }
     }
+    const lines = e.clipboardData.getData("text/plain").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    if (lines.some((line) => !files.some((f) => f.name === line) && !/^\S+:\/\/\S+$/.test(line))) return;
     if (files.length) {
       e.preventDefault();
       const dt = new DataTransfer();
