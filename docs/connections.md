@@ -40,7 +40,7 @@ Click **Find models** on a new or saved connection to request the server’s mod
 
 Under **Custom API**, for **Ollama** (`http://localhost:11434/v1`) or **LM Studio** (`http://localhost:1234/v1`), start the local server before choosing **Find models**. The API key is optional on localhost, 127.0.0.1 and ::1 unless your server requires authentication. Routines can run on these connections too.
 
-If you close Settings while editing a connection, return to **Connections** to resume your draft. Unsaved changes stay in memory until you save, cancel or quit Alter. **Cancel** and **All connections** both ask before they discard your edits.
+If you close Settings while editing a connection, return to **Connections** to resume your draft. Unsaved changes stay in memory until you save, cancel or quit Alter. **Cancel**, **All connections** and Escape all ask before they discard your edits.
 
 - Keys are stored only on this device, in the app's web storage.
 - Under **Diagnostics**, **Test** sends a short request without streaming. If the server denies access (HTTP 403), check your API key or use **Find models** to choose another ID. Test the new model before saving, since the server may list models your account can't use.
