@@ -154,6 +154,7 @@ pub(crate) async fn output_within(mut child: tokio::process::Child, seconds: u64
     Some(status?.map(|status| std::process::Output { status, stdout, stderr }))
 }
 
+#[cfg(not(target_os = "macos"))]
 pub const SHOW_REQUEST: &str = "show.request";
 
 pub fn data_dir() -> std::path::PathBuf {
@@ -4324,7 +4325,9 @@ pub fn run() {
                     let _ = w.show();
                 }
             }
+            #[cfg(not(target_os = "macos"))]
             let relaunched = app.handle().clone();
+            #[cfg(not(target_os = "macos"))]
             tauri::async_runtime::spawn(async move {
                 let request = data_dir().join(SHOW_REQUEST);
                 loop {

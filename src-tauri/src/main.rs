@@ -99,10 +99,12 @@ fn main() {
     }
     #[cfg(target_os = "macos")]
     own_privacy_prompts();
+    #[cfg(not(target_os = "macos"))]
     let wake = alter_lib::data_dir().join(alter_lib::SHOW_REQUEST);
     let _instance = match claim_instance(&alter_lib::data_dir(), 40) {
         Ok(Some(file)) => file,
         Ok(None) => {
+            #[cfg(not(target_os = "macos"))]
             if !std::env::args().any(|arg| arg == "--background") {
                 let _ = std::fs::write(wake, "");
             }
@@ -113,6 +115,7 @@ fn main() {
             return;
         }
     };
+    #[cfg(not(target_os = "macos"))]
     let _ = std::fs::remove_file(wake);
     alter_lib::run()
 }
