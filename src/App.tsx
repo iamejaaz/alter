@@ -4468,24 +4468,24 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           )}
         </div>
 
-        <div className="px-4 pt-1 pb-3">
+        <div className="relative px-4 pt-1 pb-3">
+          {farFromBottom && view === "chat" && (
+            <button
+              onClick={() => {
+                const el = scrollRef.current;
+                if (!el) return;
+                atBottomRef.current = true;
+                const instant = latestStart > 0 || activeStreaming || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                el.scrollTo({ top: el.scrollHeight, behavior: instant ? "instant" : "smooth" });
+              }}
+              className="latest-button absolute bottom-full z-10 mb-2 flex items-center justify-center rounded-full border border-[var(--bd)] bg-[var(--panel)] text-sm text-[var(--txt-dim)] shadow-md hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+              title="Scroll to the latest message"
+              aria-label="Scroll to bottom"
+            >
+              <span className="rotate-180"><IconArrowUp /></span>
+            </button>
+          )}
           <div className="relative max-w-3xl mx-auto">
-            {farFromBottom && view === "chat" && (
-              <button
-                onClick={() => {
-                  const el = scrollRef.current;
-                  if (!el) return;
-                  atBottomRef.current = true;
-                  const instant = latestStart > 0 || activeStreaming || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-                  el.scrollTo({ top: el.scrollHeight, behavior: instant ? "instant" : "smooth" });
-                }}
-                className="absolute -top-11 left-1/2 z-10 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-[var(--bd)] bg-[var(--panel)] text-sm text-[var(--txt-dim)] shadow-md hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
-                title="Scroll to the latest message"
-                aria-label="Scroll to bottom"
-              >
-                <span className="rotate-180"><IconArrowUp /></span>
-              </button>
-            )}
             {activeId && memorySuggestions[activeId]?.length > 0 && (() => {
               const [fact, ...rest] = memorySuggestions[activeId];
               const dismiss = () => setMemorySuggestions((prev) => ({ ...prev, [activeId]: rest }));
