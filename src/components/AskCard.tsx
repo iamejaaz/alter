@@ -40,6 +40,13 @@ function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean;
   }
 }
 
+export function askTitle(ask: ToolAsk): string {
+  const command = ask.tool === "Bash" ? str(ask.input.command) : "";
+  if (deletesFiles(command)) return "Allow a command that can delete files?";
+  if (forcePushes(command)) return "Allow a command that can overwrite pushed work?";
+  return describe(ask).title;
+}
+
 type Line = { sign: " " | "-" | "+"; text: string; file?: boolean };
 
 const MAX_DIFF_STEPS = 1000;
@@ -237,7 +244,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
   const rules = forced ? [] : ask.suggestions.filter((s) => RULE_LABEL[str(s.type)] && (edits || s.type !== "setMode")).slice(0, 2);
   return (
     <>
-      <p className="text-sm text-[var(--txt)]">{deletes ? "Allow a command that can delete files?" : forced ? "Allow a command that can overwrite pushed work?" : d.title}</p>
+      <p className="text-sm text-[var(--txt)]">{askTitle(ask)}</p>
       {command && purpose && !command.startsWith(purpose.replace(/…$/, "")) && (
         <p className="mt-1 break-words text-sm text-[var(--txt-dim)]">{purpose}</p>
       )}

@@ -14,7 +14,7 @@ import { continuation } from "./lib/continuation";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
 import { useCheckpoints } from "./components/Checkpoints";
-import AskCard from "./components/AskCard";
+import AskCard, { askTitle } from "./components/AskCard";
 import SettingsPanel, { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
 import { CopyIconButton, messageAction } from "./components/CopyButton";
 import Markdown from "./components/Markdown";
@@ -3251,6 +3251,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     (/out of credits \(HTTP 402\)/.test(bannerText) && !!topUpUrl(settings.baseUrl)) ||
     (!!usageProvider && !!usageConnection && bannerText === loginError(usageConnection.baseUrl));
   const lastAsked = active?.messages.filter(m => m.role === "user" && !m.hidden).pop();
+  const [spoken, setSpoken] = useState("");
+  const heard = useRef<{ id: string | null; streaming: boolean; ask?: ToolAsk }>({ id: activeId, streaming: activeStreaming });
+  useEffect(() => {
+    const was = heard.current;
+    const ask = activeId ? asks[activeId]?.[0] : undefined;
+    heard.current = { id: activeId, streaming: activeStreaming, ask };
+    if (was.id !== activeId) return setSpoken("");
+    if (ask && ask !== was.ask) return setSpoken(ask.questions?.length ? `Question: ${ask.questions[0].question}` : `Approval needed: ${askTitle(ask)}`);
+    if (activeStreaming) return ask ? undefined : setSpoken("");
+    if (!was.streaming) return;
+    const last = active?.messages[active.messages.length - 1];
+    setSpoken(lastAsked?.failed ? `Failed: ${lastAsked.failed}` : last?.role !== "assistant" || last.stopped ? "Stopped" : last.limitMessage || "Answer ready");
+  }, [activeId, activeStreaming, asks]);
   const showBanner = !!bannerText && (bannerAction || lastAsked?.failed !== bannerText);
   const usageProviders = showUsage === "all" ? available.flatMap(conn => {
     const provider = providerReading(conn);
@@ -4059,6 +4072,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           )}
         </header>
 
+        <p role="status" className="sr-only">{spoken}</p>
         {shared && <Companion key={shared.id} chat={shared} ask={asks[shared.id]?.[0]}
           onAnswer={(ask, allow) => respondOnce(shared.id, ask, allow
             ? { behavior: "allow", updatedInput: ask.input }
@@ -4462,7 +4476,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       <RunCheck key={active.activeRun.id} convId={active.id} runId={active.activeRun.id} phase={status} />
                     ) : status === "Compacting context" ? (
                       <div role="status" aria-live="polite">Compacting context <span className="text-[var(--txt-faint)]">· This can take a few minutes</span></div>
-                    ) : <div role="status" aria-live="polite" className="truncate" title={status}>{status}</div>}
+                    ) : <div role={ask ? undefined : "status"} aria-live={ask ? undefined : "polite"} className="truncate" title={status}>{status}</div>}
                   </div>
                   <span aria-hidden="true" className="shrink-0 tabular-nums">{job?.steps ? `${job.steps} ${job.steps === 1 ? "step" : "steps"} · ` : ""}{duration}</span>
                   {compactSplit && queueButton}
@@ -4511,7 +4525,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               );
             })()}
             {showBanner && (
-              <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--danger-bd)] bg-[var(--danger-bg)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--danger)]">
+              <div role={lastAsked?.failed === bannerText ? undefined : "alert"} className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--danger-bd)] bg-[var(--danger-bg)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--danger)]">
                 <span className="min-w-0 flex-[1_1_10rem] [overflow-wrap:anywhere]">{(activeId && convErrors[activeId]) || error}</span>
                 {activeId && (
                   <ResumeButton
@@ -4571,7 +4585,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             )}
             {((activeId && convInfos[activeId]) || info) && (
               <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-[var(--bd)] bg-[var(--panel)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
-                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{(activeId && convInfos[activeId]) || info}</span>
+                <span role="status" className="min-w-0 flex-1 [overflow-wrap:anywhere]">{(activeId && convInfos[activeId]) || info}</span>
                 {active?.bridge && !activeStreaming && convInfos[active.id] === unreadBridgeNotice && bridgePair(conversations, settings, active.bridge.room) && (
                   <button className="font-medium text-[var(--txt)] hover:underline" onClick={() => void send({
                     targetConvId: active.id,
