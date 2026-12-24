@@ -4965,7 +4965,7 @@ fn git_search(root: &std::path::Path, query: &str, deadline: std::time::Instant)
     let scope = name.map_or(".".into(), |name| format!(":(literal){name}"));
     let git = || {
         let mut cmd = own_group(std::process::Command::new("git"));
-        cmd.arg("-C").arg(dir).args(["-c", "core.fsmonitor=false"]);
+        cmd.arg("-C").arg(dir).args(["-c", "core.fsmonitor=false"]).env("LC_ALL", if cfg!(target_os = "macos") { "en_US.UTF-8" } else { "C.UTF-8" });
         cmd
     };
     if run_within(git().args(["check-ignore", "-q", "--", name.unwrap_or(".")]), 5).ok()?.status.code() != Some(1) {
