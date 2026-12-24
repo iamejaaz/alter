@@ -160,9 +160,19 @@ async function snapshot(tabId) {
   const { nodes } = await cdp(tabId, "Accessibility.getFullAXTree");
   const byId = new Map(nodes.map((n) => [n.nodeId, n]));
   const map = new Map();
+async function movedAway(tabId) {
+  const { url } = await chrome.tabs.get(tabId);
+  if (await siteAllowed(url)) return null;
+  return { text: `Tab ${tabId} is now on ${siteOf(url) || String(url).slice(0, 80)}, which the user has not allowed Alter to use. The next command on this tab asks them.` };
+}
+
   const out = [];
+  const before = await movedAway(tabId);
+  if (before) return before;
   let count = 0;
   let chars = 0;
+  const moved = await movedAway(tabId);
+  if (moved) return moved;
   const walk = (id, depth, parentName = "") => {
     const n = byId.get(id);
     if (!n || chars > 60000) return;
@@ -323,10 +333,12 @@ const TOOLS = {
   async screenshot(args) {
     const tabId = await pickTab(args);
     const { data } = await cdp(tabId, "Page.captureScreenshot", { format: "jpeg", quality: 70 });
-    return { text: `Screenshot of tab ${tabId}.`, image: data };
+    return (await movedAway(tabId)) || { text: `Screenshot of tab ${tabId}.`, image: data };
   },
   async wait(args) {
     const tabId = await pickTab(args);
+    const before = await movedAway(tabId);
+    if (before) return before;
     await sleep(Math.min(Math.max(Number(args.seconds) || 2, 0), 10) * 1000);
     return snapshot(tabId);
   },
