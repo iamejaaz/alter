@@ -154,6 +154,8 @@ pub(crate) async fn output_within(mut child: tokio::process::Child, seconds: u64
     Some(status?.map(|status| std::process::Output { status, stdout, stderr }))
 }
 
+pub const SHOW_REQUEST: &str = "show.request";
+
 pub fn data_dir() -> std::path::PathBuf {
     let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
     #[cfg(target_os = "macos")]
@@ -4318,6 +4320,20 @@ pub fn run() {
                     let _ = w.show();
                 }
             }
+            let relaunched = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let request = data_dir().join(SHOW_REQUEST);
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    if std::fs::remove_file(&request).is_ok() {
+                        if let Some(w) = relaunched.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.unminimize();
+                            let _ = w.set_focus();
+                        }
+                    }
+                }
+            });
             if let Ok(dir) = app.path().app_data_dir() {
                 let _ = std::fs::create_dir_all(&dir);
                 let scheduler = app.handle().clone();

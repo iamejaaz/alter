@@ -99,13 +99,20 @@ fn main() {
     }
     #[cfg(target_os = "macos")]
     own_privacy_prompts();
+    let wake = alter_lib::data_dir().join(alter_lib::SHOW_REQUEST);
     let _instance = match claim_instance(&alter_lib::data_dir(), 40) {
         Ok(Some(file)) => file,
-        Ok(None) => return,
+        Ok(None) => {
+            if !std::env::args().any(|arg| arg == "--background") {
+                let _ = std::fs::write(wake, "");
+            }
+            return;
+        }
         Err(error) => {
             eprintln!("Cannot lock the Alter data folder: {error}");
             return;
         }
     };
+    let _ = std::fs::remove_file(wake);
     alter_lib::run()
 }
