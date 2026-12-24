@@ -320,6 +320,15 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
       if (text) void act("pane_type", { text });
       return;
     }
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && ["l", "r", "t", "w"].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      const key = e.key.toLowerCase();
+      if (key === "l") addressRef.current?.focus();
+      else if (key === "r") void act("pane_navigate", { action: "reload" });
+      else if (key === "t") void createTab();
+      else if (shot?.target) void closeTab(shot.target);
+      return;
+    }
     if (e.metaKey || e.ctrlKey || (e.shiftKey && e.key === "Tab")) return;
     if (KEYS.has(e.key)) {
       e.preventDefault();
