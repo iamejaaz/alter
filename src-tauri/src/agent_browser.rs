@@ -271,16 +271,23 @@ fn headless() -> bool {
     owned().as_ref().is_some_and(|o| o.headless)
 }
 
+fn port_open() -> bool {
+    std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], CDP_PORT).into(), Duration::from_millis(400)).is_ok()
+}
+
 fn stop_running() {
     owned().take();
     #[cfg(unix)]
-    let _ = std::process::Command::new("pkill").args(["-f", "--", &format!("browser-profile --remote-debugging-port={CDP_PORT}")]).status();
+    let stopped = std::process::Command::new("pkill").args(["-f", "--", &format!("browser-profile --remote-debugging-port={CDP_PORT}")]).status();
     #[cfg(windows)]
-    let _ = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-Command", &format!("Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*browser-profile*--remote-debugging-port={CDP_PORT}*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}")])
+    let stopped = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", &format!("$found = @(Get-CimInstance Win32_Process | Where-Object {{ $_.ProcessId -ne $PID -and $_.CommandLine -like '*browser-profile*--remote-debugging-port={CDP_PORT}*' }}); $found | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}; if (!$found) {{ exit 1 }}")])
         .status();
+    if !stopped.is_ok_and(|status| status.success()) {
+        return;
+    }
     for _ in 0..40 {
-        if cdp_get("/json/version").is_none() {
+        if !port_open() {
             return;
         }
         std::thread::sleep(Duration::from_millis(150));
@@ -350,9 +357,9 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
         }
     }
     let busy = format!("The agent browser started but did not open its control port {CDP_PORT}. Another program may be using that port.");
-    if cdp_get("/json/version").is_some() {
+    if port_open() {
         stop_running();
-        if cdp_get("/json/version").is_some() {
+        if port_open() {
             return Err(busy);
         }
     }
