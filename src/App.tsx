@@ -2507,6 +2507,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     };
     const streamController = new AbortController();
     streamCtlsRef.current[convId] = streamController;
+    const stopped = new Promise<string>(resolve => streamController.signal.addEventListener("abort", () => resolve("Stopped by user."), { once: true }));
     try {
       let full = "";
       let finished = false;
@@ -2750,7 +2751,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             updateConversation(convId!, (c) => ({ ...c, plan: items.length ? items : undefined }));
             output = items.length ? "Plan shown to the user." : "Plan cleared.";
           } else {
-            output = await executeTool(tc.function.name, args, liveMode(), approveHere);
+            const work = executeTool(tc.function.name, args, liveMode(), approveHere);
+            output = await (["web_search", "fetch_url", "browser_open", "search_files", "list_tree"].includes(tc.function.name) ? Promise.race([work, stopped]) : work);
           }
           if (refused) output = "No one is here to approve this. Do not retry it. Continue with the rest and report it.";
           refused = false;
