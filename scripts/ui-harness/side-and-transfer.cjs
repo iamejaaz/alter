@@ -75,6 +75,7 @@ const assert = require("node:assert/strict");
       await button("Model and reasoning").click();
       await page.getByTitle("Connection", { exact: true }).click();
       await page.getByText("Claude Code", { exact: true }).first().click();
+      await button("Switch connection").click();
       await page.keyboard.press("Escape");
       await button("Attach again").waitFor();
       if (reattach) {
