@@ -544,6 +544,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
   const [testing, setTesting] = useState<"models" | "chat" | "stream" | null>(null);
   const [foundModels, setFoundModels] = useState<string[] | null>(null);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string; fixUrl?: string } | null>(null);
+  const testMessage = useRef<HTMLSpanElement>(null);
   const [savingKey, setSavingKey] = useState(false);
   const [checkingKey, setCheckingKey] = useState(false);
   const [saveAnyway, setSaveAnyway] = useState(false);
@@ -887,6 +888,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
         const raw = e instanceof Error ? e.message : String(e);
         setTestResult({ ok: false, msg: connectionFailure(raw, true, form.claudeApi ? CLAUDE_API : conn.baseUrl) });
         setSaveAnyway(!/^HTTP 401\b/.test(raw));
+        requestAnimationFrame(() => testMessage.current?.scrollIntoView({ block: "center" }));
         return;
       } finally {
         setCheckingKey(false);
@@ -1389,7 +1391,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                       desc={
                         (endpoint?.problem ? "Check the Base URL above." : testProblem) || (testResult ? (
                           <>
-                            <span role={testResult.ok ? "status" : "alert"} className={testResult.ok ? "text-[var(--txt)]" : "text-[var(--danger)]"}>{testResult.msg}</span>
+                            <span ref={testMessage} role={testResult.ok ? "status" : "alert"} className={testResult.ok ? "text-[var(--txt)]" : "text-[var(--danger)]"}>{testResult.msg}</span>
                             {testResult.fixUrl && (
                               <button
                                 onClick={() => {
