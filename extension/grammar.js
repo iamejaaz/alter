@@ -183,6 +183,7 @@ function replace(t, corrected) {
       try {
         t.el.setSelectionRange(t.start, t.end);
       } catch {}
+      if (document.execCommand("insertText", false, corrected)) return true;
       if (typeof t.el.setRangeText === "function") {
         t.el.setRangeText(corrected, t.start, t.end, "end");
       } else {

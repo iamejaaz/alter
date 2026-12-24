@@ -78,6 +78,7 @@ function replaceSelectionInPage(corrected, original) {
     // Only replace a real range — never insertText into an input with a
     // collapsed selection, which would append the fix alongside the original.
     if (el.selectionStart != null && el.selectionEnd > el.selectionStart && flat(el.value.slice(el.selectionStart, el.selectionEnd)) === flat(original)) {
+      if (document.execCommand("insertText", false, corrected)) return true;
       el.setRangeText(corrected, el.selectionStart, el.selectionEnd, "end");
       el.dispatchEvent(new Event("input", { bubbles: true }));
       return true;
