@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -11,6 +11,7 @@ use tungstenite::Message;
 type Reply = Sender<Result<Value, String>>;
 
 struct Link {
+    id: u64,
     target: String,
     out: Sender<(Value, Option<Reply>)>,
     alive: Arc<AtomicBool>,
@@ -24,8 +25,8 @@ impl Drop for Link {
 
 static LINK: Mutex<Option<Link>> = Mutex::new(None);
 
-pub fn stop() {
-    LINK.lock().unwrap_or_else(|e| e.into_inner()).take();
+pub fn stop(id: Option<u64>) {
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).take_if(|link| id.is_none_or(|id| link.id == id));
 }
 
 pub fn live(target: &str) -> bool {
@@ -33,8 +34,9 @@ pub fn live(target: &str) -> bool {
         .is_some_and(|link| link.target == target && link.alive.load(Ordering::Relaxed))
 }
 
-pub fn start(port: u16, target: &str, width: u32, height: u32, frame: impl Fn(String) + Send + 'static) -> Result<(), String> {
-    stop();
+pub fn start(port: u16, target: &str, width: u32, height: u32, frame: impl Fn(String) + Send + 'static) -> Result<u64, String> {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    stop(None);
     let (mut socket, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}/devtools/page/{target}")).map_err(|e| e.to_string())?;
     if let MaybeTlsStream::Plain(stream) = socket.get_mut() {
         stream.set_read_timeout(Some(Duration::from_millis(4))).map_err(|e| e.to_string())?;
@@ -47,11 +49,12 @@ pub fn start(port: u16, target: &str, width: u32, height: u32, frame: impl Fn(St
         run(socket, queue, &running, frame);
         running.store(false, Ordering::Relaxed);
     });
-    let link = Link { target: target.to_owned(), out, alive };
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let link = Link { id, target: target.to_owned(), out, alive };
     link.send("Page.bringToFront", json!({}), None);
     link.send("Page.startScreencast", json!({"format": "jpeg", "quality": 80, "maxWidth": width, "maxHeight": height}), None);
     *LINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(link);
-    Ok(())
+    Ok(id)
 }
 
 impl Link {

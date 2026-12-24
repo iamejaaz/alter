@@ -153,10 +153,9 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         streaming.current = target;
         imgRef.current.src = `data:image/jpeg;base64,${frame}`;
       };
-      invoke<number[]>("pane_stream", { target, width: view.clientWidth, height: view.clientHeight, scale: window.devicePixelRatio, frames })
-        .then(page => {
-          if (closed) return;
-          if (document.hidden) return void invoke("pane_stream_stop").catch(() => {});
+      invoke<[number, number[]]>("pane_stream", { target, width: view.clientWidth, height: view.clientHeight, scale: window.devicePixelRatio, frames })
+        .then(([id, page]) => {
+          if (closed || document.hidden) return void invoke("pane_stream_stop", { id }).catch(() => {});
           size.current = page;
         })
         .catch(() => {});

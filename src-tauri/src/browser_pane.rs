@@ -234,7 +234,7 @@ pub async fn pane_stream(
     height: f64,
     scale: Option<f64>,
     frames: tauri::ipc::Channel<String>,
-) -> Result<Vec<f64>, String> {
+) -> Result<(u64, Vec<f64>), String> {
     blocking(state.inner(), move |state| {
         let r = tab(state, &target).and_then(|t| {
             t.bring_to_front().map_err(|e| e.to_string())?;
@@ -243,18 +243,18 @@ pub async fn pane_stream(
             }
             let size = page_size(&t);
             let scale = scale.unwrap_or(1.0).clamp(1.0, 2.0);
-            crate::pane_link::start(crate::agent_browser::CDP_PORT, &target, (width * scale) as u32, (height * scale) as u32, move |frame| {
+            let id = crate::pane_link::start(crate::agent_browser::CDP_PORT, &target, (width * scale) as u32, (height * scale) as u32, move |frame| {
                 let _ = frames.send(frame);
             })?;
-            Ok(size)
+            Ok((id, size))
         });
         drop_on_error(state, r)
     }).await
 }
 
 #[tauri::command]
-pub fn pane_stream_stop() {
-    crate::pane_link::stop();
+pub fn pane_stream_stop(id: Option<u64>) {
+    crate::pane_link::stop(id);
 }
 
 fn mouse(tab: &Tab, kind: &str, x: f64, y: f64, buttons: u32, clicks: u32) -> Result<(), String> {
