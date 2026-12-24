@@ -315,6 +315,17 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     scrolled.current = window.setTimeout(() => afterInput.current?.(), 250);
   };
 
+  const onShortcut = (e: React.KeyboardEvent) => {
+    const key = e.key.toLowerCase();
+    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || !["l", "r", "t", "w"].includes(key)) return;
+    e.preventDefault();
+    if (state !== "live") return;
+    if (key === "l") addressRef.current?.focus();
+    else if (key === "r") void act("pane_navigate", { action: "reload" });
+    else if (key === "t") void createTab();
+    else if (shot && shot.tabs.length > 1) void closeTab(shot.target);
+  };
+
   const onKey = async (e: React.KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && ["c", "a"].includes(e.key.toLowerCase())) {
       e.preventDefault();
@@ -328,15 +339,6 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
       e.preventDefault();
       const text = await navigator.clipboard.readText().catch(() => "");
       if (text) void act("pane_type", { text });
-      return;
-    }
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && ["l", "r", "t", "w"].includes(e.key.toLowerCase())) {
-      e.preventDefault();
-      const key = e.key.toLowerCase();
-      if (key === "l") addressRef.current?.focus();
-      else if (key === "r") void act("pane_navigate", { action: "reload" });
-      else if (key === "t") void createTab();
-      else if (shot && shot.tabs.length > 1) void closeTab(shot.target);
       return;
     }
     const command = e.metaKey || e.ctrlKey;
@@ -360,7 +362,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const nav = "flex [&_svg]:h-4 [&_svg]:w-4 h-7 w-7 items-center justify-center rounded-md text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] disabled:opacity-30";
 
   return (
-    <ResizablePane name="browser" className="browser-pane flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
+    <ResizablePane name="browser" onKeyDown={onShortcut} className="browser-pane flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
       <div className="flex h-[var(--header-height)] shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2">
         <div role="group" aria-label="Browser tabs" className="flex min-w-0 flex-1 items-center gap-1">
           {state === "live" && shot && (
