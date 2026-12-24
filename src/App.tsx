@@ -2531,11 +2531,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const written = await write(useTools) || useTools && await write(false);
           const conv = convsRef.current.find(c => c.id === convId)!;
           const summary = summaryMessage(written || transcriptOf(withoutTaskState(conv.messages.slice(0, -1)), limit / 8), taskState(conv));
-          const first = payload[cut]?.tool_calls?.[0].id;
+          const kept = payload[cut]?.tool_calls ? payload.slice(cut).filter(m => m.tool_calls).length : 0;
           payload.splice(1, cut - 1, ...buildHistory([summary], useTools), ...older.filter(m => asked.includes(m)));
           updateConversation(convId!, c => {
-            let at = c.messages.map(m => first ? !!m.tool_calls?.some(t => t.id === first) : m.role === "user").lastIndexOf(true);
-            if (first && c.messages[at - 1]?.role === "assistant") at--;
+            const starts = c.messages.flatMap((m, i) => (kept ? m.tool_calls?.length && m.toolResults?.length : m.role === "user") ? [i] : []);
+            let at = starts[starts.length - (kept || 1)];
+            if (kept && c.messages[at - 1]?.role === "assistant") at--;
             return { ...c, messages: [...c.messages.slice(0, at).map(clipResults), summary, ...c.messages.slice(at)] };
           });
         }
