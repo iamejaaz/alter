@@ -14,7 +14,7 @@ fn now() -> u64 {
 }
 
 fn home() -> PathBuf {
-    std::env::var("HOME").map(PathBuf::from).unwrap_or_default()
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default()
 }
 
 #[cfg(target_os = "macos")]
@@ -113,7 +113,10 @@ fn install_chromium() {
     if INSTALLING.swap(true, Ordering::SeqCst) {
         return;
     }
-    let Some(bin) = node_bin() else { return };
+    let Some(bin) = node_bin() else {
+        INSTALLING.store(false, Ordering::SeqCst);
+        return;
+    };
     let path = node_path(&bin);
     std::thread::spawn(move || {
         let _ = crate::run_within(std::process::Command::new(bin.join(NPX)).args(["-y", "playwright", "install", "chromium"]).env("PATH", path), 1800);
@@ -137,6 +140,16 @@ fn system_chrome() -> Option<PathBuf> {
 
 #[cfg(not(target_os = "macos"))]
 fn system_chrome() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        let roots: Vec<PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"].iter().filter_map(std::env::var_os).map(PathBuf::from).collect();
+        let found = ["Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe", "BraveSoftware/Brave-Browser/Application/brave.exe", "Chromium/Application/chrome.exe", "Vivaldi/Application/vivaldi.exe"]
+            .iter()
+            .find_map(|app| roots.iter().map(|root| root.join(app)).find(|p| p.is_file()));
+        if found.is_some() {
+            return found;
+        }
+    }
     ["google-chrome", "chromium", "chromium-browser", "brave-browser", "microsoft-edge", "chrome", "msedge"].iter().find_map(|n| crate::local_cli::find(n))
 }
 
