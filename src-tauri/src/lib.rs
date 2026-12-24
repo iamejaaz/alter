@@ -4402,43 +4402,71 @@ fn walk(dir: &std::path::Path, prefix: &str, depth: usize, out: &mut Vec<String>
 }
 
 #[derive(Default)]
-struct CommandTail {
-    bytes: Vec<u8>,
+struct CommandText {
+    head: Vec<u8>,
+    tail: Vec<u8>,
     total: usize,
 }
 
-impl CommandTail {
+impl CommandText {
     fn push(&mut self, data: &[u8]) {
         self.total += data.len();
-        self.bytes.extend_from_slice(data);
-        if self.bytes.len() > 65536 {
-            self.bytes.drain(..self.bytes.len() - 48000);
+        let (head, tail) = data.split_at(data.len().min(48_000 - self.head.len()));
+        self.head.extend_from_slice(head);
+        self.tail.extend_from_slice(tail);
+        if self.tail.len() > 96_000 {
+            self.tail.drain(..self.tail.len() - 72_000);
         }
     }
 
-    fn text(&self) -> String {
-        let output = String::from_utf8_lossy(&self.bytes);
+    fn text(&self, limit: usize) -> (String, bool) {
+        let bytes = [self.head.as_slice(), &self.tail].concat();
+        let output = String::from_utf8_lossy(&bytes);
         let text = output.trim_end();
-        if let Some((i, _)) = text.char_indices().rev().nth(11999) {
-            if i > 0 || self.total > self.bytes.len() {
-                return format!("…(earlier output cut)\n{}", &text[i..]);
-            }
+        let count = text.chars().count();
+        if count <= limit && bytes.len() == self.total {
+            return (text.to_string(), false);
         }
-        text.to_string()
+        let start: String = text.chars().take(limit * 2 / 5).collect();
+        let end: String = text.chars().skip(count.saturating_sub(limit * 3 / 5).max(limit * 2 / 5)).collect();
+        (format!("{start}\n[middle of the output cut]\n{end}"), true)
+    }
+}
+
+const FULL_OUTPUT: usize = 20_000_000;
+
+fn command_outputs() -> std::path::PathBuf {
+    data_dir().join("command-output")
+}
+
+fn remove_old_outputs(dir: &std::path::Path, days: u64) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let age = entry.metadata().and_then(|meta| meta.modified()).ok().and_then(|at| at.elapsed().ok());
+        if age.is_some_and(|age| age.as_secs() >= days * 86_400) {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
 }
 
 async fn collect_command(
     mut child: tokio::process::Child,
     limit: std::time::Duration,
+    outputs: &std::path::Path,
     cancelled: impl Fn() -> bool,
     progress: impl Fn(usize),
 ) -> Result<String, String> {
+    use std::io::Write;
     use tokio::io::AsyncReadExt;
     let mut out = child.stdout.take().ok_or("No command stdout")?;
     let mut err = child.stderr.take().ok_or("No command stderr")?;
-    let mut stdout = CommandTail::default();
-    let mut stderr = CommandTail::default();
+    let mut stdout = CommandText::default();
+    let mut stderr = CommandText::default();
+    let mut full = std::fs::create_dir_all(outputs).and_then(|_| tempfile::Builder::new().prefix("output-").suffix(".log").tempfile_in(outputs)).ok();
+    let mut keep = |data: &[u8], before: usize| {
+        if let Some(file) = full.as_mut().filter(|_| before < FULL_OUTPUT) {
+            let _ = file.write_all(&data[..data.len().min(FULL_OUTPUT - before)]);
+        }
+    };
     let (mut a, mut b) = ([0; 8192], [0; 8192]);
     let (mut out_open, mut err_open) = (true, true);
     let started = tokio::time::Instant::now();
@@ -4458,6 +4486,7 @@ async fn collect_command(
                     }
                 };
                 out_open = n != 0;
+                keep(&a[..n], stdout.total + stderr.total);
                 stdout.push(&a[..n]);
             }
             count = err.read(&mut b), if err_open => {
@@ -4469,6 +4498,7 @@ async fn collect_command(
                     }
                 };
                 err_open = n != 0;
+                keep(&b[..n], stdout.total + stderr.total);
                 stderr.push(&b[..n]);
             }
             status = child.wait(), if finished.is_none() => {
@@ -4507,8 +4537,15 @@ async fn collect_command(
             break;
         }
     }
-    let err = stderr.text();
-    Ok(format!("{head}\n{}{}", stdout.text(), if err.is_empty() { String::new() } else { format!("\n[stderr]\n{err}") }))
+    let (err, err_cut) = stderr.text(PAGE - stdout.total.min(PAGE / 2));
+    let (out, out_cut) = stdout.text(PAGE - err.chars().count().min(PAGE / 2));
+    if out_cut || err_cut {
+        if let Some((_, path)) = full.and_then(|file| file.keep().ok()) {
+            let part = if stdout.total + stderr.total > FULL_OUTPUT { "first 20 MB of the" } else { "full" };
+            head += &format!("\n[The output is cut below. Use read_file for the {part} output: {}]", path.display());
+        }
+    }
+    Ok(format!("{head}\n{out}{}", if err.is_empty() { String::new() } else { format!("\n[stderr]\n{err}") }))
 }
 
 #[tauri::command]
@@ -4543,7 +4580,7 @@ async fn run_command(
         children::track(pid);
     }
     let _previews = previews::Root::new(conv_id.as_deref().unwrap_or_default(), child.id(), cwd.as_deref().unwrap_or_default());
-    let result = collect_command(child, std::time::Duration::from_secs(seconds),
+    let result = collect_command(child, std::time::Duration::from_secs(seconds), &command_outputs(),
         || command_id.as_ref().is_some_and(|id| state.is_cancelled(id)),
         |bytes| {
             let _ = on_progress.send(bytes);
@@ -4637,13 +4674,13 @@ mod command_tests {
 
     #[tokio::test]
     async fn cancels_and_reaps_an_active_command() {
-        let result = collect_command(shell("sleep 10"), Duration::from_secs(30), || true, |_| {}).await.unwrap();
+        let result = collect_command(shell("sleep 10"), Duration::from_secs(30), "/tmp".as_ref(), || true, |_| {}).await.unwrap();
         assert!(result.starts_with("stopped by user"));
     }
 
     #[tokio::test]
     async fn returns_when_a_descendant_holds_a_pipe() {
-        let run = collect_command(shell("sleep 3 & echo ready; echo error >&2"), Duration::from_secs(30), || false, |_| {});
+        let run = collect_command(shell("sleep 3 & echo ready; echo error >&2"), Duration::from_secs(30), "/tmp".as_ref(), || false, |_| {});
         let result = tokio::time::timeout(Duration::from_secs(2), run).await.unwrap().unwrap();
         assert_eq!(result, "exit code 0\nready\n[stderr]\nerror");
     }
@@ -4706,13 +4743,35 @@ mod command_tests {
 
     #[test]
     fn bounds_large_command_output() {
-        let mut tail = CommandTail::default();
+        let mut output = CommandText::default();
+        output.push("started ✓".as_bytes());
         for _ in 0..200 {
-            tail.push(&[b'x'; 8192]);
+            output.push(&[b'x'; 8192]);
         }
-        tail.push("finished ✓".as_bytes());
-        assert!(tail.bytes.len() <= 65536);
-        assert!(tail.text().ends_with("finished ✓"));
+        output.push("finished ✓".as_bytes());
+        assert!(output.head.len() + output.tail.len() <= 144_000);
+        let (text, cut) = output.text(PAGE);
+        assert!(cut && text.starts_with("started ✓") && text.ends_with("finished ✓"));
+        assert!(text.chars().count() < PAGE + 100);
+    }
+
+    #[tokio::test]
+    async fn long_output_is_kept_in_a_file_that_can_be_paged() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = |script| collect_command(shell(script), Duration::from_secs(30), dir.path(), || false, |_| {});
+        assert_eq!(run("echo short").await.unwrap(), "exit code 0\nshort");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        let result = run("seq 1 20000").await.unwrap();
+        assert!(result.ends_with("\n19999\n20000") && result.chars().count() < 29_000);
+        let path = result.split_once("full output: ").unwrap().1.split_once(']').unwrap().0;
+        assert_eq!(std::fs::read_to_string(path).unwrap().lines().count(), 20_000);
+        assert!(read_file(path.into(), Some(1), None).unwrap().starts_with("1\n2\n3\n"));
+
+        remove_old_outputs(dir.path(), 7);
+        assert!(std::path::Path::new(path).exists());
+        remove_old_outputs(dir.path(), 0);
+        assert!(!std::path::Path::new(path).exists());
     }
 }
 
@@ -5109,6 +5168,7 @@ pub fn run() {
             children::sweep();
             let _ = std::fs::remove_dir_all(browser::own_profile());
             let _ = std::fs::remove_dir_all(agent_browser::config_dir());
+            remove_old_outputs(&command_outputs(), 7);
             #[cfg(unix)]
             if let Ok(exe) = std::env::current_exe() {
                 let _ = own_group(std::process::Command::new(exe))
