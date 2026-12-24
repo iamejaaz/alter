@@ -1328,6 +1328,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       el.scrollTop = el.scrollHeight;
     }
   }, [active?.messages, historyStart, finding]);
+  const keepLatest = useCallback(() => {
+    const el = scrollRef.current;
+    if (el && atBottomRef.current) el.scrollTop = el.scrollHeight;
+  }, []);
 
   const updateConversation = (id: string, fn: (c: Conversation) => Conversation) => {
     setConversations((prev) => prev.map((c) => (c.id === id ? fn(c) : c)));
@@ -4256,7 +4260,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       )}
                       {m.content ? (
                         <>
-                          <Markdown key={activeId} text={m.content} live={activeStreaming && i === active.messages.length - 1} />
+                          <Markdown key={activeId} text={m.content} live={activeStreaming && i === active.messages.length - 1} onGrow={keepLatest} />
                           {!(activeStreaming && i === active.messages.length - 1) && (
                             <MediaStrip text={m.content} base={active.folder || undefined} onPreview={setPreview} />
                           )}
