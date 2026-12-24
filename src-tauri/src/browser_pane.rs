@@ -4,8 +4,16 @@ use headless_chrome::{Browser, Tab};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-#[derive(Default)]
-pub struct PaneState(Mutex<Option<(String, Browser)>>);
+pub(crate) const CALL_WAIT: Duration = Duration::from_secs(300);
+pub(crate) const RENEW: Duration = Duration::from_secs(240);
+
+#[derive(Default, Clone)]
+pub struct PaneState(Arc<Mutex<Option<(String, Browser, std::time::Instant)>>>);
+
+pub(crate) async fn blocking<S: Clone + Send + 'static, T: Send + 'static>(state: &S, f: impl FnOnce(&S) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    let owned = state.clone();
+    tauri::async_runtime::spawn_blocking(move || f(&owned)).await.map_err(|e| e.to_string())?
+}
 
 #[derive(serde::Serialize)]
 struct PageInfo {
@@ -53,9 +61,9 @@ fn with_browser<T>(state: &PaneState, f: impl FnOnce(&Browser) -> Result<T, Stri
     let ws = endpoint().ok_or("not_running")?;
     crate::agent_browser::touch();
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
-    if guard.as_ref().map(|(endpoint, _)| endpoint) != Some(&ws) {
-        let browser = Browser::connect_with_timeout(ws.clone(), Duration::from_secs(7 * 24 * 3600)).map_err(|e| e.to_string())?;
-        *guard = Some((ws, browser));
+    if guard.as_ref().is_none_or(|(endpoint, _, since)| endpoint != &ws || since.elapsed() > RENEW) {
+        let browser = Browser::connect_with_timeout(ws.clone(), CALL_WAIT).map_err(|e| e.to_string())?;
+        *guard = Some((ws, browser, std::time::Instant::now()));
     }
     let browser = guard.as_ref().unwrap().1.clone();
     drop(guard);
@@ -80,7 +88,7 @@ fn tab(state: &PaneState, target: &str) -> Result<Arc<Tab>, String> {
     with_browser(state, |browser| find_tab(browser, target))
 }
 
-fn find_tab(browser: &Browser, target: &str) -> Result<Arc<Tab>, String> {
+pub(crate) fn find_tab(browser: &Browser, target: &str) -> Result<Arc<Tab>, String> {
     for _ in 0..25 {
         let found = browser.get_tabs().lock().ok().and_then(|tabs| tabs.iter().find(|t| t.get_target_id() == target).cloned());
         if let Some(t) = found {
@@ -93,8 +101,10 @@ fn find_tab(browser: &Browser, target: &str) -> Result<Arc<Tab>, String> {
 
 #[tauri::command]
 pub async fn pane_close_tab(state: tauri::State<'_, PaneState>, target: String) -> Result<(), String> {
-    let r = tab(&state, &target).and_then(|t| t.close(false).map(|_| ()).map_err(|e| e.to_string()));
-    drop_on_error(&state, r)
+    blocking(state.inner(), move |state| {
+        let r = tab(state, &target).and_then(|t| t.close(false).map(|_| ()).map_err(|e| e.to_string()));
+        drop_on_error(state, r)
+    }).await
 }
 
 #[tauri::command]
@@ -118,10 +128,12 @@ pub async fn pane_icon(url: String) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn pane_new_tab(state: tauri::State<'_, PaneState>) -> Result<String, String> {
-    let r = with_browser(&state, |browser| {
-        browser.new_tab().map(|t| t.get_target_id().clone()).map_err(|e| e.to_string())
-    });
-    drop_on_error(&state, r)
+    blocking(state.inner(), |state| {
+        let r = with_browser(state, |browser| {
+            browser.new_tab().map(|t| t.get_target_id().clone()).map_err(|e| e.to_string())
+        });
+        drop_on_error(state, r)
+    }).await
 }
 
 fn drop_on_error<T>(state: &PaneState, r: Result<T, String>) -> Result<T, String> {
@@ -184,32 +196,34 @@ pub async fn pane_snapshot(
     image: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     static FOLLOW: std::sync::LazyLock<Mutex<Follow>> = std::sync::LazyLock::new(Default::default);
-    let r = (|| {
-        let (t, tabs) = with_browser(&state, |browser| {
-            let list = crate::agent_browser::cdp_get("/json/list").ok_or("Could not list browser tabs.")?;
-            let tabs = pages(&serde_json::from_str(&list).map_err(|e| e.to_string())?);
-            let target = FOLLOW.lock().map_err(|e| e.to_string())?.target(&tabs, selected.as_deref())
-                .ok_or("The agent browser has no open tab.")?;
-            Ok((find_tab(browser, &target)?, tabs))
-        })?;
-        let (size, img) = if image == Some(false) {
-            (page_size(&t), Vec::new())
-        } else {
-            let size = fit_page(&t, width, height, scale)?;
-            (size, t.capture_screenshot(Page::CaptureScreenshotFormatOption::Jpeg, Some(70), None, true).map_err(|e| e.to_string())?)
-        };
-        Ok(serde_json::json!({
-            "target": t.get_target_id(),
-            "tabs": tabs,
-            "url": t.get_url(),
-            "title": t.get_title().unwrap_or_default(),
-            "image": crate::bridge::base64_encode(&img),
-            "streaming": crate::pane_link::live(t.get_target_id()),
-            "width": size.first().copied().unwrap_or(0.0),
-            "height": size.get(1).copied().unwrap_or(0.0),
-        }))
-    })();
-    drop_on_error(&state, r)
+    blocking(state.inner(), move |state| {
+        let r = (|| {
+            let (t, tabs) = with_browser(state, |browser| {
+                let list = crate::agent_browser::cdp_get("/json/list").ok_or("Could not list browser tabs.")?;
+                let tabs = pages(&serde_json::from_str(&list).map_err(|e| e.to_string())?);
+                let target = FOLLOW.lock().map_err(|e| e.to_string())?.target(&tabs, selected.as_deref())
+                    .ok_or("The agent browser has no open tab.")?;
+                Ok((find_tab(browser, &target)?, tabs))
+            })?;
+            let (size, img) = if image == Some(false) {
+                (page_size(&t), Vec::new())
+            } else {
+                let size = fit_page(&t, width, height, scale)?;
+                (size, t.capture_screenshot(Page::CaptureScreenshotFormatOption::Jpeg, Some(70), None, true).map_err(|e| e.to_string())?)
+            };
+            Ok(serde_json::json!({
+                "target": t.get_target_id(),
+                "tabs": tabs,
+                "url": t.get_url(),
+                "title": t.get_title().unwrap_or_default(),
+                "image": crate::bridge::base64_encode(&img),
+                "streaming": crate::pane_link::live(t.get_target_id()),
+                "width": size.first().copied().unwrap_or(0.0),
+                "height": size.get(1).copied().unwrap_or(0.0),
+            }))
+        })();
+        drop_on_error(state, r)
+    }).await
 }
 
 #[tauri::command]
@@ -221,19 +235,21 @@ pub async fn pane_stream(
     scale: Option<f64>,
     frames: tauri::ipc::Channel<String>,
 ) -> Result<Vec<f64>, String> {
-    let r = tab(&state, &target).and_then(|t| {
-        t.bring_to_front().map_err(|e| e.to_string())?;
-        if width >= 200.0 && height >= 200.0 {
-            set_size(&t, width.round(), height.round(), scale)?;
-        }
-        let size = page_size(&t);
-        let scale = scale.unwrap_or(1.0).clamp(1.0, 2.0);
-        crate::pane_link::start(crate::agent_browser::CDP_PORT, &target, (width * scale) as u32, (height * scale) as u32, move |frame| {
-            let _ = frames.send(frame);
-        })?;
-        Ok(size)
-    });
-    drop_on_error(&state, r)
+    blocking(state.inner(), move |state| {
+        let r = tab(state, &target).and_then(|t| {
+            t.bring_to_front().map_err(|e| e.to_string())?;
+            if width >= 200.0 && height >= 200.0 {
+                set_size(&t, width.round(), height.round(), scale)?;
+            }
+            let size = page_size(&t);
+            let scale = scale.unwrap_or(1.0).clamp(1.0, 2.0);
+            crate::pane_link::start(crate::agent_browser::CDP_PORT, &target, (width * scale) as u32, (height * scale) as u32, move |frame| {
+                let _ = frames.send(frame);
+            })?;
+            Ok(size)
+        });
+        drop_on_error(state, r)
+    }).await
 }
 
 #[tauri::command]
@@ -298,30 +314,36 @@ fn text(tab: &Tab, expression: &str) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn pane_mouse(state: tauri::State<'_, PaneState>, target: String, kind: String, x: f64, y: f64, buttons: u32, clicks: u32) -> Result<(), String> {
-    let r = tab(&state, &target).and_then(|t| mouse(&t, &kind, x, y, buttons, clicks));
-    drop_on_error(&state, r)
+    blocking(state.inner(), move |state| {
+        let r = tab(state, &target).and_then(|t| mouse(&t, &kind, x, y, buttons, clicks));
+        drop_on_error(state, r)
+    }).await
 }
 
 #[tauri::command]
 pub async fn pane_cursor(state: tauri::State<'_, PaneState>, target: String, x: f64, y: f64) -> Result<String, String> {
-    tab(&state, &target).and_then(|t| text(&t, &CURSOR.replace('X', &x.to_string()).replace('Y', &y.to_string())))
+    blocking(state.inner(), move |state| tab(state, &target).and_then(|t| text(&t, &CURSOR.replace('X', &x.to_string()).replace('Y', &y.to_string())))).await
 }
 
 #[tauri::command]
 pub async fn pane_selection(state: tauri::State<'_, PaneState>, target: String, all: bool) -> Result<String, String> {
-    tab(&state, &target).and_then(|t| text(&t, if all { "document.execCommand('selectAll'), ''" } else { "String(getSelection())" }))
+    blocking(state.inner(), move |state| tab(state, &target).and_then(|t| text(&t, if all { "document.execCommand('selectAll'), ''" } else { "String(getSelection())" }))).await
 }
 
 #[tauri::command]
 pub async fn pane_click(state: tauri::State<'_, PaneState>, target: String, x: f64, y: f64) -> Result<(), String> {
-    let r = tab(&state, &target).and_then(|t| t.click_point(Point { x, y }).map(|_| ()).map_err(|e| e.to_string()));
-    drop_on_error(&state, r)
+    blocking(state.inner(), move |state| {
+        let r = tab(state, &target).and_then(|t| t.click_point(Point { x, y }).map(|_| ()).map_err(|e| e.to_string()));
+        drop_on_error(state, r)
+    }).await
 }
 
 #[tauri::command]
 pub async fn pane_type(state: tauri::State<'_, PaneState>, target: String, text: String) -> Result<(), String> {
-    let r = tab(&state, &target).and_then(|t| t.type_str(&text).map(|_| ()).map_err(|e| e.to_string()));
-    drop_on_error(&state, r)
+    blocking(state.inner(), move |state| {
+        let r = tab(state, &target).and_then(|t| t.type_str(&text).map(|_| ()).map_err(|e| e.to_string()));
+        drop_on_error(state, r)
+    }).await
 }
 
 #[tauri::command]
@@ -330,14 +352,18 @@ pub async fn pane_key(state: tauri::State<'_, PaneState>, target: String, key: S
     if !allowed.contains(&key.as_str()) {
         return Err("unsupported key".into());
     }
-    let r = tab(&state, &target).and_then(|t| t.press_key(&key).map(|_| ()).map_err(|e| e.to_string()));
-    drop_on_error(&state, r)
+    blocking(state.inner(), move |state| {
+        let r = tab(state, &target).and_then(|t| t.press_key(&key).map(|_| ()).map_err(|e| e.to_string()));
+        drop_on_error(state, r)
+    }).await
 }
 
 #[tauri::command]
 pub async fn pane_scroll(state: tauri::State<'_, PaneState>, target: String, x: f64, y: f64, dy: f64) -> Result<(), String> {
-    let r = tab(&state, &target).and_then(|t| scroll_page(&t, x, y, dy));
-    drop_on_error(&state, r)
+    blocking(state.inner(), move |state| {
+        let r = tab(state, &target).and_then(|t| scroll_page(&t, x, y, dy));
+        drop_on_error(state, r)
+    }).await
 }
 
 fn scroll_page(tab: &Tab, x: f64, y: f64, dy: f64) -> Result<(), String> {
@@ -372,19 +398,21 @@ fn address(raw: &str) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn pane_navigate(state: tauri::State<'_, PaneState>, target: String, action: String, url: Option<String>) -> Result<(), String> {
-    let r = tab(&state, &target).and_then(|t| {
-        let res = match action.as_str() {
-            "back" => t.evaluate("history.back()", false).map(|_| ()),
-            "forward" => t.evaluate("history.forward()", false).map(|_| ()),
-            "reload" => t.reload(false, None).map(|_| ()),
-            _ => {
-                let target = address(url.as_deref().unwrap_or_default())?;
-                t.navigate_to(&target).map(|_| ())
-            }
-        };
-        res.map_err(|e| e.to_string())
-    });
-    drop_on_error(&state, r)
+    blocking(state.inner(), move |state| {
+        let r = tab(state, &target).and_then(|t| {
+            let res = match action.as_str() {
+                "back" => t.evaluate("history.back()", false).map(|_| ()),
+                "forward" => t.evaluate("history.forward()", false).map(|_| ()),
+                "reload" => t.reload(false, None).map(|_| ()),
+                _ => {
+                    let target = address(url.as_deref().unwrap_or_default())?;
+                    t.navigate_to(&target).map(|_| ())
+                }
+            };
+            res.map_err(|e| e.to_string())
+        });
+        drop_on_error(state, r)
+    }).await
 }
 
 

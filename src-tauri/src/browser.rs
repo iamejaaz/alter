@@ -1,35 +1,47 @@
 use headless_chrome::protocol::cdp::Page;
 use headless_chrome::{Browser, Tab};
 use std::sync::{Arc, Mutex};
+use crate::browser_pane::blocking;
 use tauri::Manager;
 
-#[derive(Default)]
-pub struct BrowserState(pub Mutex<Option<Session>>);
+#[derive(Default, Clone)]
+pub struct BrowserState(pub Arc<Mutex<Option<Session>>>);
 
 pub struct Session {
     browser: Browser,
     tab: Arc<Tab>,
     endpoint: Option<String>,
+    since: std::time::Instant,
 }
 
 fn tab(state: &BrowserState) -> Result<Arc<Tab>, String> {
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
     let shared = crate::agent_browser::ws_url();
+    let mut keep = None;
     let stale = guard.as_ref().is_some_and(|session| {
-        session.endpoint != shared || session.browser.get_tabs().lock()
-            .map(|tabs| !tabs.iter().any(|tab| tab.get_target_id() == session.tab.get_target_id()))
-            .unwrap_or(true)
+        let open = session.browser.get_tabs().lock().map(|tabs| tabs.iter().any(|tab| tab.get_target_id() == session.tab.get_target_id())).unwrap_or(false);
+        if session.endpoint != shared || !open {
+            return true;
+        }
+        if shared.is_none() {
+            return false;
+        }
+        keep = Some(session.tab.get_target_id().clone());
+        session.since.elapsed() > crate::browser_pane::RENEW
     });
     if stale {
         *guard = None;
     }
     if guard.is_none() {
         let browser = match &shared {
-            Some(ws) => Browser::connect_with_timeout(ws.clone(), std::time::Duration::from_secs(24 * 3600)).map_err(|e| format!("Could not attach to the agent browser: {e}"))?,
+            Some(ws) => Browser::connect_with_timeout(ws.clone(), crate::browser_pane::CALL_WAIT).map_err(|e| format!("Could not attach to the agent browser: {e}"))?,
             None => Browser::default().map_err(|e| format!("Could not start a browser. Install Chrome or start Alter’s agent browser and try again: {e}"))?,
         };
-        let tab = browser.new_tab().map_err(|e| e.to_string())?;
-        *guard = Some(Session { browser, tab, endpoint: shared });
+        let tab = match keep.and_then(|id| crate::browser_pane::find_tab(&browser, &id).ok()) {
+            Some(tab) => tab,
+            None => browser.new_tab().map_err(|e| e.to_string())?,
+        };
+        *guard = Some(Session { browser, tab, endpoint: shared, since: std::time::Instant::now() });
     }
     Ok(guard.as_ref().unwrap().tab.clone())
 }
@@ -47,35 +59,38 @@ fn page_text(tab: &Tab) -> Result<String, String> {
 #[tauri::command]
 pub async fn browser_open(app: tauri::AppHandle, state: tauri::State<'_, BrowserState>, url: String, shared: Option<bool>) -> Result<String, String> {
     let url = crate::external_url(&url)?;
-    if shared.unwrap_or(false) {
-        crate::agent_browser::ensure(&app, false)?;
-    }
-    let tab = tab(&state)?;
-    tab.navigate_to(url.as_str()).map_err(|e| e.to_string())?;
-    tab.wait_until_navigated().map_err(|e| e.to_string())?;
-    let title = tab.get_title().unwrap_or_default();
-    Ok(format!("{}\n{}\n\n{}", title, tab.get_url(), page_text(&tab)?))
+    blocking(state.inner(), move |state| {
+        if shared.unwrap_or(false) {
+            crate::agent_browser::ensure(&app, false)?;
+        }
+        let tab = tab(state)?;
+        tab.navigate_to(url.as_str()).map_err(|e| e.to_string())?;
+        tab.wait_until_navigated().map_err(|e| e.to_string())?;
+        let title = tab.get_title().unwrap_or_default();
+        Ok(format!("{}\n{}\n\n{}", title, tab.get_url(), page_text(&tab)?))
+    }).await
 }
 
 #[tauri::command]
 pub async fn browser_read(state: tauri::State<'_, BrowserState>) -> Result<String, String> {
-    let tab = tab(&state)?;
-    page_text(&tab)
+    blocking(state.inner(), |state| page_text(&*tab(state)?)).await
 }
 
 #[tauri::command]
 pub async fn browser_click(state: tauri::State<'_, BrowserState>, text: String) -> Result<String, String> {
-    let tab = tab(&state)?;
-    let xpath = format!(
-        "//a[contains(normalize-space(.), '{t}')] | //button[contains(normalize-space(.), '{t}')]",
-        t = text.replace('\'', "")
-    );
-    let el = tab
-        .find_element_by_xpath(&xpath)
-        .map_err(|_| format!("No clickable element containing \"{}\".", text))?;
-    el.click().map_err(|e| e.to_string())?;
-    tab.wait_until_navigated().ok();
-    Ok(format!("Clicked \"{}\".\n\n{}", text, page_text(&tab)?))
+    blocking(state.inner(), move |state| {
+        let tab = tab(state)?;
+        let xpath = format!(
+            "//a[contains(normalize-space(.), '{t}')] | //button[contains(normalize-space(.), '{t}')]",
+            t = text.replace('\'', "")
+        );
+        let el = tab
+            .find_element_by_xpath(&xpath)
+            .map_err(|_| format!("No clickable element containing \"{}\".", text))?;
+        el.click().map_err(|e| e.to_string())?;
+        tab.wait_until_navigated().ok();
+        Ok(format!("Clicked \"{}\".\n\n{}", text, page_text(&tab)?))
+    }).await
 }
 
 #[tauri::command]
@@ -84,13 +99,15 @@ pub async fn browser_type(
     selector: String,
     text: String,
 ) -> Result<String, String> {
-    let tab = tab(&state)?;
-    let el = tab
-        .find_element(&selector)
-        .map_err(|_| format!("No element matches selector \"{}\".", selector))?;
-    el.click().map_err(|e| e.to_string())?;
-    tab.type_str(&text).map_err(|e| e.to_string())?;
-    Ok(format!("Typed into \"{}\".", selector))
+    blocking(state.inner(), move |state| {
+        let tab = tab(state)?;
+        let el = tab
+            .find_element(&selector)
+            .map_err(|_| format!("No element matches selector \"{}\".", selector))?;
+        el.click().map_err(|e| e.to_string())?;
+        tab.type_str(&text).map_err(|e| e.to_string())?;
+        Ok(format!("Typed into \"{}\".", selector))
+    }).await
 }
 
 #[tauri::command]
@@ -98,15 +115,17 @@ pub async fn browser_screenshot(
     app: tauri::AppHandle,
     state: tauri::State<'_, BrowserState>,
 ) -> Result<String, String> {
-    let tab = tab(&state)?;
-    let data = tab
-        .capture_screenshot(Page::CaptureScreenshotFormatOption::Png, None, None, true)
-        .map_err(|e| e.to_string())?;
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join("browser_shot.png");
-    std::fs::write(&path, data).map_err(|e| e.to_string())?;
-    Ok(path.to_string_lossy().to_string())
+    blocking(state.inner(), move |state| {
+        let tab = tab(state)?;
+        let data = tab
+            .capture_screenshot(Page::CaptureScreenshotFormatOption::Png, None, None, true)
+            .map_err(|e| e.to_string())?;
+        let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join("browser_shot.png");
+        std::fs::write(&path, data).map_err(|e| e.to_string())?;
+        Ok(path.to_string_lossy().to_string())
+    }).await
 }
 
 #[tauri::command]

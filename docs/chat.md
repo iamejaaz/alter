@@ -299,7 +299,7 @@ The globe button (**Browser**) in the chat header shows the agent browser next t
 - The mouse works as in a browser: hover, click, double click and drag to select text, and the cursor changes over links and text. Click once, then type: letters, Enter, Backspace, Tab, arrows and Cmd V or Ctrl V go to the page. Cmd C or Ctrl C copies the selected text and Cmd A or Ctrl A selects the whole page. With the page focused, Cmd or Ctrl with L goes to the address bar, R reloads, T opens a tab and W closes the tab. Shift Tab moves focus out of the page. Escape in the chat hides the pane and leaves the browser running. Scroll over the page or an inner list with the wheel.
 - The arrow icon at the right of the address bar (**Open in browser**) opens the current page in your default browser, such as Brave. The agent keeps using its own browser. Click × at the top right or the globe button again to close the pane. If a chat is still running, the browser stays until that chat is done. Alter also closes it after 2 minutes with no chat running, and always when you quit.
 - When the browser is not running the pane offers **Start browser** to browse directly inside Alter.
-- Under the hood it attaches to `127.0.0.1:9333` with the `headless_chrome` crate (`src-tauri/src/browser_pane.rs`) and keeps that connection open.
+- Under the hood it attaches to `127.0.0.1:9333` with the `headless_chrome` crate (`src-tauri/src/browser_pane.rs`) and keeps a connection open, renewed every 4 minutes. A call the page never answers is given up after 5 minutes, and the rest of Alter keeps working meanwhile.
 
 ## Connectors
 
