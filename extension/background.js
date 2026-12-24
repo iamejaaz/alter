@@ -573,7 +573,7 @@ async function autoPollOnce() {
       // post by hand, so don't dispatch a workflow that would just fail.
       const info = await bridge("/repro-info");
       const hasBot = !!(info.ok && info.body && info.body.bot);
-      const held = rec.kind !== "reply" && !rec.trusted;
+      const held = !rec.trusted;
       const j = autoReviewPost !== false && hasBot && !held ? ALTER.reviewJson(p.text) : null;
       const replies = (j && Array.isArray(j.replies) ? j.replies : []).filter((x) => x && typeof x.in_reply_to === "number" && (x.body || "").trim());
       const discussion = (j && Array.isArray(j.discussion) ? j.discussion : []).filter((x) => typeof x === "string" && x.trim());
@@ -590,7 +590,7 @@ async function autoPollOnce() {
           continue;
         }
         notify("done-" + rec.runId, post.ok ? `${rec.kind === "reply" ? "Reply" : "Review"} sent to the review bot for #${num}` : `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}, bot post failed`, post.ok ? verdict : (post.body.error || "").slice(0, 120), rec.url);
-      } else notify("done-" + rec.runId, `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}${held && autoReviewPost !== false && hasBot ? ", post it from the PR page" : ""}`, verdict, rec.url);
+      } else notify("done-" + rec.runId, `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}${held && autoReviewPost !== false && hasBot ? (rec.kind === "reply" ? ", not posted" : ", post it from the PR page") : ""}`, verdict, rec.url);
     }
   }
   if (!pending) chrome.alarms.clear(AUTO_POLL);
@@ -622,7 +622,7 @@ async function autoReplyTick() {
       });
       if (!s.ok) continue;
       await patchStore(AUTO_STORE, (s) => {
-        s[key] = { runId, url: t.url, title: pr.title, ts: Date.now(), notified: false, kind: "reply" };
+        s[key] = { runId, url: t.url, title: pr.title, ts: Date.now(), trusted: !!t.trusted, notified: false, kind: "reply" };
       });
       notify("start-" + runId, `Reading a reply on #${pr.num}`, t.kind === "conversation" ? `${t.author} answered in the conversation` : `${t.author} answered at ${t.path}:${t.line}`, t.url);
       started++;

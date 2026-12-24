@@ -1418,6 +1418,10 @@ fn serve(mut req: tiny_http::Request, app: AppHandle) {
     let _ = req.respond(out);
 }
 
+fn trusted_association(association: &str) -> bool {
+    matches!(association, "OWNER" | "MEMBER" | "COLLABORATOR")
+}
+
 fn hmac_hex(key: &str, parts: &[&str]) -> String {
     use sha2::{Digest, Sha256};
     let mut block = [0u8; 64];
@@ -1887,7 +1891,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 .ok()
                 .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
                 .unwrap_or_default();
-            let query = "query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ pullRequest(number:$n){ reviewThreads(first:100){ nodes{ isResolved path line originalLine comments(first:100){ nodes{ databaseId author{login} createdAt url } } } } } } }";
+            let query = "query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ pullRequest(number:$n){ reviewThreads(first:100){ nodes{ isResolved path line originalLine comments(first:100){ nodes{ databaseId author{login} authorAssociation createdAt url } } } } } } }";
             let mut out = Vec::new();
             for line in prs.lines() {
                 let pr: serde_json::Value = match serde_json::from_str(line) { Ok(v) => v, Err(_) => continue };
@@ -1911,6 +1915,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                     pending.push(serde_json::json!({
                         "commentId": last.get("databaseId"),
                         "author": last_author,
+                        "trusted": trusted_association(last.get("authorAssociation").and_then(|a| a.as_str()).unwrap_or("")),
                         "at": last.get("createdAt"),
                         "url": last.get("url"),
                         "path": t.get("path"),
@@ -1919,7 +1924,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 }
                 // Pushback also arrives as a plain conversation comment that @-mentions
                 // the bot; those have no review thread, so collect them separately.
-                let convo = crate::run_within(std::process::Command::new("gh").args(["api", &format!("repos/{full}/issues/{num}/comments"), "--paginate", "--jq", ".[] | {id, author: .user.login, at: .created_at, url: .html_url, body}"]), CLI_SECS)
+                let convo = crate::run_within(std::process::Command::new("gh").args(["api", &format!("repos/{full}/issues/{num}/comments"), "--paginate", "--jq", ".[] | {id, author: .user.login, association: .author_association, at: .created_at, url: .html_url, body}"]), CLI_SECS)
                     .ok()
                     .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
                     .unwrap_or_default();
@@ -1945,6 +1950,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                     pending.push(serde_json::json!({
                         "commentId": c.get("id"),
                         "author": author,
+                        "trusted": trusted_association(c.get("association").and_then(|a| a.as_str()).unwrap_or("")),
                         "at": at,
                         "url": c.get("url"),
                         "kind": "conversation",
@@ -2009,7 +2015,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                         .ok()
                         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
                         .unwrap_or_default();
-                    let author_trusted = matches!(association.as_str(), "OWNER" | "MEMBER" | "COLLABORATOR");
+                    let author_trusted = trusted_association(&association);
                     let reviewed = if last_request.is_empty() { !last_review.is_empty() && last_review.as_str() >= last } else { last_review >= last_request };
                     (200, serde_json::json!({ "reviewed": reviewed, "own": !me.is_empty() && author == me, "open": open, "author": author, "head": v.get("head").and_then(|x| x.as_str()).unwrap_or(""), "bot": repo_bot(&req.repo), "lastRequest": last_request, "lastReview": last_review, "authorTrusted": author_trusted }).to_string())
                 }
