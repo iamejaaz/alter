@@ -98,7 +98,12 @@ export default function CommandPalette({ commands, onClose, chatsOnly, chats, fi
               setIdx((i) => Math.max(i - 1, 0));
             } else if (e.key === "Enter") {
               e.preventDefault();
-              run(filtered[idx]);
+              let pick: Command | undefined = filtered[idx];
+              if (searching && !idx && (!pick || pick.section === "Messages")) {
+                pick = undefined;
+                for (const chat of chats) if ((pick = findInside(chat, q))) break;
+              }
+              run(pick);
             }
           }}
           aria-label={chatsOnly ? "Search chats" : "Command palette"}
