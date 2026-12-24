@@ -927,7 +927,13 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
     const verb = agent ? "Disconnect" : "Delete";
     const message = agent ? 'Disconnect "' + connection.name + '" from Alter? Your chats and terminal login stay intact.'
       : 'Delete the connection "' + connection.name + '"? Chats that used it keep their history.';
-    if (await confirmDialog(message, { confirmLabel: verb, destructive: true })) replaceConnection(connection.id);
+    const affected = routines.filter(r => r.enabled && r.connectionId === connection.id).map(r => `"${r.name}"`);
+    const shown = affected.length > 3 ? [...affected.slice(0, 2), `${affected.length - 2} more`] : affected;
+    const one = affected.length === 1;
+    const stops = affected.length ? ` ${one ? "The routine" : "The routines"} ${[shown.slice(0, -1).join(", "), ...shown.slice(-1)].filter(Boolean).join(" and ")} will stop until you choose another connection for ${one ? "it" : "them"}.` : "";
+    const next = connection.id === activeId && conns.find(c => c.id !== connection.id);
+    const moves = next ? ` New chats will use "${next.name}".` : "";
+    if (await confirmDialog(message + stops + moves, { confirmLabel: verb, destructive: true })) replaceConnection(connection.id);
   };
   // A preset spins up its own connection (or fills the current empty one) so it
   // never overwrites a configured connection like a gateway or Claude Code.

@@ -94,7 +94,7 @@ Retries, summaries and suggested replies stay on the selected connection. Codex 
 
 ## Deleting a connection
 
-Settings, Connections, Delete connection. Chats that used it keep their history. Queued messages wait until you explicitly choose a replacement. The last connection cannot be deleted.
+Settings, Connections, Delete connection. The question names the routines that will stop and, for the default connection, the one new chats will use. Chats that used it keep their history. Queued messages wait until you explicitly choose a replacement. The last connection cannot be deleted.
 
 ## Related
 
