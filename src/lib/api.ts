@@ -255,8 +255,7 @@ export function taskState(c: Conversation, provider?: LocalProvider): string {
   const clip = (text: string, size: number) => excerpt(text.trim(), size).replace(/\s*\n\s*/g, " ");
   const lines: string[] = [];
   if (provider !== "codex") {
-    const until = c.activeRun ? c.messages.slice(0, c.activeRun.start + 1) : c.messages;
-    const requests = until.filter(m => m.role === "user" && m.content && !m.hidden && !m.peer && !m.sentTo && !m.peerPrompt && !m.resume);
+    const requests = c.messages.filter(m => m.role === "user" && m.content && !m.hidden && !m.peer && !m.sentTo && !m.peerPrompt && !m.resume);
     const latest = requests[requests.length - 1];
     if (requests.length) lines.push(`Original request: ${clip(requests[0].content, 1000)}`);
     if (requests.length > 1) lines.push(`Latest request: ${clip(latest.content, 1000)}`);

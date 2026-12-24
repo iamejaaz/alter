@@ -132,6 +132,8 @@ test("the note after a compaction names the request, open steps and waiting mess
   assert.doesNotMatch(taskState(chat, "claude"), /beta/);
   assert.doesNotMatch(taskState(chat, "codex"), /Rename/);
   assert.equal(taskState({ messages: [user("Goal")] }, "codex"), "");
+  const corrected = [user("Build the export page"), assistant("Done"), user("Add CSV export"), { ...user("Stop CSV, make it XLSX"), followUpId: "f" }, assistant("")];
+  assert.match(taskState({ messages: corrected, activeRun: { id: "r", start: 2 } }, "claude"), /Latest request: Stop CSV, make it XLSX$/);
   const long = taskState({ messages: [user("x".repeat(9000)), user("y".repeat(9000))], queue: Array.from({ length: 30 }, () => ({ text: "z".repeat(900) })) });
   assert.ok(long.length < 6000, String(long.length));
   const compacted = [...chat.messages, { ...assistant("Summary"), summary: "Summary\n\n" + note }];
