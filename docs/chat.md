@@ -113,7 +113,7 @@ Send becomes available when the file finishes loading. Other chats remain availa
 
 ## Long runs
 
-The sidebar shows when a chat needs approval or an answer. Collapsed groups show **Needs input**. A stopped or failed chat no longer sends a success notification. Stop also works while Alter prepares a Claude or Codex connection.
+The sidebar shows when a chat needs approval or an answer. Collapsed groups show **Needs input**. A dot on the search icon in the rail means another chat is waiting for you, also when the sidebar is hidden. Open the search to see that chat first. A stopped or failed chat no longer sends a success notification. Stop also works while Alter prepares a Claude or Codex connection.
 
 The task count includes independent jobs. A foreground command inside a Claude agent appears as a step on that agent. If the command checks the system load in a loop before a benchmark, Alter shows what the agent is waiting for.
 

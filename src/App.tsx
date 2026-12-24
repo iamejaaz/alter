@@ -3796,6 +3796,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const nextWaiting = active && asks[active.id]?.length === 1
     ? conversations.find(c => c.id !== active.id && !c.snoozedUntil && asks[c.id]?.length)
     : undefined;
+  const waitingChats = conversations.filter(c => c.id !== activeId && !c.snoozedUntil && asks[c.id]?.length).length;
   const paletteCommands: Command[] = !showPalette ? [] : quickSwitch ? conversations.map((c) => {
     const recent = recentChats.current.indexOf(c.id);
     const section = c.snoozedUntil ? "Snoozed" : asks[c.id]?.length ? "Needs input" : jobs[c.id] ? "Running" : c.unread ? "Unread" : c.pinned ? "Pinned" : "Chats";
@@ -3885,7 +3886,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         </div>
       )}
       <div className="contents" {...(showPalette ? { inert: "" } : {})}>
-      <NavigationRail active={view === "settings" ? settingsTab : null} hidden={hideSidebar} toggle={toggleSidebar} create={startChat}
+      <NavigationRail active={view === "settings" ? settingsTab : null} hidden={hideSidebar} waiting={waitingChats} toggle={toggleSidebar} create={startChat}
         switchChat={() => showCommands(true)} usage={() => setShowUsage("all")} commands={() => showCommands()} settings={openSettings} />
       <div className="contents" {...(view === "settings" ? { inert: "" } : {})}>
       <Sidebar hidden={hideSidebar}
