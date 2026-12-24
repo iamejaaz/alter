@@ -129,7 +129,8 @@ function Shell({ cwd, restart }: { cwd: string; restart: () => void }) {
       terminal.loadAddon(fit);
       terminal.open(root);
       fit.fit();
-      const observer = new ResizeObserver(() => { if (root.clientWidth) fit.fit(); });
+      let wake = () => {};
+      const observer = new ResizeObserver(() => { if (root.clientWidth) { fit.fit(); wake(); } });
       observer.observe(root);
       dispose = () => { observer.disconnect(); terminal.dispose(); };
       id = await invoke<string>("terminal_start", { cwd, cols: terminal.cols, rows: terminal.rows });
@@ -154,7 +155,7 @@ function Shell({ cwd, restart }: { cwd: string; restart: () => void }) {
             return;
           }
           if (bytes.length) await new Promise<void>(resolve => terminal.write(Uint8Array.from(bytes), resolve));
-          if (!closed) timer = window.setTimeout(poll, pending || resize || bytes.length ? 0 : document.hidden ? 1000 : 50);
+          if (!closed) timer = window.setTimeout(poll, pending || resize || bytes.length ? 0 : document.hidden || !root.clientWidth ? 1000 : 50);
         } catch (e) {
           if (!closed) setMessage(String(e));
           close();
@@ -182,6 +183,7 @@ function Shell({ cwd, restart }: { cwd: string; restart: () => void }) {
       };
       root.addEventListener("paste", paste, true);
       const shown = () => { if (!document.hidden) void poll(); };
+      wake = shown;
       document.addEventListener("visibilitychange", shown);
       dispose = () => { document.removeEventListener("visibilitychange", shown); root.removeEventListener("paste", paste, true); observer.disconnect(); terminal.dispose(); };
       if (root.clientWidth) terminal.focus();
