@@ -23,7 +23,8 @@ for (const [name, args] of [["browser_open", { url: "https://example.com" }], ["
   }] }), chunk({}, "tool_calls"), [1, "data: [DONE]"]]);
 }
 replay.push([chunk({ content: "Finished browsing." }), chunk({}, "stop"), [1, "data: [DONE]"]]);
-replay.push([abort], [abort], [abort]);
+const waits = [2, 5, 15, 30, 60, 60, 60, 60, 60];
+replay.push(...Array.from({ length: waits.length + 1 }, () => [abort]));
 
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "alter-long-session-"));
@@ -46,6 +47,7 @@ replay.push([abort], [abort], [abort]);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     const count = (command) => page.evaluate((cmd) => window.__HARNESS_LOG__.filter((x) => x === cmd).length, command);
+    await page.clock.install();
     await page.goto(server.resolvedUrls.local[0]);
     await page.getByText("Fix the login redirect", { exact: true }).first().click();
     const box = page.getByLabel("Message Alter", { exact: true });
@@ -69,11 +71,18 @@ replay.push([abort], [abort], [abort]);
 
     await box.fill("Check the remaining files.");
     await box.press("Enter");
+    for (const [index, seconds] of waits.entries()) {
+      await page.getByText(new RegExp(`attempt ${index + 2} of 10`)).first().waitFor({ timeout: 6000 });
+      assert.equal(await count("stream_chat"), steps + 6 + index);
+      await page.clock.fastForward((seconds - 1) * 1000);
+      assert.equal(await count("stream_chat"), steps + 6 + index);
+      await page.clock.fastForward(1000);
+    }
     await page.getByText(/Connection aborted by provider/i).first().waitFor({ timeout: 6000 });
-    assert.equal(await count("stream_chat"), steps + 8);
+    assert.equal(await count("stream_chat"), steps + 5 + waits.length + 1);
     assert.equal(await count("read_file"), steps);
     assert.deepEqual(errors, []);
-    console.log("Passed 125 tool calls, recovery after partial output and visible failure after two retries.");
+    console.log("Passed 125 tool calls, recovery after partial output and visible failure after ten tries.");
   } finally {
     await browser?.close();
     await server?.close();
