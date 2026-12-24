@@ -5525,14 +5525,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         <CommandPalette
           key={quickSwitch ? "chats" : "all"}
           chatsOnly={quickSwitch}
-          findInside={q => conversations.flatMap(c => {
+          chats={conversations}
+          findInside={(c, q) => {
             const hint = hasWords(c.title, q) ? "" : messageSnippet(c, q);
-            return hint ? [{ id: `inside-${c.id}`, label: c.title, hint, section: "Messages", run: () => {
+            return hint ? { id: `inside-${c.id}`, label: c.title, hint, section: "Messages", run: () => {
               findSeed.current = q;
               openChat(c.id);
               setFinding(true);
-            } }] : [];
-          })}
+            } } : undefined;
+          }}
           commands={paletteCommands}
           onClose={() => setShowPalette(false)}
         />

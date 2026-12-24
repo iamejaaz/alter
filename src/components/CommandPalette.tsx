@@ -1,5 +1,6 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { hasWords } from "../lib/chatSearch";
+import type { Conversation } from "../lib/store";
 
 export interface Command {
   id: string;
@@ -12,23 +13,40 @@ export interface Command {
 interface Props {
   commands: Command[];
   chatsOnly?: boolean;
-  findInside: (query: string) => Command[];
+  chats: Conversation[];
+  findInside: (chat: Conversation, query: string) => Command | undefined;
   onClose: () => void;
 }
 
-export default function CommandPalette({ commands, onClose, chatsOnly, findInside }: Props) {
+export default function CommandPalette({ commands, onClose, chatsOnly, chats, findInside }: Props) {
   const [query, setQuery] = useState("");
   const [idx, setIdx] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
   const q = query.trim().toLowerCase();
-  const slow = useDeferredValue(q);
-  const inside = useMemo(() => (chatsOnly && slow ? findInside(slow) : []), [chatsOnly, slow]);
+  const [inside, setInside] = useState<{ q: string; hits: Command[] }>({ q: "", hits: [] });
+  const searching = !!chatsOnly && !!q && inside.q !== q;
+  useEffect(() => {
+    if (!chatsOnly || !q) return;
+    const hits: Command[] = [];
+    let next = 0;
+    const search = () => {
+      const pause = performance.now() + 8;
+      while (next < chats.length && performance.now() < pause) {
+        const hit = findInside(chats[next++], q);
+        if (hit) hits.push(hit);
+      }
+      if (next < chats.length) timer = setTimeout(search);
+      else startTransition(() => setInside({ q, hits }));
+    };
+    let timer = setTimeout(search, 150);
+    return () => clearTimeout(timer);
+  }, [chatsOnly, q]);
   const filtered = useMemo(() => {
     if (!q) return commands;
     const hits = commands.filter((c) => hasWords(c.label + " " + (c.hint ?? ""), q));
     const best = hits.find((c) => c.label.trim().toLowerCase() === q);
-    return [...(best ? [{ ...best, section: "Best match" }] : []), ...hits.filter((c) => c !== best), ...inside];
+    return [...(best ? [{ ...best, section: "Best match" }] : []), ...hits.filter((c) => c !== best), ...(inside.q === q ? inside.hits : [])];
   }, [commands, q, inside]);
 
   useEffect(() => setIdx(0), [q]);
@@ -92,7 +110,7 @@ export default function CommandPalette({ commands, onClose, chatsOnly, findInsid
         />
         <div ref={listRef} id="palette-list" role="listbox" aria-label="Results" className="min-h-0 max-h-80 overflow-y-auto overscroll-contain py-1">
           {filtered.length === 0 && (
-            <p className="px-4 py-6 text-center text-sm text-[var(--txt-faint)]">No matches.</p>
+            <p className="px-4 py-6 text-center text-sm text-[var(--txt-faint)]">{searching ? "Searching messages…" : "No matches."}</p>
           )}
           {filtered.map((c, i) => {
             const header = c.section !== lastSection ? c.section : null;
