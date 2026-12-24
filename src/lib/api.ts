@@ -297,7 +297,7 @@ export function taskState(c: Conversation, provider?: LocalProvider, room = 2000
 }
 
 export const splitFacts = (summary: string) => {
-  const [prose, ...rest] = summary.split(/^[ \t#*_]*exact facts\b.*$/im);
+  const [prose, ...rest] = summary.split(/^[ \t#*_>•\d.)-]*exact facts(?![a-z])[^:\n]*:?[ \t*_]*/im);
   return { prose: prose.trim(), facts: rest.join("\n").split("\n").map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(Boolean) };
 };
 
