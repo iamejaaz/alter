@@ -251,17 +251,18 @@ const savedPlan = (messages: Message[]): PlanItem[] => {
   }
 };
 
-export function taskState(c: Conversation, provider?: LocalProvider): string {
+export function taskState(c: Conversation, provider?: LocalProvider, room = 20000): string {
   const clip = (text: string, size: number) => excerpt(text.trim(), size).replace(/\s*\n\s*/g, " ");
   const lines: string[] = [];
   if (provider !== "codex") {
     const requests = c.messages.filter(m => m.role === "user" && m.content && !m.hidden && !m.peer && !m.sentTo && !m.peerPrompt && !m.resume);
     const latest = requests[requests.length - 1];
-    if (requests.length) lines.push(`Original request: ${clip(requests[0].content, 1000)}`);
-    let room = provider ? 0 : 20000;
-    const earlier = requests.slice(1, -1).reverse().filter(m => (room -= m.content.length) > 0).reverse();
-    if (earlier.length) lines.push("Other messages from the user, oldest first:", ...earlier.map(m => `- ${m.content}`));
-    if (requests.length > 1) lines.push(`Latest request: ${clip(latest.content, 1000)}`);
+    const whole = (text: string) => provider ? clip(text, 1000) : excerpt(text.trim(), room * 0.4);
+    if (requests.length) lines.push(`Original request: ${whole(requests[0].content)}`);
+    let left = provider ? 0 : room;
+    const earlier = requests.slice(1, -1).reverse().map(m => excerpt(m.content.trim(), room / 5)).filter(text => (left -= text.length) > 0).reverse();
+    if (earlier.length) lines.push("Other messages from the user, oldest first:", ...earlier.map(text => `- ${text}`));
+    if (requests.length > 1) lines.push(`Latest request: ${whole(latest.content)}`);
   }
   if (provider !== "claude") {
     const plan = provider ? c.codexPlan?.thread === c.codexThreadId && c.codexPlan?.items || [] : c.plan ?? savedPlan(c.messages);
