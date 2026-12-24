@@ -39,3 +39,7 @@ pub fn kill_all() {
 pub fn sweep() {
     job();
 }
+
+pub fn stop(pid: u32) {
+    crate::kill_tree(pid);
+}
