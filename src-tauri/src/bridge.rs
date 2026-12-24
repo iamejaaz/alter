@@ -1230,7 +1230,7 @@ async fn run_completion(
             _ => prompt.to_string(),
         };
         let mut cmd = crate::agent_cmd(crate::local_cli::claude_bin());
-        cmd.arg("-p");
+        cmd.arg("-p").env("CLAUDE_CODE_SKIP_PROMPT_HISTORY", "1");
         if !conn.model.is_empty() && conn.model != "claude-code" {
             cmd.arg("--model").arg(&conn.model);
         }

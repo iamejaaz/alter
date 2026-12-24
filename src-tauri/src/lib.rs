@@ -1603,6 +1603,7 @@ async fn claude_once(
     if !api_key.is_empty() {
         cmd.env("ANTHROPIC_API_KEY", api_key);
     }
+    cmd.env("CLAUDE_CODE_SKIP_PROMPT_HISTORY", "1");
     cmd.args(claude_once_args(model, tools)).current_dir(std::env::temp_dir());
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     if let Some(pid) = child.id() {
