@@ -3072,7 +3072,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return next;
   };
 
-  const removeAttachment = (id: string) => setAttachments((prev) => prev.filter((a) => a.id !== id));
+  const removeAttachment = (id: string) => {
+    const removed = attachments.find((a) => a.id === id);
+    setAttachments((prev) => prev.filter((a) => a.id !== id));
+    if (removed?.kind !== "image" || !removed.stored) return;
+    const has = (list?: Attachment[]) => !!list?.some((a) => a.id === id);
+    const kept = conversations.some((c) => [...c.messages, ...(c.queue ?? [])].some((m) => has(m.attachments))) ||
+      has(editAt?.original.attachments) ||
+      Object.values(draftsRef.current).some((d) => has(d.attachments) || has(d.editAt?.original.attachments));
+    if (!kept) void invoke("delete_attachments", { ids: [id] }).catch(() => {});
+  };
 
   const handlePaste = (e: React.ClipboardEvent) => {
     const items = e.clipboardData?.items;
