@@ -2015,7 +2015,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           updateConversation(convId, c => ({ ...c, checkpoint }));
         }
       } catch (e) {
-        const reason = `Could not start checkpoint. ${String(e)} Turn off checkpoints in the folder menu to continue without one.`;
+        const reason = `Could not start checkpoint. ${String(e).replace(/[.\s]*$/, ".")} Turn off Git checkpoints in the chat title menu to continue without one.`;
         setConvError(convId, reason);
         markFailed(convId, reason);
         await endStream();
@@ -4008,7 +4008,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               <button onClick={() => { close(); void chooseFolder(); }} title={cwd ?? "Attach a working folder"} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
                 <IconFolder /><span className="truncate">{cwd ? "Change folder" : "Attach folder"}</span>
               </button>
-              {cwd && <button role="switch" aria-checked={checkpoints.on(cwd, !!active?.worktree)} aria-label="Git checkpoints" onClick={() => checkpoints.toggle(cwd, !!active?.worktree)}
+              {cwd && <button role="switch" aria-checked={checkpoints.on(cwd, !!active?.worktree)} aria-label="Git checkpoints" onClick={() => void checkpoints.toggle(cwd, !!active?.worktree).then(ok => { if (!ok) setInfo("This folder does not use Git, so checkpoints cannot be turned on."); })}
                 className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]" title="Review tracked text files changed during future turns in this Git folder">
                 Git checkpoints <span className="text-[var(--txt-dim)]">{checkpoints.on(cwd, !!active?.worktree) ? "On" : "Off"}</span>
               </button>}

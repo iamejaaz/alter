@@ -9,7 +9,11 @@ export function useCheckpoints() {
   const [runs, setRuns] = useState<Snapshot[]>([]);
   const [enabled, setEnabled] = useState<Record<string, boolean>>({});
   const on = (folder: string, isolated: boolean) => enabled[folder] ?? isolated;
-  const toggle = (folder: string, isolated: boolean) => setEnabled(old => ({ ...old, [folder]: !(old[folder] ?? isolated) }));
+  const toggle = async (folder: string, isolated: boolean) => {
+    if (!on(folder, isolated) && await invoke("worktree_branch", { cwd: folder }).then(() => false, e => /not a git repository/i.test(String(e)))) return false;
+    setEnabled(old => ({ ...old, [folder]: !(old[folder] ?? isolated) }));
+    return true;
+  };
   const finish = async (id: string, chat: string, folder: string, at: number) => {
     const [files, skipped] = await invoke<[string[], number]>("checkpoint_finish", { id });
     if (files.length) setRuns(old => [{ id, chat, folder, at, files, skipped }, ...old].slice(0, 8));
