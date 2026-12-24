@@ -3319,7 +3319,7 @@ async fn web_search(query: String) -> Result<String, String> {
     while let Some(pos) = html[idx..].find("class=\"result__a\"") {
         let base = idx + pos;
         idx = base + 17;
-        let block = &html[base..(base + 3000).min(html.len())];
+        let block = &html[base..html.floor_char_boundary((base + 3000).min(html.len()))];
         let href = slice_between(block, "href=\"", "\"").unwrap_or("");
         let url = ddg_real_url(href);
         if url.is_empty() || url.contains("duckduckgo.com") {
