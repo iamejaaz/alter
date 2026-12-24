@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { IS_MAC } from "../lib/store";
 import { ToolAsk } from "../lib/api";
 import { deletesFiles } from "../lib/tools";
@@ -7,9 +7,8 @@ import Markdown from "./Markdown";
 type Answer = Record<string, unknown>;
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
-const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
 
-function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean } {
+function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean; caption?: string } {
   const i = ask.input;
   switch (ask.tool) {
     case "Bash":
@@ -25,8 +24,10 @@ function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean 
       return { title: "Search the web?", detail: str(i.query), mono: false };
     case "ExitPlanMode":
       return { title: "Go ahead with this plan?", detail: str(i.plan), mono: false };
-    default:
-      return { title: `Use ${ask.tool}?`, detail: ask.description || clip(JSON.stringify(i, null, 2), 600), mono: true };
+    default: {
+      const input = Object.keys(i).length ? JSON.stringify(i, null, 2) : "";
+      return { title: `Use ${ask.tool}?`, detail: input || ask.description || "", mono: true, caption: input && ask.engine !== "local" ? ask.description?.trim() : undefined };
+    }
   }
 }
 
@@ -116,6 +117,13 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
   const [allLines, setAllLines] = useState(false);
   const long = ask.tool === "Write" && !!diff && diff.length > 400;
   const [changes, setChanges] = useState<string>();
+  const detail = useRef<HTMLPreElement>(null);
+  const [cut, setCut] = useState(false);
+  const [allDetail, setAllDetail] = useState(false);
+  useLayoutEffect(() => {
+    const el = detail.current;
+    setCut(!!el && el.scrollHeight > el.clientHeight + 1);
+  }, [d.detail]);
   const rules = ask.suggestions.filter((s) => RULE_LABEL[str(s.type)] && (edits || s.type !== "setMode")).slice(0, 2);
   return (
     <>
@@ -130,14 +138,22 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
         </p>
       )}
       {plan && d.detail && <div className="mt-1.5 rounded-md bg-[var(--bg)] px-3 py-2 text-sm"><Markdown text={d.detail} /></div>}
+      {d.caption && <p className="mt-1 break-words text-sm text-[var(--txt-dim)]">{d.caption}</p>}
       {!plan && d.detail && (
         <pre
-          className={`mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--bg)] px-2 py-1.5 text-[0.8125rem] text-[var(--txt-dim)] ${
+          ref={detail}
+          className={`mt-1.5 ${allDetail ? "" : "max-h-40"} overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--bg)] px-2 py-1.5 text-[0.8125rem] text-[var(--txt-dim)] ${
             d.mono ? "font-mono" : "font-sans"
           }`}
         >
           {d.detail}
         </pre>
+      )}
+      {!plan && cut && !allDetail && (
+        <p className="mt-1 flex items-center gap-2 text-xs text-[var(--txt-dim)]">
+          There is more below.
+          <button className="underline hover:text-[var(--txt)]" onClick={() => setAllDetail(true)}>Show all</button>
+        </p>
       )}
       {diff && diff.length > 0 && <Diff lines={long && !allLines ? diff.slice(0, 400) : diff} />}
       {long && !allLines && (
