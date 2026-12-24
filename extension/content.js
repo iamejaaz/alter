@@ -216,9 +216,16 @@ chrome.storage.onChanged.addListener(async (c) => {
   await keepReview();
 });
 
-function keepReview() {
-  const { parts, head, review, connectionId, model, autoSent, doneAt } = session;
-  return saveReview(prKey(parts), { at: doneAt || new Date().toISOString(), head, review, connectionId, model, sent: autoSent });
+function keepReview(s = session) {
+  const { parts, head, review, connectionId, model, autoSent, draft, replies, resolve, sent } = s;
+  s.doneAt ||= new Date().toISOString();
+  const posted = sent && sent.size ? { draft, replies, resolve, sent: [...sent] } : null;
+  return saveReview(prKey(parts), { at: s.doneAt, head, review, connectionId, model, sent: autoSent, posted });
+}
+
+function restorePosted(saved) {
+  if (saved && saved.posted) Object.assign(session, saved.posted, { sent: new Map(saved.posted.sent) });
+  if (session.review && session.autoSent) markSent();
 }
 
 async function reviewDone(raw) {
@@ -257,8 +264,8 @@ async function continueReview(q) {
 
 async function showSaved(parts, saved) {
   openPanel();
-  session = { parts, author: prAuthor(), head: saved.head, connectionId: saved.connectionId, model: saved.model, review: saved.review, draft: null, transcript: [], autoSent: saved.sent };
-  if (saved.sent) markSent();
+  session = { parts, author: prAuthor(), head: saved.head, connectionId: saved.connectionId, model: saved.model, review: saved.review, draft: null, transcript: [], autoSent: saved.sent, doneAt: saved.at };
+  restorePosted(saved);
   clearBody();
   const note = document.createElement("div");
   note.className = "alter-step alter-step-say";
@@ -858,8 +865,8 @@ async function reconnectIfActive(asked) {
   if (isIssue) document.querySelector("#alter-panel-title").textContent = "Alter — Fix issue";
   clearBody();
   const auto = isReview ? await autoRecord(key, rec.runId) : {};
-  Object.assign(session, { autoRunId: rec.auto && rec.runId, autoSent: auto.sent || (saved && saved.sent), doneAt: auto.doneAt });
-  if (session.review && session.autoSent) markSent();
+  Object.assign(session, { autoRunId: rec.auto && rec.runId, autoSent: auto.sent || (saved && saved.sent), doneAt: auto.doneAt || (saved && saved.at) });
+  restorePosted(saved);
   const note = document.createElement("div");
   note.className = "alter-step alter-step-say";
   note.textContent = r.data.done
@@ -1349,9 +1356,11 @@ function renderPostPreview(text, suggested) {
   };
   session.syncPreview = syncEvents;
   loadThreads();
+  const s = session;
   const onSent = (by) => (keys) => {
     keys.forEach((k) => sent.set(k, by));
     syncEvents();
+    if (s.review) keepReview(s);
   };
   draw();
   onAction(foot.querySelector("#alter-back"), "click", renderFooter);
@@ -1364,7 +1373,7 @@ function renderPostPreview(text, suggested) {
 
 // Same text, posted by the bot: the bridge dispatches the repo's post-review
 // workflow, which posts a COMMENT review under the bot account. Never as you.
-const threadKey = (x) => (typeof x === "string" ? x : JSON.stringify(x));
+const threadKey = (x) => (typeof x === "string" ? x : JSON.stringify([x.in_reply_to, x.body]));
 const unsentThreads = (d, sent) => ({
   replies: d.replies.filter((x) => (x.body || "").trim() && !sent.has(threadKey(x))),
   resolve: d.resolve.filter((x) => !sent.has(x)),
