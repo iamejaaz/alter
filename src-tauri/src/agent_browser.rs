@@ -499,13 +499,17 @@ pub async fn prepare(app: &tauri::AppHandle, mcp: &mut Option<serde_json::Value>
     started
 }
 
+pub fn config_dir() -> PathBuf {
+    crate::data_dir().join("mcp")
+}
+
 pub fn claude_config(mcp: &Option<serde_json::Value>) -> Option<PathBuf> {
     let servers = mcp.as_ref().filter(|m| m.as_object().map(|o| !o.is_empty()).unwrap_or(false))?;
     let body = serde_json::json!({ "mcpServers": servers }).to_string();
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     body.hash(&mut h);
-    let dir = crate::data_dir().join("mcp");
+    let dir = config_dir();
     std::fs::create_dir_all(&dir).ok()?;
     let path = dir.join(format!("alter-mcp-{:x}.json", h.finish()));
     let mut options = std::fs::OpenOptions::new();
