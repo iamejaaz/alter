@@ -164,7 +164,7 @@ const assert = require("node:assert/strict");
     await other.click();
     const find = async (text) => {
       await button("Search chats").click();
-      const box = page.getByRole("dialog", { name: "Search chats" }).getByRole("textbox");
+      const box = page.getByRole("dialog", { name: "Search chats" }).getByRole("combobox");
       await box.fill(text);
       await box.press("Enter");
     };

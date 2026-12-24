@@ -42,7 +42,7 @@ const assert = require("node:assert/strict");
     console.log("Passed #22 Shift+Tab preserves the slash command and moves focus");
     await button("Search chats").click();
     const found = page.getByRole("dialog", { name: "Search chats" });
-    const search = found.getByRole("textbox");
+    const search = found.getByRole("combobox");
     for (const q of ["tokeninside", "valueBetween", "<TokenInside>"]) {
       await search.fill(q);
       await found.getByText("Weekly report draft").waitFor();
