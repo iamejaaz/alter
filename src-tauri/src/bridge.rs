@@ -1417,7 +1417,13 @@ mod bridge_file_tests {
     #[test]
     fn codex_runs_keep_the_model_settings_and_drop_the_connectors() {
         let raw = "model = \"m\"\nnotify = [\n  \"say\",\n]\nmodel_provider = \"p\"\nmcp_servers.a.command = \"x\"\ndeveloper_instructions = \"\"\"\n[mcp_servers.b]\n\"\"\"\n[mcp_servers.c]\nargs = [\n  \"y\",\n]\n[mcp_servers.c.env]\nK = \"v\"\n[model_providers.p]\nbase_url = \"u\"\n[\"plugins\".\"d@e\"]\nenabled = true\n[features]\napps = true\n[tui]\nz = 1\n";
-        assert_eq!(codex_config(raw, &["apps"]), "model = \"m\"\nmodel_provider = \"p\"\ndeveloper_instructions = \"\"\"\n[mcp_servers.b]\n\"\"\"\n[model_providers.p]\nbase_url = \"u\"\n[tui]\nz = 1\n\n[features]\napps = false\n");
+        let kept: toml::Table = toml::from_str("model = \"m\"\nmodel_provider = \"p\"\ndeveloper_instructions = \"[mcp_servers.b]\\n\"\n[model_providers.p]\nbase_url = \"u\"\n[tui]\nz = 1\n[features]\napps = false\n").unwrap();
+        let read = |raw: &str| toml::from_str::<toml::Table>(&codex_config(raw, &["apps"]).unwrap()).unwrap();
+        assert_eq!(read(raw), kept);
+        let odd = "notify = [\n\"say\",\n]\n  mcp_servers.x.command = \"y\"\n  plugins = { a = 1 }\n  model = \"m\"\n[ mcp_servers . z ] # note\ncommand = \"c\"\n[[hooks.Stop]]\nb = 2\n";
+        assert_eq!(read(odd), toml::from_str("model = \"m\"\nfeatures.apps = false").unwrap());
+        assert_eq!(read(""), toml::from_str("features.apps = false").unwrap());
+        assert!(codex_config("notify = [", &["apps"]).is_err());
     }
 
     #[test]
@@ -2716,33 +2722,12 @@ fn codex_runs_without_tools(bin: &std::path::Path) -> bool {
         .is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).lines().any(|l| l.split_whitespace().next() == Some("shell_tool")))
 }
 
-fn codex_config(raw: &str, off: &[&str]) -> String {
-    let name = |s: &str| s.trim_start_matches(['[', ' ', '\t']).trim_start_matches(['"', '\'']).split(['.', ']', '=', ' ', '\t', '"', '\'']).next().unwrap_or("").to_string();
-    let dropped = |s: &str| ["mcp_servers", "plugins", "marketplaces", "apps", "hooks", "notify", "features", "projects"].contains(&name(s).as_str());
-    let (mut out, mut skip, mut in_table, mut in_text) = (String::new(), false, false, false);
-    for line in raw.lines() {
-        let trimmed = line.trim();
-        if !in_text {
-            if trimmed.starts_with('[') && trimmed.split('#').next().unwrap_or("").trim_end().ends_with(']') {
-                in_table = true;
-                skip = dropped(trimmed);
-            } else if !in_table && !trimmed.is_empty() && !line.starts_with([' ', '\t', ']', '#']) {
-                skip = dropped(trimmed);
-            }
-        }
-        if (line.matches("\"\"\"").count() + line.matches("'''").count()) % 2 == 1 {
-            in_text = !in_text;
-        }
-        if !skip {
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    out.push_str("\n[features]\n");
-    for feature in off {
-        out.push_str(&format!("{feature} = false\n"));
-    }
-    out
+fn codex_config(raw: &str, off: &[&str]) -> std::io::Result<String> {
+    let bad = |what: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, format!("your Codex config.toml is not valid: {what}"));
+    let mut config: toml::Table = toml::from_str(raw).map_err(|e| bad(e.message()))?;
+    config.retain(|key, _| !["mcp_servers", "plugins", "marketplaces", "apps", "hooks", "notify", "projects"].contains(&key));
+    config.insert("features".into(), toml::Table::from_iter(off.iter().map(|f| (f.to_string(), false.into()))).into());
+    toml::to_string(&config).map_err(|e| bad(&e.to_string()))
 }
 
 fn codex_home(mode: &str, rules: &str, with_skills: bool) -> std::io::Result<std::path::PathBuf> {
@@ -2760,7 +2745,7 @@ fn codex_home(mode: &str, rules: &str, with_skills: bool) -> std::io::Result<std
     }
     sync_codex_auth(&home, &real);
     let off: &[&str] = if with_skills { &["apps", "plugins"] } else { &["apps", "plugins", "view_image", "image_generation"] };
-    let config = codex_config(&std::fs::read_to_string(real.join("config.toml")).unwrap_or_default(), off);
+    let config = codex_config(&std::fs::read_to_string(real.join("config.toml")).unwrap_or_default(), off)?;
     put(&home.join("config.toml"), &config)?;
     let skills = home.join("skills");
     std::fs::create_dir_all(&skills)?;

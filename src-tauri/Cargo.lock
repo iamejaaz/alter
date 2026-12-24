@@ -69,6 +69,7 @@ dependencies = [
  "tempfile",
  "tiny_http",
  "tokio",
+ "toml 1.1.4+spec-1.1.0",
  "tungstenite",
  "urlencoding",
  "uuid",
