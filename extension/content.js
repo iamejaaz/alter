@@ -181,7 +181,7 @@ async function runInner() {
 }
 
 async function reviewDone(raw) {
-  Object.assign(session, { review: raw, draft: null, replies: null, resolve: null });
+  Object.assign(session, { review: raw, draft: null, replies: null, resolve: null, sent: null });
   if (raw) await saveReview(prKey(session.parts), { at: new Date().toISOString(), head: session.head, review: raw, connectionId: session.connectionId, model: session.model });
   renderFooter();
   loadBot();
@@ -414,7 +414,7 @@ function parseDraft(text) {
   };
 }
 
-async function postToGh(event, text, btn) {
+async function postToGh(event, text, btn, onSent) {
   if (!session) return;
   const note = document.querySelector("#alter-foot-note");
   const { body, comments } = parseDraft(text);
@@ -436,6 +436,7 @@ async function postToGh(event, text, btn) {
   });
   btn.disabled = false;
   btn.textContent = label;
+  if (r && r.ok) onSent([text]);
   showPostResult(r, r && r.ok ? (r.note ? `✓ Posted. ${escapeHtml(r.note)}` : "✓ Posted to the PR.") : "");
 }
 
@@ -1122,6 +1123,7 @@ function renderPostPreview(text, suggested) {
   }
   d.replies = (session && session.replies) || [];
   d.resolve = (session && session.resolve) || [];
+  const sent = (session.sent ||= new Map());
   foot.innerHTML = `
     <div id="alter-cards"></div>
     <div id="alter-foot-btns">
@@ -1142,19 +1144,33 @@ function renderPostPreview(text, suggested) {
   // asks contradicts itself, and requesting changes with nothing to ask is empty.
   // Comment stays in both, because "No changes requested" is posted as a comment.
   const syncEvents = () => {
+    if (!cards.isConnected || !session) return;
     const body = (d.body || "").trim();
     const empty = !body && !d.comments.length;
     const asks = !empty && (d.comments.length > 0 || !/^no changes requested\.?/i.test(body));
     btn("approve").hidden = asks;
     btn("request_changes").hidden = !asks;
-    btn("comment").disabled = empty;
-    btn("approve").classList.toggle("alter-primary", !asks && !empty);
-    btn("request_changes").classList.toggle("alter-primary", asks);
+    const sentBy = empty ? "" : sent.get(current());
+    for (const [key, label] of Object.entries({ approve: "Approve", request_changes: "Request changes", comment: "Comment" })) {
+      btn(key).disabled = !!sentBy || (key === "comment" && empty);
+      btn(key).textContent = sentBy === key ? "Posted" : label;
+    }
+    const unsent = unsentThreads(d, sent);
+    const threads = unsent.replies.length + unsent.resolve.length;
+    const bot = foot.querySelector("#alter-post-bot");
+    if (bot) {
+      bot.disabled = !threads && (!!sentBy || (empty && sent.size > 0));
+      bot.textContent = bot.disabled ? `Sent to ${botLogin}` : `Post as ${botLogin}`;
+    }
+    btn("approve").classList.toggle("alter-primary", !asks && !empty && !sentBy);
+    btn("request_changes").classList.toggle("alter-primary", asks && !sentBy);
     btn("comment").classList.remove("alter-primary");
-    if (session) session.draft = current();
-    const dest = session ? `${session.parts.owner}/${session.parts.repo}#${session.parts.num}` : "this PR";
+    session.draft = current();
+    const dest = `${session.parts.owner}/${session.parts.repo}#${session.parts.num}`;
     const n = d.comments.length;
-    noteEl.textContent = empty && (d.replies.length || d.resolve.length)
+    noteEl.textContent = sentBy
+      ? `${sentBy === "bot" ? `Sent to ${botLogin}` : `Posted to ${dest}`}. ${threads ? `Post as ${botLogin} sends only the thread replies and resolves.` : "Edit the text to post again."}`
+      : empty && threads
       ? `Nothing to post as you. Post as ${botLogin} sends the thread replies and resolves shown above to ${dest}.`
       : empty
       ? "Nothing to post yet. Write the review body below, or ask for a draft comment."
@@ -1212,6 +1228,7 @@ function renderPostPreview(text, suggested) {
       ta.addEventListener("input", () => {
         r.body = ta.value;
         fit(ta);
+        syncEvents();
       });
       onAction(card.querySelector(".alter-card-x"), "click", () => {
         d.replies.splice(i, 1);
@@ -1232,23 +1249,34 @@ function renderPostPreview(text, suggested) {
     cards.querySelectorAll("textarea").forEach(fit);
     syncEvents();
   };
+  const onSent = (by) => (keys) => {
+    keys.forEach((k) => sent.set(k, by));
+    syncEvents();
+  };
   draw();
   onAction(foot.querySelector("#alter-back"), "click", renderFooter);
   foot.querySelectorAll("#alter-foot-btns button[data-ev]").forEach((b) =>
-    onAction(b, "click", () => postToGh(b.dataset.ev, current(), b))
+    onAction(b, "click", () => postToGh(b.dataset.ev, current(), b, onSent(b.dataset.ev)))
   );
   const bot = foot.querySelector("#alter-post-bot");
-  if (bot) onAction(bot, "click", () => postAsBot(current(), bot, d));
+  if (bot) onAction(bot, "click", () => postAsBot(current(), bot, d, onSent("bot")));
 }
 
 // Same text, posted by the bot: the bridge dispatches the repo's post-review
 // workflow, which posts a COMMENT review under the bot account. Never as you.
-async function postAsBot(text, btn, shown) {
+const threadKey = (x) => (typeof x === "string" ? x : JSON.stringify(x));
+const unsentThreads = (d, sent) => ({
+  replies: d.replies.filter((x) => (x.body || "").trim() && !sent.has(threadKey(x))),
+  resolve: d.resolve.filter((x) => !sent.has(x)),
+});
+
+async function postAsBot(text, btn, shown, onSent) {
   if (!session || !botLogin) return;
   const note = document.querySelector("#alter-foot-note");
-  const { body, comments } = parseDraft(text);
-  const replies = shown.replies.filter((x) => (x.body || "").trim());
-  const resolve = shown.resolve;
+  const { sent } = session;
+  const { body, comments } = parseDraft(sent.has(text) ? "" : text);
+  const { replies, resolve } = unsentThreads(shown, sent);
+  const keys = [text, ...replies, ...resolve].map(threadKey);
   const asks = comments.length > 0 || (!!body && !/^no changes requested\.?/i.test(body));
   if (!body && !comments.length && !replies.length && !resolve.length) {
     if (note) note.innerHTML = `<span class="alter-err">Nothing to post — the comment is empty.</span>`;
@@ -1266,6 +1294,7 @@ async function postAsBot(text, btn, shown) {
   });
   btn.disabled = false;
   btn.textContent = label;
+  if (r && r.ok) onSent(keys.filter((k) => k && !sent.has(k)));
   showPostResult(r, `✓ Dispatched. The bot posts within a minute.${r && r.note ? " " + escapeHtml(r.note) : ""}`);
 }
 
