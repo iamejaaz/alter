@@ -1396,6 +1396,10 @@ mod local_boundary_tests {
         assert!(chat_file(&inside, "chat").is_err());
         assert!(storage_dir(inside.join("loop")).is_err());
         assert!(search_files(inside.display().to_string(), "marker".into()).unwrap().starts_with("No matches"));
+        assert!(search_files(outside.display().to_string(), "MARK".into()).unwrap().ends_with("outside.txt:1: marker"));
+        assert!(search_files(base.path().join("missing").display().to_string(), "marker".into()).is_err());
+        fs::write(base.path().join("many.txt"), "marker\n".repeat(201)).unwrap();
+        assert!(search_files(base.path().display().to_string(), "marker".into()).unwrap().ends_with("narrow the query]"));
         write_chats(&inside, vec![], vec![], vec![]).unwrap();
         assert_eq!(fs::read_to_string(outside).unwrap(), "marker");
     }
@@ -4160,6 +4164,23 @@ fn list_tree(path: String, depth: Option<usize>) -> Result<String, String> {
     Ok(out.join("\n"))
 }
 
+fn search_file(path: &std::path::Path, needle: &str, hits: &mut Vec<String>) -> bool {
+    if path.metadata().map_or(true, |meta| meta.len() > 2_000_000) {
+        return false;
+    }
+    let Ok(content) = std::fs::read_to_string(path) else { return false };
+    for (i, line) in content.lines().enumerate() {
+        if line.to_lowercase().contains(needle) {
+            let excerpt: String = line.trim().chars().take(1000).collect();
+            hits.push(format!("{}:{}: {}", path.display(), i + 1, excerpt));
+            if hits.len() >= 200 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 #[tauri::command(async)]
 fn search_files(path: String, query: String) -> Result<String, String> {
     let root = std::path::Path::new(&path);
@@ -4167,7 +4188,13 @@ fn search_files(path: String, query: String) -> Result<String, String> {
     let mut hits = Vec::new();
     let mut note = "";
     let needle = query.to_lowercase();
-    let mut stack = vec![root.to_path_buf()];
+    let mut stack = Vec::new();
+    if std::fs::metadata(root).map_err(|e| format!("Cannot search {path}: {e}"))?.is_file() {
+        search_file(root, &needle, &mut hits);
+    } else {
+        std::fs::read_dir(root).map_err(|e| format!("Cannot search {path}: {e}"))?;
+        stack.push(root.to_path_buf());
+    }
     'search: while let Some(dir) = stack.pop() {
         let entries = match std::fs::read_dir(&dir) {
             Ok(e) => e,
@@ -4186,22 +4213,13 @@ fn search_files(path: String, query: String) -> Result<String, String> {
             let p = entry.path();
             if kind.is_dir() {
                 stack.push(p);
-            } else if kind.is_file() {
-                if entry.metadata().map_or(true, |meta| meta.len() > 2_000_000) {
-                    continue;
-                }
-                let Ok(content) = std::fs::read_to_string(&p) else { continue };
-                for (i, line) in content.lines().enumerate() {
-                    if line.to_lowercase().contains(&needle) {
-                        let excerpt: String = line.trim().chars().take(1000).collect();
-                        hits.push(format!("{}:{}: {}", p.display(), i + 1, excerpt));
-                        if hits.len() >= 200 {
-                            break 'search;
-                        }
-                    }
-                }
+            } else if kind.is_file() && search_file(&p, &needle, &mut hits) {
+                break 'search;
             }
         }
+    }
+    if hits.len() >= 200 {
+        note = "\n[more matches not shown, narrow the query]";
     }
     if hits.is_empty() {
         Ok(format!("No matches for \"{}\".{}", query, note))
