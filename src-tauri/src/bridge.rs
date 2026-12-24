@@ -1152,10 +1152,24 @@ fn gen_uuid() -> String {
     format!("{}-{}-4{}-a{}-{}", &t[0..8], &t[8..12], &t[13..16], &t[17..20], &t[20..32])
 }
 
+#[cfg(not(unix))]
+fn agent_scratchpad(_session_id: &str) -> Option<std::path::PathBuf> {
+    None
+}
+
+#[cfg(unix)]
 fn agent_scratchpad(session_id: &str) -> Option<std::path::PathBuf> {
-    let uid = std::process::Command::new("id").arg("-u").output().ok().and_then(|o| String::from_utf8(o.stdout).ok())?.trim().to_string();
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    let uid = unsafe { libc::geteuid() };
+    let top = std::path::PathBuf::from(format!("/private/tmp/claude-{uid}"));
+    let _ = std::fs::DirBuilder::new().mode(0o700).create(&top);
+    let meta = std::fs::symlink_metadata(&top).ok()?;
+    if !meta.is_dir() || meta.uid() != uid {
+        return None;
+    }
+    std::fs::set_permissions(&top, std::fs::Permissions::from_mode(0o700)).ok()?;
     let slug = agent_workdir().replace('/', "-");
-    let dir = std::path::PathBuf::from(format!("/private/tmp/claude-{uid}/{slug}/{session_id}/scratchpad"));
+    let dir = top.join(slug).join(session_id).join("scratchpad");
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
 }
