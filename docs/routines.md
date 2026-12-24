@@ -6,7 +6,7 @@ On Windows, closing the window pauses routine checks unless **Settings → Gener
 
 A scheduled run is a normal chat that starts by itself. It works on Claude Code, Codex and API connections, with the same tools and memories as a chat you start. It opens in the background, so the chat you are reading stays in front.
 
-Choose **Permissions** in the routine. **Ask first** waits for your approval when a step needs it and notifies you. **Auto** uses tools without asking, even when you are away. Existing routines use Ask first until you change them. While a run is still working or waiting for you, the next scheduled run of that routine is skipped.
+Choose **Permissions** in the routine. **Ask first** waits for your approval when a step needs it and notifies you. **Auto** uses tools without asking, even when you are away. On an API connection, a scheduled Auto run does not wait for a risky command such as `git push`, or for an answer to a question. Alter refuses the command, and the run goes on and reports it. **Run now** still shows a card. Existing routines use Ask first until you change them. While a run is still working or waiting for you, the next scheduled run of that routine is skipped.
 
 A new routine, a changed schedule and a routine you switch back on all start counting from that moment. A daily routine you create at 15:00 for 09:00 first runs the next day, and an hourly one runs after an hour. Use **Run now** for an immediate run.
 

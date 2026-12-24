@@ -4435,6 +4435,7 @@ async fn run_command(
     timeout_seconds: Option<u64>,
     on_progress: tauri::ipc::Channel<usize>,
 ) -> Result<String, String> {
+    let _awake = awake::job();
     #[cfg(target_os = "macos")]
     let mut cmd = own_group(agent_cmd("/bin/zsh"));
     #[cfg(target_os = "linux")]

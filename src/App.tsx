@@ -2047,6 +2047,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
     const mode = settings.mode ?? "auto";
     const liveMode = () => opts?.routineId ? mode : modeOrder[Math.max(modeOrder.indexOf(mode), modeOrder.indexOf(modeRef.current))];
+    const unattended = !!opts?.background && !!opts.routineId && mode === "auto";
     // Gemini reasoning models require a proprietary "thought_signature" round-trip that
     // the OpenAI tool format can't carry, so they error on multi-turn tool use.
     // Run them tool-free — they're excellent as chat + vision + coding models.
@@ -2647,14 +2648,20 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }));
 
         const toolResults: NonNullable<Message["toolResults"]> = [];
-        const approveHere = (tool: string, input: Record<string, unknown>, description: string) =>
-          localAsk(convId!, tool, input, description, (ask) => {
+        let refused = false;
+        const approveHere = async (tool: string, input: Record<string, unknown>, description: string) => {
+          if (unattended) {
+            refused = true;
+            return false;
+          }
+          return localAsk(convId!, tool, input, description, (ask) => {
             setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
             if (convId === activeIdRef.current && document.hasFocus()) return;
             updateConversation(convId!, (c) => ({ ...c, unread: true }));
             const conv = convsRef.current.find((c) => c.id === convId);
             if (!conv?.muted) void invoke("notify", { title: conv?.title || "Alter", body: "Needs your permission to continue." }).catch(() => {});
           });
+        };
         const saveResults = (running?: typeof result.toolCalls[number]) => {
           const results = [...toolResults, ...(running ? [{ id: running.id, name: running.function.name,
             output: "No result was saved because the app closed. This may have run fully or partly. Check before running it again." }] : [])];
@@ -2682,7 +2689,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const sig = `${tc.function.name}:${JSON.stringify(args)}`;
           if (tc.function.name === "ask_user") {
             const opts = Array.isArray(args.options) ? (args.options as unknown[]).map(String).filter(Boolean) : [];
-            output = await localQuestion(String(args.question ?? ""), opts, (ask) => {
+            output = unattended ? "No one is here to answer. Use your best judgment and say what you assumed." : await localQuestion(String(args.question ?? ""), opts, (ask) => {
               setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
               if (convId === activeIdRef.current && document.hasFocus()) return;
               updateConversation(convId!, (c) => ({ ...c, unread: true }));
@@ -2721,6 +2728,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           } else {
             output = await executeTool(tc.function.name, args, liveMode(), approveHere);
           }
+          if (refused) output = "No one is here to approve this. Do not retry it. Continue with the rest and report it.";
+          refused = false;
           output = clipText(output, 30_000);
           if (["edit_file", "write_file"].includes(tc.function.name) && !/^(Error:|User denied)/.test(output)) {
             recordFiles([String(args.path ?? "")]);
