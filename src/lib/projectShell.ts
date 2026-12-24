@@ -113,6 +113,16 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
       pending += key;
       void poll();
     });
+    const reply = (text: string) => {
+      if (!closed && pending.length < 4096) pending += text;
+      return true;
+    };
+    terminal.parser.registerCsiHandler({ final: "n" }, ([query]) => {
+      const { cursorX, cursorY } = terminal.buffer.active;
+      if (query === 6) return reply(`\x1b[${cursorY + 1};${Math.min(cursorX + 1, terminal.cols)}R`);
+      return query === 5 ? reply("\x1b[0n") : true;
+    });
+    terminal.parser.registerCsiHandler({ final: "c" }, ([query]) => query ? true : reply("\x1b[?1;2c"));
     const paste = (event: ClipboardEvent) => {
       event.preventDefault();
       event.stopImmediatePropagation();
