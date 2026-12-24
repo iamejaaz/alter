@@ -323,6 +323,7 @@ async function runFollowUp(q) {
     system: VERIFY_SYSTEM,
     prompt: `PR ${p.owner}/${p.repo}#${p.num}.${sessionTranscript()}\n\nUser: ${q}\n\nDo what the user asks by running it on the matching repro bench, then report.`,
     label: "verify",
+    question: q,
   });
   session.transcript.push({ q, a });
 }
@@ -357,6 +358,7 @@ async function followUp(q) {
     system,
     prompt,
     label,
+    question: q,
     resume: session.sessionId,
   });
   session.transcript.push({ q, a });
@@ -825,6 +827,7 @@ function streamAgent(el, params) {
       connectionId: params.connectionId,
       model: params.model,
       label: params.label || "review",
+      question: params.question,
       head: (session && session.head) || "",
     });
   return pollRun(el, runId, {
@@ -880,6 +883,7 @@ async function reconnectIfActive(asked) {
   Object.assign(session, { autoRunId: rec.auto && rec.runId, autoSent: auto.sent || (saved && saved.sent), doneAt: auto.doneAt || (saved && saved.at) });
   restorePosted(saved);
   loadThreads();
+  if (rec.question) appendBlock("user").textContent = rec.question;
   const note = document.createElement("div");
   note.className = "alter-step alter-step-say";
   note.textContent = r.data.done
@@ -903,13 +907,13 @@ async function reconnectIfActive(asked) {
     }
   } else if (session.kind === "issue") {
     session.review = a;
-    session.transcript.push({ q: rec.label || "Prepare fix", a });
+    session.transcript.push({ q: rec.question || rec.label || "Prepare fix", a });
     session.fixPrepared = rec.label === "Push & open PR" ? !PR_LINK.test(a || "") : !!a;
     renderFooter();
   } else if (isReview) {
     await reviewDone(a);
   } else {
-    session.transcript.push({ q: rec.label, a });
+    session.transcript.push({ q: rec.question || rec.label, a });
     if (rec.label === "Fix PR") session.fixPrepared = /Commit:\s*`?[0-9a-f]{7,40}/i.test(a || "");
     if (!document.getElementById("alter-cards")) renderFooter();
   }
