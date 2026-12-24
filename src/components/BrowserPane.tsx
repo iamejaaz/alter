@@ -339,10 +339,18 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
       else if (shot && shot.tabs.length > 1) void closeTab(shot.target);
       return;
     }
-    if (e.metaKey || e.ctrlKey || (e.shiftKey && e.key === "Tab")) return;
-    if (KEYS.has(e.key)) {
+    const command = e.metaKey || e.ctrlKey;
+    const edit = command && !e.altKey && ["x", "z"].includes(e.key.toLowerCase()) ? e.key.toLowerCase() : "";
+    if ((command && !edit && !KEYS.has(e.key)) || (e.shiftKey && e.key === "Tab")) return;
+    if (edit || KEYS.has(e.key)) {
       e.preventDefault();
-      void act("pane_key", { key: e.key });
+      const held = { shift: e.shiftKey, alt: e.altKey, command };
+      if (edit === "x") {
+        const text = await invoke<string>("pane_selection", { target: shot?.target, all: false }).catch(() => "");
+        if (!text) return;
+        void navigator.clipboard.writeText(text).catch(() => {});
+      }
+      void act("pane_key", { key: edit || e.key, held });
     } else if (e.key.length === 1) {
       e.preventDefault();
       void act("pane_type", { text: e.key });

@@ -390,14 +390,90 @@ pub async fn pane_type(state: tauri::State<'_, PaneState>, target: String, text:
     }).await
 }
 
+fn key_code(key: &str) -> Option<(&str, u32)> {
+    Some(match key {
+        "Enter" => (key, 13),
+        "Backspace" => (key, 8),
+        "Tab" => (key, 9),
+        "Escape" => (key, 27),
+        "PageUp" => (key, 33),
+        "PageDown" => (key, 34),
+        "End" => (key, 35),
+        "Home" => (key, 36),
+        "ArrowLeft" => (key, 37),
+        "ArrowUp" => (key, 38),
+        "ArrowRight" => (key, 39),
+        "ArrowDown" => (key, 40),
+        "Delete" => (key, 46),
+        "x" => ("KeyX", 88),
+        "z" => ("KeyZ", 90),
+        _ => return None,
+    })
+}
+
+#[derive(serde::Deserialize, Clone, Copy, Default, PartialEq)]
+pub struct Held {
+    shift: bool,
+    alt: bool,
+    command: bool,
+}
+
+fn mac_edit(key: &str, held: Held) -> Option<String> {
+    let pick = |plain: &str, alt: &str, command: &str| Some(if held.command { command } else if held.alt { alt } else { plain }.to_owned());
+    let moved = match key {
+        "z" if held.command => return Some(if held.shift { "redo" } else { "undo" }.into()),
+        "x" if held.command => return Some("cut".into()),
+        "Backspace" => return pick("deleteBackward", "deleteWordBackward", "deleteToBeginningOfLine"),
+        "Delete" => return pick("deleteForward", "deleteWordForward", "deleteToEndOfLine"),
+        "ArrowLeft" => pick("moveLeft", "moveWordLeft", "moveToLeftEndOfLine"),
+        "ArrowRight" => pick("moveRight", "moveWordRight", "moveToRightEndOfLine"),
+        "ArrowUp" => pick("moveUp", "moveToBeginningOfParagraph", "moveToBeginningOfDocument"),
+        "ArrowDown" => pick("moveDown", "moveToEndOfParagraph", "moveToEndOfDocument"),
+        "Home" => pick("moveToBeginningOfDocument", "moveToBeginningOfDocument", "moveToBeginningOfDocument"),
+        "End" => pick("moveToEndOfDocument", "moveToEndOfDocument", "moveToEndOfDocument"),
+        _ => None,
+    }?;
+    Some(if held.shift { moved + "AndModifySelection" } else { moved })
+}
+
+fn press(tab: &Tab, key: &str, held: Held) -> Result<(), String> {
+    let (code, number) = key_code(key).ok_or("unsupported key")?;
+    if held == Held::default() {
+        return tab.press_key(key).map(|_| ()).map_err(|e| e.to_string());
+    }
+    let command = if cfg!(target_os = "macos") { 4 } else { 2 };
+    let modifiers = u32::from(held.alt) | if held.command { command } else { 0 } | if held.shift { 8 } else { 0 };
+    let text = (key == "Enter" && !held.command).then(|| "\r".to_owned());
+    let commands = if cfg!(target_os = "macos") { mac_edit(key, held).map(|name| vec![name]) } else { None };
+    let send = |kind, text: Option<String>, commands| tab.call_method(Input::DispatchKeyEvent {
+        Type: kind,
+        key: Some(key.to_owned()),
+        code: Some(code.to_owned()),
+        text,
+        windows_virtual_key_code: Some(number),
+        native_virtual_key_code: Some(number),
+        modifiers: Some(modifiers),
+        commands,
+        timestamp: None,
+        unmodified_text: None,
+        key_identifier: None,
+        auto_repeat: None,
+        is_keypad: None,
+        is_system_key: None,
+        location: None,
+    }).map(|_| ()).map_err(|e| e.to_string());
+    let down = if text.is_some() { Input::DispatchKeyEventTypeOption::KeyDown } else { Input::DispatchKeyEventTypeOption::RawKeyDown };
+    send(down, text, commands)?;
+    send(Input::DispatchKeyEventTypeOption::KeyUp, None, None)
+}
+
 #[tauri::command]
-pub async fn pane_key(state: tauri::State<'_, PaneState>, target: String, key: String) -> Result<(), String> {
-    let allowed = ["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Delete", "PageUp", "PageDown", "Home", "End"];
-    if !allowed.contains(&key.as_str()) {
+pub async fn pane_key(state: tauri::State<'_, PaneState>, target: String, key: String, held: Option<Held>) -> Result<(), String> {
+    if key_code(&key).is_none() {
         return Err("unsupported key".into());
     }
     blocking(state.inner(), move |state| {
-        let r = tab(state, &target).and_then(|t| t.press_key(&key).map(|_| ()).map_err(|e| e.to_string()));
+        let r = tab(state, &target).and_then(|t| press(&t, &key, held.unwrap_or_default()));
         drop_on_error(state, r)
     }).await
 }
@@ -538,6 +614,30 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(20));
                 tab.evaluate(expression, false).unwrap().value.unwrap().as_f64().unwrap() > 0.
             }), "No scroll in {expression}");
+        }
+        tab.evaluate("document.body.innerHTML = '<textarea></textarea>'; document.querySelector('textarea').focus(); addEventListener('keydown', e => window.last = [e.key, e.shiftKey, e.altKey].join())", false).unwrap();
+        let value = || text(&tab, "document.querySelector('textarea').value").unwrap();
+        let hold = |shift, alt, command| Held { shift, alt, command };
+        tab.send_character("one two three").unwrap();
+        press(&tab, "Enter", hold(true, false, false)).unwrap();
+        assert_eq!(text(&tab, "last").unwrap(), "Enter,true,false");
+        assert_eq!(value(), "one two three\n");
+        press(&tab, "Backspace", Held::default()).unwrap();
+        press(&tab, "ArrowLeft", hold(true, false, false)).unwrap();
+        press(&tab, "ArrowLeft", hold(true, false, false)).unwrap();
+        assert_eq!(text(&tab, "String(getSelection())").unwrap(), "ee");
+        press(&tab, "Backspace", Held::default()).unwrap();
+        assert_eq!(value(), "one two thr");
+        press(&tab, "Backspace", hold(false, cfg!(target_os = "macos"), !cfg!(target_os = "macos"))).unwrap();
+        assert_eq!(value(), "one two ");
+        press(&tab, "z", hold(false, false, true)).unwrap();
+        assert_eq!(value(), "one two thr");
+        #[cfg(target_os = "macos")]
+        {
+            press(&tab, "ArrowLeft", hold(true, false, true)).unwrap();
+            assert_eq!(text(&tab, "String(getSelection())").unwrap(), "one two thr");
+            press(&tab, "x", hold(false, false, true)).unwrap();
+            assert_eq!(value(), "");
         }
         assert_eq!(fit_page(&tab, Some(500.), Some(700.), Some(2.)).unwrap(), vec![500., 700.]);
         assert_eq!(tab.evaluate("devicePixelRatio", false).unwrap().value.unwrap().as_f64(), Some(2.));
