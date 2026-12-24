@@ -364,10 +364,15 @@ export const estimateTokens = (messages: Message[]) => {
     (m.toolResults ?? []).reduce((k, r) => k + r.output.length, 0), summary?.length ?? 0) / 4);
 };
 
+const staleNote = "These lines are in step order, and the oldest ones may be out of date: a later step can change a value in other words. Before you give a value as the current one, search once more with other words for a later change of it (moved, instead, now, new, set to). If you did not find out, say which step the value is from and that it may have changed.";
+
+const shapeOf = (line: string) => line.trim().replace(/\S*\d\S*/g, "0");
+
 export function searchChat(messages: Message[], query: string): string {
-  const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}_.-]{2,}/gu))];
+  const terms = [...new Set(`${query} ${query.replace(/([a-z\d])([A-Z])/g, "$1 $2")}`.toLowerCase().match(/[\p{L}\p{N}_.-]{2,}/gu))];
+  const asked = messages.map(m => m.role).lastIndexOf("user");
   const lines = messages.flatMap((m, step) => {
-    if (m.summary || m.peer || m.sentTo || m.peerPrompt || m.hidden) return [];
+    if (step === asked || m.summary || m.peer || m.sentTo || m.peerPrompt || m.hidden) return [];
     const parts = m.role !== "tool" ? [[m.role, m.content]] : (m.toolResults ?? []).filter(r => !["search_chat", "use_skill", "update_plan"].includes(r.name))
       .map(r => [`${r.name} ${clipText(m.tool_calls?.find(t => t.id === r.id)?.function.arguments ?? "", 300)}`, r.output]);
     return parts.flatMap(([from, text]) => {
@@ -380,14 +385,25 @@ export function searchChat(messages: Message[], query: string): string {
     });
   });
   const weights = terms.map((_, i) => Math.log(1 + lines.length / (lines.filter(l => l.hits[i] === 1).length || 1)));
-  const found = lines.map(l => ({ ...l, score: l.hits.reduce<number>((n, hit, i) => n + hit * weights[i], 0) }))
-    .filter(l => l.score && l.line.trim()).sort((a, b) => b.score - a.score || b.step - a.step).slice(0, 15);
-  return found.map(({ step, from, line }) => {
+  const ranked = lines.map(l => ({ ...l, score: l.hits.reduce<number>((n, hit, i) => n + hit * weights[i], 0) }))
+    .filter(l => l.score && l.line.trim()).sort((a, b) => b.score - a.score || b.step - a.step);
+  const similar = new Map<string, typeof ranked>();
+  for (const l of ranked) {
+    const shape = shapeOf(l.line);
+    similar.set(shape, similar.get(shape) ?? []).get(shape)!.push(l);
+  }
+  const distinct = [...similar.values()];
+  const steps = new Set<number>();
+  const later = distinct.filter(([l]) => l.step > ranked[0].step).sort((a, b) => b[0].score / b.length - a[0].score / a.length)
+    .filter(([l]) => !steps.has(l.step) && steps.add(l.step));
+  const found = [...new Set([...distinct.slice(0, 12), ...later.slice(0, 8)])].sort(([a], [b]) => a.step - b.step);
+  const shown = found.map(([{ step, from, line }, ...others]) => {
     const lower = line.toLowerCase();
     const first = terms.map(term => lower.indexOf(term)).filter(i => i >= 0).sort((a, b) => a - b)[0] ?? 0;
     const at = Math.max(0, first - 200);
-    return `[step ${step}, ${from}] ${line.length > 500 ? line.slice(at, at + 500) : line.trim()}`;
-  }).join("\n") || "Nothing in this chat matches. Try other words.";
+    return `[step ${step}, ${from}${others.length ? `, ${others.length} similar lines left out` : ""}] ${line.length > 500 ? line.slice(at, at + 500) : line.trim()}`;
+  });
+  return shown.length ? [...shown, staleNote].join("\n") : "Nothing in this chat matches. Try other words.";
 }
 
 const lookupNote = "This summary is not complete, but every earlier step of this chat is still saved. For any detail that is missing here, call search_chat first. Only after that say it is unknown, ask the user, guess or redo the step.";

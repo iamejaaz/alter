@@ -22,7 +22,7 @@ function provider(events = []) {
   return api;
 }
 
-const { localTurnContext, localHistory, localUsage, taskState, withoutTaskState, buildHistory } = provider();
+const { localTurnContext, localHistory, localUsage, taskState, withoutTaskState, buildHistory, searchChat } = provider();
 const user = content => ({ role: "user", content });
 const assistant = content => ({ role: "assistant", content });
 const start = ["Inspect", [], null, "id"];
@@ -147,4 +147,16 @@ test("the note after a compaction names the request, open steps and waiting mess
   const compacted = [...chat.messages, { ...assistant("Summary"), summary: "Summary\n\n" + note }];
   assert.equal(buildHistory(compacted, true)[0].content.split("Original request:").length, 2);
   assert.equal(withoutTaskState(compacted).at(-1).summary, "Summary");
+});
+
+const step = (output, command = "make") => ({ role: "tool", content: command,
+  tool_calls: [{ id: "a", type: "function", function: { name: "run_command", arguments: JSON.stringify({ command }) } }],
+  toolResults: [{ id: "a", name: "run_command", output }] });
+
+test("search_chat shows a changed value even when the old one fills a log", () => {
+  const log = Array.from({ length: 40 }, (_, i) => `10:${i} signer listening port=4231`).join("\n");
+  const found = searchChat([user("Go"), step(log), step("old address in use, signer bound to 127.0.0.1:7277"), user("Which signer port now?")], "signer listening port");
+  assert.match(found, /port=4231\n.*7277/);
+  assert.match(found, /39 similar lines/);
+  assert.doesNotMatch(found, /Which signer/);
 });
