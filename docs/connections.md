@@ -2,7 +2,7 @@
 
 A connection is where Alter sends a chat. Settings, Connections lists them. The selected one is used for new chats, and each chat remembers its own connection, model and effort.
 
-When the list is empty, choose Claude Code, Codex or Custom API. Choose **Terminal account** to use a terminal login or **Alter profile** for a separate account. For an available login, check the identity and select **Connect**. If prompted to sign in, completing sign-in saves the connection automatically. The list shows **Connected** and your account. Your first saved connection becomes the default. Click **Make default** on another row to change it. Existing chats keep their own connection.
+When the list is empty, choose Claude Code, Codex or Custom API. Choose **Terminal account** to use a terminal login or **Alter profile** for a separate account. If the program is missing, both offer **Install** first. For an available login, check the identity and select **Connect**. If prompted to sign in, completing sign-in saves the connection automatically. The list shows **Connected** and your account. Your first saved connection becomes the default. Click **Make default** on another row to change it. Existing chats keep their own connection.
 
 For **Custom API** or a Claude API key, enter the connection details, choose **Start chat** for your first connection. Alter checks a new API connection first, using the server’s model list. A rejected key has to be corrected. For any other problem you can choose **Save anyway**. If you leave setup early, select **Connect an account or API** in chat. The model selector appears once a connection is available. Select the provider name in the composer to change models.
 

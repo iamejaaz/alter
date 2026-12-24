@@ -60,15 +60,22 @@ function LoginStatus({ kind, alterProfile = false, context = "saved" }: {
   }, [kind, alterProfile]);
   const label = status === undefined ? "Checking…"
     : !status ? "Check unavailable"
-    : !status.installed ? "Install or locate"
+    : !status.installed ? context === "choice" ? "Not on this computer yet" : "Install or locate"
     : status.signedIn === false ? "Sign in required"
     : status.signedIn !== true ? "Check sign-in"
     : context === "saved" ? accountLabel(status.account) : "Available";
   return (
-    <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--txt-dim)]" title={label}>
-      {context === "saved" && status?.installed && status.signedIn && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-emerald-500" />}
-      <span className="truncate">{label}</span>
-    </span>
+    <>
+      <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--txt-dim)]" title={label}>
+        {context === "saved" && status?.installed && status.signedIn && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-emerald-500" />}
+        <span className="truncate">{label}</span>
+      </span>
+      {context === "choice" && (
+        <span className="mt-2 flex items-center gap-1 text-[0.8125rem] font-medium">
+          {status && !status.installed ? "Install" : "Review and connect"} <span aria-hidden className="shrink-0 text-[var(--txt-dim)]"><IconChevronRight /></span>
+        </span>
+      )}
+    </>
   );
 }
 
@@ -235,11 +242,11 @@ function LocalAgentCard({
       ) : !status ? (
         <p className="text-[0.8125rem] text-[var(--txt-dim)]">Checking…</p>
       ) : !status.installed ? (
-        <p className="text-[0.8125rem] text-[var(--danger)]">
-          {name} isn't installed, or Alter can't find it. It looked in your shell's PATH, the usual install folders and inside {kind === "codex" ? "Codex and ChatGPT" : "Claude"} apps in Applications.{" "}
-          {!problem && <span className="text-[var(--txt-dim)]">
-            Install opens Terminal on {kind === "claude" ? "Anthropic's installer" : "npm install -g @openai/codex"}. If it is installed somewhere else, use Locate and pick the {kind} file or the app.
-          </span>}
+        <p className="text-[0.8125rem] text-[var(--txt-dim)]">
+          {name} is not on this computer yet.
+          {!problem && <>
+            {" "}Install opens a Terminal window and runs {kind === "claude" ? "Anthropic's installer" : "npm install -g @openai/codex"} for you. Already have it? Use Locate and pick the {kind} file or the app.
+          </>}
         </p>
       ) : claudeApi ? (
         <p className="text-[0.8125rem] text-[var(--txt-dim)]">{name} installed</p>
@@ -431,13 +438,15 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
                               <button key={label} aria-labelledby={id} aria-describedby={id + "-info"} disabled={added}
                                 className="min-w-0 rounded-lg border border-[var(--bd)] p-3 text-left enabled:hover:bg-[var(--panel-2)] disabled:text-[var(--txt-dim)]"
                                 onClick={() => applyPreset(name + (isProfile ? " (Alter profile)" : " (local)"))}>
-                                <span id={id} className="block text-sm font-medium">{label}</span>
+                                <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                                  <span id={id}>{label}</span>
+                                  {!isProfile && !added && <span className="rounded-md bg-[var(--panel-2)] px-1.5 py-px text-xs font-normal text-[var(--txt-dim)]">Recommended</span>}
+                                </span>
                                 <span id={id + "-info"} className="block">
                                   <span className="my-1 block text-xs text-[var(--txt-dim)]">
                                     {isProfile ? "Sign in separately for Alter." : "Use your terminal sign-in."}
                                   </span>
                                   {added ? <span className="block text-xs">Already added</span> : <LoginStatus kind={provider.kind} alterProfile={isProfile} context="choice" />}
-                                  {!added && <span className="mt-2 flex items-center gap-1 text-[0.8125rem] font-medium">Review and connect {arrow}</span>}
                                 </span>
                               </button>
                             );
