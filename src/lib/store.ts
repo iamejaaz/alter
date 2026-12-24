@@ -25,6 +25,7 @@ export interface Message {
   localUsage?: { session: string; model: string; used: number; capacity: number };
   role: "user" | "assistant" | "system" | "tool";
   content: string;
+  prompt?: string;
   tool_calls?: ToolCall[];
   tool_call_id?: string;
   toolResults?: { id: string; name: string; output: string }[];
