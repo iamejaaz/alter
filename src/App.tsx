@@ -1575,6 +1575,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     /rate.?limit|temporarily|unavailable|overloaded|provider returned error|upstream|capacity|try again|no instances|timed out|timeout|no response|error sending request|connection reset/i.test(
       msg
     );
+  const triesFor = (msg: string) =>
+    !retryAfter(msg) && /incomplete tool call|\b402\b|payment|credit|\bbalance\b|quota/i.test(msg) ? 3 : 10;
   const connLabel = (s: Settings) => {
     const list = s.connections ?? settings.connections ?? [];
     const c = list.find((x) => x.id === s.activeConnectionId);
@@ -2524,7 +2526,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           sent = textSize(request);
           const write = (tools: boolean) => streamChat(activeSettings, request, () => {}, streamController.signal, tools, convId).then(r => r.content.trim(), e => {
             const message = e instanceof Error ? e.message : String(e);
-            if (streamController.signal.aborted || (tooLong.test(message) ? shrinks < 3 : attempt < 5 && isRetryable(message))) throw e;
+            if (streamController.signal.aborted || (tooLong.test(message) ? shrinks < 3 : attempt < Math.min(5, triesFor(message) - 1) && isRetryable(message))) throw e;
             return "";
           });
           const written = await write(useTools) || useTools && await write(false);
@@ -2590,7 +2592,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             continue;
           }
           const broken = /closed the stream|incomplete tool call|error decoding response body|connection (?:was )?(?:reset|aborted)|unexpected eof/i.test(message);
-          const tries = !retryAfter(message) && /incomplete tool call|\b402\b|payment|credit|\bbalance\b|quota/i.test(message) ? 3 : 10;
+          const tries = triesFor(message);
           if (controller.signal.aborted || streamController.signal.aborted || attempt >= tries - 1 || !(broken || isRetryable(message))) throw e;
           if (roundPartial) {
             const partial = roundPartial;
