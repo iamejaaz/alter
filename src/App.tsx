@@ -288,7 +288,13 @@ import {
   transcriptOf,
   withoutTaskState,
   withQuote,
+  clipResults,
+  clipText,
   estimateTokens,
+  shorten,
+  tailStart,
+  textSize,
+  tooLong,
 } from "./lib/api";
 
 const topUpUrl = (baseUrl: string) =>
@@ -302,7 +308,7 @@ const topUpUrl = (baseUrl: string) =>
           ? "https://platform.openai.com/settings/organization/billing"
           : "";
 
-import { describeToolCall, executeTool, pickFolder, setSharedBrowser } from "./lib/tools";
+import { describeToolCall, executeTool, pickFolder, setSharedBrowser, TOOL_DEFINITIONS } from "./lib/tools";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -2142,20 +2148,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       : { role: "user", content: apiText };
 
     const priorConv = conversations.find((c) => c.id === convId);
-    if (!opts?.historyOverride && priorConv && !isLocalAgentUrl(settings.baseUrl) && estimateTokens(priorMessages) > 0.7 * (contextWindowFor(settings.model, false) ?? 128_000)) {
-      setJobs((j) => ({ ...j, [convId!]: { since: startedAt, step: "Compacting context" } }));
-      try {
-        const summary = await summarizeChat({ ...priorConv, messages: priorMessages });
-        const queue = convsRef.current.find(c => c.id === convId)?.queue;
-        const sm = summaryMessage(summary, taskState({ ...priorConv, messages: priorMessages, queue }));
-        priorMessages = [...priorMessages, sm];
-        updateConversation(convId, (c) => ({ ...c, messages: [...c.messages.slice(0, -2), sm, ...c.messages.slice(-2)] }));
-      } catch {
-        setConvInfo(convId, "Couldn’t summarize earlier messages. Trying the original history.");
-      } finally {
-        progress("Thinking");
-      }
-    }
     if (workDir && !opts?.reattach && (useTools || isLocalAgentUrl(settings.baseUrl)) &&
         checkpoints.on(workDir, !!destination?.worktree) && !controller.signal.aborted) {
       try {
@@ -2499,56 +2491,49 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       let lastFinish: string | undefined;
       let lastRaw = "";
       let interrupted = false;
+      let windowTokens = contextWindowFor(settings.model, false) ?? 128_000;
+      let perToken = 4;
+      const toolsSize = useTools ? JSON.stringify(TOOL_DEFINITIONS).length : 0;
+      let sent = 0;
+      let shrinks = 0;
+      const asked = [apiUserMsg as unknown as Message];
+      const compact = async (limit: number) => {
+        const cut = tailStart(payload, asked[asked.length - 1], limit / 4);
+        const older = payload.slice(0, cut);
+        if (older.slice(1).some(m => !asked.includes(m))) {
+          progress("Compacting context");
+          const conv = convsRef.current.find(c => c.id === convId)!;
+          const written = await streamChat(activeSettings, [...shorten(older, limit), { role: "user", content: SUMMARY_PROMPT + " Do not call tools." }],
+            () => {}, streamController.signal, useTools, convId).then(r => r.content.trim(), () => "");
+          if (streamController.signal.aborted) throw new DOMException("Stopped", "AbortError");
+          const summary = summaryMessage(written || transcriptOf(withoutTaskState(conv.messages.slice(0, -1)), limit / 8), taskState(conv));
+          const first = payload[cut]?.tool_calls?.[0].id;
+          payload.splice(1, cut - 1, ...buildHistory([summary], useTools), ...older.filter(m => asked.includes(m)));
+          updateConversation(convId!, c => {
+            let at = c.messages.map(m => first ? !!m.tool_calls?.some(t => t.id === first) : m.role === "user").lastIndexOf(true);
+            if (first && c.messages[at - 1]?.role === "assistant") at--;
+            return { ...c, messages: [...c.messages.slice(0, at).map(clipResults), summary, ...c.messages.slice(at)] };
+          });
+        }
+        payload.splice(0, payload.length, ...shorten(payload, limit / 2));
+      };
       for (;;) {
         if (controller.signal.aborted) break;
         progress("Thinking");
         roundPartial = "";
         let result: ChatResult;
         try {
-          const budget = 0.6 * (contextWindowFor(activeSettings.model, false) ?? 128_000) * 4;
-          const toolIdx = payload.map((m, i) => (m.role === "tool" ? i : -1)).filter((i) => i >= 0);
-          let size = payload.reduce((n, m) => n + (typeof m.content === "string" ? m.content.length : 2000) + (m.tool_calls ?? []).reduce((total, t) => total + t.function.arguments.length, 0), 0);
-          for (const i of toolIdx.slice(0, -8)) {
-            if (size <= budget) break;
-            const c = payload[i].content;
-            if (typeof c !== "string" || c.length <= 600) continue;
-            size -= c.length - 600;
-            payload[i] = { ...payload[i], content: c.slice(0, 150) + "\n[older output trimmed]\n" + c.slice(-400) };
-          }
-          if (size > budget) {
-            let keepFrom = toolIdx[toolIdx.length - 8] ?? 0;
-            const planCall = payload.flatMap(m => m.tool_calls ?? []).reverse().find(t => t.function.name === "update_plan");
-            for (let i = 0; i < keepFrom && size > budget; i++) {
-              const calls = payload[i].tool_calls;
-              if (!calls?.length || i + calls.length >= keepFrom || (planCall && calls.includes(planCall))) continue;
-              const group = payload.slice(i + 1, i + 1 + calls.length);
-              if (!group.every((m) => m.role === "tool")) continue;
-              size -= calls.reduce((n, t) => n + t.function.arguments.length, 0) + group.reduce((n, m) => n + m.content.length, 0);
-              const content = payload[i].content;
-              payload.splice(i, calls.length + 1, ...(content ? [{ role: "assistant" as const, content }] : []));
-              if (!content) i--;
-              keepFrom -= calls.length + Number(!content);
-            }
-          }
-          if (size > budget) {
-            const outputs = payload.map((m, i) => ({ i, length: m.role === "tool" && typeof m.content === "string" ? m.content.length : 0 }))
-              .sort((x, y) => y.length - x.length);
-            for (const { i, length } of outputs) {
-              if (size <= budget) break;
-              const keep = Math.max(2000, length - (size - budget));
-              if (keep >= length) continue;
-              const c = payload[i].content;
-              size -= length - keep;
-              payload[i] = { ...payload[i], content: c.slice(0, Math.floor(keep * 0.6)) + "\n[trimmed, read a smaller part]\n" + c.slice(-Math.floor(keep * 0.4)) };
-            }
-          }
+          const limit = Math.max(0.7 * windowTokens * perToken - toolsSize, 8000);
+          if (textSize(payload) > limit) await compact(limit);
+          progress("Thinking");
+          sent = textSize(payload);
           for (let attempt = 0; ; attempt++) {
             try {
               result = await streamChat(activeSettings, payload, writePartial, streamController.signal, useTools, convId);
               break;
             } catch (e) {
               const m = e instanceof Error ? e.message : String(e);
-              if (interruptsRef.current[convId] || controller.signal.aborted || roundPartial || !isRetryable(m) || attempt >= 4) throw e;
+              if (interruptsRef.current[convId] || controller.signal.aborted || roundPartial || tooLong.test(m) || !isRetryable(m) || attempt >= 4) throw e;
               progress("Waiting to retry");
               setConvInfo(convId, `${connLabel(activeSettings)} didn't answer${m.match(/\b[45]\d\d\b/) ? ` (${m.match(/\b[45]\d\d\b/)![0]})` : ""}. Trying again at ${new Date(Date.now() + [2000, 5000, 15000, 30000][attempt]).toLocaleTimeString()}, attempt ${attempt + 2} of 5…`);
               await new Promise<void>((r) => {
@@ -2567,6 +2552,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               progress("Thinking");
             }
           }
+          if (result.httpTokens?.input) perToken = Math.max(1, Math.min(4, (sent + toolsSize) / result.httpTokens.input));
+          shrinks = 0;
           lastFinish = result.finishReason;
           lastRaw = result.rawTail ?? "";
           const httpUsage = result.httpTokens && activeSettings.activeConnectionId
@@ -2580,6 +2567,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             break;
           }
           const message = e instanceof Error ? e.message : String(e);
+          if (tooLong.test(message) && !roundPartial && !streamController.signal.aborted && shrinks++ < 3) {
+            windowTokens = 0.9 * (sent + toolsSize) / perToken;
+            continue;
+          }
           if (controller.signal.aborted || streamController.signal.aborted || recoveries >= 2 || (!roundPartial && /timed out after/i.test(message)) ||
               !/closed the stream|incomplete tool call|error decoding response body|connection (?:was )?(?:reset|aborted)|timed out after|unexpected eof/i.test(message)) throw e;
           recoveries++;
@@ -2706,12 +2697,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           } else {
             output = await executeTool(tc.function.name, args, mode, approveHere);
           }
+          output = clipText(output, 30_000);
           if (["edit_file", "write_file"].includes(tc.function.name) && !/^(Error:|User denied)/.test(output)) {
             recordFiles([String(args.path ?? "")]);
           }
           if (tc.function.name === "run_command" && /\bgh\b.*\bpr\b/.test(String(args.command))) recordPr(String(args.command) + "\n" + output);
           payload.push({ role: "tool", content: output, tool_call_id: tc.id });
-          toolResults.push({ id: tc.id, name: tc.function.name, output: output.length <= 6000 ? output : output.slice(0, 1000) + "\n…\n" + output.slice(-5000) });
+          toolResults.push({ id: tc.id, name: tc.function.name, output });
           const observation = sig + output.slice(-1200);
           repeats = observation === previousCall ? repeats + 1 : 0;
           previousCall = observation;
@@ -2731,7 +2723,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             return { ...c, messages: msgs };
           });
         }
-        if (repeats >= 3 || stepCount % 40 === 0) {
+        if (repeats >= 3) {
           repeats = 0;
           payload.push({
             role: "user",

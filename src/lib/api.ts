@@ -258,6 +258,9 @@ export function taskState(c: Conversation, provider?: LocalProvider): string {
     const requests = c.messages.filter(m => m.role === "user" && m.content && !m.hidden && !m.peer && !m.sentTo && !m.peerPrompt && !m.resume);
     const latest = requests[requests.length - 1];
     if (requests.length) lines.push(`Original request: ${clip(requests[0].content, 1000)}`);
+    let room = provider ? 0 : 20000;
+    const earlier = requests.slice(1, -1).reverse().filter(m => (room -= m.content.length) > 0).reverse();
+    if (earlier.length) lines.push("Other messages from the user, oldest first:", ...earlier.map(m => `- ${m.content}`));
     if (requests.length > 1) lines.push(`Latest request: ${clip(latest.content, 1000)}`);
   }
   if (provider !== "claude") {
@@ -265,6 +268,7 @@ export function taskState(c: Conversation, provider?: LocalProvider): string {
     const open = plan.filter(p => p.status !== "done");
     if (open.length) lines.push("Steps still open in the last plan:", ...open.slice(0, 20).map(p => `- ${p.status.replace("_", " ")}: ${clip(p.text, 160)}`));
   }
+  if (!provider && c.edits?.files.length) lines.push(`Files changed so far: ${c.edits.files.slice(-100).join(", ")}`);
   const waiting = [...(c.followUps ?? []).filter(m => !m.uncertain).map(m => m.text),
     ...(c.queue ?? []).filter(q => !q.autoFixPr).map(q => q.display ?? q.text)];
   if (waiting.length) lines.push("Messages from the user still waiting. Each arrives later as its own message, so keep them in mind but do not act on them yet:",
@@ -279,6 +283,37 @@ export const withoutTaskState = (messages: Message[]) =>
 export function attachedText(files: Attachment[]) {
   return files.filter(a => a.kind === "text")
     .map(a => `\n\n--- Attached file: ${a.name}${a.excerpt ? ` (${a.excerpt})` : ""} ---\n${a.text}`).join("");
+}
+
+export const tooLong = /context.?(?:length|window|size)|maximum context|(?:prompt|input|request) (?:is )?too long|input token count|exceeds? the (?:maximum|available|model)[^.]*(?:tokens|context)/i;
+
+export const clipText = (text: string, size: number) => text.length <= size ? text :
+  `${text.slice(0, Math.floor(size * 0.4))}\n[${text.length - size} characters cut]\n${text.slice(-Math.floor(size * 0.6))}`;
+
+export const clipResults = (m: Message): Message =>
+  m.toolResults ? { ...m, toolResults: m.toolResults.map(r => ({ ...r, output: clipText(r.output, 6000) })) } : m;
+
+export const textSize = (messages: Message[]) => messages.reduce((n, m) =>
+  n + (typeof m.content === "string" ? m.content.length : 6000) + (m.tool_calls ?? []).reduce((k, t) => k + t.function.arguments.length, 0), 0);
+
+export function tailStart(payload: Message[], request: Message, room: number) {
+  let at = payload.length;
+  for (let i = payload.length - 1, size = 0; i > 0; i--) {
+    size += textSize([payload[i]]);
+    if (size > room && at < payload.length) break;
+    if (payload[i].tool_calls || payload[i] === request) at = i;
+  }
+  return at;
+}
+
+export function shorten(messages: Message[], limit: number) {
+  let over = textSize(messages) - limit;
+  return messages.map(m => {
+    if (over <= 0 || m.role !== "tool" || m.content.length <= 600) return m;
+    const keep = Math.max(600, m.content.length - over);
+    over -= m.content.length - keep;
+    return { ...m, content: clipText(m.content, keep) };
+  });
 }
 
 export const estimateTokens = (messages: Message[]) => {
