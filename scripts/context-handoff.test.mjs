@@ -165,4 +165,6 @@ test("the exact facts of a summary are read from any form of the heading", () =>
   for (const heading of ["Exact facts:", "**Exact facts:**", "- **Exact facts:**", "### 5. Exact facts", "## Exact facts (new):"])
     assert.deepEqual(splitFacts(`- goal\n\n${heading}\n- port 1\n- id 2`), { prose: "- goal", facts: ["port 1", "id 2"] }, heading);
   assert.deepEqual(splitFacts("- goal\n\n**Exact facts:** port 1, id 2"), { prose: "- goal", facts: ["port 1, id 2"] });
+  assert.deepEqual(splitFacts("## Goal\n- x\n\n## Exact facts\n- port 1\n\n### Ids\n- id 2\n\n## Pending work\n- deploy"),
+    { prose: "## Goal\n- x\n\n## Pending work\n- deploy", facts: ["port 1", "### Ids", "id 2"] });
 });

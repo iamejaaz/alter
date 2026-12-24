@@ -298,7 +298,10 @@ export function taskState(c: Conversation, provider?: LocalProvider, room = 2000
 
 export const splitFacts = (summary: string) => {
   const [prose, ...rest] = summary.split(/^[ \t#*_>•\d.)-]*exact facts(?![a-z])[^:\n]*:?[ \t*_]*/im);
-  return { prose: prose.trim(), facts: rest.join("\n").split("\n").map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(Boolean) };
+  const level = (summary.match(/^#+(?=.*exact facts)/im) ?? prose.match(/^#+(?= )/gm)?.slice(-1))?.[0].length ?? 2;
+  const parts = rest.map(part => part.split(new RegExp(`^(?=#{1,${level}} )`, "m")));
+  return { prose: [prose, ...parts.flatMap(([, ...sections]) => sections)].join("").trim(),
+    facts: parts.flatMap(([list]) => list.split("\n")).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(Boolean) };
 };
 
 const wordsOf = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu));
