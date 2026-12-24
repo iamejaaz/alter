@@ -14,7 +14,7 @@ fn now() -> u64 {
 }
 
 fn home() -> PathBuf {
-    std::env::var("HOME").map(PathBuf::from).unwrap_or_default()
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default()
 }
 
 #[cfg(target_os = "macos")]
@@ -113,7 +113,10 @@ fn install_chromium() {
     if INSTALLING.swap(true, Ordering::SeqCst) {
         return;
     }
-    let Some(bin) = node_bin() else { return };
+    let Some(bin) = node_bin() else {
+        INSTALLING.store(false, Ordering::SeqCst);
+        return;
+    };
     let path = node_path(&bin);
     std::thread::spawn(move || {
         let _ = crate::run_within(std::process::Command::new(bin.join(NPX)).args(["-y", "playwright", "install", "chromium"]).env("PATH", path), 1800);
@@ -137,6 +140,16 @@ fn system_chrome() -> Option<PathBuf> {
 
 #[cfg(not(target_os = "macos"))]
 fn system_chrome() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        let roots: Vec<PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"].iter().filter_map(std::env::var_os).map(PathBuf::from).collect();
+        let found = ["Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe", "BraveSoftware/Brave-Browser/Application/brave.exe", "Chromium/Application/chrome.exe", "Vivaldi/Application/vivaldi.exe"]
+            .iter()
+            .find_map(|app| roots.iter().map(|root| root.join(app)).find(|p| p.is_file()));
+        if found.is_some() {
+            return found;
+        }
+    }
     ["google-chrome", "chromium", "chromium-browser", "brave-browser", "microsoft-edge", "chrome", "msedge"].iter().find_map(|n| crate::local_cli::find(n))
 }
 
@@ -160,9 +173,13 @@ pub fn media_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 pub fn cdp_get(path: &str) -> Option<String> {
+    cdp_request("GET", path)
+}
+
+fn cdp_request(method: &str, path: &str) -> Option<String> {
     let mut s = std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], CDP_PORT).into(), Duration::from_millis(400)).ok()?;
     s.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
-    write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{CDP_PORT}\r\nConnection: close\r\n\r\n").ok()?;
+    write!(s, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{CDP_PORT}\r\nConnection: close\r\n\r\n").ok()?;
     let mut buf: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 8192];
     loop {
@@ -187,9 +204,63 @@ pub fn cdp_get(path: &str) -> Option<String> {
     text.split_once("\r\n\r\n").map(|(_, b)| b.to_string())
 }
 
-pub fn ws_url() -> Option<String> {
+struct Owned {
+    pid: u32,
+    path: String,
+    headless: bool,
+}
+
+static OWNED: std::sync::Mutex<Option<Owned>> = std::sync::Mutex::new(None);
+
+fn owned() -> std::sync::MutexGuard<'static, Option<Owned>> {
+    OWNED.lock().unwrap_or_else(|err| err.into_inner())
+}
+
+fn version_path() -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(&cdp_get("/json/version")?).ok()?;
-    v["webSocketDebuggerUrl"].as_str().map(|s| s.to_string())
+    let ws = v["webSocketDebuggerUrl"].as_str()?;
+    ws.find("/devtools/browser/").map(|at| ws[at..].to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn listens(pid: u32) -> bool {
+    let pid = pid.to_string();
+    crate::run_within(std::process::Command::new("/usr/sbin/lsof").args(["-nP", &format!("-iTCP:{CDP_PORT}"), "-sTCP:LISTEN", "-a", "-p", &pid, "-t"]), 10)
+        .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).lines().any(|line| line.trim() == pid))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn listener_users(table: &str, port: u16) -> Vec<u32> {
+    let local = format!("0100007F:{port:04X}");
+    table
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .filter(|f| f.get(1) == Some(&local.as_str()) && f.get(3) == Some(&"0A"))
+        .filter_map(|f| f.get(7)?.parse().ok())
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn listens(_pid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(me) = std::fs::metadata("/proc/self").map(|m| m.uid()) else { return false };
+    let users = std::fs::read_to_string("/proc/net/tcp").map(|table| listener_users(&table, CDP_PORT)).unwrap_or_default();
+    !users.is_empty() && users.iter().all(|user| *user == me)
+}
+
+#[cfg(windows)]
+fn listens(pid: u32) -> bool {
+    let (local, pid) = (format!("127.0.0.1:{CDP_PORT}"), pid.to_string());
+    crate::run_within(std::process::Command::new("netstat").args(["-ano", "-p", "TCP"]), 10).is_ok_and(|out| {
+        String::from_utf8_lossy(&out.stdout).lines().map(|line| line.split_whitespace().collect::<Vec<_>>()).any(|f| {
+            f.get(1) == Some(&local.as_str()) && f.get(2) == Some(&"0.0.0.0:0") && f.last() == Some(&pid.as_str())
+        })
+    })
+}
+
+pub fn ws_url() -> Option<String> {
+    let path = owned().as_ref().map(|o| o.path.clone())?;
+    (version_path()? == path).then(|| format!("ws://127.0.0.1:{CDP_PORT}{path}"))
 }
 
 pub fn is_up() -> bool {
@@ -197,30 +268,39 @@ pub fn is_up() -> bool {
 }
 
 fn headless() -> bool {
-    cdp_get("/json/version")
-        .and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
-        .and_then(|v| v["User-Agent"].as_str().map(|u| u.contains("Headless")))
-        .unwrap_or(false)
+    owned().as_ref().is_some_and(|o| o.headless)
+}
+
+fn port_open() -> bool {
+    std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], CDP_PORT).into(), Duration::from_millis(400)).is_ok()
 }
 
 fn stop_running() {
+    owned().take();
     #[cfg(unix)]
-    let _ = std::process::Command::new("pkill").args(["-f", "--", &format!("--remote-debugging-port={CDP_PORT}")]).status();
+    let stopped = std::process::Command::new("pkill").args(["-f", "--", &format!("browser-profile --remote-debugging-port={CDP_PORT}")]).status();
     #[cfg(windows)]
-    let _ = crate::own_group(std::process::Command::new("powershell"))
-        .args(["-NoProfile", "-Command", &format!("Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*--remote-debugging-port={CDP_PORT}*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}")])
+    let stopped = crate::own_group(std::process::Command::new("powershell"))
+        .args(["-NoProfile", "-Command", &format!("$found = @(Get-CimInstance Win32_Process | Where-Object {{ $_.ProcessId -ne $PID -and $_.CommandLine -like '*browser-profile*--remote-debugging-port={CDP_PORT}*' }}); $found | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}; if (!$found) {{ exit 1 }}")])
         .status();
+    if !stopped.is_ok_and(|status| status.success()) {
+        return;
+    }
     for _ in 0..40 {
-        if !is_up() {
+        if !port_open() {
             return;
         }
         std::thread::sleep(Duration::from_millis(150));
     }
 }
 
+fn pages() -> Option<Vec<serde_json::Value>> {
+    let list: Vec<serde_json::Value> = serde_json::from_str(&cdp_get("/json/list")?).ok()?;
+    Some(list.into_iter().filter(|t| t["type"] == "page").collect())
+}
+
 fn close_spare_blanks() {
-    let Some(list) = cdp_get("/json/list").and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok()) else { return };
-    let pages: Vec<&serde_json::Value> = list.as_array().map(|a| a.iter().filter(|t| t["type"] == "page").collect()).unwrap_or_default();
+    let Some(pages) = pages() else { return };
     let blanks: Vec<&str> = pages.iter().filter(|t| t["url"] == "about:blank").filter_map(|t| t["id"].as_str()).collect();
     let keep = if blanks.len() == pages.len() { 1 } else { 0 };
     for id in blanks.iter().skip(keep) {
@@ -275,28 +355,42 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
             }
             return Ok(());
         }
+    }
+    let busy = format!("The agent browser started but did not open its control port {CDP_PORT}. Another program may be using that port.");
+    if port_open() {
         stop_running();
+        if port_open() {
+            return Err(busy);
+        }
     }
     let chrome = chrome_app().ok_or("No Chromium based browser found (Brave, Chrome, Edge, Chromium, Vivaldi, Opera or Arc). Safari and Firefox can't be driven. Install one of those to use the agent browser.")?;
     let profile = profile_dir(app)?;
-    let args: Vec<String> = [
-        format!("--user-data-dir={}", profile.display()),
-        format!("--remote-debugging-port={CDP_PORT}"),
-        "--no-first-run".into(),
-        "--no-default-browser-check".into(),
-        "--use-mock-keychain".into(),
-    ]
-    .into_iter()
-    .chain(cfg!(target_os = "linux").then(|| "--no-sandbox".to_string()))
-    .collect();
     #[cfg(target_os = "macos")]
     let exe = chrome.join("Contents/MacOS").join(chrome.file_stem().unwrap_or_default());
     #[cfg(not(target_os = "macos"))]
     let exe = chrome.clone();
+    let mut launched = launch(&exe, &profile, front, true)?;
+    if cfg!(target_os = "linux") && launched == Launch::Exited {
+        launched = launch(&exe, &profile, front, false)?;
+    }
+    if launched == Launch::Ready { Ok(()) } else { Err(busy) }
+}
+
+#[derive(PartialEq)]
+enum Launch {
+    Ready,
+    Exited,
+    NoPort,
+}
+
+fn launch(exe: &std::path::Path, profile: &std::path::Path, front: bool, sandbox: bool) -> Result<Launch, String> {
     // Keep the PID for visible browsers too. LaunchServices' open command
     // returns the launcher's PID, leaving no owned process to stop at quit.
-    let mut command = crate::own_group(std::process::Command::new(&exe));
-    command.args(&args);
+    let mut command = crate::own_group(std::process::Command::new(exe));
+    command.arg(format!("--user-data-dir={}", profile.display())).arg(format!("--remote-debugging-port={CDP_PORT}")).args(["--no-first-run", "--no-default-browser-check", "--use-mock-keychain"]);
+    if !sandbox {
+        command.arg("--no-sandbox");
+    }
     if !front {
         command.args(["--headless=new", "--window-size=1280,900", "--force-device-scale-factor=2"]);
     }
@@ -307,17 +401,35 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
         .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|e| format!("Couldn't start the agent browser ({e})"))?;
-    crate::children::track(child.id());
-    std::thread::spawn(move || { let _ = child.wait(); });
+    let pid = child.id();
+    crate::children::track(pid);
+    let gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let left = gone.clone();
+    std::thread::spawn(move || {
+        let _ = child.wait();
+        left.store(true, Ordering::SeqCst);
+        let mut owned = owned();
+        if owned.as_ref().is_some_and(|o| o.pid == pid) {
+            owned.take();
+        }
+    });
+    let mut failed = Launch::NoPort;
     for _ in 0..40 {
-        if is_up() {
-            return Ok(());
+        if let Some(path) = version_path() {
+            if listens(pid) {
+                *owned() = Some(Owned { pid, path, headless: !front });
+                return Ok(Launch::Ready);
+            }
+            break;
+        }
+        if gone.load(Ordering::SeqCst) {
+            failed = Launch::Exited;
+            break;
         }
         std::thread::sleep(Duration::from_millis(250));
     }
-    Err(format!(
-        "The agent browser started but did not open its control port {CDP_PORT}. Another program may be using that port."
-    ))
+    crate::children::stop(pid);
+    Ok(failed)
 }
 
 fn node_bin() -> Option<PathBuf> {
@@ -330,19 +442,32 @@ fn node_bin() -> Option<PathBuf> {
     dirs.pop()
 }
 
+fn connector_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("browser-connector");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
 pub fn mcp_entry(app: &tauri::AppHandle) -> Result<serde_json::Value, String> {
     let bin = node_bin().ok_or("Node is not installed, so the browser connector can't start. Install Node 18 or newer.")?;
     let path = node_path(&bin);
     Ok(serde_json::json!({
         "command": bin.join(NPX).display().to_string(),
-        "args": ["-y", PLAYWRIGHT_MCP, "--cdp-endpoint", format!("http://127.0.0.1:{CDP_PORT}"), "--output-dir", media_dir(app)?.display().to_string()],
+        "args": ["--prefix", connector_dir(app)?.display().to_string(), "-y", PLAYWRIGHT_MCP, "--cdp-endpoint", format!("http://127.0.0.1:{CDP_PORT}"), "--output-dir", media_dir(app)?.display().to_string()],
         "env": { "PATH": path },
     }))
 }
 
 #[tauri::command]
 pub async fn agent_browser_open(app: tauri::AppHandle, embedded: Option<bool>) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || ensure(&app, !embedded.unwrap_or(false)))
+    let embedded = embedded.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        ensure(&app, !embedded)?;
+        if embedded && pages().is_some_and(|open| open.is_empty()) {
+            let _ = cdp_request("PUT", "/json/new?about:blank");
+        }
+        Ok(())
+    })
         .await.map_err(|err| err.to_string())?
 }
 
@@ -356,14 +481,33 @@ pub fn agent_browser_mcp(app: tauri::AppHandle) -> Result<serde_json::Value, Str
     let entry = mcp_entry(&app)?;
     let npx = entry["command"].as_str().unwrap_or("npx").to_string();
     let path = entry["env"]["PATH"].as_str().unwrap_or("").to_string();
+    let prefix = connector_dir(&app)?;
     std::thread::spawn(move || {
-        let _ = crate::run_within(std::process::Command::new(npx).args(["-y", PLAYWRIGHT_MCP, "--version"]).env("PATH", path), 600);
+        let _ = crate::run_within(std::process::Command::new(npx).arg("--prefix").arg(&prefix).args(["-y", PLAYWRIGHT_MCP, "--version"]).current_dir(&prefix).env("PATH", path), 600);
     });
     Ok(entry)
 }
 
-pub fn needs_browser(mcp: &Option<serde_json::Value>) -> bool {
+fn needs_browser(mcp: &Option<serde_json::Value>) -> bool {
     mcp.as_ref().map(|m| m.get("browser").is_some()).unwrap_or(false)
+}
+
+pub async fn prepare(app: &tauri::AppHandle, mcp: &mut Option<serde_json::Value>) -> Result<(), String> {
+    if !needs_browser(mcp) {
+        return Ok(());
+    }
+    let app = app.clone();
+    let started = tauri::async_runtime::spawn_blocking(move || ensure(&app, false)).await.map_err(|err| err.to_string()).and_then(|r| r);
+    if started.is_err() {
+        if let Some(servers) = mcp.as_mut().and_then(|m| m.as_object_mut()) {
+            servers.remove("browser");
+        }
+    }
+    started
+}
+
+pub fn config_dir() -> PathBuf {
+    crate::data_dir().join("mcp")
 }
 
 pub fn claude_config(mcp: &Option<serde_json::Value>) -> Option<PathBuf> {
@@ -372,13 +516,16 @@ pub fn claude_config(mcp: &Option<serde_json::Value>) -> Option<PathBuf> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     body.hash(&mut h);
-    let path = std::env::temp_dir().join(format!("alter-mcp-{:x}.json", h.finish()));
+    let dir = config_dir();
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(format!("alter-mcp-{:x}.json", h.finish()));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).ok()?;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
     use std::io::Write;
     options.open(&path).and_then(|mut f| f.write_all(body.as_bytes())).ok()?;
@@ -391,18 +538,39 @@ fn toml_str(s: &str) -> String {
 
 pub const BRIDGE_TOKEN_ENV: &str = "ALTER_BRIDGE_TOKEN";
 
+fn codex_key(name: &str) -> String {
+    name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
+}
+
+fn is_bridge(url: &str) -> bool {
+    url.starts_with(&format!("http://127.0.0.1:{}/", crate::bridge::BRIDGE_PORT))
+}
+
+pub fn codex_config(mcp: &Option<serde_json::Value>) -> serde_json::Value {
+    let servers = mcp.as_ref().and_then(|m| m.as_object()).into_iter().flatten();
+    servers
+        .filter_map(|(name, s)| {
+            let (from, to) = match s["url"].as_str() {
+                Some(url) if is_bridge(url) => return None,
+                Some(_) => ("headers", "http_headers"),
+                None => ("env", "env"),
+            };
+            s[from].as_object().filter(|values| !values.is_empty())?;
+            Some((format!("mcp_servers.{}.{to}", codex_key(name)), s[from].clone()))
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
 pub fn codex_overrides(mcp: &Option<serde_json::Value>) -> Vec<String> {
     let mut out = Vec::new();
     let Some(map) = mcp.as_ref().and_then(|m| m.as_object()) else { return out };
     for (name, s) in map {
-        let key: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+        let key = codex_key(name);
         if let Some(url) = s["url"].as_str() {
             out.push(format!("mcp_servers.{key}.url={}", toml_str(url)));
-            if url.starts_with(&format!("http://127.0.0.1:{}/", crate::bridge::BRIDGE_PORT)) {
+            if is_bridge(url) {
                 out.push(format!("mcp_servers.{key}.bearer_token_env_var={}", toml_str(BRIDGE_TOKEN_ENV)));
-            } else if let Some(headers) = s["headers"].as_object().filter(|h| !h.is_empty()) {
-                let pairs: Vec<String> = headers.iter().filter_map(|(k, v)| v.as_str().map(|v| format!("{}={}", toml_str(k), toml_str(v)))).collect();
-                out.push(format!("mcp_servers.{key}.http_headers={{{}}}", pairs.join(",")));
             }
             continue;
         }
@@ -410,10 +578,6 @@ pub fn codex_overrides(mcp: &Option<serde_json::Value>) -> Vec<String> {
         out.push(format!("mcp_servers.{key}.command={}", toml_str(command)));
         let args: Vec<String> = s["args"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).map(toml_str).collect()).unwrap_or_default();
         out.push(format!("mcp_servers.{key}.args=[{}]", args.join(",")));
-        if let Some(env) = s["env"].as_object().filter(|e| !e.is_empty()) {
-            let pairs: Vec<String> = env.iter().filter_map(|(k, v)| v.as_str().map(|v| format!("{}={}", toml_str(k), toml_str(v)))).collect();
-            out.push(format!("mcp_servers.{key}.env={{{}}}", pairs.join(",")));
-        }
     }
     out
 }
@@ -439,6 +603,31 @@ fn local_media_path(raw: &str, base: Option<&str>, media: Option<PathBuf>) -> Op
 #[cfg(test)]
 mod media_tests {
     use super::*;
+
+    #[test]
+    fn codex_gets_each_connector_its_own_headers_outside_the_command_line() {
+        let server = |token: &str| serde_json::json!({ "url": "https://example.com/mcp", "headers": { "Authorization": token } });
+        let mcp = Some(serde_json::json!({ "my-docs": server("placeholder one"), "my_docs": server("placeholder two") }));
+        assert!(!codex_overrides(&mcp).join("\n").contains("placeholder"));
+        assert_eq!(codex_config(&mcp), serde_json::json!({
+            "mcp_servers.my-docs.http_headers": { "Authorization": "placeholder one" },
+            "mcp_servers.my_docs.http_headers": { "Authorization": "placeholder two" },
+        }));
+    }
+
+    #[test]
+    fn codex_gets_connector_environment_outside_the_command_line() {
+        let mcp = Some(serde_json::json!({ "my docs": { "command": "docs", "args": ["serve"], "env": { "DOCS_KEY": "placeholder" } }, "plain": { "command": "plain" } }));
+        assert!(!codex_overrides(&mcp).join("\n").contains("placeholder"));
+        assert_eq!(codex_config(&mcp), serde_json::json!({ "mcp_servers.my_docs.env": { "DOCS_KEY": "placeholder" } }));
+    }
+
+    #[test]
+    fn control_port_listeners_are_read_with_their_user() {
+        let table = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 0100007F:2475 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 41\n   1: 00000000:2475 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 42\n   2: 0100007F:2475 0100007F:C350 01 00000000:00000000 00:00000000 00000000  1002        0 43\n";
+        assert_eq!(listener_users(table, 9333), vec![1000]);
+        assert!(listener_users(table, 9334).is_empty());
+    }
 
     #[test]
     fn local_previews_stay_in_the_chat_or_media_folder() {

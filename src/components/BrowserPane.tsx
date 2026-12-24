@@ -153,10 +153,9 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         streaming.current = target;
         imgRef.current.src = `data:image/jpeg;base64,${frame}`;
       };
-      invoke<number[]>("pane_stream", { target, width: view.clientWidth, height: view.clientHeight, scale: window.devicePixelRatio, frames })
-        .then(page => {
-          if (closed) return;
-          if (document.hidden) return void invoke("pane_stream_stop").catch(() => {});
+      invoke<[number, number[]]>("pane_stream", { target, width: view.clientWidth, height: view.clientHeight, scale: window.devicePixelRatio, frames })
+        .then(([id, page]) => {
+          if (closed || document.hidden) return void invoke("pane_stream_stop", { id }).catch(() => {});
           size.current = page;
         })
         .catch(() => {});
@@ -286,9 +285,16 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     mouseBusy.current = false;
     idle();
   };
+  const lastPress = useRef({ at: 0, x: 0, y: 0, clicks: 0 });
   const press = (kind: "down" | "up", e: React.PointerEvent) => {
     const p = point(e);
-    if (p && e.button === 0) void mouse(kind, p.x, p.y, Math.max(1, e.detail));
+    if (!p || e.button !== 0) return;
+    if (kind === "down") {
+      const last = lastPress.current;
+      const again = e.timeStamp - last.at < 500 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 5;
+      lastPress.current = { at: e.timeStamp, x: e.clientX, y: e.clientY, clicks: again ? last.clicks + 1 : 1 };
+    }
+    void mouse(kind, p.x, p.y, Math.max(1, lastPress.current.clicks));
   };
 
   const wheel = useRef<{ x: number; y: number; dy: number; target: string } | null>(null);
@@ -330,7 +336,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
       if (key === "l") addressRef.current?.focus();
       else if (key === "r") void act("pane_navigate", { action: "reload" });
       else if (key === "t") void createTab();
-      else if (shot?.target) void closeTab(shot.target);
+      else if (shot && shot.tabs.length > 1) void closeTab(shot.target);
       return;
     }
     if (e.metaKey || e.ctrlKey || (e.shiftKey && e.key === "Tab")) return;
