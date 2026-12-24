@@ -173,6 +173,8 @@ async fn codex_stays_open_only_while_idle() {
     assert_eq!(chat.kept().await, None, "a command that is still running");
     assert!(chat.turn("failed", "fail".into()).await.is_some());
     assert_eq!(chat.kept().await, None, "a failed turn");
+    let error = chat.turn("broken", "crash".into()).await.unwrap();
+    assert!(error.ends_with("Codex error output:\n2026-01-01 ERROR bad [config]"), "{error:?}");
 }
 
 #[test]

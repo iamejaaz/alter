@@ -202,6 +202,7 @@ async function agent(name, args) {
         return content[0].text;
       };
       const text = m.params.input[0].text;
+      if (text === "crash") return void process.stderr.write("\x1b[2m2026-01-01\x1b[0m \x1b[1;31mERROR\x1b[0m bad [config]\n\x1b[0m\n", () => process.exit(1));
       appendFileSync(history, '{"type":"task_started"}\n');
       ok({ turn: { id: turnId } });
       say({ method: "turn/started", params: { threadId, turn: { id: turnId } } });

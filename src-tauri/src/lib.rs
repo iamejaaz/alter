@@ -2285,11 +2285,25 @@ fn codex_setup_changes(cmd: &std::process::Command, bin: &std::path::Path, dir: 
         .collect()
 }
 
+fn without_colors(line: &str) -> String {
+    let mut text = String::new();
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c != '\u{1b}' {
+            text.push(c);
+        } else if chars.next() == Some('[') {
+            chars.find(|c| ('@'..='~').contains(c));
+        }
+    }
+    text
+}
+
 async fn last_errors(stderr: tokio::process::ChildStderr) -> String {
     use tokio::io::{AsyncBufReadExt, BufReader};
     let mut lines = BufReader::new(stderr).lines();
     let mut last = std::collections::VecDeque::new();
     while let Ok(Some(line)) = lines.next_line().await {
+        let line = without_colors(&line);
         if !line.trim().is_empty() {
             last.push_back(line.chars().take(300).collect::<String>());
             if last.len() > 5 {
