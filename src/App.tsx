@@ -2645,6 +2645,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     else controller.abort();
   };
 
+  const canSendTo = (id: string) => {
+    const target = settingsFor(id);
+    return isLocalAgentUrl(target.baseUrl) || !!((target.apiKey || isLoopbackEndpoint(target.baseUrl)) && target.model && target.baseUrl);
+  };
+  const heldForConnection = (item: Scheduled) => {
+    if ((item.peer ?? conversations.find((c) => c.id === item.convId)?.peer) || canSendTo(item.convId)) return false;
+    const notice = "This chat’s connection needs a key and a model. The scheduled message stays here until you fix it in Settings.";
+    if (convErrors[item.convId] !== notice) setConvError(item.convId, notice);
+    return true;
+  };
   // Auto-send queued messages once their conversation finishes generating.
   useEffect(() => {
     const unmonitored = conversations.find(c => c.queueHeld === "stopped" && !c.queue?.length && !watchedChats.has(c.id));
@@ -2665,8 +2675,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const pr = c.queue[0].autoFixPr;
       if (pr && !prMonitor.metas.some(p => p.key === pr && p.state === "OPEN")) return false;
       if (c.connectionId && !settings.connections?.some((conn) => conn.id === c.connectionId)) return false;
-      const target = settingsFor(c.id);
-      return isLocalAgentUrl(target.baseUrl) || !!((target.apiKey || isLoopbackEndpoint(target.baseUrl)) && target.model && target.baseUrl);
+      return canSendTo(c.id);
     });
     if (!ready?.queue?.length) return;
     const [next, ...rest] = ready.queue;
@@ -2790,6 +2799,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setScheduled(prev => prev.filter(x => x.id !== item.id));
   };
   const sendScheduledNow = (item: Scheduled) => {
+    if (heldForConnection(item)) return;
     firedRef.current.add(item.id);
     setScheduled((prev) => prev.filter((x) => x.id !== item.id));
     if (!validResume(item) || (item.resume && Date.now() - item.at > 86400000)) {
@@ -2819,6 +2829,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!item.resume && scheduled.some(x => x.convId === item.convId && x.resume && !stale.includes(x))) continue;
       if (item.editDraft !== undefined || resumePaused(item) || item.at > now || firedRef.current.has(item.id) || stale.includes(item)) continue;
       if (streamingIds.includes(item.convId) || picked.some((x) => x.convId === item.convId)) continue;
+      if (heldForConnection(item)) continue;
       picked.push(item);
     }
     if (!picked.length) return;
