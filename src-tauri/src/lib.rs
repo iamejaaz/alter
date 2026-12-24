@@ -3557,7 +3557,7 @@ fn claim_routine(
 }
 
 async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks: &mut RoutineChecks) {
-    let previous = std::mem::take(checks);
+    let mut previous = std::mem::take(checks);
     let Ok(state_path) = storage_file(dir.join("state.json")) else { return };
     let Ok(runs_path) = storage_file(dir.join("runs.json")) else { return };
     let state_raw = match std::fs::read_to_string(&state_path) {
@@ -3621,18 +3621,23 @@ async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks:
 
         let last = runs.get(id).copied().unwrap_or(0).max(r["since"].as_u64().unwrap_or(0));
         let since = previous.get(id).filter(|(schedule, _)| schedule == &r["schedule"]).map(|(_, at)| *at);
-        checks.insert(id.to_string(), (r["schedule"].clone(), now));
         if !routine_due(&r["schedule"], r["everyMinutes"].as_u64().unwrap_or(60), last, now, since) {
+            checks.insert(id.to_string(), (r["schedule"].clone(), now));
             continue;
         }
 
-        if !allowed() || std::fs::read_to_string(&state_path).ok().as_ref() != Some(&state_raw) {
+        if !allowed() {
             return;
         }
         let started_at = now_millis();
-        if claim_routine(&runs_path, &mut runs, id, started_at).is_err() {
+        if std::fs::read_to_string(&state_path).ok().as_ref() != Some(&state_raw)
+            || claim_routine(&runs_path, &mut runs, id, started_at).is_err()
+        {
+            previous.extend(checks.drain());
+            *checks = previous;
             return;
         }
+        checks.insert(id.to_string(), (r["schedule"].clone(), now));
         let (content, failed) = match complete(connection["alterProfile"].as_bool(), base_url.into(), api_key.into(), model.into(), system.clone(), prompt.into(), Some((r["mode"].as_str().unwrap_or("ask"), r["folder"].as_str().unwrap_or("")))).await {
             Ok(text) if !text.trim().is_empty() => (text, false),
             Ok(_) => ("The model returned an empty answer.".to_string(), true),
