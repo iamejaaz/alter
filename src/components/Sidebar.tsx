@@ -24,7 +24,8 @@ interface Props {
   onSelect: (id: string) => void;
   onNewIn?: (projectId: string | null, folder?: string) => void;
   onDelete: (id: string) => void;
-  onArchive: (id: string, on: boolean) => void;
+  onArchive: (id: string, on: boolean) => Promise<boolean>;
+  renaming?: { id: string };
   onRename: (id: string, title: string) => void;
   onSnooze: (id: string, until?: number) => void;
   onTogglePin: (id: string) => void;
@@ -96,6 +97,7 @@ export default function Sidebar({
   onNewIn,
   onDelete,
   onArchive,
+  renaming,
   onRename,
   onSnooze,
   onTogglePin,
@@ -295,6 +297,12 @@ export default function Sidebar({
       navRef.current?.querySelector(`[data-chat="${activeId}"]`)?.scrollIntoView({ block: "nearest" }));
     return () => cancelAnimationFrame(frame);
   }, [activeId, hidden]);
+  useEffect(() => {
+    const section = renaming && chatSections.find((s) => s.items.some((c) => c.id === renaming.id));
+    if (!section) return;
+    if (isFolded(section.key)) toggleGroup(section.key);
+    startRename(section.items.find((c) => c.id === renaming.id)!);
+  }, [renaming]);
   // Every routine shows, even with no run yet, so the sidebar is the routine list.
   const labels = routineLabels(routines);
   const routineRows = routines.map((r) => ({ routine: r, runs: runsByRoutine.get(r.id) ?? [] }));
@@ -521,16 +529,14 @@ export default function Sidebar({
                   <button
                     onClick={async (e) => {
                       if (c.archived) {
-                        onArchive(c.id, false);
+                        void onArchive(c.id, false);
                         return closeMenu(c.id, e);
                       }
                       const mouse = e.detail > 0;
                       setMenu(null);
                       trigger.current?.focus();
-                      if ((needsInput(c) || streamingIds.includes(c.id)) && !(await confirmDialog(`Archive "${c.title}"? It is still working and will be stopped.`, { confirmLabel: "Stop and archive" }))) return;
                       const next = nextChat(c.id);
-                      onArchive(c.id, true);
-                      if (c.id !== activeId) focusChat(next, mouse);
+                      if (await onArchive(c.id, true) && c.id !== activeId) focusChat(next, mouse);
                     }}
                     className={`${menuItem} text-[var(--txt)]`}
                   >

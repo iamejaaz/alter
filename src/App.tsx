@@ -1219,7 +1219,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const mod = IS_MAC ? e.metaKey : e.ctrlKey;
       if (mod && e.key === "p") {
         e.preventDefault();
-        showCommands(true);
+        if (showPalette && quickSwitch) setShowPalette(false);
+        else showCommands(true);
       }
       if (mod && e.key === "f" && view === "chat" && activeId && !showPalette) {
         e.preventDefault();
@@ -2655,12 +2656,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const stop = () => { if (activeId) stopChat(activeId); };
-  const archiveChat = (id: string, on: boolean) => {
+  const archiveChat = async (id: string, on: boolean) => {
     if (on && (streamingIds.includes(id) || asks[id]?.length)) {
+      const title = conversations.find(c => c.id === id)?.title;
+      if (!(await confirmDialog(`Archive "${title}"? It is still working and will be stopped.`, { confirmLabel: "Stop and archive" }))) return false;
       archiving.current.add(id);
       stopChat(id);
     } else updateConversation(id, c => ({ ...c, archived: on || undefined, unread: false, snoozedUntil: undefined }));
     if (on && id === activeId) startChat();
+    return true;
+  };
+  const deleteActive = async () => {
+    if (active && (await confirmDialog(`Delete "${active.title}"?${streamingIds.includes(active.id) ? " It is still working and will be stopped." : ""} This can't be undone.`, { destructive: true, confirmLabel: "Delete" }))) deleteConversation(active.id);
   };
   const partner = active?.bridge && conversations.find(c => c.id === active.bridge?.other &&
     c.id !== active.id && c.bridge?.other === active.id && c.bridge.room === active.bridge.room);
@@ -3514,9 +3521,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     {
       cmd: "/delete",
       desc: "Delete this chat",
-      run: async () => {
-        if (active && (await confirmDialog(`Delete "${active.title}"? This can't be undone.`))) deleteConversation(active.id);
-      },
+      run: deleteActive,
     },
     { cmd: "/bridge", desc: "Start two chats with Codex leading and Claude reviewing", run: () => setInput("/bridge ") },
     { cmd: "/handoff", desc: "Hand a task to a background chat (task only)", run: () => setInput("/handoff ") },
@@ -3821,6 +3826,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const nextWaiting = active && asks[active.id]?.length === 1
     ? conversations.find(c => c.id !== active.id && !c.snoozedUntil && asks[c.id]?.length)
     : undefined;
+  const [renaming, setRenaming] = useState<{ id: string }>();
   const waitingChats = conversations.filter(c => c.id !== activeId && !c.snoozedUntil && asks[c.id]?.length).length;
   const paletteCommands: Command[] = !showPalette ? [] : quickSwitch ? conversations.map((c) => {
     const recent = recentChats.current.indexOf(c.id);
@@ -3844,10 +3850,26 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "extension", label: "Browser extension", section: "Actions", run: () => openSettings("extension") },
     { id: "routines", label: "Open routines", section: "Actions", run: () => openSettings("routines") },
     { id: "skills", label: "Open skills", section: "Actions", run: () => openSettings("skills") },
+    { id: "memory", label: "Open memory", section: "Actions", run: () => openSettings("memory") },
+    { id: "usage", label: "Usage", section: "Actions", run: () => setShowUsage("all") },
     { id: "projects", label: "Manage projects", section: "Actions", run: () => openProjectSettings() },
+    { id: "new-project", label: "New project", section: "Actions", run: () => newProject() },
     { id: "folder", label: "Attach a working folder", section: "Actions", run: () => void chooseFolder() },
     { id: "connections", label: "Open connections", section: "Actions", run: () => openSettings("connections") },
     { id: "plugins", label: "Open plugins", section: "Actions", run: () => openSettings("plugins") },
+    ...(active && view === "chat"
+      ? [
+          { id: "pin", label: active.pinned ? "Unpin chat" : "Pin chat", section: "Actions", run: () => updateConversation(active.id, (c) => ({ ...c, pinned: !c.pinned })) },
+          ...(active.routineId ? [] : [
+            { id: "rename", label: "Rename chat", section: "Actions", run: () => {
+              if (hideSidebar) toggleSidebar();
+              setRenaming({ id: active.id });
+            } },
+            { id: "archive", label: active.archived ? "Unarchive chat" : "Archive chat", section: "Actions", run: () => void archiveChat(active.id, !active.archived) },
+          ]),
+          { id: "delete", label: "Delete chat…", section: "Actions", run: () => void deleteActive() },
+        ]
+      : []),
     ...(active
       ? [
           { id: "companion", label: "Follow chat on another device…", section: "Actions", run: () => setSharing(active.id) },
@@ -3931,6 +3953,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         onNewIn={newChatIn}
         onDelete={deleteConversation}
         onArchive={archiveChat}
+        renaming={renaming}
         onRename={(id, title) => updateConversation(id, (c) => ({ ...c, title, titled: true }))}
         onSnooze={(id, until) => {
           if (until) asks[id]?.forEach(ask => snoozedAsks.current.add(ask));

@@ -1150,7 +1150,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
 
             {tab === "projects" && (
               <div>
-                <ProjectsEditor projects={projects} onChange={onProjectsChange} initialSelectedId={projectsInitialId} onNewChat={onNewChat} />
+                <ProjectsEditor key={projectsInitialId} projects={projects} onChange={onProjectsChange} initialSelectedId={projectsInitialId} onNewChat={onNewChat} />
         </div>
             )}
 
