@@ -161,6 +161,12 @@ test("search_chat shows a changed value even when the old one fills a log", () =
   assert.doesNotMatch(found, /Which signer/);
 });
 
+test("search_chat shows each different value of similar lines", () => {
+  const ask = (query, ...outputs) => searchChat([user("Go"), ...outputs.map(o => step(o)), user("?")], query);
+  assert.match(ask("first p95 latency", "p95 latency: 812 ms", "CREATE INDEX", "p95 latency: 341 ms"), /step 1.* 812 ms\n.*step 3.* 341 ms/);
+  assert.match(ask("node port", "node1 port 8101\nnode2 port 8207\nnode3 port 8333"), /8101\n.*8207\n.*8333/);
+});
+
 test("the exact facts of a summary are read from any form of the heading", () => {
   for (const heading of ["Exact facts:", "**Exact facts:**", "- **Exact facts:**", "### 5. Exact facts", "## Exact facts (new):"])
     assert.deepEqual(splitFacts(`- goal\n\n${heading}\n- port 1\n- id 2`), { prose: "- goal", facts: ["port 1", "id 2"] }, heading);

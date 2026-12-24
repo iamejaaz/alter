@@ -377,6 +377,8 @@ const staleNote = "These lines are in step order, and the oldest ones may be out
 
 const shapeOf = (line: string) => line.trim().replace(/\w*\d\w*/g, "0");
 
+const untimed = (line: string) => line.trim().replace(/^\W*(?:\d{4}-\d\d-\d\d(?:T[\d:.,]+Z?)?\s+)?(?:\d{1,2}:\d\d?[\d:.,]*Z?\s+)?/, "");
+
 export function searchChat(messages: Message[], query: string): string {
   const terms = [...new Set(`${query} ${query.replace(/([a-z\d])([A-Z])/g, "$1 $2")}`.toLowerCase().match(/[\p{L}\p{M}\p{N}_.-]{2,}/gu)?.flatMap(term => [...term.matchAll(/(?=([\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]{2}))/gu)].map(pair => pair[1]).concat(term)))];
   const asked = messages.map(m => m.role).lastIndexOf("user");
@@ -405,8 +407,18 @@ export function searchChat(messages: Message[], query: string): string {
   const steps = new Set<number>();
   const later = distinct.filter(([l]) => l.step > ranked[0].step).sort((a, b) => b[0].score / b.length - a[0].score / a.length)
     .filter(([l]) => !steps.has(l.step) && steps.add(l.step));
-  const found = [...new Set([...distinct.slice(0, 12), ...later.slice(0, 8)])].sort(([a], [b]) => a.step - b.step);
-  const shown = found.map(([{ step, from, line }, ...others]) => `[step ${step}, ${from}${others.length ? `, ${others.length} similar lines left out` : ""}] ${line.trim()}`);
+  const found = [...new Set([...distinct.slice(0, 12), ...later.slice(0, 8)])];
+  const others = found.flatMap(group => {
+    const [newest, oldest] = [group[0], group[group.length - 1]];
+    return [...new Map(group.map(l => [untimed(l.line), l])).values()].filter(l => untimed(l.line) !== untimed(newest.line))
+      .map(l => ({ l, first: l === oldest, score: l === oldest ? newest.score : l.score }));
+  }).sort((a, b) => b.score - a.score || Number(b.first) - Number(a.first) || b.l.step - a.l.step);
+  const extra = new Set(others.slice(0, 16).map(o => o.l));
+  const shown = found.flatMap(group => {
+    const lines = group.filter((l, i) => !i || extra.has(l));
+    const left = group.length - lines.length;
+    return lines.map((l, i) => ({ ...l, note: !i && left ? `, ${left} similar lines left out` : "" }));
+  }).reverse().sort((a, b) => a.step - b.step).map(({ step, from, line, note }) => `[step ${step}, ${from}${note}] ${line.trim()}`);
   return shown.length ? [...shown, staleNote].join("\n") : "Nothing in this chat matches. Try other words.";
 }
 
