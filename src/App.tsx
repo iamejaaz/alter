@@ -2521,10 +2521,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const older = payload.slice(0, cut);
         if (older.slice(1).some(m => !asked.includes(m))) {
           progress("Compacting context");
+          const request: Message[] = [...shorten(older, limit), { role: "user", content: SUMMARY_PROMPT + " Do not call tools." }];
+          sent = textSize(request);
+          const write = (tools: boolean) => streamChat(activeSettings, request, () => {}, streamController.signal, tools, convId).then(r => r.content.trim(), e => {
+            const message = e instanceof Error ? e.message : String(e);
+            if (streamController.signal.aborted || (tooLong.test(message) ? shrinks < 3 : attempt < 5 && isRetryable(message))) throw e;
+            return "";
+          });
+          const written = await write(useTools) || useTools && await write(false);
           const conv = convsRef.current.find(c => c.id === convId)!;
-          const written = await streamChat(activeSettings, [...shorten(older, limit), { role: "user", content: SUMMARY_PROMPT + " Do not call tools." }],
-            () => {}, streamController.signal, useTools, convId).then(r => r.content.trim(), () => "");
-          if (streamController.signal.aborted) throw new DOMException("Stopped", "AbortError");
           const summary = summaryMessage(written || transcriptOf(withoutTaskState(conv.messages.slice(0, -1)), limit / 8), taskState(conv));
           const first = payload[cut]?.tool_calls?.[0].id;
           payload.splice(1, cut - 1, ...buildHistory([summary], useTools), ...older.filter(m => asked.includes(m)));
@@ -2579,7 +2584,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             break;
           }
           const message = e instanceof Error ? e.message : String(e);
-          if (tooLong.test(message) && !roundPartial && !streamController.signal.aborted && shrinks++ < 3) {
+          if (tooLong.test(message) && !roundPartial && !streamController.signal.aborted && shrinks++ < 4) {
             windowTokens = 0.9 * (sent + toolsSize) / perToken;
             continue;
           }
