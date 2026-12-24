@@ -109,10 +109,13 @@ async function shareTab(tabId) {
   pollTabs();
 }
 
-async function pickTab(args, anySite) {
+async function pickTab(args, { anySite, act } = {}) {
   const tabs = await alterTabs();
-  const want = args.tab ?? lastTab;
-  const tab = tabs.find((t) => t.id === want) || tabs.find((t) => t.active) || tabs[0];
+  const want = args.tab != null ? Number(args.tab) : lastTab;
+  let tab = tabs.find((t) => t.id === want);
+  if (!tab && args.tab != null) throw new Error(`Tab ${args.tab} is closed or no longer shared with Alter. Call tabs_list.`);
+  if (!tab && act && tabs.length) throw new Error("The tab you used last is closed or no longer shared with Alter. Call tabs_list, read the page you want, then try again with its tab id.");
+  tab = tab || tabs.find((t) => t.active) || tabs[0];
   if (!tab) throw new Error("No tab is shared with Alter yet. Use tab_open with a URL, or ask the user to click the Alter extension button on a tab and choose \"Let Alter use this tab\".");
   if (!anySite) await requireSite(tab.url);
   lastTab = tab.id;
@@ -260,7 +263,7 @@ const TOOLS = {
   async navigate(args) {
     const step = args.url === "back" || args.url === "forward";
     if (!step) await requireSite(args.url);
-    const tabId = await pickTab(args, !step);
+    const tabId = await pickTab(args, { anySite: !step, act: true });
     if (args.url === "back") await chrome.tabs.goBack(tabId);
     else if (args.url === "forward") await chrome.tabs.goForward(tabId);
     else await chrome.tabs.update(tabId, { url: args.url });
@@ -271,14 +274,14 @@ const TOOLS = {
     return snapshot(await pickTab(args));
   },
   async click(args) {
-    const tabId = await pickTab(args);
+    const tabId = await pickTab(args, { act: true });
     const p = await center(tabId, nodeFor(tabId, args.ref));
     await mouseClick(tabId, p.x, p.y);
     await sleep(500);
     return after(tabId, `Clicked [${args.ref}].`);
   },
   async type(args) {
-    const tabId = await pickTab(args);
+    const tabId = await pickTab(args, { act: true });
     if (args.ref != null) {
       const id = nodeFor(tabId, args.ref);
       if (args.clear) await clearField(tabId, id);
@@ -296,7 +299,7 @@ const TOOLS = {
     return { text: "Typed." };
   },
   async press_key(args) {
-    const tabId = await pickTab(args);
+    const tabId = await pickTab(args, { act: true });
     await pressKey(tabId, String(args.key || ""));
     await sleep(400);
     return after(tabId, `Pressed ${args.key}.`);
