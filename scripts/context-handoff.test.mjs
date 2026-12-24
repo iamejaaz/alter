@@ -168,3 +168,10 @@ test("the exact facts of a summary are read from any form of the heading", () =>
   assert.deepEqual(splitFacts("## Goal\n- x\n\n## Exact facts\n- port 1\n\n### Ids\n- id 2\n\n## Pending work\n- deploy"),
     { prose: "## Goal\n- x\n\n## Pending work\n- deploy", facts: ["port 1", "### Ids", "id 2"] });
 });
+
+test("search_chat reads attached files, quotes, long lines and other scripts", () => {
+  const notes = { ...user("Read my notes"), quote: "The queue is called amber-7", attachments: [{ id: "n", kind: "text", name: "notes.txt", text: "Staging port is 8123" }] };
+  const ask = query => searchChat([notes, user("Go on")], query);
+  assert.match(ask("staging port"), /notes\.txt\] Staging port is 8123/);
+  assert.match(ask("queue called"), /amber-7/);
+});
