@@ -500,7 +500,7 @@ pub fn base64_encode(bytes: &[u8]) -> String {
 
 fn valid_pr(repo: &str, num: &str) -> bool {
     let name = |s: &str, extra: &[u8]| !s.starts_with('-') && !matches!(s, "" | "." | "..") && s.bytes().all(|b| b.is_ascii_alphanumeric() || extra.contains(&b));
-    !num.is_empty() && num.len() < 10 && num.bytes().all(|b| b.is_ascii_digit()) && repo.split_once('/').is_some_and(|(owner, repo)| name(owner, b"-") && name(repo, b"-._"))
+    !num.is_empty() && num.len() < 10 && num.bytes().all(|b| b.is_ascii_digit()) && repo.split_once('/').is_some_and(|(owner, repo)| name(owner, b"-_") && name(repo, b"-._"))
 }
 
 fn bad_pr() -> (u16, String) {
@@ -1452,7 +1452,7 @@ mod bridge_file_tests {
 
     #[test]
     fn pull_request_references_name_a_github_repository() {
-        assert!(valid_pr("frappe/frappe", "123") && valid_pr("some-org/.github", "7"));
+        assert!(valid_pr("frappe/frappe", "123") && valid_pr("some-org/.github", "7") && valid_pr("octocat_acme/repo", "1"));
         for (repo, num) in [("git@example.com:x/y", "1"), ("frappe/frappe", "1; ls"), ("-R/x", "1"), ("https://example.com/x/y", "1"), ("frappe", "1"), ("a/b/c", "1"), ("frappe/..", "1")] {
             assert!(!valid_pr(repo, num), "{repo} {num}");
         }
