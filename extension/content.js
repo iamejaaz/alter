@@ -752,6 +752,7 @@ function streamAgent(el, params) {
       connectionId: params.connectionId,
       model: params.model,
       label: params.label || "review",
+      head: (session && session.head) || "",
     });
   return pollRun(el, runId, {
     label: params.label,
@@ -791,7 +792,9 @@ async function reconnectIfActive() {
   }
   openPanel();
   const isIssue = !!issueParts();
-  session = { parts, connectionId: rec.connectionId, model: rec.model, diff: "", note: "", review: "", draft: "", transcript: [], kind: isIssue ? "issue" : "pr", issue: isIssue ? `${location.origin}/${parts.owner}/${parts.repo}/issues/${parts.num}` : "" };
+  const isReview = !rec.label || rec.label === "review";
+  const saved = isIssue || isReview ? null : await savedReview(key);
+  session = { parts, head: rec.head || (saved && saved.head) || "", connectionId: rec.connectionId, model: rec.model, diff: "", note: "", review: saved ? saved.review : "", draft: "", transcript: [], kind: isIssue ? "issue" : "pr", issue: isIssue ? `${location.origin}/${parts.owner}/${parts.repo}/issues/${parts.num}` : "" };
   if (isIssue) document.querySelector("#alter-panel-title").textContent = "Alter — Fix issue";
   clearBody();
   const note = document.createElement("div");
@@ -801,15 +804,20 @@ async function reconnectIfActive() {
   renderFooter();
   const block = appendBlock("assistant");
   const a = await queue.exclusive(() => pollRun(block, rec.runId, { label: rec.label }));
+  if (!session) return;
   if (rec.label === "draft") {
     session.draft = a;
     renderPostPreview(a);
-  } else {
+  } else if (session.kind === "issue") {
     session.review = a;
-    if (session.kind === "issue") {
-      session.transcript.push({ q: rec.label || "Prepare fix", a });
-      session.fixPrepared = rec.label !== "Push & open PR" && !!a;
-    }
+    session.transcript.push({ q: rec.label || "Prepare fix", a });
+    session.fixPrepared = rec.label !== "Push & open PR" && !!a;
+    renderFooter();
+  } else if (isReview) {
+    await reviewDone(a);
+  } else {
+    session.transcript.push({ q: rec.label, a });
+    if (rec.label === "Fix PR") session.fixPrepared = /Commit:\s*`?[0-9a-f]{7,40}/i.test(a || "");
     renderFooter();
   }
 }

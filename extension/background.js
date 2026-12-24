@@ -504,7 +504,7 @@ async function autoReviewTick() {
     });
     if (!s.ok) continue;
     await patchStore("pr_active_runs", (s) => {
-      s[key] = { key, runId, connectionId, model: claudeModel || undefined, label: "review" };
+      s[key] = { key, runId, connectionId, model: claudeModel || undefined, label: "review", head: chk.body.head || "" };
     });
     await patchStore(AUTO_STORE, (s) => {
       s[key] = { runId, url: pr.url, title: pr.title, ts: Date.now(), updated: Date.parse(pr.updated), lastRequest: chk.body.lastRequest, head: chk.body.head || "", trusted: !!chk.body.authorTrusted, notified: false };
