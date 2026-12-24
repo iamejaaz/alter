@@ -35,7 +35,7 @@ export default function MediaStrip({ text, base, onPreview }: { text: string; ba
     <div className="mt-2 flex flex-wrap gap-2">
       {items.map((it) => {
         const src = convertFileSrc(it.path);
-        const name = it.path.split("/").pop();
+        const name = it.path.split(/[\\/]/).pop();
         return (
           <figure key={it.path} className={`relative overflow-hidden rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] ${it.kind === "image" ? "max-w-[min(100%,322px)]" : "max-w-[min(100%,422px)]"}`}>
             {it.kind === "image" ? (

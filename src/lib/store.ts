@@ -25,6 +25,8 @@ export interface Message {
   localUsage?: { session: string; model: string; used: number; capacity: number };
   role: "user" | "assistant" | "system" | "tool";
   content: string;
+  prompt?: string;
+  mode?: "ask";
   tool_calls?: ToolCall[];
   tool_call_id?: string;
   toolResults?: { id: string; name: string; output: string }[];
@@ -54,7 +56,7 @@ export interface Conversation {
   bridge?: { room: string; other: string };
   followUps?: { id: string; runId: string; text: string; quote?: string; createdAt: number; uncertain?: boolean }[];
   queueHeld?: "limit" | "stopped";
-  queue?: { autoFixPr?: string; text: string; quote?: string; display?: string; attachments?: Attachment[] }[];
+  queue?: { autoFixPr?: string; text: string; quote?: string; display?: string; attachments?: Attachment[]; mode?: "ask" }[];
   id: string;
   title: string;
   messages: Message[];
@@ -82,6 +84,7 @@ export interface Conversation {
   plan?: PlanItem[];
   lastAt?: number;
   handoffDone?: boolean;
+  titled?: boolean;
   muted?: boolean;
   peer?: { pid: number; routeId?: string; name: string; auto?: boolean; left?: number; sentAt?: number }; // the local session this chat is paired with, picked with @
 }

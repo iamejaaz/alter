@@ -39,7 +39,7 @@ function Preview({ server, convId, refresh }: { server: Server; convId: string; 
     <li className="p-2">
       <div className="flex items-center gap-2">
         <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
-        <span title={cwd} className="min-w-0 flex-1 truncate text-[length:var(--type-ui)] leading-5 font-medium">{cwd.split("/").pop() || "Local server"}</span>
+        <span title={cwd} className="min-w-0 flex-1 truncate text-[length:var(--type-ui)] leading-5 font-medium">{cwd.split(/[\\/]/).filter(Boolean).pop() || "Local server"}</span>
         <button className="rounded-md px-1.5 py-1 hover:bg-[var(--panel-2)]" onClick={() =>
           void invoke("open_external", { url }).catch(() => setError("Couldn’t open the preview."))}>Open</button>
         <button className="rounded-md px-1.5 py-1 hover:bg-[var(--panel-2)] disabled:opacity-50" disabled={busy} onClick={stop}>Stop</button>

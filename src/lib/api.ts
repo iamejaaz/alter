@@ -531,7 +531,7 @@ function toolLabel(name: string, input: Record<string, unknown>, cwd: string | n
     const t = String(v ?? "").replace(/\s+/g, " ").trim();
     return t.length > n ? t.slice(0, n) + "…" : t;
   };
-  const path = (p: unknown) => clip(String(p ?? "").split("/").slice(-2).join("/"), 48);
+  const path = (p: unknown) => clip(String(p ?? "").split(/[\\/]/).slice(-2).join("/"), 48);
   switch (name) {
     case "Bash":
       return "Bash: " + compactCommand(String(input.command ?? ""), cwd);
@@ -617,7 +617,7 @@ const codexLabel = (item: Record<string, unknown>, cwd: string | null): string |
     case "fileChange":
       return (
         codexChanges(item)
-          .map((c) => `${c.kind === "add" ? "Write" : c.kind === "delete" ? "Delete" : "Edit"} ${c.path.split("/").slice(-2).join("/")}`)
+          .map((c) => `${c.kind === "add" ? "Write" : c.kind === "delete" ? "Delete" : "Edit"} ${c.path.split(/[\\/]/).slice(-2).join("/")}`)
           .join("\n") || "Edit files"
       );
     case "mcpToolCall":

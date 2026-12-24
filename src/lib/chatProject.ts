@@ -1,9 +1,11 @@
 import type { Conversation, Project } from "./store";
 
+export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? "";
+
 export function projectLabel(project: Project, projects: Project[]) {
   const twins = projects.filter(p => p.name.trim().toLowerCase() === project.name.trim().toLowerCase());
   if (twins.length < 2) return project.name;
-  const base = (folder?: string) => folder?.split(/[\\/]/).filter(Boolean).pop();
+  const base = (folder?: string) => (folder && baseName(folder)) || undefined;
   const sameFolder = twins.filter(p => p.folder === project.folder);
   const usePath = twins.some(p => p.id !== project.id && base(p.folder) === base(project.folder));
   const folder = (usePath ? project.folder : base(project.folder)) || "No folder";

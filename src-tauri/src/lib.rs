@@ -1105,9 +1105,9 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
                         "api", "graphql", "-F", &format!("o={owner}"), "-F", &format!("r={name}"),
                         "-F", &format!("n={num}"), "-f",
                         "query=query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ pullRequest(number:$n){
-                          comments(last:100){nodes{id updatedAt viewerDidAuthor}}
-                          reviews(last:100){nodes{id updatedAt viewerDidAuthor state bodyText}}
-                          reviewThreads(last:100){nodes{isResolved isOutdated comments(last:1){nodes{id updatedAt viewerDidAuthor}}}}
+                          comments(last:100){nodes{id updatedAt viewerDidAuthor authorAssociation}}
+                          reviews(last:100){nodes{id updatedAt viewerDidAuthor authorAssociation state bodyText}}
+                          reviewThreads(last:100){nodes{isResolved isOutdated comments(last:1){nodes{id updatedAt viewerDidAuthor authorAssociation}}}}
                         } } }",
                     ]), bridge::CLI_SECS)
                 {
@@ -1116,7 +1116,8 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
                             let pr = &result["data"]["repository"]["pullRequest"];
                             feedback_ok = pr.is_object() && result["errors"].is_null();
                             let mut record = |c: &serde_json::Value| {
-                                if c["viewerDidAuthor"] == false && c["id"].is_string() {
+                                let trusted = matches!(c["authorAssociation"].as_str(), Some("OWNER" | "MEMBER" | "COLLABORATOR"));
+                                if trusted && c["viewerDidAuthor"] == false && c["id"].is_string() {
                                     events.push(format!("{}:{}", c["id"], c["updatedAt"]));
                                 }
                             };
@@ -4728,6 +4729,7 @@ pub fn run() {
             agent_browser::agent_browser_status,
             tab_control::tab_control_mcp,
             tab_control::tab_control_status,
+            tab_control::tab_control_enabled,
             agent_browser::agent_browser_mcp
         ])
         .setup(|app| {

@@ -276,7 +276,7 @@ The built-in [Alter Bridge](https://github.com/iamejaaz/alter-bridge) gives each
 
 ## Handoff and sessions
 
-- `/handoff <task>` starts a background chat that does the task and reports back into the current chat with a card. `/handoff-full` includes the recent conversation. If the task fails, select **Handoff failed** in the original chat to review the error and retry.
+- `/handoff <task>` starts a background chat that does the task and reports back into the current chat with a card. `/handoff-full` includes the recent conversation. If the task fails, select **Handoff failed** in the original chat to review the error and retry. The card updates when the retry or an automatic retry after a usage limit finishes.
 - `@` lists running Claude Code sessions on this computer. Picking one pairs the chat with it: what you type goes to that session and its replies land here. A pairing belongs to that one session. When it closes, pick a running session with `@` again. **Auto reply** lets this chat's model answer the session on its own, capped at 20 turns. Auto reply uses the chat’s selected connection in Chat only mode. Local agents keep their existing session context, so enable it only for a session you trust. Unpairing stops pending replies from going to that session. Direct exchanges stay out of ordinary HTTP model requests and summaries.
 - On Windows, choose a session by its name, folder and process ID. Only native sessions with an available messaging pipe and authentication key appear. Messages support text only. **Sent** means Alter wrote to the pipe. **Delivered** or **Read** appears when the selected session confirms it. If that session closes or changes, choose it again with `@`.
 
@@ -319,11 +319,11 @@ Settings, Connectors. MCP servers that give Claude Code and Codex chats extra to
 
 ## Attachments and artifacts
 
-Alter reads up to 200,000 characters per text file and up to the first 50 pages of a PDF. A label on the attachment tells you when Alter will send only part of a file. For a long log, attach a shorter file containing the lines you want to discuss. A reply keeps its quote even when you attach a file without typing or retry a failed message.
+Alter reads up to 200,000 characters per text file and up to the first 50 pages of a PDF. A PDF can be up to 50 MB. A label on the attachment tells you when Alter will send only part of a file. A text file that is not UTF-8 or UTF-16 is read as Windows-1252, and the label says so. A UTF-8 file with a few damaged characters is still read as UTF-8. For a long log, attach a shorter file containing the lines you want to discuss. A reply keeps its quote even when you attach a file without typing or retry a failed message.
 
 Choose **+** and **Attach images or files**, paste, or drag files from Finder or another app onto the chat. A dashed "Drop to attach" frame shows while you drag. The window setting `dragDropEnabled: false` in `src-tauri/tauri.conf.json` is what lets the page receive those drops; turning it back on breaks drag and drop.
 
-Images are saved to disk under the app data folder, PDFs and text files are read in. HTML and SVG the model produces open in the artifact side panel.
+Images can be PNG, JPEG, WebP or GIF, and an SVG is attached as text. Images are saved to disk under the app data folder, PDFs and text files are read in. HTML and SVG the model produces open in the artifact side panel.
 
 ## Media in replies
 
@@ -346,7 +346,7 @@ Each row shows the repository, PR number and title. Click the title to open GitH
 
 Click **×** to hide a pull request immediately in this chat. The remaining rows and count update even while GitHub is loading. The pull request stays open on GitHub if it was open before. **Show hidden** under the list brings hidden pull requests back.
 
-**Auto-fix CI & address comments** watches an open PR in the chat where you enabled it. Turning off Auto-fix, hiding the PR or closing it cancels pending fixes. Work that has already started continues. Alter checks again 45 seconds after each poll while the app is running, even if you switch chats. It looks for failed checks, review requests for changes, new discussion comments and replies on unresolved threads. It ignores your own comments. Each poll reads up to the latest 100 discussions, reviews and threads per PR. If several chats share an older watch, select **Use this chat for Auto-fix** to choose where fixes run.
+**Auto-fix CI & address comments** watches an open PR in the chat where you enabled it. Turning off Auto-fix, hiding the PR or closing it cancels pending fixes. Work that has already started continues. Alter checks again 45 seconds after each poll while the app is running, even if you switch chats. It looks for failed checks, review requests for changes, new discussion comments and replies on unresolved threads. It ignores your own comments, and it acts only on comments from owners, members and collaborators of the repository. After 3 fix passes on one PR, Auto-fix turns itself off. Turn it on again to continue. Each poll reads up to the latest 100 discussions, reviews and threads per PR. If several chats share an older watch, select **Use this chat for Auto-fix** to choose where fixes run.
 
 Pressing **Stop** pauses Auto-fix in that chat even if the queue is empty. Alter still collects feedback. Select **Resume Auto-fix** or, if work is waiting, **Resume queue**.
 

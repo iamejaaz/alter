@@ -30,7 +30,11 @@ interface Watch {
   autoArchive?: boolean;
   chatId?: string;
   handled?: string[];
+  passes?: number;
+  stopped?: boolean;
 }
+
+const MAX_PASSES = 3;
 
 const CI_DOT: Record<string, string> = {
   passing: "bg-green-500",
@@ -115,8 +119,13 @@ export function usePrMonitor(
           if (!owner || !w.autoFix) continue;
           const seen = new Set(w.handled);
           if (!p.events?.some(event => !seen.has(event))) continue;
+          const handled = [...new Set([...seen, ...p.events])].slice(-600);
+          if ((w.passes ?? 0) >= MAX_PASSES) {
+            setFlag(p.key, { autoFix: false, stopped: true, passes: 0 });
+            continue;
+          }
           current.enqueue(owner, p);
-          setFlag(p.key, { chatId: owner, handled: [...new Set([...seen, ...p.events])].slice(-600) });
+          setFlag(p.key, { chatId: owner, handled });
         }
       }
       if (live && refs.length) timer = window.setTimeout(poll, 45000);
@@ -256,6 +265,7 @@ export default function PrChips({
                     Use this chat for Auto-fix
                   </button>
                 )}
+                {w.stopped && !w.autoFix && <p className="px-2 text-xs text-[var(--warn)]">Auto-fix stopped after {MAX_PASSES} passes. Turn it on again to continue.</p>}
                 {p.feedbackOk === false && <p className="px-2 text-xs text-[var(--warn)]">Couldn’t load comments. Retrying automatically.</p>}
                 {chatId && p.threads > 0 && (
                   <button
@@ -288,7 +298,7 @@ export default function PrChips({
                       checked={!!w[flag]}
                       onChange={(e) => {
                         setFlag(p.key, flag === "autoFix"
-                          ? { autoFix: e.target.checked, chatId: chatId ?? undefined }
+                          ? { autoFix: e.target.checked, chatId: chatId ?? undefined, passes: 0, stopped: false }
                           : { [flag]: e.target.checked });
                         // GitHub owns the merge queue: turning the toggle on hands
                         // it the PR, so Alter never polls to merge.
