@@ -2069,6 +2069,7 @@ async fn run_codex<R: tauri::Runtime>(
 
         let mut turn_id: Option<String> = None;
         let mut last_signal: Option<(&str, std::time::Instant)> = None;
+        let mut compaction = task_state::CodexCompaction::default();
         let mut interrupt_sent: Option<std::time::Instant> = None;
         let requested_at = std::time::Instant::now();
         loop {
@@ -2166,17 +2167,16 @@ async fn run_codex<R: tauri::Runtime>(
             if method.starts_with("mcpServer/") || (method.starts_with("account/") && method != "account/rateLimits/updated") {
                 continue;
             }
-            let compacted = if compact { method == "turn/completed" && v["params"]["turn"]["status"] == "completed" } else { task_state::codex_compacting(&v, &thread_id) };
-            if compacted && interrupt_sent.is_none() && !stop.stopped() {
+            if method == "turn/completed" {
+                follow_ups.finish(&mut lines, |event| { on_chunk.send(event); }).await;
+            }
+            if compaction.note_due(&v, &thread_id) && !on_chunk.interrupt_requested() && !stop.stopped() {
                 if let Some(note) = states.codex_note(&conv_id, &thread_id) {
                     codex_send(&mut stdin, note).await?;
-                    if compact {
+                    if method == "turn/completed" {
                         let _ = codex_result(&mut lines, 0, &stop).await;
                     }
                 }
-            }
-            if method == "turn/completed" {
-                follow_ups.finish(&mut lines, |event| { on_chunk.send(event); }).await;
             }
             on_chunk.send(line);
             if method == "turn/completed" {

@@ -61,8 +61,49 @@ impl TaskStates {
     }
 }
 
-pub fn codex_compacting(event: &Value, thread: &str) -> bool {
-    event["method"] == "item/started" && event["params"]["item"]["type"] == "contextCompaction" && event["params"]["threadId"] == thread
+#[derive(Default)]
+pub struct CodexCompaction(bool);
+
+impl CodexCompaction {
+    pub fn note_due(&mut self, event: &Value, thread: &str) -> bool {
+        let params = &event["params"];
+        if params["threadId"] != thread {
+            return false;
+        }
+        let item = params["item"]["type"].as_str();
+        let read_next = match event["method"].as_str() {
+            Some("item/completed") => {
+                self.0 |= item == Some("contextCompaction");
+                false
+            }
+            Some("item/started") => matches!(item, Some("commandExecution" | "fileChange" | "mcpToolCall" | "dynamicToolCall" | "collabAgentToolCall" | "imageView" | "sleep")),
+            Some("turn/completed") => params["turn"]["status"] != "interrupted",
+            _ => false,
+        };
+        read_next && std::mem::take(&mut self.0)
+    }
+}
+
+#[test]
+fn codex_note_waits_for_a_tool_or_the_end_of_the_turn() {
+    let item = |state: &str, kind: &str, thread: &str| json!({ "method": format!("item/{state}"), "params": { "threadId": thread, "item": { "type": kind } } });
+    let ended = |status: &str| json!({ "method": "turn/completed", "params": { "threadId": "t", "turn": { "status": status } } });
+    let mut compaction = CodexCompaction::default();
+    let mut due = |event: Value| compaction.note_due(&event, "t");
+    assert!(!due(item("started", "commandExecution", "t")));
+    assert!(!due(item("completed", "contextCompaction", "worker")));
+    assert!(!due(ended("completed")));
+    assert!(!due(item("completed", "contextCompaction", "t")));
+    for kind in ["userMessage", "reasoning", "agentMessage", "webSearch"] {
+        assert!(!due(item("started", kind, "t")));
+    }
+    assert!(!due(item("started", "commandExecution", "worker")));
+    assert!(due(item("started", "mcpToolCall", "t")));
+    assert!(!due(item("started", "commandExecution", "t")));
+    assert!(!due(ended("completed")));
+    assert!(!due(item("completed", "contextCompaction", "t")));
+    assert!(!due(ended("interrupted")));
+    assert!(due(ended("completed")));
 }
 
 #[test]

@@ -101,6 +101,12 @@ function report(provider, dir) {
   const answer = log.filter(e => e.at >= recall).filter(out(codex
     ? m => m.method === "item/completed" && m.params.item.type === "agentMessage"
     : m => m.type === "result")).map(e => codex ? e.msg.params.item.text : e.msg.result)[0];
+  let answers = 0;
+  let most = 0;
+  for (const { msg } of codex ? log.filter(e => e.dir === "out") : []) {
+    if (msg.method === "turn/started") answers = 0;
+    if (msg.method === "item/completed" && msg.params.item.type === "agentMessage" && msg.params.item.phase !== "commentary") most = Math.max(most, ++answers);
+  }
   const notes = log.filter(e => e.dir === "in" && JSON.stringify(e.msg).includes("KESTREL")).length;
   const errors = log.filter(e => e.alter?.error).map(e => `${e.alter.ended}: ${e.alter.error}`);
   const s = ms => ms === undefined || Number.isNaN(ms) ? "not seen" : (ms / 1000).toFixed(2) + " s";
@@ -111,7 +117,7 @@ function report(provider, dir) {
   console.log(`  Send to read: ${reads.map(r => s(r.seconds === undefined ? undefined : r.seconds * 1000)).join(", ")}`);
   console.log(`  First task finished: ${steps ? "yes" : "no"}, follow-ups done: ${extras} of 3`);
 
-  console.log(`  Compactions: ${compactions}, notes sent after them: ${notes}`);
+  console.log(`  Compactions: ${compactions}, notes sent after them: ${notes}${codex ? `, final answers in one turn: ${most}` : ""}`);
   console.log(`  Session kept after /compact: ${kept ? "yes" : "no"}, asked from memory: ${answer?.replace(/\s*\n\s*/g, " ")}`);
 
   const started = since(next, e => e.dir === "start");
@@ -129,7 +135,7 @@ function report(provider, dir) {
   ] : [started ? "new process" : "same process"];
   console.log(`  Next message to first model event: ${s(model?.at - next)} (${parts.join(", ")})`);
   for (const error of errors) console.log(`  Error in ${error}`);
-  return inTurn.length === 3 && order === "123" && !turns && !processes && steps && extras === 3 && notes === compactions && kept && !errors.length;
+  return inTurn.length === 3 && order === "123" && !turns && !processes && steps && extras === 3 && notes === compactions && most <= 1 && kept && !errors.length;
 }
 
 async function agent(name, args) {
@@ -211,8 +217,13 @@ async function agent(name, args) {
   }
   const threadId = "thread-1";
   let turns = 0;
+  let injected = false;
+  const pause = () => new Promise(done => setTimeout(done, 100));
   compact = async () => {
-    for (const state of ["started", "completed"]) say({ method: "item/" + state, params: { threadId, turnId: busy, item: { type: "contextCompaction", id: "compaction" } } });
+    for (const state of ["started", "completed"]) {
+      say({ method: "item/" + state, params: { threadId, turnId: busy, item: { type: "contextCompaction", id: "compaction" } } });
+      await pause();
+    }
   };
   input.on("line", async line => {
     record("in", line);
@@ -220,7 +231,10 @@ async function agent(name, args) {
     const ok = result => say({ id: m.id, result });
     if (m.method === "initialize") ok({});
     else if (m.method === "thread/start" || m.method === "thread/resume") ok({ thread: { id: threadId } });
-    else if (m.method === "turn/steer") {
+    else if (m.method === "thread/inject_items") {
+      injected = !!busy;
+      ok({});
+    } else if (m.method === "turn/steer") {
       if (!busy || m.params.expectedTurnId !== busy) return say({ id: m.id, error: { code: -32600, message: "no active turn to steer" } });
       waiting.push(m.params.input);
       ok({ turnId: busy });
@@ -233,10 +247,19 @@ async function agent(name, args) {
       };
       ok({ turn: { id: turnId } });
       say({ method: "turn/started", params: { threadId, turn: { id: turnId } } });
-      await work(read(m.params.input), (command, n, done) => item(done ? "completed" : "started",
-        { type: "commandExecution", id: "command-" + n, command, status: done ? "completed" : "inProgress", exitCode: done ? 0 : null }), read);
-      item("started", { type: "agentMessage", id: "answer", text: "" });
-      item("completed", { type: "agentMessage", id: "answer", text: "done" });
+      if (m.params.input[0].text.includes("the word ready")) await compact();
+      await work(read(m.params.input), (command, n, done) => {
+        if (done) injected = false;
+        item(done ? "completed" : "started",
+          { type: "commandExecution", id: "command-" + n, command, status: done ? "completed" : "inProgress", exitCode: done ? 0 : null });
+      }, read);
+      for (let again = true; again;) {
+        item("started", { type: "agentMessage", id: "answer", text: "" });
+        item("completed", { type: "agentMessage", id: "answer", text: "done" });
+        await pause();
+        again = injected;
+        injected = false;
+      }
       busy = false;
       say({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
     } else if (m.method === "thread/compact/start") {

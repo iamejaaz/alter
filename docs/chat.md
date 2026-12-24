@@ -172,7 +172,7 @@ Choose **+** and **Send later** to schedule the typed message.
 
 When Claude Code or Codex reports context compaction, the chat shows “Compacting context” while earlier messages are summarized. This does not count as a tool step.
 
-After each compaction, Alter gives the agent one short note with what could be lost: the original request, the plan steps still open and your messages still waiting. Claude Code keeps its own plan and Codex keeps your messages, so those parts are left out there. The note is not shown in the chat and is not sent after Stop.
+After each compaction, Alter gives the agent one short note with what could be lost: the original request, the plan steps still open and your messages still waiting. Claude Code keeps its own plan and Codex keeps your messages, so those parts are left out there. Codex reads the note with its next tool step, or in the next turn when the reply needs no tool. The note is not shown in the chat and is not sent after Stop.
 
 Wait for the current turn to finish before using `/compact`. In a chat with a Claude Code or Codex session, `/compact` runs the provider's own compaction and the chat continues in the same session. A message you send meanwhile waits in the queue. **Stop** cancels it.
 
