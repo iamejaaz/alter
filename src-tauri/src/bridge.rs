@@ -1094,13 +1094,27 @@ pub fn bridge_set_repro_root(
     // fr-assistant Terminal launch (a fresh login shell) exports them from the
     // `repro_env` string below.
     let mut exports = String::new();
+    static BEFORE: Mutex<std::collections::BTreeMap<String, Option<std::ffi::OsString>>> = Mutex::new(std::collections::BTreeMap::new());
+    let mut before = BEFORE.lock().unwrap_or_else(|e| e.into_inner());
     let mut set = |k: &str, v: &str| {
-        if !v.is_empty() {
+        if v.is_empty() {
+            match before.remove(k) {
+                Some(Some(old)) => std::env::set_var(k, old),
+                Some(None) => std::env::remove_var(k),
+                None => {}
+            }
+        } else {
+            before.entry(k.to_string()).or_insert_with(|| std::env::var_os(k));
             std::env::set_var(k, v);
             exports.push_str(&format!("export {}='{}'\n", k, v.replace('\'', "'\\''")));
         }
     };
     set("ALTER_REPRO_ROOT", &root);
+    for ver in ["develop", "version-16", "version-15"] {
+        if !benches.contains_key(ver) {
+            set(&format!("ALTER_REPRO_{}", ver.to_uppercase().replace('-', "_")), "");
+        }
+    }
     for (ver, path) in &benches {
         if !ver.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
             continue;
