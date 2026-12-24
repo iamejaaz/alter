@@ -53,6 +53,8 @@ export interface Conversation {
   worktree?: { source: string; branch: string };
   activeRun?: { id: string; start: number; mode: Mode; retry: boolean; connection?: string; model: string; folder?: string; checkpointId?: string; waiting?: boolean };
   checkpoint?: { id: string; folder: string };
+  replaced?: { start: number } & Pick<Conversation, "messages" | "folder" | "handoffDone" | "taskSnapshot" | "plan" | "lastTokens" | "httpUsage" |
+    "claudeSessionId" | "claudeAlterProfile" | "codexThreadId" | "codexAlterProfile">;
   taskSnapshot?: { runId: string; tasks: import("./api").AgentRun[]; cleared?: [string, string][] };
   bridge?: { room: string; other: string };
   followUps?: { id: string; runId: string; text: string; quote?: string; createdAt: number; uncertain?: boolean }[];
@@ -409,10 +411,12 @@ let reportSave: (error: string | null) => void = () => {};
 
 function encodeChat(conv: Conversation) {
   const stored = (a: Attachment) => a.kind === "image" && a.stored ? { ...a, dataUrl: undefined } : a;
+  const messages = (list: Message[]) => list.map((m) => m.attachments ? { ...m, attachments: m.attachments.map(stored) } : m);
   return JSON.stringify({
     ...conv,
     queue: conv.queue?.map((q) => ({ ...q, attachments: q.attachments?.map(stored) })),
-    messages: conv.messages.map((m) => m.attachments ? { ...m, attachments: m.attachments.map(stored) } : m),
+    messages: messages(conv.messages),
+    replaced: conv.replaced && { ...conv.replaced, messages: messages(conv.replaced.messages) },
   });
 }
 

@@ -127,7 +127,7 @@ function ToolSteps({ lines, live, start, end }: { lines: string[]; live: boolean
   );
 }
 
-type RenderItem = { kind: "tools"; lines: string[]; key: string; live: boolean; start?: number; end?: number } | { kind: "msg"; m: Message; i: number } | { kind: "stopped"; key: string; index: number; partial?: boolean };
+type RenderItem = { kind: "tools"; lines: string[]; key: string; live: boolean; start?: number; end?: number } | { kind: "msg"; m: Message; i: number } | { kind: "stopped"; key: string; index: number; partial?: boolean; begun?: boolean };
 
 const savedUsage = (name: string): UsageReading | undefined => {
   try {
@@ -161,6 +161,22 @@ const keepRecentRuns = (chats: Conversation[], inUse: (id: string) => boolean) =
 };
 const plainReply = (m: Message) => m.role === "assistant" && !m.peer && !m.handoff && !m.summary && !m.needsClaudeCode && !m.sentTo;
 
+const newReply = (messages: Message[]) => messages.some(m => m.followUpId ||
+  (m.role === "assistant" && m.content && m.content.trim() !== m.limitMessage));
+const beforeRetry = (c: Conversation, start: number): Conversation["replaced"] => {
+  const { folder, handoffDone, taskSnapshot, plan, lastTokens, httpUsage, claudeSessionId, claudeAlterProfile, codexThreadId, codexAlterProfile } = c;
+  return { start, messages: c.messages.slice(start), folder, handoffDone, taskSnapshot, plan, lastTokens, httpUsage,
+    claudeSessionId, claudeAlterProfile, codexThreadId, codexAlterProfile };
+};
+const undoRetry = (c: Conversation): Conversation => {
+  if (!c.replaced) return c;
+  if (newReply(c.messages.slice(c.replaced.start + 1))) return { ...c, replaced: undefined };
+  const { start, messages, handoffDone, taskSnapshot, plan, lastTokens, httpUsage } = c.replaced;
+  const { claudeSessionId, claudeAlterProfile, codexThreadId, codexAlterProfile } = c.folder === c.replaced.folder ? c.replaced : c;
+  return { ...c, replaced: undefined, messages: [...c.messages.slice(0, start), ...messages],
+    handoffDone, taskSnapshot, plan, lastTokens, httpUsage, claudeSessionId, claudeAlterProfile, codexThreadId, codexAlterProfile };
+};
+
 const historyPageSize = 80;
 const firstPaintChars = 9000;
 
@@ -169,6 +185,7 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
   let steps: string[] = [];
   let activity: Extract<RenderItem, { kind: "tools" }> | undefined;
   let waiting: number | null = null;
+  let begun: number | null = null;
   let worked = false;
   let turnAt: number | undefined;
   let turnEnd: number | undefined;
@@ -178,8 +195,8 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
     activity.end = turnEnd;
   };
   const closeTurn = () => {
-    if (waiting !== null && worked && !messages[waiting].failed) items.push({ kind: "stopped", key: `s${waiting}`, index: waiting });
-    waiting = null;
+    if (waiting !== null && worked && !messages[waiting].failed) items.push({ kind: "stopped", key: `s${waiting}`, index: waiting, begun: begun !== null });
+    waiting = begun = null;
     worked = false;
   };
   let asked = -1;
@@ -192,8 +209,10 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
       if (!m.followUpId || waiting === null) closeTurn();
       if (!m.hidden) waiting = i;
     } else if (m.role === "assistant" && (m.content || m.peer || m.handoff)) {
+      begun = plainReply(m) && !m.stopped ? waiting ?? begun : null;
       waiting = null;
     } else if (m.role === "tool" || m.role === "assistant") {
+      if (m.role === "tool" && !m.handoff) waiting ??= begun;
       worked = true;
     }
     if (m.role === "user" && !m.peer) {
@@ -1026,15 +1045,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           saved.waiting || stuck || original?.hidden || original?.peerPrompt || c.bridge || c.routineId || c.followUps?.length);
         const limited = scheduled.some(item => item.convId === id && item.resume);
         const unverified = !saved && !run;
-        if (unverified) setConvError(id, "Work was interrupted. Check the last steps and connection, then send a message if you want to continue.");
+        if (c.replaced && !newReply(c.messages.slice(c.replaced.start + 1)) && (unverified || (uncertain && !limited)))
+          setConvInfo(id, "The retry did not finish, so your earlier answer is back.");
+        else if (unverified) setConvError(id, "Work was interrupted. Check the last steps and connection, then send a message if you want to continue.");
         else if (uncertain && !limited) setConvError(id, "The previous run ended without a confirmed reply. Check its last steps before sending another message.");
         updateConversation(id, chat => {
-          const msgs = chat.messages.filter(m => !(m.role === "assistant" && !m.content && !m.peer && !m.handoff));
+          const settled = (list: Message[]) => list.filter(m => !(m.role === "assistant" && !m.content && !m.peer && !m.handoff));
+          const msgs = settled(chat.messages);
           const request = [...msgs].reverse().find(m => m.role === "user");
           const resume = compatible && run?.status === "interrupted" &&
             !uncertain && !limited && !chat.queue?.length && request &&
             !request.failed && !stuck && !request.peerPrompt && !request.hidden;
-          return { ...chat, activeRun: undefined, checkpoint: undefined, messages: msgs,
+          const kept = resume ? chat : undoRetry(chat);
+          return { ...kept, activeRun: undefined, checkpoint: undefined, messages: settled(kept.messages),
             queueHeld: chat.queue?.length ? (limited ? "limit" : "stopped") : undefined,
             queue: resume ? [{ text: RESUME_TEXT, attachments: request.attachments?.filter(a => a.kind === "image") }] : chat.queue };
         });
@@ -1954,6 +1977,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const restore = opts?.reattach && destination?.activeRun;
     const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden, peerPrompt: !!opts?.onPeerReply || undefined };
     let priorMessages = opts?.historyOverride ?? (conversations.find((c) => c.id === convId)?.messages ?? []).slice(0, cut ?? undefined);
+    const redo = !!opts?.redo || (!!destination?.replaced && (!!restore || opts?.text === RESUME_TEXT));
     const redoHandoff = !!destination?.parentId && (!!opts?.resumed || opts?.text === RESUME_TEXT ||
       !!destination.messages[destination.messages.length - 1]?.limitMessage ||
       !![...destination.messages].reverse().find(m => m.role === "user" && !m.hidden)?.failed);
@@ -1962,6 +1986,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       handoffDone: redoHandoff ? undefined : c.handoffDone,
       ...(cut !== null || opts?.redo ? { claudeSessionId: undefined, codexThreadId: undefined } : {}),
       title: c.messages.length === 0 && !c.titled ? opts?.title ?? titleText.slice(0, 40) : c.title,
+      replaced: opts?.redo && destination ? beforeRetry(destination, priorMessages.length) : redo ? c.replaced : undefined,
       activeRun: restore || (isLocalAgentUrl(settings.baseUrl) ? {
         id: runId, start: priorMessages.length, mode: settings.mode ?? "auto",
         retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, folder: context.folder,
@@ -2034,13 +2059,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       lastProgress.current.delete(convId!);
       if (controller.signal.aborted || interruptsRef.current[convId!]) outcome = "stopped";
       if (room && (controller.signal.aborted || interruptsRef.current[convId!])) bridgeRounds.current.delete(room);
-      if (opts?.redo && destination) updateConversation(convId!, c => {
-        const end = c.messages.slice(priorMessages.length + 1).filter(m => m.content && m.content !== "▸ Interrupted").pop();
-        if (end?.role === "assistant" && end.content.trim() !== end.limitMessage) return c;
-        const { messages, handoffDone, taskSnapshot, plan, lastTokens, httpUsage } = destination;
-        const { claudeSessionId, claudeAlterProfile, codexThreadId, codexAlterProfile } = c.folder === destination.folder ? destination : c;
-        return { ...c, messages, handoffDone, taskSnapshot, plan, lastTokens, httpUsage, claudeSessionId, claudeAlterProfile, codexThreadId, codexAlterProfile };
-      });
+      updateConversation(convId!, undoRetry);
       setJobs((j) => {
         const next = { ...j };
         delete next[convId!];
@@ -2164,7 +2183,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       };
       let lastRequest = userMsg.createdAt!;
       const scheduleRecovery = (notice: string, providerError: boolean) => {
-        if (localConn?.apiKey || restore?.retry || opts?.resumed?.source === "manual" || opts?.text === RESUME_TEXT || opts?.redo || opts?.onPeerReply || opts?.hidden || opts?.routineId || room || destination?.peer || destination?.routineId ||
+        if (localConn?.apiKey || restore?.retry || opts?.resumed?.source === "manual" || opts?.text === RESUME_TEXT || redo || opts?.onPeerReply || opts?.hidden || opts?.routineId || room || destination?.peer || destination?.routineId ||
             controller.signal.aborted || interruptsRef.current[convId!] || !settings.activeConnectionId) return;
         const now = Date.now();
         const cap = reading?.session;
@@ -2406,7 +2425,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }));
         outcome = interrupted ? "stopped" : limitMessage ? "limited" : "finished";
         if (!interrupted && limitMessage) scheduleRecovery(limitMessage, false);
-        if (opts?.redo && !interrupted && limitMessage === reply.content.trim()) setConvError(convId, limitMessage);
+        if (redo && !interrupted && limitMessage === reply.content.trim() &&
+            !newReply(convsRef.current.find(c => c.id === convId)?.messages.slice(priorMessages.length + 1, -1) ?? [])) setConvError(convId, limitMessage);
         if (room && interrupted) bridgeRounds.current.delete(room);
         if (!interrupted && !controller.signal.aborted && !interruptsRef.current[convId] && reply.content.trim()) opts?.onPeerReply?.(reply);
       } catch (e: unknown) {
@@ -2721,7 +2741,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         } else {
           full = `The model sent back an empty reply. Try again, or switch to another model.${lastRaw || lastFinish ? `\n\n<details><summary>Raw response</summary>\n\n\`\`\`\n${lastFinish ? `finish_reason: ${lastFinish}\n` : ""}${lastRaw}\n\`\`\`\n\n</details>` : ""}`;
         }
-        if (opts?.redo) {
+        if (redo) {
           setConvInfo(convId, null);
           throw new Error(full.split("\n")[0]);
         }
@@ -4350,7 +4370,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <ToolSteps key={item.key} lines={item.lines} live={item.live} start={item.start} end={item.end} />
                 ) : item.kind === "stopped" ? (
                   <p key={item.key} className="flex items-center gap-2 text-[0.8125rem] text-[var(--txt-dim)]">
-                    {item.partial ? "You stopped this answer." : "Stopped before an answer arrived."}
+                    {item.partial ? "You stopped this answer." : item.begun ? "Stopped before the answer was finished." : "Stopped before an answer arrived."}
                     {!activeStreaming && item === renderItems[renderItems.length - 1] && (
                       <button type="button" className="underline hover:text-[var(--txt)]" onClick={() => retryFailed(item.index)}>Resume</button>
                     )}
