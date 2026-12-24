@@ -3141,7 +3141,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!items) return;
     const files: File[] = [];
     for (const it of Array.from(items)) {
-      if (it.type.startsWith("image/")) {
+      if (it.kind === "file") {
         const f = it.getAsFile();
         if (f) files.push(f);
       }
