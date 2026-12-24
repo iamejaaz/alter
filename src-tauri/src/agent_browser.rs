@@ -294,13 +294,13 @@ fn stop_running() {
     }
 }
 
-fn tidy_tabs() {
-    let Some(list) = cdp_get("/json/list").and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok()) else { return };
-    let pages: Vec<&serde_json::Value> = list.as_array().map(|a| a.iter().filter(|t| t["type"] == "page").collect()).unwrap_or_default();
-    if pages.is_empty() {
-        let _ = cdp_request("PUT", "/json/new?about:blank");
-        return;
-    }
+fn pages() -> Option<Vec<serde_json::Value>> {
+    let list: Vec<serde_json::Value> = serde_json::from_str(&cdp_get("/json/list")?).ok()?;
+    Some(list.into_iter().filter(|t| t["type"] == "page").collect())
+}
+
+fn close_spare_blanks() {
+    let Some(pages) = pages() else { return };
     let blanks: Vec<&str> = pages.iter().filter(|t| t["url"] == "about:blank").filter_map(|t| t["id"].as_str()).collect();
     let keep = if blanks.len() == pages.len() { 1 } else { 0 };
     for id in blanks.iter().skip(keep) {
@@ -340,7 +340,7 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
     touch();
     if is_up() {
         if !front {
-            tidy_tabs();
+            close_spare_blanks();
             return Ok(());
         }
         if !headless() {
@@ -460,7 +460,14 @@ pub fn mcp_entry(app: &tauri::AppHandle) -> Result<serde_json::Value, String> {
 
 #[tauri::command]
 pub async fn agent_browser_open(app: tauri::AppHandle, embedded: Option<bool>) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || ensure(&app, !embedded.unwrap_or(false)))
+    let embedded = embedded.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        ensure(&app, !embedded)?;
+        if embedded && pages().is_some_and(|open| open.is_empty()) {
+            let _ = cdp_request("PUT", "/json/new?about:blank");
+        }
+        Ok(())
+    })
         .await.map_err(|err| err.to_string())?
 }
 
