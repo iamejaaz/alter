@@ -3273,23 +3273,80 @@ fn slice_between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
     Some(&rest[..j])
 }
 
+fn local_address(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(ip) => ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified(),
+        std::net::IpAddr::V6(ip) => {
+            ip.is_loopback() || ip.is_unspecified() || ip.segments()[0] & 0xfe00 == 0xfc00 || ip.segments()[0] & 0xffc0 == 0xfe80
+                || ip.to_ipv4_mapped().is_some_and(|ip| local_address(ip.into()))
+        }
+    }
+}
+
+async fn local_host(url: &reqwest::Url) -> bool {
+    let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
+    match host.parse() {
+        Ok(ip) => local_address(ip),
+        Err(_) => tokio::net::lookup_host((host, 0)).await.is_ok_and(|mut found| found.any(|address| local_address(address.ip()))),
+    }
+}
+
+#[test]
+fn only_public_addresses_count_as_remote() {
+    for local in ["127.0.0.1", "10.1.2.3", "192.168.1.1", "169.254.169.254", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1"] {
+        assert!(local_address(local.parse().unwrap()), "{local}");
+    }
+    for remote in ["93.184.216.34", "2606:2800:220:1::1"] {
+        assert!(!local_address(remote.parse().unwrap()), "{remote}");
+    }
+}
+
+#[tokio::test]
+async fn fetched_pages_report_the_address_they_ended_on() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = server.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        for reply in ["HTTP/1.1 302 Found\r\nLocation: /done\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"] {
+            let (mut stream, _) = server.accept().await.unwrap();
+            let _ = stream.read(&mut [0; 2048]).await;
+            stream.write_all(reply.as_bytes()).await.unwrap();
+        }
+    });
+    let page = fetch_url(format!("http://127.0.0.1:{port}/start")).await.unwrap();
+    assert!(page.starts_with(&format!("HTTP 200 — http://127.0.0.1:{port}/done")), "{page}");
+    assert!(page.ends_with("hello"));
+}
+
 #[tauri::command]
 async fn fetch_url(url: String) -> Result<String, String> {
-    let client = http_client()?;
-    let resp = client
-        .get(&url)
-        .timeout(std::time::Duration::from_secs(20))
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let status = resp.status();
-    let body = resp.text().await.map_err(|e| e.to_string())?;
+    let client = http_builder().redirect(reqwest::redirect::Policy::none()).build().map_err(|e| e.to_string())?;
+    let mut target = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
+    let local = local_host(&target).await;
+    let page = async {
+        for _ in 0..=10 {
+            let resp = client.get(target.clone()).send().await.map_err(|e| e.to_string())?;
+            let next = resp.status().is_redirection().then(|| resp.headers().get(reqwest::header::LOCATION)).flatten()
+                .and_then(|to| to.to_str().ok()).and_then(|to| target.join(to).ok());
+            let Some(next) = next else {
+                let status = resp.status();
+                return Ok((status, resp.text().await.map_err(|e| e.to_string())?));
+            };
+            if !local && local_host(&next).await {
+                return Err(format!("{target} redirects to {next}, an address on this computer or its local network, so it was not opened."));
+            }
+            target = next;
+        }
+        Err("Too many redirects.".to_string())
+    };
+    let (status, body) = tokio::time::timeout(std::time::Duration::from_secs(20), page).await
+        .map_err(|_| "The page took longer than 20 seconds.".to_string())??;
     let mut text = html_to_text(&body);
     if text.len() > 12_000 {
         text.truncate(text.floor_char_boundary(12_000));
         text.push_str("\n[truncated]");
     }
-    Ok(format!("HTTP {} — {}\n\n{}", status.as_u16(), url, text))
+    Ok(format!("HTTP {} — {}\n\n{}", status.as_u16(), target, text))
 }
 
 fn ddg_real_url(href: &str) -> String {
