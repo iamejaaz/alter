@@ -706,9 +706,15 @@ fn folder_rules(cwd: &std::path::Path, home: &std::path::Path, mut room: usize) 
         if names.is_empty() {
             names = ["AGENTS.md"].into_iter().filter(listed).collect();
         }
+        let base = dir.ancestors().take_while(|up| *up != home).find(|up| up.join(".git").exists()).unwrap_or(dir);
         for name in names.into_iter().rev() {
             let path = dir.join(name);
-            let text = read_rules(&path, room);
+            let import = |line: &str| {
+                let target = path.with_file_name(line.trim().strip_prefix('@').filter(|to| to.ends_with(".md"))?).canonicalize().ok()?;
+                (target.starts_with(base) && Some(&target) != personal.as_ref()).then(|| read_rules(&target, room))
+            };
+            let text = read_rules(&path, room).lines().map(|line| import(line).unwrap_or_else(|| line.to_string())).collect::<Vec<_>>().join("\n");
+            let text: String = text.chars().take(room).collect();
             if text.trim().is_empty() {
                 continue;
             }
@@ -734,6 +740,9 @@ fn project_rules_come_from_the_folder_up_to_home_without_the_personal_file() {
     std::fs::create_dir_all(app.join(".claude")).unwrap();
     std::fs::create_dir_all(home.join(".claude")).unwrap();
     std::fs::create_dir_all(root.path().join("other")).unwrap();
+    for dir in [".git", "sub", "docs"] {
+        std::fs::create_dir_all(home.join("work/linked").join(dir)).unwrap();
+    }
     for (path, text) in [
         ("home/.claude/CLAUDE.md", "personal"),
         ("home/CLAUDE.md", "home"),
@@ -743,6 +752,10 @@ fn project_rules_come_from_the_folder_up_to_home_without_the_personal_file() {
         ("home/work/repo/app/.claude/CLAUDE.md", "app rules"),
         ("home/work/repo/app/CLAUDE.local.md", "local rules é"),
         ("CLAUDE.md", "outside"),
+        ("home/work/linked/CLAUDE.md", "@AGENTS.md\nand @AGENTS.md inline"),
+        ("home/work/linked/AGENTS.md", "agents text"),
+        ("home/work/linked/sub/CLAUDE.md", "@../docs/AGENTS.md\n@../../AGENTS.md\n@~/.claude/CLAUDE.md\n@../../../.claude/CLAUDE.md"),
+        ("home/work/linked/docs/AGENTS.md", "docs text\n@../AGENTS.md"),
         ("other/AGENTS.md", "other rules"),
     ] {
         std::fs::write(root.path().join(path), text).unwrap();
@@ -754,6 +767,11 @@ fn project_rules_come_from_the_folder_up_to_home_without_the_personal_file() {
     assert_eq!(bodies(&app, 26), ["repo\n[The rest was cut]", "app rules", "local rules é"]);
     assert_eq!(bodies(&app, 5), ["local\n[The rest was cut]"]);
     assert_eq!(bodies(&root.path().join("other"), 1000), ["other rules"]);
+    assert_eq!(bodies(&home.join("work/linked/sub"), 1000), [
+        "outer agents",
+        "agents text\nand @AGENTS.md inline",
+        "docs text\n@../AGENTS.md\n@../../AGENTS.md\n@~/.claude/CLAUDE.md\n@../../../.claude/CLAUDE.md",
+    ]);
     for cwd in [home.clone(), home.join(".claude"), home.join("missing")] {
         assert_eq!(folder_rules(&cwd, &home, 1000), "");
     }
