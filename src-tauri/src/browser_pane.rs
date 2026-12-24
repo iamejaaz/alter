@@ -279,7 +279,7 @@ fn stream(tab: &Tab, port: u16, width: f64, height: f64, scale: Option<f64>, fra
         }
         let id = crate::pane_link::start(port, target, frame)?;
         if width >= 200.0 && height >= 200.0 {
-            set_size(tab, width.round(), height.round(), scale).inspect_err(|_| crate::pane_link::stop(Some(id)))?;
+            let _ = set_size(tab, width.round(), height.round(), scale);
         }
         id
     };
