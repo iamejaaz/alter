@@ -877,8 +877,10 @@ async function reconnectIfActive(asked) {
   }
   if (!session) return true;
   if (rec.label === "draft") {
-    session.draft = a;
-    renderPostPreview(a);
+    if (a) {
+      session.draft = a;
+      renderPostPreview(a);
+    }
   } else if (session.kind === "issue") {
     session.review = a;
     session.transcript.push({ q: rec.label || "Prepare fix", a });
