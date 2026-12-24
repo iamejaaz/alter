@@ -4282,6 +4282,7 @@ pub fn run() {
             agent_browser::agent_browser_status,
             tab_control::tab_control_mcp,
             tab_control::tab_control_status,
+            tab_control::tab_control_enabled,
             agent_browser::agent_browser_mcp
         ])
         .setup(|app| {

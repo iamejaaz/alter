@@ -23,6 +23,17 @@ fn hub() -> &'static Hub {
     })
 }
 
+static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+const TURNED_OFF: &str = "Your browser is turned off in Alter > Settings > General.";
+
+#[tauri::command]
+pub fn tab_control_enabled(on: bool) {
+    ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+    if !on {
+        hub().queue.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+}
+
 const NOT_CONNECTED: &str = "The Alter extension in the user's browser did not answer. Ask the user to open Brave (or Chrome) and turn on the Alter extension: Alter > Settings > Browser shows whether it is connected.";
 
 pub fn connected() -> bool {
@@ -63,6 +74,9 @@ fn call(tool: &str, args: serde_json::Value, wait: Duration) -> Result<serde_jso
     let id = crate::bridge::gen_token();
     {
         let mut q = h.queue.lock().unwrap_or_else(|e| e.into_inner());
+        if !ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(TURNED_OFF.into());
+        }
         q.push_back(serde_json::json!({ "id": id, "tool": tool, "args": args }));
         h.queued.notify_all();
     }
@@ -192,5 +206,9 @@ mod tests {
         let out = call("tabs_list", serde_json::json!({}), Duration::from_secs(5)).unwrap();
         worker.join().unwrap();
         assert_eq!(out["text"], "1 tab");
+        tab_control_enabled(false);
+        assert_eq!(call("tabs_list", serde_json::json!({}), Duration::from_secs(5)).unwrap_err(), TURNED_OFF);
+        assert!(hub().queue.lock().unwrap().is_empty());
+        tab_control_enabled(true);
     }
 }

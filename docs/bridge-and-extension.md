@@ -10,7 +10,7 @@ On Unix, Alter creates the token, pasted screenshots and Terminal handoff script
 
 Run `node --test extension/tests/access.test.mjs` and `cargo test --offline --manifest-path src-tauri/Cargo.toml --lib bridge_file_tests` for the offline access and file checks.
 
-- **Token:** minted on first start and stored in `bridge.token` in the app data folder (`~/Library/Application Support/com.ejaaz.alter/`). Settings, Browser extension shows it with a Copy button. If the extension is not connected, **Settings → General → Your browser → Set up the extension** opens the same page.
+- **Token:** minted on first start and stored in `bridge.token` in the app data folder (`~/Library/Application Support/com.ejaaz.alter/`). Settings, Browser extension shows it with a Copy button. If the extension is not connected, **Settings → General → Your browser → Set up the extension** opens the same page. Turning **Your browser** off stops Alter from sending any command to your browser tabs until you turn it on again.
 - **Port:** fixed at 8765. If another process holds it the bridge does not start and the app log shows `bridge: failed to bind 127.0.0.1:8765`.
 - **No keys leave the app.** The extension sends a connection id, the bridge looks up the key or runs the CLI.
 - The run list the bridge keeps is in memory. Restarting the app empties it, which is why a panel can say `Alter restarted and lost this run`.

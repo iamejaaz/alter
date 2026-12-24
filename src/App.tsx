@@ -996,6 +996,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setSharedBrowser(on);
     setChatMcp(extra);
     let cancelled = false;
+    void invoke("tab_control_enabled", { on: settings.userBrowser !== false }).catch(() => {});
     const tabs = settings.userBrowser === false
       ? Promise.resolve(null)
       : invoke<Record<string, unknown>>("tab_control_mcp").catch(() => null);
