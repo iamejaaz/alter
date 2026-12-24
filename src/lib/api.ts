@@ -1139,7 +1139,8 @@ export async function claudeCodeChat(
   alterProfile = false,
   onReplay?: ReplayStage,
   onFiles?: (paths: string[]) => void,
-  onServers?: (servers: { name: string; status: string }[]) => void
+  onServers?: (servers: { name: string; status: string }[]) => void,
+  onUntrusted?: () => void
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string }> {
   let streamed = ""; // text of the current segment (reset at each tool boundary)
   let result = ""; // authoritative final answer from the result event
@@ -1185,6 +1186,10 @@ export async function claudeCodeChat(
       }
       if (ev.type === "alter_browser_error") {
         onActivity(`Agent browser is off for this message. ${ev.message}`);
+        return;
+      }
+      if (ev.type === "alter_untrusted") {
+        onUntrusted?.();
         return;
       }
       if (ev.session_id && ev.session_id !== sid) {

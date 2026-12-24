@@ -510,6 +510,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setSidebarHidden(hide);
   };
   const [planOpen, setPlanOpen] = useState(false);
+  const [untrustedFolders, setUntrustedFolders] = useState<string[]>([]);
+  const trustFolder = async (folder: string) => {
+    try {
+      if (!await invoke<boolean>("trust_folder", { cwd: folder })) return;
+      setUntrustedFolders([]);
+      setInfo("This folder is trusted. Its settings apply from your next message.");
+    } catch (e) { setError(String(e)); }
+  };
   const [changingTime, setChangingTime] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const work = useWorkPanels();
@@ -2284,7 +2292,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           localConn?.apiKey,
           progress,
           priorConv?.bridge?.room,
-          recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers
+          recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers,
+          () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); }
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: "claude", limitMessage, stopped: interrupted || halted() || undefined,
           localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
@@ -3552,7 +3561,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           .filter((cs) => !builtInCommands.has(cs.name.toLowerCase()) && !commands.includes(cs.name.toLowerCase()))
           .map((cs) => ({
             cmd: "/" + cs.name,
-            desc: (cs.description || "Claude Code skill").slice(0, 90),
+            desc: (cs.project && cwd && untrustedFolders.includes(cwd) ? "Off until you trust this folder" : cs.description || "Claude Code skill").slice(0, 90),
             skill: true,
           }))
       : []),
@@ -4359,6 +4368,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     </div>
                   </div>
                 ))(item.m, item.i)
+              )}
+              {claudeCodeActive && cwd && untrustedFolders.includes(cwd) && (
+                <p className="flex items-center gap-2 text-[0.8125rem] text-[var(--txt-dim)]">
+                  This folder's settings are off.
+                  <button type="button" className="underline hover:text-[var(--txt)]" onClick={() => void trustFolder(cwd)}>Trust folder</button>
+                </p>
               )}
               {active?.followUps?.map(m => {
                 const uncertain = m.uncertain || liveRun?.id !== m.runId;

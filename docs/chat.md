@@ -65,7 +65,7 @@ The composer offers Auto, Ask first and Chat only. Choose Plan from the command 
 
 Slash commands `/auto`, `/ask`, `/plan`, `/chat` switch the mode.
 
-The first time a Claude Code chat uses a folder that has its own `.claude/settings.json`, `.claude/settings.local.json` or `.mcp.json`, Alter asks whether to trust that folder. Until you choose **Trust folder**, chats there use only your own Claude Code settings, so the folder's hooks, permission rules and MCP servers stay off in every mode. Trusted folders are remembered. Trust covers subfolders and the worktrees Alter creates from that folder.
+The first time a Claude Code chat uses a folder that has its own `.claude/settings.json`, `.claude/settings.local.json` or `.mcp.json`, Alter asks whether to trust that folder. Until you choose **Trust folder**, chats there use only your own Claude Code settings, so the folder's hooks, permission rules and MCP servers stay off in every mode. If you choose **Not now**, the chat says that the folder's settings are off. Select **Trust folder** there to be asked again. The slash menu marks that folder's skills as off until then. Trusted folders are remembered. Trust covers subfolders and the worktrees Alter creates from that folder.
 
 ## Permission and question cards
 
