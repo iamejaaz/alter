@@ -2388,7 +2388,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             writeStep,
             controller.signal,
             (tid) => updateConversation(convId!, (c) => ({ ...c, codexThreadId: tid, codexAlterProfile: alterProfile })),
-            (plan) => updateConversation(convId!, (c) => ({ ...c, plan: plan.length ? plan : undefined })),
+            (plan) => updateConversation(convId!, (c) => ({ ...c, plan: plan.length ? plan : undefined, codexPlan: { thread: c.codexThreadId, items: plan } })),
             onAsk,
             recordTasks,
             progress,
@@ -4968,7 +4968,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       )}
                     </button>
                     <button
-                      onClick={() => updateConversation(active.id, (c) => ({ ...c, plan: undefined }))}
+                      onClick={() => updateConversation(active.id, (c) => ({ ...c, plan: undefined, codexPlan: undefined }))}
                       className={compactAction}
                       title="Remove this plan"
                     >

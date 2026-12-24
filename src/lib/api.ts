@@ -261,8 +261,9 @@ export function taskState(c: Conversation, provider?: LocalProvider): string {
     if (requests.length > 1) lines.push(`Latest request: ${clip(latest.content, 1000)}`);
   }
   if (provider !== "claude") {
-    const open = (c.plan ?? savedPlan(c.messages)).filter(p => p.status !== "done");
-    if (open.length) lines.push("Open plan steps:", ...open.slice(0, 20).map(p => `- ${p.status.replace("_", " ")}: ${clip(p.text, 160)}`));
+    const plan = provider ? c.codexPlan?.thread === c.codexThreadId && c.codexPlan?.items || [] : c.plan ?? savedPlan(c.messages);
+    const open = plan.filter(p => p.status !== "done");
+    if (open.length) lines.push("Steps still open in the last plan:", ...open.slice(0, 20).map(p => `- ${p.status.replace("_", " ")}: ${clip(p.text, 160)}`));
   }
   const waiting = [...(c.followUps ?? []).filter(m => !m.uncertain).map(m => m.text),
     ...(c.queue ?? []).filter(q => !q.autoFixPr).map(q => q.display ?? q.text)];

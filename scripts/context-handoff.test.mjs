@@ -132,6 +132,11 @@ test("the note after a compaction names the request, open steps and waiting mess
   assert.doesNotMatch(taskState(chat, "claude"), /beta/);
   assert.doesNotMatch(taskState(chat, "codex"), /Rename/);
   assert.equal(taskState({ messages: [user("Goal")] }, "codex"), "");
+  assert.doesNotMatch(taskState(chat, "codex"), /beta/);
+  const planned = { ...chat, codexThreadId: "t", codexPlan: { thread: "t", items: [{ text: "gamma", status: "done" }, { text: "delta", status: "pending" }] } };
+  assert.match(taskState(planned, "codex"), /last plan:\n- pending: delta\n/);
+  assert.doesNotMatch(taskState(planned, "codex"), /beta|gamma/);
+  assert.doesNotMatch(taskState({ ...planned, codexThreadId: "new" }, "codex"), /delta/);
   const corrected = [user("Build the export page"), assistant("Done"), user("Add CSV export"), { ...user("Stop CSV, make it XLSX"), followUpId: "f" }, assistant("")];
   assert.match(taskState({ messages: corrected, activeRun: { id: "r", start: 2 } }, "claude"), /Latest request: Stop CSV, make it XLSX$/);
   const long = taskState({ messages: [user("x".repeat(9000)), user("y".repeat(9000))], queue: Array.from({ length: 30 }, () => ({ text: "z".repeat(900) })) });

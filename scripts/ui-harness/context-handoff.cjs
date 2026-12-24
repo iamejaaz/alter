@@ -28,8 +28,9 @@ const assert = require("node:assert/strict");
         event({ type: "assistant", session_id: id, message: { model: "opus", usage: { input_tokens: used } } }),
         event({ type: "result", result: answer, session_id: id, modelUsage: { opus: { contextWindow: 100000 } } }),
       ];
+      const plan = codex ? [event({ method: "turn/plan/updated", params: { plan: [{ step: "Check the totals", status: "pending" }] } })] : [];
       const replay = { [command]: [
-        response("first", "Context marker.", 95000), response("second", "Context restored.", 1000), response("second", "Session reused.", 1100),
+        response("first", "Context marker.", 95000), response("second", "Context restored.", 1000).toSpliced(1, 0, ...plan), response("second", "Session reused.", 1100),
         codex ? [
           event({ type: "alter_thread", thread_id: "second" }),
           event({ method: "item/started", params: { item: { type: "contextCompaction", id: "c" } } }),
@@ -81,6 +82,7 @@ const assert = require("node:assert/strict");
       await box.press("Enter");
       await page.waitForFunction(() => window.states.at(-1).includes("- Send the report."));
       await page.getByText("Queue delivered.", {exact:true}).waitFor();
+      if (codex) assert.match(await page.evaluate(() => window.states.findLast(text => text.includes("- Send the report."))), /- pending: Check the totals/);
       const [compact, queued, ...extra] = (await page.evaluate(() => window.calls)).slice(3);
       assert.deepEqual([compact, queued, extra], [{ session:"second", prompt:"/compact" }, { session:"second", prompt:"Send the report." }, []]);
       await page.waitForFunction(() => window.states.at(-1) === "");
