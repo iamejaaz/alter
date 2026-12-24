@@ -1998,8 +1998,13 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                         .filter_map(|e| e.get("at").and_then(|x| x.as_str()).map(str::to_string))
                         .max()
                         .unwrap_or_default();
+                    let association = crate::run_within(std::process::Command::new("gh").args(["api", &format!("repos/{}/pulls/{}", req.repo, req.num), "--jq", ".author_association"]), CLI_SECS)
+                        .ok()
+                        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                        .unwrap_or_default();
+                    let author_trusted = matches!(association.as_str(), "OWNER" | "MEMBER" | "COLLABORATOR");
                     let reviewed = if last_request.is_empty() { !last_review.is_empty() && last_review.as_str() >= last } else { last_review >= last_request };
-                    (200, serde_json::json!({ "reviewed": reviewed, "own": !me.is_empty() && author == me, "open": open, "author": author, "head": v.get("head").and_then(|x| x.as_str()).unwrap_or(""), "bot": repo_bot(&req.repo), "lastRequest": last_request, "lastReview": last_review }).to_string())
+                    (200, serde_json::json!({ "reviewed": reviewed, "own": !me.is_empty() && author == me, "open": open, "author": author, "head": v.get("head").and_then(|x| x.as_str()).unwrap_or(""), "bot": repo_bot(&req.repo), "lastRequest": last_request, "lastReview": last_review, "authorTrusted": author_trusted }).to_string())
                 }
                 Ok(o) => (502, serde_json::json!({ "error": String::from_utf8_lossy(&o.stderr).trim() }).to_string()),
                 Err(e) => (500, serde_json::json!({ "error": format!("can't run gh: {e}") }).to_string()),

@@ -503,7 +503,7 @@ async function autoReviewTick() {
       s[key] = { key, runId, connectionId, model: claudeModel || undefined, label: "review" };
     });
     await patchStore(AUTO_STORE, (s) => {
-      s[key] = { runId, url: pr.url, title: pr.title, ts: Date.now(), updated: Date.parse(pr.updated), lastRequest: chk.body.lastRequest, head: chk.body.head || "", notified: false };
+      s[key] = { runId, url: pr.url, title: pr.title, ts: Date.now(), updated: Date.parse(pr.updated), lastRequest: chk.body.lastRequest, head: chk.body.head || "", trusted: !!chk.body.authorTrusted, notified: false };
     });
     notify("start-" + runId, `Reviewing #${pr.num} (${pr.reason === "assign" ? "assigned" : "review requested"})`, pr.title, pr.url);
     started++;
@@ -554,7 +554,8 @@ async function autoPollOnce() {
       // post by hand, so don't dispatch a workflow that would just fail.
       const info = await bridge("/repro-info");
       const hasBot = !!(info.ok && info.body && info.body.bot);
-      const j = autoReviewPost !== false && hasBot ? ALTER.reviewJson(p.text) : null;
+      const held = rec.kind !== "reply" && !rec.trusted;
+      const j = autoReviewPost !== false && hasBot && !held ? ALTER.reviewJson(p.text) : null;
       const replies = (j && Array.isArray(j.replies) ? j.replies : []).filter((x) => x && typeof x.in_reply_to === "number" && (x.body || "").trim());
       const discussion = (j && Array.isArray(j.discussion) ? j.discussion : []).filter((x) => typeof x === "string" && x.trim());
       if (j && (j.comments.length || (j.body || "").trim() || replies.length || discussion.length || ALTER.resolveIds(j).length)) {
@@ -571,7 +572,7 @@ async function autoPollOnce() {
         }
         const what = rec.kind === "reply" ? "Replied" : "Posted";
         notify("done-" + rec.runId, post.ok ? `${what} as the review bot on #${num}` : `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}, bot post failed`, post.ok ? verdict : (post.body.error || "").slice(0, 120), rec.url);
-      } else notify("done-" + rec.runId, `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}`, verdict, rec.url);
+      } else notify("done-" + rec.runId, `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}${held && autoReviewPost !== false && hasBot ? ", post it from the PR page" : ""}`, verdict, rec.url);
     }
   }
   if (!pending) chrome.alarms.clear(AUTO_POLL);
