@@ -1327,7 +1327,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!finding && historyPage) setHistoryPage(undefined);
       el.scrollTop = el.scrollHeight;
     }
-  }, [active?.messages, historyStart, finding]);
+  }, [active?.messages, active?.queue, active?.followUps, scheduled, historyStart, finding]);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (atBottomRef.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const updateConversation = (id: string, fn: (c: Conversation) => Conversation) => {
     setConversations((prev) => prev.map((c) => (c.id === id ? fn(c) : c)));
