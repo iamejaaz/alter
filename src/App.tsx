@@ -4047,7 +4047,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   requestAnimationFrame(() => document.getElementById("background-tasks")?.focus({ preventScroll: true }));
                 }
               }}
-              className="work-toggle relative grid h-8 w-8 shrink-0 place-items-center rounded-full text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:text-[var(--txt)]"
+              className="work-toggle relative grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:text-[var(--txt)]"
             >
               {!workOpen && runningTasks > 0 && <span role="status" aria-label={`${runningTasks} running`}
                 className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-indigo-500 motion-safe:animate-pulse" />}
