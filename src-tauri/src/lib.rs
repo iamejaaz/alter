@@ -3131,8 +3131,25 @@ fn trusted_now(cwd: &str) -> bool {
     folder_listed(&trusted_folders(&data_dir().join("trusted-folders.json")), &root)
 }
 
-async fn folder_trusted<R: tauri::Runtime>(app: tauri::AppHandle<R>, cwd: String) -> bool {
+#[cfg(not(test))]
+async fn ask_to_trust<R: tauri::Runtime>(app: tauri::AppHandle<R>, root: &std::path::Path) -> bool {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    let dialog = app.dialog()
+        .message(format!(
+            "{} has its own Claude Code settings. Its hooks and MCP servers can run commands on this computer.\n\nTrust this folder to use them? Without trust, chats here use only your own settings.",
+            root.display()
+        ))
+        .title("Trust this folder?")
+        .buttons(MessageDialogButtons::OkCancelCustom("Trust folder".into(), "Not now".into()));
+    tokio::task::spawn_blocking(move || dialog.blocking_show()).await.unwrap_or(false)
+}
+
+#[cfg(test)]
+async fn ask_to_trust<R: tauri::Runtime>(_: tauri::AppHandle<R>, _: &std::path::Path) -> bool {
+    false
+}
+
+async fn folder_trusted<R: tauri::Runtime>(app: tauri::AppHandle<R>, cwd: String) -> bool {
     static ASKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let cwd = std::path::Path::new(&cwd);
     if !folder_runs_code(cwd) {
@@ -3153,14 +3170,7 @@ async fn folder_trusted<R: tauri::Runtime>(app: tauri::AppHandle<R>, cwd: String
     if let Some(answer) = answered() {
         return answer;
     }
-    let dialog = app.dialog()
-        .message(format!(
-            "{} has its own Claude Code settings. Its hooks and MCP servers can run commands on this computer.\n\nTrust this folder to use them? Without trust, chats here use only your own settings.",
-            root.display()
-        ))
-        .title("Trust this folder?")
-        .buttons(MessageDialogButtons::OkCancelCustom("Trust folder".into(), "Not now".into()));
-    if !tokio::task::spawn_blocking(move || dialog.blocking_show()).await.unwrap_or(false) {
+    if !ask_to_trust(app, &root).await {
         DECLINED.lock().unwrap().push(root);
         return false;
     }

@@ -33,20 +33,23 @@ function run() {
       PATH: join(dir, "bin") + delimiter + process.env.PATH,
       ...(real ? {} : { HOME: join(dir, "home"), XDG_DATA_HOME: "", APPDATA: join(dir, "home"), ALTER_CHECK_STEP: "0.4", ALTER_CHECK_GAP: "100", ALTER_CHECK_MODEL: "" }),
     };
-    harness("drive", env);
-    if (!report(provider, dir)) failed = true;
-    if (!real && provider === "codex") harness("codex_stays_open_only_while_idle", env);
-    if (args.includes("--keep")) console.log(`  Log: ${join(dir, "log.jsonl")}`);
-    else rmSync(dir, { recursive: true, force: true });
+    try {
+      harness("drive", env, real ? 900 : 120);
+      if (!report(provider, dir)) failed = true;
+      if (!real && provider === "codex") harness("codex_stays_open_only_while_idle", env, 120);
+    } finally {
+      if (args.includes("--keep")) console.log(`  Log: ${join(dir, "log.jsonl")}`);
+      else rmSync(dir, { recursive: true, force: true });
+    }
   }
   process.exitCode = failed ? 1 : 0;
 }
 
-function harness(name, extra) {
+function harness(name, extra, seconds = 60) {
   const env = { ...process.env, ...extra };
   if (env.CLAUDECODE) for (const key of Object.keys(env)) if (/^(CLAUDE|ANTHROPIC_)/.test(key)) delete env[key];
   const test = ["--ignored", "--exact", "follow_up_check::" + name, "--nocapture"];
-  const { stdout, stderr, status, error } = spawnSync(built ??= process.env.ALTER_CHECK_BIN || build(), test, { env, encoding: "utf8", maxBuffer: 1 << 28 });
+  const { stdout, stderr, status, error } = spawnSync(built ??= process.env.ALTER_CHECK_BIN || build(), test, { env, encoding: "utf8", maxBuffer: 1 << 28, timeout: seconds * 1000 });
   if (error) throw error;
   if (status) throw new Error(`${name} failed\n${stdout}${stderr}`);
   return stdout;
@@ -79,20 +82,21 @@ function report(provider, dir) {
   const next = mark("turn", "next").at;
   const early = log.filter(e => e.at < next);
   const ended = codex ? m => m.method === "turn/completed" : m => m.type === "result";
-  const taskEnd = early.find(out(ended))?.at ?? 0;
+  const taskEnd = early.findIndex(out(ended));
   const reads = ["1", "2", "3"].map(id => {
     const said = `echo extra-${id} `;
-    const read = early.find(out(m => codex
+    const found = early.filter(out(m => codex
       ? m.method === "item/completed" && m.params.item.type === "userMessage" && JSON.stringify(m).includes(said)
       : m.type === "user" && m.isReplay && JSON.stringify(m).includes(said)));
-    return { id, at: read?.at, seconds: read && (read.at - mark("sent", id).at) / 1000 };
+    const read = found[0];
+    return { id, times: found.length, index: early.indexOf(read), seconds: read && (read.at - mark("sent", id).at) / 1000 };
   });
-  const inTurn = reads.filter(r => r.at && r.at <= taskEnd);
-  const order = reads.filter(r => r.at).sort((a, b) => a.at - b.at).map(r => r.id).join("");
+  const inTurn = reads.filter(r => r.times === 1 && r.index < taskEnd);
+  const order = reads.filter(r => r.times).sort((a, b) => a.index - b.index).map(r => r.id).join("");
   const turns = Math.max(0, early.filter(out(ended)).length - 1);
   const processes = early.filter(e => e.dir === "start").length - 1;
   const steps = lines("steps.txt").join(" ") === "step-1 step-2 step-3 step-4 step-5 step-6";
-  const extras = new Set(lines("extras.txt")).size;
+  const extras = lines("extras.txt");
   const compactions = log.filter(e => out(codex
     ? m => m.method === "item/started" && m.params.item.type === "contextCompaction"
     : m => m.type === "system" && m.subtype === "compact_boundary")(e)).length;
@@ -116,7 +120,7 @@ function report(provider, dir) {
   console.log(`  Read inside the running turn: ${inTurn.length} of 3, order ${order || "none"}`);
   console.log(`  New turns: ${turns}, new processes: ${processes}`);
   console.log(`  Send to read: ${reads.map(r => s(r.seconds === undefined ? undefined : r.seconds * 1000)).join(", ")}`);
-  console.log(`  First task finished: ${steps ? "yes" : "no"}, follow-ups done: ${extras} of 3`);
+  console.log(`  First task finished: ${steps ? "yes" : "no"}, follow-ups done: ${extras.join(" ") || "none"}`);
 
   console.log(`  Compactions: ${compactions}, notes sent after them: ${notes}${codex ? `, final answers in one turn: ${most}` : ""}`);
   console.log(`  Session kept after /compact: ${kept ? "yes" : "no"}, asked from memory: ${answer?.replace(/\s*\n\s*/g, " ")}`);
@@ -136,7 +140,7 @@ function report(provider, dir) {
   ] : [started ? "new process" : "same process"];
   console.log(`  Next message to first model event: ${s(model?.at - next)} (${parts.join(", ")})`);
   for (const error of errors) console.log(`  Error in ${error}`);
-  return inTurn.length === 3 && order === "123" && !turns && !processes && steps && extras === 3 && notes === compactions && most <= 1 && kept && !errors.length && !started;
+  return inTurn.length === 3 && order === "123" && !turns && !processes && steps && [...extras].sort().join(" ") === "extra-1 extra-2 extra-3" && notes === compactions && most <= 1 && kept && !errors.length && !started;
 }
 
 async function agent(name, args) {

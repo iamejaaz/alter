@@ -128,6 +128,9 @@ fn overrides_file() -> PathBuf {
 }
 
 fn override_for(name: &str) -> Option<PathBuf> {
+    if cfg!(test) && std::env::var_os("ALTER_CHECK_AGENT").is_some() {
+        return None;
+    }
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(overrides_file()).ok()?).ok()?;
     let p = PathBuf::from(v[name].as_str()?);
     p.is_file().then_some(p)
