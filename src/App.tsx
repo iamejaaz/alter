@@ -2247,7 +2247,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           writeStep,
           controller.signal,
           (sid) => updateConversation(convId!, c => !sid && c.claudeSessionId !== prior ? c :
-            { ...c, claudeSessionId: sid, claudeAlterProfile: alterProfile }),
+            { ...c, claudeSessionId: c.folder === context.folder ? sid : undefined, claudeAlterProfile: alterProfile }),
           recordPr,
           recordTasks,
           onAsk,
@@ -2260,7 +2260,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
         updateConversation(convId, (c) => ({
           ...c,
-          claudeSessionId: sessionId ?? prior ?? undefined,
+          claudeSessionId: c.folder === context.folder ? sessionId ?? prior ?? undefined : undefined,
           claudeAlterProfile: alterProfile,
           costUsd: costUsd != null ? (c.costUsd ?? 0) + costUsd : c.costUsd,
           lastTokens: tokens ?? c.lastTokens,
