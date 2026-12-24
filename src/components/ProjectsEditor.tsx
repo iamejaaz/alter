@@ -17,6 +17,8 @@ export default function ProjectsEditor({ projects, onChange, initialSelectedId }
 
   const upsert = (p: Project) => onChange(projects.map((x) => (x.id === p.id ? p : x)));
   const create = () => {
+    const blank = projects.find((x) => x.name === "New project" && !x.folder && !x.instructions);
+    if (blank) return setOpenId(blank.id);
     const p: Project = { id: newId(), name: "New project" };
     onChange([...projects, p]);
     setOpenId(p.id);
@@ -31,7 +33,7 @@ export default function ProjectsEditor({ projects, onChange, initialSelectedId }
     return (
       <div>
         <Row
-          title="New project"
+          title="Projects"
           desc="A project groups chats under a working folder and shared instructions."
           control={
             <button onClick={create} className={action}>
