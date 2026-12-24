@@ -2570,7 +2570,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const written = await write(useTools) || useTools && await write(false);
           const conv = convsRef.current.find(c => c.id === convId)!;
           const { prose, facts } = written ? splitFacts(written) : { prose: transcriptOf(withoutTaskState(conv.messages.slice(0, -1)), limit / 8), facts: [] };
-          const summary = summaryMessage(prose, keepFacts(facts, conv.messages, Math.min(40_000, limit / 5)), taskState(conv, undefined, Math.min(20_000, limit / 12)));
+          const summary = summaryMessage(prose, [], taskState(conv, undefined, Math.min(20_000, limit / 12)));
+          const left = room / 2 - textSize([...buildHistory([summary], useTools), ...payload.slice(cut)]) - 100;
+          summary.facts = keepFacts(facts, conv.messages, Math.min(40_000, limit / 5, left));
           const kept = payload[cut]?.tool_calls ? payload.slice(cut).filter(m => m.tool_calls).length : 0;
           payload.splice(1, cut - 1, ...buildHistory([summary], useTools), ...older.filter(m => asked.includes(m)));
           updateConversation(convId!, c => {
