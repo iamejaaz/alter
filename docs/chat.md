@@ -97,6 +97,7 @@ Select text in an answer to start a side chat. The reply preview fits on one lin
 ## Interrupt and queue
 
 - **Enter** or **Send** sends text directly to a running Claude Code or Codex chat without stopping its work. You can send several messages in a row: each one reaches the agent in order during the same task, as soon as it has read the one before. A foreground command may need to finish before the model responds. If delivery is unconfirmed, check the reply before resending. **Edit** moves the text back to the message box. Alter does not repeat it automatically.
+- **On an API connection**, a message you send while a task runs waits in the chat and shows **Will be read after the current step**. The model reads it before its next request, in the same task. A message with an image, a skill command or an automatic PR fix waits for the end of the task. So does every message behind it. A message that arrives while the model writes its last answer starts the next turn. If the task fails, the waiting messages stay in the queue until you select **Resume queue**.
 - **Queue** saves a follow-up when the provider cannot take it yet, including during startup, for attachments, after a model or mode change, or when another message is already queued. The current task keeps running. The queued message goes next, including after a reload. If its connection was removed, choose a replacement in that chat before delivery.
 - **Interrupt and send** is unavailable while background tasks run or for an automatic PR fix. Otherwise it interrupts the current task and delivers the first queued message. After an interruption, Alter resumes the same Claude session in a fresh process so late events from stopped agents cannot finish the new message. Remove a queued message with ×.
 - **Stop** or **Esc** in the composer stops the turn, dismisses pending questions and pauses the queue. The part already written stays, marked as stopped, with **Resume**. Select **Resume queue** when you're ready or remove individual messages with ×.
@@ -141,16 +142,18 @@ The live status sits in the chat under the last step. It names the current actio
 
 When a local task is interrupted by a restart, pending messages wait for **Resume queue**. A scheduled usage retry still releases the queue when it succeeds.
 
-If Alter restarts during an API request and cannot verify its previous permissions, it keeps partial replies and pauses queued work for review. Check the last steps before continuing. When a tool needs a login, check that service first. Alter checks the selected local profile before asking you to sign in to the model again.
+If Alter restarts during an API request and cannot verify its previous permissions, it keeps partial replies and finished tool results and pauses queued work for review. When a tool was running, the model is told that it may have run and to check before running it again. Check the last steps before continuing. When a tool needs a login, check that service first. Alter checks the selected local profile before asking you to sign in to the model again.
 
 A turn has no step or time limit, for Claude Code, Codex and HTTP models alike. It runs until the model is done or you press Stop. Long HTTP model runs may take many tool steps, but they are supported; the UI does not require switching to Claude Code. For HTTP models Alter also:
 
-- shortens older tool outputs and removes older call/result groups when needed, keeping at least the latest eight outputs
-- runs repeated status checks again so changes on a remote server are visible. Periodic checkpoints ask for progress and a next action
+- summarizes the earlier steps when the context fills and goes on with the same task. See [Compact](#compact)
+- keeps up to 30,000 characters of each tool result, the start and the end, and tells the model how much was cut
+- runs repeated status checks again so changes on a remote server are visible. When the same call gives the same result four times, it asks the model for another approach
+- tells the model when it asks for a tool that does not exist, so the task goes on
 - continues a response cut off at the output limit up to three times
-- retries a request that hits a rate limit or a provider hiccup up to 4 times (2s, 5s, 15s, 30s) before giving up
-- follows up on a promised action or an unfinished plan up to three times, and retries an empty reply once. A question or request for permission waits for your answer. **Resume** appears if progress stalls again.
-- keeps partial text and retries an interrupted response up to twice, including when a provider aborts the connection. Incomplete tool calls are discarded. After a failure, **Resume** keeps the prior steps and results in the chat. **Retry** resends a request that failed before any work appeared.
+- retries a request that hits a rate limit, a provider error or a dropped connection. It waits 2, 5, 15 and 30 seconds, then 60 seconds each time, up to ten tries in about six minutes. If the provider asks for a longer wait, Alter waits that long, up to ten minutes for each try. Payment and quota errors get three tries. The chat shows the time of the next try, and **Stop** ends the wait at once
+- follows up on a promised action up to three times, and on an unfinished plan or an empty reply once. A question or request for permission waits for your answer. **Resume** appears if progress stalls again.
+- keeps partial text when a response is interrupted and asks the model to go on from there. Incomplete tool calls are discarded. After a failure, **Resume** keeps the prior steps and results in the chat. **Retry** resends a request that failed before any work appeared.
 
 On a Mac, Alter keeps the computer awake during active work, even if the display turns off or you close the window. It checks every 15 seconds and restores sleep protection if needed. Closing the lid, choosing Sleep or quitting Alter can interrupt work. Waiting for a usage limit to reset does not keep the Mac awake.
 
@@ -178,7 +181,9 @@ Wait for the current turn to finish before using `/compact`. In a chat with a Cl
 
 Without a saved session, or when the provider can no longer open it, Alter starts fresh from its own summary. The chat's connection writes the summary (goal, decisions, facts with paths, what changed, what is open), including recent tool evidence such as test failures. On Codex no summary is written. Alter uses recent messages from the chat and says when older or longer text was left out. In a chat without a saved session, a new message sent while this summary is being prepared goes out at once, and Alter discards the outdated summary.
 
-HTTP chats compact on their own: when the history passes 70% of the model's context window, Alter summarizes the earlier part before sending, and only the summary and the newer messages go to the model.
+HTTP chats compact on their own, also in the middle of a task. When the history passes about 70% of the model's context window, the chat shows “Compacting context” and the model writes a summary of the earlier part. The current request, your messages during this task and the newest steps stay word for word. The summary also gets your earlier messages, the open plan steps, the changed files and your waiting messages. Very long messages are shortened there. Then the same task goes on. The full chat stays visible.
+
+If the provider says the context is too long, Alter learns the smaller size for the rest of the task, compacts and tries again. If the summary request fails, Alter retries it, then uses an excerpt of the chat instead. **Stop** also works during a summary.
 
 ## Sidebar groups
 
