@@ -2680,6 +2680,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!ready?.queue?.length) return;
     const [next, ...rest] = ready.queue;
     updateConversation(ready.id, (c) => ({ ...c, queue: rest.length ? rest : undefined }));
+    if (next.autoFixPr) prMonitor.setFlag(next.autoFixPr, { passes: (prMonitor.watch[next.autoFixPr]?.passes ?? 0) + 1 });
     void send({ ...next, title: ready.bridge ? ready.title : undefined, targetConvId: ready.id });
   }, [streamingIds, conversations, settings, recovering, prMonitor.watch, prMonitor.metas]);
 

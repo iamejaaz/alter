@@ -120,13 +120,12 @@ export function usePrMonitor(
           const seen = new Set(w.handled);
           if (!p.events?.some(event => !seen.has(event))) continue;
           const handled = [...new Set([...seen, ...p.events])].slice(-600);
-          const passes = w.passes ?? 0;
-          if (passes >= MAX_PASSES) {
+          if ((w.passes ?? 0) >= MAX_PASSES) {
             setFlag(p.key, { autoFix: false, stopped: true, passes: 0 });
             continue;
           }
           current.enqueue(owner, p);
-          setFlag(p.key, { chatId: owner, handled, passes: passes + 1 });
+          setFlag(p.key, { chatId: owner, handled });
         }
       }
       if (live && refs.length) timer = window.setTimeout(poll, 45000);
