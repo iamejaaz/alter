@@ -1449,26 +1449,9 @@ async fn claude_title(text: String, alter_profile: Option<bool>) -> Result<Strin
     let prompt = format!(
         "Generate a 3-6 word title in Title Case (no quotes, no trailing punctuation) for a chat that starts with this message. Reply with ONLY the title.\n\nMessage: {snippet}"
     );
-    let mut cmd = agent_cmd(crate::local_cli::claude_bin());
-    local_cli::apply_profile(&mut cmd, alter_profile.unwrap_or(false), "")?;
-    let child = tokio::process::Command::from(own_group(cmd))
-        .arg("-p")
-        .arg(&prompt)
-        .arg("--model")
-        .arg("haiku")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    if let Some(pid) = child.id() {
-        children::track(pid);
-    }
-    let out = output_within(child, 120)
-        .await
-        .ok_or("Claude Code took too long to name the chat.")?
-        .map_err(|e| e.to_string())?;
+    let out = claude_once(alter_profile.unwrap_or(false), "", "haiku", prompt, None, 120)
+        .await?
+        .ok_or("Claude Code took too long to name the chat.")?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {
@@ -1488,29 +1471,87 @@ async fn complete_once(
     system: String,
     prompt: String,
 ) -> Result<String, String> {
+    complete(alter_profile, base_url, api_key, model, system, prompt, None).await
+}
+
+fn claude_once_args(model: &str, agent: Option<(&str, bool)>) -> Vec<String> {
+    let mut args = vec!["-p", "--permission-mode"];
+    match agent {
+        Some(("auto", _)) => args.push("bypassPermissions"),
+        Some(("plan", _)) => args.push("plan"),
+        Some(("chat", _)) | None => args.extend(["default", "--tools", "", "--strict-mcp-config"]),
+        Some(_) => args.push("default"),
+    }
+    if !matches!(agent, Some((_, true))) {
+        args.extend(["--setting-sources", "user"]);
+    }
+    if !model.is_empty() && model != "claude-code" {
+        args.extend(["--model", model]);
+    }
+    args.into_iter().map(String::from).collect()
+}
+
+#[test]
+fn helper_calls_get_no_tools_and_routines_get_their_mode() {
+    let helper = claude_once_args("haiku", None).join(" ");
+    assert_eq!(helper, "-p --permission-mode default --tools  --strict-mcp-config --setting-sources user --model haiku");
+    assert_eq!(claude_once_args("claude-code", Some(("ask", true))).join(" "), "-p --permission-mode default");
+    assert_eq!(claude_once_args("", Some(("auto", false))).join(" "), "-p --permission-mode bypassPermissions --setting-sources user");
+    assert!(claude_once_args("", Some(("chat", true))).join(" ").contains("--tools  --strict-mcp-config"));
+}
+
+async fn claude_once(
+    alter_profile: bool,
+    api_key: &str,
+    model: &str,
+    text: String,
+    agent: Option<(&str, &str)>,
+    seconds: u64,
+) -> Result<Option<std::process::Output>, String> {
+    use tokio::io::AsyncWriteExt;
+    let folder = agent.map(|(_, folder)| std::path::Path::new(folder)).filter(|folder| folder.is_dir());
+    let trusted = folder.is_some_and(|folder| {
+        !folder_runs_code(folder)
+            || folder_listed(&trusted_folders(&data_dir().join("trusted-folders.json")), &trust_root(folder, &data_dir().join("worktrees")))
+    });
+    let mut command = agent_cmd(crate::local_cli::claude_bin());
+    local_cli::apply_profile(&mut command, alter_profile, api_key)?;
+    let mut cmd = tokio::process::Command::from(own_group(command));
+    cmd.kill_on_drop(true).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    if !api_key.is_empty() {
+        cmd.env("ANTHROPIC_API_KEY", api_key);
+    }
+    cmd.args(claude_once_args(model, agent.map(|(mode, _)| (mode, trusted))));
+    cmd.current_dir(folder.map(|folder| folder.to_path_buf()).unwrap_or_else(std::env::temp_dir));
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    if let Some(pid) = child.id() {
+        children::track(pid);
+    }
+    if let Some(mut stdin) = child.stdin.take() {
+        tokio::spawn(async move {
+            let _ = stdin.write_all(text.as_bytes()).await;
+            let _ = stdin.shutdown().await;
+        });
+    }
+    output_within(child, seconds).await.transpose().map_err(|e| e.to_string())
+}
+
+async fn complete(
+    alter_profile: Option<bool>,
+    base_url: String,
+    api_key: String,
+    model: String,
+    system: String,
+    prompt: String,
+    agent: Option<(&str, &str)>,
+) -> Result<String, String> {
     let _awake = awake::job();
     if base_url.starts_with("claude-code") {
         let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
         let full = if system.is_empty() { prompt } else { format!("{system}\n\n{prompt}") };
-        let mut command = agent_cmd(crate::local_cli::claude_bin());
-        local_cli::apply_profile(&mut command, alter_profile.unwrap_or(false), &api_key)?;
-        let mut cmd = tokio::process::Command::from(own_group(command));
-        cmd.kill_on_drop(true).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-        if !api_key.is_empty() {
-            cmd.env("ANTHROPIC_API_KEY", &api_key);
-        }
-        cmd.arg("-p").arg(&full);
-        if !model.is_empty() && model != "claude-code" {
-            cmd.arg("--model").arg(&model);
-        }
-        let child = cmd.spawn().map_err(|e| e.to_string())?;
-        if let Some(pid) = child.id() {
-            children::track(pid);
-        }
-        let out = output_within(child, 300)
-            .await
-            .ok_or("Claude Code timed out after five minutes.")?
-            .map_err(|e| e.to_string())?;
+        let out = claude_once(alter_profile.unwrap_or(false), &api_key, &model, full, agent, 300)
+            .await?
+            .ok_or("Claude Code timed out after five minutes.")?;
         if out.status.success() {
             Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
         } else {
@@ -3592,7 +3633,7 @@ async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks:
         if claim_routine(&runs_path, &mut runs, id, started_at).is_err() {
             return;
         }
-        let (content, failed) = match complete_once(connection["alterProfile"].as_bool(), base_url.into(), api_key.into(), model.into(), system.clone(), prompt.into()).await {
+        let (content, failed) = match complete(connection["alterProfile"].as_bool(), base_url.into(), api_key.into(), model.into(), system.clone(), prompt.into(), Some((r["mode"].as_str().unwrap_or("ask"), r["folder"].as_str().unwrap_or("")))).await {
             Ok(text) if !text.trim().is_empty() => (text, false),
             Ok(_) => ("The model returned an empty answer.".to_string(), true),
             Err(e) => (e, true),
