@@ -33,6 +33,66 @@ function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean;
 
 type Line = { sign: " " | "-" | "+"; text: string };
 
+const MAX_DIFF_STEPS = 1000;
+
+function lineDiff(a: string[], b: string[]): Line[] {
+  const max = Math.min(a.length + b.length, MAX_DIFF_STEPS);
+  const reach = new Int32Array(2 * max + 3);
+  const trace: Int32Array[] = [];
+  const down = (row: Int32Array, mid: number, d: number, k: number) => k === -d || (k !== d && row[mid + k - 1] < row[mid + k + 1]);
+  let steps = -1;
+  for (let d = 0; d <= max && steps < 0; d++) {
+    trace.push(reach.slice(max - d, max + d + 3));
+    for (let k = -d; k <= d; k += 2) {
+      let x = down(reach, max + 1, d, k) ? reach[max + 1 + k + 1] : reach[max + 1 + k - 1] + 1;
+      while (x < a.length && x - k < b.length && a[x] === b[x - k]) x++;
+      reach[max + 1 + k] = x;
+      if (x >= a.length && x - k >= b.length) {
+        steps = d;
+        break;
+      }
+    }
+  }
+  if (steps < 0) return [...a.map((text) => ({ sign: "-" as const, text })), ...b.map((text) => ({ sign: "+" as const, text }))];
+  const kept: [number, number][] = [];
+  let x = a.length;
+  let y = b.length;
+  for (let d = steps; d >= 0; d--) {
+    const row = trace[d];
+    const k = x - y;
+    const from = down(row, d + 1, d, k) ? k + 1 : k - 1;
+    const fromX = d ? row[d + 1 + from] : 0;
+    const fromY = d ? fromX - from : 0;
+    while (x > fromX && y > fromY) kept.push([--x, --y]);
+    x = fromX;
+    y = fromY;
+  }
+  const lines: Line[] = [];
+  let i = 0;
+  let j = 0;
+  for (const [m, n] of [...kept.reverse(), [a.length, b.length]]) {
+    while (i < m) lines.push({ sign: "-", text: a[i++] });
+    while (j < n) lines.push({ sign: "+", text: b[j++] });
+    if (m < a.length) lines.push({ sign: " ", text: a[m] });
+    i = m + 1;
+    j = n + 1;
+  }
+  return lines;
+}
+
+function foldUnchanged(lines: Line[]): Line[] {
+  const out: Line[] = [];
+  for (let i = 0; i < lines.length; ) {
+    let end = i;
+    while (end < lines.length && lines[end].sign === " ") end++;
+    if (end - i > 5) out.push(...lines.slice(i, i + 2), { sign: " ", text: `⋯ ${end - i - 4} unchanged lines` }, ...lines.slice(end - 2, end));
+    else out.push(...lines.slice(i, end));
+    if (end < lines.length) out.push(lines[end]);
+    i = end + 1;
+  }
+  return out;
+}
+
 export function diffLines(before: string, after: string): Line[] {
   const a = before.split("\n");
   const b = after.split("\n");
@@ -42,8 +102,7 @@ export function diffLines(before: string, after: string): Line[] {
   while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
   return [
     ...a.slice(Math.max(0, head - 2), head).map((text) => ({ sign: " " as const, text })),
-    ...a.slice(head, a.length - tail).map((text) => ({ sign: "-" as const, text })),
-    ...b.slice(head, b.length - tail).map((text) => ({ sign: "+" as const, text })),
+    ...foldUnchanged(lineDiff(a.slice(head, a.length - tail), b.slice(head, b.length - tail))),
     ...a.slice(a.length - tail, a.length - tail + 2).map((text) => ({ sign: " " as const, text })),
   ];
 }
