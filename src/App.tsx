@@ -667,6 +667,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const hideSidebar = sidebarHidden || compactSplit;
   const paneDismissed = useRef(false);
   const closeProject = useRef<(() => void) | null>(null);
+  const closeSharing = useRef<(() => void) | null>(null);
   const closeBrowserPane = () => {
     paneDismissed.current = true;
     setBrowserPane(false);
@@ -1227,6 +1228,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (preview) setPreview(null);
         else if (showPalette) setShowPalette(false);
         else if (view === "settings") closeSettings();
+        else if (closeSharing.current && view === "chat") closeSharing.current();
         else if (artifact) setArtifact(null);
         else if (runsRoutineId) setRunsRoutineId(null);
         else if (browserPane && view === "chat") {
@@ -4056,7 +4058,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           )}
         </header>
 
-        {shared && <Companion key={shared.id} chat={shared} ask={asks[shared.id]?.[0]}
+        {shared && <Companion key={shared.id} chat={shared} here={shared.id === activeId} closeSetup={closeSharing} ask={asks[shared.id]?.[0]}
           onAnswer={(ask, allow) => respondOnce(shared.id, ask, allow
             ? { behavior: "allow", updatedInput: ask.input }
             : { behavior: "deny", message: "Denied from paired device." })}

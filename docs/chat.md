@@ -377,7 +377,7 @@ Open Work and expand a running Codex agent. Send a short instruction there to ta
 
 Select **Follow chat on another device** in the command palette. This experimental view shares the latest reply and task names. Leave approvals off unless you trust the second device with command details and one-time decisions. Keep Alter running on the host.
 
-Use your own SSH client on the second device. Replace PORT in `ssh -N -L 127.0.0.1:PORT:127.0.0.1:PORT user@host` with the displayed port on both sides. Open the displayed loopback address there and enter the private pairing code within five minutes. Never publish the port or share the code. Sharing ends after four hours or when you select **Stop sharing**. This view cannot start a new chat or move execution to another computer.
+Use your own SSH client on the second device. Replace PORT in `ssh -N -L 127.0.0.1:PORT:127.0.0.1:PORT user@host` with the displayed port on both sides. Open the displayed loopback address there and enter the private pairing code within five minutes. Never publish the port or share the code. Sharing ends after four hours or when you select **Stop sharing**. Before you start pairing, the setup shows only in its own chat and Escape closes it. While sharing, other chats show one line with **Stop sharing**. This view cannot start a new chat or move execution to another computer.
 
 ### Waiting chats
 
