@@ -98,8 +98,9 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| `Not paired — open Settings to add your token.` | No token saved in the extension | Alter, Settings, Browser extension, Copy. Paste in the extension settings, Save |
-| `Wrong or missing token — set it in the Alter extension settings.` | The token in the extension does not match `bridge.token`, or the answer on port 8765 was not signed with it (an app older than the extension, or another program on that port) | Copy the token again. The token changes if the app data folder was reset. Update or rebuild the app when the extension is newer |
+| `Not paired. Add your token in the Alter extension settings.` | No token saved in the extension | Alter, Settings, Browser extension, Copy. Paste in the extension settings, Save |
+| `The token does not match, or Alter is older than this extension. Copy the token again, then update Alter.` | The token in the extension does not match `bridge.token`, or the answer on port 8765 was not signed with it (an app older than the extension, or another program on that port) | Copy the token again. The token changes if the app data folder was reset. Update or rebuild the app when the extension is newer |
+| `Alter is older than this extension. Update Alter.` | The extension asked for something this version of the app does not have | Update or rebuild the app |
 | `Couldn't open Alter — is the app running?` or `Bridge error 0` | Nothing listening on 8765 | Start Alter. If it is running, check the port, see Start and build |
 | `Lost contact with Alter. Check the app is running, then run this again.` | The bridge stopped answering mid run, usually because the app restarted | Start the run again |
 | `Alter restarted and lost this run — run it again.` | The run list is in memory and the app restarted | Run it again |

@@ -13,7 +13,7 @@ function setStatus(text, cls) {
 async function refresh() {
   const r = await send({ type: "connections" });
   if (r && r.ok) setStatus(`Connected · ${(r.data || []).length} models`, "ok");
-  else setStatus(r?.error || "Not paired — open Settings to add your token.", "err");
+  else setStatus(r?.error || "Not paired. Add your token in the Alter extension settings.", "err");
 }
 
 $("settings").addEventListener("click", () => chrome.runtime.openOptionsPage());

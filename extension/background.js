@@ -15,7 +15,7 @@ async function sign(token, parts) {
 
 async function bridge(path, opts = {}) {
   const { token } = await chrome.storage.local.get("token");
-  if (!token) return { ok: false, status: 401, body: {} };
+  if (!token) return { ok: false, status: 401, unpaired: true, body: {} };
   const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
   const time = String(Date.now());
   const res = await fetch(BRIDGE + path, {
@@ -391,7 +391,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 function hint(r) {
-  if (r.status === 401) return "Wrong or missing token — set it in the Alter extension settings.";
+  if (r.unpaired) return "Not paired. Add your token in the Alter extension settings.";
+  if (r.status === 401) return "The token does not match, or Alter is older than this extension. Copy the token again, then update Alter.";
+  if (r.status === 404 && r.body && r.body.error === "not found") return "Alter is older than this extension. Update Alter.";
   return (r.body && r.body.error) || "Bridge error " + r.status;
 }
 

@@ -45,7 +45,7 @@ async function loadConnections() {
 
   const r = await send({ type: "connections" });
   if (!r || !r.ok) {
-    setStatus(r?.error || "Not paired yet — paste your token and Save.", "err");
+    setStatus(r?.error || "Not paired. Add your token in the Alter extension settings.", "err");
     ACTIONS.forEach(a => setChoices($("m-" + a), []));
     return;
   }
