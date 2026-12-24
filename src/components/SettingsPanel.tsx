@@ -1228,6 +1228,12 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
               const canSave = !savingKey && !checkingKey && !testing && !needsLogin && !needsCli && dirty && !problem;
               return (
                 <div onKeyDown={(e) => {
+                  if (e.key === "Escape" && !e.nativeEvent.isComposing && !e.defaultPrevented) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    void leaveForm();
+                    return;
+                  }
                   if (e.key !== "Enter" || e.nativeEvent.isComposing || !canSave || !(e.target instanceof HTMLInputElement) || !["connection-name", "connection-url", "connection-key"].includes(e.target.id)) return;
                   e.preventDefault();
                   void saveForm();
@@ -1425,6 +1431,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                     />
                   )}
                   <div className="flex items-center justify-end gap-2 pt-4">
+                    {dirty && problem && !needsLogin && <span role="status" className="mr-auto text-[0.8125rem] text-[var(--txt-dim)]">{problem}</span>}
                     <button onClick={() => void leaveForm()} className={cancelAction}>
                       Cancel
                     </button>
