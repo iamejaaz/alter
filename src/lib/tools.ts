@@ -312,6 +312,8 @@ const RISKY = [
   /\|\s*(iex|Invoke-Expression)\b|\b(iex|Invoke-Expression)\b[^;\n]*\b(iwr|irm|curl|wget|Invoke-WebRequest|Invoke-RestMethod|DownloadString)\b/i,
 ];
 
+const FORCE_PUSH = [new RegExp(GIT + String.raw`push\b[^;&|\n]*\s["']?(?:--force\b|-[a-zA-Z]*f[a-zA-Z]*(?![\w-])|\+\S)`)];
+
 const matches = (rules: RegExp[], cmd: string) => {
   const flat = cmd.replace(/\\\r?\n/g, " ");
   const bare = flat.replace(/["'\\]/g, "");
@@ -324,6 +326,10 @@ export function riskyCommand(cmd: string): boolean {
 
 export function deletesFiles(cmd: string): boolean {
   return matches(DELETES, cmd);
+}
+
+export function forcePushes(cmd: string): boolean {
+  return matches(FORCE_PUSH, cmd);
 }
 
 const executableTools = new Set(

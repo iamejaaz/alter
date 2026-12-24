@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { IS_MAC } from "../lib/store";
 import { ToolAsk } from "../lib/api";
-import { deletesFiles } from "../lib/tools";
+import { deletesFiles, forcePushes } from "../lib/tools";
 import Markdown from "./Markdown";
 
 type Answer = Record<string, unknown>;
@@ -197,7 +197,8 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
   const purpose = str(ask.input.description).trim() || ask.description?.trim();
   const deletes = deletesFiles(command);
   const profiling = /(?:^|\s)--cpu-prof(?:\s|$)/.test(command);
-  const keys = first && !deletes;
+  const forced = forcePushes(command);
+  const keys = first && !deletes && !forced;
   const answer = useRef(onAnswer);
   answer.current = onAnswer;
   useEffect(() => {
@@ -233,10 +234,10 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
     observer.observe(el);
     return () => observer.disconnect();
   }, [d.detail]);
-  const rules = ask.suggestions.filter((s) => RULE_LABEL[str(s.type)] && (edits || s.type !== "setMode")).slice(0, 2);
+  const rules = forced ? [] : ask.suggestions.filter((s) => RULE_LABEL[str(s.type)] && (edits || s.type !== "setMode")).slice(0, 2);
   return (
     <>
-      <p className="text-sm text-[var(--txt)]">{deletes ? "Allow a command that can delete files?" : d.title}</p>
+      <p className="text-sm text-[var(--txt)]">{deletes ? "Allow a command that can delete files?" : forced ? "Allow a command that can overwrite pushed work?" : d.title}</p>
       {command && purpose && !command.startsWith(purpose.replace(/…$/, "")) && (
         <p className="mt-1 break-words text-sm text-[var(--txt-dim)]">{purpose}</p>
       )}
@@ -246,6 +247,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
           {/\/\*/.test(command) && " The * can select multiple files for deletion."}
         </p>
       )}
+      {forced && <p className="mt-1 text-sm text-[var(--txt-dim)]">This is a force push. It can replace commits that are already on the remote.</p>}
       {plan && d.detail && <div className="mt-1.5 rounded-md bg-[var(--bg)] px-3 py-2 text-sm"><Markdown text={d.detail} /></div>}
       {d.caption && <p className="mt-1 break-words text-sm text-[var(--txt-dim)]">{d.caption}</p>}
       {!plan && d.detail && (
