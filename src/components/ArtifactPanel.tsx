@@ -1,6 +1,7 @@
 import ResizablePane from "./ResizablePane";
 import PanelClose, { panelAction } from "./PanelClose";
 import { CopyIconButton } from "./CopyButton";
+import hljs from "highlight.js/lib/common";
 import { useEffect, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
@@ -59,9 +60,8 @@ export default function ArtifactPanel({ artifact, onClose }: { artifact: Artifac
             className="h-full w-full border-0 bg-white"
           />
         ) : (
-          <pre className="h-full overflow-auto bg-zinc-950 p-4 text-[0.8125rem] font-mono text-zinc-100 whitespace-pre-wrap">
-            {artifact.code}
-          </pre>
+          <pre className="hljs h-full overflow-auto bg-[var(--code-bg)] p-4 text-[0.8125rem] font-mono whitespace-pre-wrap"
+            dangerouslySetInnerHTML={{ __html: hljs.highlight(artifact.code, { language: "xml" }).value }} />
         )}
       </div>
     </ResizablePane>

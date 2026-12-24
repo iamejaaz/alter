@@ -64,10 +64,11 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
     const [{ Terminal }, { FitAddon }] = await Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit")]);
     if (closed) return;
     const color = (key: string) => getComputedStyle(document.documentElement).getPropertyValue(key).trim();
-    const terminal = new Terminal({
-      cursorBlink: true, fontSize: 13, scrollback: 3000,
-      theme: { background: color("--code-bg"), foreground: color("--code-txt"), cursor: color("--txt") },
+    const theme = () => ({
+      background: color("--code-bg"), foreground: color("--code-txt"), cursor: color("--txt"), cursorAccent: color("--code-bg"),
+      selectionBackground: color("--txt") + "33",
     });
+    const terminal = new Terminal({ cursorBlink: true, fontSize: 13, scrollback: 3000, minimumContrastRatio: 4.5, theme: theme() });
     shell.terminal = terminal;
     const fit = new FitAddon();
     terminal.loadAddon(fit);
@@ -76,7 +77,9 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
     let wake = () => {};
     const observer = new ResizeObserver(() => { if (root.clientWidth) { fit.fit(); wake(); } });
     observer.observe(root);
-    dispose = () => { observer.disconnect(); terminal.dispose(); };
+    const themed = new MutationObserver(() => { terminal.options.theme = theme(); });
+    themed.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    dispose = () => { themed.disconnect(); observer.disconnect(); terminal.dispose(); };
     id = await invoke<string>("terminal_start", { cwd, cols: terminal.cols, rows: terminal.rows });
     if (closed) return close();
     shell.id = id;
@@ -143,7 +146,7 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
     const shown = () => { if (!document.hidden) void poll(); };
     wake = shown;
     document.addEventListener("visibilitychange", shown);
-    dispose = () => { document.removeEventListener("visibilitychange", shown); root.removeEventListener("paste", paste, true); observer.disconnect(); terminal.dispose(); };
+    dispose = () => { document.removeEventListener("visibilitychange", shown); root.removeEventListener("paste", paste, true); themed.disconnect(); observer.disconnect(); terminal.dispose(); };
     if (root.clientWidth) terminal.focus();
     void poll();
   }
