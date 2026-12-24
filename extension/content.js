@@ -185,14 +185,58 @@ async function runInner() {
   await reviewDone(raw);
 }
 
+async function autoRecord(key, runId) {
+  try {
+    const rec = ((await chrome.storage.local.get("auto_reviews")).auto_reviews || {})[key];
+    return rec && rec.runId === runId ? rec : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function markSent() {
+  const d = parseDraft(extractDraft(session.review));
+  const { replies, resolve } = threadsOf(session.review);
+  session.sent ||= new Map();
+  [serializeDraft(d), ...replies, ...resolve].map(threadKey).forEach((k) => k && session.sent.set(k, "bot"));
+}
+
+const sentNote = (sent) => (sent ? ` Sent to ${sent.by} ${ago(sent.at)}.` : "");
+
+chrome.storage.onChanged.addListener(async (c) => {
+  if (!c.auto_reviews || !session || !session.review || !session.autoRunId || session.autoSent) return;
+  const s = session;
+  const { sent } = await autoRecord(prKey(s.parts), s.autoRunId);
+  if (!sent || session !== s || s.autoSent) return;
+  s.autoSent = sent;
+  markSent();
+  const note = appendBlock("assistant");
+  note.textContent = sentNote(sent).trim();
+  if (s.syncPreview) s.syncPreview();
+  await keepReview();
+});
+
+function keepReview() {
+  const { parts, head, review, connectionId, model, autoSent, doneAt } = session;
+  return saveReview(prKey(parts), { at: doneAt || new Date().toISOString(), head, review, connectionId, model, sent: autoSent });
+}
+
 async function reviewDone(raw) {
   Object.assign(session, { review: raw, draft: null, replies: null, resolve: null, sent: null });
-  if (raw) await saveReview(prKey(session.parts), { at: new Date().toISOString(), head: session.head, review: raw, connectionId: session.connectionId, model: session.model });
+  if (raw && session.autoRunId && !session.autoSent) {
+    const s = session;
+    const { sent } = await autoRecord(prKey(s.parts), s.autoRunId);
+    if (session !== s) return;
+    s.autoSent = sent;
+  }
+  if (raw && session.autoSent) markSent();
+  if (raw) await keepReview();
   renderFooter();
   loadBot();
 }
 
 async function continueReview(q) {
+  session.autoRunId = session.autoSent = session.doneAt = null;
   session.resumeReview = false;
   const p = session.parts;
   const block = appendBlock("assistant");
@@ -213,11 +257,12 @@ async function continueReview(q) {
 
 async function showSaved(parts, saved) {
   openPanel();
-  session = { parts, author: prAuthor(), head: saved.head, connectionId: saved.connectionId, model: saved.model, review: saved.review, draft: null, transcript: [] };
+  session = { parts, author: prAuthor(), head: saved.head, connectionId: saved.connectionId, model: saved.model, review: saved.review, draft: null, transcript: [], autoSent: saved.sent };
+  if (saved.sent) markSent();
   clearBody();
   const note = document.createElement("div");
   note.className = "alter-step alter-step-say";
-  note.innerHTML = `Reviewed ${escapeHtml(ago(saved.at))}. <button class="alter-link">Run again</button>`;
+  note.innerHTML = `Reviewed ${escapeHtml(ago(saved.at) + "." + sentNote(saved.sent))} <button class="alter-link">Run again</button>`;
   onAction(note.querySelector("button"), "click", () => run(true));
   document.querySelector("#alter-panel-body").appendChild(note);
   const ans = appendBlock("assistant");
@@ -225,7 +270,7 @@ async function showSaved(parts, saved) {
   renderFooter();
   const state = await send({ type: "pr-reviewed", repo: `${parts.owner}/${parts.repo}`, num: parts.num });
   const now = state && state.ok && state.data ? state.data.head : "";
-  if (now && saved.head && now !== saved.head && note.isConnected) note.firstChild.textContent = `Reviewed ${ago(saved.at)}, and the PR has new commits since. `;
+  if (now && saved.head && now !== saved.head && note.isConnected) note.firstChild.textContent = `Reviewed ${ago(saved.at)}, and the PR has new commits since.${sentNote(saved.sent)} `;
 }
 
 const RUN_INTENT = /\b(verify|reproduce|repro|bench|console|run (?:it|this|that|the tests?|tests)|try it|execute)\b/i;
@@ -812,9 +857,14 @@ async function reconnectIfActive(asked) {
   session = { parts, head: rec.head || (saved && saved.head) || "", connectionId: rec.connectionId, model: rec.model, diff: "", note: "", review: saved ? saved.review : "", draft: null, transcript: [], kind: isIssue ? "issue" : "pr", issue: isIssue ? `${location.origin}/${parts.owner}/${parts.repo}/issues/${parts.num}` : "" };
   if (isIssue) document.querySelector("#alter-panel-title").textContent = "Alter — Fix issue";
   clearBody();
+  const auto = isReview ? await autoRecord(key, rec.runId) : {};
+  Object.assign(session, { autoRunId: rec.auto && rec.runId, autoSent: auto.sent || (saved && saved.sent), doneAt: auto.doneAt });
+  if (session.review && session.autoSent) markSent();
   const note = document.createElement("div");
   note.className = "alter-step alter-step-say";
-  note.textContent = "Reconnected to a review in progress…";
+  note.textContent = r.data.done
+    ? `${isReview ? "Review" : "This run"} finished${auto.doneAt ? " " + ago(auto.doneAt) : ""}.${sentNote(auto.sent)}`
+    : `Reconnected to a ${isReview ? "review" : "run"} in progress…`;
   document.querySelector("#alter-panel-body").appendChild(note);
   renderFooter();
   const block = appendBlock("assistant");
@@ -1120,14 +1170,20 @@ function fit(ta) {
   ta.style.height = ta.scrollHeight + "px";
 }
 
+function threadsOf(review) {
+  const j = reviewJson(review);
+  return {
+    replies: (j && Array.isArray(j.replies) ? j.replies : []).filter((x) => x && typeof x.in_reply_to === "number" && (x.body || "").trim()).map((x) => ({ in_reply_to: x.in_reply_to, body: x.body })),
+    resolve: window.ALTER.resolveIds(j),
+  };
+}
+
 function renderPostPreview(text, suggested) {
   const foot = document.querySelector("#alter-panel-foot");
   const ev = suggested || (session && extractEvent(session.review)) || "comment";
   const d = parseDraft(text);
   if (botLogin && session && !session.replies) {
-    const j = reviewJson(session.review);
-    session.replies = (j && Array.isArray(j.replies) ? j.replies : []).filter((x) => x && typeof x.in_reply_to === "number" && (x.body || "").trim()).map((x) => ({ in_reply_to: x.in_reply_to, body: x.body }));
-    session.resolve = window.ALTER.resolveIds(j);
+    Object.assign(session, threadsOf(session.review));
   }
   d.replies = (session && session.replies) || [];
   d.resolve = (session && session.resolve) || [];
@@ -1257,6 +1313,7 @@ function renderPostPreview(text, suggested) {
     cards.querySelectorAll("textarea").forEach(fit);
     syncEvents();
   };
+  session.syncPreview = syncEvents;
   const onSent = (by) => (keys) => {
     keys.forEach((k) => sent.set(k, by));
     syncEvents();

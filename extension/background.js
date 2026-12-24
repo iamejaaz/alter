@@ -552,6 +552,7 @@ async function autoPollOnce() {
     const mine = await patchStore(AUTO_STORE, (s) => {
       if (!s[key] || s[key].notified || s[key].runId !== rec.runId) return false;
       s[key].notified = true;
+      s[key].doneAt = new Date().toISOString();
       return true;
     });
     if (!mine) continue;
@@ -588,6 +589,11 @@ async function autoPollOnce() {
             if (s[key] && s[key].runId === rec.runId) Object.assign(s[key], { runId: null, updated: 0 });
           });
           continue;
+        }
+        if (post.ok) {
+          await patchStore(AUTO_STORE, (s) => {
+            if (s[key] && s[key].runId === rec.runId) s[key].sent = { at: new Date().toISOString(), by: info.body.bot };
+          });
         }
         notify("done-" + rec.runId, post.ok ? `${rec.kind === "reply" ? "Reply" : "Review"} sent to the review bot for #${num}` : `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}, bot post failed`, post.ok ? verdict : (post.body.error || "").slice(0, 120), rec.url);
       } else notify("done-" + rec.runId, `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}${held && autoReviewPost !== false && hasBot ? (rec.kind === "reply" ? ", not posted" : ", post it from the PR page") : ""}`, verdict, rec.url);
