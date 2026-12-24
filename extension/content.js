@@ -897,6 +897,8 @@ async function reconnectIfActive(asked) {
 function showStop(on) {
   const b = document.getElementById("alter-stop");
   if (b) b.style.display = on ? "" : "none";
+  const x = document.getElementById("alter-close");
+  if (x) x.title = on ? "Stop and close" : "Close";
 }
 
 // The button answers the first question a reviewer has: has this PR been

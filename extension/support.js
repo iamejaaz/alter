@@ -699,6 +699,8 @@ function buildWriteCard(w) {
 function showStop(on) {
   const b = document.getElementById("sup-stop");
   if (b) b.style.display = on ? "" : "none";
+  const x = document.getElementById("sup-close");
+  if (x) x.title = on ? "Stop and close" : "Close";
 }
 
 let pluginOff = false;
