@@ -88,12 +88,10 @@ fn stage_update(built: &std::path::Path) -> std::io::Result<PathBuf> {
     if pending.exists() {
         std::fs::remove_dir_all(&pending)?;
     }
-    let _ = std::process::Command::new(
-        "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
-    )
-    .arg("-u")
-    .arg(built)
-    .status();
+    let _ = crate::run_within(
+        std::process::Command::new("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister").arg("-u").arg(built),
+        120,
+    );
     std::fs::rename(built, &pending)?;
     Ok(pending)
 }
@@ -120,13 +118,8 @@ fn check(app: &AppHandle) {
     let Some(remote) = git(&root, &["rev-parse", "FETCH_HEAD"]) else { return };
     let installed = installed_commit();
     if remote == installed {
-        if built.is_dir() && std::process::Command::new("/usr/bin/diff")
-            .arg("-qr")
-            .arg(dest)
-            .arg(&built)
-            .stdout(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
+        if built.is_dir() && crate::run_within(std::process::Command::new("/usr/bin/diff").arg("-qr").arg(dest).arg(&built), 120)
+            .is_ok_and(|out| out.status.success())
         {
             let _ = stage_update(&built);
         }
@@ -168,10 +161,7 @@ fn check(app: &AppHandle) {
             cmd.stdout(f).stderr(f2);
         }
     }
-    let ok = cmd.spawn().and_then(|mut child| {
-        crate::children::track(child.id());
-        child.wait()
-    }).is_ok_and(|s| s.success());
+    let ok = cmd.spawn().and_then(|child| crate::wait_within(child, 3600)).is_ok_and(|out| out.status.success());
     if ok && built.join("Contents/MacOS/alter").is_file() {
         let Ok(pending) = stage_update(&built) else {
             WANTED.store(false, Ordering::SeqCst);
