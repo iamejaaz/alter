@@ -35,7 +35,7 @@ const assert = require("node:assert/strict");
     await page.goto(server.resolvedUrls.local[0]);
     const box = page.getByLabel("Message Alter", { exact: true });
     await box.fill("@Review");
-    await page.getByRole("button", { name: /Review 2.*PID 14/ }).click();
+    await page.getByRole("option", { name: /Review 2.*PID 14/ }).click();
     await box.fill("Report");
     await box.press("Enter");
     await page.getByText("→ Review 2 · sent", { exact: true }).waitFor();

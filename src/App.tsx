@@ -4823,10 +4823,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               />
               <div className="relative">
                 {showPeers && (
-                  <div className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(18rem,42vh)] overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-xl">
+                  <div id="composer-peers" role="listbox" aria-label="Claude Code sessions" className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(18rem,42vh)] overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-xl">
                     {peerMatches.map((p, k) => (
                       <button
                         key={p.pid}
+                        id={`composer-peer-${k}`}
+                        role="option"
+                        aria-selected={k === peerIdx % peerMatches.length}
                         onMouseEnter={() => setPeerIdx(k)}
                         onClick={() => bindPeer(p)}
                         className={`flex w-full items-center gap-3 px-3 py-1.5 text-left transition-colors ${
@@ -4847,10 +4850,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </div>
                 )}
                 {slashMatches.length > 0 && (
-                  <div className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(18rem,42vh)] overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-xl">
+                  <div id="composer-commands" role="listbox" aria-label="Commands" className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(18rem,42vh)] overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-xl">
                     {slashMatches.map((c, k) => (
                       <button
                         key={c.cmd}
+                        id={`composer-command-${k}`}
+                        role="option"
+                        aria-selected={k === slashIdx % slashMatches.length}
                         ref={(el) => {
                           if (el && k === slashIdx % slashMatches.length) el.scrollIntoView({ block: "nearest" });
                         }}
@@ -4987,6 +4993,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   autoCapitalize="off"
                   placeholder={dictating || nextHint ? "" : active?.peer ? `Message ${active.peer.name}` : activeId && asks[activeId]?.length === 1 && asks[activeId][0].questions?.length === 1 ? "Type your answer…" : activeStreaming ? "Add a follow-up…" : "Ask Alter anything…"}
                   aria-label="Message Alter"
+                  {...(showPeers || slashMatches.length ? {
+                    role: "combobox", "aria-expanded": true, "aria-haspopup": "listbox" as const,
+                    "aria-controls": showPeers ? "composer-peers" : "composer-commands",
+                    "aria-activedescendant": !showPeers ? `composer-command-${slashIdx % slashMatches.length}`
+                      : peerMatches.length ? `composer-peer-${peerIdx % peerMatches.length}` : undefined,
+                  } : {})}
                   title="Type / for commands or @ for a Claude Code session"
                   className="relative block w-full resize-none bg-transparent composer-text focus:outline-none placeholder:text-[var(--txt-faint)]"
                 />
