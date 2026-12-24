@@ -85,7 +85,9 @@ function replaceSelectionInPage(corrected, original) {
     return false;
   }
   // contenteditable / rich editors: insertText replaces the live selection.
-  if (flat(window.getSelection()) !== flat(original)) return false;
+  const root = el && el.getRootNode();
+  const sel = (root && root.getSelection && root.getSelection()) || window.getSelection();
+  if (!sel || flat(sel) !== flat(original)) return false;
   const ok = document.execCommand && document.execCommand("insertText", false, corrected);
   return !!ok;
 }
