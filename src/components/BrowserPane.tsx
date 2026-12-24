@@ -257,6 +257,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const mouseIdle = useRef(Promise.resolve());
   const held = useRef(false);
   const cursorAt = useRef(0);
+  const cursorBusy = useRef(false);
   const mouse = async (kind: "move" | "down" | "up", x: number, y: number, clicks = 0) => {
     const target = shot?.target;
     if (!target) return;
@@ -273,10 +274,13 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
       const event = queue.shift()!;
       await invoke("pane_mouse", event).catch(() => {});
       if (event.kind === "up") afterInput.current?.();
-      if (event.kind === "move" && !event.buttons && performance.now() - cursorAt.current > 80) {
+      if (event.kind === "move" && !event.buttons && !cursorBusy.current && performance.now() - cursorAt.current > 80) {
         cursorAt.current = performance.now();
-        const cursor = await invoke<string>("pane_cursor", { target: event.target, x: event.x, y: event.y }).catch(() => "");
-        if (cursor && imgRef.current) imgRef.current.style.cursor = cursor;
+        cursorBusy.current = true;
+        void invoke<string>("pane_cursor", { target: event.target, x: event.x, y: event.y }).catch(() => "").then(cursor => {
+          cursorBusy.current = false;
+          if (cursor && imgRef.current) imgRef.current.style.cursor = cursor;
+        });
       }
     }
     mouseBusy.current = false;
