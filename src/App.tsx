@@ -1641,6 +1641,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const { skill, typed, text } = composeText(raw, q, (opts?.text === undefined && !active?.peer) || !!opts?.retry || !!opts?.expand);
     if (opts?.text === undefined && typed.toLowerCase() === "/usage") {
       setInput("");
+      showCommandError(null);
       setSlashIdx(0);
       setShowUsage("chat");
       return;
