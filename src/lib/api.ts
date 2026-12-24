@@ -390,7 +390,7 @@ export function searchChat(messages: Message[], query: string): string {
     });
   });
   const weights = terms.map((_, i) => Math.log(1 + lines.length / (lines.filter(l => l.hits[i] === 1).length || 1)));
-  const ranked = lines.map(l => ({ ...l, score: l.hits.reduce<number>((n, hit, i) => n + hit * weights[i], 0) }))
+  const ranked = lines.reverse().map(l => ({ ...l, score: l.hits.reduce<number>((n, hit, i) => n + hit * weights[i], 0) }))
     .filter(l => l.score && l.line.trim()).sort((a, b) => b.score - a.score || b.step - a.step);
   const similar = new Map<string, typeof ranked>();
   for (const l of ranked) {
