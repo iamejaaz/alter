@@ -64,10 +64,10 @@ const assert = require("node:assert/strict");
           await card.getByRole("button", { name: button, exact: true }).click();
           await card.waitFor({ state: "detached" });
         }
-        await emit({ id: 3, method: "mcpServer/elicitation/request", params: { serverName: "docs", mode: "url", _meta: null, message: "Sign in", url: "https://example.com", elicitationId: "e" } });
+        await emit({ type: "alter_declined", server: "docs" });
         await page.getByText("Declined a question from docs that Alter can't show").first().waitFor();
         const answer = (id, action, persist) => ({ id, result: { action, content: null, _meta: persist ? { persist } : null } });
-        assert.deepEqual(await page.evaluate(() => window.replies), [answer(0, "accept"), answer(1, "decline"), answer(2, "accept", "session"), answer(3, "decline")]);
+        assert.deepEqual(await page.evaluate(() => window.replies), [answer(0, "accept"), answer(1, "decline"), answer(2, "accept", "session")]);
         assert.deepEqual(errors, []);
         await page.close();
         console.log(scenario, "passed");

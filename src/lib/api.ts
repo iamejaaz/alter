@@ -864,18 +864,13 @@ export async function codexChat(
     }
     if (ev.method === "mcpServer/elicitation/request") {
       const meta = (p._meta ?? {}) as Record<string, unknown>;
-      if (p.mode === "form" && meta.codex_approval_kind === "mcp_tool_call") {
-        return onAsk?.({
-          ...common,
-          tool: `${meta.tool_name} from ${meta.connector_name ?? p.serverName}`,
-          input: (meta.tool_params ?? {}) as Record<string, unknown>,
-          suggestions: [meta.persist].flat().includes("session") ? [{ type: "addRules", decision: "session" }] : [],
-          elicitation: true,
-        });
-      }
-      reply({ id: ev.id, result: { action: "decline", content: null, _meta: null } });
-      activity(`Declined a question from ${p.serverName} that Alter can't show`);
-      return;
+      return onAsk?.({
+        ...common,
+        tool: `${meta.tool_name} from ${meta.connector_name ?? p.serverName}`,
+        input: (meta.tool_params ?? {}) as Record<string, unknown>,
+        suggestions: [meta.persist].flat().includes("session") ? [{ type: "addRules", decision: "session" }] : [],
+        elicitation: true,
+      });
     }
     reply({ id: ev.id, error: { code: -32601, message: "Alter does not support this request." } });
   };
@@ -897,6 +892,10 @@ export async function codexChat(
       }
       if (ev.type === "alter_browser_error") {
         activity(`Agent browser is off for this message. ${ev.message}`);
+        return;
+      }
+      if (ev.type === "alter_declined") {
+        activity(`Declined a question from ${ev.server} that Alter can't show`);
         return;
       }
       if (ev.type === "alter_thread" && ev.thread_id) {
