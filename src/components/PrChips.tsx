@@ -1,6 +1,7 @@
 import WorkSection from "./WorkSection";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { confirmDialog } from "../lib/confirm";
 import { IconArrowUp, IconChevronRight, IconClose } from "./Icons";
 
 export interface PrMeta {
@@ -35,6 +36,8 @@ interface Watch {
 }
 
 const MAX_PASSES = 3;
+
+const MERGE_LABEL: Record<string, string> = { squash: "Squash and merge", merge: "Merge", rebase: "Rebase and merge" };
 
 const CI_DOT: Record<string, string> = {
   passing: "bg-green-500",
@@ -170,6 +173,30 @@ export default function PrChips({
   const [expanded, setExpanded] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [mergeErr, setMergeErr] = useState<Record<string, string>>({});
+  const merging = useRef(false);
+
+  const setAutoMerge = async (p: PrMeta, on: boolean) => {
+    if (merging.current) return;
+    merging.current = true;
+    setMergeErr((m) => ({ ...m, [p.key]: "" }));
+    try {
+      let plan: [string, boolean] | undefined;
+      if (on) {
+        plan = await invoke<[string, boolean]>("pr_merge_plan", { pr: p.key });
+        const label = MERGE_LABEL[plan[0]];
+        if (!await confirmDialog(plan[1]
+          ? `${p.repo} #${p.number} is ready. ${label} now? This can't be undone.`
+          : `${label} ${p.repo} #${p.number} when GitHub says it is ready?`,
+        { confirmLabel: plan[1] ? label : "Turn on" })) return;
+      }
+      await invoke("pr_auto_merge", { pr: p.key, head: p.headSha, on, plan });
+      setFlag(p.key, { autoMerge: on });
+    } catch (err) {
+      setMergeErr((m) => ({ ...m, [p.key]: String(err).replace(/^\w*Error:\s*/, "") }));
+    } finally {
+      merging.current = false;
+    }
+  };
 
   const byKey = new Map(metas.map(p => [p.key, p]));
   const visible = expanded ? keys : keys.slice(-2);
@@ -297,19 +324,10 @@ export default function PrChips({
                       disabled={flag === "autoFix" && !chatId}
                       checked={!!w[flag]}
                       onChange={(e) => {
+                        if (flag === "autoMerge") return void setAutoMerge(p, e.target.checked);
                         setFlag(p.key, flag === "autoFix"
                           ? { autoFix: e.target.checked, chatId: chatId ?? undefined, passes: 0, stopped: false }
                           : { [flag]: e.target.checked });
-                        // GitHub owns the merge queue: turning the toggle on hands
-                        // it the PR, so Alter never polls to merge.
-                        if (flag === "autoMerge") {
-                          const on = e.target.checked;
-                          setMergeErr((m) => ({ ...m, [p.key]: "" }));
-                          void invoke("pr_auto_merge", { pr: p.key, head: p.headSha, on }).catch((err) => {
-                            setFlag(p.key, { autoMerge: !on });
-                            setMergeErr((m) => ({ ...m, [p.key]: String(err).replace(/^\w*Error:\s*/, "") }));
-                          });
-                        }
                       }}
                       className="h-3.5 w-3.5 shrink-0 accent-indigo-500"
                     />

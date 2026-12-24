@@ -1176,17 +1176,70 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
     .unwrap_or_default()
 }
 
-// Turn GitHub's own auto-merge on or off for a PR. Merging stays GitHub's job:
-// it waits for the checks and the approval, so Alter never has to poll to merge.
+fn merge_ready(state: &str) -> Result<bool, String> {
+    match state {
+        "CLEAN" | "HAS_HOOKS" => Ok(true),
+        "UNSTABLE" => Err("Some checks have failed or are still running, and GitHub would merge without waiting for them.".into()),
+        "DIRTY" => Err("Resolve the merge conflicts first.".into()),
+        _ => Ok(false),
+    }
+}
+
+fn merge_method(repo: &serde_json::Value) -> Result<&'static str, String> {
+    [("squashMergeAllowed", "squash"), ("mergeCommitAllowed", "merge"), ("rebaseMergeAllowed", "rebase")]
+        .into_iter()
+        .find_map(|(key, method)| (repo[key] == true).then_some(method))
+        .ok_or_else(|| "This repository allows no merge method.".into())
+}
+
+fn gh_json(args: &[&str]) -> Result<serde_json::Value, String> {
+    let out = run_within(std::process::Command::new("gh").args(args), bridge::CLI_SECS).map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
+}
+
+fn merge_plan(repo: &str, num: &str) -> Result<(&'static str, bool), String> {
+    let pr = gh_json(&["pr", "view", num, "-R", repo, "--json", "mergeStateStatus"])?;
+    let ready = merge_ready(pr["mergeStateStatus"].as_str().unwrap_or_default())?;
+    let allowed = gh_json(&["repo", "view", repo, "--json", "squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed"])?;
+    Ok((merge_method(&allowed)?, ready))
+}
+
 #[tauri::command]
-async fn pr_auto_merge(pr: String, head: String, on: bool) -> Result<String, String> {
+async fn pr_merge_plan(pr: String) -> Result<(&'static str, bool), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (repo, num) = pr.split_once('#').ok_or("bad pr ref")?;
+        merge_plan(repo, num)
+    })
+    .await
+    .unwrap_or_else(|e| Err(e.to_string()))
+}
+
+#[test]
+fn merge_waits_for_unfinished_checks_and_uses_an_allowed_method() {
+    assert_eq!(merge_ready("CLEAN"), Ok(true));
+    assert_eq!(merge_ready("BLOCKED"), Ok(false));
+    assert!(merge_ready("UNSTABLE").is_err());
+    assert_eq!(merge_method(&serde_json::json!({"squashMergeAllowed": false, "mergeCommitAllowed": false, "rebaseMergeAllowed": true})), Ok("rebase"));
+    assert_eq!(merge_method(&serde_json::json!({"squashMergeAllowed": true, "mergeCommitAllowed": true})), Ok("squash"));
+    assert!(merge_method(&serde_json::json!({})).is_err());
+}
+
+#[tauri::command]
+async fn pr_auto_merge(pr: String, head: String, on: bool, plan: Option<(String, bool)>) -> Result<String, String> {
     use std::process::Command;
     tauri::async_runtime::spawn_blocking(move || {
     let (repo, num) = pr.split_once('#').ok_or("bad pr ref")?;
     let mut cmd = Command::new("gh");
     cmd.args(["pr", "merge", num, "-R", repo]);
     if on {
-        cmd.args(["--auto", "--squash", "--match-head-commit", &head]);
+        let (method, ready) = merge_plan(repo, num)?;
+        if plan != Some((method.to_string(), ready)) {
+            return Err("The pull request changed. Try again.".into());
+        }
+        cmd.args(["--auto", &format!("--{method}"), "--match-head-commit", &head]);
     } else {
         cmd.arg("--disable-auto");
     }
@@ -4689,6 +4742,7 @@ pub fn run() {
             worktree::worktree_branch,
             pr_meta,
             pr_auto_merge,
+            pr_merge_plan,
             bridge::bridge_info,
             bridge::bridge_sync,
             bridge::bridge_set_skills,
