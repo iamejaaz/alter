@@ -977,10 +977,9 @@ async fn git_pr(cwd: String) -> Result<String, String> {
     // `gh` is a network call. A sync command runs on the main thread, which
     // freezes the window until it answers, so the work goes to a blocking task.
     tauri::async_runtime::spawn_blocking(move || {
-    let out = Command::new("gh")
+    let out = run_within(Command::new("gh")
         .args(["pr", "view", "--json", "number,title,url"])
-        .current_dir(&cwd)
-        .output();
+        .current_dir(&cwd), bridge::CLI_SECS);
     match out {
         Ok(o) if o.status.success() => Ok(String::from_utf8_lossy(&o.stdout).trim().to_string()),
         _ => Ok(String::new()), // no PR, not a repo, or gh unavailable
@@ -1003,7 +1002,7 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
         .take(12)
         .filter_map(|r| {
             let (repo, num) = r.split_once('#')?;
-            let out = Command::new("gh")
+            let out = run_within(Command::new("gh")
                 .args([
                     "pr",
                     "view",
@@ -1012,8 +1011,7 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
                     repo,
                     "--json",
                     "number,title,headRefName,headRefOid,additions,deletions,state,isDraft,url,statusCheckRollup,reviewDecision",
-                ])
-                .output()
+                ]), bridge::CLI_SECS)
                 .ok()?;
             if !out.status.success() {
                 return None;
@@ -1041,7 +1039,7 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
             let mut feedback_ok = false;
             let (owner, name) = repo.split_once('/').unwrap_or(("", ""));
             if v["state"] == "OPEN" {
-                if let Ok(t) = Command::new("gh")
+                if let Ok(t) = run_within(Command::new("gh")
                     .args([
                         "api", "graphql", "-F", &format!("o={owner}"), "-F", &format!("r={name}"),
                         "-F", &format!("n={num}"), "-f",
@@ -1050,8 +1048,7 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
                           reviews(last:100){nodes{id updatedAt viewerDidAuthor state bodyText}}
                           reviewThreads(last:100){nodes{isResolved isOutdated comments(last:1){nodes{id updatedAt viewerDidAuthor}}}}
                         } } }",
-                    ])
-                    .output()
+                    ]), bridge::CLI_SECS)
                 {
                     if t.status.success() {
                         if let Ok(result) = serde_json::from_slice::<serde_json::Value>(&t.stdout) {
@@ -1130,7 +1127,7 @@ async fn pr_auto_merge(pr: String, on: bool) -> Result<String, String> {
     } else {
         cmd.arg("--disable-auto");
     }
-    let out = cmd.output().map_err(|e| e.to_string())?;
+    let out = run_within(&mut cmd, bridge::CLI_SECS).map_err(|e| e.to_string())?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {

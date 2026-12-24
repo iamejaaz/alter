@@ -87,7 +87,7 @@ pub fn repo_root() -> std::path::PathBuf {
     dir.parent().unwrap_or(dir).to_path_buf()
 }
 
-const CLI_SECS: u64 = 300;
+pub(crate) const CLI_SECS: u64 = 300;
 
 fn git_out(root: &std::path::Path, args: &[&str]) -> Result<String, String> {
     let o = crate::run_within(std::process::Command::new("git").arg("-C").arg(root).args(args), CLI_SECS)
