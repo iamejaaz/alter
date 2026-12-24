@@ -284,7 +284,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
       {changes !== undefined && (
         <textarea autoFocus rows={3} aria-label="Changes to the plan" placeholder="What should change?" value={changes}
           onChange={(e) => setChanges(e.target.value)}
-          className="mt-2 w-full shrink-0 resize-y rounded-md border border-[var(--bd)] bg-transparent px-2.5 py-1.5 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none" />
+          className="mt-2 w-full shrink-0 resize-y rounded-md border border-[var(--bd)] bg-transparent px-2.5 py-1.5 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:border-[var(--txt-faint)] focus:outline-none" />
       )}
       <div className="sticky -bottom-2.5 -mb-2.5 flex flex-wrap items-center gap-1.5 bg-[var(--bg)] bg-[linear-gradient(var(--panel),var(--panel))] pb-2.5 pt-2">
         {changes !== undefined ? (
@@ -399,7 +399,7 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
             if (e.key === "Enter") advance();
           }}
           placeholder="Something else…"
-          className="rounded-md border border-[var(--bd-soft)] bg-transparent px-2.5 py-1.5 text-[0.8125rem] text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:border-[var(--bd)] focus:outline-none"
+          className="rounded-md border border-[var(--bd-soft)] bg-transparent px-2.5 py-1.5 text-[0.8125rem] text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:border-[var(--txt-faint)] focus:outline-none"
         />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
