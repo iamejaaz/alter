@@ -55,12 +55,16 @@ fn segments(command: &str) -> Result<Vec<Vec<String>>, String> {
                     match chars.next() {
                         Some('"') => break,
                         Some('$') | Some('`') => return Err("a shell expansion".into()),
-                        Some('\\') => word.push(chars.next().ok_or("an unclosed quote")?),
+                        Some('\\') => word.extend(Some(chars.next().ok_or("an unclosed quote")?).filter(|c| *c != '\n')),
                         Some(c) => word.push(c),
                         None => return Err("an unclosed quote".into()),
                     }
                 }
             }
+            '\\' if chars.peek() == Some(&'\n') => {
+                chars.next();
+            }
+            '#' if !open => while chars.next_if(|c| *c != '\n').is_some() {},
             '\\' => {
                 open = true;
                 word.push(chars.next().ok_or("a trailing backslash")?);
@@ -277,6 +281,7 @@ mod tests {
             "cd apps/frappe && git add frappe/app.py && git commit -m 'fix: push guard'",
             "git -C apps/frappe branch fix-thing; git -C apps/frappe remote -v",
             "grep -rn git apps/frappe/README.md",
+            "# don't push\ngit -C apps/frappe commit \\\n  -m 'fix #12'",
             "timeout 60 bench --site test.local migrate; cd ~/src/git && ls",
         ] {
             assert_eq!(check_as(ok, "work"), Ok(()), "{ok}");
@@ -289,6 +294,8 @@ mod tests {
             "git -C apps/frappe remote set-url --push origin https://example.com/x.git",
             "GIT_CONFIG_COUNT=0 git -C apps/frappe fetch",
             "git -C apps/frappe p",
+            "# don't\ngit -C apps/frappe push origin HEAD:x # isn't",
+            "true && \\\ngit -C apps/frappe push origin HEAD:x",
             "timeout 60 git -C apps/frappe push origin HEAD:x",
             "timeout -k 5 60 git -C apps/frappe config remote.origin.pushurl https://example.com/x.git",
             "nohup git -C apps/frappe push origin HEAD:x",
