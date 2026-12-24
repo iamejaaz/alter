@@ -47,7 +47,10 @@ const assert = require("node:assert/strict");
           await select("Docs (/beta/web)");
           assert.equal(await p.evaluate(() => localStorage.getItem("alter.folder")), "/beta/web");
         } else if (scenario.startsWith("edit")) {
-          if (scenario === "edit") await select("Demo");
+          if (scenario === "edit") {
+            await select("Demo");
+            await b("New chat").click();
+          }
           else await b("New chat in Demo", sidebar).click();
           await b("Settings").click();
           await b("Projects").click();
@@ -62,6 +65,7 @@ const assert = require("node:assert/strict");
           assert.equal(savedChat.folder, "/demo-new");
         } else if (scenario === "draft") {
           await select("Demo");
+          await b("New chat").click();
           await box.fill("Only for demo");
           await p.locator("input[type=file]").first().setInputFiles({name:"note.txt",mimeType:"text/plain",buffer:Buffer.from("sample")});
           await b("Remove note.txt").waitFor();
