@@ -594,7 +594,7 @@ async fn claude_close(
     registry.stop(&conv_id, None, None);
     cancel.request(&conv_id);
     procs.close(&conv_id).await;
-    Ok(())
+    tauri::async_runtime::spawn_blocking(move || previews::stop_chat(&conv_id)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
