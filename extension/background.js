@@ -589,8 +589,7 @@ async function autoPollOnce() {
           });
           continue;
         }
-        const what = rec.kind === "reply" ? "Replied" : "Posted";
-        notify("done-" + rec.runId, post.ok ? `${what} as the review bot on #${num}` : `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}, bot post failed`, post.ok ? verdict : (post.body.error || "").slice(0, 120), rec.url);
+        notify("done-" + rec.runId, post.ok ? `${rec.kind === "reply" ? "Reply" : "Review"} sent to the review bot for #${num}` : `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}, bot post failed`, post.ok ? verdict : (post.body.error || "").slice(0, 120), rec.url);
       } else notify("done-" + rec.runId, `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}${held && autoReviewPost !== false && hasBot ? ", post it from the PR page" : ""}`, verdict, rec.url);
     }
   }
