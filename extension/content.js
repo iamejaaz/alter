@@ -891,7 +891,7 @@ async function reconnectIfActive(asked) {
   } else {
     session.transcript.push({ q: rec.label, a });
     if (rec.label === "Fix PR") session.fixPrepared = /Commit:\s*`?[0-9a-f]{7,40}/i.test(a || "");
-    renderFooter();
+    if (!document.getElementById("alter-cards")) renderFooter();
   }
   return true;
 }
