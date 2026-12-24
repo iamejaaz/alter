@@ -43,6 +43,7 @@
       return /^http:\/\/localhost:(11434|1234)\/v1$/.test(url) && apiKey === "" ? ["local-a", "local-b"] : [];
     },
     codex_check: () => "Codex ready",
+    preview_html: ({ html }) => "data:text/html;charset=utf-8," + encodeURIComponent(html),
     pane_snapshot: () => {
       throw "not_running";
     },

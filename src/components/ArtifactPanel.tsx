@@ -1,7 +1,8 @@
 import ResizablePane from "./ResizablePane";
 import PanelClose, { panelAction } from "./PanelClose";
 import { CopyIconButton } from "./CopyButton";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
 export interface Artifact {
   lang: string;
@@ -11,10 +12,22 @@ export interface Artifact {
 export default function ArtifactPanel({ artifact, onClose }: { artifact: Artifact; onClose: () => void }) {
   const [view, setView] = useState<"preview" | "code">("preview");
 
-  const srcDoc =
+  const [src, setSrc] = useState("");
+  const [error, setError] = useState("");
+  const html =
     artifact.lang === "svg"
       ? `<!doctype html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:#fff">${artifact.code}</body></html>`
       : artifact.code;
+  useEffect(() => {
+    let live = true;
+    setSrc("");
+    setError("");
+    invoke<string>("preview_html", { html }).then(
+      id => { if (live) setSrc(convertFileSrc(id, "alter-preview")); },
+      () => { if (live) setError("Could not open the preview. Use Code to read the source."); },
+    );
+    return () => { live = false; };
+  }, [html]);
 
   return (
     <ResizablePane name="artifact" className="artifact-pane flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
@@ -39,10 +52,10 @@ export default function ArtifactPanel({ artifact, onClose }: { artifact: Artifac
       </div>
       <div className="flex-1 overflow-auto bg-white">
         {view === "preview" ? (
-          <iframe
+          error ? <p role="alert" className="p-6 text-center text-sm text-red-700">{error}</p> : src && <iframe
             title="artifact"
             sandbox="allow-scripts"
-            srcDoc={srcDoc}
+            src={src}
             className="h-full w-full border-0 bg-white"
           />
         ) : (

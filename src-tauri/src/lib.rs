@@ -233,6 +233,7 @@ mod agent_browser;
 mod tab_control;
 mod browser_pane;
 mod pane_link;
+mod html_preview;
 mod project_terminal;
 mod project_diff;
 #[cfg(any(windows, test))]
@@ -4608,7 +4609,9 @@ pub fn run() {
             Some(vec!["--background"]),
         ))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .register_uri_scheme_protocol(html_preview::SCHEME, |_, request| html_preview::serve(&request))
         .invoke_handler(tauri::generate_handler![
+            html_preview::preview_html,
             bridge_connector,
             agent_inbox::bridge_unread,
             peers::peers_list,
