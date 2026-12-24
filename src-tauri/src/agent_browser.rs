@@ -172,6 +172,40 @@ pub fn media_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+pub fn delete_old(dir: &std::path::Path, age: Duration, matches: impl Fn(&str) -> bool) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = entry.metadata().is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|at| at.elapsed().is_ok_and(|past| past >= age)));
+        if old && entry.file_name().to_str().is_some_and(&matches) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+fn page_record(name: &str) -> bool {
+    name.strip_prefix("page-").and_then(|n| n.strip_suffix("Z.yml"))
+        .or_else(|| name.strip_prefix("console-").and_then(|n| n.strip_suffix("Z.log")))
+        .is_some_and(|stamp| stamp.contains('T') && stamp.chars().all(|c| c.is_ascii_digit() || matches!(c, '-' | 'T')))
+}
+
+pub fn delete_old_records(dir: &std::path::Path) {
+    delete_old(dir, Duration::from_secs(7 * 24 * 3600), page_record);
+}
+
+#[test]
+fn only_old_page_records_are_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = SystemTime::now() - Duration::from_secs(8 * 24 * 3600);
+    let add = |name: &str, at: SystemTime| std::fs::File::create(dir.path().join(name)).unwrap().set_modified(at).unwrap();
+    for name in ["page-2026-01-02T03-04-05-678Z.yml", "console-2026-01-02T03-04-05-678Z.log", "page-2026-01-02T03-04-05-678Z.png", "page-notes.yml", "report.pdf"] {
+        add(name, old);
+    }
+    add("page-2026-01-09T03-04-05-678Z.yml", SystemTime::now());
+    delete_old_records(dir.path());
+    let mut left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+    left.sort();
+    assert_eq!(left, ["page-2026-01-02T03-04-05-678Z.png", "page-2026-01-09T03-04-05-678Z.yml", "page-notes.yml", "report.pdf"]);
+}
+
 pub fn cdp_get(path: &str) -> Option<String> {
     cdp_request("GET", path)
 }

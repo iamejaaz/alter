@@ -289,7 +289,7 @@ Settings, General, Agent browser (on by default). A real browser window that cha
 - **Control port:** `127.0.0.1:9333`. Alter only uses a browser it started itself. If another program already answers on that port, Alter reports the port as in use instead of connecting to it. A Claude Code or Codex chat then shows the reason as a step and answers that message without the agent browser. Alter starts the browser hidden (headless) when a chat that uses it starts, and closes it after 2 minutes with no chat, visible browser pane or extension run active, and when Alter quits. You watch and use it in the Browser pane. **Open browser** in Settings or **Window** in the pane restarts it as a normal window, which then stays visible until you close it. Each new run closes leftover blank tabs.
 - **How chats use it:** Claude Code and Codex get the Playwright connector (`@playwright/mcp@0.0.83`, run through `npx` from a folder in Alter’s app data, never from the chat folder) pointed at that port. API connections' own browser tools attach to the same window when it is running. They can read the page again after an interaction without reopening it.
 - **Sign in is yours.** The agent is told to stop and ask when a page wants a login, and never to type passwords, codes or payment details.
-- Files it saves (screenshots, downloads) go to `media` in the app data folder.
+- Files it saves (screenshots, downloads) go to `media` in the app data folder and stay there. The page text and console logs it writes there by itself are deleted when Alter starts, once they are 7 days old.
 - Closing the window is fine. The next chat starts it again.
 
 ### Browser pane

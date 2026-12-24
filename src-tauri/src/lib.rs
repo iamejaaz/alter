@@ -4808,6 +4808,7 @@ pub fn run() {
             peers::start(app.handle().clone());
             updater::start(app.handle().clone());
             agent_browser::start_reaper(app.handle().clone());
+            std::thread::spawn(|| agent_browser::delete_old_records(&data_dir().join("media")));
 
             let show = MenuItem::with_id(app, "show", "Show Alter", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
