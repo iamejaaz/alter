@@ -50,7 +50,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
       invoke<string>("pane_icon", { url: icon }).then(src => setIcons(all => ({ ...all, [icon]: src })), () => {});
     }
   }, [shot?.tabs]);
-  const [state, setState] = useState<"loading" | "live" | "off" | "error">("loading");
+  const [state, setState] = useState<"loading" | "live" | "off" | "empty" | "error">("loading");
   const [error, setError] = useState("");
   const [actError, setActError] = useState<{ message: string; address?: string } | null>(null);
   const addressRef = useRef<HTMLInputElement>(null);
@@ -115,6 +115,12 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         if (closed || pending) return;
         const msg = String(e);
         if (msg.includes("not_running")) setState("off");
+        else if (msg.includes("no_open_tab")) {
+          selected.current = null;
+          setShot(null);
+          setAddress("");
+          setState("empty");
+        }
         else {
           setState("error");
           setError(msg);
@@ -546,6 +552,14 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
               {starting ? "Starting…" : "Start browser"}
             </button>
             {actError && <p role="alert" className="max-w-xs text-[0.8125rem] text-[var(--danger)]">{actError.message}</p>}
+          </div>
+        )}
+        {state === "empty" && (
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+            <p className="text-sm text-[var(--txt)]">No page is open</p>
+            <button disabled={creating} onClick={() => void createTab()} className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40">
+              New tab
+            </button>
           </div>
         )}
         {state === "error" && (

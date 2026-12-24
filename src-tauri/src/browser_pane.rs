@@ -228,7 +228,7 @@ pub async fn pane_snapshot(
                 let list = crate::agent_browser::cdp_get("/json/list").ok_or("Could not list browser tabs.")?;
                 let tabs = pages(&serde_json::from_str(&list).map_err(|e| e.to_string())?);
                 let target = FOLLOW.lock().map_err(|e| e.to_string())?.target(&tabs, selected.as_deref())
-                    .ok_or("The agent browser has no open tab.")?;
+                    .ok_or("no_open_tab")?;
                 Ok((hold(browser, &target)?, tabs))
             })?;
             let (size, img) = if image == Some(false) {
