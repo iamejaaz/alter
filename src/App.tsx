@@ -501,7 +501,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const projectId = active ? sidebarProject(active, projects)?.id ?? null : draftProjectId;
     const drafts = draftsRef.current;
     const hasDraft = (d?: Draft) => !!d && (!!d.input.trim() || !!d.attachments.length || !!d.quote);
-    if (active && projectId && hasDraft(drafts["new:"]) && !hasDraft(drafts[`new:${projectId}`])) {
+    if (active && projectId && !fileReads["new:"] && !checkingSchedule.current.has("new:") && hasDraft(drafts["new:"]) && !hasDraft(drafts[`new:${projectId}`])) {
       drafts[`new:${projectId}`] = drafts["new:"];
       delete drafts["new:"];
     }
@@ -1305,7 +1305,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [hideSidebar, compactSplit, view, activeId, showPalette, quickSwitch, preview, artifact, runsRoutineId, browserPane, active?.projectId, active?.folder, projects, draftProjectId]);
+  }, [hideSidebar, compactSplit, view, activeId, showPalette, quickSwitch, preview, artifact, runsRoutineId, browserPane, active?.projectId, active?.folder, projects, draftProjectId, fileReads]);
   const draftsRef = useRef<Record<string, Draft & { editAt?: typeof editAt }>>({});
   const liveDraftRef = useRef({ input, attachments, quote, editAt });
   liveDraftRef.current = { input, attachments, quote, editAt };
