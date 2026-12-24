@@ -297,6 +297,8 @@ import {
   tooLong,
 } from "./lib/api";
 
+const modeOrder: Mode[] = ["auto", "ask", "plan", "chat"];
+
 const canSteer = (q: NonNullable<Conversation["queue"]>[number]) =>
   !q.autoFixPr && !q.expand && !q.display && !q.mode && !q.attachments?.some(a => a.kind === "image");
 
@@ -325,6 +327,7 @@ import {
   Conversation,
   MemoryItem,
   Message,
+  Mode,
   Project,
   Routine,
   Schedule,
@@ -1730,6 +1733,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const checkingSchedule = useRef(new Set<string>());
+  const modeRef = useRef<Mode>("auto");
+  modeRef.current = settings.mode ?? "auto";
   const send = async (opts?: {
     text?: string;
     retry?: boolean;
@@ -2041,6 +2046,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (freshConv && !opts?.title) void generateTitle(convId, titleText, settings.activeConnectionId);
 
     const mode = settings.mode ?? "auto";
+    const liveMode = () => opts?.routineId ? mode : modeOrder[Math.max(modeOrder.indexOf(mode), modeOrder.indexOf(modeRef.current))];
     // Gemini reasoning models require a proprietary "thought_signature" round-trip that
     // the OpenAI tool format can't carry, so they error on multi-turn tool use.
     // Run them tool-free — they're excellent as chat + vision + coding models.
@@ -2687,7 +2693,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             const here = convsRef.current.find((x) => x.id === convId);
             if (!args.cwd) args.cwd = (here ? here.folder : workDir) || undefined;
             const label = describeToolCall(tc.function.name, tc.function.arguments);
-            output = await executeTool(tc.function.name, args, mode, approveHere, {
+            output = await executeTool(tc.function.name, args, liveMode(), approveHere, {
               convId, signal: streamController.signal,
               onProgress: (bytes) => progress(`${Math.ceil(bytes / 1024)} KB received · ${label}`),
             });
@@ -2713,7 +2719,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             updateConversation(convId!, (c) => ({ ...c, plan: items.length ? items : undefined }));
             output = items.length ? "Plan shown to the user." : "Plan cleared.";
           } else {
-            output = await executeTool(tc.function.name, args, mode, approveHere);
+            output = await executeTool(tc.function.name, args, liveMode(), approveHere);
           }
           output = clipText(output, 30_000);
           if (["edit_file", "write_file"].includes(tc.function.name) && !/^(Error:|User denied)/.test(output)) {
