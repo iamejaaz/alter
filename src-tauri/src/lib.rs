@@ -2794,20 +2794,26 @@ fn trusted_folders(file: &std::path::Path) -> Vec<std::path::PathBuf> {
 
 async fn folder_trusted(app: &tauri::AppHandle, cwd: &str) -> bool {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
-    static ASKING: tokio::sync::Mutex<Vec<std::path::PathBuf>> = tokio::sync::Mutex::const_new(Vec::new());
+    static ASKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    static DECLINED: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
     let cwd = std::path::Path::new(cwd);
     if !folder_runs_code(cwd) {
         return true;
     }
     let root = trust_root(cwd, &data_dir().join("worktrees"));
     let file = data_dir().join("trusted-folders.json");
-    let mut declined = ASKING.lock().await;
-    let mut trusted = trusted_folders(&file);
-    if folder_listed(&trusted, &root) {
-        return true;
+    let answered = || {
+        if folder_listed(&trusted_folders(&file), &root) {
+            return Some(true);
+        }
+        folder_listed(&DECLINED.lock().unwrap(), &root).then_some(false)
+    };
+    if let Some(answer) = answered() {
+        return answer;
     }
-    if folder_listed(&declined, &root) {
-        return false;
+    let _asking = ASKING.lock().await;
+    if let Some(answer) = answered() {
+        return answer;
     }
     let dialog = app.dialog()
         .message(format!(
@@ -2817,9 +2823,10 @@ async fn folder_trusted(app: &tauri::AppHandle, cwd: &str) -> bool {
         .title("Trust this folder?")
         .buttons(MessageDialogButtons::OkCancelCustom("Trust folder".into(), "Not now".into()));
     if !tokio::task::spawn_blocking(move || dialog.blocking_show()).await.unwrap_or(false) {
-        declined.push(root);
+        DECLINED.lock().unwrap().push(root);
         return false;
     }
+    let mut trusted = trusted_folders(&file);
     trusted.push(root);
     let saved = serde_json::to_vec(&trusted).map_err(|e| e.to_string())
         .and_then(|bytes| storage_dir(data_dir()).and_then(|_| replace_storage_file(&file, &bytes)));
