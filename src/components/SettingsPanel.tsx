@@ -1553,15 +1553,26 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                 <p className="pb-1 text-[0.8125rem] text-[var(--txt-dim)]">
                   The extension lets chats use tabs you share and adds Alter to web pages. It talks to this app over 127.0.0.1 with a pairing token, so no keys ever reach the browser.
                 </p>
+                <p role="status" className={`pt-1 text-[0.8125rem] ${tabsLinked ? "text-[var(--ok)]" : "text-[var(--txt-dim)]"}`}>
+                  {tabsLinked ? "Extension connected." : "Extension not connected."}
+                </p>
                 {bridge ? (
                   <Row
                     title="Pair the extension"
-                    desc={
-                      <>
-                        Download <button onClick={() => void invoke("open_external", { url: "https://github.com/iamejaaz/alter/archive/refs/heads/master.zip" })} className="text-[var(--txt)] underline">Alter from GitHub</button> and unzip it. In Brave or Chrome, open chrome://extensions, turn on Developer mode and choose Load unpacked, then pick the extension folder. Open its settings from the toolbar icon, then paste this token and save. Bridge on localhost:{bridge.port}.
-                      </>
-                    }
+                    desc={`Bridge on localhost:${bridge.port}.`}
                   >
+                    <ol className="mb-3 list-decimal space-y-1.5 pl-5 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">
+                      <li>Download <button onClick={() => void invoke("open_external", { url: "https://github.com/iamejaaz/alter/archive/refs/heads/master.zip" })} className="text-[var(--txt)] underline">Alter from GitHub</button> and unzip it.</li>
+                      <li>
+                        <span className="flex flex-wrap items-center gap-2">
+                          In Brave or Chrome, open <code className="select-all">chrome://extensions</code>
+                          <CopyButton text="chrome://extensions" label="Copy address" className="text-[var(--txt)] underline" />
+                        </span>
+                      </li>
+                      <li>Turn on Developer mode, choose Load unpacked and pick the extension folder.</li>
+                      <li>Open the extension’s settings from its toolbar icon.</li>
+                      <li>Paste this token there and save.</li>
+                    </ol>
                     <div className="flex items-center gap-2">
                       <code className="min-w-0 flex-1 select-all truncate rounded-lg border border-transparent bg-[var(--input)] px-2.5 py-1.5 font-mono text-xs leading-5 text-[var(--txt-dim)]">{bridge.token}</code>
                       <CopyButton text={bridge.token} label="Copy" className={action} />
