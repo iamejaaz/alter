@@ -671,6 +671,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const lastProgress = useRef(new Map<string, number>());
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
+    for (const id of snoozedErrors.current.keys()) if (!convErrors[id]) snoozedErrors.current.delete(id);
     const sleeping = conversations.filter(c => c.snoozedUntil);
     if (!sleeping.length) return;
     let timer: number;
