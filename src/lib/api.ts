@@ -1,6 +1,6 @@
 import { invoke, Channel } from "@tauri-apps/api/core";
 import { Attachment, isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Message, Mode, Settings, Skill, ToolCall } from "./store";
-import { TOOL_DEFINITIONS } from "./tools";
+import { riskyCommand, TOOL_DEFINITIONS } from "./tools";
 
 const MODE_NOTES: Record<Mode, string> = {
   auto: "",
@@ -1039,9 +1039,15 @@ const keepAllowed = () => {
   } catch {}
 };
 
+export function forgetAllowed() {
+  localAllowed.clear();
+  keepAllowed();
+}
+
 export function localAsk(convId: string, tool: string, input: Record<string, unknown>, description: string, show: (ask: ToolAsk) => void): Promise<boolean> {
-  if (localAllowed.get(convId)?.has(tool)) return Promise.resolve(true);
-  const ask: ToolAsk = { id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`, tool, input, description, suggestions: [{ type: "addRules" }], engine: "local" };
+  const risky = tool === "Bash" && riskyCommand(String(input.command ?? ""));
+  if (!risky && localAllowed.get(convId)?.has(tool)) return Promise.resolve(true);
+  const ask: ToolAsk = { id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`, tool, input, description, suggestions: risky ? [] : [{ type: "addRules" }], engine: "local" };
   return new Promise((resolve) => {
     localWaiting.set(ask.id, (r) => resolve(r.behavior === "allow"));
     show(ask);
