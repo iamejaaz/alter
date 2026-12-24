@@ -9,9 +9,10 @@ interface Props {
   projects: Project[];
   onChange: (projects: Project[]) => void;
   initialSelectedId?: string | null;
+  onNewChat: (project: Project) => void;
 }
 
-export default function ProjectsEditor({ projects, onChange, initialSelectedId }: Props) {
+export default function ProjectsEditor({ projects, onChange, initialSelectedId, onNewChat }: Props) {
   const [openId, setOpenId] = useState<string | null>(initialSelectedId ?? null);
   const editing = projects.find((p) => p.id === openId) ?? null;
 
@@ -115,6 +116,15 @@ export default function ProjectsEditor({ projects, onChange, initialSelectedId }
           className={`${field} h-32 resize-none leading-[1.5]`}
         />
       </Row>
+      <Row
+        title="New chat"
+        desc="Start a chat in this project."
+        control={
+          <button onClick={() => onNewChat(editing)} className={action}>
+            New chat in this project
+          </button>
+        }
+      />
       <Row
         title="Delete project"
         desc="Its chats are kept."

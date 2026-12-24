@@ -94,7 +94,7 @@ const assert = require("node:assert/strict");
         await box.fill(followUp);
         await button("Send while running").click();
         await button("Interrupt and send").waitFor();
-        await button("Model and reasoning").click();
+        await button(/Model and reasoning$/).click();
         await page.getByRole("combobox", {name:"Connection",exact:true}).click();
         await page.getByRole("option", {name:"Codex",exact:true}).click();
         await page.getByRole("button", { name: "Switch connection", exact: true }).click();

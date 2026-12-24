@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Conversation, Project, Routine, routineLabels } from "../lib/store";
+import { Conversation, IS_MAC, Project, Routine, routineLabels } from "../lib/store";
 import { projectLabel, sidebarProject } from "../lib/chatProject";
 import { confirmDialog } from "../lib/confirm";
 import type { ToolAsk } from "../lib/api";
 import { useSideWidth } from "../lib/useSideWidth";
-import Logo from "./Logo";
 import SelectField from "./SelectField";
 import { IconBellOff, IconCheck, IconChevronRight, IconClock, IconFolder, IconFolderOpen, IconPlus } from "./Icons";
 
@@ -25,6 +24,8 @@ interface Props {
   onSelect: (id: string) => void;
   onNewIn?: (projectId: string | null, folder?: string) => void;
   onDelete: (id: string) => void;
+  onArchive: (id: string, on: boolean) => Promise<boolean>;
+  renaming?: { id: string };
   onRename: (id: string, title: string) => void;
   onSnooze: (id: string, until?: number) => void;
   onTogglePin: (id: string) => void;
@@ -95,6 +96,8 @@ export default function Sidebar({
   onSelect,
   onNewIn,
   onDelete,
+  onArchive,
+  renaming,
   onRename,
   onSnooze,
   onTogglePin,
@@ -146,8 +149,25 @@ export default function Sidebar({
     setEditingId(c.id);
     setDraftTitle(c.title);
   };
-  const focusChat = (id: string) => requestAnimationFrame(() =>
-    navRef.current?.querySelector<HTMLElement>(`[data-chat="${id}"]`)?.focus());
+  const focusChat = (id?: string, preventScroll = false) => requestAnimationFrame(() =>
+    (navRef.current?.querySelector<HTMLElement>(`[data-chat="${id}"]`) ?? navRef.current?.querySelector("button"))?.focus({ preventScroll }));
+  const nextChat = (id: string) => {
+    const ids = Array.from(navRef.current?.querySelectorAll<HTMLElement>("[data-chat]") ?? [], (el) => el.dataset.chat);
+    const index = ids.indexOf(id);
+    return ids[index + 1] ?? ids[index - 1];
+  };
+  const openMenu = (id: string, button: HTMLButtonElement) => {
+    trigger.current = button;
+    const r = button.getBoundingClientRect();
+    const up = r.top > window.innerHeight - r.bottom;
+    setMenu((cur) =>
+      cur?.id === id ? null : { id, x: r.right, y: up ? window.innerHeight - r.top + 4 : r.bottom + 4, up, moving: false }
+    );
+  };
+  const closeMenu = (id: string, e: React.MouseEvent) => {
+    setMenu(null);
+    focusChat(id, e.detail > 0);
+  };
   const commitRename = () => {
     if (editingId) {
       const t = draftTitle.trim();
@@ -172,10 +192,12 @@ export default function Sidebar({
     routines.find((r) => (c.routineId ? r.id === c.routineId : c.title === `⏱ ${r.name}`)) ?? null;
   const runsByRoutine = new Map<string, Conversation[]>();
   const snoozed: Conversation[] = [];
+  const archived: Conversation[] = [];
   const loose: Conversation[] = [];
   for (const c of scoped) {
     const r = routineOf(c);
     if (r) runsByRoutine.set(r.id, [...(runsByRoutine.get(r.id) ?? []), c]);
+    else if (c.archived) archived.push(c);
     else if (c.snoozedUntil) snoozed.push(c);
     else loose.push(c);
   }
@@ -216,6 +238,7 @@ export default function Sidebar({
     ...(pinned.length ? [{ key: "pinned", label: "Pinned", items: pinned }] : []),
     ...(activeProjectId || !filled.length ? flat : grouped),
     ...(snoozed.length ? [{ key: "snoozed", label: "Snoozed", items: snoozed }] : []),
+    ...(archived.length ? [{ key: "archived", label: "Archived", items: archived }] : []),
   ];
   const sections: Section[] = chatSections;
   const [collapsed, setCollapsed] = useState<string[]>(() => {
@@ -225,8 +248,11 @@ export default function Sidebar({
       return [];
     }
   });
-  const toggleGroup = (key: string) =>
+  const startsFolded = ["routines", "archived"];
+  const isFolded = (key: string) => startsFolded.includes(key) ? !collapsed.includes(`${key}:open`) : collapsed.includes(key);
+  const toggleGroup = (group: string) =>
     setCollapsed((prev) => {
+      const key = startsFolded.includes(group) ? `${group}:open` : group;
       const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
       try {
         localStorage.setItem("alter.collapsedGroups", JSON.stringify(next));
@@ -235,7 +261,7 @@ export default function Sidebar({
     });
   const needsInput = (c: Conversation) => !!asks[c.id]?.length;
   const renderSection = (s: Section) => {
-    const folded = collapsed.includes(s.key);
+    const folded = isFolded(s.key);
     const isProject = s.folder !== undefined;
     return (
       <div key={s.key}>
@@ -273,22 +299,45 @@ export default function Sidebar({
     if (revealed.current !== activeId) {
       revealed.current = activeId;
       const key = chatSections.find((s) => s.items.some((c) => c.id === activeId))?.key;
-      if (key && collapsed.includes(key)) toggleGroup(key);
+      if (key && isFolded(key)) toggleGroup(key);
     }
     const frame = requestAnimationFrame(() =>
       navRef.current?.querySelector(`[data-chat="${activeId}"]`)?.scrollIntoView({ block: "nearest" }));
     return () => cancelAnimationFrame(frame);
   }, [activeId, hidden]);
+  useEffect(() => {
+    const section = renaming && chatSections.find((s) => s.items.some((c) => c.id === renaming.id));
+    if (!section) return;
+    if (isFolded(section.key)) toggleGroup(section.key);
+    startRename(section.items.find((c) => c.id === renaming.id)!);
+  }, [renaming]);
   // Every routine shows, even with no run yet, so the sidebar is the routine list.
   const labels = routineLabels(routines);
   const routineRows = routines.map((r) => ({ routine: r, runs: runsByRoutine.get(r.id) ?? [] }));
 
+  const routineNews = routineRows.some(({ runs }) => runs.some((c) => needsInput(c) || c.unread || c.id === activeId));
+  const [routinesShown, setRoutinesShown] = useState(false);
+  useEffect(() => { if (routineNews) setRoutinesShown(true); }, [routineNews]);
+  const routinesFolded = isFolded("routines") && !routinesShown;
+  const toggleRoutines = () => {
+    if (routinesFolded || !isFolded("routines")) toggleGroup("routines");
+    setRoutinesShown(false);
+  };
+
   const openChat = (id: string) => {
     onSelect(id);
   };
-  const renderChat = (c: Conversation, nested: boolean) => (
+  const renderChat = (c: Conversation, nested: boolean) => {
+    const dim = c.id === activeId ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]";
+    return (
     <div
       key={c.id}
+      onContextMenu={(e) => {
+        if (editingId === c.id) return;
+        e.preventDefault();
+        if (menu) setMenu(null);
+        else openMenu(c.id, e.currentTarget.querySelector<HTMLButtonElement>("[data-more]")!);
+      }}
       className={`chat-row group relative flex items-center rounded-lg pr-1 ${nested ? "nested" : ""} py-0.5 cursor-pointer transition-colors ${
         c.id === activeId
           ? "bg-[var(--selected-row)] text-[var(--txt)]"
@@ -321,7 +370,7 @@ export default function Sidebar({
       ) : (
         <button
           data-chat={c.id}
-          className="flex min-h-6 min-w-0 flex-1 items-center rounded-md text-left"
+          className="flex min-h-6 min-w-0 flex-1 select-none items-center rounded-md text-left"
           aria-current={activeId === c.id ? "page" : undefined}
           onClick={() => openChat(c.id)}
           onDoubleClick={() => startRename(c)}
@@ -340,11 +389,11 @@ export default function Sidebar({
           )}
           <span className="min-w-0 flex-1">
             <span title={c.title} className={`block truncate leading-snug ${c.unread && c.id !== activeId ? "text-[var(--txt)]" : ""}`}>
-              {c.pinned && <span className="mr-1.5 text-[var(--txt-faint)]">★</span>}
+              {c.pinned && !pinned.includes(c) && <span className="mr-1.5 text-[var(--txt-faint)]">★</span>}
               {c.title}
             </span>
             {c.snoozedUntil && (
-              <span className="block truncate text-xs text-[var(--txt-dim)]">
+              <span className={`block truncate text-xs ${dim}`}>
                 Until {new Date(c.snoozedUntil).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}
               </span>
             )}
@@ -353,7 +402,7 @@ export default function Sidebar({
                 {asks[c.id][0].questions ? "Waiting for your answer" : "Waiting for approval"}
               </span>
             ) : streamingIds.includes(c.id) && jobs[c.id] && (
-              <span className="flex gap-2 pb-1 text-xs leading-4 text-[var(--txt-dim)]" title={jobs[c.id].step}>
+              <span className={`flex gap-2 pb-1 text-xs leading-4 ${dim}`} title={jobs[c.id].step}>
                 <span className="min-w-0 flex-1 truncate">{jobs[c.id].step || "Thinking"}</span>
                 <span className="shrink-0 tabular-nums">{since(jobs[c.id].since)}</span>
               </span>
@@ -377,13 +426,9 @@ export default function Sidebar({
       <button
         onClick={(e) => {
           e.stopPropagation();
-          trigger.current = e.currentTarget;
-          const r = e.currentTarget.getBoundingClientRect();
-          const up = r.top > window.innerHeight - r.bottom;
-          setMenu((cur) =>
-            cur?.id === c.id ? null : { id: c.id, x: r.right, y: up ? window.innerHeight - r.top + 4 : r.bottom + 4, up, moving: false }
-          );
+          openMenu(c.id, e.currentTarget);
         }}
+        data-more
         className={`ml-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] transition-opacity ${
           menu?.id === c.id ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus:opacity-100 group-has-[:focus-visible]:opacity-100"
         } ${!needsInput(c) && !streamingIds.includes(c.id) && menu?.id !== c.id ?
@@ -435,6 +480,7 @@ export default function Sidebar({
                 }
                 onSnooze(c.id, until);
                 setMenu(null);
+                focusChat(c.id);
               }}>
                 <label className="block">
                   Snooze until
@@ -442,7 +488,7 @@ export default function Sidebar({
                     className="mt-1 block w-full rounded border border-[var(--bd)] bg-[var(--panel)] p-1" />
                 </label>
                 <div className="flex justify-end gap-3">
-                  <button type="button" onClick={() => setMenu(null)}>Cancel</button>
+                  <button type="button" onClick={(e) => closeMenu(c.id, e)}>Cancel</button>
                   <button className="rounded bg-[var(--txt)] px-2 py-1 text-[var(--bg)]">Snooze</button>
                 </div>
               </form>
@@ -455,7 +501,7 @@ export default function Sidebar({
                 {[{ id: null as string | null, name: "No project" }, ...projects.map(p => ({ id: p.id, name: projectLabel(p, projects) }))].map((p) => (
                   <button
                     key={p.id ?? "none"}
-                    onClick={() => { onMoveToProject(c.id, p.id); setMenu(null); }}
+                    onClick={(e) => { onMoveToProject(c.id, p.id); closeMenu(c.id, e); }}
                     className={`${menuItem} ${(sidebarProject(c, projects)?.id ?? null) === p.id ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}
                   >
                     <span className="truncate" title={p.name}>{p.name}</span>
@@ -465,24 +511,24 @@ export default function Sidebar({
               </>
             ) : (
               <>
-                <button onClick={() => { onTogglePin(c.id); setMenu(null); }} className={`${menuItem} text-[var(--txt)]`}>
+                <button onClick={(e) => { onTogglePin(c.id); closeMenu(c.id, e); }} className={`${menuItem} text-[var(--txt)]`}>
                   {c.pinned ? "Unpin" : "Pin"}
                 </button>
                 <button onClick={() => { startRename(c); setMenu(null); }} className={`${menuItem} text-[var(--txt)]`}>
                   Rename
                 </button>
-                {!routineOf(c) && (
-                  <button onClick={() => { onSnooze(c.id, c.snoozedUntil ? undefined : Date.now() + 3600000); setMenu(null); }}
+                {!routineOf(c) && !c.archived && (
+                  <button onClick={(e) => { onSnooze(c.id, c.snoozedUntil ? undefined : Date.now() + 3600000); closeMenu(c.id, e); }}
                     className={`${menuItem} text-[var(--txt)]`}>
                     {c.snoozedUntil ? "Wake now" : "Snooze for 1 hour"}
                   </button>
                 )}
-                {!routineOf(c) && !c.snoozedUntil && (
+                {!routineOf(c) && !c.archived && !c.snoozedUntil && (
                   <button onClick={() => setMenu({ ...menu, snoozing: true })} className={menuItem}>
                     Snooze until…
                   </button>
                 )}
-                <button onClick={() => { onToggleMute(c.id); setMenu(null); }} className={`${menuItem} text-[var(--txt)]`}>
+                <button onClick={(e) => { onToggleMute(c.id); closeMenu(c.id, e); }} className={`${menuItem} text-[var(--txt)]`}>
                   {c.muted ? "Unmute notifications" : "Mute notifications"}
                 </button>
                 <div className="my-1 border-t border-[var(--bd-soft)]" />
@@ -491,11 +537,33 @@ export default function Sidebar({
                   <span aria-hidden className="text-[var(--txt-faint)]"><IconChevronRight /></span>
                 </button>
                 <div className="my-1 border-t border-[var(--bd-soft)]" />
+                {!routineOf(c) && (
+                  <button
+                    onClick={async (e) => {
+                      if (c.archived) {
+                        void onArchive(c.id, false);
+                        return closeMenu(c.id, e);
+                      }
+                      const mouse = e.detail > 0;
+                      setMenu(null);
+                      trigger.current?.focus();
+                      const next = nextChat(c.id);
+                      if (await onArchive(c.id, true) && c.id !== activeId) focusChat(next, mouse);
+                    }}
+                    className={`${menuItem} text-[var(--txt)]`}
+                  >
+                    {c.archived ? "Unarchive" : "Archive"}
+                  </button>
+                )}
                 <button
                   onClick={async () => {
                     setMenu(null);
                     trigger.current?.focus();
-                    if (await confirmDialog(`Delete "${c.title}"?${streamingIds.includes(c.id) ? " It is still working and will be stopped." : ""} This can't be undone.`, { destructive: true, confirmLabel: "Delete" })) onDelete(c.id);
+                    if (await confirmDialog(`Delete "${c.title}"?${streamingIds.includes(c.id) ? " It is still working and will be stopped." : ""} This can't be undone.`, { destructive: true, confirmLabel: "Delete" })) {
+                      const next = nextChat(c.id);
+                      onDelete(c.id);
+                      if (c.id !== activeId) focusChat(next);
+                    }
                   }}
                   className={`${menuItem} text-[var(--danger)]`}
                 >
@@ -507,32 +575,24 @@ export default function Sidebar({
         </>
       )}
     </div>
-  );
+    );
+  };
 
   return (
     <aside style={hidden ? { display: "none" } : { width: listWidth }} aria-label="Chat sidebar" className="chat-list relative pr-2 min-w-[220px] flex flex-col border-r border-[var(--bd-soft)] bg-[var(--sidebar)]">
       <div {...separator} aria-label="Resize chat list" className="pane-grip right-0" />
-      <div data-tauri-drag-region className="h-[var(--header-height)] shrink-0 flex items-center justify-center px-4">
-        <div className="flex items-center gap-2 pointer-events-none">
-          <Logo size={18} />
-          <span className="text-[length:var(--type-ui)] font-semibold tracking-tight text-[var(--txt)]">Alter</span>
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-0.5 px-2 pt-2">
-        <div className="relative border-b border-[var(--bd-soft)] pb-1.5">
-          <SelectField variant="project" title="Project" value={activeProjectId ?? ""}
-            options={[
-              { value: "", label: "All chats" },
-              ...projects.map(project => ({ value: project.id, label: projectLabel(project, projects) })),
-              { value: "__new__", label: "＋ New project…", action: true },
-            ]}
-            onChange={value => {
-              if (value === "__new__") onNewProject();
-              else onSelectProject(value || null);
-            }}
-          />
-        </div>
+      <div data-tauri-drag-region className={`h-[var(--header-height)] shrink-0 flex items-center pr-2 ${IS_MAC ? "pl-11" : "pl-2"}`}>
+        <SelectField variant="project" title="Project" className="flex-1" value={activeProjectId ?? ""}
+          options={[
+            { value: "", label: "All chats" },
+            ...projects.map(project => ({ value: project.id, label: projectLabel(project, projects) })),
+            { value: "__new__", label: "＋ New project…", action: true },
+          ]}
+          onChange={value => {
+            if (value === "__new__") onNewProject();
+            else onSelectProject(value || null);
+          }}
+        />
       </div>
 
       <nav ref={navRef} aria-label="Chats" className="flex-1 overflow-y-scroll pl-2 pb-4">
@@ -540,16 +600,17 @@ export default function Sidebar({
         {routineRows.length > 0 && (
           <div>
             <GroupHeader label="Routines" needsInput={routineRows.some(({ runs }) => runs.some(needsInput))}
-              unread={routineRows.reduce((n, { runs }) => n + runs.filter((c) => c.unread && c.id !== activeId).length, 0)} folded={collapsed.includes("routines")} onToggle={() => toggleGroup("routines")} />
-            {!collapsed.includes("routines") && <div className="space-y-0.5">
+              unread={routineRows.reduce((n, { runs }) => n + runs.filter((c) => c.unread && c.id !== activeId).length, 0)} folded={routinesFolded} onToggle={toggleRoutines} />
+            {!routinesFolded && <div className="space-y-0.5">
               {routineRows.map(({ routine, runs }) => {
                 const activeHere = runs.some((x) => x.id === activeId);
+                const faint = activeHere ? "text-[var(--selected-dim)]" : "text-[var(--txt-faint)]";
                 const waiting = runs.some(needsInput);
                 const running = !waiting && runs.some((x) => streamingIds.includes(x.id));
                 return (
                   <button
                     key={routine.id}
-                    className={`group flex h-8 w-full items-center rounded-lg px-2 text-left text-sm cursor-pointer transition-colors ${
+                    className={`group flex h-7 w-full items-center rounded-lg pl-[var(--list-inset)] pr-2 text-left cursor-pointer transition-colors ${
                       activeHere
                         ? "bg-[var(--selected-row)] text-[var(--txt)]"
                         : "text-[var(--chat-title)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
@@ -560,9 +621,9 @@ export default function Sidebar({
                     {/* A dot means running, nothing else — a permanent one would read
                         as "this is going" on a routine that is merely scheduled. */}
                     {running && <span className="mr-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt-dim)] animate-pulse" />}
-                    <span className={`flex-1 truncate ${routine.enabled ? "" : "text-[var(--txt-faint)]"}`}>{labels.get(routine.id) ?? routine.name}</span>
+                    <span className={`flex-1 truncate ${routine.enabled ? "" : faint}`}>{labels.get(routine.id) ?? routine.name}</span>
                     {waiting ? <span className="ml-1.5 shrink-0 text-xs font-medium text-[var(--txt)]">Needs input</span> : runs.length > 0 && (
-                      <span className="ml-1.5 flex shrink-0 items-center gap-1.5 text-xs text-[var(--txt-faint)]">
+                      <span className={`ml-1.5 flex shrink-0 items-center gap-1.5 text-xs ${faint}`}>
                         {runs.some((c) => c.unread && c.id !== activeId) && <span className="h-1.5 w-1.5 rounded-full bg-[var(--txt)]" title="New result" />}
                         {runs.length}
                       </span>

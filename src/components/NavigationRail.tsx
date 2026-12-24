@@ -5,6 +5,7 @@ import { IconClock, IconSearch, IconSettings, IconSidebar } from "./Icons";
 type Props = {
   active: string | null;
   hidden: boolean;
+  waiting: number;
   toggle: () => void;
   create: () => void;
   switchChat: () => void;
@@ -13,13 +14,14 @@ type Props = {
   settings: (tab: "general" | "routines") => void;
 };
 
-export default function NavigationRail({ active, hidden, toggle, create, switchChat, usage, commands, settings }: Props) {
+export default function NavigationRail({ active, hidden, waiting, toggle, create, switchChat, usage, commands, settings }: Props) {
   const section = active === "routines" ? "Routines" : active ? "Settings" : null;
   const mod = IS_MAC ? "⌘" : "Ctrl+";
-  const item = (label: string, icon: ReactNode, onClick: () => void, shortcut?: string, pressed?: boolean) => (
-    <button type="button" className="rail-action" aria-label={label} aria-pressed={pressed} aria-current={label === section ? "page" : undefined} onClick={onClick}>
+  const item = (label: string, icon: ReactNode, onClick: () => void, shortcut?: string, pressed?: boolean, note?: string) => (
+    <button type="button" className={`rail-action ${label === "New chat" ? "rail-main" : ""}`} aria-label={note ? `${label}, ${note}` : label} aria-pressed={pressed} aria-current={label === section ? "page" : undefined} onClick={onClick}>
       {icon}
-      <span className="rail-hint" aria-hidden>{label}{shortcut && <kbd>{mod}{shortcut}</kbd>}</span>
+      {note && <span aria-hidden className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[var(--txt)]" />}
+      <span className="rail-hint" aria-hidden>{label}{note && <span className="text-[var(--txt-dim)]">{note}</span>}{shortcut && <kbd>{mod}{shortcut}</kbd>}</span>
     </button>
   );
   return (
@@ -28,7 +30,7 @@ export default function NavigationRail({ active, hidden, toggle, create, switchC
       {active ? item("Back to workspace", <svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></svg>, toggle, "\\")
         : item(hidden ? "Show sidebar" : "Hide sidebar", <IconSidebar />, toggle, "\\", !hidden)}
       {item("New chat", <svg viewBox="0 0 24 24"><path d="M13 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-7M10 14l1-4 8-8 3 3-8 8-4 1Z" /></svg>, create, "N")}
-      {item("Search chats", <IconSearch />, switchChat, "P")}
+      {item("Search chats", <IconSearch />, switchChat, "P", undefined, waiting ? `${waiting} ${waiting === 1 ? "needs" : "need"} input` : undefined)}
       <div className="my-1.5 w-6 border-t border-[var(--bd)]" />
       {item("Routines", <IconClock />, () => settings("routines"))}
       <div data-tauri-drag-region className="w-full flex-1" />

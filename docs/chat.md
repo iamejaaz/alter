@@ -1,6 +1,6 @@
 # Chat
 
-At the default text size the 40-pixel navigation rail and 272-pixel chat list use 312 pixels together. Drag the right edge of the chat list to resize it between 220 and 440 pixels. Alter remembers the width on this device. On smaller windows, the panels temporarily narrow to keep the message box usable. Focus a divider and press the arrow keys to resize it, or press Enter to reset it. Chat rows align with the search box whether scrollbars float over the list or take up space. Click the folder name with the × in the header to detach it. You can also select the chat title to detach or change its folder or project. Detaching clears the remembered folder for new chats and leaves files on disk. On wider windows the header shows the working folder when it differs from the sidebar project or the sidebar is hidden. The globe button (**Browser**) opens the agent browser alongside the conversation. Drag the left edge of Browser or Preview to change its width. Each panel remembers its width. You can also focus the divider and use the arrow keys. Double-click it or press Enter to reset. A split view below 1,024 pixels folds away the sidebar until you close the panel. Export is in the command palette (⌘K on Mac).
+At the default text size the 40-pixel navigation rail and 272-pixel chat list use 312 pixels together. Drag the right edge of the chat list to resize it between 220 and 440 pixels. Alter remembers the width on this device. On smaller windows, the panels temporarily narrow to keep the message box usable. Focus a divider and press the arrow keys to resize it, or press Enter to reset it. Chat rows keep the same width whether scrollbars float over the list or take up space. Click the folder name with the × in the header to detach it. You can also select the chat title to detach or change its folder or project. Detaching clears the remembered folder for new chats and leaves files on disk. On wider windows the header shows the working folder when it differs from the sidebar project or the sidebar is hidden. The globe button (**Browser**) opens the agent browser alongside the conversation. Drag the left edge of Browser or Preview to change its width. Each panel remembers its width. You can also focus the divider and use the arrow keys. Double-click it or press Enter to reset. A split view below 1,024 pixels folds away the sidebar until you close the panel. Export is in the command palette (⌘K on Mac).
 
 Open **Settings → Connections** to see whether Claude Code and Codex are installed and signed in. Select a provider to install it, locate a different executable or sign in. The status refreshes when you return to Alter. It reflects the local CLI login, which may differ from a desktop account.
 
@@ -26,7 +26,7 @@ When the provider reports that its session is nearly full, Alter can start a fre
 
 The composer grows as you type, up to 200 pixels. You can keep typing after a file path without opening the command menu.
 
-Unsent text is saved on this device and comes back after a reload or restart, including new chat drafts for each project. If you were editing an earlier message, your original draft comes back. Files and quotes stay in memory only. Switch back to restore your text and files. If projects share a name, the project menu and **Move to project** show the folder too. Editing a project's folder updates a new chat started from its **+** button. Existing chats keep their own working folders.
+Unsent text is saved on this device and comes back after a reload or restart, including new chat drafts for each project. **New chat** started from a project chat brings along a draft that has no project yet, unless that project already has its own draft. If you were editing an earlier message, your original draft comes back. Files and quotes stay in memory only. Switch back to restore your text and files. If projects share a name, the project menu and **Move to project** show the folder too. Editing a project's folder updates a new chat started from its **+** button. Existing chats keep their own working folders.
 
 When you send a follow-up during a Claude or Codex run, Alter starts saving it immediately. If the window reloads before the agent confirms receipt, Alter checks the original run for confirmation and avoids sending the same instruction twice.
 
@@ -40,7 +40,7 @@ In **Settings → General → Theme**, choose System, Light or Dark. System foll
 
 In **Settings → General → Text size**, choose Compact, Default, Large or Extra large. On Mac, press **⌘ +** or **⌘ −** to adjust and **⌘ 0** to reset. Use Ctrl on Windows and Linux. Alter saves the size on this device. At Default, messages and chat titles use 14px type, project labels use 13px and progress details use 12px. The rail keeps the same button targets at every size. Drafts resize as you change the text size or open a split view.
 
-The left rail keeps the sidebar toggle, New chat, chat search, Routines, command palette and Settings available when the chat list is hidden. The rail stays visible in Routines, Skills and Settings. The top arrow or Escape returns to the chat you were reading. Hover or focus an icon for its label. Hiding the list preserves the scroll position. The search icon on the rail finds chats by title, and by the text of their messages, with the matching line shown beside the chat. Use Tab or Shift Tab to move within the command palette. Press Escape to close it.
+The left rail keeps the sidebar toggle, New chat, chat search, Routines, command palette and Settings available when the chat list is hidden. The rail stays visible in Routines, Skills and Settings. The top arrow or Escape returns to the chat you were reading. Hover or focus an icon for its label. Hiding the list preserves the scroll position. The search icon on the rail finds chats by title, and by the text of their messages, with the matching line shown beside the chat. A chat whose full title you typed comes first, under **Best match**. Use Tab or Shift Tab to move within the command palette. Press Escape to close it. The command palette also opens Usage and memory, creates a project, and pins, renames, archives or deletes the open chat. Pressing the same shortcut again closes either window.
 
 Code is coloured when the block names its language. Long code blocks show the first 15 lines. Use **Show more** to expand the block and **Show less** to collapse it again. Use the **Preview** and **Code** tabs to switch views. The copy icon beside the close button copies the source in either view. Scripts written in the previewed page run inside its own closed frame. They cannot reach Alter, your files or the network, so files loaded from a web address are left out.
 
@@ -119,7 +119,7 @@ Send becomes available when the file finishes loading. Other chats remain availa
 
 ## Long runs
 
-The sidebar shows when a chat needs approval or an answer. Collapsed groups show **Needs input**. A stopped or failed chat no longer sends a success notification. Stop also works while Alter prepares a Claude or Codex connection.
+The sidebar shows when a chat needs approval or an answer. Collapsed groups show **Needs input**. A dot on the search icon in the rail means another chat is waiting for you, also when the sidebar is hidden. Open the search to see that chat first. A stopped or failed chat no longer sends a success notification. Stop also works while Alter prepares a Claude or Codex connection.
 
 The task count includes independent jobs. A foreground command inside a Claude agent appears as a step on that agent. If the command checks the system load in a loop before a benchmark, Alter shows what the agent is waiting for.
 
@@ -180,7 +180,7 @@ HTTP chats compact on their own: when the history passes 70% of the model's cont
 
 ## Sidebar groups
 
-Pinned chats and routines appear above projects. Chats and projects are ordered by your latest message in them. Long chat titles stay on one line and end with an ellipsis, even when selected. Hover over a shortened title to read it in full. Click a folder to collapse or expand its chats. A dot on a collapsed group means a chat is running, and a number shows how many chats have new replies. Search shows matching chats across collapsed groups.
+The project filter sits at the top of the sidebar. Pinned chats and routines appear above projects. Routines stay folded to one line and open when a run needs input or has a new result. Click **Routines** to open or fold them yourself. Chats and projects are ordered by your latest message in them. Long chat titles stay on one line and end with an ellipsis, even when selected. Hover over a shortened title to read it in full. Click a folder to collapse or expand its chats. A dot on a collapsed group means a chat is running, and a number shows how many chats have new replies. Search shows matching chats across collapsed groups.
 
 ## Memory
 
@@ -216,14 +216,16 @@ Settings, Customize, Plugins adds skills on demand from a Git repository.
 
 ## Projects and folders
 
-- A project has a name, a working folder and instructions. Only chats assigned to the project use its instructions. Switching to a chat outside the selected filter clears the filter. Matching folders also appear in the filtered list without inheriting instructions.
-- Selecting a project in the sidebar dropdown filters the sidebar to it, sets the working folder and starts new chats inside it. Choosing **All chats** keeps the open chat open. A new project you leave without a name, folder, instructions or chats is not kept.
+- A project has a name, a working folder and instructions. Only chats assigned to the project use its instructions. **New chat** started from a chat shown under a project is assigned to that project. Switching to a chat outside the selected filter clears the filter. Matching folders also appear in the filtered list without inheriting instructions.
+- Selecting a project in the sidebar dropdown filters the sidebar to it, sets the working folder and starts new chats inside it. The open chat stays open when it belongs to the project you choose, and always when you choose **All chats**. Select **New chat in this project** in the project’s settings to start its first chat. A new project you leave without a name, folder, instructions or chats is not kept.
 - Handoffs keep the parent chat’s project and folder. Manual routine runs start without inheriting an unrelated chat’s folder or project. Every new chat records the folder it started in. The sidebar groups chats by project, then by folder name, then "Other chats". Clicking a group name folds it, the + on a group starts a chat there.
 - Old chats were sorted once by the first project folder path mentioned inside them (`alter.folderBackfill`). Use the row menu, Move to project, to correct one.
 
 ## Sidebar row menu
 
-Each chat row has a ⋮ menu: Pin, Rename, Mute notifications, Move to project, Delete. Delete asks first.
+Each chat row has a ⋮ menu, also on right click: Pin, Rename, Snooze, Mute notifications, Move to project, Archive, Delete. Delete asks first.
+
+**Archive** takes a finished chat out of the list and keeps everything in it. Archived chats sit behind one **Archived** row at the end of the list, and chat search still finds them. Choose **Unarchive** in the same menu to bring one back. A new reply, a scheduled message or a message you send brings it back too. Archiving a chat that is still working asks first and stops it. Routine runs have no Archive.
 
 Choose **Work** in a routine chat to open its run history. Closing history returns to the chat’s work.
 

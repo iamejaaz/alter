@@ -71,6 +71,7 @@ export interface Conversation {
   effort?: Effort;
   pinned?: boolean;
   snoozedUntil?: number;
+  archived?: boolean;
   costUsd?: number; // cumulative Claude Code spend for this chat
   lastTokens?: number; // context tokens reported on the last turn
   httpUsage?: { connectionId: string; model: string; tokens: import("./api").HttpTokens; readAt: number };

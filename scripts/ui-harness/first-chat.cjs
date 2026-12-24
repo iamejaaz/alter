@@ -72,7 +72,7 @@ const assert = require("node:assert/strict");
         await assertUnconnected();
         await button("Close settings").click();
         await button("Connect an account or API").waitFor();
-        assert.equal(await button("Model and reasoning").count(), 0);
+        assert.equal(await button(/Model and reasoning$/).count(), 0);
         assert.equal(await page.getByText("deepseek-chat").count(), 0);
         await button("Connect an account or API").click();
         await button(provider).click();
@@ -96,7 +96,7 @@ const assert = require("node:assert/strict");
         }
         assert.doesNotMatch(await page.getByRole("region", { name: "Settings" }).innerText(), /on this Mac|terminal keeps|default for new chats|demo|usr\/local/);
         await button("Close settings").click();
-        const menu = button("Model and reasoning");
+        const menu = button(/Model and reasoning$/);
         await menu.waitFor();
         const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("alter.settings")));
         assert.equal(saved.connections.length, 1);

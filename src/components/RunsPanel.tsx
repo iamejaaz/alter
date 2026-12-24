@@ -111,7 +111,7 @@ export default function RunsPanel({
                       <span className="text-[var(--txt-faint)]"><IconCheck /></span>
                     )}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-[var(--txt-dim)] group-hover:text-[var(--txt)]">
+                  <span className={`min-w-0 flex-1 truncate text-[0.8125rem] ${run.id === activeId ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]"} group-hover:text-[var(--txt)]`}>
                     {runLabel(run)}
                   </span>
                 </button>

@@ -2,12 +2,13 @@ import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 interface Props {
   label: string;
+  text?: string;
   trigger: ReactNode;
   position: "left" | "right" | "below";
   children: (close: () => void) => ReactNode;
 }
 
-export default function ChatPopover({ label, trigger, position, children }: Props) {
+export default function ChatPopover({ label, text, trigger, position, children }: Props) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const keyboardOpen = useRef(false);
@@ -54,7 +55,7 @@ export default function ChatPopover({ label, trigger, position, children }: Prop
       event.stopPropagation();
       close();
     }}>
-      <button ref={button} type="button" aria-expanded={open} aria-label={label} title={label}
+      <button ref={button} type="button" aria-expanded={open} aria-label={text ? `${text}, ${label}` : label} title={label}
         className={`relative flex h-8 ${position === "left" ? "w-8" : "pl-2 pr-5"} max-w-full items-center justify-center gap-1 rounded-lg text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:bg-[var(--panel-2)]`}
         onClick={(event) => { keyboardOpen.current = event.detail === 0; setOpen(!open); }}>
         {trigger}

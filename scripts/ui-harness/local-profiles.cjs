@@ -64,7 +64,7 @@ const assert = require("node:assert/strict");
       await button("Add connection").waitFor();
       await button("Close settings").click();
       const select = async name => {
-        await button("Model and reasoning").click();
+        await button(/Model and reasoning$/).click();
         await page.getByRole("combobox", { name: "Connection", exact: true }).click();
         await page.getByRole("option", { name, exact: true }).click();
         await page.keyboard.press("Escape");

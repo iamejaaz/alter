@@ -47,7 +47,7 @@ const assert = require("node:assert/strict");
     const dialog = page.getByRole("dialog");
     const choose = async name => {
       if (!await page.getByRole("combobox", { name: "Connection", exact: true }).isVisible())
-        await button("Model and reasoning").click();
+        await button(/Model and reasoning$/).click();
       await page.getByRole("combobox", { name: "Connection", exact: true }).click();
       await page.getByRole("option", { name, exact: true }).click();
       await dialog.waitFor();

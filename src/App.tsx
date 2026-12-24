@@ -474,7 +474,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (fileChatId) updateConversation(fileChatId, (c) => ({ ...c, projectId: p.id }));
     openProjectSettings(p.id);
   };
-  const [activeId, setActiveId] = useState<string | null>(conversations[0]?.id ?? null);
+  const [activeId, setActiveId] = useState<string | null>(conversations.find(c => !c.archived)?.id ?? null);
   const sideDrafts = useRef(new Map<string, string>());
   // Selecting or starting a chat must also leave whatever page (routines/settings/
   // skills) is open — otherwise the chat changes underneath a hidden main view.
@@ -487,6 +487,27 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setDraftProjectId(null);
     setActiveId(id);
     setView("chat");
+  };
+  const newChatIn = (projectId: string | null, dir?: string) => {
+    openChat(null);
+    focusComposer();
+    setDraftProjectId(projectId);
+    setFolder(dir || null);
+    if (dir) localStorage.setItem("alter.folder", dir);
+    else localStorage.removeItem("alter.folder");
+  };
+  const [composerFocus, focusComposer] = useReducer((n: number) => n + 1, 0);
+  const startChat = () => {
+    const projectId = active ? sidebarProject(active, projects)?.id ?? null : draftProjectId;
+    const drafts = draftsRef.current;
+    const hasDraft = (d?: Draft) => !!d && (!!d.input.trim() || !!d.attachments.length || !!d.quote);
+    if (active && projectId && hasDraft(drafts["new:"]) && !hasDraft(drafts[`new:${projectId}`])) {
+      drafts[`new:${projectId}`] = drafts["new:"];
+      delete drafts["new:"];
+    }
+    openChat(null);
+    focusComposer();
+    setDraftProjectId(projectId);
   };
   const inputRef = useRef("");
   const input = inputRef.current;
@@ -723,6 +744,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     window.addEventListener("focus", wake);
     return () => { clearTimeout(timer); window.removeEventListener("focus", wake); };
   }, [conversations, asks, convErrors, activeId]);
+  const archiving = useRef(new Set<string>());
+  useEffect(() => {
+    const busy = (c: Conversation) => streamingIds.includes(c.id) || !!asks[c.id]?.length;
+    const settled = new Set(conversations.filter(c => archiving.current.has(c.id) && !busy(c)).map(c => c.id));
+    const woken = (c: Conversation) => c.archived && (c.unread || busy(c));
+    if (!settled.size && !conversations.some(woken)) return;
+    settled.forEach(id => archiving.current.delete(id));
+    setConversations(prev => prev.map(c => settled.has(c.id) ? { ...c, archived: true, unread: false, snoozedUntil: undefined }
+      : woken(c) ? { ...c, archived: undefined } : c));
+  }, [conversations, streamingIds, asks]);
   const dragDepth = useRef(0);
   useEffect(() => {
     const guard = (e: DragEvent) => {
@@ -826,6 +857,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   }, [active, activeProjectId, projects]);
   const selectProject = (id: string | null) => {
+    focusComposer();
     setDraftProjectId(null);
     setView("chat");
     setActiveProjectId(id);
@@ -835,7 +867,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setFolder(p?.folder || null);
     if (p?.folder) localStorage.setItem("alter.folder", p.folder);
     else localStorage.removeItem("alter.folder");
-    if (id) setActiveId(null);
+    if (id && (!active || sidebarProject(active, projects)?.id !== id)) setActiveId(null);
   };
 
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -1229,7 +1261,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const mod = IS_MAC ? e.metaKey : e.ctrlKey;
       if (mod && e.key === "p") {
         e.preventDefault();
-        showCommands(true);
+        if (showPalette && quickSwitch) setShowPalette(false);
+        else showCommands(true);
       }
       if (mod && e.key === "f" && view === "chat" && activeId && !showPalette) {
         e.preventDefault();
@@ -1239,7 +1272,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (mod && e.key === "n") {
         e.preventDefault();
         setShowPalette(false);
-        openChat(null);
+        startChat();
       }
       if (IS_MAC && mod && e.key === ",") {
         e.preventDefault();
@@ -1272,7 +1305,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [hideSidebar, compactSplit, view, activeId, showPalette, quickSwitch, preview, artifact, runsRoutineId, browserPane]);
+  }, [hideSidebar, compactSplit, view, activeId, showPalette, quickSwitch, preview, artifact, runsRoutineId, browserPane, active?.projectId, active?.folder, projects, draftProjectId]);
   const draftsRef = useRef<Record<string, Draft & { editAt?: typeof editAt }>>({});
   const liveDraftRef = useRef({ input, attachments, quote, editAt });
   liveDraftRef.current = { input, attachments, quote, editAt };
@@ -1319,7 +1352,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       paletteWasOpen.current = false;
       if (view === "chat" && finding) scrollRef.current?.parentElement?.querySelector<HTMLInputElement>('input[aria-label="Find in chat"]')?.select();
       else if (view === "chat") composerRef.current?.focus({ preventScroll: true });
-      else if (view === "settings") document.querySelector<HTMLButtonElement>('[aria-label="Settings"] nav [aria-current="page"]')?.focus();
+      else if (view === "settings" && document.activeElement === document.body) document.querySelector<HTMLButtonElement>('[aria-label="Settings"] nav [aria-current="page"]')?.focus();
     }
   }, [showPalette]);
   const shownChatRef = useRef(draftKey);
@@ -2731,6 +2764,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const stop = () => { if (activeId) stopChat(activeId); };
+  const archiveChat = async (id: string, on: boolean) => {
+    if (on && (streamingIds.includes(id) || asks[id]?.length)) {
+      const title = conversations.find(c => c.id === id)?.title;
+      if (!(await confirmDialog(`Archive "${title}"? It is still working and will be stopped.`, { confirmLabel: "Stop and archive" }))) return false;
+      archiving.current.add(id);
+      stopChat(id);
+    } else updateConversation(id, c => ({ ...c, archived: on || undefined, unread: false, snoozedUntil: undefined }));
+    if (on && id === activeId) startChat();
+    return true;
+  };
+  const deleteActive = async () => {
+    if (active && (await confirmDialog(`Delete "${active.title}"?${streamingIds.includes(active.id) ? " It is still working and will be stopped." : ""} This can't be undone.`, { destructive: true, confirmLabel: "Delete" }))) deleteConversation(active.id);
+  };
   const partner = active?.bridge && conversations.find(c => c.id === active.bridge?.other &&
     c.id !== active.id && c.bridge?.other === active.id && c.bridge.room === active.bridge.room);
   const stopPair = () => {
@@ -3605,19 +3651,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const slashCommands = ([
-    { cmd: "/new", desc: "Start a new chat", run: () => openChat(null) },
+    { cmd: "/new", desc: "Start a new chat", run: startChat },
     {
       cmd: "/clear",
       desc: "Start a new chat and keep this one",
-      run: () => openChat(null),
+      run: startChat,
     },
     {
       cmd: "/delete",
       desc: "Delete this chat",
-      run: async () => {
-        if (!active) return setInfo("Nothing to delete yet.");
-        if (await confirmDialog(`Delete "${active.title}"? This can't be undone.`)) deleteConversation(active.id);
-      },
+      run: () => active ? deleteActive() : setInfo("Nothing to delete yet."),
     },
     { cmd: "/bridge", desc: "Start two chats with Codex leading and Claude reviewing", run: () => setInput("/bridge ") },
     { cmd: "/handoff", desc: "Hand a task to a background chat (task only)", run: () => setInput("/handoff ") },
@@ -3787,7 +3830,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useLayoutEffect(() => {
     if (view === "chat") composerRef.current?.focus({ preventScroll: true });
     else composerRef.current?.blur();
-  }, [activeId, view]);
+  }, [activeId, view, composerFocus]);
   const AUTO_TURNS = 20;
   const autoSeenRef = useRef(new Map<string, string>());
   const autoRuns = useRef(new Map<string, AbortController>());
@@ -3933,10 +3976,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const nextWaiting = active && asks[active.id]?.length === 1
     ? conversations.find(c => c.id !== active.id && !c.snoozedUntil && asks[c.id]?.length)
     : undefined;
+  const [renaming, setRenaming] = useState<{ id: string }>();
+  const waitingChats = conversations.filter(c => c.id !== activeId && !c.snoozedUntil && asks[c.id]?.length).length;
   const paletteCommands: Command[] = !showPalette ? [] : quickSwitch ? conversations.map((c) => {
     const recent = recentChats.current.indexOf(c.id);
-    const section = c.snoozedUntil ? "Snoozed" : asks[c.id]?.length ? "Needs input" : jobs[c.id] ? "Running" : c.unread ? "Unread" : c.pinned ? "Pinned" : "Chats";
-    const rank = c.id === activeId ? 6 : ["Needs input", "Running", "Unread", "Pinned", "Chats", "Snoozed"].indexOf(section);
+    const section = c.archived ? "Archived" : c.snoozedUntil ? "Snoozed" : asks[c.id]?.length ? "Needs input" : jobs[c.id] ? "Running" : c.unread ? "Unread" : c.pinned ? "Pinned" : "Chats";
+    const rank = c.id === activeId ? 7 : ["Needs input", "Running", "Unread", "Pinned", "Chats", "Snoozed", "Archived"].indexOf(section);
     return {
       id: c.id,
       label: c.title,
@@ -3949,17 +3994,33 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }).sort((a, b) => a.rank - b.rank || a.recent - b.recent) : [
     { id: "switch", label: "Search chats", hint: IS_MAC ? "⌘P" : "Ctrl+P", section: "Actions", run: () => showCommands(true) },
     ...(active && view === "chat" ? [{ id: "find", label: "Find in chat", hint: IS_MAC ? "⌘F" : "Ctrl+F", section: "Actions", run: () => setFinding(true) }] : []),
-    { id: "new", label: "New chat", hint: IS_MAC ? "⌘N" : "Ctrl+N", section: "Actions", run: () => openChat(null) },
+    { id: "new", label: "New chat", hint: IS_MAC ? "⌘N" : "Ctrl+N", section: "Actions", run: startChat },
     { id: "settings", label: "Open settings", section: "Actions", run: () => openSettings() },
     { id: "sidebar", label: view === "settings" ? "Back to workspace" : hideSidebar ? "Show sidebar" : "Hide sidebar", hint: IS_MAC ? "⌘\\" : "Ctrl+\\", section: "Actions", run: toggleSidebar },
     { id: "extension", label: "Browser extension", section: "Actions", run: () => openSettings("extension") },
     { id: "routines", label: "Open routines", section: "Actions", run: () => openSettings("routines") },
     { id: "skills", label: "Open skills", section: "Actions", run: () => openSettings("skills") },
+    { id: "memory", label: "Open memory", section: "Actions", run: () => openSettings("memory") },
+    { id: "usage", label: "Usage", section: "Actions", run: () => setShowUsage("all") },
     { id: "projects", label: "Manage projects", section: "Actions", run: () => openProjectSettings() },
+    { id: "new-project", label: "New project", section: "Actions", run: () => newProject() },
     { id: "folder", label: "Attach a working folder", section: "Actions", run: () => void chooseFolder() },
     { id: "connections", label: "Open connections", section: "Actions", run: () => openSettings("connections") },
     { id: "help", label: "Open help", section: "Actions", run: () => void invoke("open_external", { url: helpUrl }).catch(() => {}) },
     { id: "plugins", label: "Open plugins", section: "Actions", run: () => openSettings("plugins") },
+    ...(active && view === "chat"
+      ? [
+          { id: "pin", label: active.pinned ? "Unpin chat" : "Pin chat", section: "Actions", run: () => updateConversation(active.id, (c) => ({ ...c, pinned: !c.pinned })) },
+          ...(active.routineId ? [] : [
+            { id: "rename", label: "Rename chat", section: "Actions", run: () => {
+              if (hideSidebar) toggleSidebar();
+              setRenaming({ id: active.id });
+            } },
+            { id: "archive", label: active.archived ? "Unarchive chat" : "Archive chat", section: "Actions", run: () => void archiveChat(active.id, !active.archived) },
+          ]),
+          { id: "delete", label: "Delete chat…", section: "Actions", run: () => void deleteActive() },
+        ]
+      : []),
     ...(active
       ? [
           { id: "companion", label: "Follow chat on another device…", section: "Actions", run: () => setSharing(active.id) },
@@ -4007,7 +4068,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ...conversations.map((c) => ({
       id: `chat-${c.id}`,
       label: c.title,
-      hint: projects.find((p) => p.id === c.projectId)?.name ?? (c.folder && baseName(c.folder)),
+      hint: c.archived ? "Archived" : projects.find((p) => p.id === c.projectId)?.name ?? (c.folder && baseName(c.folder)),
       section: "Chats",
       run: () => openChat(c.id),
     })),
@@ -4023,7 +4084,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         </div>
       )}
       <div className="contents" {...(showPalette ? { inert: "" } : {})}>
-      <NavigationRail active={view === "settings" ? settingsTab : null} hidden={hideSidebar} toggle={toggleSidebar} create={() => openChat(null)}
+      <NavigationRail active={view === "settings" ? settingsTab : null} hidden={hideSidebar} waiting={waitingChats} toggle={toggleSidebar} create={startChat}
         switchChat={() => showCommands(true)} usage={() => setShowUsage("all")} commands={() => showCommands()} settings={openSettings} />
       <div className="contents" {...(view === "settings" ? { inert: "" } : {})}>
       <Sidebar hidden={hideSidebar}
@@ -4040,14 +4101,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         onNewProject={newProject}
         onMoveToProject={(id, projectId) => updateConversation(id, (c) => ({ ...c, projectId }))}
         onSelect={openChat}
-        onNewIn={(projectId, dir) => {
-          openChat(null);
-          setDraftProjectId(projectId);
-          setFolder(dir || null);
-          if (dir) localStorage.setItem("alter.folder", dir);
-          else localStorage.removeItem("alter.folder");
-        }}
+        onNewIn={newChatIn}
         onDelete={deleteConversation}
+        onArchive={archiveChat}
+        renaming={renaming}
         onRename={(id, title) => updateConversation(id, (c) => ({ ...c, title, titled: true }))}
         onSnooze={(id, until) => {
           if (until) asks[id]?.forEach(ask => snoozedAsks.current.add(ask));
@@ -4106,7 +4163,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           data-tauri-drag-region
           className={`flex items-center gap-2 h-[var(--header-height)] border-b border-[var(--bd-soft)] pr-3 shrink-0 ${hideSidebar ? "pl-10" : "pl-2"}`}
         >
-          <ChatPopover key={activeId} label="Chat folder and project" position="below" trigger={
+          <ChatPopover key={activeId} label="Chat folder and project" text={active?.title || "New chat"} position="below" trigger={
             <span className="truncate text-[length:var(--type-ui)] font-medium text-[var(--txt)]">{active?.title || "New chat"}<Chevron /></span>
           }>
             {(close) => <>
@@ -4532,9 +4589,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             type="button"
                             aria-label="Remove queued message"
                             title="Remove"
-                            onClick={() =>
-                              updateConversation(activeId, (c) => ({ ...c, queueHeld: c.queue?.length === 1 && !(c.queueHeld === "stopped" && watchedChats.has(c.id)) ? undefined : c.queueHeld, queue: c.queue?.filter((_, i) => i !== k) }))
-                            }
+                            onClick={() => {
+                              updateConversation(activeId, (c) => ({ ...c, queueHeld: c.queue?.length === 1 && !(c.queueHeld === "stopped" && watchedChats.has(c.id)) ? undefined : c.queueHeld, queue: c.queue?.filter((_, i) => i !== k) }));
+                              focusComposer();
+                            }}
                             className={compactAction}
                           >
                             <IconClose />
@@ -4720,7 +4778,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </button>
                 )}
                 <button
-                  onClick={() => (activeId && convErrors[activeId] ? setConvError(activeId, null) : setError(null))}
+                  onClick={() => {
+                    if (activeId && convErrors[activeId]) setConvError(activeId, null);
+                    else setError(null);
+                    focusComposer();
+                  }}
                   className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--danger)] hover:bg-[var(--danger-bg)]"
                   title="Dismiss"
                 >
@@ -4745,6 +4807,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   onClick={() => {
                     if (activeId) setConvInfo(activeId, null);
                     setInfo(null);
+                    focusComposer();
                   }}
                   className={compactAction}
                   title="Dismiss"
@@ -4757,7 +4820,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               <div className="mb-2 flex items-center gap-2 rounded-lg bg-[var(--panel)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
                 <span role="status" className="min-w-0 flex-1">Earlier files aren’t sent when you switch connections.</span>
                 <button className="shrink-0 font-medium text-[var(--txt)] hover:underline" onClick={() => fileInputRef.current?.click()}>Attach again</button>
-                <button className={compactAction} aria-label="Dismiss file reminder" onClick={() => dismissFileReminder(active.id)}><IconClose /></button>
+                <button className={compactAction} aria-label="Dismiss file reminder" onClick={() => { dismissFileReminder(active.id); focusComposer(); }}><IconClose /></button>
               </div>
             )}
             {editAt && (
@@ -4765,7 +4828,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 <span className="min-w-0 flex-1">Editing an earlier message. Sending it replaces that message and everything after it.</span>
                 <button
                   disabled={!!readingFiles}
-                  onClick={() => restoreDraft(editAt.original)}
+                  onClick={() => { restoreDraft(editAt.original); focusComposer(); }}
                   className="min-h-6 shrink-0 rounded-md px-1.5 text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
                 >
                   Cancel
@@ -4776,13 +4839,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               <div className="mb-1 flex h-7 w-fit max-w-full items-center gap-1.5 rounded-md bg-[var(--panel)] pl-2 pr-0.5 text-xs text-[var(--txt-dim)]">
                 <span className="shrink-0 text-[var(--txt-faint)]">Replying to</span>
                 <span title={quote} className="min-w-0 truncate border-l border-[var(--bd)] pl-1.5">{quote}</span>
-                <button onClick={() => setQuote(null)} className={compactAction} title="Drop the quote">
+                <button onClick={() => { setQuote(null); focusComposer(); }} className={compactAction} title="Drop the quote">
                   <IconClose />
                 </button>
               </div>
             )}
-            {!!active &&
-!!asks[active.id]?.length && <div className="mb-2 flex max-h-[55vh] flex-col gap-2 overflow-y-auto overscroll-contain [&>*]:shrink-0">
+            {!!active && !!asks[active.id]?.length && <div className="mb-2 flex max-h-[55vh] flex-col gap-2 overflow-y-auto overscroll-contain [&>*]:shrink-0">
               {asks[active.id].map((ask, k) => (
                 <AskCard
                   first={k === 0}
@@ -5165,7 +5227,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     {setupNeeded}
                   </button>
                 ) : null}
-                {available.length > 0 && !checkingAccount && <ChatPopover label="Model and reasoning" position="right" trigger={<>
+                {available.length > 0 && !checkingAccount && <ChatPopover label="Model and reasoning" text={composerModel} position="right" trigger={<>
                   <span title={composerModel} className="max-w-[190px] truncate font-medium">{composerModel}</span>
                   <Chevron />
                 </>}>
@@ -5275,7 +5337,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 {!compactSplit && queueButton}
                 {activeStreaming ? (
                   <button
-                    onClick={stop}
+                    onClick={() => { stop(); focusComposer(); }}
                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--txt)] text-[var(--bg)] hover:opacity-80 transition-opacity ml-0.5"
                     title="Stop and pause queue (Esc)"
                     aria-label="Stop generating"
@@ -5436,6 +5498,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           tab={settingsTab}
           setTab={setSettingsTab}
           projectsInitialId={settingsProjectId}
+          onNewChat={(project) => {
+            freshProjects.current.delete(project.id);
+            newChatIn(project.id, project.folder);
+          }}
         />
       )}
       </div>
