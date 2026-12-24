@@ -2673,6 +2673,88 @@ mod local_turn_tests {
     }
 }
 
+fn folder_runs_code(cwd: &std::path::Path) -> bool {
+    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    cwd.ancestors().filter(|dir| *dir != home).any(|dir| {
+        [".mcp.json", ".claude/settings.json", ".claude/settings.local.json"].iter().any(|file| dir.join(file).exists())
+    })
+}
+
+fn trust_root(cwd: &std::path::Path, worktrees: &std::path::Path) -> std::path::PathBuf {
+    let dir = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+    if !dir.starts_with(worktrees.canonicalize().unwrap_or_else(|_| worktrees.to_path_buf())) {
+        return dir;
+    }
+    let link = dir.ancestors().find_map(|d| std::fs::read_to_string(d.join(".git")).ok()).unwrap_or_default();
+    let source = link.trim().strip_prefix("gitdir:").map(|p| std::path::PathBuf::from(p.trim()));
+    source
+        .and_then(|git| git.ancestors().find(|a| a.file_name().is_some_and(|n| n == ".git")).and_then(|a| a.parent()).map(|p| p.to_path_buf()))
+        .unwrap_or(dir)
+}
+
+fn folder_listed(list: &[std::path::PathBuf], root: &std::path::Path) -> bool {
+    list.iter().any(|folder| root.starts_with(folder))
+}
+
+fn trusted_folders(file: &std::path::Path) -> Vec<std::path::PathBuf> {
+    std::fs::read_to_string(file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+async fn folder_trusted(app: &tauri::AppHandle, cwd: &str) -> bool {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    static ASKING: tokio::sync::Mutex<Vec<std::path::PathBuf>> = tokio::sync::Mutex::const_new(Vec::new());
+    let cwd = std::path::Path::new(cwd);
+    if !folder_runs_code(cwd) {
+        return true;
+    }
+    let root = trust_root(cwd, &data_dir().join("worktrees"));
+    let file = data_dir().join("trusted-folders.json");
+    let mut declined = ASKING.lock().await;
+    let mut trusted = trusted_folders(&file);
+    if folder_listed(&trusted, &root) {
+        return true;
+    }
+    if folder_listed(&declined, &root) {
+        return false;
+    }
+    let dialog = app.dialog()
+        .message(format!(
+            "{} has its own Claude Code settings. Its hooks and MCP servers can run commands on this computer.\n\nTrust this folder to use them? Without trust, chats here use only your own settings.",
+            root.display()
+        ))
+        .title("Trust this folder?")
+        .buttons(MessageDialogButtons::OkCancelCustom("Trust folder".into(), "Not now".into()));
+    if !tokio::task::spawn_blocking(move || dialog.blocking_show()).await.unwrap_or(false) {
+        declined.push(root);
+        return false;
+    }
+    trusted.push(root);
+    let saved = serde_json::to_vec(&trusted).map_err(|e| e.to_string())
+        .and_then(|bytes| storage_dir(data_dir()).and_then(|_| replace_storage_file(&file, &bytes)));
+    if let Err(e) = saved {
+        eprintln!("[alter] could not save trusted folders: {e}");
+    }
+    true
+}
+
+#[test]
+fn project_settings_need_trust_once_per_folder() {
+    let base = tempfile::tempdir().unwrap();
+    let base = base.path().canonicalize().unwrap();
+    let (repo, worktrees) = (base.join("repo"), base.join("worktrees"));
+    let tree = worktrees.join("task");
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    std::fs::create_dir_all(&tree).unwrap();
+    assert!(!folder_runs_code(&repo.join("src")));
+    std::fs::write(repo.join(".mcp.json"), "{}").unwrap();
+    assert!(folder_runs_code(&repo.join("src")));
+    assert_eq!(trust_root(&repo.join("src"), &worktrees), repo.join("src"));
+    std::fs::write(tree.join(".git"), format!("gitdir: {}\n", repo.join(".git/worktrees/task").display())).unwrap();
+    assert_eq!(trust_root(&tree, &worktrees), repo);
+    assert!(folder_listed(&[repo.clone()], &repo.join("src")));
+    assert!(!folder_listed(&[repo.join("src")], &repo));
+}
+
 fn reviewer_args(mode: &str) -> Vec<&'static str> {
     let mut args = vec![
         "--permission-mode", "default", "--restricted", "--disable-slash-commands",
@@ -2796,6 +2878,9 @@ async fn run_claude(
             cmd.args(reviewer_args(&perm));
         } else {
             cmd.arg("--permission-mode").arg(&perm);
+        }
+        if !perm.starts_with("review-") && !cwd.is_empty() && !folder_trusted(&app, &cwd).await {
+            cmd.args(["--setting-sources", "user"]);
         }
         if let Some(id) = identity.as_deref().filter(|i| !i.is_empty()) {
             cmd.arg("--append-system-prompt").arg(id);
