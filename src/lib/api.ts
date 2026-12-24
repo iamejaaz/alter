@@ -461,6 +461,8 @@ export async function streamChat(
     if (!complete && !finishReason) throw new Error("The provider closed the stream before finishing. Try again.");
     if (toolCalls.length && !toolsEnabled) throw new Error("The provider requested tools while tools were disabled. No tools were run.");
     for (const call of toolCalls) {
+      const known = TOOL_DEFINITIONS.find((tool) => tool.function.name === call.function.name)?.function.parameters as { required?: string[] } | undefined;
+      if (!call.function.arguments && known && !known.required?.length) call.function.arguments = "{}";
       try {
         const args = JSON.parse(call.function.arguments);
         if (!call.id || !call.function.name || !args || typeof args !== "object" || Array.isArray(args) || finishReason === "length") {
@@ -468,9 +470,6 @@ export async function streamChat(
         }
       } catch {
         throw new Error("The provider sent an incomplete tool call. No tools were run for this step.");
-      }
-      if (!TOOL_DEFINITIONS.some((tool) => tool.function.name === call.function.name)) {
-        throw new Error("The provider requested an unknown tool. No tools were run for this step.");
       }
     }
   };
