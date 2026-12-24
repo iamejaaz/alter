@@ -10,7 +10,7 @@ On Unix, Alter creates the token, pasted screenshots and Terminal handoff script
 
 Run `node --test extension/tests/access.test.mjs` and `cargo test --offline --manifest-path src-tauri/Cargo.toml --lib bridge_file_tests` for the offline access and file checks.
 
-- **Token:** minted on first start and stored in `bridge.token` in the app data folder (`~/Library/Application Support/com.ejaaz.alter/`). Settings, Browser extension shows it with a Copy button. If the extension is not connected, **Settings → General → Your browser → Set up the extension** opens the same page. Turning **Your browser** off stops Alter from sending any command to your browser tabs until you turn it on again.
+- **Token:** minted on first start and stored in `bridge.token` in the app data folder (`~/Library/Application Support/com.ejaaz.alter/`). Settings, Browser extension shows it with a Copy button, the pairing steps and whether the extension is connected. If the extension is not connected, **Settings → General → Your browser → Set up the extension** opens the same page. Turning **Your browser** off stops Alter from sending any command to your browser tabs until you turn it on again.
 - **Port:** fixed at 8765. If another process holds it the bridge does not start and the app log shows `bridge: failed to bind 127.0.0.1:8765`.
 - **No keys leave the app.** The extension sends a connection id, the bridge looks up the key or runs the CLI.
 - The run list the bridge keeps is in memory. Restarting the app empties it, which is why a panel can say `Alter restarted and lost this run`.
@@ -85,7 +85,7 @@ The panel reads `bridge_run` from the bridge's in memory list, so a run is gone 
 
 ## Popup
 
-**Update** runs `git pull --ff-only` in Alter's own repo through the bridge (`POST /update`), lists the new commits, and reloads the extension when files under `extension/` changed. Refresh open GitHub and helpdesk tabs after that. The same button is in the app, Settings, General, Update Alter.
+**Update** runs `git pull --ff-only` in Alter's own repo through the bridge (`POST /update`), lists the new commits, and reloads the extension when files under `extension/` changed. Refresh open GitHub and helpdesk tabs after that. The same button is in the app, Settings, General, Update Alter. A copy of Alter installed from a release has no repo, so the button tells you to download the newest extension instead.
 
 Shows connection status, runs in progress with Stop, and runs finished in the last 12 hours with × and Clear. **Describe this page** summarises the active tab.
 

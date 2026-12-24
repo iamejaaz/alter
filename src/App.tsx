@@ -1,6 +1,7 @@
 import { flushSync } from "react-dom";
 import Companion from "./components/Companion";
 import { reconcileReplay } from "./lib/reconcileReplay";
+import { helpUrl } from "./lib/release";
 import { hasWords, messageSnippet } from "./lib/chatSearch";
 import { liveLabel, stepSummary } from "./lib/activity";
 import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeRound } from "./lib/agentBridge";
@@ -3413,6 +3414,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const claudeCodeActive = isClaudeCodeUrl(settings.baseUrl);
   const [claudeSkills, setClaudeSkills] = useState<{ name: string; description: string; project?: boolean }[]>([]);
   const ownClaudeSkills = claudeSkills.filter((s) => !s.project);
+  const apiSkills = !isLocalAgentUrl(settings.baseUrl) && !/generativelanguage\.googleapis\.com/i.test(settings.baseUrl) && ["auto", "ask"].includes(settings.mode ?? "auto");
   const [skillsRev, setSkillsRev] = useState(0);
   useEffect(() => {
     invoke<typeof claudeSkills>("list_claude_skills", { cwd })
@@ -3506,8 +3508,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       desc: (s.description || "Skill").slice(0, 90),
       skill: true,
     })),
-    ...(claudeCodeActive
-      ? claudeSkills
+    ...(claudeCodeActive || apiSkills
+      ? (claudeCodeActive ? claudeSkills : ownClaudeSkills)
           .filter((cs) => !builtInCommands.has(cs.name.toLowerCase()) && !commands.includes(cs.name.toLowerCase()))
           .map((cs) => ({
             cmd: "/" + cs.name,
@@ -3815,6 +3817,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "projects", label: "Manage projects", section: "Actions", run: () => openProjectSettings() },
     { id: "folder", label: "Attach a working folder", section: "Actions", run: () => void chooseFolder() },
     { id: "connections", label: "Open connections", section: "Actions", run: () => openSettings("connections") },
+    { id: "help", label: "Open help", section: "Actions", run: () => void invoke("open_external", { url: helpUrl }).catch(() => {}) },
     { id: "plugins", label: "Open plugins", section: "Actions", run: () => openSettings("plugins") },
     ...(active
       ? [

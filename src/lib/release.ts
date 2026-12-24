@@ -1,4 +1,6 @@
 const latest = "https://api.github.com/repos/iamejaaz/alter/releases/latest";
+export const helpUrl = "https://github.com/iamejaaz/alter/tree/master/docs#readme";
+export const problemUrl = "https://github.com/iamejaaz/alter/issues/new";
 const releases = "https://github.com/iamejaaz/alter/releases";
 
 function versionParts(version: string) {

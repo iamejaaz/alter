@@ -33,7 +33,8 @@ $("update").addEventListener("click", async () => {
   btn.disabled = false;
   btn.textContent = "Update";
   if (!r || !r.ok) {
-    note.innerHTML = `<span class="err">${window.ALTER.escapeHtml((r && r.error) || "Couldn't reach Alter. Is the app running?")}</span>`;
+    note.innerHTML = `<span class="${r && r.url ? "" : "err"}">${window.ALTER.escapeHtml((r && r.error) || "Couldn't reach Alter. Is the app running?")}</span>`;
+    if (r && r.url) note.insertAdjacentHTML("beforeend", ` <a href="${window.ALTER.escapeHtml(r.url)}" target="_blank" rel="noreferrer">Download</a>`);
     return;
   }
   const u = r.data;

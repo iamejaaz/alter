@@ -16,6 +16,8 @@ Alter is a Tauri desktop chat app (Rust backend, React front end) with a browser
 
 ## If you have an error
 
+In Alter, **Settings → General → Help** and **Open help** in the command palette open these pages.
+
 Search [troubleshooting.md](troubleshooting.md) for the exact text first. The sections there are grouped by where the error appears: in a chat, in Settings, in the extension popup or panel, in the sidebar run list, or in the terminal when building.
 
 ## Facts to check first

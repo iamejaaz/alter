@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDialogFocus } from "../lib/dialogFocus";
 import { invoke } from "@tauri-apps/api/core";
 import { homeDir, join } from "@tauri-apps/api/path";
@@ -14,6 +14,7 @@ interface Props {
   skills: Skill[];
   onChange: (s: Skill[]) => void;
   onBack: () => void;
+  onPlugins?: () => void;
   embedded?: boolean;
 }
 
@@ -44,7 +45,7 @@ export function parseSkillFile(raw: string, fallbackName: string): Found {
 const withFolder = (skill: Found, dir: string): Found =>
   skill.instructions ? { ...skill, instructions: `This skill's folder: ${dir}\n\n${skill.instructions}` } : skill;
 
-export default function SkillsPage({ active, skills, onChange, onBack, embedded }: Props) {
+export default function SkillsPage({ active, skills, onChange, onBack, onPlugins, embedded }: Props) {
   const [kept] = useState(() => heldForm<{ editing: string; now: Found; start: Found }>("skill"));
   const [editing, setEditing] = useState<string | null | "new">(kept?.editing ?? null);
   useEscapeHold(active && editing !== null);
@@ -62,6 +63,11 @@ export default function SkillsPage({ active, skills, onChange, onBack, embedded 
   const [note, setNote] = useState<string | null>(null);
 
   const [scanning, setScanning] = useState(false);
+  const [fromPlugins, setFromPlugins] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    void invoke<{ skills: string[] }[]>("plugin_list").then((list) => setFromPlugins(list.reduce((n, p) => n + p.skills.length, 0))).catch(() => {});
+  }, [active]);
   if (!active) return null;
 
   const has = (n: string) => skills.some((s) => slugify(s.name) === slugify(n));
@@ -182,17 +188,22 @@ export default function SkillsPage({ active, skills, onChange, onBack, embedded 
           </button>
         </div>
       </div>
-      {skills.length === 0 && <p className="py-8 text-center text-[0.8125rem] text-[var(--txt-dim)]">No skills yet.</p>}
+      {fromPlugins > 0 && (
+        <p className="border-b border-[var(--bd-soft)] py-3 text-[0.8125rem] text-[var(--txt-dim)]">
+          {fromPlugins} {fromPlugins === 1 ? "skill comes" : "skills come"} from plugins. {onPlugins && <button onClick={onPlugins} className="text-[var(--txt)] underline">Open Plugins</button>}
+        </p>
+      )}
+      {skills.length === 0 && !fromPlugins && <p className="py-8 text-center text-[0.8125rem] text-[var(--txt-dim)]">No skills yet.</p>}
       {skills.map((s, i) => (
-        <div key={s.id} className="group flex items-center gap-3 border-b border-[var(--bd-soft)] py-3 last:border-b-0">
+        <div key={s.id} className="flex items-center gap-3 border-b border-[var(--bd-soft)] py-3 last:border-b-0">
           <button data-item={s.id} onClick={() => openEdit(s)} className="min-w-0 flex-1 text-left">
             <p className="truncate text-sm text-[var(--txt)]">{s.name}{commands[i] !== slugify(s.name) && <span className="ml-2 text-xs text-[var(--txt-dim)]">/{commands[i]}</span>}</p>
             {s.description && <p className="mt-0.5 line-clamp-2 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">{s.description}</p>}
           </button>
-          <button onClick={() => openEdit(s)} className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100">
+          <button onClick={() => openEdit(s)} className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
             Edit
           </button>
-          <button onClick={() => void remove(s)} className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100">
+          <button onClick={() => void remove(s)} className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
             Delete
           </button>
         </div>

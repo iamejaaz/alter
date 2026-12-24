@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Routine, Schedule, Connection, newId, routineLabels, scheduleLabel, isClaudeCodeUrl, isCodexUrl } from "../lib/store";
+import { Routine, Schedule, Connection, newId, routineLabels, scheduleLabel, isClaudeCodeUrl, isCodexUrl, isLoopbackEndpoint } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
 import SelectField from "./SelectField";
 import Switch from "./Switch";
@@ -90,9 +90,9 @@ export default function RoutinesPage({
   };
   const problemFor = (id?: string) => {
     const conn = connections.find((c) => c.id === (id || activeConnectionId));
-    if (!conn) return "Choose an available connection in Settings → Connections.";
+    if (!conn) return connections.length ? "Open this routine and choose a connection under Run on." : "Add a connection in Settings → Connections.";
     if (isCodexUrl(conn.baseUrl)) return "Codex does not support scheduled runs. Choose Claude Code or an API connection.";
-    if (!isClaudeCodeUrl(conn.baseUrl) && (!conn.apiKey || !conn.model || !conn.baseUrl)) return "Complete this connection in Settings → Connections.";
+    if (!isClaudeCodeUrl(conn.baseUrl) && ((!conn.apiKey && !isLoopbackEndpoint(conn.baseUrl)) || !conn.model || !conn.baseUrl)) return "Complete this connection in Settings → Connections.";
     return "";
   };
   const openForm = (next: Draft) => {
@@ -310,7 +310,7 @@ export default function RoutinesPage({
       {connections.length > 0 && (
         <Row
           title="Run on"
-          desc={problem || `${model && model !== "claude-code" ? `Model: ${model}. ` : ""}${selected && isClaudeCodeUrl(selected.baseUrl)
+          desc={(selected ? problem : "Choose a connection.") || `${model && model !== "claude-code" ? `Model: ${model}. ` : ""}${selected && isClaudeCodeUrl(selected.baseUrl)
             ? "Scheduled runs can't ask for approval, so steps that need it are refused."
             : "Scheduled runs answer from the instructions and your saved memories, without tools or files."} Run now works like a normal chat.`}
           control={

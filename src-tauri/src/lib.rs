@@ -1643,7 +1643,7 @@ async fn complete(
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
             "stream": false
         });
-        let resp = client.post(&url).bearer_auth(&api_key).json(&body).timeout(std::time::Duration::from_secs(120)).send().await.map_err(|e| e.to_string())?;
+        let resp = with_api_key(client.post(&url), &api_key).json(&body).timeout(std::time::Duration::from_secs(120)).send().await.map_err(|e| e.to_string())?;
         let status = resp.status();
         let v: serde_json::Value = resp.json().await.map_err(|e| format!("HTTP {status}: {e}"))?;
         if !status.is_success() {
@@ -3360,7 +3360,12 @@ async fn test_connection(url: String, api_key: String, model: String) -> Result<
 
     // No model set: just verify the endpoint lists models.
     let models_url = format!("{}/models", base);
-    let resp = with_api_key(client.get(&models_url), &api_key)
+    let request = client.get(&models_url);
+    let resp = if url == credentials::CLAUDE {
+        request.header("x-api-key", &api_key).header("anthropic-version", "2023-06-01")
+    } else {
+        with_api_key(request, &api_key)
+    }
         .timeout(std::time::Duration::from_secs(15))
         .send()
         .await
@@ -3384,6 +3389,12 @@ fn with_api_key(request: reqwest::RequestBuilder, key: &str) -> reqwest::Request
     } else {
         request.bearer_auth(key)
     }
+}
+
+fn loopback_endpoint(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https") && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+    })
 }
 
 fn http_client() -> Result<reqwest::Client, String> {
@@ -3859,7 +3870,7 @@ async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks:
         let base_url = connection["baseUrl"].as_str().unwrap_or("");
         let api_key = connection["apiKey"].as_str().unwrap_or("");
         let model = r["model"].as_str().filter(|m| !m.is_empty()).or_else(|| connection["model"].as_str()).unwrap_or("");
-        if base_url.is_empty() || base_url.starts_with("codex://") || (!base_url.starts_with("claude-code") && api_key.is_empty()) {
+        if base_url.is_empty() || base_url.starts_with("codex://") || (!base_url.starts_with("claude-code") && api_key.is_empty() && !loopback_endpoint(base_url)) {
             continue;
         }
 

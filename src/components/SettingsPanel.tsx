@@ -1,4 +1,4 @@
-import { checkRelease } from "../lib/release";
+import { checkRelease, helpUrl, problemUrl } from "../lib/release";
 import PanelClose from "./PanelClose";
 import TextSize from "./TextSize";
 import BrowserFiles from "./BrowserFiles";
@@ -61,15 +61,22 @@ function LoginStatus({ kind, alterProfile = false, context = "saved" }: {
   }, [kind, alterProfile]);
   const label = status === undefined ? "Checking…"
     : !status ? "Check unavailable"
-    : !status.installed ? "Install or locate"
+    : !status.installed ? context === "choice" ? "Not on this computer yet" : "Install or locate"
     : status.signedIn === false ? "Sign in required"
     : status.signedIn !== true ? "Check sign-in"
     : context === "saved" ? accountLabel(status.account) : "Available";
   return (
-    <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--txt-dim)]" title={label}>
-      {context === "saved" && status?.installed && status.signedIn && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-emerald-500" />}
-      <span className="truncate">{label}</span>
-    </span>
+    <>
+      <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--txt-dim)]" title={label}>
+        {context === "saved" && status?.installed && status.signedIn && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-emerald-500" />}
+        <span className="truncate">{label}</span>
+      </span>
+      {context === "choice" && (
+        <span className="mt-2 flex items-center gap-1 text-[0.8125rem] font-medium">
+          {status && !status.installed ? "Install" : "Review and connect"} <span aria-hidden className="shrink-0 text-[var(--txt-dim)]"><IconChevronRight /></span>
+        </span>
+      )}
+    </>
   );
 }
 
@@ -236,11 +243,11 @@ function LocalAgentCard({
       ) : !status ? (
         <p className="text-[0.8125rem] text-[var(--txt-dim)]">Checking…</p>
       ) : !status.installed ? (
-        <p className="text-[0.8125rem] text-[var(--danger)]">
-          {name} isn't installed, or Alter can't find it. It looked in your shell's PATH, the usual install folders and inside {kind === "codex" ? "Codex and ChatGPT" : "Claude"} apps in Applications.{" "}
-          {!problem && <span className="text-[var(--txt-dim)]">
-            Install opens Terminal on {kind === "claude" ? "Anthropic's installer" : "npm install -g @openai/codex"}. If it is installed somewhere else, use Locate and pick the {kind} file or the app.
-          </span>}
+        <p className="text-[0.8125rem] text-[var(--txt-dim)]">
+          {name} is not on this computer yet.
+          {!problem && <>
+            {" "}Install opens a Terminal window and runs {kind === "claude" ? "Anthropic's installer" : "npm install -g @openai/codex"} for you. Already have it? Use Locate and pick the {kind} file or the app.
+          </>}
         </p>
       ) : claudeApi ? (
         <p className="text-[0.8125rem] text-[var(--txt-dim)]">{name} installed</p>
@@ -432,13 +439,15 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
                               <button key={label} aria-labelledby={id} aria-describedby={id + "-info"} disabled={added}
                                 className="min-w-0 rounded-lg border border-[var(--bd)] p-3 text-left enabled:hover:bg-[var(--panel-2)] disabled:text-[var(--txt-dim)]"
                                 onClick={() => applyPreset(name + (isProfile ? " (Alter profile)" : " (local)"))}>
-                                <span id={id} className="block text-sm font-medium">{label}</span>
+                                <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                                  <span id={id}>{label}</span>
+                                  {!isProfile && !added && <span className="rounded-md bg-[var(--panel-2)] px-1.5 py-px text-xs font-normal text-[var(--txt-dim)]">Recommended</span>}
+                                </span>
                                 <span id={id + "-info"} className="block">
                                   <span className="my-1 block text-xs text-[var(--txt-dim)]">
                                     {isProfile ? "Sign in separately for Alter." : "Use your terminal sign-in."}
                                   </span>
                                   {added ? <span className="block text-xs">Already added</span> : <LoginStatus kind={provider.kind} alterProfile={isProfile} context="choice" />}
-                                  {!added && <span className="mt-2 flex items-center gap-1 text-[0.8125rem] font-medium">Review and connect {arrow}</span>}
                                 </span>
                               </button>
                             );
@@ -494,15 +503,18 @@ function chatEndpoint(value: string): { base?: string; problem?: string; suggest
   }
 }
 
+const CLAUDE_API = "https://api.anthropic.com";
+
 function connectionFailure(raw: string, finding: boolean, baseUrl: string) {
   if (/error sending request/i.test(raw)) {
     let host = "";
     try { host = new URL(baseUrl).host; } catch {}
-    if (!isLoopbackEndpoint(baseUrl)) return `Alter couldn't reach ${host || "the server"}. Check the Base URL and your internet connection.`;
+    if (!isLoopbackEndpoint(baseUrl)) return `Alter couldn't reach ${host || "the server"}. Check ${baseUrl === CLAUDE_API ? "" : "the Base URL and "}your internet connection.`;
     const app = ["Ollama", "LM Studio"].find((name) => serverOrigin(PROVIDER_PRESETS[name].baseUrl) === serverOrigin(baseUrl));
     return `Nothing is running at ${host}. Start ${app ?? "your local server"}, then try again.`;
   }
   const status = raw.match(/^HTTP (\d{3})\b/)?.[1];
+  if (status === "401" && baseUrl === CLAUDE_API) return "Claude rejected this API key (HTTP 401). Check the key and try again.";
   if (status === "401") return "The server rejected the API key (HTTP 401). Check the key and Base URL.";
   if (status === "403") return finding
     ? "The server denied access to the model list (HTTP 403). Check the API key or enter a model ID manually."
@@ -533,6 +545,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
   const [testing, setTesting] = useState<"models" | "chat" | "stream" | null>(null);
   const [foundModels, setFoundModels] = useState<string[] | null>(null);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string; fixUrl?: string } | null>(null);
+  const testMessage = useRef<HTMLSpanElement>(null);
   const [savingKey, setSavingKey] = useState(false);
   const [checkingKey, setCheckingKey] = useState(false);
   const [saveAnyway, setSaveAnyway] = useState(false);
@@ -864,7 +877,9 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
     setKeyError(null);
     const conn = { id: form.id, alterProfile: form.alterProfile, name: form.name.trim() || form.model || "Connection", baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: form.model.trim() };
     const version = testVersion.current;
-    if (form.isNew && !form.local && !foundModels && !saveAnyway) {
+    const old = syncedConnections().find((c) => c.id === form.id);
+    const changed = form.isNew || old?.apiKey !== conn.apiKey || old?.baseUrl !== conn.baseUrl;
+    if (changed && (!form.local || form.claudeApi) && !foundModels && !saveAnyway) {
       setCheckingKey(true);
       setTestResult(null);
       try {
@@ -872,8 +887,9 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
       } catch (e) {
         if (testVersion.current !== version) return;
         const raw = e instanceof Error ? e.message : String(e);
-        setTestResult({ ok: false, msg: connectionFailure(raw, true, conn.baseUrl) });
+        setTestResult({ ok: false, msg: connectionFailure(raw, true, form.claudeApi ? CLAUDE_API : conn.baseUrl) });
         setSaveAnyway(!/^HTTP 401\b/.test(raw));
+        requestAnimationFrame(() => testMessage.current?.scrollIntoView({ block: "center" }));
         return;
       } finally {
         setCheckingKey(false);
@@ -928,7 +944,13 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
     const verb = agent ? "Disconnect" : "Delete";
     const message = agent ? 'Disconnect "' + connection.name + '" from Alter? Your chats and terminal login stay intact.'
       : 'Delete the connection "' + connection.name + '"? Chats that used it keep their history.';
-    if (await confirmDialog(message, { confirmLabel: verb, destructive: true })) replaceConnection(connection.id);
+    const affected = routines.filter(r => r.enabled && r.connectionId === connection.id).map(r => `"${r.name}"`);
+    const shown = affected.length > 3 ? [...affected.slice(0, 2), `${affected.length - 2} more`] : affected;
+    const one = affected.length === 1;
+    const stops = affected.length ? ` ${one ? "The routine" : "The routines"} ${[shown.slice(0, -1).join(", "), ...shown.slice(-1)].filter(Boolean).join(" and ")} will stop until you choose another connection for ${one ? "it" : "them"}.` : "";
+    const next = connection.id === activeId && conns.find(c => c.id !== connection.id);
+    const moves = next ? ` New chats will use "${next.name}".` : "";
+    if (await confirmDialog(message + stops + moves, { confirmLabel: verb, destructive: true })) replaceConnection(connection.id);
   };
   // A preset spins up its own connection (or fills the current empty one) so it
   // never overwrites a configured connection like a gateway or Claude Code.
@@ -1146,6 +1168,16 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                     </div>
                   </Row>
                 )}
+                <Row
+                  title="Help"
+                  desc="Setup, common errors and how each part works. Opens in your browser."
+                  control={
+                    <div className="flex flex-wrap gap-2">
+                      <button onClick={() => void invoke("open_external", { url: helpUrl })} className={action}>Open help</button>
+                      <button onClick={() => void invoke("open_external", { url: problemUrl })} className={action}>Report a problem</button>
+                    </div>
+                  }
+                />
               </div>
             )}
 
@@ -1361,7 +1393,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                       desc={
                         (endpoint?.problem ? "Check the Base URL above." : testProblem) || (testResult ? (
                           <>
-                            <span role={testResult.ok ? "status" : "alert"} className={testResult.ok ? "text-[var(--txt)]" : "text-[var(--danger)]"}>{testResult.msg}</span>
+                            <span ref={testMessage} role={testResult.ok ? "status" : "alert"} className={testResult.ok ? "text-[var(--txt)]" : "text-[var(--danger)]"}>{testResult.msg}</span>
                             {testResult.fixUrl && (
                               <button
                                 onClick={() => {
@@ -1515,6 +1547,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                   />
                   <label className="mt-2 block text-[0.8125rem] text-[var(--txt-dim)]">API key</label>
                   <input
+                    type="password"
                     value={draft.frappeApiKey ?? ""}
                     onChange={(e) => setDraft({ ...draft, frappeApiKey: e.target.value })}
                     className={`${field} mt-1 font-mono`}
@@ -1535,15 +1568,26 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                 <p className="pb-1 text-[0.8125rem] text-[var(--txt-dim)]">
                   The extension lets chats use tabs you share and adds Alter to web pages. It talks to this app over 127.0.0.1 with a pairing token, so no keys ever reach the browser.
                 </p>
+                <p role="status" className={`pt-1 text-[0.8125rem] ${tabsLinked ? "text-[var(--ok)]" : "text-[var(--txt-dim)]"}`}>
+                  {tabsLinked ? "Extension connected." : "Extension not connected."}
+                </p>
                 {bridge ? (
                   <Row
                     title="Pair the extension"
-                    desc={
-                      <>
-                        Download <button onClick={() => void invoke("open_external", { url: "https://github.com/iamejaaz/alter/archive/refs/heads/master.zip" })} className="text-[var(--txt)] underline">Alter from GitHub</button> and unzip it. In Brave or Chrome, open chrome://extensions, turn on Developer mode and choose Load unpacked, then pick the extension folder. Open its settings from the toolbar icon, then paste this token and save. Bridge on localhost:{bridge.port}.
-                      </>
-                    }
+                    desc={`Bridge on localhost:${bridge.port}.`}
                   >
+                    <ol className="mb-3 list-decimal space-y-1.5 pl-5 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">
+                      <li>Download <button onClick={() => void invoke("open_external", { url: "https://github.com/iamejaaz/alter/archive/refs/heads/master.zip" })} className="text-[var(--txt)] underline">Alter from GitHub</button> and unzip it.</li>
+                      <li>
+                        <span className="flex flex-wrap items-center gap-2">
+                          In Brave or Chrome, open <code className="select-all">chrome://extensions</code>
+                          <CopyButton text="chrome://extensions" label="Copy address" className="text-[var(--txt)] underline" />
+                        </span>
+                      </li>
+                      <li>Turn on Developer mode, choose Load unpacked and pick the extension folder.</li>
+                      <li>Open the extension’s settings from its toolbar icon.</li>
+                      <li>Paste this token there and save.</li>
+                    </ol>
                     <div className="flex items-center gap-2">
                       <code className="min-w-0 flex-1 select-all truncate rounded-lg border border-transparent bg-[var(--input)] px-2.5 py-1.5 font-mono text-xs leading-5 text-[var(--txt-dim)]">{bridge.token}</code>
                       <CopyButton text={bridge.token} label="Copy" className={action} />
@@ -1623,7 +1667,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                   <p className="py-8 text-center text-[0.8125rem] text-[var(--txt-dim)]">Nothing remembered yet. Add one above, import, or tell Alter something in a chat that should stick.</p>
                 )}
                 {memories.map((m) => (
-                  <div key={m.id} className="group flex items-start gap-2 border-b border-[var(--bd-soft)] py-1 last:border-b-0">
+                  <div key={m.id} className="flex items-start gap-2 border-b border-[var(--bd-soft)] py-1 last:border-b-0">
                     <div className="min-w-0 flex-1">
                     <textarea
                       aria-label="Edit memory"
@@ -1666,7 +1710,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                       onClick={async () => {
                         if (await confirmDialog(`Forget "${m.text.length > 80 ? m.text.slice(0, 80) + "…" : m.text}"?`)) onDeleteMemory(m.id);
                       }}
-                      className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100"
+                      className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
                     >
                       Forget
                     </button>
@@ -1675,7 +1719,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
               </div>
             )}
 
-            <SkillsPage active={tab === "skills"} embedded skills={skills} onChange={onSkillsChange} onBack={onClose} />
+            <SkillsPage active={tab === "skills"} embedded skills={skills} onChange={onSkillsChange} onBack={onClose} onPlugins={() => setTab("plugins")} />
             <PluginsPage active={tab === "plugins"} onChange={onPluginsChange} />
             <ConnectorsPage
               active={tab === "connectors"}

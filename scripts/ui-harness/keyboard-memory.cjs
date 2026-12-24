@@ -78,6 +78,14 @@ const assert = require("node:assert/strict");
       }
     }
     await page.keyboard.press("Escape");
+    const question = page.getByRole("alertdialog");
+    await question.waitFor();
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "hidden" });
+    assert.equal(await paste.inputValue(), "- Sample memory alpha");
+    assert.ok(await paste.evaluate(el => el === document.activeElement));
+    await page.keyboard.press("Escape");
+    await question.getByRole("button", { name: "Discard", exact: true }).click();
     await dialog.waitFor({ state: "hidden" });
     assert.ok(await trigger.evaluate(el => el === document.activeElement));
     console.log("Passed #19 import focus, tab cycling, Escape and focus return");
@@ -121,6 +129,7 @@ const assert = require("node:assert/strict");
       assert.ok(await paste.evaluate(el => el === document.activeElement));
     }
     await button("Cancel").click();
+    await question.getByRole("button", { name: "Discard", exact: true }).click();
     await dialog.waitFor({ state: "hidden" });
     await page.keyboard.press("Meta+n");
     await composer.waitFor();

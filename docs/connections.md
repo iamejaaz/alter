@@ -2,9 +2,9 @@
 
 A connection is where Alter sends a chat. Settings, Connections lists them. The selected one is used for new chats, and each chat remembers its own connection, model and effort.
 
-When the list is empty, choose Claude Code, Codex or Custom API. Choose **Terminal account** to use a terminal login or **Alter profile** for a separate account. For an available login, check the identity and select **Connect**. If prompted to sign in, completing sign-in saves the connection automatically. The list shows **Connected** and your account. Your first saved connection becomes the default. Click **Make default** on another row to change it. Existing chats keep their own connection.
+When the list is empty, choose Claude Code, Codex or Custom API. Choose **Terminal account** to use a terminal login or **Alter profile** for a separate account. If the program is missing, both offer **Install** first. For an available login, check the identity and select **Connect**. If prompted to sign in, completing sign-in saves the connection automatically. The list shows **Connected** and your account. Your first saved connection becomes the default. Click **Make default** on another row to change it. Existing chats keep their own connection.
 
-For **Custom API** or a Claude API key, enter the connection details, choose **Start chat** for your first connection. Alter checks a new API connection first, using the server’s model list. A rejected key has to be corrected. For any other problem you can choose **Save anyway**. If you leave setup early, select **Connect an account or API** in chat. The model selector appears once a connection is available. Select the provider name in the composer to change models.
+For **Custom API** or a Claude API key, enter the connection details, choose **Start chat** for your first connection. Alter checks a new API connection first, using the server’s model list. It checks again when you save a changed key or Base URL. A rejected key has to be corrected. For any other problem you can choose **Save anyway**. If you leave setup early, select **Connect an account or API** in chat. The model selector appears once a connection is available. Select the provider name in the composer to change models.
 
 To connect another account or provider, select **Add connection** below your saved connections. Change a connection’s name under **Settings → Connections** and select **Save**. The name stays after you restart Alter. The connection picker and command palette show your label alongside the local provider.
 
@@ -38,7 +38,7 @@ Under **Custom API**, the DeepSeek shortcut fills the URL and model. It stays av
 
 Click **Find models** on a new or saved connection to request the server’s model list from `<Base URL>/models`. Open **Model** to browse the results, or type to filter them. Refreshing the list leaves your current model in place. If the server doesn't list models, enter the ID manually. Changing the URL or API key clears the results.
 
-Under **Custom API**, for **Ollama** (`http://localhost:11434/v1`) or **LM Studio** (`http://localhost:1234/v1`), start the local server before choosing **Find models**. The API key is optional on localhost, 127.0.0.1 and ::1 unless your server requires authentication.
+Under **Custom API**, for **Ollama** (`http://localhost:11434/v1`) or **LM Studio** (`http://localhost:1234/v1`), start the local server before choosing **Find models**. The API key is optional on localhost, 127.0.0.1 and ::1 unless your server requires authentication. Routines can run on these connections too.
 
 If you close Settings while editing a connection, return to **Connections** to resume your draft. Unsaved changes stay in memory until you save, cancel or quit Alter. **Cancel** and **All connections** both ask before they discard your edits.
 
@@ -94,7 +94,7 @@ Retries, summaries and suggested replies stay on the selected connection. Codex 
 
 ## Deleting a connection
 
-Settings, Connections, Delete connection. Chats that used it keep their history. Queued messages wait until you explicitly choose a replacement. The last connection cannot be deleted.
+Settings, Connections, Delete connection. The question names the routines that will stop and, for the default connection, the one new chats will use. Chats that used it keep their history. Queued messages wait until you explicitly choose a replacement. The last connection cannot be deleted.
 
 ## Related
 
