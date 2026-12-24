@@ -146,8 +146,17 @@ export default function Sidebar({
     setEditingId(c.id);
     setDraftTitle(c.title);
   };
-  const focusChat = (id: string) => requestAnimationFrame(() =>
-    navRef.current?.querySelector<HTMLElement>(`[data-chat="${id}"]`)?.focus());
+  const focusChat = (id?: string, preventScroll = false) => requestAnimationFrame(() =>
+    (navRef.current?.querySelector<HTMLElement>(`[data-chat="${id}"]`) ?? navRef.current?.querySelector("button"))?.focus({ preventScroll }));
+  const nextChat = (id: string) => {
+    const ids = Array.from(navRef.current?.querySelectorAll<HTMLElement>("[data-chat]") ?? [], (el) => el.dataset.chat);
+    const index = ids.indexOf(id);
+    return ids[index + 1] ?? ids[index - 1];
+  };
+  const closeMenu = (id: string, e: React.MouseEvent) => {
+    setMenu(null);
+    focusChat(id, e.detail > 0);
+  };
   const commitRename = () => {
     if (editingId) {
       const t = draftTitle.trim();
@@ -435,6 +444,7 @@ export default function Sidebar({
                 }
                 onSnooze(c.id, until);
                 setMenu(null);
+                focusChat(c.id);
               }}>
                 <label className="block">
                   Snooze until
@@ -442,7 +452,7 @@ export default function Sidebar({
                     className="mt-1 block w-full rounded border border-[var(--bd)] bg-[var(--panel)] p-1" />
                 </label>
                 <div className="flex justify-end gap-3">
-                  <button type="button" onClick={() => setMenu(null)}>Cancel</button>
+                  <button type="button" onClick={(e) => closeMenu(c.id, e)}>Cancel</button>
                   <button className="rounded bg-[var(--txt)] px-2 py-1 text-[var(--bg)]">Snooze</button>
                 </div>
               </form>
@@ -455,7 +465,7 @@ export default function Sidebar({
                 {[{ id: null as string | null, name: "No project" }, ...projects.map(p => ({ id: p.id, name: projectLabel(p, projects) }))].map((p) => (
                   <button
                     key={p.id ?? "none"}
-                    onClick={() => { onMoveToProject(c.id, p.id); setMenu(null); }}
+                    onClick={(e) => { onMoveToProject(c.id, p.id); closeMenu(c.id, e); }}
                     className={`${menuItem} ${(sidebarProject(c, projects)?.id ?? null) === p.id ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}
                   >
                     <span className="truncate" title={p.name}>{p.name}</span>
@@ -465,14 +475,14 @@ export default function Sidebar({
               </>
             ) : (
               <>
-                <button onClick={() => { onTogglePin(c.id); setMenu(null); }} className={`${menuItem} text-[var(--txt)]`}>
+                <button onClick={(e) => { onTogglePin(c.id); closeMenu(c.id, e); }} className={`${menuItem} text-[var(--txt)]`}>
                   {c.pinned ? "Unpin" : "Pin"}
                 </button>
                 <button onClick={() => { startRename(c); setMenu(null); }} className={`${menuItem} text-[var(--txt)]`}>
                   Rename
                 </button>
                 {!routineOf(c) && (
-                  <button onClick={() => { onSnooze(c.id, c.snoozedUntil ? undefined : Date.now() + 3600000); setMenu(null); }}
+                  <button onClick={(e) => { onSnooze(c.id, c.snoozedUntil ? undefined : Date.now() + 3600000); closeMenu(c.id, e); }}
                     className={`${menuItem} text-[var(--txt)]`}>
                     {c.snoozedUntil ? "Wake now" : "Snooze for 1 hour"}
                   </button>
@@ -482,7 +492,7 @@ export default function Sidebar({
                     Snooze until…
                   </button>
                 )}
-                <button onClick={() => { onToggleMute(c.id); setMenu(null); }} className={`${menuItem} text-[var(--txt)]`}>
+                <button onClick={(e) => { onToggleMute(c.id); closeMenu(c.id, e); }} className={`${menuItem} text-[var(--txt)]`}>
                   {c.muted ? "Unmute notifications" : "Mute notifications"}
                 </button>
                 <div className="my-1 border-t border-[var(--bd-soft)]" />
@@ -495,7 +505,11 @@ export default function Sidebar({
                   onClick={async () => {
                     setMenu(null);
                     trigger.current?.focus();
-                    if (await confirmDialog(`Delete "${c.title}"?${streamingIds.includes(c.id) ? " It is still working and will be stopped." : ""} This can't be undone.`, { destructive: true, confirmLabel: "Delete" })) onDelete(c.id);
+                    if (await confirmDialog(`Delete "${c.title}"?${streamingIds.includes(c.id) ? " It is still working and will be stopped." : ""} This can't be undone.`, { destructive: true, confirmLabel: "Delete" })) {
+                      const next = nextChat(c.id);
+                      onDelete(c.id);
+                      if (c.id !== activeId) focusChat(next);
+                    }
                   }}
                   className={`${menuItem} text-[var(--danger)]`}
                 >

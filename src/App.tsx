@@ -4371,9 +4371,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             type="button"
                             aria-label="Remove queued message"
                             title="Remove"
-                            onClick={() =>
-                              updateConversation(activeId, (c) => ({ ...c, queueHeld: c.queue?.length === 1 && !(c.queueHeld === "stopped" && watchedChats.has(c.id)) ? undefined : c.queueHeld, queue: c.queue?.filter((_, i) => i !== k) }))
-                            }
+                            onClick={() => {
+                              updateConversation(activeId, (c) => ({ ...c, queueHeld: c.queue?.length === 1 && !(c.queueHeld === "stopped" && watchedChats.has(c.id)) ? undefined : c.queueHeld, queue: c.queue?.filter((_, i) => i !== k) }));
+                              focusComposer();
+                            }}
                             className={compactAction}
                           >
                             <IconClose />
@@ -4562,7 +4563,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </button>
                 )}
                 <button
-                  onClick={() => (activeId && convErrors[activeId] ? setConvError(activeId, null) : setError(null))}
+                  onClick={() => {
+                    if (activeId && convErrors[activeId]) setConvError(activeId, null);
+                    else setError(null);
+                    focusComposer();
+                  }}
                   className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--danger)] hover:bg-[var(--danger-bg)]"
                   title="Dismiss"
                 >
@@ -4587,6 +4592,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   onClick={() => {
                     if (activeId) setConvInfo(activeId, null);
                     setInfo(null);
+                    focusComposer();
                   }}
                   className={compactAction}
                   title="Dismiss"
@@ -4599,7 +4605,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               <div className="mb-2 flex items-center gap-2 rounded-lg bg-[var(--panel)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
                 <span role="status" className="min-w-0 flex-1">Earlier files aren’t sent when you switch connections.</span>
                 <button className="shrink-0 font-medium text-[var(--txt)] hover:underline" onClick={() => fileInputRef.current?.click()}>Attach again</button>
-                <button className={compactAction} aria-label="Dismiss file reminder" onClick={() => dismissFileReminder(active.id)}><IconClose /></button>
+                <button className={compactAction} aria-label="Dismiss file reminder" onClick={() => { dismissFileReminder(active.id); focusComposer(); }}><IconClose /></button>
               </div>
             )}
             {editAt && (
@@ -4607,7 +4613,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 <span className="min-w-0 flex-1">Editing an earlier message. Sending it replaces that message and everything after it.</span>
                 <button
                   disabled={!!readingFiles}
-                  onClick={() => restoreDraft(editAt.original)}
+                  onClick={() => { restoreDraft(editAt.original); focusComposer(); }}
                   className="min-h-6 shrink-0 rounded-md px-1.5 text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
                 >
                   Cancel
@@ -4618,7 +4624,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               <div className="mb-1 flex h-7 w-fit max-w-full items-center gap-1.5 rounded-md bg-[var(--panel)] pl-2 pr-0.5 text-xs text-[var(--txt-dim)]">
                 <span className="shrink-0 text-[var(--txt-faint)]">Replying to</span>
                 <span title={quote} className="min-w-0 truncate border-l border-[var(--bd)] pl-1.5">{quote}</span>
-                <button onClick={() => setQuote(null)} className={compactAction} title="Drop the quote">
+                <button onClick={() => { setQuote(null); focusComposer(); }} className={compactAction} title="Drop the quote">
                   <IconClose />
                 </button>
               </div>
@@ -4634,6 +4640,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   onAnswer={(response, advance) => {
                     respondOnce(active.id, ask, response);
                     if (advance && nextWaiting) openChat(nextWaiting.id);
+                    else if (asks[active.id].length > 1) requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-ask]")?.focus());
+                    else focusComposer();
                   }}
                 />
               ))}
@@ -5099,7 +5107,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 {!compactSplit && queueButton}
                 {activeStreaming ? (
                   <button
-                    onClick={stop}
+                    onClick={() => { stop(); focusComposer(); }}
                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--txt)] text-[var(--bg)] hover:opacity-80 transition-opacity ml-0.5"
                     title="Stop and pause queue (Esc)"
                     aria-label="Stop generating"
