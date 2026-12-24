@@ -97,6 +97,11 @@ async function runVerb(verb) {
   }
 }
 
+function record(q, a) {
+  supSession.transcript.push({ q, a });
+  if (a) supSession.last = a;
+}
+
 async function runVerbInner(verb) {
   const id = ticketId();
   if (!id) return;
@@ -129,10 +134,9 @@ async function runVerbInner(verb) {
     support: { ticket: id, verb, site: SITE, voice: verb === "draft" ? REPLY_VOICE : "" },
     label: VERB_LABELS[verb] || verb,
   });
-  supSession.last = raw;
   // Seed the transcript with this result so follow-ups carry the diagnosis as
   // context — otherwise each follow-up is a fresh run that can't see what it said.
-  if (raw) supSession.transcript.push({ q: VERB_LABELS[verb] || verb, a: raw });
+  if (raw) record(VERB_LABELS[verb] || verb, raw);
   if (verb === "diagnose") {
     // The fast read is a first take; the bench pass always verifies it in code
     // before the verdict is trusted.
@@ -161,7 +165,7 @@ async function runDeepDiagnose() {
     support: { ticket: supSession.id, verb: "deepen", site: SITE, transcript: t, resume: supSession.sessionId },
     label: "Confirm on bench",
   });
-  supSession.transcript.push({ q: "Confirm on bench", a });
+  record("Confirm on bench", a);
 }
 
 const VERB_LABELS = {
@@ -183,7 +187,7 @@ async function runPr() {
     support: { ticket: supSession.id, verb: "pr", site: SITE, transcript: t },
     label: "Prepare fix",
   });
-  supSession.transcript.push({ q: "Prepare fix", a });
+  record("Prepare fix", a);
   supSession.fixPrepared = true;
   renderFooter();
 }
@@ -201,7 +205,7 @@ async function runPrPush() {
     support: { ticket: supSession.id, verb: "pr_push", site: SITE, transcript: t },
     label: "Push & open PR",
   });
-  supSession.transcript.push({ q: "Push & open PR", a });
+  record("Push & open PR", a);
   const m = (a || "").match(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/);
   if (m) {
     supSession.prUrl = m[0];
@@ -221,7 +225,7 @@ async function runPrReply() {
     support: { ticket: supSession.id, verb: "pr_reply", site: SITE, question: supSession.prUrl, voice: REPLY_VOICE },
     label: "Draft reply",
   });
-  supSession.transcript.push({ q: "Draft reply about the PR", a });
+  record("Draft reply about the PR", a);
 }
 
 function toast(text, isErr) {
@@ -310,8 +314,7 @@ async function followUp(q, images) {
     label: wantsReply ? "Draft reply" : "Follow-up",
     support: { ticket: supSession.id, verb: "followup", site: SITE, transcript: t, question, resume: supSession.sessionId, images: images || [], voice: wantsReply ? "Output ONLY the message text for the customer. " + REPLY_VOICE : "" },
   });
-  supSession.transcript.push({ q, a });
-  if (carry && a) supSession.last = a;
+  record(q, a);
 }
 
 let activeRun = null; // { runId, stop } while an agent run is in flight
@@ -543,8 +546,7 @@ async function reconnectIfActive() {
     btns.forEach((b) => b.isConnected && (b.disabled = false));
   }
   if (supSession !== session) return;
-  supSession.last = a;
-  if (a) supSession.transcript.push({ q: rec.label || "Run", a });
+  if (a) record(rec.label || "Run", a);
   renderFooter();
 }
 
@@ -643,7 +645,7 @@ function openPanel(verb) {
         <span id="sup-title"></span>
         <div>
           <button id="sup-stop" title="Stop the agent" style="display:none">Stop</button>
-          <button id="sup-copy" title="Copy" aria-label="Copy">${window.ALTER.ICON_COPY}</button>
+          <button id="sup-copy" title="Copy the newest answer" aria-label="Copy">${window.ALTER.ICON_COPY}</button>
           <button id="sup-wrong" title="Something wrong in this answer? Tell Alter" aria-label="Report a mistake">${window.ALTER.ICON_WRONG}</button>
           <button id="sup-min" title="Minimize">–</button>
           <button id="sup-close" title="Close">×</button>
@@ -673,7 +675,8 @@ function openPanel(verb) {
     });
     onAction(el.querySelector("#sup-copy"), "click", () => {
       const copy = el.querySelector("#sup-copy");
-      navigator.clipboard.writeText(supSession && supSession.last ? supSession.last : "");
+      if (!supSession || !supSession.last) return;
+      navigator.clipboard.writeText(supSession.last);
       window.ALTER.copiedFlash(copy);
     });
   }
