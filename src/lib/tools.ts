@@ -1,11 +1,11 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { confirmDialog } from "./confirm";
+import { IS_MAC, IS_WINDOWS } from "./store";
 
-const AGENT = typeof navigator === "undefined" ? "" : navigator.userAgent;
-const SHELL_NOTE = AGENT.includes("Windows")
+const SHELL_NOTE = IS_WINDOWS
   ? "This computer runs Windows and the command runs in Windows PowerShell, so write PowerShell, not bash."
-  : `The command runs in ${AGENT.includes("Mac") ? "zsh on macOS" : "bash on Linux"}.`;
+  : `The command runs in ${IS_MAC ? "zsh on macOS" : "bash on Linux"}.`;
 
 export const TOOL_DEFINITIONS = [
   {
@@ -272,14 +272,15 @@ const ARGS = ARG + "*";
 const GRAPHQL_READ = String.raw`\s+graphql\b${ARGS}\squery=["']?\s*(?:query\b|\{)(?![\s\S]*(?:\bmutation\b|=["']?@|--input\b))`;
 const RUNS_RM = String.raw`(?:\S*\/)?(?:rm|(?:ba|z)?sh\s+-c\s+["']?rm)\b`;
 const SCRIPT_ON_STDIN = String.raw`(?:python[\d.]*|perl|ruby|node)(?:\s+(?!-\w*[cmep]|--(?:eval|print)\b)-[^\s;&|)]+)*(?:\s+(?:-|\/dev\/stdin)(?=\s|$)|\s*(?:$|[;&|)}\n#\x60]|\d?>))`;
-
+const WINDOWS_DELETE = String.raw`(?:^|[;&|({\n]|\bcmd(?:\.exe)?\s+\/c\s|\b(?:powershell|pwsh)(?:\.exe)?\s[^;&|\n]*-c(?:ommand)?\s)\s*["']?(?:ri|del|erase|rd)\b`;
 
 const DELETES = [
   /(?:^|[\s;&|(/])rm\s/,
   new RegExp(String.raw`\bfind\b[^;&|\n]*\s-(delete\b|(exec|ok)(dir)?\s+${RUNS_RM})`),
   new RegExp(String.raw`\bxargs\b(?:\s+-(?:[InPLsdEa]\s+[^-\s]\S*|\S+))*\s+${RUNS_RM}`),
   new RegExp(GIT + String.raw`clean\b`),
-  /(?:^|[\s;&|({])(Remove-Item|ri|del|erase|rd|rmdir)\s/i,
+  /(?:^|[\s;&|({])(Remove-Item|rmdir)\s/i,
+  ...(IS_WINDOWS ? [new RegExp(WINDOWS_DELETE + String.raw`\s`, "i")] : []),
 ];
 
 const RISKY = [
@@ -305,8 +306,9 @@ const RISKY = [
   /(?:^|[\s;&|(])((ba|z|da|k|fi)?sh|eval|source|\.|python[\d.]*|perl|ruby|node)\s+(-\w+\s+)*(\$\(|<\(|`)\s*(curl|wget)\b/,
   /\b(npm|yarn|pnpm)\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b/,
   /\blaunchctl\s+(unload|remove|bootout)\b|\bdefaults\s+delete\b|\bsecurity\s+delete/,
-  /(?:^|[\s;&|({])(Remove-Item|ri|del|erase|rd|rmdir)\b[^;&|\n]*\s(-r|-fo|\/s\b|\/q\b)/i,
-  /\b(Format-Volume|Clear-Disk|Stop-Process|taskkill|Stop-Computer|Restart-Computer)\b/i,
+  /(?:^|[\s;&|({])(Remove-Item|rmdir)\b[^;&|\n]*\s(-r|-fo|\/s\b|\/q\b)/i,
+  ...(IS_WINDOWS ? [new RegExp(WINDOWS_DELETE + String.raw`[^;&|\n]*\s(-r|-fo|\/s\b|\/q\b)`, "i"), /\bkill\s[^;&|\n]*-Name\b/i] : []),
+  /\b(Format-Volume|Clear-Disk|Stop-Process|spps|taskkill|Stop-Computer|Restart-Computer)\b/i,
   /\|\s*(iex|Invoke-Expression)\b|\b(iex|Invoke-Expression)\b[^;\n]*\b(iwr|irm|curl|wget|Invoke-WebRequest|Invoke-RestMethod|DownloadString)\b/i,
 ];
 
