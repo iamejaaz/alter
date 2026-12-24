@@ -334,7 +334,8 @@ fn git_write_denies() -> Vec<String> {
 
 fn git_guard_settings(mode: &str) -> Option<String> {
     let exe = std::env::current_exe().ok()?;
-    let command = format!("'{}' {} {mode}", exe.to_str()?.replace('\'', "'\\''"), crate::git_guard::FLAG);
+    let quoted = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+    let command = format!("{} {} {}", quoted(exe.to_str()?), crate::git_guard::FLAG, quoted(mode));
     Some(serde_json::json!({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}]}}).to_string())
 }
 
@@ -486,6 +487,22 @@ fn valid_pr(repo: &str, num: &str) -> bool {
 
 fn bad_pr() -> (u16, String) {
     (400, "{\"error\":\"bad repo or number\"}".into())
+}
+
+fn push_target(verb: &str, issue: &str) -> Option<String> {
+    let gh = |args: &[&str]| {
+        crate::run_within(std::process::Command::new("gh").args(args), CLI_SECS)
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    if verb == "prfix_push" {
+        let (repo, num) = issue.split_once('#').filter(|(repo, num)| valid_pr(repo, num))?;
+        gh(&["pr", "view", num, "-R", repo, "--json", "headRepositoryOwner,headRepository,headRefName", "--jq", "\"\\(.headRepositoryOwner.login)/\\(.headRepository.name):\\(.headRefName)\""])
+    } else {
+        gh(&["api", "user", "--jq", ".login"]).map(|login| format!("{login}/:"))
+    }
 }
 
 fn pr_head(repo: &str, num: &str) -> Option<String> {
@@ -744,9 +761,10 @@ fn spawn_agent_run(
     progress: Arc<Mutex<std::collections::HashMap<String, AgentProgress>>>,
     max_turns: Option<u32>,
     resume: Option<String>,
+    push_to: Option<String>,
 ) {
     if conn.is_codex() {
-        return spawn_codex_run(conn, system, prompt, run_id, mode, repro_root, running, progress, resume);
+        return spawn_codex_run(conn, system, prompt, run_id, mode, repro_root, running, progress, resume, push_to);
     }
     let is_pr = mode.as_deref() == Some("pr");
     let is_pr_push = mode.as_deref() == Some("pr-push");
@@ -790,6 +808,14 @@ fn spawn_agent_run(
         }
     } else if is_pr_push {
         cmd.arg("--allowedTools").arg(pr_push_allowed_tools());
+        match git_guard_settings(&push_to.map(|to| format!("push={to}")).unwrap_or_else(|| "push".into())) {
+            Some(settings) => {
+                cmd.arg("--settings").arg(settings);
+            }
+            None => {
+                cmd.arg("--disallowedTools").arg("Bash(git push:*)");
+            }
+        }
     } else {
         cmd.arg("--allowedTools").arg(agent_allowed_tools());
         cmd.arg("--disallowedTools").arg(agent_disallowed_tools());
@@ -1777,7 +1803,15 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             prune_progress(&mut state.progress.lock().unwrap_or_else(|e| e.into_inner()));
             let repro_root = state.repro_root.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let max_turns = prompts["budgets"][req.verb.as_str()].as_u64().map(|n| n as u32);
-            spawn_agent_run(conn, system, prompt, run_id.clone(), mode, repro_root, state.running.clone(), state.progress.clone(), max_turns, if resuming { req.resume.clone() } else { None });
+            let push_to = if mode.as_deref() == Some("pr-push") {
+                match push_target(&req.verb, &req.issue) {
+                    Some(to) => Some(to),
+                    None => return (502, "{\"error\":\"GitHub did not say where this push should go. Check that gh is signed in with gh auth status, then try again.\"}".into()),
+                }
+            } else {
+                None
+            };
+            spawn_agent_run(conn, system, prompt, run_id.clone(), mode, repro_root, state.running.clone(), state.progress.clone(), max_turns, if resuming { req.resume.clone() } else { None }, push_to);
             let verb = match req.verb.as_str() {
                 "summarize" | "summary" => "Summarize",
                 "diagnose" => "Diagnose",
@@ -2199,7 +2233,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             let run_id = req.run_id.clone().unwrap_or_else(gen_token);
             prune_progress(&mut state.progress.lock().unwrap_or_else(|e| e.into_inner()));
             let repro_root = state.repro_root.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            spawn_agent_run(conn, system, prompt, run_id.clone(), req.mode, repro_root, state.running.clone(), state.progress.clone(), None, req.resume.filter(|s| !s.is_empty()));
+            spawn_agent_run(conn, system, prompt, run_id.clone(), req.mode, repro_root, state.running.clone(), state.progress.clone(), None, req.resume.filter(|s| !s.is_empty()), None);
             if !req.label.is_empty() {
                 tag_run(&state, &run_id, req.label.clone(), req.url.clone(), req.kind.clone());
             }
@@ -2500,6 +2534,13 @@ fn codex_rules(allow: &str, deny: &str, sandboxed_git: bool) -> String {
     out
 }
 
+fn codex_push_rules(push_to: Option<&str>) -> String {
+    let rules = codex_rules(&pr_push_allowed_tools(), "", false).replace("prefix_rule(pattern=[\"git\", \"push\"], decision=\"forbidden\")\n", "");
+    let Some((repo, branch)) = push_to.and_then(|to| to.split_once(':')).filter(|(_, branch)| !branch.is_empty()) else { return rules };
+    let exact = ["git".into(), "push".into(), format!("https://github.com/{repo}.git"), format!("HEAD:{branch}")].map(|t: String| starlark_str(&t)).join(", ");
+    rules.replace("pattern=[\"git\", \"push\"]", &format!("pattern=[{exact}]"))
+}
+
 fn link(target: &std::path::Path, at: &std::path::Path) {
     let _ = std::fs::remove_file(at);
     #[cfg(unix)]
@@ -2618,6 +2659,7 @@ fn spawn_codex_run(
     running: Arc<Mutex<std::collections::HashMap<String, u32>>>,
     progress: Arc<Mutex<std::collections::HashMap<String, AgentProgress>>>,
     resume: Option<String>,
+    push_to: Option<String>,
 ) {
     progress.lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.clone(), AgentProgress::default());
     let mode_name = match mode.as_deref() {
@@ -2628,7 +2670,7 @@ fn spawn_codex_run(
     };
     let (rules, sandbox) = match mode_name {
         "pr" => (codex_rules(&pr_allowed_tools(), &pr_disallowed_tools(), false), "workspace-write"),
-        "pr-push" => (codex_rules(&pr_push_allowed_tools(), "", false).replace("prefix_rule(pattern=[\"git\", \"push\"], decision=\"forbidden\")\n", ""), "read-only"),
+        "pr-push" => (codex_push_rules(push_to.as_deref()), "read-only"),
         "verify" => (codex_rules(&verify_allowed_tools(), "", false), "read-only"),
         _ => (codex_rules(&agent_allowed_tools(), &agent_disallowed_tools(), true), "read-only"),
     };

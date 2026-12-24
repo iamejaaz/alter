@@ -24,7 +24,7 @@ Also needed on PATH: `claude` or `codex` signed in, `gh` signed in, `fr`.
 | PR review, PR reply | PR panel | read only | same | same | same |
 | Verify on bench | PR panel | verify | | `git`, `bench`, `gh pr checkout`, the skill scripts | push, `git config`, `git -c` |
 | Fix this PR, Prepare fix | PR panel, ticket panel | pr | | Edit, Write, `git` (branch, commit), `bench`, `pre-commit`, `gh issue view`, `gh pr view` | `git push`, `git remote`, `git reset --hard`, `git clean`, rebase, merge, `gh pr create`, `gh pr merge` |
-| Push to PR, Push & open PR | PR panel, ticket panel, after confirmation | pr-push | | `git status/diff/log/show/branch/push/switch`, `gh pr create/view/list`, `gh repo view` | everything else |
+| Push to PR, Push & open PR | PR panel, ticket panel, after confirmation | pr-push | | `git status/diff/log/show/branch/push/switch`, `gh pr create/view/list`, `gh repo view`. The push must go to the PR's own branch for Push to PR. On Claude Code, Push & open PR may push one branch, to a repository of your own account | everything else. On Claude Code that includes force, delete, `--all` and `--mirror` pushes and pushes to another host |
 
 Two guards sit under the allowlists:
 
