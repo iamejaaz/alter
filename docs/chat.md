@@ -187,7 +187,7 @@ Pinned chats and routines appear above projects. Chats and projects are ordered 
 
 Skills live in Settings, under Customize. The command palette (Cmd K, Open skills) also opens that page.
 
-- A skill is a name, a one line description and instructions. The model sees names and descriptions, and the full instructions load when a request matches or when you type `/<name> args`. Quoted replies, retries and edits use the saved instructions too. The chat shows your command and any quote.
+- A skill is a name, a one line description and instructions. The model sees names and descriptions, and the full instructions load when a request matches or when you type `/<name> args`. Quoted replies, retries and edits use the saved instructions too. On an API connection, later messages in the chat still include the quote and the instructions. The chat shows your command and any quote.
 - Type `/` after a space or newline to find a skill inside a draft. Selecting it puts the command first and keeps the draft as its arguments. Escape closes the menu without changing your text. Shift+Enter adds a line break even while the menu is open.
 - Built-in commands keep their names. A saved or imported skill called Usage gets `/usage-skill`, leaving `/usage` available for the usage window. Settings shows the command beside the skill if it differs from the name. If two imported skills share a name, the second includes its folder name.
 - Claude Code's own skills in `~/.claude/skills` and `~/.claude/commands` also appear in the slash menu and pass through to the CLI unchanged. HTTP models can load them with `use_skill`. Skills and commands in the chat folder's own `.claude` appear in the slash menu for Claude Code only, and HTTP models are not told about them.

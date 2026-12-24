@@ -247,6 +247,7 @@ import {
   localTurnContext,
   localUsage,
   transcriptOf,
+  withQuote,
   estimateTokens,
 } from "./lib/api";
 
@@ -1570,8 +1571,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const typed = skill
       ? `Use the "${skill.name}" skill. Follow these instructions exactly:\n\n${skill.instructions}\n\nRequest: ${command[2]?.trim() || "(no details given — ask if you need them)"}`
       : raw;
-    const text = q ? `> ${q.replace(/\n/g, "\n> ")}\n\n${typed}` : typed;
-    return { skill, typed, text };
+    return { skill, typed, text: withQuote(q, typed) };
   };
 
   const checkingSchedule = useRef(new Set<string>());
@@ -1581,6 +1581,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     resumed?: Message["resume"];
     reattach?: LocalRun;
     quote?: string;
+    expand?: boolean;
     hidden?: boolean;
     onPeerReply?: (reply: Message) => void;
     mode?: "ask";
@@ -1611,7 +1612,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (opts?.text === undefined && (readingFiles || checkingSchedule.current.has(draftKey))) return;
     const raw = (opts?.text ?? inputRef.current).trim();
     const q = opts?.text === undefined ? quote : opts.quote;
-    const { skill, typed, text } = composeText(raw, q, (opts?.text === undefined && !active?.peer) || !!opts?.retry);
+    const { skill, typed, text } = composeText(raw, q, (opts?.text === undefined && !active?.peer) || !!opts?.retry || !!opts?.expand);
     if (opts?.text === undefined && typed.toLowerCase() === "/usage") {
       setInput("");
       setSlashIdx(0);
@@ -1620,6 +1621,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     const display = skill ? raw : opts?.display;
     const shown = display ?? typed;
+    const queued = { text: skill ? raw : typed, quote: q ?? undefined, expand: !!skill || undefined, display: opts?.display };
     const atts = opts?.attachments ?? (opts?.text !== undefined ? [] : attachments);
     if (!typed && atts.length === 0) return;
     const clearDraft = () => {
@@ -1757,21 +1759,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const sent = await invoke<boolean>(liveRun.provider + "_follow_up", { convId: targetId, runId, text, followUpId });
           if (sent === false) updateConversation(targetId, c => c.followUps?.some(m => m.id === followUpId) ? {
             ...c, followUps: c.followUps.filter(m => m.id !== followUpId),
-            queue: [...(c.queue ?? []), { text: typed, quote: q ?? undefined, display }],
+            queue: [...(c.queue ?? []), queued],
           } : c);
         } catch {
           updateConversation(targetId, c => ({ ...c, followUps: c.followUps?.map(m => m.id === followUpId ? { ...m, uncertain: true } : m) }));
         }
         return;
       }
-      updateConversation(targetId, (c) => ({ ...c, queue: [...(c.queue ?? []), { text: typed, quote: q ?? undefined, display, attachments: atts, mode: opts?.mode }] }));
+      updateConversation(targetId, (c) => ({ ...c, queue: [...(c.queue ?? []), { ...queued, attachments: atts, mode: opts?.mode }] }));
       clearDraft();
       return;
     }
     const destination = conversations.find((c) => c.id === targetId);
     if (destination?.connectionId && !settings.connections?.some((conn) => conn.id === destination.connectionId)) {
       setConvError(destination.id, "This chat’s connection was removed. Choose another connection in the composer.");
-      if (opts?.targetConvId && !opts.onPeerReply) updateConversation(destination.id, (c) => ({ ...c, queue: [...(c.queue ?? []), { text, display: opts.display, attachments: atts, mode: opts.mode }] }));
+      if (opts?.targetConvId && !opts.onPeerReply) updateConversation(destination.id, (c) => ({ ...c, queue: [...(c.queue ?? []), { ...queued, attachments: atts, mode: opts.mode }] }));
       return;
     }
     if (!settings.apiKey && !isLoopbackEndpoint(settings.baseUrl) && !isLocalAgentUrl(settings.baseUrl)) {
@@ -1840,7 +1842,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     dismissFileReminder(convId);
     const runId = opts?.reattach?.runId ?? newId();
     const restore = opts?.reattach && destination?.activeRun;
-    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden, peerPrompt: !!opts?.onPeerReply || undefined };
+    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden, peerPrompt: !!opts?.onPeerReply || undefined };
     let priorMessages = opts?.historyOverride ?? (conversations.find((c) => c.id === convId)?.messages ?? []).slice(0, cut ?? undefined);
     const redoHandoff = !!destination?.parentId && (!!opts?.resumed || opts?.text === RESUME_TEXT ||
       !!destination.messages[destination.messages.length - 1]?.limitMessage ||

@@ -183,6 +183,9 @@ test("direct peer exchanges are excluded from ordinary provider history and comp
     { role: "user", content: "\n\n--- Attached file: notes.txt ---\nLine one" },
     { role: "user", content: "Read it\n\n--- Attached file: notes.txt ---\nLine one" },
   ]);
+  const quoted = [{ role: "user", content: "/daily-notes monday", skillText: "Write three bullets", quote: "Option two" }];
+  assert.deepEqual(api.buildHistory(quoted, true), [{ role: "user", content: "> Option two\n\nWrite three bullets" }]);
+  assert.equal(api.transcriptOf(quoted), "User: > Option two\n\n/daily-notes monday");
 });
 
 check("codex", "live progress does not split text or inflate steps", [

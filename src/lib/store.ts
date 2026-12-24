@@ -26,6 +26,7 @@ export interface Message {
   role: "user" | "assistant" | "system" | "tool";
   content: string;
   prompt?: string;
+  skillText?: string;
   mode?: "ask";
   tool_calls?: ToolCall[];
   tool_call_id?: string;
@@ -56,7 +57,7 @@ export interface Conversation {
   bridge?: { room: string; other: string };
   followUps?: { id: string; runId: string; text: string; quote?: string; createdAt: number; uncertain?: boolean }[];
   queueHeld?: "limit" | "stopped";
-  queue?: { autoFixPr?: string; text: string; quote?: string; display?: string; attachments?: Attachment[]; mode?: "ask" }[];
+  queue?: { autoFixPr?: string; text: string; quote?: string; expand?: boolean; display?: string; attachments?: Attachment[]; mode?: "ask" }[];
   id: string;
   title: string;
   messages: Message[];
