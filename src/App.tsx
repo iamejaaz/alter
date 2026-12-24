@@ -1651,6 +1651,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const queued = { text: skill ? raw : typed, quote: q ?? undefined, expand: !!skill || undefined, display: opts?.display };
     const atts = opts?.attachments ?? (opts?.text !== undefined ? [] : attachments);
     if (!typed && atts.length === 0) return;
+    const titleText = shown || atts[0]?.name || "";
     const clearDraft = () => {
       if (opts?.text !== undefined) return;
       if (draftKeyRef.current !== draftKey) delete draftsRef.current[draftKey];
@@ -1828,7 +1829,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (useDraft) work.forget(draftKey, convId);
       const conv: Conversation = {
         id: convId,
-        title: opts?.title ?? shown.slice(0, 40),
+        title: opts?.title ?? titleText.slice(0, 40),
         messages: [],
         createdAt: Date.now(),
         connectionId: settings.activeConnectionId,
@@ -1878,7 +1879,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       ...c,
       handoffDone: redoHandoff ? undefined : c.handoffDone,
       ...(cut !== null ? { claudeSessionId: undefined, codexThreadId: undefined } : {}),
-      title: c.messages.length === 0 && !c.titled ? opts?.title ?? shown.slice(0, 40) : c.title,
+      title: c.messages.length === 0 && !c.titled ? opts?.title ?? titleText.slice(0, 40) : c.title,
       activeRun: restore || (isLocalAgentUrl(settings.baseUrl) ? {
         id: runId, start: priorMessages.length, mode: settings.mode ?? "auto",
         retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, folder: context.folder,
@@ -1893,7 +1894,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setConvInfo(convId, !opts?.resumed && scheduled.some(x => x.convId === convId && x.resume)
       ? "Automatic retry cancelled because a new request started." : null);
     interruptsRef.current[convId] = false;
-    if (freshConv && !opts?.title) void generateTitle(convId, shown, settings.activeConnectionId);
+    if (freshConv && !opts?.title) void generateTitle(convId, titleText, settings.activeConnectionId);
 
     const mode = settings.mode ?? "auto";
     // Gemini reasoning models require a proprietary "thought_signature" round-trip that
