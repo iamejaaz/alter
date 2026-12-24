@@ -115,7 +115,7 @@ A chat keeps running when you switch to another chat or hide the window. Alter t
 
 ## Image attachments
 
-Send becomes available when the file finishes loading. Other chats remain available while you wait. An attached image travels with its caption, including on a queued send, edit or retry. If Alter cannot load a saved image, it asks you to reattach it. Earlier images remain visible in the chat, but follow-up requests send the earlier message text without resending its image. Attach the image again when you want the model to inspect it in a later turn.
+Send becomes available when the file finishes loading. Other chats remain available while you wait. An attached image travels with its caption, including on a queued send, edit or retry. On an API connection the model sees an image only in the message it came with. Later messages tell it that the image is no longer visible, so attach it again when you ask about it. If Alter cannot load a saved image, it asks you to reattach it. Earlier images remain visible in the chat, but follow-up requests send the earlier message text without resending its image. Attach the image again when you want the model to inspect it in a later turn.
 
 ## Long runs
 

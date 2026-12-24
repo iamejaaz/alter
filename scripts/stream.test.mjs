@@ -186,7 +186,7 @@ test("direct peer exchanges are excluded from ordinary provider history and comp
   const file = { id: "f", kind: "text", name: "notes.txt", text: "Line one" };
   assert.deepEqual(api.buildHistory([{ role: "user", content: "", attachments: [file] }, { role: "user", content: "Read it", attachments: [file, { id: "i", kind: "image", name: "a.png" }] }], true), [
     { role: "user", content: "\n\n--- Attached file: notes.txt ---\nLine one" },
-    { role: "user", content: "Read it\n\n--- Attached file: notes.txt ---\nLine one" },
+    { role: "user", content: "Read it\n\n--- Attached file: notes.txt ---\nLine one\n\n[Image a.png was attached here. You can no longer see it. Ask for it again if you need it.]" },
   ]);
   const quoted = [{ role: "user", content: "/daily-notes monday", skillText: "Write three bullets", quote: "Option two" }];
   assert.deepEqual(api.buildHistory(quoted, true), [{ role: "user", content: "> Option two\n\nWrite three bullets" }]);

@@ -336,7 +336,8 @@ export function buildHistory(all: Message[], withTools: boolean): Message[] {
   for (const m of messages) {
     if (m.peer || m.sentTo || m.peerPrompt) continue;
     if (m.role === "user") {
-      const content = withQuote(m.quote, m.skillText ?? m.content ?? "") + attachedText(m.attachments ?? []);
+      const content = withQuote(m.quote, m.skillText ?? m.content ?? "") + attachedText(m.attachments ?? []) +
+        (m.attachments ?? []).filter(a => a.kind === "image").map(a => `\n\n[Image ${a.name} was attached here. You can no longer see it. Ask for it again if you need it.]`).join("");
       if (content) out.push({ role: "user", content });
       continue;
     }
