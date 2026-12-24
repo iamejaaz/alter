@@ -1438,6 +1438,12 @@ mod local_boundary_tests {
         assert!(search_files(base.path().join("missing").display().to_string(), "marker".into()).is_err());
         fs::write(base.path().join("many.txt"), "marker\n".repeat(201)).unwrap();
         assert!(search_files(base.path().display().to_string(), "marker".into()).unwrap().ends_with("narrow the query]"));
+        let large = base.path().join("large.log");
+        fs::write(&large, "marker\n".repeat(300_000)).unwrap();
+        assert!(search_files(large.display().to_string(), "marker".into()).is_err());
+        assert!(search_files(base.path().display().to_string(), "absent".into()).unwrap().ends_with("[files over 2 MB not searched: 1]"));
+        fs::write(base.path().join("image.bin"), [0xff, 0xfe, 0x00]).unwrap();
+        assert!(search_files(base.path().join("image.bin").display().to_string(), "marker".into()).is_err());
         write_chats(&inside, vec![], vec![], vec![]).unwrap();
         assert_eq!(fs::read_to_string(outside).unwrap(), "marker");
     }
@@ -4353,21 +4359,22 @@ fn list_tree(path: String, depth: Option<usize>) -> Result<String, String> {
     Ok(out.join("\n"))
 }
 
-fn search_file(path: &std::path::Path, needle: &str, hits: &mut Vec<String>) -> bool {
-    if path.metadata().map_or(true, |meta| meta.len() > 2_000_000) {
-        return false;
-    }
-    let Ok(content) = std::fs::read_to_string(path) else { return false };
+fn too_large_to_search(path: &std::path::Path) -> bool {
+    path.metadata().is_ok_and(|meta| meta.len() > 2_000_000)
+}
+
+fn search_file(path: &std::path::Path, needle: &str, hits: &mut Vec<String>) -> std::io::Result<()> {
+    let content = std::fs::read_to_string(path)?;
     for (i, line) in content.lines().enumerate() {
         if line.to_lowercase().contains(needle) {
             let excerpt: String = line.trim().chars().take(1000).collect();
             hits.push(format!("{}:{}: {}", path.display(), i + 1, excerpt));
             if hits.len() >= 200 {
-                return true;
+                break;
             }
         }
     }
-    false
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -4375,11 +4382,15 @@ fn search_files(path: String, query: String) -> Result<String, String> {
     let root = std::path::Path::new(&path);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let mut hits = Vec::new();
-    let mut note = "";
+    let mut note = String::new();
+    let mut too_large = 0;
     let needle = query.to_lowercase();
     let mut stack = Vec::new();
     if std::fs::metadata(root).map_err(|e| format!("Cannot search {path}: {e}"))?.is_file() {
-        search_file(root, &needle, &mut hits);
+        if too_large_to_search(root) {
+            return Err(format!("Cannot search {path}: the file is over 2 MB."));
+        }
+        search_file(root, &needle, &mut hits).map_err(|e| format!("Cannot search {path}: {e}"))?;
     } else {
         std::fs::read_dir(root).map_err(|e| format!("Cannot search {path}: {e}"))?;
         stack.push(root.to_path_buf());
@@ -4395,25 +4406,35 @@ fn search_files(path: String, query: String) -> Result<String, String> {
                 continue;
             }
             if std::time::Instant::now() > deadline {
-                note = "\n[search stopped after 10 seconds, narrow the path or the query]";
+                note = "\n[search stopped after 10 seconds, narrow the path or the query]".into();
                 break 'search;
             }
             let Ok(kind) = entry.file_type() else { continue };
             let p = entry.path();
             if kind.is_dir() {
                 stack.push(p);
-            } else if kind.is_file() && search_file(&p, &needle, &mut hits) {
-                break 'search;
+            } else if kind.is_file() {
+                if too_large_to_search(&p) {
+                    too_large += 1;
+                    continue;
+                }
+                let _ = search_file(&p, &needle, &mut hits);
+                if hits.len() >= 200 {
+                    break 'search;
+                }
             }
         }
     }
     if hits.len() >= 200 {
-        note = "\n[more matches not shown, narrow the query]";
+        note = "\n[more matches not shown, narrow the query]".into();
+    }
+    if too_large > 0 {
+        note += &format!("\n[files over 2 MB not searched: {too_large}]");
     }
     if hits.is_empty() {
         Ok(format!("No matches for \"{}\".{}", query, note))
     } else {
-        Ok(hits.join("\n") + note)
+        Ok(hits.join("\n") + &note)
     }
 }
 
