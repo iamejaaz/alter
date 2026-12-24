@@ -524,6 +524,15 @@ pub fn codex_env(mcp: &Option<serde_json::Value>) -> Vec<(String, String)> {
     map.iter().flat_map(|(name, s)| header_vars(&codex_key(name), s)).map(|(_, var, value)| (var, value)).collect()
 }
 
+pub fn codex_config(mcp: &Option<serde_json::Value>) -> serde_json::Value {
+    let servers = mcp.as_ref().and_then(|m| m.as_object()).into_iter().flatten();
+    servers
+        .filter(|(_, s)| s["url"].is_null() && s["env"].as_object().is_some_and(|env| !env.is_empty()))
+        .map(|(name, s)| (format!("mcp_servers.{}.env", codex_key(name)), s["env"].clone()))
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
 pub fn codex_overrides(mcp: &Option<serde_json::Value>) -> Vec<String> {
     let mut out = Vec::new();
     let Some(map) = mcp.as_ref().and_then(|m| m.as_object()) else { return out };
@@ -545,10 +554,6 @@ pub fn codex_overrides(mcp: &Option<serde_json::Value>) -> Vec<String> {
         out.push(format!("mcp_servers.{key}.command={}", toml_str(command)));
         let args: Vec<String> = s["args"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).map(toml_str).collect()).unwrap_or_default();
         out.push(format!("mcp_servers.{key}.args=[{}]", args.join(",")));
-        if let Some(env) = s["env"].as_object().filter(|e| !e.is_empty()) {
-            let pairs: Vec<String> = env.iter().filter_map(|(k, v)| v.as_str().map(|v| format!("{}={}", toml_str(k), toml_str(v)))).collect();
-            out.push(format!("mcp_servers.{key}.env={{{}}}", pairs.join(",")));
-        }
     }
     out
 }
@@ -582,6 +587,13 @@ mod media_tests {
         assert!(overrides.contains(r#"mcp_servers.my_docs.env_http_headers={"Authorization"="ALTER_MCP_MY_DOCS_0","X-Team"="ALTER_MCP_MY_DOCS_1"}"#), "{overrides}");
         assert!(!overrides.contains("placeholder"));
         assert_eq!(codex_env(&mcp), vec![("ALTER_MCP_MY_DOCS_0".to_string(), "Bearer placeholder".to_string()), ("ALTER_MCP_MY_DOCS_1".to_string(), "docs".to_string())]);
+    }
+
+    #[test]
+    fn codex_gets_connector_environment_outside_the_command_line() {
+        let mcp = Some(serde_json::json!({ "my docs": { "command": "docs", "args": ["serve"], "env": { "DOCS_KEY": "placeholder" } }, "plain": { "command": "plain" } }));
+        assert!(!codex_overrides(&mcp).join("\n").contains("placeholder"));
+        assert_eq!(codex_config(&mcp), serde_json::json!({ "mcp_servers.my_docs.env": { "DOCS_KEY": "placeholder" } }));
     }
 
     #[test]

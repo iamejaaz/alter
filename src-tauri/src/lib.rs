@@ -1764,7 +1764,7 @@ async fn run_codex(
         codex_result(&mut lines, 1, &stop).await?;
         codex_send(&mut stdin, serde_json::json!({ "method": "initialized" })).await?;
 
-        let mut thread = serde_json::json!({ "cwd": dir, "approvalPolicy": policy, "sandbox": sandbox });
+        let mut thread = serde_json::json!({ "cwd": dir, "approvalPolicy": policy, "sandbox": sandbox, "config": agent_browser::codex_config(&mcp) });
         if let Some(id) = identity.as_deref().filter(|i| !i.is_empty()) {
             thread["developerInstructions"] = serde_json::Value::String(id.to_string());
         }
