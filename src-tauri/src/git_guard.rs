@@ -155,13 +155,20 @@ fn push_ok(rest: &[String], target: &str) -> Result<(), String> {
     if src.is_empty() || dst.is_empty() || src.starts_with('+') || dst.contains(':') {
         return Err("a forced or deleting push".into());
     }
-    let repo = dest.strip_prefix("https://github.com/").map(|r| r.trim_end_matches('/').trim_end_matches(".git"));
+    let part = |p: &str| !matches!(p, "" | "." | "..") && p.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+    let repo = dest
+        .strip_prefix("https://github.com/")
+        .map(|r| r.strip_suffix('/').unwrap_or(r))
+        .and_then(|r| r.strip_suffix(".git").unwrap_or(r).split_once('/'))
+        .filter(|(owner, name)| part(owner) && part(name));
     let fits = match (repo, target.split_once(':')) {
-        (Some(repo), Some((want, branch))) => {
-            let place = if want.ends_with('/') { repo.to_ascii_lowercase().starts_with(&want.to_ascii_lowercase()) } else { repo.eq_ignore_ascii_case(want) };
-            place && (branch.is_empty() || dst == branch || dst.strip_prefix("refs/heads/") == Some(branch))
+        (Some((owner, name)), Some((want, branch))) => {
+            let (want_owner, want_name) = want.split_once('/').unwrap_or((want, ""));
+            owner.eq_ignore_ascii_case(want_owner)
+                && (want_name.is_empty() || name.eq_ignore_ascii_case(want_name))
+                && (branch.is_empty() || dst == branch || dst.strip_prefix("refs/heads/") == Some(branch))
         }
-        (Some(repo), None) => repo.split('/').filter(|part| !part.is_empty()).count() == 2,
+        (Some(_), None) => true,
         (None, None) => dest.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
         (None, Some(_)) => false,
     };
@@ -246,6 +253,11 @@ mod tests {
             ("git push https://github.com/someone/frappe.git :fix-thing", exact),
             ("git push https://example.com/x/y.git HEAD:fix-thing", "push"),
             ("git push https://github.com/other/frappe.git HEAD:x", "push=me/:"),
+            ("git push https://github.com/me/../other/frappe.git HEAD:develop", "push=me/:"),
+            ("git push https://github.com/me/.. HEAD:develop", "push=me/:"),
+            ("git push https://github.com/me/%2e%2e/other HEAD:develop", "push=me/:"),
+            ("git push https://github.com/me/%2e%2e HEAD:develop", "push=me/:"),
+            ("git push https://github.com/me2/frappe.git HEAD:develop", "push=me/:"),
             ("timeout 60 git push --force origin HEAD:develop", exact),
             ("nohup git push https://github.com/other/frappe.git HEAD:x", "push=me/:"),
             ("git push origin --all", "push"),
