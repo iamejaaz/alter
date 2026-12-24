@@ -38,8 +38,8 @@ import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconEye, IconFolder,
 
 const compactAction = "grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
 
-function extractArtifacts(content: string): ArtifactType[] {
-  const arts: ArtifactType[] = [];
+function extractArtifacts(content: string) {
+  const arts: Pick<ArtifactType, "lang" | "code">[] = [];
   const re = /```(html|svg)\s*\n([\s\S]*?)```/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(content))) arts.push({ lang: m[1].toLowerCase(), code: m[2].trim() });
@@ -4303,14 +4303,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           {extractArtifacts(m.content).map((a, k, blocks) => (
                             <button
                               key={k}
+                              aria-pressed={artifact?.at === `${i}:${k}`}
                               title={blocks.length > 1 ? a.code.split("\n", 1)[0].slice(0, 90) : undefined}
                               onClick={() => {
                                 setRunsRoutineId(null);
                                 if (browserPane) paneDismissed.current = true;
                                 setBrowserPane(false);
-                                setArtifact(a);
+                                setArtifact({ ...a, name: blocks.length > 1 ? `${a.lang} ${k + 1}` : a.lang, at: `${i}:${k}` });
                               }}
-                              className="flex min-h-6 items-center gap-1.5 rounded-md border border-[var(--bd)] bg-[var(--panel)] px-2 py-0.5 text-xs text-[var(--txt)] hover:bg-[var(--panel-2)] transition-colors"
+                              className="flex min-h-6 items-center gap-1.5 rounded-md border border-[var(--bd)] bg-[var(--panel)] px-2 py-0.5 text-xs text-[var(--txt)] hover:bg-[var(--panel-2)] aria-pressed:border-[var(--txt-faint)] aria-pressed:bg-[var(--panel-2)] transition-colors"
                             >
                               <span aria-hidden="true"><IconEye /></span> Preview {a.lang}{blocks.length > 1 && ` ${k + 1}`}
                             </button>
