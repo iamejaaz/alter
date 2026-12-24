@@ -33,6 +33,17 @@ const IconExternal = () => (
 
 const KEYS = new Set(["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Delete", "PageUp", "PageDown", "Home", "End"]);
 
+const LOAD_ERRORS: [RegExp, string][] = [
+  [/NAME_NOT_RESOLVED|ADDRESS_INVALID/, "This address was not found"],
+  [/INTERNET_DISCONNECTED/, "This computer is offline"],
+  [/CONNECTION_REFUSED|ADDRESS_UNREACHABLE/, "Nothing answered at this address. If it is a local site, check that its server is running."],
+  [/TIMED_OUT/, "The site took too long to answer"],
+  [/CERT_|SSL_/, "The secure connection to this site failed. If it is a local site, try the address with http://."],
+  [/ERR_ABORTED/, "This address did not open a page"],
+];
+const loadError = (raw: string) => LOAD_ERRORS.find(([code]) => code.test(raw))?.[1]
+  ?? (raw.includes("net::") ? "This page could not be opened" : raw);
+
 export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const [shot, setShot] = useState<Shot | null>(null);
   const [icons, setIcons] = useState<Record<string, string>>({});
@@ -52,7 +63,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   }, [shot?.tabs]);
   const [state, setState] = useState<"loading" | "live" | "off" | "empty" | "error">("loading");
   const [error, setError] = useState("");
-  const [actError, setActError] = useState<{ message: string; address?: string } | null>(null);
+  const [actError, setActError] = useState<{ message: string; address?: string; at?: number; page?: string } | null>(null);
   const addressRef = useRef<HTMLInputElement>(null);
   const [address, setAddress] = useState("");
   const [editing, setEditing] = useState(false);
@@ -108,6 +119,11 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         }
         if (streaming.current === s.target && s.streaming === false) restream.current?.();
         setShot(s);
+        const page = s.url + "\n" + s.title;
+        setActError(error => {
+          if (!error?.address || error.page === page) return error;
+          return performance.now() - error.at! < 1000 ? { ...error, page } : null;
+        });
         if (done && loadingNow.current === done) showLoading(null);
         setState("live");
         setError("");
@@ -268,7 +284,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     if (loadingNow.current !== next) return;
     const error = await invoke("pane_navigate", { target: next.target, action: "open", url }).then(() => "", e => String(e));
     if (loadingNow.current !== next) return;
-    if (error) setActError({ message: error.replace(/^Error:\s*/, ""), address: url });
+    if (error) setActError({ message: loadError(error.replace(/^Error:\s*/, "")), address: url, at: performance.now() });
     loaded.current = next;
     afterInput.current?.();
   };
@@ -400,6 +416,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const lineError = (state === "live" || state === "empty") && !actError?.address && actError?.message;
   const nav = "flex [&_svg]:h-4 [&_svg]:w-4 h-7 w-7 items-center justify-center rounded-md text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] disabled:opacity-30";
 
   return (
@@ -535,6 +552,22 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
             />
           </div>
         )}
+        {state === "live" && actError?.address && (
+          <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[var(--bg)] p-8 text-center">
+            <p className="max-w-xs text-sm text-[var(--txt)]">{actError.message}</p>
+            <p className="max-w-xs text-[0.8125rem] text-[var(--txt-faint)] [overflow-wrap:anywhere]">{actError.address}</p>
+            <button
+              className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)]"
+              onClick={() => {
+                addressRef.current?.focus();
+                setAddress(actError.address!);
+                setActError(null);
+              }}
+            >
+              Edit address
+            </button>
+          </div>
+        )}
         {state === "loading" && <p className="p-6 text-center text-sm text-[var(--txt-faint)]">Connecting to the agent browser…</p>}
         {state === "off" && (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
@@ -565,7 +598,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         {state === "error" && (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
             <p className="text-sm text-[var(--txt)]">Alter lost its link to the agent browser</p>
-            <p className="max-w-xs break-words text-[0.8125rem] text-[var(--txt-faint)]">{error}</p>
+            <p className="max-w-xs break-words text-[0.8125rem] text-[var(--txt-faint)]">{actError?.message ?? error}</p>
             <button
               disabled={starting}
               onClick={async () => {
@@ -580,20 +613,8 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
           </div>
         )}
       </div>
-      <p className={`shrink-0 border-t border-[var(--bd-soft)] px-3 py-1.5 text-xs ${actError ? "text-[var(--danger)]" : "text-[var(--txt-faint)]"}`}>
-        {actError?.message || (state === "live" ? "Click the page to type, select or scroll. Shift + Tab returns to the toolbar." : "Live view of the agent browser.")}
-        {actError?.address && state === "live" && (
-          <button
-            className="ml-2 text-[var(--txt)] underline"
-            onClick={() => {
-              addressRef.current?.focus();
-              setAddress(actError.address!);
-              setActError(null);
-            }}
-          >
-            Edit address
-          </button>
-        )}
+      <p className={`shrink-0 border-t border-[var(--bd-soft)] px-3 py-1.5 text-xs ${lineError ? "text-[var(--danger)]" : "text-[var(--txt-faint)]"}`}>
+        {lineError || (state === "live" ? "Click the page to type, select or scroll. Shift + Tab returns to the toolbar." : "Live view of the agent browser.")}
       </p>
     </ResizablePane>
   );
