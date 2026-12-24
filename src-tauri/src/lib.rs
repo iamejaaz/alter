@@ -4956,7 +4956,9 @@ fn search_file(path: &std::path::Path, needle: &str, hits: &mut Vec<String>) -> 
 
 fn git_search(root: &std::path::Path, query: &str, deadline: std::time::Instant) -> Option<(Vec<String>, &'static str)> {
     use std::io::BufRead;
-    let (dir, name) = if root.is_file() { (root.parent()?, Some(root.file_name()?.to_str()?)) } else { (root, None) };
+    let linked = if root.is_file() && root.is_symlink() { Some(root.canonicalize().ok()?) } else { None };
+    let target = linked.as_deref().unwrap_or(root);
+    let (dir, name) = if target.is_file() { (target.parent()?, Some(target.file_name()?.to_str()?)) } else { (target, None) };
     if !dir.ancestors().any(|folder| folder.join(".git").exists()) {
         return None;
     }
