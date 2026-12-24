@@ -161,6 +161,9 @@ const keepRecentRuns = (chats: Conversation[], inUse: (id: string) => boolean) =
 };
 const plainReply = (m: Message) => m.role === "assistant" && !m.peer && !m.handoff && !m.summary && !m.needsClaudeCode && !m.sentTo;
 
+const newReply = (messages: Message[]) => messages.some(m => m.followUpId ||
+  (m.role === "assistant" && m.content && m.content.trim() !== m.limitMessage));
+
 const historyPageSize = 80;
 const firstPaintChars = 9000;
 
@@ -2035,8 +2038,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (controller.signal.aborted || interruptsRef.current[convId!]) outcome = "stopped";
       if (room && (controller.signal.aborted || interruptsRef.current[convId!])) bridgeRounds.current.delete(room);
       if (opts?.redo && destination) updateConversation(convId!, c => {
-        const end = c.messages.slice(priorMessages.length + 1).filter(m => m.content && m.content !== "▸ Interrupted").pop();
-        if (end?.role === "assistant" && end.content.trim() !== end.limitMessage) return c;
+        if (newReply(c.messages.slice(priorMessages.length + 1))) return c;
         const { messages, handoffDone, taskSnapshot, plan, lastTokens, httpUsage } = destination;
         const { claudeSessionId, claudeAlterProfile, codexThreadId, codexAlterProfile } = c.folder === destination.folder ? destination : c;
         return { ...c, messages, handoffDone, taskSnapshot, plan, lastTokens, httpUsage, claudeSessionId, claudeAlterProfile, codexThreadId, codexAlterProfile };
@@ -2406,7 +2408,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }));
         outcome = interrupted ? "stopped" : limitMessage ? "limited" : "finished";
         if (!interrupted && limitMessage) scheduleRecovery(limitMessage, false);
-        if (opts?.redo && !interrupted && limitMessage === reply.content.trim()) setConvError(convId, limitMessage);
+        if (opts?.redo && !interrupted && limitMessage === reply.content.trim() &&
+            !newReply(convsRef.current.find(c => c.id === convId)?.messages.slice(priorMessages.length + 1, -1) ?? [])) setConvError(convId, limitMessage);
         if (room && interrupted) bridgeRounds.current.delete(room);
         if (!interrupted && !controller.signal.aborted && !interruptsRef.current[convId] && reply.content.trim()) opts?.onPeerReply?.(reply);
       } catch (e: unknown) {
