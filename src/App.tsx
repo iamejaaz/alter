@@ -305,6 +305,12 @@ const fullPath = async (path: string, folder: string | null | undefined) => {
   return path === "." ? folder : `${folder.replace(/[\\/]$/, "")}/${path.replace(/^\.[\\/]/, "")}`;
 };
 
+const readsInside = (tool: string, input: Record<string, unknown>, folder: string | null | undefined) => {
+  if (!folder || !["read_file", "list_dir", "list_tree", "search_files"].includes(tool)) return false;
+  const [path, root] = [String(input.path ?? ""), folder].map(p => p.replaceAll("\\", "/").replace(/\/$/, ""));
+  return (path + "/").startsWith(root + "/") && !path.split("/").includes("..");
+};
+
 const canSteer = (q: NonNullable<Conversation["queue"]>[number]) =>
   !q.autoFixPr && !q.expand && !q.display && !q.mode && !q.attachments?.some(a => a.kind === "image");
 
@@ -2659,12 +2665,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }));
 
         const toolResults: NonNullable<Message["toolResults"]> = [];
+        const chatFolder = () => {
+          const here = convsRef.current.find(c => c.id === convId);
+          return here ? here.folder : workDir;
+        };
         let refused = false;
         const approveHere = async (tool: string, input: Record<string, unknown>, description: string) => {
           if (unattended) {
             refused = true;
             return false;
           }
+          if (readsInside(tool, input, chatFolder())) return true;
           return localAsk(convId!, tool, input, description, (ask) => {
             setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
             if (convId === activeIdRef.current && document.hasFocus()) return;
@@ -2692,10 +2703,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             continue;
           }
           if (controller.signal.aborted || interruptsRef.current[convId]) break;
-          const here = convsRef.current.find(c => c.id === convId);
-          const chatFolder = here ? here.folder : workDir;
           for (const key of ["path", "cwd"]) {
-            if (typeof args[key] === "string" && args[key]) args[key] = await fullPath(args[key], chatFolder);
+            if (typeof args[key] === "string" && args[key]) args[key] = await fullPath(args[key], chatFolder());
           }
           stepCount++;
           saveResults(tc);
@@ -2713,7 +2722,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               if (!conv?.muted) void invoke("notify", { title: conv?.title || "Alter", body: "Has a question for you." }).catch(() => {});
             });
           } else if (tc.function.name === "run_command") {
-            if (!args.cwd) args.cwd = chatFolder || undefined;
+            if (!args.cwd) args.cwd = chatFolder() || undefined;
             const label = describeToolCall(tc.function.name, tc.function.arguments);
             output = await executeTool(tc.function.name, args, liveMode(), approveHere, {
               convId, signal: streamController.signal,
