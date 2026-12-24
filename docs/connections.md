@@ -16,7 +16,7 @@ To refresh the same login, open the saved connection and select **Account option
 
 ## API key storage
 
-In **Settings → Connections**, each connection with an API key shows **Alter settings** or **System credential store**. By default the key stays in Alter settings on this device. An enabled background routine can also keep a copy in its schedule file.
+In **Settings → Connections**, each connection with an API key shows **Alter settings** or **System credential store**. By default the key stays in Alter settings on this device.
 
 To move a key, open its connection, turn on **Use system credential store** and click **Save**. Alter verifies the new entry in macOS Keychain, Windows Credential Manager or the Linux Secret Service before replacing the saved key with a reference. If the store is locked or unavailable, unlock it and try again. This choice applies to one connection. If you entered the same key separately elsewhere, move each copy.
 
@@ -111,4 +111,4 @@ API connections without token counts and Claude Code with an API key show that l
 
 Opening another connection starts at the top of its form. Typing a model ID keeps your position.
 
-Scheduled routines with a selected **Claude Code (Alter profile)** connection keep using that profile in the background. If you set up routines in an earlier version, open the updated desktop app once so it can refresh the saved schedule.
+Scheduled routines with a selected **Claude Code (Alter profile)** connection keep using that profile in the background.

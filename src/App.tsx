@@ -153,7 +153,7 @@ const RUNS_KEPT = 50;
 const keepRecentRuns = (chats: Conversation[], inUse: (id: string) => boolean) => {
   const runs = new Map<string, Conversation[]>();
   for (const c of chats) {
-    if (!c.routineId || c.pinned || c.titled || c.messages.length > 2 || c.queue?.length || c.activeRun || inUse(c.id)) continue;
+    if (!c.routineId || c.pinned || c.titled || c.messages.filter(m => m.role === "user").length > 1 || c.queue?.length || c.activeRun || inUse(c.id)) continue;
     runs.set(c.routineId, [...(runs.get(c.routineId) ?? []), c]);
   }
   const old = new Set([...runs.values()].flatMap(list =>
@@ -339,6 +339,7 @@ import {
   PROVIDER_PRESETS,
   builtInCommands,
   nearCommand,
+  routineProblem,
   taskCommands,
   skillCommands,
 } from "./lib/store";
@@ -1737,7 +1738,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     title?: string;
     historyOverride?: Message[];
     targetConvId?: string; // internal: drain a queued message into this conversation
-    routineId?: string; // a manual "Run now": file the chat under that routine
+    routineId?: string;
     background?: boolean;
     parentId?: string;
   }) => {
@@ -1745,6 +1746,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const selected = settingsFor(opts?.targetConvId ?? opts?.parentId ?? (opts?.forceNew ? undefined : activeId ?? undefined));
     const originalMode = opts?.reattach && convsRef.current.find(c => c.id === opts.targetConvId)?.activeRun?.mode;
     const current = originalMode ? { ...selected, mode: originalMode } : opts?.onPeerReply ? { ...selected, mode: "chat" as const }
+      : routine ? { ...selected, mode: routine.mode ?? "ask" as const }
       : opts?.mode && (selected.mode ?? "auto") === "auto" ? { ...selected, mode: opts.mode } : selected;
     const saved = current.connections?.find((c) => c.id === routine?.connectionId);
     if (routine?.connectionId && !saved) {
@@ -1867,7 +1869,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           return;
         }
         if (slash && isCodexUrl(settings.baseUrl)) {
-          setError("Scheduled routines need Claude Code or an API connection. Switch connections and try again.");
+          setError("Codex can run a routine but can’t read a schedule from a sentence. Add it in Settings, Routines.");
           return;
         }
         const note = (text: string | null) => activeId ? setConvInfo(activeId, text) : setInfo(text);
@@ -3045,8 +3047,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       else void send({ text: item.text, quote: item.quote, expand: true, targetConvId: item.convId, resumed: item.resume ? { source: "automatic", corrected: item.resume.corrected, userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
     }
   };
+  const runDueRoutines = useRef(async () => {});
   useEffect(() => {
-    const tick = () => fireDueRef.current();
+    const tick = () => {
+      fireDueRef.current();
+      void runDueRoutines.current();
+    };
     const timer = setInterval(tick, 5000);
     let un: (() => void) | undefined;
     let gone = false;
@@ -3317,18 +3323,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   useEffect(() => {
     void invoke("save_routine_state", {
-      state: JSON.stringify(routineState(settings, memories, routines)),
+      state: JSON.stringify(routineState(settings, routines)),
     }).catch(() => setError("Could not update background routines. Previously saved settings and keys may still be in the routine file."));
-  }, [settings, memories, routines]);
+  }, [settings, routines]);
 
-  const routinesRef = useRef(routines);
-  routinesRef.current = routines;
-  const routineError = (raw: string, id?: string) => {
-    const conn = settings.connections?.find((c) => c.id === id);
-    return humanizeError(raw, conn ? { ...settings, activeConnectionId: conn.id, baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: conn.model } : settings) || "The run failed.";
-  };
-  const routineErrorRef = useRef(routineError);
-  routineErrorRef.current = routineError;
   const chatInUse = (id: string) => {
     const draft = draftsRef.current[id];
     return id === activeId || !!abortsRef.current[id] || scheduled.some((x) => x.convId === id) ||
@@ -3336,55 +3334,20 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const chatInUseRef = useRef(chatInUse);
   chatInUseRef.current = chatInUse;
-  useEffect(() => {
-    const timer = setInterval(async () => {
-      try {
-        const raw = await invoke<string>("take_routine_results");
-        const results: { routineId?: string; name: string; prompt: string; content: string; failed?: boolean; at: number; startedAt?: number; finishedAt?: number }[] = JSON.parse(raw);
-        if (!results.length) return;
-        setRoutines((prev) =>
-          prev.map((x) => {
-            const runs = results.filter((r) => (r.routineId ? r.routineId === x.id : r.name === x.name)).map((r) => r.startedAt ?? r.at);
-            return runs.length ? { ...x, lastRun: Math.max(x.lastRun ?? 0, ...runs) } : x;
-          })
-        );
-        setConversations((prev) => keepRecentRuns([
-          ...results.map((r) => {
-            const rt = routinesRef.current.find((x) => r.routineId ? x.id === r.routineId : x.name === r.name);
-            return {
-              id: newId(),
-              title: `⏱ ${r.name}`,
-              createdAt: r.at,
-              connectionId: rt?.connectionId,
-              model: rt?.model,
-              routineId: r.routineId ?? rt?.id,
-              unread: true,
-              messages: [
-                { role: "user", content: r.prompt, createdAt: r.startedAt, ...(r.failed ? { failed: routineErrorRef.current(r.content, rt?.connectionId) } : {}) } as Message,
-                ...(r.failed ? [] : [{ role: "assistant", content: r.content, createdAt: r.finishedAt } as Message]),
-              ],
-            };
-          }),
-          ...prev,
-        ], (id) => chatInUseRef.current(id)));
-        const told = results.filter((r) => {
-          const s = routinesRef.current.find((x) => r.routineId ? x.id === r.routineId : x.name === r.name)?.schedule;
-          return r.failed || (!!s && s.kind !== "interval");
-        });
-        if (told.length && !document.hasFocus()) {
-          const failed = told.filter((r) => r.failed).length;
-          void invoke("notify", {
-            title: told.length === 1 ? told[0].name : "Routines",
-            body: told.length === 1 ? (failed ? "The scheduled run failed. Open it to see why." : "The scheduled run is ready.")
-              : `${told.length} scheduled runs finished${failed ? `, ${failed} failed` : ""}.`,
-          }).catch(() => {});
-        }
-      } catch {
-        /* not in desktop app */
-      }
-    }, 20_000);
-    return () => clearInterval(timer);
-  }, []);
+  const runRoutine = (r: Routine, background = false) => {
+    setRoutines((prev) => prev.map((x) => (x.id === r.id ? { ...x, lastRun: Date.now() } : x)));
+    void send({ text: r.prompt, forceNew: true, title: `⏱ ${r.name}`, routineId: r.id, background });
+  };
+  runDueRoutines.current = async () => {
+    if (recovering.length) return;
+    const due: string[] = JSON.parse(await invoke<string>("take_due_routines").catch(() => "") || "[]");
+    if (!due.length) return;
+    setConversations((prev) => keepRecentRuns(prev, (id) => chatInUseRef.current(id)));
+    for (const r of routines) {
+      const working = conversations.some((c) => c.routineId === r.id && abortsRef.current[c.id]);
+      if (due.includes(r.id) && r.enabled && !working && !routineProblem(settings.connections ?? [], r.connectionId || settings.activeConnectionId)) runRoutine(r, true);
+    }
+  };
 
   useEffect(() => {
     if (!runsRoutineId) return;
@@ -3874,7 +3837,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const viewing = cid === activeIdRef.current && document.hasFocus();
     updateConversation(cid, (c) => ({ ...c, lastAt: Date.now(), unread: viewing ? c.unread : true }));
     const conv = convsRef.current.find((c) => c.id === cid);
-    if (viewing || ms < 20000 || conv?.muted) return;
+    const run = routines.find((r) => r.id === conv?.routineId);
+    if (viewing || conv?.muted || (run ? run.schedule?.kind === "interval" && outcome === "finished" : ms < 20000)) return;
     const mins = Math.round(ms / 60000);
     if (outcome === "stopped") return;
     const body = outcome === "limited" ? "Usage limit reached. Check the chat for resume options."
@@ -5585,9 +5549,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           routinesInitialId={settingsRoutineId}
           onRoutinesChange={setRoutines}
           onRunRoutine={(r) => {
-            setRoutines((prev) => prev.map((x) => (x.id === r.id ? { ...x, lastRun: Date.now() } : x)));
             setView("chat");
-            void send({ text: r.prompt, forceNew: true, title: `⏱ ${r.name}`, routineId: r.id });
+            runRoutine(r);
           }}
           parseRoutine={parseRoutine}
           onClose={closeSettings}

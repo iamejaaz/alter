@@ -41,7 +41,7 @@
     agent_browser_status: () => ({ running: false, browser: "Chromium" }),
     fr_profiles: () => [],
     read_user_memory: () => "",
-    take_routine_results: () => [],
+    take_due_routines: () => "[]",
     test_connection: ({ url, apiKey, model }) => {
       if (url === "https://api.example.com/v1") {
         if (model === "example-model") throw 'HTTP 403 — {"error":{"message":"Access not allowed for model","code":"forbidden"}}';

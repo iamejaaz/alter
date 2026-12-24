@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Routine, Schedule, Connection, newId, routineLabels, scheduleLabel, isClaudeCodeUrl, isCodexUrl, isLoopbackEndpoint } from "../lib/store";
+import { Routine, Schedule, Connection, newId, routineLabels, routineProblem, scheduleLabel, isCodexUrl } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
 import SelectField from "./SelectField";
 import Switch from "./Switch";
@@ -30,6 +30,7 @@ type Draft = {
   days: number[];
   connectionId: string;
   model?: string;
+  mode: NonNullable<Routine["mode"]>;
 };
 
 const emptyDraft = (connectionId: string): Draft => ({
@@ -40,6 +41,7 @@ const emptyDraft = (connectionId: string): Draft => ({
   time: "09:00",
   days: [1, 2, 3, 4, 5],
   connectionId,
+  mode: "ask",
 });
 
 function editDraft(r: Routine, connectionId: string): Draft {
@@ -54,6 +56,7 @@ function editDraft(r: Routine, connectionId: string): Draft {
     days: s?.kind === "weekly" ? s.days : [1, 2, 3, 4, 5],
     connectionId: r.connectionId ?? connectionId,
     model: r.model,
+    mode: r.mode ?? "ask",
   };
 }
 
@@ -88,13 +91,7 @@ export default function RoutinesPage({
     generation.current++;
     setGenerating(false);
   };
-  const problemFor = (id?: string) => {
-    const conn = connections.find((c) => c.id === (id || activeConnectionId));
-    if (!conn) return connections.length ? "Open this routine and choose a connection under Run on." : "Add a connection in Settings → Connections.";
-    if (isCodexUrl(conn.baseUrl)) return "Codex does not support scheduled runs. Choose Claude Code or an API connection.";
-    if (!isClaudeCodeUrl(conn.baseUrl) && ((!conn.apiKey && !isLoopbackEndpoint(conn.baseUrl)) || !conn.model || !conn.baseUrl)) return "Complete this connection in Settings → Connections.";
-    return "";
-  };
+  const problemFor = (id?: string) => routineProblem(connections, id || activeConnectionId);
   const openForm = (next: Draft) => {
     invalidateGeneration();
     setDraft(next);
@@ -112,8 +109,9 @@ export default function RoutinesPage({
   const problem = problemFor(draft.connectionId);
   const selected = connections.find(c => c.id === draft.connectionId);
   const model = draft.model || selected?.model;
+  const canFill = !problem && !!selected && !isCodexUrl(selected.baseUrl);
   const generate = async () => {
-    if (!desc.trim() || generating || problem || !selected) return;
+    if (!desc.trim() || generating || !canFill || !selected) return;
     const request = ++generation.current;
     setGenerating(true);
     setGenError("");
@@ -169,6 +167,7 @@ export default function RoutinesPage({
       schedule,
       connectionId: draft.connectionId || undefined,
       model: draft.model || conn?.model,
+      mode: draft.mode,
       lastRun: old?.lastRun ?? null,
       since: same ? old.since : Date.now(),
       enabled: old?.enabled ?? true,
@@ -213,7 +212,7 @@ export default function RoutinesPage({
               </span>
             </button>
             <button
-              disabled={!!problemFor(r.connectionId) && !connections.some((c) => c.id === r.connectionId && isCodexUrl(c.baseUrl))}
+              disabled={!!problemFor(r.connectionId)}
               title={problemFor(r.connectionId) || undefined}
               onClick={() => onRunNow(r)}
               className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] disabled:cursor-not-allowed disabled:opacity-40"
@@ -232,7 +231,7 @@ export default function RoutinesPage({
         <SettingsBack label="Back to routines" onBack={() => void leave()} />
         <SettingsHeading>{draft.id ? "Edit routine" : "New routine"}</SettingsHeading>
       </div>
-      <Row title={<label htmlFor="routine-description">Describe it</label>} desc={problem || !selected ? "Choose Claude Code or an API under Run on to fill in the schedule." : `${selected.name} will turn your description into a schedule. You can edit it before saving.`}>
+      <Row title={<label htmlFor="routine-description">Describe it</label>} desc={!canFill ? "Choose Claude Code or an API under Run on to fill in the schedule." : `${selected.name} will turn your description into a schedule. You can edit it before saving.`}>
         <div className="flex gap-2">
           <input
             id="routine-description"
@@ -243,7 +242,7 @@ export default function RoutinesPage({
             placeholder="every weekday at 9am, write a short plan for my day"
             className={`${field} min-w-0 flex-1`}
           />
-          <button onClick={generate} disabled={generating || !desc.trim() || !!problem || !selected} className={action}>
+          <button onClick={generate} disabled={generating || !desc.trim() || !canFill} className={action}>
             {generating ? "Filling in…" : "Fill in"}
           </button>
         </div>
@@ -310,9 +309,7 @@ export default function RoutinesPage({
       {connections.length > 0 && (
         <Row
           title="Run on"
-          desc={(selected ? problem : "Choose a connection.") || `${model && model !== "claude-code" ? `Model: ${model}. ` : ""}${selected && isClaudeCodeUrl(selected.baseUrl)
-            ? "Scheduled runs can't ask for approval, so steps that need it are refused."
-            : "Scheduled runs answer from the instructions and your saved memories, without tools or files."} Run now works like a normal chat.`}
+          desc={(selected ? problem : "Choose a connection.") || (model && model !== "claude-code" ? `Model: ${model}.` : undefined)}
           control={
             <SelectField title="Run on" value={draft.connectionId} className="w-48 min-[920px]:w-72"
               onChange={connectionId => { invalidateGeneration(); setGenError(""); setDraft({ ...draft, connectionId, model: undefined }); }}
@@ -321,7 +318,7 @@ export default function RoutinesPage({
                   ? [{ value: draft.connectionId, label: "Connection unavailable", disabled: true }] : []),
                 ...connections.map(c => ({
                   value: c.id,
-                  label: c.name + (isCodexUrl(c.baseUrl) ? " (manual only)" : ""),
+                  label: c.name,
                   disabled: !!problemFor(c.id),
                 })),
               ]}
@@ -329,6 +326,21 @@ export default function RoutinesPage({
           }
         />
       )}
+      <Row
+        title="Permissions"
+        desc={draft.mode === "auto"
+          ? "Each run uses its tools without asking, even when you are away."
+          : "Each run waits for your approval when a step needs it. Alter notifies you."}
+        control={
+          <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-[var(--bd)] p-0.5">
+            {([["ask", "Ask first"], ["auto", "Auto"]] as const).map(([mode, text]) => (
+              <button key={mode} aria-pressed={draft.mode === mode} onClick={() => setDraft({ ...draft, mode })} className={segment(draft.mode === mode)}>
+                {text}
+              </button>
+            ))}
+          </div>
+        }
+      />
       {!connections.length && <p role="alert" className="mt-2 text-xs text-[var(--danger)]">{problem}</p>}
       {draft.id && (
         <Row

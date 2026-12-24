@@ -1701,7 +1701,7 @@ async fn claude_title(text: String, alter_profile: Option<bool>) -> Result<Strin
     let prompt = format!(
         "Generate a 3-6 word title in Title Case (no quotes, no trailing punctuation) for a chat that starts with this message. Reply with ONLY the title.\n\nMessage: {snippet}"
     );
-    let out = claude_once(alter_profile.unwrap_or(false), "", "haiku", prompt, false, 120)
+    let out = claude_once(alter_profile.unwrap_or(false), "", "haiku", prompt, 120)
         .await?
         .ok_or("Claude Code took too long to name the chat.")?;
     if out.status.success() {
@@ -1723,24 +1723,15 @@ async fn complete_once(
     system: String,
     prompt: String,
 ) -> Result<String, String> {
-    complete(alter_profile, base_url, api_key, model, system, prompt, false).await
+    complete(alter_profile, base_url, api_key, model, system, prompt).await
 }
 
-fn claude_once_args(model: &str, tools: bool) -> Vec<&str> {
-    let mut args = vec!["-p", "--permission-mode", "default", "--setting-sources", "user"];
-    if !tools {
-        args.extend(["--tools", "", "--strict-mcp-config"]);
-    }
+fn claude_once_args(model: &str) -> Vec<&str> {
+    let mut args = vec!["-p", "--permission-mode", "default", "--setting-sources", "user", "--tools", "", "--strict-mcp-config"];
     if !model.is_empty() && model != "claude-code" {
         args.extend(["--model", model]);
     }
     args
-}
-
-#[test]
-fn only_routine_calls_get_tools() {
-    assert_eq!(claude_once_args("claude-code", true).join(" "), "-p --permission-mode default --setting-sources user");
-    assert_eq!(claude_once_args("haiku", false).join(" "), "-p --permission-mode default --setting-sources user --tools  --strict-mcp-config --model haiku");
 }
 
 async fn claude_once(
@@ -1748,7 +1739,6 @@ async fn claude_once(
     api_key: &str,
     model: &str,
     text: String,
-    tools: bool,
     seconds: u64,
 ) -> Result<Option<std::process::Output>, String> {
     let mut command = agent_cmd(crate::local_cli::claude_bin());
@@ -1759,7 +1749,7 @@ async fn claude_once(
         cmd.env("ANTHROPIC_API_KEY", api_key);
     }
     cmd.env("CLAUDE_CODE_SKIP_PROMPT_HISTORY", "1");
-    cmd.args(claude_once_args(model, tools)).current_dir(std::env::temp_dir());
+    cmd.args(claude_once_args(model)).current_dir(std::env::temp_dir());
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     if let Some(pid) = child.id() {
         children::track(pid);
@@ -1775,13 +1765,12 @@ async fn complete(
     model: String,
     system: String,
     prompt: String,
-    tools: bool,
 ) -> Result<String, String> {
     let _awake = awake::job();
     if base_url.starts_with("claude-code") {
         let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
         let full = if system.is_empty() { prompt } else { format!("{system}\n\n{prompt}") };
-        let out = claude_once(alter_profile.unwrap_or(false), &api_key, &model, full, tools, 300)
+        let out = claude_once(alter_profile.unwrap_or(false), &api_key, &model, full, 300)
             .await?
             .ok_or("Claude Code timed out after five minutes.")?;
         if out.status.success() {
@@ -3712,12 +3701,6 @@ fn with_api_key(request: reqwest::RequestBuilder, key: &str) -> reqwest::Request
     }
 }
 
-fn loopback_endpoint(url: &str) -> bool {
-    reqwest::Url::parse(url).is_ok_and(|url| {
-        matches!(url.scheme(), "http" | "https") && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
-    })
-}
-
 fn http_client() -> Result<reqwest::Client, String> {
     http_builder().build().map_err(|e| e.to_string())
 }
@@ -4090,13 +4073,13 @@ fn save_routine_state(app: tauri::AppHandle, state: String) -> Result<(), String
     replace_storage_file(&dir.join("state.json"), state.as_bytes())
 }
 
-static ROUTINE_RESULTS: Mutex<()> = Mutex::new(());
+static DUE_ROUTINES: Mutex<()> = Mutex::new(());
 
 #[tauri::command]
-fn take_routine_results(app: tauri::AppHandle) -> Result<String, String> {
+fn take_due_routines(app: tauri::AppHandle) -> Result<String, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let _lock = ROUTINE_RESULTS.lock().unwrap_or_else(|e| e.into_inner());
-    let path = storage_file(dir.join("results.json"))?;
+    let _lock = DUE_ROUTINES.lock().unwrap_or_else(|e| e.into_inner());
+    let path = storage_file(dir.join("due.json"))?;
     let content = match std::fs::read_to_string(&path) {
         Ok(content) => content,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok("[]".into()),
@@ -4132,7 +4115,7 @@ fn claim_routine(
     replace_storage_file(path, &serde_json::to_vec(runs).map_err(|e| e.to_string())?)
 }
 
-async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks: &mut RoutineChecks) {
+fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks: &mut RoutineChecks) {
     let mut previous = std::mem::take(checks);
     let Ok(state_path) = storage_file(dir.join("state.json")) else { return };
     let Ok(runs_path) = storage_file(dir.join("runs.json")) else { return };
@@ -4151,21 +4134,6 @@ async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks:
     if !allowed() {
         return;
     }
-    let settings = &state["settings"];
-    let connections = settings["connections"].as_array().cloned().unwrap_or_default();
-    let memory_facts: Vec<String> = state["memories"]
-        .as_array()
-        .map(|a| a.iter().filter_map(|m| m["text"].as_str().map(|s| format!("- {}", s))).collect())
-        .unwrap_or_default();
-    let system = if memory_facts.is_empty() {
-        "You are Alter, running a scheduled routine. Answer concisely.".to_string()
-    } else {
-        format!(
-            "You are Alter, running a scheduled routine. Answer concisely.\n\nWhat you know about the user:\n{}",
-            memory_facts.join("\n")
-        )
-    };
-
     let Some(mut runs) = routine_runs(&runs_path) else { return };
     let now = now_millis();
 
@@ -4178,22 +4146,6 @@ async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks:
             continue;
         }
         let id = r["id"].as_str().unwrap_or("");
-        let name = r["name"].as_str().unwrap_or("Routine");
-        let prompt = r["prompt"].as_str().unwrap_or("");
-
-        let connection = match r["connectionId"].as_str().filter(|id| !id.is_empty()) {
-            Some(cid) => {
-                let Some(conn) = connections.iter().find(|c| c["id"].as_str() == Some(cid)) else { continue };
-                conn
-            }
-            None => settings,
-        };
-        let base_url = connection["baseUrl"].as_str().unwrap_or("");
-        let api_key = connection["apiKey"].as_str().unwrap_or("");
-        let model = r["model"].as_str().filter(|m| !m.is_empty()).or_else(|| connection["model"].as_str()).unwrap_or("");
-        if base_url.is_empty() || base_url.starts_with("codex://") || (!base_url.starts_with("claude-code") && api_key.is_empty() && !loopback_endpoint(base_url)) {
-            continue;
-        }
 
         let last = runs.get(id).copied().unwrap_or(0).max(r["since"].as_u64().unwrap_or(0));
         let since = previous.get(id).filter(|(schedule, _)| schedule == &r["schedule"]).map(|(_, at)| *at);
@@ -4205,33 +4157,21 @@ async fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks:
         if !allowed() {
             return;
         }
-        let started_at = now_millis();
         if std::fs::read_to_string(&state_path).ok().as_ref() != Some(&state_raw)
-            || claim_routine(&runs_path, &mut runs, id, started_at).is_err()
+            || claim_routine(&runs_path, &mut runs, id, now).is_err()
         {
             previous.extend(checks.drain());
             *checks = previous;
             return;
         }
         checks.insert(id.to_string(), (r["schedule"].clone(), now));
-        let (content, failed) = match complete(connection["alterProfile"].as_bool(), base_url.into(), api_key.into(), model.into(), system.clone(), prompt.into(), true).await {
-            Ok(text) if !text.trim().is_empty() => (text, false),
-            Ok(_) => ("The model returned an empty answer.".to_string(), true),
-            Err(e) => (e, true),
-        };
-        let finished_at = now_millis();
-        let _lock = ROUTINE_RESULTS.lock().unwrap_or_else(|e| e.into_inner());
-
-        let Ok(results_path) = storage_file(dir.join("results.json")) else { return };
-        let results_raw = std::fs::read_to_string(&results_path).unwrap_or_else(|_| "[]".into());
-        let mut results: serde_json::Value = serde_json::from_str(&results_raw).unwrap_or(serde_json::json!([]));
-        if let Some(arr) = results.as_array_mut() {
-            arr.push(serde_json::json!({
-                "routineId": id, "name": name, "prompt": prompt, "content": content, "failed": failed, "at": now,
-                "startedAt": started_at, "finishedAt": finished_at
-            }));
+        let _lock = DUE_ROUTINES.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(due_path) = storage_file(dir.join("due.json")) else { return };
+        let mut due: Vec<String> = std::fs::read(&due_path).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default();
+        if !due.iter().any(|x| x == id) {
+            due.push(id.to_string());
         }
-        let _ = replace_storage_file(&results_path, results.to_string().as_bytes());
+        let _ = replace_storage_file(&due_path, serde_json::json!(due).to_string().as_bytes());
     }
 }
 
@@ -4987,7 +4927,7 @@ pub fn run() {
             fetch_url,
             web_search,
             save_routine_state,
-            take_routine_results,
+            take_due_routines,
             stream_chat,
             cancel_chat,
             test_connection,
@@ -5138,7 +5078,7 @@ pub fn run() {
                 tauri::async_runtime::spawn(async move {
                     let mut checks = RoutineChecks::new();
                     loop {
-                        run_due_routines(&scheduler, &dir, &mut checks).await;
+                        run_due_routines(&scheduler, &dir, &mut checks);
                         tokio::time::sleep(std::time::Duration::from_secs(60)).await;
                     }
                 });

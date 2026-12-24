@@ -342,7 +342,7 @@ const assert = require("node:assert/strict");
     const runOn = page.getByLabel("Run on", { exact: true });
     await checkDropdown(runOn);
     await runOn.click();
-    await listbox.getByRole("option", { name: /manual only/, disabled: true }).waitFor();
+    await listbox.getByRole("option", { name: /Codex/ }).first().waitFor();
     await page.keyboard.press("Escape");
     await listbox.waitFor({ state: "hidden" });
     await runOn.waitFor();

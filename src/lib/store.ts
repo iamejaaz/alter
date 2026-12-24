@@ -276,9 +276,17 @@ export interface Routine {
   schedule?: Schedule;
   connectionId?: string; // run on the connection it was created with
   model?: string;
+  mode?: "ask" | "auto";
   lastRun: number | null;
   since?: number;
   enabled: boolean;
+}
+
+export function routineProblem(connections: Connection[], id?: string) {
+  const conn = connections.find((c) => c.id === id);
+  if (!conn) return connections.length ? "Open this routine and choose a connection under Run on." : "Add a connection in Settings → Connections.";
+  if (!isLocalAgentUrl(conn.baseUrl) && ((!conn.apiKey && !isLoopbackEndpoint(conn.baseUrl)) || !conn.model || !conn.baseUrl)) return "Complete this connection in Settings → Connections.";
+  return "";
 }
 
 export function routineLabels(routines: Routine[]) {

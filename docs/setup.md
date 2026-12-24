@@ -61,7 +61,7 @@ For Mac builds installed from source, **Settings → General → Update** checks
 | Chats | One file per chat in `~/Library/Application Support/com.ejaaz.alter/chats/` |
 | Settings, memories, routines, skills, projects, scheduled messages | The app's web storage, keys prefixed `alter.` (`alter.settings`, `alter.conversations`, `alter.memories`, `alter.routines`, `alter.skills`, `alter.projects`, `alter.scheduled`, `alter.theme`, `alter.folder`, `alter.activeProject`) |
 | Bridge pairing token | `~/Library/Application Support/com.ejaaz.alter/bridge.token` (dev builds use the `alter` identifier) |
-| Image attachments, snapshots, routine state and results | `~/Library/Application Support/com.ejaaz.alter/attachments`, `snapshots`, `results.json` |
+| Image attachments, snapshots, routine schedules | `~/Library/Application Support/com.ejaaz.alter/attachments`, `snapshots`, `state.json`, `runs.json` |
 | Bundled skills | Installed into `~/.claude/skills/frappe-support-diagnosis`, `~/.claude/skills/frappe-pr-review`, `~/.claude/skills/plain-writing` on every start, refreshed when the bundled copy changed |
 | Approved memories | Saved locally in Alter and included in future chats and scheduled runs |
 | Extension settings | The extension's own storage: `token`, `models`, `claudeModel`, `helpdeskSite`, `grammarEverywhere`, `autoReview`, `autoReviewPost` |

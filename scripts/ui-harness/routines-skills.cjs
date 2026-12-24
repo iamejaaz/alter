@@ -23,20 +23,30 @@ const assert = require("node:assert/strict");
       const body = (await response.text()).replace("const CHATS =", `
         window.sent = [];
         window.scheduled = [];
+        window.bodies = [];
+        window.turns = [];
         const original = window.setInterval.bind(window);
-        window.setInterval = (fn, ms, ...args) => original(fn, ms === 20000 ? 150 : ms, ...args);
+        window.setInterval = (fn, ms, ...args) => original(fn, ms === 5000 ? 150 : ms, ...args);
         localStorage.setItem("alter.skills", JSON.stringify([
           { id: "legacy", name: "Usage", description: "", instructions: "Legacy instructions" },
           { id: "saved", name: "Daily notes", description: "", instructions: "Keep me" },
         ]));
+        const settings = JSON.parse(localStorage.getItem("alter.settings"));
+        settings.connections.push({ id: "cx", baseUrl: "codex://local", name: "Codex", model: "codex", apiKey: "" });
+        localStorage.setItem("alter.settings", JSON.stringify(settings));
         localStorage.setItem("alter.routines", JSON.stringify([
           { id: "one", name: "Digest", prompt: "Check bugs", everyMinutes: 60, connectionId: "conn-api", enabled: true },
           { id: "two", name: "Digest", prompt: "Check sales", everyMinutes: 60, connectionId: "conn-api", enabled: true },
+          { id: "codex", name: "Review", prompt: "Check my pull requests", everyMinutes: 60, connectionId: "cx", enabled: true },
+          { id: "claude", name: "Tidy", prompt: "Tidy the notes", everyMinutes: 60, connectionId: "conn-cc", mode: "auto", enabled: true },
+          { id: "paused", name: "Paused", prompt: "Never", everyMinutes: 60, connectionId: "conn-api", enabled: false },
         ]));
         const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
+          if (cmd === "stream_chat") window.bodies.push(JSON.parse(args.body));
+          if (cmd === "claude_code" || cmd === "codex_chat") window.turns.push({ cmd, prompt: args.prompt, mode: args.permissionMode });
           if (cmd === "stream_chat") sent.push(JSON.parse(args.body).messages.at(-1).content);
-          if (cmd === "take_routine_results") return JSON.stringify(scheduled.splice(0));
+          if (cmd === "take_due_routines") return JSON.stringify(scheduled.splice(0));
           if (cmd === "plugin:path|resolve_directory") return "/sample";
           if (cmd === "plugin:path|join") return args.paths.join("/");
           if (cmd === "plugin:dialog|open") return "/sample/file/SKILL.md";
@@ -79,9 +89,17 @@ const assert = require("node:assert/strict");
     const row = name => page.getByRole("button").filter({hasText: name});
     await row("Check sales").filter({hasText:"last run"}).first().waitFor();
     await row("Check bugs").filter({hasText:"not run yet"}).first().waitFor();
-    await page.evaluate(() => window.scheduled.push({routineId:"one",name:"Digest",prompt:"Check bugs",content:"Done",at:Date.now()}));
+    await page.evaluate(() => window.scheduled.push("one", "codex", "claude", "paused"));
     await row("Check bugs").filter({hasText:"last run"}).first().waitFor();
-    console.log("Duplicate routines, manual and scheduled last run passed");
+    await page.waitForFunction(() => window.sent.length === 2 && window.turns.length === 2);
+    assert.equal(await page.evaluate(() => window.sent[1]), "Check bugs");
+    assert.ok(await page.evaluate(() => window.bodies[1].tools.some(t => t.function.name === "run_command")));
+    assert.deepEqual(await page.evaluate(() => window.turns.sort((a, b) => a.cmd.localeCompare(b.cmd))), [
+      { cmd: "claude_code", prompt: "Tidy the notes", mode: "bypassPermissions" },
+      { cmd: "codex_chat", prompt: "Check my pull requests", mode: "ask" },
+    ]);
+    await button("New routine").waitFor();
+    console.log("Duplicate routines, manual and scheduled runs with tools passed");
     await open("Settings");
     await button("Skills").click();
     await button("New skill").click();

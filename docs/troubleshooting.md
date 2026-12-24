@@ -48,7 +48,7 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | A permission or question card appeared and I cannot type | The turn is waiting for the card | Answer, Skip or Deny. Esc interrupts the turn |
 | Message says `Sending at the next step` and nothing happens | The running turn has not reached a step boundary | Press Esc to interrupt it now, or × on the bubble to drop the message |
 | Scheduled message did not send | Alter was closed at that time, or the chat's connection failed | It sends when Alter next opens. Check the chat for an error under it |
-| Routine never runs | Alter was not open at the time. Missed daily or weekly runs do not catch up | Keep Alter open or install the background service. Run now tests the prompt in a normal chat, which has more tools than a scheduled run |
+| Routine never runs | Alter was not open at the time. Missed daily or weekly runs do not catch up | Keep Alter open or install the background service. Run now does the same as a scheduled run |
 | A scheduled run is listed under Failed | The connection returned an error or an empty answer | Open the run to read the error, then choose **Retry** |
 | `/skill` command was sent as plain text | The name did not match a saved skill or a Claude Code skill | Check Settings, Skills, and `~/.claude/skills` |
 | Memory I added is not in `~/.claude/CLAUDE.md` | Alter stores approved memories separately from Claude instructions | Add the line to CLAUDE.md yourself if Claude Code needs it |
