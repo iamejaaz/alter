@@ -3277,6 +3277,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const last = active?.messages[active.messages.length - 1];
     setSpoken(lastAsked?.failed ? `Failed: ${lastAsked.failed}` : last?.role !== "assistant" || last.stopped ? "Stopped" : last.limitMessage || "Answer ready");
   }, [activeId, activeStreaming, asks]);
+  const liveJob = activeId ? jobs[activeId] : undefined;
+  const liveAsk = activeId ? asks[activeId]?.[0] : undefined;
+  const liveStatus = liveAsk ? (liveAsk.questions ? "Waiting for your answer" : "Waiting for approval") : liveJob?.step || "Thinking";
+  const liveSeconds = Math.max(0, Math.floor((now - (liveJob?.since ?? now)) / 1000));
+  const liveTime = liveSeconds < 60 ? `${liveSeconds}s` : `${Math.floor(liveSeconds / 60)}m ${String(liveSeconds % 60).padStart(2, "0")}s`;
   const showBanner = !!bannerText && (bannerAction || lastAsked?.failed !== bannerText);
   const usageProviders = showUsage === "all" ? available.flatMap(conn => {
     const provider = providerReading(conn);
@@ -4482,23 +4487,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </div>
                 ))}
             {activeStreaming && active && (() => {
-              const job = jobs[active.id];
-              const ask = asks[active.id]?.[0];
-              const status = ask ? (ask.questions ? "Waiting for your answer" : "Waiting for approval") : job?.step || "Thinking";
-              const quiet = !ask && !runningTasks && now - (lastProgress.current.get(active.id) ?? job?.since ?? now) >= 15 * 60000;
-              const elapsed = Math.max(0, Math.floor((now - (job?.since ?? now)) / 1000));
-              const duration = elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${String(elapsed % 60).padStart(2, "0")}s`;
+              const quiet = !liveAsk && !runningTasks && now - (lastProgress.current.get(active.id) ?? liveJob?.since ?? now) >= 15 * 60000;
               return (
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
                   <span aria-hidden="true" className="live-dots shrink-0"><i /><i /><i /></span>
                   <div className="min-w-0">
                     {quiet && active.activeRun ? (
-                      <RunCheck key={active.activeRun.id} convId={active.id} runId={active.activeRun.id} phase={status} />
-                    ) : status === "Compacting context" ? (
+                      <RunCheck key={active.activeRun.id} convId={active.id} runId={active.activeRun.id} phase={liveStatus} />
+                    ) : liveStatus === "Compacting context" ? (
                       <div role="status" aria-live="polite">Compacting context <span className="text-[var(--txt-faint)]">· This can take a few minutes</span></div>
-                    ) : <div role={ask ? undefined : "status"} aria-live={ask ? undefined : "polite"} className="truncate" title={status}>{status}</div>}
+                    ) : <div role={liveAsk ? undefined : "status"} aria-live={liveAsk ? undefined : "polite"} className="truncate" title={liveStatus}>{liveStatus}</div>}
                   </div>
-                  <span aria-hidden="true" className="shrink-0 tabular-nums">{job?.steps ? `${job.steps} ${job.steps === 1 ? "step" : "steps"} · ` : ""}{duration}</span>
+                  <span aria-hidden="true" className="shrink-0 tabular-nums">{liveJob?.steps ? `${liveJob.steps} ${liveJob.steps === 1 ? "step" : "steps"} · ` : ""}{liveTime}</span>
                   {compactSplit && queueButton}
                 </div>
               );
@@ -4520,11 +4520,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   const instant = latestStart > 0 || activeStreaming || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
                   el.scrollTo({ top: el.scrollHeight, behavior: instant ? "instant" : "smooth" });
                 }}
-                className="absolute -top-11 left-1/2 z-10 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-[var(--bd)] bg-[var(--panel)] text-sm text-[var(--txt-dim)] shadow-md hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+                className={`absolute -top-11 left-1/2 z-10 flex h-8 ${activeStreaming ? "max-w-[min(20rem,90%)] gap-2 px-3" : "w-8"} -translate-x-1/2 items-center justify-center rounded-full border border-[var(--bd)] bg-[var(--bg)] bg-[linear-gradient(var(--panel),var(--panel))] text-sm text-[var(--txt-dim)] shadow-md hover:bg-[linear-gradient(var(--panel-2),var(--panel-2))] hover:text-[var(--txt)]`}
                 title="Scroll to the latest message"
                 aria-label="Scroll to bottom"
               >
-                <span className="rotate-180"><IconArrowUp /></span>
+                {activeStreaming && <>
+                  <span aria-hidden="true" className="min-w-0 truncate text-[0.8125rem]">{liveStatus}</span>
+                  <span aria-hidden="true" className="shrink-0 text-[0.8125rem] tabular-nums">{liveTime}</span>
+                </>}
+                <span className="shrink-0 rotate-180"><IconArrowUp /></span>
               </button>
             )}
             {activeId && memorySuggestions[activeId]?.length > 0 && (() => {
