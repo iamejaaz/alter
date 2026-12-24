@@ -445,7 +445,7 @@ function showPostResult(r, okHtml) {
   if (r && r.ok) note.innerHTML = `<span class="alter-ok">${okHtml}</span>`;
   else if (r && r.stale) {
     note.innerHTML = `<span class="alter-err">${escapeHtml(r.error)}</span> <button id="alter-rerun" class="alter-link">Re-run review</button>`;
-    onAction(note.querySelector("#alter-rerun"), "click", () => run());
+    onAction(note.querySelector("#alter-rerun"), "click", () => run(true));
   } else note.innerHTML = `<span class="alter-err">${escapeHtml((r && r.error) || "Failed to post.")}</span>`;
   note.scrollIntoView({ block: "nearest" });
 }
