@@ -136,7 +136,18 @@ pub fn kill_all() {
 }
 
 pub fn sweep() {
+    sweep_when(|| true)
+}
+
+pub fn sweep_when(free: impl FnOnce() -> bool) {
     let Some(f) = file() else { return };
+    let turn = std::fs::File::create(f.with_file_name("sweep.lock")).ok();
+    if let Some(turn) = &turn {
+        let _ = turn.lock();
+    }
+    if !free() {
+        return;
+    }
     let Ok(body) = std::fs::read_to_string(&f) else { return };
     let old: Vec<(u32, String)> = body
         .lines()

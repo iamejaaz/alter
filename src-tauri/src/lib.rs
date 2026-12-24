@@ -26,13 +26,11 @@ pub const DISCLAIM_FLAG: &str = "--alter-run-disclaimed";
 pub const REAP_FLAG: &str = "--alter-reap";
 
 #[cfg(unix)]
-pub fn reap_after_exit<T>(parent: u32, claim: impl FnOnce() -> Option<T>) {
+pub fn reap_after_exit(parent: u32, free: impl FnOnce() -> bool) {
     while unsafe { libc::getppid() } as u32 == parent {
         std::thread::sleep(std::time::Duration::from_secs(1));
     }
-    if let Some(_instance) = claim() {
-        children::sweep();
-    }
+    children::sweep_when(free);
 }
 
 fn group(cmd: &mut std::process::Command) {

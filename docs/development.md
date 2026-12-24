@@ -53,7 +53,7 @@ The agent browser is started only when a chat's MCP config includes it (`needs_b
 | Chats | One file per chat in `~/Library/Application Support/com.ejaaz.alter/chats/<id>.json`, plus `_order.json`. Written by `save_conversations` (only the chats that changed). |
 | Settings, connections, projects, routines, skills, memories | WebKit local storage, keys starting with `alter.` (`alter.settings`, ...). |
 | Working folder | Each chat's own `folder`. It is the cwd for its tools, Claude Code and Codex, and the header chip shows it. `alter.folder` is only the default for the next new chat, and follows the last chat opened. |
-| Bridge token, update log, installed version, tracked processes | `bridge.token`, `update.log`, `installed-commit`, `children.txt` in the same app data folder. |
+| Bridge token, update log, installed version, tracked processes | `bridge.token`, `update.log`, `installed-commit`, `children.txt` in the same app data folder. `instance.lock` and `sweep.lock` sit there too. |
 | Agent browser profile and media | `browser-profile/` and `media/` in the app data folder. |
 
 The app data folder is shared by the dev build and the installed app. **WebKit local storage is not**: the dev build stores it under `~/Library/WebKit/alter`, the installed app under `~/Library/WebKit/com.ejaaz.alter`. Settings changed in one do not show in the other. Never change the bundle identifier `com.ejaaz.alter`; it would orphan every user's data.
@@ -67,7 +67,7 @@ npm run dev
 
 - Vite serves the front end with hot reload. A change under `src-tauri/src` rebuilds Rust and **restarts the app, which kills any running chat turn**. Do Rust changes when no long run is going.
 - Run only one Alter at a time. Dev and the installed app share port 8765, the peer socket and the data folder. Quit `/Applications/Alter.app` before `npm run dev`.
-- Stop dev with Ctrl+C. Alter cleans up its child processes on Ctrl+C, quit, `kill` and hangup. On macOS and Linux a second `alter --alter-reap <pid>` process waits for Alter to go away, so after a crash or `kill -9` it stops what was left within about a second. It does nothing when another Alter already holds `instance.lock`, because that one sweeps at its own start. The next start still kills leftovers as a fallback. On Windows the job object does this.
+- Stop dev with Ctrl+C. Alter cleans up its child processes on Ctrl+C, quit, `kill` and hangup. On macOS and Linux a second `alter --alter-reap <pid>` process waits for Alter to go away, so after a crash or `kill -9` it stops what was left within about a second. It does nothing when another Alter already holds `instance.lock`, because that one sweeps at its own start. It only tests that lock and sweeps under `sweep.lock`, so a new launch is never kept waiting or turned away by the sweep. The next start still kills leftovers as a fallback. On Windows the job object does this.
 - `predev` trims `src-tauri/target` when it passes 15 GB. Debug info is `line-tables-only` to keep it small.
 
 ### After local builds

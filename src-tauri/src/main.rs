@@ -95,7 +95,7 @@ fn main() {
     #[cfg(unix)]
     if std::env::args().nth(1).as_deref() == Some(alter_lib::REAP_FLAG) {
         let parent = std::env::args().nth(2).and_then(|pid| pid.parse().ok()).unwrap_or(0);
-        return alter_lib::reap_after_exit(parent, || claim_instance(&alter_lib::data_dir(), 0).ok().flatten());
+        return alter_lib::reap_after_exit(parent, || claim_instance(&alter_lib::data_dir(), 0).ok().flatten().is_some());
     }
     #[cfg(target_os = "macos")]
     own_privacy_prompts();
