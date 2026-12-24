@@ -487,7 +487,7 @@ mod tests {
         let frames = Arc::new(Mutex::new(0));
         let seen = frames.clone();
         let port = browser.get_ws_url().split(':').nth(2).and_then(|rest| rest.split('/').next()).unwrap().parse().unwrap();
-        crate::pane_link::start(port, tab.get_target_id(), 1000, 1400, move |frame| {
+        let id = crate::pane_link::start(port, tab.get_target_id(), 1000, 1400, move |frame| {
             assert!(!frame.is_empty());
             *seen.lock().unwrap() += 1;
         }).unwrap();
@@ -507,6 +507,9 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
             *frames.lock().unwrap() >= 2
         }), "Screencast frames: {}", *frames.lock().unwrap());
-        crate::pane_link::stop();
+        crate::pane_link::stop(Some(id + 1));
+        assert!(crate::pane_link::live(tab.get_target_id()));
+        crate::pane_link::stop(Some(id));
+        assert!(!crate::pane_link::live(tab.get_target_id()));
     }
 }
