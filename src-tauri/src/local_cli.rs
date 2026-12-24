@@ -295,6 +295,16 @@ pub fn apply_profile(cmd: &mut Command, alter_profile: bool, api_key: &str) -> R
 fn link(from: &std::path::Path, to: &std::path::Path) {
     if to.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) && !to.exists() {
         let _ = std::fs::remove_file(to);
+        #[cfg(windows)]
+        let _ = std::fs::remove_dir(to);
+    }
+    #[cfg(windows)]
+    if from.is_file() && to.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        let changed = |path: &std::path::Path| path.metadata().and_then(|m| m.modified()).ok();
+        if changed(from) > changed(to) {
+            let _ = std::fs::copy(from, to);
+        }
+        return;
     }
     if !from.exists() || to.symlink_metadata().is_ok() {
         return;
@@ -302,7 +312,21 @@ fn link(from: &std::path::Path, to: &std::path::Path) {
     #[cfg(unix)]
     let _ = std::os::unix::fs::symlink(from, to);
     #[cfg(windows)]
-    let _ = if from.is_dir() { std::os::windows::fs::symlink_dir(from, to) } else { std::os::windows::fs::symlink_file(from, to) };
+    link_without_privilege(from, to);
+}
+
+#[cfg(windows)]
+fn link_without_privilege(from: &std::path::Path, to: &std::path::Path) {
+    use std::os::windows::process::CommandExt;
+    if !from.is_dir() {
+        if std::os::windows::fs::symlink_file(from, to).is_err() {
+            let _ = std::fs::copy(from, to);
+        }
+    } else if std::os::windows::fs::symlink_dir(from, to).is_err() {
+        let mut cmd = crate::own_group(Command::new("cmd"));
+        cmd.raw_arg(format!("/C mklink /J \"{}\" \"{}\"", to.display(), from.display()));
+        let _ = crate::run_within(&mut cmd, 10);
+    }
 }
 
 fn share_setup(user: &std::path::Path, profile: &std::path::Path) {
