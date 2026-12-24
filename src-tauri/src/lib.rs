@@ -3381,7 +3381,7 @@ fn read_frontmatter(path: &std::path::Path) -> (Option<String>, String) {
                 break;
             }
             if let Some(v) = line.strip_prefix("name:") {
-                name = Some(v.trim().to_string());
+                name = Some(v.trim().trim_matches(['"', '\'']).to_string()).filter(|n| !n.is_empty());
             } else if let Some(v) = line.strip_prefix("description:") {
                 desc = v.trim().trim_matches('"').to_string();
             }
@@ -3390,19 +3390,64 @@ fn read_frontmatter(path: &std::path::Path) -> (Option<String>, String) {
     (name, desc)
 }
 
+fn claude_skill_files(root: &std::path::Path) -> Vec<(String, String, std::path::PathBuf)> {
+    let mut out = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(root.join("skills")) {
+        for e in rd.flatten() {
+            let p = e.path().join("SKILL.md");
+            if !p.is_file() {
+                continue;
+            }
+            let (name, description) = read_frontmatter(&p);
+            out.push((name.unwrap_or_else(|| e.file_name().to_string_lossy().to_string()), description, p));
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(root.join("commands")) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().map_or(true, |x| x != "md") {
+                continue;
+            }
+            let (_, description) = read_frontmatter(&p);
+            let name = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            if !name.is_empty() {
+                out.push((name, description, p));
+            }
+        }
+    }
+    out
+}
+
 #[tauri::command]
 fn read_claude_skill(name: String) -> Result<String, String> {
-    if name.is_empty() || name == "." || name.contains(['/', '\\', ':']) || name.contains("..") {
-        return Err("bad skill name".into());
-    }
     let home = std::env::var("HOME").map_err(|e| e.to_string())?;
-    let dir = std::path::Path::new(&home).join(".claude/skills").join(&name);
-    let raw = std::fs::read_to_string(dir.join("SKILL.md")).map_err(|_| format!("no skill named {name}"))?;
+    read_skill(&std::path::Path::new(&home).join(".claude"), &name)
+}
+
+fn read_skill(root: &std::path::Path, name: &str) -> Result<String, String> {
+    let (_, _, file) = claude_skill_files(root).into_iter().find(|(listed, _, _)| listed == name).ok_or_else(|| format!("no skill named {name}"))?;
+    let raw = std::fs::read_to_string(&file).map_err(|_| format!("no skill named {name}"))?;
     let body = raw
         .strip_prefix("---\n")
         .and_then(|r| r.find("\n---").map(|i| r[i + 4..].trim_start().to_string()))
         .unwrap_or(raw);
-    Ok(format!("This skill's folder: {}\n\n{}", dir.display(), body))
+    Ok(format!("This skill's folder: {}\n\n{}", file.parent().unwrap_or(root).display(), body))
+}
+
+#[test]
+fn listed_skills_and_commands_load_by_their_listed_name() {
+    let base = tempfile::tempdir().unwrap();
+    let skill = base.path().join("skills/folder-name");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::create_dir_all(base.path().join("commands")).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "---\nname: \"shown-name\"\ndescription: d\n---\nskill body").unwrap();
+    std::fs::write(base.path().join("commands/ship.md"), "command body").unwrap();
+    let names: Vec<String> = claude_skill_files(base.path()).into_iter().map(|(name, _, _)| name).collect();
+    assert_eq!(names, ["shown-name", "ship"]);
+    assert!(read_skill(base.path(), "shown-name").unwrap().ends_with("skill body"));
+    assert!(read_skill(base.path(), "ship").unwrap().ends_with("command body"));
+    assert!(read_skill(base.path(), "folder-name").is_err());
+    assert!(read_skill(base.path(), "../commands/ship").is_err());
 }
 
 #[tauri::command]
@@ -3451,30 +3496,9 @@ fn list_claude_skills(cwd: Option<String>) -> Vec<SkillEntry> {
     }
     let mut out: Vec<SkillEntry> = Vec::new();
     for root in roots {
-        if let Ok(rd) = std::fs::read_dir(root.join("skills")) {
-            for e in rd.flatten() {
-                let p = e.path().join("SKILL.md");
-                if !p.is_file() {
-                    continue;
-                }
-                let (name, description) = read_frontmatter(&p);
-                let name = name.unwrap_or_else(|| e.file_name().to_string_lossy().to_string());
-                if !out.iter().any(|s| s.name == name) {
-                    out.push(SkillEntry { name, description });
-                }
-            }
-        }
-        if let Ok(rd) = std::fs::read_dir(root.join("commands")) {
-            for e in rd.flatten() {
-                let p = e.path();
-                if p.extension().map_or(true, |x| x != "md") {
-                    continue;
-                }
-                let (_, description) = read_frontmatter(&p);
-                let name = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-                if !name.is_empty() && !out.iter().any(|s| s.name == name) {
-                    out.push(SkillEntry { name, description });
-                }
+        for (name, description, _) in claude_skill_files(&root) {
+            if !out.iter().any(|s| s.name == name) {
+                out.push(SkillEntry { name, description });
             }
         }
     }
