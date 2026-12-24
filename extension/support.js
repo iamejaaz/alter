@@ -127,6 +127,15 @@ function saveAnswers() {
   return keepAnswers(answerKey(id, verb), { at: new Date().toISOString(), connectionId, transcript: transcript.filter((x) => x.a) });
 }
 
+const PR_LINK = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/;
+function restoreNextStep() {
+  supSession.transcript.filter((x) => x.a).forEach(({ q, a }) => {
+    if (q === "Prepare fix") supSession.fixPrepared = true;
+    const link = q === "Push & open PR" && a.match(PR_LINK);
+    if (link) Object.assign(supSession, { prUrl: link[0], fixPrepared: false });
+  });
+}
+
 function showSaved(id, verb, saved, fixModel) {
   const { transcript } = saved;
   supSession = { id, verb, connectionId: saved.connectionId, model: SUPPORT_MODEL, fixModel, transcript, last: transcript[transcript.length - 1].a };
@@ -137,6 +146,7 @@ function showSaved(id, verb, saved, fixModel) {
   document.querySelector("#sup-body").appendChild(note);
   drawTranscript();
   offerBenchCheck();
+  restoreNextStep();
   renderFooter();
 }
 
@@ -277,7 +287,7 @@ async function runPrPush() {
   });
   if (supSession !== s) return;
   record("Push & open PR", a);
-  const m = (a || "").match(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/);
+  const m = (a || "").match(PR_LINK);
   if (m) {
     supSession.prUrl = m[0];
     supSession.fixPrepared = false;
@@ -630,6 +640,7 @@ async function reconnectIfActive() {
       const a = await pollRun(block, rec.runId, {});
       if (supSession !== session) return;
       if (a) record(rec.label || "Run", a);
+      restoreNextStep();
       renderFooter();
       if (a && !r.data.done && rec.label === VERB_LABELS.diagnose) {
         toast("Verifying in code on the bench…");
