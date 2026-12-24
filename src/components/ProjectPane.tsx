@@ -30,6 +30,8 @@ function lines(patch: string) {
   });
 }
 
+const folder = (file: string) => file.slice(0, Math.max(0, file.lastIndexOf("/")));
+
 const action = "rounded-md px-2 py-1 text-sm text-[var(--txt-dim)] hover:bg-[var(--panel-2)] aria-pressed:bg-[var(--panel-2)] aria-pressed:text-[var(--txt)]";
 
 interface DiffProps {
@@ -68,9 +70,11 @@ function DiffView({ cwd, onComment, file, scope }: DiffProps) {
       <div className="flex items-center gap-2 border-b border-[var(--bd-soft)] px-3 py-2">
         {data?.file ? (
           <SelectField className="flex-1" variant="compact" title="Changed file" value={data.file}
-            options={data.files.map(file => ({ value: file, label: file }))}
+            options={data.files.map(file => ({ value: file, label: file.slice(file.lastIndexOf("/") + 1), description: folder(file) }))}
+            detail={folder(data.file)} tooltip={data.file}
             onChange={file => setRequest({ file })} />
         ) : <p className="flex-1 text-sm text-[var(--txt-dim)]">{error || (data ? "No local changes" : "Reading changes…")}</p>}
+        {data?.file && data.files.length > 1 && <span className="shrink-0 text-xs text-[var(--txt-dim)]">{data.files.indexOf(data.file) + 1} of {data.files.length}</span>}
         <button className={panelAction} title="Refresh changes" aria-label="Refresh changes" onClick={() => setRequest({ file: data?.file ?? request.file })}>
           <IconReload />
         </button>
