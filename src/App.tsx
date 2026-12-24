@@ -2584,7 +2584,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             break;
           }
           const message = e instanceof Error ? e.message : String(e);
-          if (tooLong.test(message) && !roundPartial && !streamController.signal.aborted && shrinks++ < 4) {
+          if (tooLong.test(message) && !roundPartial && !streamController.signal.aborted) {
+            if (shrinks++ >= 4) throw e;
             windowTokens = 0.9 * (sent + toolsSize) / perToken;
             continue;
           }
