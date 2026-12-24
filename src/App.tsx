@@ -3684,6 +3684,27 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const conns = settings.connections ?? [];
     const conn = conns.find((k) => k.id === (conv.connectionId ?? settings.activeConnectionId));
     if (!conn) throw new Error("No connection can write the summary.");
+    if (!isLocalAgentUrl(conn.baseUrl)) {
+      let tools = conv.messages.some(m => m.tool_calls?.length);
+      const chat = settingsFor(conv.id);
+      const request: Message[] = [...shorten(buildHistory(conv.messages, tools), 2.8 * (contextWindowFor(chat.model, false) ?? 128_000)),
+        { role: "user", content: SUMMARY_PROMPT + " Do not call tools." }];
+      let text = "";
+      try {
+        for (let part = 0; request.length > 1 && part < 4; part++) {
+          const r = await streamChat(chat, text ? [...request, { role: "assistant", content: text }, { role: "user", content: CONTINUE_PROMPT }] : request, () => {}, new AbortController().signal, tools, `${conv.id}-summary`);
+          if (r.toolCalls.length && tools) {
+            tools = false;
+            continue;
+          }
+          text += r.content;
+          if (r.finishReason !== "length" || !r.content) break;
+        }
+      } catch (e) {
+        if (!text && !tooLong.test(String(e)) && isRetryable(String(e))) throw e;
+      }
+      if (text.trim()) return text.trim();
+    }
     const transcript = transcriptOf(withoutTaskState(conv.messages), isCodexUrl(conn.baseUrl) ? 16000 : 60000, true);
     if (!transcript.trim()) throw new Error("Nothing to compact yet.");
     if (isCodexUrl(conn.baseUrl)) return transcript;
