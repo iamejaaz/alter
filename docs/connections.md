@@ -68,7 +68,7 @@ Choose **Claude Code → Use a Claude API key** to use API credits instead. This
 
 ## 3. Codex
 
-A connection with base URL `codex://local`. Alter runs `codex app-server` over stdio with your ChatGPT plan.
+A connection with base URL `codex://local`. Alter runs `codex app-server` over stdio with your ChatGPT plan. It stays open between messages, so the next message starts faster, and closes after 30 idle minutes.
 
 **How Alter finds it:** the same PATH as above, then inside any app in `/Applications` or `~/Applications` whose name contains Codex or ChatGPT, looking for a file named exactly `codex` (the app's own `Codex` program is skipped).
 

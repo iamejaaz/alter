@@ -116,7 +116,7 @@ function report(provider, dir) {
   ] : [started ? "new process" : "same process"];
   console.log(`  Next message to first model event: ${s(model?.at - next)} (${parts.join(", ")})`);
   for (const error of errors) console.log(`  Error in ${error}`);
-  return inTurn.length === 3 && order === "123" && !turns && !processes && steps && extras === 3 && !errors.length;
+  return inTurn.length === 3 && order === "123" && !turns && !processes && steps && extras === 3 && !errors.length && !(codex && started);
 }
 
 async function agent(name, args) {

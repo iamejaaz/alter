@@ -30,7 +30,7 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | `Codex isn't installed.` | Neither `codex` in PATH nor `/Applications/Codex.app` | Install the Codex app or `codex` CLI |
 | `Login expired` under Codex | `codex login status` says logged in, but a real request failed | Click Sign in again |
 | `This ChatGPT account can't use Codex.` | Free ChatGPT plan | Codex needs Plus, Pro, Team or Enterprise, or sign in with another account |
-| `Codex didn't start within a minute.` or `Codex closed unexpectedly.` | The app server did not come up | Run `codex --version` in Terminal. Reinstall if it fails |
+| `Codex didn't start within a minute.` or `Codex closed unexpectedly.` | The app server did not come up | Read the Codex error output under the message. Run `codex --version` in Terminal. Reinstall if it fails |
 | `Connected. (No model list returned.)` after Test | The endpoint answered but has no models route | Nothing to fix. Type the model name yourself |
 | Test fails with 401 or 403 | Wrong key, or the key has no access to the model | Check the key on the provider's site |
 | Test fails with a connection error | Wrong Base URL, or the host blocks the request | The URL must end at the API root, for example `https://api.deepseek.com`. Alter adds `/chat/completions` |

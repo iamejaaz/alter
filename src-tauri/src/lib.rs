@@ -366,7 +366,7 @@ impl Drop for LocalTurnCancel<'_> {
     }
 }
 
-// One warm, long-lived Claude Code process per conversation, keyed by conv id.
+// One warm, long-lived Claude Code or Codex process per conversation, keyed by conv id.
 // Kept alive between messages so follow-up turns skip the cold start + cache rebuild.
 // Each conversation has its own slot lock, so two chats can stream at the same time
 // without killing each other's process.
@@ -393,6 +393,39 @@ struct ClaudeProc {
     child: tokio::process::Child,
     stdin: tokio::process::ChildStdin,
     rx: tokio::sync::mpsc::UnboundedReceiver<String>,
+    codex: Option<CodexThread>,
+}
+
+struct CodexThread {
+    key: String,
+    errors: tokio::task::JoinHandle<String>,
+    history: Option<std::path::PathBuf>,
+    history_len: u64,
+}
+
+impl CodexThread {
+    fn continued_elsewhere(&self) -> bool {
+        use std::io::{Read, Seek, SeekFrom};
+        let Some(mut file) = self.history.as_ref().and_then(|path| std::fs::File::open(path).ok()) else { return false };
+        let mut added = Vec::new();
+        file.seek(SeekFrom::Start(self.history_len)).is_err()
+            || file.read_to_end(&mut added).is_err()
+            || String::from_utf8_lossy(&added).contains("\"task_started\"")
+    }
+}
+
+fn read_lines(stdout: tokio::process::ChildStdout) -> tokio::sync::mpsc::UnboundedReceiver<String> {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let mut lines = BufReader::new(stdout).lines();
+        while let Ok(Some(l)) = lines.next_line().await {
+            if tx.send(l).is_err() {
+                break;
+            }
+        }
+    });
+    rx
 }
 
 fn same_claude_session(requested: Option<&str>, running: Option<&str>) -> bool {
@@ -1822,7 +1855,7 @@ fn frappe_credentials(profile: Option<String>) -> Result<FrappeCreds, String> {
     })
 }
 
-type CodexLines = tokio::io::Lines<tokio::io::BufReader<tokio::process::ChildStdout>>;
+type CodexLines = tokio::sync::mpsc::UnboundedReceiver<String>;
 
 async fn codex_send(stdin: &mut tokio::process::ChildStdin, msg: serde_json::Value) -> Result<(), String> {
     use tokio::io::AsyncWriteExt;
@@ -1848,8 +1881,8 @@ async fn codex_result(lines: &mut CodexLines, id: u64, cancel: &LocalTurnCancel<
         if std::time::Instant::now() > deadline {
             return Err("Codex didn't start within a minute.".into());
         }
-        match tokio::time::timeout(std::time::Duration::from_millis(100), lines.next_line()).await {
-            Ok(Ok(Some(line))) => {
+        match tokio::time::timeout(std::time::Duration::from_millis(100), lines.recv()).await {
+            Ok(Some(line)) => {
                 let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
                 if v.get("method").is_some() || v.get("id").and_then(|x| x.as_u64()) != Some(id) {
                     continue;
@@ -1859,8 +1892,7 @@ async fn codex_result(lines: &mut CodexLines, id: u64, cancel: &LocalTurnCancel<
                 }
                 return Ok(v.get("result").cloned().unwrap_or_default());
             }
-            Ok(Ok(None)) => return Err("Codex closed unexpectedly.".into()),
-            Ok(Err(e)) => return Err(e.to_string()),
+            Ok(None) => return Err("Codex closed unexpectedly.".into()),
             Err(_) => continue,
         }
     }
@@ -1936,8 +1968,8 @@ async fn run_codex<R: tauri::Runtime>(
     let _awake = awake::job();
     let cancel = app.state::<ChatCancel>();
     let routes = app.state::<codex_follow_up::Routes>();
+    let procs = app.state::<ClaudeState>();
     let replies = app.state::<AskReplies>();
-    use tokio::io::{AsyncBufReadExt, BufReader};
     let stop = LocalTurnCancel::new(&cancel, &conv_id, &run_id);
     if stop.stopped() {
         return Ok(true);
@@ -1982,69 +2014,100 @@ async fn run_codex<R: tauri::Runtime>(
         overrides.push("-c".into());
         overrides.push(o);
     }
+    let alter_profile = alter_profile.unwrap_or(false);
     let mut cmd = agent_cmd(&bin);
-    local_cli::apply_cli_profile(&mut cmd, "codex", alter_profile.unwrap_or(false))?;
-    if let Some(state) = app.try_state::<bridge::BridgeState>() {
-        cmd.env(agent_browser::BRIDGE_TOKEN_ENV, state.token.lock().unwrap_or_else(|e| e.into_inner()).clone());
+    local_cli::apply_cli_profile(&mut cmd, "codex", alter_profile)?;
+    let token = app.try_state::<bridge::BridgeState>().map(|state| state.token.lock().unwrap_or_else(|e| e.into_inner()).clone());
+    if let Some(token) = &token {
+        cmd.env(agent_browser::BRIDGE_TOKEN_ENV, token);
     }
-    let mut child = tokio::process::Command::from(own_group(cmd))
-        .args(["app-server", "--enable", "default_mode_request_user_input"])
-        .args(&overrides)
-        .current_dir(&dir)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| format!("Couldn't start Codex ({e})"))?;
-    if let Some(pid) = child.id() {
-        children::track(pid);
-    }
-    let _previews = previews::Root::new(&conv_id, child.id(), &dir);
-    let mut stdin = child.stdin.take().ok_or("Codex gave no input stream")?;
-    let stdout = child.stdout.take().ok_or("Codex gave no output stream")?;
-    if let Some(e) = child.stderr.take() {
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(e).lines();
-            while let Ok(Some(_)) = lines.next_line().await {}
+    let setup = codex_setup_changes(&cmd, &bin, &dir);
+    let key = format!("{:?}", (&dir, policy, sandbox, &model, effort, &identity, &mcp, alter_profile, &token, setup));
+    let slot = procs.slot(&conv_id).await;
+    let mut guard = slot.lock().await;
+    let reuse = guard.as_mut().is_some_and(|p| {
+        matches!(p.child.try_wait(), Ok(None))
+            && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
+            && p.codex.as_ref().is_some_and(|codex| codex.key == key && !codex.continued_elsewhere())
+    });
+    if !reuse {
+        close_claude(&mut guard).await;
+        procs.evict_idle(&conv_id).await;
+        let mut child = tokio::process::Command::from(own_group(cmd))
+            .args(["app-server", "--enable", "default_mode_request_user_input"])
+            .args(&overrides)
+            .current_dir(&dir)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| format!("Couldn't start Codex ({e})"))?;
+        if let Some(pid) = child.id() {
+            children::track(pid);
+        }
+        let stdin = child.stdin.take().ok_or("Codex gave no input stream")?;
+        let stdout = child.stdout.take().ok_or("Codex gave no output stream")?;
+        let stderr = child.stderr.take().ok_or("Codex gave no error stream")?;
+        *guard = Some(ClaudeProc {
+            _previews: previews::Root::new(&conv_id, child.id(), &dir),
+            session_id: None,
+            model: model.clone().unwrap_or_default(),
+            cwd: dir.clone(),
+            effort: effort.unwrap_or_default().into(),
+            perm: sandbox.into(),
+            mcp: String::new(),
+            api_key: String::new(),
+            alter_profile,
+            untrusted: false,
+            last_used: std::time::Instant::now(),
+            pid: child.id(),
+            child,
+            stdin,
+            rx: read_lines(stdout),
+            codex: Some(CodexThread { key, errors: tokio::spawn(last_errors(stderr)), history: None, history_len: 0 }),
         });
     }
-    let mut lines = BufReader::new(stdout).lines();
+    let p = guard.as_mut().unwrap();
+    p.session_id = None;
+    let mut stdin = &mut p.stdin;
+    let mut lines = &mut p.rx;
+    while reuse && lines.try_recv().is_ok() {}
+    let codex = p.codex.as_mut().unwrap();
+    let mut started = false;
+    let mut kept = None;
 
     let outcome: Result<bool, String> = async {
-        codex_send(
-            &mut stdin,
-            serde_json::json!({ "id": 1, "method": "initialize", "params": { "clientInfo": { "name": "alter", "title": "Alter", "version": env!("CARGO_PKG_VERSION") } } }),
-        )
-        .await?;
-        codex_result(&mut lines, 1, &stop).await?;
-        codex_send(&mut stdin, serde_json::json!({ "method": "initialized" })).await?;
+        let thread_id = if let Some(id) = session_id.as_ref().filter(|_| reuse) {
+            id.clone()
+        } else {
+            codex_send(
+                &mut stdin,
+                serde_json::json!({ "id": 1, "method": "initialize", "params": { "clientInfo": { "name": "alter", "title": "Alter", "version": env!("CARGO_PKG_VERSION") } } }),
+            )
+            .await?;
+            codex_result(&mut lines, 1, &stop).await?;
+            codex_send(&mut stdin, serde_json::json!({ "method": "initialized" })).await?;
 
-        let mut thread = serde_json::json!({ "cwd": dir, "approvalPolicy": policy, "sandbox": sandbox, "config": agent_browser::codex_config(&mcp) });
-        if let Some(id) = identity.as_deref().filter(|i| !i.is_empty()) {
-            thread["developerInstructions"] = serde_json::Value::String(id.to_string());
-        }
-        if let Some(m) = &model {
-            thread["model"] = serde_json::Value::String(m.clone());
-        }
-        let mut opened = None;
-        if let Some(sid) = session_id.as_deref().filter(|s| !s.is_empty()) {
-            let mut params = thread.clone();
-            params["threadId"] = serde_json::Value::String(sid.to_string());
-            codex_send(&mut stdin, serde_json::json!({ "id": 2, "method": "thread/resume", "params": params })).await?;
-            match codex_result(&mut lines, 2, &stop).await {
-                Ok(r) => opened = Some(r),
-                Err(e) => return Err(format!("Could not resume this Codex chat. Retry, or use /compact to start from a summary. {e}")),
+            let mut thread = serde_json::json!({ "cwd": dir, "approvalPolicy": policy, "sandbox": sandbox, "config": agent_browser::codex_config(&mcp) });
+            if let Some(id) = identity.as_deref().filter(|i| !i.is_empty()) {
+                thread["developerInstructions"] = serde_json::Value::String(id.to_string());
             }
-        }
-        let opened = match opened {
-            Some(r) => r,
-            None => {
+            if let Some(m) = &model {
+                thread["model"] = serde_json::Value::String(m.clone());
+            }
+            let opened = if let Some(sid) = session_id.as_deref().filter(|s| !s.is_empty()) {
+                thread["threadId"] = serde_json::Value::String(sid.to_string());
+                codex_send(&mut stdin, serde_json::json!({ "id": 2, "method": "thread/resume", "params": thread })).await?;
+                codex_result(&mut lines, 2, &stop).await
+                    .map_err(|e| format!("Could not resume this Codex chat. Retry, or use /compact to start from a summary. {e}"))?
+            } else {
                 codex_send(&mut stdin, serde_json::json!({ "id": 3, "method": "thread/start", "params": thread })).await?;
                 codex_result(&mut lines, 3, &stop).await?
-            }
+            };
+            codex.history = opened["thread"]["path"].as_str().map(Into::into);
+            opened["thread"]["id"].as_str().ok_or("Codex didn't open a session.")?.to_string()
         };
-        let thread_id = opened["thread"]["id"].as_str().ok_or("Codex didn't open a session.")?.to_string();
         on_chunk.send(serde_json::json!({ "type": "alter_thread", "thread_id": thread_id }).to_string());
 
         let mut turn = serde_json::json!({ "threadId": thread_id, "input": input });
@@ -2095,10 +2158,9 @@ async fn run_codex<R: tauri::Runtime>(
                     }
                 }
             }
-            let line = match tokio::time::timeout(std::time::Duration::from_millis(100), lines.next_line()).await {
-                Ok(Ok(Some(l))) => l,
-                Ok(Ok(None)) => return Err("Codex stopped without an answer.".into()),
-                Ok(Err(e)) => return Err(e.to_string()),
+            let line = match tokio::time::timeout(std::time::Duration::from_millis(100), lines.recv()).await {
+                Ok(Some(l)) => l,
+                Ok(None) => return Err("Codex stopped without an answer.".into()),
                 Err(_) => {
                     if interrupt_sent.is_none() && on_chunk.probe_due() {
                         let request = serde_json::json!({"id":"alter-status","method":"thread/loaded/list","params":{"limit":1}});
@@ -2118,6 +2180,7 @@ async fn run_codex<R: tauri::Runtime>(
             if method == "turn/started" {
                 if let Some(id) = v["params"]["turn"]["id"].as_str() {
                     turn_id = Some(id.to_string());
+                    started = true;
                 }
                 continue;
             }
@@ -2140,6 +2203,7 @@ async fn run_codex<R: tauri::Runtime>(
                     }
                     if let Some(id) = v["result"]["turn"]["id"].as_str() {
                         turn_id = Some(id.to_string());
+                        started = true;
                     }
                 }
                 continue;
@@ -2159,7 +2223,11 @@ async fn run_codex<R: tauri::Runtime>(
                 continue;
             }
             if method == "turn/completed" {
-                follow_ups.finish(&mut lines, |event| { on_chunk.send(event); }).await;
+                let quiet = follow_ups.finish(&mut lines, |event| { on_chunk.send(event); }).await;
+                if quiet && v["params"]["turn"]["status"] == "completed" {
+                    codex.history_len = codex.history.as_ref().and_then(|path| path.metadata().ok()).map_or(0, |file| file.len());
+                    kept = Some(thread_id.clone());
+                }
             }
             on_chunk.send(line);
             if method == "turn/completed" {
@@ -2173,8 +2241,15 @@ async fn run_codex<R: tauri::Runtime>(
     }
     .await;
 
-    stop_group(&mut child).await;
     drop(temp_images);
+    let mut errors = None;
+    if kept.is_some() {
+        p.session_id = kept;
+        p.last_used = std::time::Instant::now();
+    } else {
+        errors = p.codex.take().map(|codex| codex.errors);
+        close_claude(&mut guard).await;
+    }
     match outcome {
         Ok(false) => {
             on_chunk.send(r#"{"type":"alter_interrupted"}"#.to_string());
@@ -2182,15 +2257,50 @@ async fn run_codex<R: tauri::Runtime>(
         }
         Ok(true) => Ok(()),
         Err(_) if stop.stopped() => Ok(()),
-        Err(msg) => Err(local_cli::signin_hint(&msg).unwrap_or(msg)),
+        Err(msg) => {
+            let mut shown = local_cli::signin_hint(&msg).unwrap_or(msg);
+            if let Some(errors) = errors.filter(|_| !started) {
+                if let Ok(Ok(text)) = tokio::time::timeout(std::time::Duration::from_secs(1), errors).await {
+                    if !text.is_empty() {
+                        shown = format!("{shown}\n\nCodex error output:\n{text}");
+                    }
+                }
+            }
+            Err(shown)
+        }
     }?;
     Ok(true)
+}
+
+fn codex_setup_changes(cmd: &std::process::Command, bin: &std::path::Path, dir: &str) -> Vec<Option<std::time::SystemTime>> {
+    let home = cmd.get_envs().find(|(name, _)| *name == "CODEX_HOME").and_then(|(_, value)| value.map(std::path::PathBuf::from))
+        .or_else(|| std::env::var_os("CODEX_HOME").map(Into::into))
+        .unwrap_or_else(|| std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".codex"));
+    let dir = std::path::Path::new(dir);
+    [bin.to_path_buf(), home.join("auth.json"), home.join("config.toml"), home.join("AGENTS.md"), dir.join("AGENTS.md"), dir.join(".codex/config.toml")]
+        .iter()
+        .map(|path| path.metadata().and_then(|file| file.modified()).ok())
+        .collect()
+}
+
+async fn last_errors(stderr: tokio::process::ChildStderr) -> String {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let mut lines = BufReader::new(stderr).lines();
+    let mut last = std::collections::VecDeque::new();
+    while let Ok(Some(line)) = lines.next_line().await {
+        if !line.trim().is_empty() {
+            last.push_back(line.chars().take(300).collect::<String>());
+            if last.len() > 5 {
+                last.pop_front();
+            }
+        }
+    }
+    Vec::from(last).join("\n")
 }
 
 
 #[tauri::command]
 async fn codex_models(alter_profile: Option<bool>) -> Result<Vec<serde_json::Value>, String> {
-    use tokio::io::{AsyncBufReadExt, BufReader};
     let bin = local_cli::find("codex").ok_or("Codex isn't installed.")?;
     let mut cmd = agent_cmd(&bin);
     local_cli::apply_cli_profile(&mut cmd, "codex", alter_profile.unwrap_or(false))?;
@@ -2208,7 +2318,7 @@ async fn codex_models(alter_profile: Option<bool>) -> Result<Vec<serde_json::Val
     let outcome = tokio::time::timeout(std::time::Duration::from_secs(20), async {
         let mut stdin = child.stdin.take().ok_or("Codex gave no input stream")?;
         let stdout = child.stdout.take().ok_or("Codex gave no output stream")?;
-        let mut lines = BufReader::new(stdout).lines();
+        let mut lines = read_lines(stdout);
         let cancel = ChatCancel::default();
         let stop = LocalTurnCancel::new(&cancel, "models", "list");
         codex_send(
@@ -3194,15 +3304,7 @@ async fn run_claude<R: tauri::Runtime>(
         let stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
         let stderr = child.stderr.take().ok_or("no stderr")?;
-        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(stdout).lines();
-            while let Ok(Some(l)) = lines.next_line().await {
-                if tx.send(l).is_err() {
-                    break;
-                }
-            }
-        });
+        let rx = read_lines(stdout);
         tokio::spawn(async move {
             let mut lines = BufReader::new(stderr).lines();
             while let Ok(Some(l)) = lines.next_line().await {
@@ -3225,6 +3327,7 @@ async fn run_claude<R: tauri::Runtime>(
             child,
             stdin,
             rx,
+            codex: None,
         });
     }
 
@@ -4361,6 +4464,7 @@ mod command_tests {
             api_key: String::new(),
             alter_profile: false,
             untrusted: false,
+            codex: None,
         });
         state.close("helper").await;
         let eof = tokio::time::timeout(Duration::from_secs(2), lines.next_line()).await;
@@ -4395,6 +4499,7 @@ mod command_tests {
             api_key: String::new(),
             alter_profile: false,
             untrusted: false,
+            codex: None,
         });
         close_claude(&mut slot).await;
         let eof = tokio::time::timeout(Duration::from_secs(2), lines.next_line()).await;

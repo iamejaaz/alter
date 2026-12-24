@@ -1,5 +1,5 @@
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -37,7 +37,7 @@ impl Routes {
             return Err("This Codex turn is already running.".into());
         }
         routes.insert(key.clone(), tx);
-        Ok(Turn { routes: self, key, rx, next_id: 6, workers: HashMap::new(), pending: HashMap::new() })
+        Ok(Turn { routes: self, key, rx, next_id: 6, workers: HashMap::new(), commands: HashSet::new(), pending: HashMap::new() })
     }
 
     async fn send(&self, key: Key, text: String, follow_up_id: String, child: Option<String>) -> Result<bool, String> {
@@ -114,6 +114,7 @@ pub struct Turn<'a> {
     rx: mpsc::Receiver<Request>,
     next_id: u64,
     workers: HashMap<String, String>,
+    commands: HashSet<String>,
     pending: HashMap<u64, Pending>,
 }
 
@@ -126,6 +127,13 @@ impl Drop for Turn<'_> {
 impl Turn<'_> {
     pub fn observe(&mut self, thread: &str, event: &Value) {
         let params = &event["params"];
+        if let (Some("commandExecution"), Some(id)) = (params["item"]["type"].as_str(), params["item"]["id"].as_str()) {
+            match event["method"].as_str() {
+                Some("item/started") => { self.commands.insert(id.into()); }
+                Some("item/completed") => { self.commands.remove(id); }
+                _ => {}
+            }
+        }
         let (Some(child), Some(id)) = (params["threadId"].as_str(), params["turn"]["id"].as_str()) else { return };
         if child == thread || child.is_empty() || id.is_empty() { return; }
         match event["method"].as_str() {
@@ -204,25 +212,26 @@ impl Turn<'_> {
         let _ = pending.receipt.send(answer);
     }
 
-    pub async fn finish<R: tokio::io::AsyncBufRead + Unpin>(&mut self, lines: &mut tokio::io::Lines<R>, notify: impl Fn(String)) {
+    pub async fn finish(&mut self, lines: &mut mpsc::UnboundedReceiver<String>, notify: impl Fn(String)) -> bool {
         self.rx.close();
         while self.rx.try_recv().is_ok() {}
         let _ = tokio::time::timeout(Duration::from_secs(2), async {
             while !self.pending.is_empty() {
-                let Ok(Some(line)) = lines.next_line().await else { break };
+                let Some(line) = lines.recv().await else { break };
                 if let Ok(event) = serde_json::from_str(&line) {
                     self.acknowledge(&event, &notify);
                 }
             }
         }).await;
+        let quiet = self.pending.is_empty() && self.workers.is_empty() && self.commands.is_empty();
         self.pending.clear();
+        quiet
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::io::AsyncBufReadExt;
 
     fn send(routes: &Routes) -> impl std::future::Future<Output = Result<bool, String>> + '_ {
         routes.send(("chat".into(), "run".into()), "Add tests".into(), "f1".into(), None)
@@ -333,8 +342,9 @@ mod tests {
         let mut turn = routes.attach("chat", "run").unwrap();
         let (first, second, ()) = tokio::join!(biased; send(&routes), send(&routes), async {
             turn.next("thread", "turn").unwrap();
-            let mut lines = b"{\"id\":6,\"result\":{\"turnId\":\"turn\"}}\n".as_slice().lines();
-            turn.finish(&mut lines, |_| {}).await;
+            let (tx, mut lines) = mpsc::unbounded_channel();
+            tx.send(json!({"id":6,"result":{"turnId":"turn"}}).to_string()).unwrap();
+            assert!(turn.finish(&mut lines, |_| {}).await);
         });
         assert_eq!(first, Ok(true));
         assert_eq!(second, Ok(false));
