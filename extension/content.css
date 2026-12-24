@@ -327,6 +327,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+a.alter-card-anchor {
+  text-decoration: underline;
+}
+.alter-card-quote {
+  padding: 6px 8px;
+  font-size: 12px;
+  color: #a1a1aa;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .alter-finding {
   padding: 8px 10px;
 }

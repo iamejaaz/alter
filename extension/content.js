@@ -1240,6 +1240,34 @@ function renderPostPreview(text, suggested) {
       ? "Nothing to post yet. Write the review body below, or ask for a draft comment."
       : `Goes to ${dest} as a public review${n ? ` with ${n} inline comment${n > 1 ? "s" : ""}` : ""}. The text above is exactly what posts.`;
   };
+  const threadOf = (id) => (session.threads || []).find((x) => x.id === id || x.comment === id);
+  const threadHead = (verb, id) => {
+    const t = threadOf(id);
+    const comment = t ? t.comment : typeof id === "number" ? id : null;
+    const at = t && t.path ? `${t.path.split("/").pop()}${t.line ? ":" + t.line : ""}` : `thread ${String(id).slice(-8)}`;
+    const text = escapeHtml(`${verb}: ${at}`);
+    const { owner, repo, num } = session.parts;
+    return comment
+      ? `<a class="alter-card-anchor" href="/${owner}/${repo}/pull/${num}#discussion_r${Number(comment)}" target="_blank" title="${escapeHtml((t && t.path) || "")}">${text}</a>`
+      : `<span class="alter-card-anchor">${text}</span>`;
+  };
+  const threadQuote = (id) => {
+    const t = threadOf(id);
+    return t && t.text ? `<div class="alter-card-quote" title="${escapeHtml(t.text)}">${escapeHtml(t.text)}</div>` : "";
+  };
+  const loadThreads = async () => {
+    const s = session;
+    if (s.threads || !(d.replies.length || d.resolve.length)) return;
+    const r = await send({ type: "pr-threads", repo: `${s.parts.owner}/${s.parts.repo}`, num: s.parts.num });
+    if (!r || !r.ok || !Array.isArray(r.data)) return;
+    s.threads = r.data;
+    if (!cards.isConnected || session !== s) return;
+    cards.querySelectorAll("[data-thread]").forEach((el) => {
+      const id = el.dataset.verb === "Reply" ? Number(el.dataset.thread) : el.dataset.thread;
+      el.querySelector(".alter-card-anchor").outerHTML = threadHead(el.dataset.verb, id);
+      el.querySelector(".alter-card-head").insertAdjacentHTML("afterend", threadQuote(id));
+    });
+  };
   const draw = () => {
     cards.innerHTML = "";
     d.comments.forEach((c, i) => {
@@ -1286,7 +1314,8 @@ function renderPostPreview(text, suggested) {
     d.replies.forEach((r, i) => {
       const card = document.createElement("div");
       card.className = "alter-card";
-      card.innerHTML = `<div class="alter-card-head"><span class="alter-card-anchor">Reply in thread ${r.in_reply_to}</span><span class="alter-card-hint">only with Post as ${escapeHtml(botLogin)}</span><button class="alter-card-x" title="Drop this reply">×</button></div><textarea class="alter-post-text" rows="1"></textarea>`;
+      Object.assign(card.dataset, { verb: "Reply", thread: r.in_reply_to });
+      card.innerHTML = `<div class="alter-card-head">${threadHead("Reply", r.in_reply_to)}<span class="alter-card-hint">only with Post as ${escapeHtml(botLogin)}</span><button class="alter-card-x" title="Drop this reply">×</button></div>${threadQuote(r.in_reply_to)}<textarea class="alter-post-text" rows="1"></textarea>`;
       const ta = card.querySelector("textarea");
       ta.value = r.body || "";
       ta.addEventListener("input", () => {
@@ -1303,7 +1332,8 @@ function renderPostPreview(text, suggested) {
     d.resolve.forEach((id, i) => {
       const card = document.createElement("div");
       card.className = "alter-card";
-      card.innerHTML = `<div class="alter-card-head"><span class="alter-card-anchor" title="${escapeHtml(id)}">Resolve thread ${escapeHtml(id.slice(-8))}</span><span class="alter-card-hint">only with Post as ${escapeHtml(botLogin)}</span><button class="alter-card-x" title="Keep this thread open">×</button></div>`;
+      Object.assign(card.dataset, { verb: "Resolve", thread: id });
+      card.innerHTML = `<div class="alter-card-head">${threadHead("Resolve", id)}<span class="alter-card-hint">only with Post as ${escapeHtml(botLogin)}</span><button class="alter-card-x" title="Keep this thread open">×</button></div>${threadQuote(id)}`;
       onAction(card.querySelector(".alter-card-x"), "click", () => {
         d.resolve.splice(i, 1);
         draw();
@@ -1314,6 +1344,7 @@ function renderPostPreview(text, suggested) {
     syncEvents();
   };
   session.syncPreview = syncEvents;
+  loadThreads();
   const onSent = (by) => (keys) => {
     keys.forEach((k) => sent.set(k, by));
     syncEvents();

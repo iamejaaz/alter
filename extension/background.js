@@ -203,7 +203,7 @@ async function permitted(msg, sender) {
   if (msg.type === "run") return !msg.agent && !msg.includeMemory && !msg.model && !msg.runId;
   const common = ["agent-start", "agent-poll", "cancel", "support-start", "open-chat", "feedback", "feedback-remove"];
   if (origin === "https://github.com") {
-    return common.includes(msg.type) || ["gh", "gh-bot", "gh-checks", "pr-reviewed", "open-options", "cli-update", "repro-info"].includes(msg.type);
+    return common.includes(msg.type) || ["gh", "gh-bot", "gh-checks", "pr-reviewed", "pr-threads", "open-options", "cli-update", "repro-info"].includes(msg.type);
   }
   if (!common.includes(msg.type) && !["ticket-context", "support-prompt", "assistant", "fr-write"].includes(msg.type)) return false;
   if (origin === "https://support.frappe.io") return true;
@@ -248,6 +248,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse(r.ok ? { ok: true, data: r.body } : { ok: false, error: r.body && r.body.error ? r.body.error : hint(r) });
       } else if (msg.type === "pr-reviewed") {
         const r = await bridge("/pr-reviewed", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo: msg.repo, num: String(msg.num) }) });
+        sendResponse(r.ok ? { ok: true, data: r.body } : { ok: false, error: hint(r) });
+      } else if (msg.type === "pr-threads") {
+        const r = await bridge("/pr-threads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo: msg.repo, num: String(msg.num) }) });
         sendResponse(r.ok ? { ok: true, data: r.body } : { ok: false, error: hint(r) });
       } else if (msg.type === "open-options") {
         chrome.runtime.openOptionsPage();
