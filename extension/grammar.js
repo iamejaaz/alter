@@ -92,14 +92,15 @@ function showPill(t) {
   document.body.appendChild(pill);
 }
 
-function cleanGrammar(raw) {
+function cleanGrammar(raw, original) {
   if (!raw) return "";
   let s = String(raw)
     .replace(/<think>[\s\S]*?<\/think>/gi, "")
     .replace(/<\/?think>/gi, "")
     .trim();
   const wrapped = s.match(/^"([\s\S]+)"$/) || s.match(/^'([\s\S]+)'$/);
-  if (wrapped) s = wrapped[1].trim();
+  const own = String(original || "").trim();
+  if (wrapped && !(own.length > 1 && own[0] === s[0] && own.endsWith(s[0]))) s = wrapped[1].trim();
   return s;
 }
 
@@ -129,7 +130,7 @@ async function fixOnce(t) {
   p.disabled = true;
   const r = await send({ type: "run", connectionId, system: GRAMMAR_SYSTEM, prompt: t.text });
   const raw = r && r.data && r.data.content;
-  const corrected = cleanGrammar(raw);
+  const corrected = cleanGrammar(raw, t.text);
   if (!r || !r.ok || !corrected) {
     const failed = !r || !r.ok;
     p.textContent = failed ? window.ALTER.humanizeErr(r && r.error) : "No change";
