@@ -178,6 +178,11 @@ test("direct peer exchanges are excluded from ordinary provider history and comp
   ];
   assert.deepEqual(api.buildHistory(messages, true), [user]);
   assert.equal(api.transcriptOf(messages), "User: Ordinary question");
+  const file = { id: "f", kind: "text", name: "notes.txt", text: "Line one" };
+  assert.deepEqual(api.buildHistory([{ role: "user", content: "", attachments: [file] }, { role: "user", content: "Read it", attachments: [file, { id: "i", kind: "image", name: "a.png" }] }], true), [
+    { role: "user", content: "\n\n--- Attached file: notes.txt ---\nLine one" },
+    { role: "user", content: "Read it\n\n--- Attached file: notes.txt ---\nLine one" },
+  ]);
 });
 
 check("codex", "live progress does not split text or inflate steps", [

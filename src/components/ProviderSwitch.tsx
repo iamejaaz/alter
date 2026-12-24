@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { localTurnContext, type UsageReading } from "../lib/api";
+import { attachedText, localTurnContext, type UsageReading } from "../lib/api";
 import { connectionLabel, isCodexUrl, isLocalAgentUrl, type Attachment, type Connection, type Conversation, type Message } from "../lib/store";
 import { ProviderLimits } from "./UsageDialog";
 
@@ -8,10 +8,7 @@ export function localSession(chat: Conversation | undefined, codex: boolean, pro
   return (codex ? chat?.codexThreadId : chat?.claudeSessionId) ?? null;
 }
 
-export function attachedText(files: Attachment[]) {
-  return files.filter(a => a.kind === "text")
-    .map(a => `\n\n--- Attached file: ${a.name}${a.excerpt ? ` (${a.excerpt})` : ""} ---\n${a.text}`).join("");
-}
+export { attachedText };
 
 export default function ProviderSwitch({ target, chat, history, text, files, reading, retry, scheduled, cancel, confirm }: {
   target: Connection;

@@ -1,5 +1,5 @@
 import { invoke, Channel } from "@tauri-apps/api/core";
-import { isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Message, Mode, Settings, Skill, ToolCall } from "./store";
+import { Attachment, isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Message, Mode, Settings, Skill, ToolCall } from "./store";
 import { TOOL_DEFINITIONS } from "./tools";
 
 const MODE_NOTES: Record<Mode, string> = {
@@ -242,10 +242,15 @@ export function transcriptOf(messages: Message[], limit = 60000, includeTools = 
   return [earlier, selectDialogue(dialogue, budget, prompt), tools].filter(Boolean).join("\n\n");
 }
 
+export function attachedText(files: Attachment[]) {
+  return files.filter(a => a.kind === "text")
+    .map(a => `\n\n--- Attached file: ${a.name}${a.excerpt ? ` (${a.excerpt})` : ""} ---\n${a.text}`).join("");
+}
+
 export const estimateTokens = (messages: Message[]) => {
   const { summary, rest } = sinceSummary(messages);
   return Math.round(rest.reduce((n, m) =>
-    n + (m.content?.length ?? 0) +
+    n + (m.content?.length ?? 0) + (m.role === "user" ? attachedText(m.attachments ?? []).length : 0) +
     (m.tool_calls ?? []).reduce((k, t) => k + (t.function.arguments?.length ?? 0), 0) +
     (m.toolResults ?? []).reduce((k, r) => k + r.output.length, 0), summary?.length ?? 0) / 4);
 };
@@ -256,7 +261,8 @@ export function buildHistory(all: Message[], withTools: boolean): Message[] {
   for (const m of messages) {
     if (m.peer || m.sentTo || m.peerPrompt) continue;
     if (m.role === "user") {
-      if (m.content) out.push({ role: "user", content: m.content });
+      const content = (m.content ?? "") + attachedText(m.attachments ?? []);
+      if (content) out.push({ role: "user", content });
       continue;
     }
     if (m.role === "assistant") {
