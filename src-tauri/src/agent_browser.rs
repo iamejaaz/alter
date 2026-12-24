@@ -187,9 +187,63 @@ pub fn cdp_get(path: &str) -> Option<String> {
     text.split_once("\r\n\r\n").map(|(_, b)| b.to_string())
 }
 
-pub fn ws_url() -> Option<String> {
+struct Owned {
+    pid: u32,
+    path: String,
+    headless: bool,
+}
+
+static OWNED: std::sync::Mutex<Option<Owned>> = std::sync::Mutex::new(None);
+
+fn owned() -> std::sync::MutexGuard<'static, Option<Owned>> {
+    OWNED.lock().unwrap_or_else(|err| err.into_inner())
+}
+
+fn version_path() -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(&cdp_get("/json/version")?).ok()?;
-    v["webSocketDebuggerUrl"].as_str().map(|s| s.to_string())
+    let ws = v["webSocketDebuggerUrl"].as_str()?;
+    ws.find("/devtools/browser/").map(|at| ws[at..].to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn listens(pid: u32) -> bool {
+    let pid = pid.to_string();
+    crate::run_within(std::process::Command::new("/usr/sbin/lsof").args(["-nP", &format!("-iTCP:{CDP_PORT}"), "-sTCP:LISTEN", "-a", "-p", &pid, "-t"]), 10)
+        .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).lines().any(|line| line.trim() == pid))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn listener_users(table: &str, port: u16) -> Vec<u32> {
+    let local = format!("0100007F:{port:04X}");
+    table
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .filter(|f| f.get(1) == Some(&local.as_str()) && f.get(3) == Some(&"0A"))
+        .filter_map(|f| f.get(7)?.parse().ok())
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn listens(_pid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(me) = std::fs::metadata("/proc/self").map(|m| m.uid()) else { return false };
+    let users = std::fs::read_to_string("/proc/net/tcp").map(|table| listener_users(&table, CDP_PORT)).unwrap_or_default();
+    !users.is_empty() && users.iter().all(|user| *user == me)
+}
+
+#[cfg(windows)]
+fn listens(pid: u32) -> bool {
+    let (local, pid) = (format!("127.0.0.1:{CDP_PORT}"), pid.to_string());
+    crate::run_within(std::process::Command::new("netstat").args(["-ano", "-p", "TCP"]), 10).is_ok_and(|out| {
+        String::from_utf8_lossy(&out.stdout).lines().map(|line| line.split_whitespace().collect::<Vec<_>>()).any(|f| {
+            f.get(1) == Some(&local.as_str()) && f.get(2) == Some(&"0.0.0.0:0") && f.last() == Some(&pid.as_str())
+        })
+    })
+}
+
+pub fn ws_url() -> Option<String> {
+    let path = owned().as_ref().map(|o| o.path.clone())?;
+    (version_path()? == path).then(|| format!("ws://127.0.0.1:{CDP_PORT}{path}"))
 }
 
 pub fn is_up() -> bool {
@@ -197,13 +251,11 @@ pub fn is_up() -> bool {
 }
 
 fn headless() -> bool {
-    cdp_get("/json/version")
-        .and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
-        .and_then(|v| v["User-Agent"].as_str().map(|u| u.contains("Headless")))
-        .unwrap_or(false)
+    owned().as_ref().is_some_and(|o| o.headless)
 }
 
 fn stop_running() {
+    owned().take();
     #[cfg(unix)]
     let _ = std::process::Command::new("pkill").args(["-f", "--", &format!("--remote-debugging-port={CDP_PORT}")]).status();
     #[cfg(windows)]
@@ -211,7 +263,7 @@ fn stop_running() {
         .args(["-NoProfile", "-Command", &format!("Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*--remote-debugging-port={CDP_PORT}*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}")])
         .status();
     for _ in 0..40 {
-        if !is_up() {
+        if cdp_get("/json/version").is_none() {
             return;
         }
         std::thread::sleep(Duration::from_millis(150));
@@ -275,7 +327,13 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
             }
             return Ok(());
         }
+    }
+    let busy = format!("The agent browser started but did not open its control port {CDP_PORT}. Another program may be using that port.");
+    if cdp_get("/json/version").is_some() {
         stop_running();
+        if cdp_get("/json/version").is_some() {
+            return Err(busy);
+        }
     }
     let chrome = chrome_app().ok_or("No Chromium based browser found (Brave, Chrome, Edge, Chromium, Vivaldi, Opera or Arc). Safari and Firefox can't be driven. Install one of those to use the agent browser.")?;
     let profile = profile_dir(app)?;
@@ -307,17 +365,27 @@ pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
         .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|e| format!("Couldn't start the agent browser ({e})"))?;
-    crate::children::track(child.id());
-    std::thread::spawn(move || { let _ = child.wait(); });
+    let pid = child.id();
+    crate::children::track(pid);
+    std::thread::spawn(move || {
+        let _ = child.wait();
+        let mut owned = owned();
+        if owned.as_ref().is_some_and(|o| o.pid == pid) {
+            owned.take();
+        }
+    });
     for _ in 0..40 {
-        if is_up() {
-            return Ok(());
+        if let Some(path) = version_path() {
+            if listens(pid) {
+                *owned() = Some(Owned { pid, path, headless: !front });
+                return Ok(());
+            }
+            break;
         }
         std::thread::sleep(Duration::from_millis(250));
     }
-    Err(format!(
-        "The agent browser started but did not open its control port {CDP_PORT}. Another program may be using that port."
-    ))
+    crate::children::stop(pid);
+    Err(busy)
 }
 
 fn node_bin() -> Option<PathBuf> {
@@ -446,6 +514,13 @@ fn local_media_path(raw: &str, base: Option<&str>, media: Option<PathBuf>) -> Op
 #[cfg(test)]
 mod media_tests {
     use super::*;
+
+    #[test]
+    fn control_port_listeners_are_read_with_their_user() {
+        let table = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 0100007F:2475 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 41\n   1: 00000000:2475 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 42\n   2: 0100007F:2475 0100007F:C350 01 00000000:00000000 00:00000000 00000000  1002        0 43\n";
+        assert_eq!(listener_users(table, 9333), vec![1000]);
+        assert!(listener_users(table, 9334).is_empty());
+    }
 
     #[test]
     fn local_previews_stay_in_the_chat_or_media_folder() {
