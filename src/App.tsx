@@ -3498,7 +3498,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     summary,
   });
   const compactChat = async () => {
-    if (!active) return;
+    if (!active) return setInfo("Nothing to compact yet.");
     const id = active.id;
     if (activeStreaming || recovering.includes(id) || abortsRef.current[id]) {
       setConvInfo(id, "Run /compact after this turn finishes.");
@@ -3533,7 +3533,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       cmd: "/delete",
       desc: "Delete this chat",
       run: async () => {
-        if (active && (await confirmDialog(`Delete "${active.title}"? This can't be undone.`))) deleteConversation(active.id);
+        if (!active) return setInfo("Nothing to delete yet.");
+        if (await confirmDialog(`Delete "${active.title}"? This can't be undone.`)) deleteConversation(active.id);
       },
     },
     { cmd: "/bridge", desc: "Start two chats with Codex leading and Claude reviewing", run: () => setInput("/bridge ") },
