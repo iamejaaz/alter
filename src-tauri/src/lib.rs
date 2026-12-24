@@ -4706,6 +4706,8 @@ pub fn run() {
             app_version_info,
             agent_browser::media_allow,
             agent_browser::media_reveal,
+            agent_browser::media_size,
+            agent_browser::media_clear,
             project_diff::project_diff,
             project_terminal::terminal_start,
             project_terminal::terminal_io,

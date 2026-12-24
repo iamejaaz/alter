@@ -1,6 +1,7 @@
 import { checkRelease } from "../lib/release";
 import PanelClose from "./PanelClose";
 import TextSize from "./TextSize";
+import BrowserFiles from "./BrowserFiles";
 import CopyButton from "./CopyButton";
 import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -1120,6 +1121,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                     </div>
                   }
                 />
+                <BrowserFiles />
                 {(reviewOn || supportOn) && (
                   <Row
                     title="Working folder for browser agents"

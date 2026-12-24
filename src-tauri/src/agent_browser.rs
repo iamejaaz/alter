@@ -206,6 +206,45 @@ fn only_old_page_records_are_deleted() {
     assert_eq!(left, ["page-2026-01-02T03-04-05-678Z.png", "page-2026-01-09T03-04-05-678Z.yml", "page-notes.yml", "report.pdf"]);
 }
 
+fn folder_size(dir: &std::path::Path) -> u64 {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| Some((e.path(), e.metadata().ok()?)))
+        .map(|(path, meta)| if meta.is_dir() { folder_size(&path) } else { meta.len() })
+        .sum()
+}
+
+fn clear_folder(dir: &std::path::Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)?.flatten() {
+        if entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(entry.path())?;
+        } else {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn media_size(app: tauri::AppHandle) -> Result<u64, String> {
+    Ok(folder_size(&media_dir(&app)?))
+}
+
+#[tauri::command(async)]
+pub fn media_clear(app: tauri::AppHandle) -> Result<(), String> {
+    clear_folder(&media_dir(&app)?).map_err(|e| format!("Some files could not be deleted: {e}"))
+}
+
+#[test]
+fn clearing_saved_files_keeps_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    std::fs::write(dir.path().join("a.png"), b"abc").unwrap();
+    std::fs::write(dir.path().join("sub/b.pdf"), b"de").unwrap();
+    assert_eq!(folder_size(dir.path()), 5);
+    clear_folder(dir.path()).unwrap();
+    assert!(dir.path().is_dir());
+    assert_eq!(folder_size(dir.path()), 0);
+}
+
 pub fn cdp_get(path: &str) -> Option<String> {
     cdp_request("GET", path)
 }
