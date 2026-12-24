@@ -633,6 +633,18 @@ fn spawn_browser_agent(cmd: std::process::Command) -> std::io::Result<std::proce
     Ok(child)
 }
 
+fn spawn_with_prompt(mut cmd: std::process::Command, prompt: String) -> std::io::Result<std::process::Child> {
+    cmd.stdin(std::process::Stdio::piped());
+    let mut child = spawn_browser_agent(cmd)?;
+    if let Some(mut stdin) = child.stdin.take() {
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let _ = stdin.write_all(prompt.as_bytes());
+        });
+    }
+    Ok(child)
+}
+
 fn wrap_up(session_id: &str, model: Option<&str>, running: &Mutex<std::collections::HashMap<String, u32>>, run_id: &str) -> Result<String, String> {
     let mut cmd = crate::agent_cmd(crate::local_cli::claude_bin());
     cmd.arg("-p")
@@ -731,8 +743,7 @@ fn spawn_agent_run(
     };
     let full = format!("{}{}", if system.is_empty() { prompt } else { format!("{system}\n\n{prompt}") }, alter_skills_index());
     let mut cmd = crate::agent_cmd(crate::local_cli::claude_bin());
-    cmd.arg("-p")
-        .arg(&full);
+    cmd.arg("-p");
     if let Some(sid) = &session_id {
         cmd.arg("--session-id").arg(sid);
     }
@@ -791,7 +802,7 @@ fn spawn_agent_run(
     }
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     std::thread::spawn(move || {
-        let mut child = match spawn_browser_agent(cmd) {
+        let mut child = match spawn_with_prompt(cmd, full) {
             Ok(c) => c,
             Err(e) => {
                 finish_progress(&progress, &run_id, None, Some(format!("can't run claude: {e}")));
@@ -1109,7 +1120,7 @@ async fn run_completion(
             _ => prompt.to_string(),
         };
         let mut cmd = crate::agent_cmd(crate::local_cli::claude_bin());
-        cmd.arg("-p").arg(&full);
+        cmd.arg("-p");
         if !conn.model.is_empty() && conn.model != "claude-code" {
             cmd.arg("--model").arg(&conn.model);
         }
@@ -1128,7 +1139,7 @@ async fn run_completion(
         // (claude + any tool subprocess), and register the pid for /cancel.
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
-        let child = spawn_browser_agent(cmd).map_err(|e| e.to_string())?;
+        let child = spawn_with_prompt(cmd, full).map_err(|e| e.to_string())?;
         if let Some((map, id)) = reg {
             map.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), child.id());
         }
@@ -1171,16 +1182,15 @@ async fn run_completion(
         if !conn.model.is_empty() && conn.model != "codex" {
             cmd.arg("-m").arg(&conn.model);
         }
-        cmd.arg(&full);
+        cmd.arg("-");
         cmd.env("CODEX_HOME", &home);
         let dir = if agent { agent_workdir() } else { home.join("empty").to_string_lossy().into_owned() };
         if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
             cmd.current_dir(&dir);
         }
-        cmd.stdin(std::process::Stdio::null());
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
-        let child = spawn_browser_agent(cmd).map_err(|e| e.to_string())?;
+        let child = spawn_with_prompt(cmd, full).map_err(|e| e.to_string())?;
         if let Some((map, id)) = reg {
             map.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), child.id());
         }
@@ -2626,7 +2636,7 @@ fn spawn_codex_run(
     if !conn.model.is_empty() && conn.model != "codex" {
         cmd.arg("-m").arg(&conn.model);
     }
-    cmd.arg(&full);
+    cmd.arg("-");
     cmd.env("CODEX_HOME", &home);
     if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
         cmd.current_dir(&dir);
@@ -2634,9 +2644,9 @@ fn spawn_codex_run(
     if !repro_root.is_empty() {
         cmd.env("ALTER_REPRO_ROOT", &repro_root);
     }
-    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     std::thread::spawn(move || {
-        let mut child = match spawn_browser_agent(cmd) {
+        let mut child = match spawn_with_prompt(cmd, full) {
             Ok(c) => c,
             Err(e) => {
                 finish_progress(&progress, &run_id, None, Some(format!("can't run codex: {e}")));
