@@ -7,6 +7,7 @@ import Markdown from "./Markdown";
 type Answer = Record<string, unknown>;
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+const fileChanges = (ask: ToolAsk) => (Array.isArray(ask.input.changes) ? ask.input.changes as { path: string; kind: string; diff: string }[] : []);
 
 function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean; caption?: string } {
   const i = ask.input;
@@ -16,8 +17,16 @@ function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean;
     case "Edit":
     case "MultiEdit":
     case "Write":
-    case "NotebookEdit":
-      return { title: ask.tool === "Write" ? "Write this file?" : "Edit this file?", detail: str(i.file_path) || str(i.notebook_path), mono: true };
+    case "NotebookEdit": {
+      const changes = fileChanges(ask);
+      if (changes.length > 1) {
+        const count = (kind: string) => changes.filter((c) => c.kind === kind).length;
+        const parts = [count("add") && `${count("add")} new`, count("delete") && `${count("delete")} deleted`].filter(Boolean).join(", ");
+        return { title: `Change ${changes.length} files?${parts ? ` ${parts}` : ""}`, detail: "", mono: true };
+      }
+      const kind = changes[0]?.kind;
+      return { title: kind === "delete" ? "Delete this file?" : kind === "add" ? "Create this file?" : ask.tool === "Write" ? "Write this file?" : "Edit this file?", detail: str(i.file_path) || str(i.notebook_path), mono: true };
+    }
     case "WebFetch":
       return { title: "Fetch this page?", detail: str(i.url), mono: true };
     case "WebSearch":
@@ -31,7 +40,7 @@ function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean;
   }
 }
 
-type Line = { sign: " " | "-" | "+"; text: string };
+type Line = { sign: " " | "-" | "+"; text: string; file?: boolean };
 
 const MAX_DIFF_STEPS = 1000;
 
@@ -119,8 +128,11 @@ function changeLines({ kind, diff }: { kind: string; diff: string }): Line[] {
 function editDiff(ask: ToolAsk): Line[] | null {
   const i = ask.input;
   if (Array.isArray(i.changes)) {
-    const changes = (i.changes as { path: string; kind: string; diff: string }[]).filter((c) => c.diff);
-    return changes.flatMap((c) => [...(changes.length > 1 ? [{ sign: " " as const, text: c.path }] : []), ...changeLines(c)]);
+    const changes = fileChanges(ask);
+    return changes.flatMap((c) => [
+      ...(changes.length > 1 ? [{ sign: " " as const, text: c.path + (c.kind === "add" ? " (new)" : c.kind === "delete" ? " (deleted)" : ""), file: true }] : []),
+      ...(c.diff ? changeLines(c) : []),
+    ]);
   }
   if (ask.tool === "Edit") return diffLines(str(i.old_string), str(i.new_string));
   if (ask.tool === "MultiEdit" && Array.isArray(i.edits))
@@ -139,10 +151,10 @@ export function Diff({ lines }: { lines: Line[] }) {
         <div
           key={k}
           className={`whitespace-pre-wrap break-words px-2 ${
-            l.sign === "-" ? "bg-red-500/10 text-[var(--danger)]" : l.sign === "+" ? "bg-green-500/10 text-[var(--ok)]" : "text-[var(--txt-faint)]"
+            l.sign === "-" ? "bg-red-500/10 text-[var(--danger)]" : l.sign === "+" ? "bg-green-500/10 text-[var(--ok)]" : l.file ? "font-medium text-[var(--txt)]" : "text-[var(--txt-faint)]"
           }`}
         >
-          <span className="mr-2 select-none opacity-60">{l.sign}</span>
+          {!l.file && <span className="mr-2 select-none opacity-60">{l.sign}</span>}
           {l.text || " "}
         </div>
       ))}
@@ -263,7 +275,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
           <button
             key={k}
             className={plain}
-            title="Stops asking for this in this chat"
+            title={ask.engine === "codex" && s.type === "setMode" ? "Stops asking in this chat, also for new and deleted files" : "Stops asking for this in this chat"}
             onClick={() => onAnswer({ behavior: "allow", updatedInput: ask.input, updatedPermissions: [{ ...s, destination: "session" }] })}
           >
             {RULE_LABEL[str(s.type)]}
