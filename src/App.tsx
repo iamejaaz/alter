@@ -2331,6 +2331,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               keepFrom -= calls.length + Number(!content);
             }
           }
+          if (size > budget) {
+            const outputs = payload.map((m, i) => ({ i, length: m.role === "tool" && typeof m.content === "string" ? m.content.length : 0 }))
+              .sort((x, y) => y.length - x.length);
+            for (const { i, length } of outputs) {
+              if (size <= budget) break;
+              const keep = Math.max(2000, length - (size - budget));
+              if (keep >= length) continue;
+              const c = payload[i].content;
+              size -= length - keep;
+              payload[i] = { ...payload[i], content: c.slice(0, Math.floor(keep * 0.6)) + "\n[trimmed, read a smaller part]\n" + c.slice(-Math.floor(keep * 0.4)) };
+            }
+          }
           for (let attempt = 0; ; attempt++) {
             try {
               result = await streamChat(activeSettings, payload, writePartial, streamController.signal, useTools, convId);
