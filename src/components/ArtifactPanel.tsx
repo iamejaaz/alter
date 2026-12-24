@@ -58,7 +58,7 @@ export default function ArtifactPanel({ artifact, onClose }: { artifact: Artifac
         {view === "preview" ? (
           error ? <p role="alert" className="p-6 text-center text-sm text-red-700">{error}</p> : src && <iframe
             title="artifact"
-            sandbox="allow-scripts"
+            sandbox="allow-scripts allow-forms"
             src={src}
             className="h-full w-full border-0 bg-white"
           />

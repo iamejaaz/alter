@@ -2,7 +2,7 @@ use std::sync::Mutex;
 use tauri::http::{header, Request, Response, StatusCode};
 
 pub const SCHEME: &str = "alter-preview";
-const POLICY: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'";
+const POLICY: &str = "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'";
 const START: &str = "<!doctype html><script>Object.defineProperty(window, 'chrome', { value: undefined })</script>";
 
 static PAGE: Mutex<Option<(String, String)>> = Mutex::new(None);
@@ -39,5 +39,5 @@ fn serves_only_the_open_preview_in_a_sandbox() {
     let page = get(&second);
     assert_eq!(page.body(), format!("{START}<p>Two</p>").as_bytes());
     let policy = page.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
-    assert!(policy.starts_with("sandbox allow-scripts;") && policy.contains("connect-src 'none'") && !policy.contains("allow-same-origin"));
+    assert!(policy.starts_with("sandbox allow-scripts allow-forms;") && policy.contains("connect-src 'none'") && policy.contains("form-action 'none'") && !policy.contains("allow-same-origin"));
 }
