@@ -1298,6 +1298,21 @@ mod bridge_file_tests {
     }
 
     #[test]
+    fn signed_requests_match_the_token_and_are_accepted_once() {
+        assert_eq!(hmac_hex("Jefe", &["what do ya want for nothing?"]), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+        let (time, old, nonce) = (now.to_string(), (now - 120_000).to_string(), gen_token());
+        let sign = hmac_hex("token", &["POST", "/cancel", &nonce, &time, "{}"]);
+        assert!(!signed_request("other", "POST", "/cancel", &nonce, &time, "{}", &sign));
+        assert!(!signed_request("token", "POST", "/cancel", &nonce, &time, "{\"runId\":\"x\"}", &sign));
+        assert!(signed_request("token", "POST", "/cancel", &nonce, &time, "{}", &sign));
+        assert!(!signed_request("token", "POST", "/cancel", &nonce, &time, "{}", &sign));
+        let nonce = gen_token();
+        let sign = hmac_hex("token", &["GET", "/runs", &nonce, &old, ""]);
+        assert!(!signed_request("token", "GET", "/runs", &nonce, &old, "", &sign));
+    }
+
+    #[test]
     fn private_files_never_overwrite_existing_files_or_follow_symlinks() {
         let path = std::env::temp_dir().join(format!("alter-private-test-{}", gen_token()));
         let link = path.with_extension("link");
@@ -1353,17 +1368,23 @@ fn serve(mut req: tiny_http::Request, app: AppHandle) {
         return;
     }
 
-    let auth = req
-        .headers()
-        .iter()
-        .find(|h| h.field.equiv("Authorization"))
-        .map(|h| h.value.as_str().to_string())
-        .unwrap_or_default();
+    let header = |name: &'static str| {
+        req.headers()
+            .iter()
+            .find(|h| h.field.equiv(name))
+            .map(|h| h.value.as_str().to_string())
+            .unwrap_or_default()
+    };
+    let auth = header("Authorization");
+    let nonce = header("X-Alter-Nonce");
+    let time = header("X-Alter-Time");
+    let sign = header("X-Alter-Sign");
     let expected = app
         .try_state::<BridgeState>()
         .map(|s| s.token.lock().unwrap_or_else(|e| e.into_inner()).clone())
         .unwrap_or_default();
-    if expected.is_empty() || auth != format!("Bearer {expected}") {
+    let bearer = !expected.is_empty() && auth == format!("Bearer {expected}");
+    if !bearer && (expected.is_empty() || sign.is_empty()) {
         let _ = req.respond(json_response(401, "{\"error\":\"unauthorized\"}".into()));
         return;
     }
@@ -1376,8 +1397,46 @@ fn serve(mut req: tiny_http::Request, app: AppHandle) {
         b
     };
 
+    if !bearer && !signed_request(&expected, method.as_str(), &url, &nonce, &time, &body, &sign) {
+        let _ = req.respond(json_response(401, "{\"error\":\"unauthorized\"}".into()));
+        return;
+    }
+
     let response = handle(&app, &method, &path, &body);
-    let _ = req.respond(json_response(response.0, response.1));
+    let proof = (!bearer).then(|| hmac_hex(&expected, &[&nonce, &response.0.to_string(), &response.1]));
+    let mut out = json_response(response.0, response.1);
+    if let Some(h) = proof.and_then(|p| tiny_http::Header::from_bytes("X-Alter-Proof".as_bytes(), p.as_bytes()).ok()) {
+        out.add_header(h);
+    }
+    let _ = req.respond(out);
+}
+
+fn hmac_hex(key: &str, parts: &[&str]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut block = [0u8; 64];
+    let raw = key.as_bytes();
+    if raw.len() > 64 {
+        block[..32].copy_from_slice(&Sha256::digest(raw));
+    } else {
+        block[..raw.len()].copy_from_slice(raw);
+    }
+    let inner = Sha256::new().chain_update(block.map(|b| b ^ 0x36)).chain_update(parts.join("\n").as_bytes()).finalize();
+    let outer = Sha256::new().chain_update(block.map(|b| b ^ 0x5c)).chain_update(inner).finalize();
+    outer.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn signed_request(token: &str, method: &str, url: &str, nonce: &str, time: &str, body: &str, sign: &str) -> bool {
+    static SEEN: std::sync::OnceLock<Mutex<std::collections::HashMap<String, std::time::Instant>>> = std::sync::OnceLock::new();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i128).unwrap_or(0);
+    let fresh = time.parse::<i128>().map(|t| (now - t).abs() < 60_000).unwrap_or(false);
+    let want = hmac_hex(token, &[method, url, nonce, time, body]);
+    let same = want.len() == sign.len() && want.bytes().zip(sign.bytes()).fold(0u8, |d, (a, b)| d | (a ^ b)) == 0;
+    if !fresh || !same || nonce.len() < 16 || nonce.len() > 64 {
+        return false;
+    }
+    let mut seen = SEEN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    seen.retain(|_, at| at.elapsed() < std::time::Duration::from_secs(120));
+    seen.insert(nonce.to_string(), std::time::Instant::now()).is_none()
 }
 
 // One line of what a tool actually returned, so the feed shows execution and not

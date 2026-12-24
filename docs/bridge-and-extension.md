@@ -47,7 +47,7 @@ After pulling new extension code: reload it on the extensions page, then refresh
 
 | Field | Stored as | What it does |
 | --- | --- | --- |
-| Pairing token | `token` | Sent as bearer on every bridge call |
+| Pairing token | `token` | Never sent. Every bridge call is signed with it, and the extension accepts an answer only when the app signs it with the same token |
 | Model per action (PR review, grammar, support, page summary) | `models` | Connection id per action. Stale ids are repaired to the Claude Code connection on load |
 | Claude Code model | `claudeModel` | Opus, Sonnet or Haiku for the Claude Code actions |
 | Helpdesk site | `helpdeskSite` | Your own helpdesk origin. `support.frappe.io` is built in. A custom origin registers the support panel on it after you grant the site permission |
