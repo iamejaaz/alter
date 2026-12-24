@@ -33,8 +33,11 @@ function runLabel(c: Conversation) {
 
 function statusOf(c: Conversation, running: boolean): "running" | "failed" | "stopped" | "completed" {
   if (running) return "running";
-  if (c.messages.filter((m) => m.role === "user" && !m.hidden).pop()?.failed) return "failed";
+  const asked = c.messages.map((m) => m.role === "user" && !m.hidden).lastIndexOf(true);
+  if (c.messages[asked]?.failed) return "failed";
   if (c.messages[c.messages.length - 1]?.stopped) return "stopped";
+  const reply = c.messages.slice(asked + 1);
+  if (reply.some((m) => m.role === "tool") && !reply.some((m) => m.role === "assistant" && (m.content || "").trim())) return "stopped";
   const answered = c.messages.some((m) => m.role === "assistant" && (m.content || "").trim());
   return answered ? "completed" : "failed";
 }
