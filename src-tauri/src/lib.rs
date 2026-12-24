@@ -107,7 +107,7 @@ pub(crate) fn kill_tree(pid: u32) {
         }
     }
     #[cfg(windows)]
-    let _ = std::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).status();
+    let _ = own_group(std::process::Command::new("taskkill")).args(["/PID", &pid.to_string(), "/T", "/F"]).status();
 }
 
 pub(crate) async fn stop_group(child: &mut tokio::process::Child) {
@@ -115,7 +115,7 @@ pub(crate) async fn stop_group(child: &mut tokio::process::Child) {
         #[cfg(unix)]
         kill_tree(pid);
         #[cfg(windows)]
-        let _ = tokio::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).status().await;
+        let _ = tokio::process::Command::from(own_group(std::process::Command::new("taskkill"))).args(["/PID", &pid.to_string(), "/T", "/F"]).status().await;
     }
     let _ = child.kill().await;
 }

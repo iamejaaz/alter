@@ -2355,7 +2355,7 @@ fn kill_group(pid: u32) {
     std::thread::spawn(move || crate::children::stop(pid));
     #[cfg(not(unix))]
     {
-        let _ = std::process::Command::new("taskkill")
+        let _ = crate::own_group(std::process::Command::new("taskkill"))
             .args(["/PID", &pid.to_string(), "/T", "/F"])
             .output();
     }
