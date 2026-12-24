@@ -129,6 +129,7 @@ const assert = require("node:assert/strict");
       assert.ok(await paste.evaluate(el => el === document.activeElement));
     }
     await button("Cancel").click();
+    await question.getByRole("button", { name: "Discard", exact: true }).click();
     await dialog.waitFor({ state: "hidden" });
     await page.keyboard.press("Meta+n");
     await composer.waitFor();
