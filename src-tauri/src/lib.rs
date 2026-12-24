@@ -333,6 +333,29 @@ fn push_words(out: &mut String, text: &str) {
     }
 }
 
+fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let mut rest = tag.split_once(char::is_whitespace)?.1;
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
+        let (key, after) = rest.split_at(rest.find(|c: char| c.is_whitespace() || "=>".contains(c))?);
+        let Some(value) = after.trim_start().strip_prefix('=').map(str::trim_start) else {
+            if key.is_empty() {
+                return None;
+            }
+            rest = after;
+            continue;
+        };
+        let (value, next) = match value.chars().next()? {
+            quote @ ('"' | '\'') => value[1..].split_once(quote)?,
+            _ => value.split_at(value.find(|c: char| c.is_whitespace() || c == '>')?),
+        };
+        if key.eq_ignore_ascii_case(name) {
+            return Some(value);
+        }
+        rest = next;
+    }
+}
+
 pub(crate) fn html_to_text(html: &str, address: &str) -> String {
     let address = reqwest::Url::parse(address).ok();
     let lower = html.to_ascii_lowercase();
@@ -381,9 +404,8 @@ pub(crate) fn html_to_text(html: &str, address: &str) -> String {
                 out.push(' ');
             }
             "a" => {
-                let href = [('"', "href=\""), ('\'', "href='")].into_iter().find_map(|(quote, open)| slice_between(tag, open, &quote.to_string())).unwrap_or_default();
-                let href = decode_entities(href);
-                let target = address.as_ref().and_then(|page| page.join(&href).ok()).filter(|to| menus == 0 && !href.starts_with('#') && ["http", "https"].contains(&to.scheme()));
+                let href = decode_entities(attribute(tag, "href").unwrap_or_default());
+                let target = address.as_ref().and_then(|page| page.join(&href).ok()).filter(|to| menus == 0 && !href.is_empty() && !href.starts_with('#') && ["http", "https"].contains(&to.scheme()));
                 link = target.map(|to| (out.len(), to.to_string()));
             }
             "/a" => {
@@ -416,8 +438,8 @@ fn page_text_keeps_structure_code_and_links() {
         and <a href="#top">top</a>.<br>R&amp;D &amp;lt; 5</p><script>let x = '中'</script><pre><code>def f(x):
     if x &lt; 3:
         <span>return</span> 1
-</code></pre><ul><li></li><li><p>one</p></li><li>two</li></ul><p>1 < 2 日本語"##;
-    assert_eq!(html_to_text(html, "https://example.com/guide"), "API\n## İstanbul भारत\nSee auth (https://example.com/docs/auth?a=1&b=2) and top.\nR&D &lt; 5\ndef f(x):\n    if x < 3:\n        return 1\n- one\n- two\n1 < 2 日本語");
+</code></pre><ul><li></li><li><p>one</p></li><li>two</li></ul><p><A class=menu data-href="/no" HREF=/intro>Intro</A> <a name=x>here</a></p><p>1 < 2 日本語"##;
+    assert_eq!(html_to_text(html, "https://example.com/guide"), "API\n## İstanbul भारत\nSee auth (https://example.com/docs/auth?a=1&b=2) and top.\nR&D &lt; 5\ndef f(x):\n    if x < 3:\n        return 1\n- one\n- two\nIntro (https://example.com/intro) here\n1 < 2 日本語");
 }
 
 use std::collections::HashSet;
