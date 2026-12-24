@@ -374,7 +374,7 @@ async function fixPr() {
   });
   session.transcript.push({ q: "Fix this PR", a });
   session.fixPrepared = /Commit:\s*`?[0-9a-f]{7,40}/i.test(a || "");
-  renderFooter();
+  if (!document.getElementById("alter-cards")) renderFooter();
 }
 
 async function pushPrFix() {
@@ -395,7 +395,7 @@ async function pushPrFix() {
   });
   session.transcript.push({ q: "Push to PR", a });
   session.fixPrepared = !a;
-  renderFooter();
+  if (!document.getElementById("alter-cards")) renderFooter();
 }
 
 async function verifyOnBench() {
