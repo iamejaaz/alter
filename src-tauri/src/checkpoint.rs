@@ -52,6 +52,7 @@ impl Snapshot {
         }
         let root = cwd.canonicalize().map_err(|e| e.to_string())?;
         let out = crate::worktree::command(&root)
+            .args(crate::worktree::NO_HOOKS)
             .args(["ls-files", "--cached", "-z", "--", "."])
             .output()
             .map_err(|e| e.to_string())?;
@@ -134,6 +135,8 @@ impl Snapshot {
         crate::worktree::git(
             &self.root,
             &[
+                crate::worktree::NO_HOOKS[0],
+                crate::worktree::NO_HOOKS[1],
                 "--literal-pathspecs",
                 "ls-files",
                 "--error-unmatch",

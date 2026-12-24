@@ -1,6 +1,8 @@
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+pub(super) const NO_HOOKS: [&str; 2] = ["-c", "core.hooksPath=/dev/null"];
+
 pub(super) fn command(cwd: &Path) -> Command {
     let mut command = crate::own_group(Command::new("git"));
     command
