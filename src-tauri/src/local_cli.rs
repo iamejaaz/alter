@@ -316,19 +316,48 @@ pub fn apply_profile(cmd: &mut Command, alter_profile: bool, api_key: &str) -> R
     Ok(())
 }
 
-fn link(from: &std::path::Path, to: &std::path::Path) {
-    if to.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) && !to.exists() {
-        let _ = std::fs::remove_file(to);
+fn remove_dangling(path: &std::path::Path) {
+    if path.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) && !path.exists() {
+        let _ = std::fs::remove_file(path);
         #[cfg(windows)]
-        let _ = std::fs::remove_dir(to);
+        let _ = std::fs::remove_dir(path);
     }
-    #[cfg(windows)]
-    if from.is_file() && to.symlink_metadata().is_ok_and(|m| m.is_file()) {
-        let changed = |path: &std::path::Path| path.metadata().and_then(|m| m.modified()).ok();
-        if changed(from) > changed(to) {
-            let _ = std::fs::copy(from, to);
-        }
+}
+
+#[cfg(any(windows, test))]
+fn sync_copy(from: &std::path::Path, to: &std::path::Path) {
+    use sha2::{Digest, Sha256};
+    let hash = |bytes: &[u8]| format!("{:x}", Sha256::digest(bytes));
+    let mut record = to.as_os_str().to_owned();
+    record.push(".alter-copy");
+    let copied = std::fs::read_to_string(&record).ok();
+    let current = match std::fs::read(to) {
+        Ok(bytes) => Some(hash(&bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => return,
+    };
+    if current.is_some() && current != copied {
         return;
+    }
+    match std::fs::read(from) {
+        Ok(bytes) if current.as_ref() != Some(&hash(&bytes)) => {
+            if std::fs::write(to, &bytes).is_ok() {
+                let _ = std::fs::write(record, hash(&bytes));
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && copied.is_some() => {
+            let _ = std::fs::remove_file(to);
+            let _ = std::fs::remove_file(record);
+        }
+        _ => {}
+    }
+}
+
+fn link(from: &std::path::Path, to: &std::path::Path) {
+    remove_dangling(to);
+    #[cfg(windows)]
+    if !from.is_dir() && to.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        return sync_copy(from, to);
     }
     if !from.exists() || to.symlink_metadata().is_ok() {
         return;
@@ -344,7 +373,7 @@ fn link_without_privilege(from: &std::path::Path, to: &std::path::Path) {
     use std::os::windows::process::CommandExt;
     if !from.is_dir() {
         if std::os::windows::fs::symlink_file(from, to).is_err() {
-            let _ = std::fs::copy(from, to);
+            sync_copy(from, to);
         }
     } else if std::os::windows::fs::symlink_dir(from, to).is_err() {
         let mut cmd = crate::own_group(Command::new("cmd"));
@@ -360,10 +389,7 @@ fn share_setup(user: &std::path::Path, profile: &std::path::Path) {
     let skills = profile.join("skills");
     let _ = std::fs::create_dir_all(&skills);
     for entry in std::fs::read_dir(&skills).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if path.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) && !path.exists() {
-            let _ = std::fs::remove_file(path);
-        }
+        remove_dangling(&entry.path());
     }
     for entry in std::fs::read_dir(user.join("skills")).into_iter().flatten().flatten() {
         link(&entry.path(), &skills.join(entry.file_name()));
@@ -386,6 +412,34 @@ fn profile_sees_the_users_skills_and_rules() {
     std::fs::remove_dir_all(user.path().join("skills/review")).unwrap();
     share_setup(user.path(), profile.path());
     assert!(profile.path().join("skills/review").symlink_metadata().is_err());
+}
+
+#[test]
+fn a_copied_file_follows_its_source_until_it_is_edited() {
+    let dir = tempfile::tempdir().unwrap();
+    let (from, to) = (dir.path().join("source.md"), dir.path().join("CLAUDE.md"));
+    let text = || std::fs::read_to_string(&to).ok();
+    std::fs::write(&from, "one").unwrap();
+    sync_copy(&from, &to);
+    assert_eq!(text().as_deref(), Some("one"));
+    std::fs::write(&from, "two").unwrap();
+    sync_copy(&from, &to);
+    assert_eq!(text().as_deref(), Some("two"));
+    std::fs::remove_file(&from).unwrap();
+    sync_copy(&from, &to);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    std::fs::write(&to, "own").unwrap();
+    std::fs::write(&from, "three").unwrap();
+    sync_copy(&from, &to);
+    assert_eq!(text().as_deref(), Some("own"));
+    std::fs::remove_file(&to).unwrap();
+    sync_copy(&from, &to);
+    std::fs::write(&to, "edited").unwrap();
+    std::fs::write(&from, "four").unwrap();
+    sync_copy(&from, &to);
+    std::fs::remove_file(&from).unwrap();
+    sync_copy(&from, &to);
+    assert_eq!(text().as_deref(), Some("edited"));
 }
 
 fn profile_binary(name: &str, alter_profile: bool) -> Option<PathBuf> {
