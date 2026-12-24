@@ -481,14 +481,6 @@ textarea.composer-text {
 .browser-pane {
   container-type: inline-size;
 }
-.artifact-pane {
-  container-type: inline-size;
-}
-@container (max-width: 22rem) {
-  .artifact-title {
-    display: none;
-  }
-}
 
 .chat-flow {
   max-width: var(--chat-width);

@@ -35,9 +35,9 @@ export default function ArtifactPanel({ artifact, onClose }: { artifact: Artifac
   }, [html]);
 
   return (
-    <ResizablePane name="artifact" className="artifact-pane flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
+    <ResizablePane name="artifact" className="flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
       <div className="flex items-center gap-1 h-[var(--header-height)] px-2 shrink-0 border-b border-[var(--bd-soft)]">
-        <span className="artifact-title ml-2 min-w-0 flex-1 truncate text-sm font-medium text-[var(--txt)]" title={title}>{title}</span>
+        <span className="ml-2 min-w-0 flex-1 truncate text-sm font-medium text-[var(--txt)]" title={title}>{title}</span>
         <div className="mr-auto flex rounded-lg bg-[var(--panel)] p-0.5">
           {(["preview", "code"] as const).map((v) => (
             <button
