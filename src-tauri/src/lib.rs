@@ -154,6 +154,9 @@ pub(crate) async fn output_within(mut child: tokio::process::Child, seconds: u64
     Some(status?.map(|status| std::process::Output { status, stdout, stderr }))
 }
 
+#[cfg(not(target_os = "macos"))]
+pub const SHOW_REQUEST: &str = "show.request";
+
 pub fn data_dir() -> std::path::PathBuf {
     let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
     #[cfg(target_os = "macos")]
@@ -1511,7 +1514,11 @@ struct FrappeCreds {
 }
 
 #[tauri::command]
-fn import_frappe_credentials(profile: Option<String>) -> Result<FrappeCreds, String> {
+async fn import_frappe_credentials(profile: Option<String>) -> Result<FrappeCreds, String> {
+    tauri::async_runtime::spawn_blocking(move || frappe_credentials(profile)).await.map_err(|e| e.to_string())?
+}
+
+fn frappe_credentials(profile: Option<String>) -> Result<FrappeCreds, String> {
     use std::process::Command;
 
     let base = std::env::var("XDG_CONFIG_HOME")
@@ -4318,6 +4325,22 @@ pub fn run() {
                     let _ = w.show();
                 }
             }
+            #[cfg(not(target_os = "macos"))]
+            let relaunched = app.handle().clone();
+            #[cfg(not(target_os = "macos"))]
+            tauri::async_runtime::spawn(async move {
+                let request = data_dir().join(SHOW_REQUEST);
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    if std::fs::remove_file(&request).is_ok() {
+                        if let Some(w) = relaunched.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.unminimize();
+                            let _ = w.set_focus();
+                        }
+                    }
+                }
+            });
             if let Ok(dir) = app.path().app_data_dir() {
                 let _ = std::fs::create_dir_all(&dir);
                 let scheduler = app.handle().clone();

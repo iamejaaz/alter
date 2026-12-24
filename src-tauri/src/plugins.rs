@@ -51,6 +51,14 @@ fn allowed(source: &str) -> bool {
     source.starts_with("https://") || source.starts_with("git@") || source.starts_with("ssh://") || Path::new(source).is_absolute()
 }
 
+fn real_dir(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|meta| meta.is_dir())
+}
+
+fn source_file(root: &Path, name: &str) -> PathBuf {
+    root.join(format!(".{name}.source"))
+}
+
 fn copy(src: &Path, dst: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;
     for entry in std::fs::read_dir(src)?.flatten() {
@@ -72,7 +80,7 @@ fn owned(skill: &Path, plugin: &str) -> bool {
 fn sync(dir: &Path, name: &str, home: &Path) -> Result<(Vec<String>, Vec<String>), String> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(dir.join("skills")).into_iter().flatten().flatten() {
-        if entry.path().join("SKILL.md").is_file() {
+        if real_dir(&entry.path()) && entry.path().join("SKILL.md").symlink_metadata().is_ok_and(|meta| meta.is_file()) {
             found.push(entry.file_name().to_string_lossy().into_owned());
         }
     }
@@ -114,7 +122,9 @@ fn describe(dir: &Path, name: &str, home: &Path) -> Plugin {
         title: Some(field("name")).filter(|title| !title.is_empty()).unwrap_or_else(|| name.to_string()),
         description: field("description"),
         version: field("version"),
-        source: std::fs::read_to_string(dir.join(".alter-source")).unwrap_or_default().trim().to_string(),
+        source: dir.parent().and_then(|root| std::fs::read_to_string(source_file(root, name)).ok())
+            .or_else(|| Some(dir.join(".alter-source")).filter(|old| old.symlink_metadata().is_ok_and(|meta| meta.is_file())).and_then(|old| std::fs::read_to_string(old).ok()))
+            .unwrap_or_default().trim().to_string(),
         skills,
         skipped: Vec::new(),
     }
@@ -138,11 +148,11 @@ fn install(root: &Path, home: &Path, source: &str) -> Result<Plugin, String> {
         let _ = std::fs::remove_dir_all(&dir);
         git(root, &["clone", "--depth", "1", "--", source, &name])?;
     }
-    if !dir.join("skills").is_dir() {
+    if !real_dir(&dir.join("skills")) {
         let _ = std::fs::remove_dir_all(&dir);
         return Err("This repository has no skills folder, so it is not a plugin.".into());
     }
-    std::fs::write(dir.join(".alter-source"), source).map_err(|e| e.to_string())?;
+    std::fs::write(source_file(root, &name), source).map_err(|e| e.to_string())?;
     let (_, skipped) = sync(&dir, &name, home)?;
     Ok(Plugin { skipped, ..describe(&dir, &name, home) })
 }
@@ -154,6 +164,7 @@ fn remove(root: &Path, home: &Path, name: &str) -> Result<(), String> {
             std::fs::remove_dir_all(entry.path()).map_err(|e| e.to_string())?;
         }
     }
+    let _ = std::fs::remove_file(source_file(root, &name));
     match std::fs::remove_dir_all(root.join(&name)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
         _ => Ok(()),
@@ -174,7 +185,7 @@ pub async fn plugin_remove(name: String) -> Result<(), String> {
 pub fn plugin_list() -> Vec<Plugin> {
     let Ok(home) = skills_home() else { return Vec::new() };
     let mut list: Vec<Plugin> = std::fs::read_dir(root()).into_iter().flatten().flatten()
-        .filter(|entry| entry.path().join("skills").is_dir())
+        .filter(|entry| real_dir(&entry.path().join("skills")))
         .map(|entry| describe(&entry.path(), &entry.file_name().to_string_lossy(), &home))
         .collect();
     list.sort_by(|a, b| a.title.cmp(&b.title));
@@ -225,6 +236,38 @@ mod tests {
         remove(&root, &home, "example-plugin").unwrap();
         assert!(!home.join("three").exists() && !root.join("example-plugin").exists());
         assert_eq!(std::fs::read_to_string(home.join("two/SKILL.md")).unwrap(), "mine");
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+    #[cfg(unix)]
+    #[test]
+    fn links_in_a_plugin_are_not_followed() {
+        let base = std::env::temp_dir().join(format!("alter-plugin-link-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (repo, root, home) = (base.join("linked"), base.join("plugins"), base.join("skills"));
+        std::fs::create_dir_all(repo.join("skills/real")).unwrap();
+        std::fs::create_dir_all(base.join("outside")).unwrap();
+        std::fs::write(repo.join("skills/real/SKILL.md"), "real").unwrap();
+        std::fs::write(base.join("outside/SKILL.md"), "private").unwrap();
+        std::fs::write(base.join("kept.txt"), "kept").unwrap();
+        std::os::unix::fs::symlink("../../outside", repo.join("skills/away")).unwrap();
+        std::os::unix::fs::symlink("../../kept.txt", repo.join(".alter-source")).unwrap();
+        git(&repo, &["init", "-q"]).unwrap();
+        git(&repo, &["add", "."]).unwrap();
+        git(&repo, &["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "one"]).unwrap();
+
+        let plugin = install(&root, &home, repo.to_str().unwrap()).unwrap();
+        assert_eq!(plugin.skills, ["real"]);
+        assert_eq!(plugin.source, repo.to_str().unwrap());
+        assert!(!home.join("away").exists());
+        assert_eq!(std::fs::read_to_string(base.join("kept.txt")).unwrap(), "kept");
+        remove(&root, &home, "linked").unwrap();
+        assert!(!source_file(&root, "linked").exists());
+
+        std::fs::remove_dir_all(repo.join("skills")).unwrap();
+        std::os::unix::fs::symlink("../outside", repo.join("skills")).unwrap();
+        git(&repo, &["add", "-A"]).unwrap();
+        git(&repo, &["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "two"]).unwrap();
+        assert!(install(&root, &home, repo.to_str().unwrap()).is_err());
         std::fs::remove_dir_all(&base).unwrap();
     }
     #[test]

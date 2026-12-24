@@ -7,7 +7,11 @@ fn home() -> PathBuf {
 
 fn shell_path() -> Option<String> {
     let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/zsh".into());
-    let mut child = Command::new(&shell)
+    printed_path(&mut Command::new(&shell))
+}
+
+fn printed_path(shell: &mut Command) -> Option<String> {
+    let mut child = shell
         .args(["-ilc", "printf '__ALTER_PATH__%s__ALTER_PATH__' \"$PATH\""])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -15,23 +19,39 @@ fn shell_path() -> Option<String> {
         .spawn()
         .ok()?;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(50)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
+    let mut pipe = child.stdout.take()?;
+    let (found, path) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        use std::io::Read;
+        let (mut out, mut chunk) = (Vec::new(), [0; 4096]);
+        while let Ok(n @ 1..) = pipe.read(&mut chunk) {
+            out.extend_from_slice(&chunk[..n]);
+            let text = String::from_utf8_lossy(&out);
+            let mut parts = text.split("__ALTER_PATH__");
+            if let (Some(_), Some(path), Some(_)) = (parts.next(), parts.next(), parts.next()) {
+                let _ = found.send(path.to_string());
+                return;
             }
         }
+    });
+    let path = path.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())).ok();
+    while matches!(child.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    let mut out = String::new();
-    use std::io::Read;
-    child.stdout.take()?.read_to_string(&mut out).ok()?;
-    let start = out.find("__ALTER_PATH__")? + "__ALTER_PATH__".len();
-    let end = out[start..].find("__ALTER_PATH__")? + start;
-    Some(out[start..end].to_string())
+    let _ = child.kill();
+    let _ = child.wait();
+    path
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn shell_path_does_not_wait_for_a_background_job() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(home.path().join(".zshrc"), "sleep 8 &\n").unwrap();
+    let started = std::time::Instant::now();
+    let path = printed_path(Command::new("/bin/zsh").env("ZDOTDIR", home.path()));
+    assert!(path.is_some_and(|path| path.contains("/bin")));
+    assert!(started.elapsed() < std::time::Duration::from_secs(4));
 }
 
 #[cfg(unix)]
@@ -230,7 +250,11 @@ pub fn find(name: &str) -> Option<PathBuf> {
 }
 
 #[tauri::command]
-pub fn cli_set_path(kind: String, path: Option<String>) -> Result<String, String> {
+pub async fn cli_set_path(kind: String, path: Option<String>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || set_path(kind, path)).await.map_err(|e| e.to_string())?
+}
+
+fn set_path(kind: String, path: Option<String>) -> Result<String, String> {
     let name = if kind == "codex" { "codex" } else { "claude" };
     let file = overrides_file();
     let mut v: serde_json::Value = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
@@ -248,7 +272,7 @@ pub fn cli_set_path(kind: String, path: Option<String>) -> Result<String, String
             if !is_exec(&p) {
                 return Err(format!("{} is not a program Alter can run.", p.display()));
             }
-            let ok = Command::new(&p).arg("--version").stdin(Stdio::null()).output().map(|o| o.status.success()).unwrap_or(false);
+            let ok = crate::run_within(Command::new(&p).arg("--version"), 5).map(|o| o.status.success()).unwrap_or(false);
             if !ok {
                 return Err(format!("{} did not answer --version, so it does not look like the {name} CLI.", p.display()));
             }
@@ -292,9 +316,48 @@ pub fn apply_profile(cmd: &mut Command, alter_profile: bool, api_key: &str) -> R
     Ok(())
 }
 
+fn remove_dangling(path: &std::path::Path) {
+    if path.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) && !path.exists() {
+        let _ = std::fs::remove_file(path);
+        #[cfg(windows)]
+        let _ = std::fs::remove_dir(path);
+    }
+}
+
+#[cfg(any(windows, test))]
+fn sync_copy(from: &std::path::Path, to: &std::path::Path) {
+    use sha2::{Digest, Sha256};
+    let hash = |bytes: &[u8]| format!("{:x}", Sha256::digest(bytes));
+    let mut record = to.as_os_str().to_owned();
+    record.push(".alter-copy");
+    let copied = std::fs::read_to_string(&record).ok();
+    let current = match std::fs::read(to) {
+        Ok(bytes) => Some(hash(&bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => return,
+    };
+    if current.is_some() && current != copied {
+        return;
+    }
+    match std::fs::read(from) {
+        Ok(bytes) if current.as_ref() != Some(&hash(&bytes)) => {
+            if std::fs::write(to, &bytes).is_ok() {
+                let _ = std::fs::write(record, hash(&bytes));
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && copied.is_some() => {
+            let _ = std::fs::remove_file(to);
+            let _ = std::fs::remove_file(record);
+        }
+        _ => {}
+    }
+}
+
 fn link(from: &std::path::Path, to: &std::path::Path) {
-    if to.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) && !to.exists() {
-        let _ = std::fs::remove_file(to);
+    remove_dangling(to);
+    #[cfg(windows)]
+    if !from.is_dir() && to.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        return sync_copy(from, to);
     }
     if !from.exists() || to.symlink_metadata().is_ok() {
         return;
@@ -302,7 +365,21 @@ fn link(from: &std::path::Path, to: &std::path::Path) {
     #[cfg(unix)]
     let _ = std::os::unix::fs::symlink(from, to);
     #[cfg(windows)]
-    let _ = if from.is_dir() { std::os::windows::fs::symlink_dir(from, to) } else { std::os::windows::fs::symlink_file(from, to) };
+    link_without_privilege(from, to);
+}
+
+#[cfg(windows)]
+fn link_without_privilege(from: &std::path::Path, to: &std::path::Path) {
+    use std::os::windows::process::CommandExt;
+    if !from.is_dir() {
+        if std::os::windows::fs::symlink_file(from, to).is_err() {
+            sync_copy(from, to);
+        }
+    } else if std::os::windows::fs::symlink_dir(from, to).is_err() {
+        let mut cmd = crate::own_group(Command::new("cmd"));
+        cmd.raw_arg(format!("/C mklink /J \"{}\" \"{}\"", to.display(), from.display()));
+        let _ = crate::run_within(&mut cmd, 10);
+    }
 }
 
 fn share_setup(user: &std::path::Path, profile: &std::path::Path) {
@@ -312,10 +389,7 @@ fn share_setup(user: &std::path::Path, profile: &std::path::Path) {
     let skills = profile.join("skills");
     let _ = std::fs::create_dir_all(&skills);
     for entry in std::fs::read_dir(&skills).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if path.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) && !path.exists() {
-            let _ = std::fs::remove_file(path);
-        }
+        remove_dangling(&entry.path());
     }
     for entry in std::fs::read_dir(user.join("skills")).into_iter().flatten().flatten() {
         link(&entry.path(), &skills.join(entry.file_name()));
@@ -338,6 +412,34 @@ fn profile_sees_the_users_skills_and_rules() {
     std::fs::remove_dir_all(user.path().join("skills/review")).unwrap();
     share_setup(user.path(), profile.path());
     assert!(profile.path().join("skills/review").symlink_metadata().is_err());
+}
+
+#[test]
+fn a_copied_file_follows_its_source_until_it_is_edited() {
+    let dir = tempfile::tempdir().unwrap();
+    let (from, to) = (dir.path().join("source.md"), dir.path().join("CLAUDE.md"));
+    let text = || std::fs::read_to_string(&to).ok();
+    std::fs::write(&from, "one").unwrap();
+    sync_copy(&from, &to);
+    assert_eq!(text().as_deref(), Some("one"));
+    std::fs::write(&from, "two").unwrap();
+    sync_copy(&from, &to);
+    assert_eq!(text().as_deref(), Some("two"));
+    std::fs::remove_file(&from).unwrap();
+    sync_copy(&from, &to);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    std::fs::write(&to, "own").unwrap();
+    std::fs::write(&from, "three").unwrap();
+    sync_copy(&from, &to);
+    assert_eq!(text().as_deref(), Some("own"));
+    std::fs::remove_file(&to).unwrap();
+    sync_copy(&from, &to);
+    std::fs::write(&to, "edited").unwrap();
+    std::fs::write(&from, "four").unwrap();
+    sync_copy(&from, &to);
+    std::fs::remove_file(&from).unwrap();
+    sync_copy(&from, &to);
+    assert_eq!(text().as_deref(), Some("edited"));
 }
 
 fn profile_binary(name: &str, alter_profile: bool) -> Option<PathBuf> {
@@ -645,7 +747,11 @@ mod powershell {
 }
 
 #[tauri::command]
-pub fn cli_install_terminal(kind: String, update: Option<bool>) -> Result<String, String> {
+pub async fn cli_install_terminal(kind: String, update: Option<bool>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || install_in_terminal(kind, update)).await.map_err(|e| e.to_string())?
+}
+
+pub fn install_in_terminal(kind: String, update: Option<bool>) -> Result<String, String> {
     #[cfg(windows)]
     {
         use powershell::Action;
@@ -671,7 +777,11 @@ fn install_terminal(kind: &str, update: Option<bool>) -> Result<String, String> 
 }
 
 #[tauri::command]
-pub fn cli_login_terminal(kind: String) -> Result<(), String> {
+pub async fn cli_login_terminal(kind: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || login_in_terminal(kind)).await.map_err(|e| e.to_string())?
+}
+
+fn login_in_terminal(kind: String) -> Result<(), String> {
     #[cfg(windows)]
     { powershell::launch(&kind, powershell::Action::Login).map(|_| ()) }
     #[cfg(unix)]

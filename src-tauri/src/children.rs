@@ -107,20 +107,32 @@ fn kill_group(pid: u32) {
     }
 }
 
+fn signal(name: &str, targets: &[String]) {
+    if !targets.is_empty() {
+        let _ = std::process::Command::new("kill").args([name, "--"]).args(targets).stderr(std::process::Stdio::null()).status();
+    }
+}
+
 fn kill_list(list: &[(u32, String)]) {
     let live = alive(list);
-    for (pid, _) in &live {
-        kill_group(*pid);
-    }
     if live.is_empty() {
         return;
     }
+    let mut started = Vec::new();
+    for (pid, _) in &live {
+        let (pids, groups) = tree(*pid);
+        started.extend(groups.iter().map(|group| format!("-{group}")));
+        started.extend(pids.iter().map(|pid| pid.to_string()));
+    }
+    for (pid, _) in &live {
+        kill_group(*pid);
+    }
+    signal("-TERM", &started);
     std::thread::sleep(std::time::Duration::from_millis(800));
     for (pid, _) in alive(&live) {
-        for target in [format!("-{pid}"), pid.to_string()] {
-            let _ = std::process::Command::new("kill").args(["-KILL", "--", &target]).status();
-        }
+        signal("-KILL", &[format!("-{pid}"), pid.to_string()]);
     }
+    signal("-KILL", &started);
 }
 
 pub fn stop(pid: u32) {
@@ -184,6 +196,27 @@ mod tests {
         stop(child.id());
         assert!(!child.wait().unwrap().success());
         assert!(!group_left(child.id()));
+    }
+
+    #[test]
+    fn stop_reaches_a_command_in_its_own_session() {
+        let script = "perl -MPOSIX -e 'POSIX::setsid(); $|=1; print qq($$\\n); exec q(sleep), q(300)' & wait";
+        let mut cmd = crate::own_group(std::process::Command::new("/bin/sh"));
+        let mut child = cmd.args(["-c", script]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        let job: i32 = line.trim().parse().unwrap();
+        TRACKED.lock().unwrap().extend(start_times(&[child.id()]));
+        stop(child.id());
+        child.wait().unwrap();
+        let mut left = true;
+        for _ in 0..50 {
+            left = unsafe { libc::kill(job, 0) } == 0;
+            if !left { break; }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        unsafe { libc::kill(job, libc::SIGKILL); }
+        assert!(!left);
     }
 
     #[test]

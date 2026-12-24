@@ -3,7 +3,6 @@ use std::{
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
-    process::Command,
     sync::Mutex,
 };
 
@@ -52,13 +51,8 @@ impl Snapshot {
             return Err("Choose an absolute working folder.".into());
         }
         let root = cwd.canonicalize().map_err(|e| e.to_string())?;
-        let mut git = crate::own_group(Command::new("git"));
-        let out = git
-            .current_dir(&root)
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_COMMON_DIR")
-            .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_INDEX_FILE")
+        let out = crate::worktree::command(&root)
+            .args(crate::worktree::NO_HOOKS)
             .args(["ls-files", "--cached", "-z", "--", "."])
             .output()
             .map_err(|e| e.to_string())?;
@@ -141,6 +135,8 @@ impl Snapshot {
         crate::worktree::git(
             &self.root,
             &[
+                crate::worktree::NO_HOOKS[0],
+                crate::worktree::NO_HOOKS[1],
                 "--literal-pathspecs",
                 "ls-files",
                 "--error-unmatch",
@@ -176,10 +172,7 @@ pub async fn checkpoint_start(cwd: String) -> Result<String, String> {
         let id = snapshot.id.clone();
         let mut list = SNAPSHOTS.lock().unwrap_or_else(|e| e.into_inner());
         if list.len() >= 8 {
-            let index = list
-                .iter()
-                .position(|s| s.finished)
-                .ok_or("Too many active checkpoints.")?;
+            let index = list.iter().position(|s| s.finished).unwrap_or(0);
             list.remove(index);
         }
         list.push_back(snapshot);
@@ -246,7 +239,7 @@ fn checkpoint_preserves_prior_and_later_changes() {
     fs::write(&path, "initial").unwrap();
     fs::write(&other, "initial").unwrap();
     for args in [vec!["init", "-q"], vec!["add", "notes", "other"]] {
-        assert!(Command::new("git")
+        assert!(std::process::Command::new("git")
             .current_dir(root.path())
             .args(args)
             .status()

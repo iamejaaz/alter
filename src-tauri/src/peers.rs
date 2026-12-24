@@ -29,6 +29,13 @@ pub struct Peer {
     pub cwd: String,
     pub status: String,
     pub session_id: String,
+    pub route_id: String,
+}
+
+const CLOSED: &str = "This session closed or changed. Choose a running session with @.";
+
+fn route(entry: &serde_json::Value) -> String {
+    sha256_hex(&format!("{}:{}", entry["procStart"].as_str().unwrap_or(""), entry["messagingSocketPath"].as_str().unwrap_or("")))
 }
 
 fn sessions_dir() -> Option<PathBuf> {
@@ -109,6 +116,7 @@ pub fn list() -> Vec<Peer> {
                 cwd: v["cwd"].as_str().unwrap_or("").to_string(),
                 status: v["status"].as_str().unwrap_or("").to_string(),
                 session_id: v["sessionId"].as_str().unwrap_or("").to_string(),
+                route_id: route(&v),
             })
         })
         .collect();
@@ -189,8 +197,8 @@ fn sha256_hex_bytes(b: &[u8]) -> String {
     format!("{:x}", h.finalize())
 }
 
-fn send(dir: &Path, pid: u32, text: &str, from_name: &str, files: &[PeerFile], from: &str, msg_id: String) -> Result<String, String> {
-    let (_, v) = read_registry(dir).into_iter().find(|(p, _)| *p == pid).ok_or("that session is gone")?;
+fn send(dir: &Path, pid: u32, route_id: &str, text: &str, from_name: &str, files: &[PeerFile], from: &str, msg_id: String) -> Result<String, String> {
+    let (_, v) = read_registry(dir).into_iter().find(|(p, v)| *p == pid && route(v) == route_id).ok_or(CLOSED)?;
     let sock = v["messagingSocketPath"].as_str().ok_or("that session has no inbox")?;
     let spool = dir.with_file_name("file-transfers");
     let mut staged = Vec::new();
@@ -304,6 +312,7 @@ fn handle_conn(stream: UnixStream, token: &str, dir: &Path, own_addr: &str, mut 
                 let from = v["from"].as_str().unwrap_or("").to_string();
                 let sender = registered_sender(dir, &from);
                 let pid = sender.as_ref().map(|(pid, _)| *pid);
+                let route_id = sender.as_ref().map(|(_, entry)| route(entry));
                 let registered = sender.and_then(|(_, r)| r["name"].as_str().filter(|s| !s.is_empty()).map(str::to_owned));
                 let files = v["file_attachments"].as_array().map(Vec::as_slice).unwrap_or_default();
                 let spool = dir.with_file_name("file-transfers");
@@ -323,6 +332,7 @@ fn handle_conn(stream: UnixStream, token: &str, dir: &Path, own_addr: &str, mut 
                     serde_json::json!({
                         "from": from,
                         "fromPid": pid,
+                        "routeId": route_id,
                         "fromName": name,
                         "msgId": msg_id,
                         "content": content,
@@ -338,11 +348,12 @@ fn handle_conn(stream: UnixStream, token: &str, dir: &Path, own_addr: &str, mut 
                     if !v["orig_msg_id"].as_str().is_some_and(|id| !id.is_empty()) || !v["status"].is_string() {
                         continue;
                     }
-                    let pid = v["from"].as_str().and_then(|from| registered_sender(dir, from)).map(|(pid, _)| pid);
+                    let sender = v["from"].as_str().and_then(|from| registered_sender(dir, from));
                     emit(
                         "alter://peer-status",
                         serde_json::json!({
-                            "fromPid": pid,
+                            "fromPid": sender.as_ref().map(|(pid, _)| *pid),
+                            "routeId": sender.as_ref().map(|(_, entry)| route(entry)),
                             "origMsgId": v["orig_msg_id"],
                             "status": v["status"],
                             "from": v["from"],
@@ -466,11 +477,12 @@ pub async fn peers_list() -> Vec<Peer> {
 }
 
 #[tauri::command]
-pub async fn peer_send(pid: u32, text: String, #[allow(non_snake_case)] fromName: String, files: Option<Vec<PeerFile>>, msg_id: Option<String>) -> Result<String, String> {
+pub async fn peer_send(pid: u32, route_id: Option<String>, text: String, #[allow(non_snake_case)] fromName: String, files: Option<Vec<PeerFile>>, msg_id: Option<String>) -> Result<String, String> {
     let dir = sessions_dir().ok_or("No peer registry available.")?;
     let from = self_addr().ok_or("Alter’s peer inbox is unavailable. Please reopen Alter.")?;
     let id = msg_id.filter(|id| !id.is_empty()).unwrap_or_else(super::bridge::gen_token);
-    tauri::async_runtime::spawn_blocking(move || send(&dir, pid, &text, &fromName, &files.unwrap_or_default(), &from, id))
+    let route_id = route_id.ok_or(CLOSED)?;
+    tauri::async_runtime::spawn_blocking(move || send(&dir, pid, &route_id, &text, &fromName, &files.unwrap_or_default(), &from, id))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -495,6 +507,18 @@ mod peer_tests {
         (server, format!("uds:{}", encode_addr(path)))
     }
 
+    fn route_of(dir: &Path, pid: u32) -> String {
+        route(&read_registry(dir).into_iter().find(|(p, _)| *p == pid).unwrap().1)
+    }
+
+    #[test]
+    fn a_route_lasts_as_long_as_the_process() {
+        let entry = |session: &str, start: &str| json!({"messagingSocketPath":"/tmp/cc-socks/42.sock","sessionId":session,"procStart":start});
+        let paired = route(&entry("one", "Tue Dec 22 22:46:51 2026"));
+        assert_eq!(route(&entry("two", "Tue Dec 22 22:46:51 2026")), paired);
+        assert_ne!(route(&entry("one", "Wed Dec 23 05:02:11 2026")), paired);
+    }
+
     #[test]
     fn authenticated_message_files_and_receipt_round_trip() {
         let base = tempfile::tempdir_in("/tmp").unwrap();
@@ -505,7 +529,7 @@ mod peer_tests {
             PeerFile { name: "notes.txt".into(), text: Some("hello\n世界".into()), data_url: None },
             PeerFile { name: "sample.png".into(), text: None, data_url: Some("data:image/png;base64,iVBORw0KGgo=".into()) },
         ];
-        let id = send(&dir, 43, "hello", "Client", &files, &addr_a, "msg-one".into()).unwrap();
+        let id = send(&dir, 43, &route_of(&dir, 43), "hello", "Client", &files, &addr_a, "msg-one".into()).unwrap();
         let mut events = Vec::new();
         handle_conn(b.accept().unwrap().0, "b-key", &dir, &addr_b, |name, msg| {
             events.push((name.to_owned(), msg));
@@ -516,6 +540,7 @@ mod peer_tests {
         let msg = &events[0].1;
         assert_eq!(msg["msgId"], id);
         assert_eq!(msg["fromPid"], 42);
+        assert_eq!(msg["routeId"], route_of(&dir, 42));
         assert_eq!(msg["fromName"], "Peer 42");
         assert!(msg["content"].as_str().unwrap().starts_with("hello\n"));
         assert_eq!(msg["attachments"][0]["text"], "hello\n世界");
@@ -526,8 +551,10 @@ mod peer_tests {
         });
         assert_eq!(events.len(), 2);
         assert_eq!(events[1].0, "alter://peer-status");
-        assert_eq!(events[1].1, json!({"from":addr_b,"fromPid":43,"status":"delivered","origMsgId":id}));
-        send(&dir, 42, "reviewed", "Reviewer", &[], &addr_b, "reply".into()).unwrap();
+        assert_eq!(events[1].1, json!({"from":addr_b,"fromPid":43,"routeId":route_of(&dir, 43),"status":"delivered","origMsgId":id}));
+        fs::write(dir.join("44.json"), json!({"messagingSocketPath":"/tmp/other.sock","sessionId":"later"}).to_string()).unwrap();
+        assert_eq!(send(&dir, 44, &route_of(&dir, 42), "reviewed", "Reviewer", &[], &addr_b, "reply".into()).unwrap_err(), CLOSED);
+        send(&dir, 42, &route_of(&dir, 42), "reviewed", "Reviewer", &[], &addr_b, "reply".into()).unwrap();
         handle_conn(a.accept().unwrap().0, "a-key", &dir, &addr_a, |name, msg| {
             events.push((name.to_owned(), msg));
             false
@@ -563,11 +590,11 @@ mod peer_tests {
             PeerFile { name: "ok".into(), text: Some("hello".into()), data_url: None },
             PeerFile { name: "bad".into(), text: None, data_url: None },
         ];
-        assert!(send(&dir, 42, "test", "me", &files, "uds:example", "id".into()).is_err());
+        assert!(send(&dir, 42, &route_of(&dir, 42), "test", "me", &files, "uds:example", "id".into()).is_err());
         assert!(server.accept().is_err());
         fs::remove_file(server.local_addr().unwrap().as_pathname().unwrap()).unwrap();
         drop(server);
-        assert!(send(&dir, 42, "test", "me", &files[..1], "uds:example", "id".into()).is_err());
+        assert!(send(&dir, 42, &route_of(&dir, 42), "test", "me", &files[..1], "uds:example", "id".into()).is_err());
         assert_eq!(fs::read_dir(base.path().join("file-transfers")).unwrap().count(), 0);
     }
 

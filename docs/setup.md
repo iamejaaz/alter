@@ -71,7 +71,7 @@ The dev build and the installed app keep web storage apart (`~/Library/WebKit/al
 
 ## Background service
 
-Closing the window leaves Alter in the tray. Open it again from the tray icon. See [routine scheduling](routines.md) for wake and pause behavior.
+Closing the window leaves Alter in the tray. Open it again from the tray icon or by starting Alter again. See [routine scheduling](routines.md) for wake and pause behavior.
 
 ### Windows
 

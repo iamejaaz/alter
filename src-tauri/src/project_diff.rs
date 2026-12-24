@@ -1,23 +1,43 @@
 use std::io::Read;
 use std::path::{Component, Path};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 const LIMIT: u64 = 512 * 1024;
+const UNREADABLE: &str = "Could not read changes. Check that this is a Git working folder.";
+
+fn folder_filters(cwd: &Path) -> Result<Vec<String>, String> {
+    let listed = crate::worktree::command(cwd)
+        .args(["config", "--list", "--name-only", "--show-scope", "-z"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !listed.status.success() {
+        return Err(UNREADABLE.into());
+    }
+    let mut parts = listed.stdout.split(|&b| b == 0);
+    let mut keys = Vec::new();
+    while let (Some(scope), Some(key)) = (parts.next(), parts.next()) {
+        let runs = [&b".clean"[..], b".smudge", b".process", b".required"].iter().any(|end| key.ends_with(end));
+        if (scope == b"local" || scope == b"worktree") && key.starts_with(b"filter.") && runs {
+            keys.push(String::from_utf8(key.to_vec()).map_err(|_| "A Git filter in this folder has a name Alter cannot read.")?);
+        }
+    }
+    Ok(keys)
+}
 
 fn git(cwd: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let mut cmd = crate::own_group(Command::new("git"));
+    let mut cmd = crate::worktree::command(cwd);
+    if args.first() == Some(&"diff") {
+        let keys = folder_filters(cwd)?;
+        cmd.env("GIT_CONFIG_COUNT", keys.len().to_string());
+        for (index, key) in keys.iter().enumerate() {
+            cmd.env(format!("GIT_CONFIG_KEY_{index}"), key).env(format!("GIT_CONFIG_VALUE_{index}"), "");
+        }
+    }
     let mut child = cmd
-        .current_dir(cwd)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .args([
-            "--literal-pathspecs",
-            "--no-pager",
-            "-c",
-            "core.fsmonitor=false",
-        ])
+        .args(crate::worktree::NO_HOOKS)
+        .args(["--literal-pathspecs", "--no-pager"])
         .args(args)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -37,7 +57,7 @@ fn git(cwd: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         return Err("This change is too large for a preview (512 KB).".into());
     }
     if !child.wait().map_err(|e| e.to_string())?.success() {
-        return Err("Could not read changes. Check that this is a Git working folder.".into());
+        return Err(UNREADABLE.into());
     }
     Ok(bytes)
 }
@@ -59,6 +79,8 @@ fn changes(cwd: &Path, selected: Option<&str>, scope: Option<&[String]>) -> Resu
         "--no-textconv",
         "--no-color",
         "--no-renames",
+        "--ignore-submodules=dirty",
+        "--submodule=short",
         "--relative",
     ];
     let committed = git(cwd, &["rev-parse", "--verify", "HEAD"]).is_ok();
@@ -203,4 +225,64 @@ fn review_is_relative_to_the_attached_folder() {
     let stale = changes(&dir, Some("second"), Some(&scope)).unwrap();
     assert!(stale.files.is_empty() && stale.file.is_none() && stale.patch.is_empty());
     assert!(preview_new(&dir, "../outside").is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn review_does_not_run_filters_set_in_the_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("project");
+    let ran = root.path().join("ran");
+    std::fs::create_dir_all(&dir).unwrap();
+    git(&dir, &["init", "-q"]).unwrap();
+    std::fs::write(dir.join("file"), "old\n").unwrap();
+    git(&dir, &["add", "file"]).unwrap();
+    git(&dir, &["-c", "user.name=Test", "-c", "user.email=t@example.org", "commit", "--no-gpg-sign", "-qm", "initial"]).unwrap();
+    std::fs::write(dir.join(".git/info/attributes"), "* filter=mark\n").unwrap();
+    git(&dir, &["config", "filter.mark.clean", &format!("touch '{}'; cat", ran.display())]).unwrap();
+    git(&dir, &["config", "filter.mark.required", "true"]).unwrap();
+    std::fs::write(dir.join("file"), "changed\n").unwrap();
+    assert_eq!(folder_filters(&dir).unwrap(), ["filter.mark.clean", "filter.mark.required"]);
+    assert!(changes(&dir, None, None).unwrap().patch.contains("-old\n+changed"));
+    assert!(!ran.exists());
+    let mut config = std::fs::read(dir.join(".git/config")).unwrap();
+    config.extend(b"[filter \"a\xff\"]\n\tclean = cat\n");
+    std::fs::write(dir.join(".git/config"), config).unwrap();
+    assert!(changes(&dir, None, None).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn review_does_not_run_hooks_or_nested_repository_programs() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("project");
+    let nested = dir.join("nested");
+    let ran = root.path().join("ran");
+    let mark = format!("touch '{}'; cat", ran.display());
+    let commit = ["-c", "user.name=Test", "-c", "user.email=t@example.org", "commit", "--no-gpg-sign", "-qam", "saved"];
+    std::fs::create_dir_all(&nested).unwrap();
+    for repo in [&nested, &dir] {
+        git(repo, &["init", "-q"]).unwrap();
+        std::fs::write(repo.join("file"), "old\n").unwrap();
+        git(repo, &["add", "."]).unwrap();
+        git(repo, &commit).unwrap();
+    }
+    std::fs::write(nested.join("file"), "new\n").unwrap();
+    git(&nested, &commit).unwrap();
+    git(&nested, &["config", "filter.mark.clean", &mark]).unwrap();
+    git(&nested, &["config", "diff.external", &mark]).unwrap();
+    std::fs::write(nested.join(".git/info/attributes"), "* filter=mark\n").unwrap();
+    let touch = |path: std::path::PathBuf| std::fs::File::options().append(true).open(path).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+    std::fs::write(nested.join("file"), "old\n").unwrap();
+    touch(nested.join("file"));
+    git(&dir, &["config", "diff.submodule", "diff"]).unwrap();
+    let hook = dir.join(".git/hooks/post-index-change");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\n", ran.display())).unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    touch(dir.join("file"));
+    let review = changes(&dir, None, None).unwrap();
+    assert_eq!(review.files, ["nested"]);
+    assert!(review.patch.contains("+Subproject commit"));
+    assert!(!ran.exists());
 }
