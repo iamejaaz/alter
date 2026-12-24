@@ -2,6 +2,7 @@ import WorkSection from "./WorkSection";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmDialog } from "../lib/confirm";
+import { focusNear } from "../lib/focusNear";
 import { IconArrowUp, IconChevronRight, IconClose } from "./Icons";
 
 export interface PrMeta {
@@ -209,7 +210,7 @@ export default function PrChips({
         const branch = key === branchKey && <span className="text-xs text-[var(--txt-dim)]">This branch</span>;
         const hide = chatId && (
           <button
-            onClick={() => onDismiss(key)}
+            onClick={event => { const refocus = focusNear(event.currentTarget); onDismiss(key); refocus(); }}
             className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
             aria-label={`Hide pull request #${key.split("#")[1]}`}
             title="Stop tracking in this chat"

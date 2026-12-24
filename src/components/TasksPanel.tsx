@@ -1,6 +1,7 @@
 import WorkSection from "./WorkSection";
 import { useState } from "react";
 import type { AgentRun } from "../lib/api";
+import { focusNear } from "../lib/focusNear";
 import { IconCheck, IconChevronRight, IconClose } from "./Icons";
 import { panelAction } from "./PanelClose";
 
@@ -79,7 +80,7 @@ function Task({ task, expanded, onToggle, onClear, onStop, onMessage }: TaskProp
           type="button"
           title="Remove from list"
           aria-label={`Remove ${title} from list`}
-          onClick={() => onClear([task])}
+          onClick={event => { const refocus = focusNear(event.currentTarget); onClear([task]); refocus(); }}
           className={`${panelAction} mt-1 mr-1`}
         >
           <IconClose />
@@ -141,7 +142,7 @@ export default function TasksPanel({ tasks, onClear, onStop, onMessage }: {
             <button
               type="button"
               aria-label={`Clear ${status} tasks`}
-              onClick={() => onClear(items)}
+              onClick={event => { const refocus = focusNear(event.currentTarget); onClear(items); refocus(); }}
               className="h-7 rounded-md px-1.5 hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
             >
               Clear

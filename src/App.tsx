@@ -644,6 +644,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }
   const hiddenPrs = (active?.prsHidden ?? []).filter(key => key === branchKey || active?.prs?.includes(key));
   const panelToggle = useRef<HTMLButtonElement>(null);
+  const browserToggle = useRef<HTMLButtonElement>(null);
   const hasPanel = !!(active || cwd);
   const routine = routines.find(r => r.id === active?.routineId);
   const checkpoints = useCheckpoints();
@@ -4016,6 +4017,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           <UpdateButton onSettings={() => openSettings("general")} />
           {settings.agentBrowser !== false && (
             <button
+              ref={browserToggle}
               onClick={() => {
                 if (browserPane) return closeBrowserPane();
                 paneDismissed.current = false;
@@ -5131,7 +5133,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }}
           onClose={() => {
             setRunsRoutineId(null);
-            panelToggle.current?.focus();
+            requestAnimationFrame(() => (panelToggle.current ?? browserToggle.current)?.focus());
           }}
         />
       )}
@@ -5200,7 +5202,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       {browserPane && !artifact && (
         <BrowserPane onClose={() => {
           closeBrowserPane();
-          panelToggle.current?.focus();
+          browserToggle.current?.focus();
         }} />
       )}
       </div>
@@ -5283,7 +5285,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           text={(pendingSwitch.retry?.prompt ?? pendingSwitch.retry?.content)?.trim() ?? composeText(input.trim(), quote, !active.peer).text}
           files={pendingSwitch.retry ? pendingSwitch.retry.attachments ?? [] : attachments}
           retry={!!pendingSwitch.retry} scheduled={scheduled.some(x => x.convId === active.id && !!x.resume)}
-          cancel={() => setPendingSwitch(undefined)}
+          cancel={() => {
+            setPendingSwitch(undefined);
+            requestAnimationFrame(() => document.querySelector<HTMLElement>('button[aria-label="Model and reasoning"]')?.focus());
+          }}
           confirm={() => {
             applyConnection(switchTarget, pendingSwitch.retry);
             setPendingSwitch(undefined);
