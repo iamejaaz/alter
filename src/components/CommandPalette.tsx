@@ -114,7 +114,7 @@ export default function CommandPalette({ commands, onClose, chatsOnly, chats, fi
           placeholder={chatsOnly ? "Search chats…" : "Search chats, models, actions…"}
           className="w-full shrink-0 border-b border-[var(--bd-soft)] bg-transparent px-4 py-3 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none"
         />
-        <div ref={listRef} id="palette-list" role="listbox" aria-label="Results" className="min-h-0 max-h-80 overflow-y-auto overscroll-contain py-1">
+        <div ref={listRef} id="palette-list" role="listbox" aria-label="Results" className={`min-h-0 overflow-y-auto overscroll-contain py-1 ${chatsOnly ? "h-80" : "max-h-80"}`}>
           {filtered.length === 0 && (
             <p className="px-4 py-6 text-center text-sm text-[var(--txt-faint)]">{searching ? "Searching messages…" : "No matches."}</p>
           )}
