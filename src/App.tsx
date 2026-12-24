@@ -33,7 +33,7 @@ import { contextWindowFor, fmtTokens } from "./lib/models";
 import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
-import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconEye, IconFolder, IconGlobe, IconWork, IconPaperclip, IconPencil, IconPlus } from "./components/Icons";
+import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconEye, IconFolder, IconGlobe, IconWork, IconPaperclip, IconPencil, IconPlus, IconReload } from "./components/Icons";
 
 const compactAction = "grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
 
@@ -1599,6 +1599,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     reattach?: LocalRun;
     quote?: string;
     expand?: boolean;
+    redo?: boolean;
     hidden?: boolean;
     onPeerReply?: (reply: Message) => void;
     mode?: "ask";
@@ -1878,7 +1879,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     updateConversation(convId, (c) => ({
       ...c,
       handoffDone: redoHandoff ? undefined : c.handoffDone,
-      ...(cut !== null ? { claudeSessionId: undefined, codexThreadId: undefined } : {}),
+      ...(cut !== null || opts?.redo ? { claudeSessionId: undefined, codexThreadId: undefined } : {}),
       title: c.messages.length === 0 && !c.titled ? opts?.title ?? titleText.slice(0, 40) : c.title,
       activeRun: restore || (isLocalAgentUrl(settings.baseUrl) ? {
         id: runId, start: priorMessages.length, mode: settings.mode ?? "auto",
@@ -2153,7 +2154,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         runningProviders.current[convId!] = { id: runId, codex: onCodex };
         progress("Thinking");
         const here = conversations.find((c) => c.id === convId);
-        const session = cut !== null ? null : localSession(here, onCodex, alterProfile);
+        const session = cut !== null || opts?.redo ? null : localSession(here, onCodex, alterProfile);
         // Teach-once: inject Alter's remembered facts into a new Claude Code session,
         // so what you told Alter applies here too (Claude Code already loads its own
         // CLAUDE.md + memory automatically).
@@ -2922,6 +2923,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       });
       return { ...c, messages: msgs.map((m, i) => (i === last ? { ...m, failed: why } : m)) };
     });
+  const retryAnswer = (idx: number) => {
+    if (!active || activeStreaming || idx < 0) return;
+    const m = active.messages[idx];
+    void send({ text: m.prompt ?? m.content, display: m.prompt ? m.content : undefined, retry: true, redo: true, quote: m.quote, attachments: m.attachments, mode: m.mode, targetConvId: active.id, historyOverride: active.messages.slice(0, idx) });
+  };
   const retryFailed = (idx: number) => {
     if (!active || activeStreaming) return;
     const m = active.messages[idx];
@@ -4349,6 +4355,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             </>
                           )}
                           <CopyIconButton text={m.content} />
+                          {!activeStreaming && !active.peer && !active.bridge && i === active.messages.length - 1 && plainReply(m) && !m.stopped &&
+                            !m.limitMessage && !limitNotice.test(m.content.trim()) && lastAsked && !lastAsked.failed && (
+                            <button type="button" onClick={() => retryAnswer(active.messages.indexOf(lastAsked))} disabled={!!readingFiles}
+                              className={`${messageAction} [&>svg]:h-3.5 [&>svg]:w-3.5`} aria-label="Retry answer" title="Ask again and replace this answer">
+                              <IconReload />
+                            </button>
+                          )}
                           <MessageTime at={m.createdAt} />
                           {extractArtifacts(m.content).map((a, k, blocks) => (
                             <button

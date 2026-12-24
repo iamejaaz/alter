@@ -44,6 +44,8 @@ Hover over a message or use Tab to focus a message action to see the local time.
 
 Hover over a sent message or use Tab to reach the pencil button. Choose **Edit message** to bring its text and attachments back into the composer. Sending the edit replaces that message and everything after it. Cancel keeps the conversation intact. Sending or cancelling the edit restores your unsent draft, including its attachments and quote. You can switch chats and return to an edit.
 
+Hover over the last answer and choose **Retry answer** to ask the same question again. The new answer replaces the old one. Files the old answer changed stay changed.
+
 ## Navigate chats
 
 Use **Cmd P** to switch chats. Chats waiting for your input appear first. Type to filter, then use the arrow keys and Enter. Returning to a chat restores your reading position while Alter is open.
