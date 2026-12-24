@@ -26,7 +26,9 @@ export default function CommandPalette({ commands, onClose, chatsOnly, findInsid
   const inside = useMemo(() => (chatsOnly && slow ? findInside(slow) : []), [chatsOnly, slow]);
   const filtered = useMemo(() => {
     if (!q) return commands;
-    return [...commands.filter((c) => hasWords(c.label + " " + (c.hint ?? ""), q)), ...inside];
+    const hits = commands.filter((c) => hasWords(c.label + " " + (c.hint ?? ""), q));
+    const best = hits.find((c) => c.label.trim().toLowerCase() === q);
+    return [...(best ? [{ ...best, section: "Best match" }] : []), ...hits.filter((c) => c !== best), ...inside];
   }, [commands, q, inside]);
 
   useEffect(() => setIdx(0), [q]);
