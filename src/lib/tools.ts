@@ -396,8 +396,8 @@ export async function executeTool(
     let existing: string | null = null;
     try {
       existing = await invoke<string>("read_file", { path });
-    } catch {
-      existing = null;
+    } catch (e) {
+      if (!/\(os error [23]\)$/.test(String(e))) return `Error: ${path} was not replaced because it could not be read as text: ${String(e)}`;
     }
     const summary =
       existing === null
