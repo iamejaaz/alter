@@ -179,6 +179,7 @@ async function agent(name, args) {
   const goal = join(process.env.ALTER_CHECK_DIR, "goal");
   const tellGoal = status => say({ method: "thread/goal/updated", params: { threadId, goal: { threadId, status } } });
   let turns = 0;
+  let interrupted;
   input.on("line", async line => {
     record("in", line);
     const m = JSON.parse(line);
@@ -188,6 +189,7 @@ async function agent(name, args) {
       ok({ thread: { id: threadId, path: history } });
       if (existsSync(goal)) tellGoal("active");
     }
+    else if (m.method === "turn/interrupt" && interrupted) interrupted(m.id);
     else if (m.method === "turn/steer") {
       if (!busy || m.params.expectedTurnId !== busy) return say({ id: m.id, error: { code: -32600, message: "no active turn to steer" } });
       waiting.push(m.params.input);
@@ -210,6 +212,12 @@ async function agent(name, args) {
       if (text === "start a goal") { writeFileSync(goal, ""); tellGoal("active"); }
       if (text === "finish the goal") { rmSync(goal); tellGoal("complete"); }
       if (text === "leave a command") item("started", { type: "commandExecution", id: "left", command: "sleep 60" });
+      if (text === "end as it is stopped") {
+        item("started", { type: "commandExecution", id: "last", command: "true" });
+        item("completed", { type: "commandExecution", id: "last", command: "true" });
+        const id = await new Promise(done => { interrupted = done; });
+        setTimeout(() => say({ id, error: { code: -32600, message: "no active turn to interrupt" } }), 700);
+      }
       busy = false;
       say({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: text === "fail" ? "failed" : "completed" } } });
       if (text === "wake up later") setTimeout(() => appendFileSync(history, '{"type":"task_started"}\n'), 300);

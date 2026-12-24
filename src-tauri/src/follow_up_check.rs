@@ -161,6 +161,14 @@ async fn codex_stays_open_only_while_idle() {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     assert_eq!(chat.kept().await, None, "a turn that Codex started by itself");
+    chat.working.send_replace(false);
+    let mut working = chat.working.subscribe();
+    let stop = async {
+        working.wait_for(|on| *on).await.unwrap();
+        chat.app.state::<local_runs::Registry>().stop("check", Some("late-stop"), Some("codex"));
+    };
+    tokio::join!(chat.turn("late-stop", "end as it is stopped".into()), stop);
+    assert_eq!(chat.kept().await, None, "a stop that came as the turn ended");
     chat.turn("command", "leave a command".into()).await;
     assert_eq!(chat.kept().await, None, "a command that is still running");
     assert!(chat.turn("failed", "fail".into()).await.is_some());
