@@ -103,6 +103,7 @@ function retryFor(label) {
     "Push to PR": () => queue.exclusive(pushPrFix),
     draft: () => queue.exclusive(draftComment),
     "Prepare fix": () => runIssueFix(),
+    "Push & open PR": () => queue.exclusive(pushIssueFix),
     "Follow-up": q && (() => followUp(q)),
     "Draft comment": q && (() => followUp(q)),
   };
@@ -812,7 +813,7 @@ async function reconnectIfActive() {
   } else if (session.kind === "issue") {
     session.review = a;
     session.transcript.push({ q: rec.label || "Prepare fix", a });
-    session.fixPrepared = rec.label !== "Push & open PR" && !!a;
+    session.fixPrepared = rec.label === "Push & open PR" ? !PR_LINK.test(a || "") : !!a;
     renderFooter();
   } else if (isReview) {
     await reviewDone(a);
@@ -901,8 +902,11 @@ async function runIssueFix() {
   }
 }
 
+const PR_LINK = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/;
 async function pushIssueFix() {
   if (!session || session.kind !== "issue") return;
+  const s = session;
+  if (!(await panelConfirm(`Push the prepared fix for <b>${escapeHtml(prKey(s.parts))}</b> and open a pull request. This is public.`, "Push"))) return;
   appendBlock("user").textContent = "Push & open PR";
   const t = session.transcript.map((x) => `\n\nUser: ${x.q}\nYou: ${x.a}`).join("");
   const block = appendBlock("assistant");
@@ -914,7 +918,10 @@ async function pushIssueFix() {
     support: { ticket: session.parts.num, verb: "issue_push", site: "github.com", issue: session.issue, transcript: t },
     label: "Push & open PR",
   });
+  if (session !== s) return;
   session.transcript.push({ q: "Push & open PR", a });
+  session.fixPrepared = !PR_LINK.test(a || "");
+  renderFooter();
 }
 
 function openPanel() {
@@ -1031,8 +1038,7 @@ function renderFooter() {
   busyRun("#alter-pr-push", pushPrFix);
   const contBtn = foot.querySelector("#alter-continue");
   if (contBtn) onAction(contBtn, "click", continueInAlter);
-  const pushBtn = foot.querySelector("#alter-push");
-  if (pushBtn) onAction(pushBtn, "click", (e) => { e.target.disabled = true; pushIssueFix(); });
+  busyRun("#alter-push", pushIssueFix);
   const verifyBtn = foot.querySelector("#alter-verify");
   if (verifyBtn) {
     onAction(verifyBtn, "click", async (e) => {
