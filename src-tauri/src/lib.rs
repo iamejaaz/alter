@@ -2384,6 +2384,11 @@ impl ClaudeTurn {
         let kind = v["type"].as_str().unwrap_or_default();
         let subtype = v["subtype"].as_str().unwrap_or_default();
         let task_id = v["task_id"].as_str();
+        if subtype == "task_started" {
+            if let Some(id) = task_id {
+                self.finished.remove(id);
+            }
+        }
         if kind == "result" || (kind == "system" && subtype == "init") {
             if let Some(id) = v["session_id"].as_str() {
                 self.session_id = Some(id.to_owned());
@@ -2768,6 +2773,20 @@ mod local_turn_tests {
         assert!(!turn.event(RESULT));
         assert!(!turn.event(SECOND));
         assert!(turn.settled());
+    }
+
+    #[test]
+    fn claude_waits_for_a_stopped_agent_that_was_started_again() {
+        const NOTICE: &str = r#"{"type":"system","subtype":"task_notification","task_id":"a","status":"stopped"}"#;
+        const STARTED: &str = r#"{"type":"system","subtype":"task_started","task_id":"a","task_type":"local_agent"}"#;
+        const LIST: &str = r#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"a","task_type":"local_agent"}]}"#;
+        let mut turn = ClaudeTurn::default();
+        for line in [NOTICE, LIST, STARTED, RESULT] {
+            assert!(!turn.event(line));
+        }
+        assert!(!turn.settled());
+        turn.event(r#"{"type":"system","subtype":"task_notification","task_id":"a","status":"completed"}"#);
+        assert!(turn.event(RESULT));
     }
 
     #[test]
