@@ -169,10 +169,7 @@ pub async fn checkpoint_start(cwd: String) -> Result<String, String> {
         let id = snapshot.id.clone();
         let mut list = SNAPSHOTS.lock().unwrap_or_else(|e| e.into_inner());
         if list.len() >= 8 {
-            let index = list
-                .iter()
-                .position(|s| s.finished)
-                .ok_or("Too many active checkpoints.")?;
+            let index = list.iter().position(|s| s.finished).unwrap_or(0);
             list.remove(index);
         }
         list.push_back(snapshot);

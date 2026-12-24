@@ -917,6 +917,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           continue;
         }
         setInflight(id, false);
+        if (saved?.checkpointId && saved.folder) void checkpoints.finish(saved.checkpointId, id, saved.folder, Date.now()).catch(() => {});
         const stopped = run?.status === "stopped";
         if (run && !run.canAttach && saved?.id === run.runId) receipts.current.set(id, run.runId);
         const uncertain = saved && !stopped && (!compatible || !runs || !run || run.status !== "interrupted" ||
