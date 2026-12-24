@@ -1543,6 +1543,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                   />
                   <label className="mt-2 block text-[0.8125rem] text-[var(--txt-dim)]">API key</label>
                   <input
+                    type="password"
                     value={draft.frappeApiKey ?? ""}
                     onChange={(e) => setDraft({ ...draft, frappeApiKey: e.target.value })}
                     className={`${field} mt-1 font-mono`}
