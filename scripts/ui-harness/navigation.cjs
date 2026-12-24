@@ -129,7 +129,7 @@ const assert = require("node:assert/strict");
     const expanded = await icon.innerHTML();
     assert.ok(Math.abs((await chat.boundingBox()).x - (await project.getByText("Demo").boundingBox()).x) < 2);
     const sidebarColumns = async () => {
-      const controls = [button("New chat", sidebar), sidebar.getByTitle("Project", { exact: true }), button("Daily checks", sidebar)];
+      const controls = [sidebar.getByTitle("Project", { exact: true }), button("Daily checks", sidebar)];
       const bounds = await Promise.all(controls.map((control) => control.boundingBox()));
       for (const { x, width } of bounds) {
         assert.equal(x, bounds[0].x);

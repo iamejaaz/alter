@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Conversation, IS_MAC, Project, Routine, routineLabels } from "../lib/store";
+import { Conversation, Project, Routine, routineLabels } from "../lib/store";
 import { projectLabel, sidebarProject } from "../lib/chatProject";
 import { confirmDialog } from "../lib/confirm";
 import type { ToolAsk } from "../lib/api";
@@ -23,7 +23,6 @@ interface Props {
   onNewProject: () => void;
   onMoveToProject: (id: string, projectId: string | null) => void;
   onSelect: (id: string) => void;
-  onNew: () => void;
   onNewIn?: (projectId: string | null, folder?: string) => void;
   onDelete: (id: string) => void;
   onRename: (id: string, title: string) => void;
@@ -94,7 +93,6 @@ export default function Sidebar({
   onNewProject,
   onMoveToProject,
   onSelect,
-  onNew,
   onNewIn,
   onDelete,
   onRename,
@@ -522,14 +520,6 @@ export default function Sidebar({
       </div>
 
       <div className="flex flex-col gap-0.5 px-2 pt-2">
-        <button
-          onClick={onNew}
-          className="flex h-[var(--row-height)] w-full items-center gap-2 rounded-lg px-2 text-sm text-[var(--txt)] transition-colors hover:bg-[var(--panel-2)]"
-        >
-          <span className="flex w-4 justify-center"><IconPlus /></span>
-          New chat
-          <kbd aria-hidden="true" className="ml-auto font-sans text-xs font-normal text-[var(--txt-dim)]">{IS_MAC ? "⌘N" : "Ctrl+N"}</kbd>
-        </button>
         <div className="relative border-b border-[var(--bd-soft)] pb-1.5">
           <SelectField variant="project" title="Project" value={activeProjectId ?? ""}
             options={[

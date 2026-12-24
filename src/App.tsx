@@ -3779,7 +3779,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         onNewProject={newProject}
         onMoveToProject={(id, projectId) => updateConversation(id, (c) => ({ ...c, projectId }))}
         onSelect={openChat}
-        onNew={() => openChat(null)}
         onNewIn={(projectId, dir) => {
           openChat(null);
           setDraftProjectId(projectId);
