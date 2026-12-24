@@ -171,7 +171,7 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
   messages.forEach((m, i) => {
     if (m.role === "user" && !m.peer && !m.hidden) asked = i;
     if (m.role === "user" && !m.peer) {
-      closeTurn();
+      if (!m.followUpId || waiting === null) closeTurn();
       if (!m.hidden) waiting = i;
     } else if (m.role === "assistant" && (m.content || m.peer || m.handoff)) {
       waiting = null;
