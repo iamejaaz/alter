@@ -38,7 +38,7 @@ Under **Custom API**, the DeepSeek shortcut fills the URL and model. It stays av
 
 Click **Find models** on a new or saved connection to request the server’s model list from `<Base URL>/models`. Open **Model** to browse the results, or type to filter them. Refreshing the list leaves your current model in place. If the server doesn't list models, enter the ID manually. Changing the URL or API key clears the results.
 
-Under **Custom API**, for **Ollama** (`http://localhost:11434/v1`) or **LM Studio** (`http://localhost:1234/v1`), start the local server before choosing **Find models**. The API key is optional on localhost, 127.0.0.1 and ::1 unless your server requires authentication.
+Under **Custom API**, for **Ollama** (`http://localhost:11434/v1`) or **LM Studio** (`http://localhost:1234/v1`), start the local server before choosing **Find models**. The API key is optional on localhost, 127.0.0.1 and ::1 unless your server requires authentication. Routines can run on these connections too.
 
 If you close Settings while editing a connection, return to **Connections** to resume your draft. Unsaved changes stay in memory until you save, cancel or quit Alter. **Cancel** and **All connections** both ask before they discard your edits.
 
