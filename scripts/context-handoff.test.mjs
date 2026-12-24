@@ -196,4 +196,6 @@ test("facts without room in one summary are shown again in the next one", () => 
 test("facts with the same words in another order are both kept, a repeated one is not", () => {
   const facts = ["worker is 10.0.0.1", "worker is 10.0.1.0", "port 80"];
   assert.deepEqual(keepFacts(["port 80 is for web"], [{ ...assistant(""), summary: "Goal", facts }]), [...facts.slice(0, 2), "port 80 is for web"]);
+  const both = ["API timeout: 30 s", "API upload timeout: 30 s", "drift is -14 EUR", "drift is 14 EUR"];
+  assert.deepEqual(keepFacts(both, []), both);
 });

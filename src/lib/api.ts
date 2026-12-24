@@ -307,9 +307,9 @@ export const splitFacts = (summary: string) => {
     facts: parts.flatMap(([list]) => list.split("\n")).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(Boolean) };
 };
 
-const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+const wordsOf = (text: string) => text.toLowerCase().match(/(?:(?<![\p{L}\p{M}\p{N}])-(?=\d))?[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
-const repeats = (older: string[], newer: string[]) => newer.reduce((at, word) => word === older[at] ? at + 1 : at, 0) === older.length;
+const repeats = (older: string[], newer: string[]) => ` ${newer.join(" ")} `.includes(` ${older.join(" ")} `);
 
 function fitFacts(facts: string[], room: number): string[] {
   let over = facts.reduce((n, fact) => n + fact.length + 3, -room);
