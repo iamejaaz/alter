@@ -1398,7 +1398,7 @@ export async function claudeCodeChat(
         if (u && tokens == null) tokens = (u.input_tokens ?? 0) + (u.output_tokens ?? 0);
         // Blocked by permissions (Ask/Plan modes) — tell the user how to allow it.
         const denials = Array.isArray(ev.permission_denials) ? ev.permission_denials : [];
-        if (denials.length) {
+        if (denials.length && !streamed.trim() && !result.trim()) {
           const what = denials
             .map((d: { tool_name?: string; tool_input?: { command?: string; file_path?: string } }) =>
               d.tool_input?.command || d.tool_input?.file_path || d.tool_name || "a tool"
@@ -1416,7 +1416,7 @@ export async function claudeCodeChat(
           const partial = streamed.trimEnd();
           streamed = result.startsWith(partial) ? result : partial + "\n\n" + result;
           smoother.push(streamed);
-        } else if ((!streamed || denials.length) && !interrupted) {
+        } else if (!streamed && !interrupted) {
           streamed = result;
           smoother.push(streamed);
         }
