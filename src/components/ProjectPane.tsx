@@ -113,7 +113,7 @@ function Shell({ shell, restart }: { shell: ProjectShell; restart: () => void })
   }, [shell]);
   return <>
     <div ref={host} aria-label="Project shell" className="min-h-0 flex-1 overflow-hidden bg-[var(--code-bg)] p-2" onKeyDown={e => e.stopPropagation()} />
-    {message && <div className="flex items-center justify-between gap-1 p-2 text-sm">{message}<button className={action} onClick={restart}>Restart</button></div>}
+    {message && <div className="flex items-center justify-between gap-1 p-2 text-sm"><span role="status">{message}</span>{shell.ended && <button className={action} onClick={restart}>Restart</button>}</div>}
   </>;
 }
 

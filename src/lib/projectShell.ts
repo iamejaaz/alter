@@ -6,6 +6,7 @@ export interface ProjectShell {
   root: HTMLDivElement;
   shown: boolean;
   message: string;
+  ended: boolean;
   changed?: () => void;
   id?: string;
   terminal?: Terminal;
@@ -48,7 +49,7 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
     shell.changed?.();
   };
   const stop = () => {
-    closed = true;
+    closed = shell.ended = true;
     clearTimeout(timer);
     if (id) void invoke("terminal_close", { id }).catch(() => {});
     id = shell.id = undefined;
@@ -93,16 +94,17 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
         const bytes = await invoke<number[] | null>("terminal_io", request);
         if (closed) return;
         if (bytes === null) {
+          stop();
           setMessage("Shell exited.");
           terminal.options.disableStdin = true;
-          stop();
           return;
         }
         if (bytes.length) await new Promise<void>(resolve => terminal.write(Uint8Array.from(bytes), resolve));
         if (!closed) timer = window.setTimeout(poll, pending || resize || bytes.length ? 0 : document.hidden || !root.clientWidth ? 1000 : 50);
       } catch (e) {
-        if (!closed) setMessage(String(e));
+        const failed = !closed;
         close();
+        if (failed) setMessage(String(e));
       } finally {
         busy = false;
       }
@@ -110,6 +112,7 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
     terminal.onResize(({cols,rows}) => { resize = [cols,rows]; void poll(); });
     terminal.onKey(({ key, domEvent }) => {
       if (closed || !domEvent.isTrusted || !root.contains(document.activeElement)) return;
+      if (shell.message) setMessage("");
       pending += key;
       void poll();
     });
@@ -126,12 +129,13 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
     const paste = (event: ClipboardEvent) => {
       event.preventDefault();
       event.stopImmediatePropagation();
-      const text = event.clipboardData?.getData("text/plain") ?? "";
+      const text = (event.clipboardData?.getData("text/plain") ?? "").replace(/[\r\n]+$/, "");
       if (closed || !event.isTrusted || !root.contains(document.activeElement)) return;
       if (/[\x00-\x1f\x7f]/.test(text) || text.length > 8192) {
-        terminal.writeln("\r\nPaste one line of up to 8,192 characters.");
+        setMessage("Paste one line at a time, up to 8,192 characters.");
         return;
       }
+      if (shell.message) setMessage("");
       pending += text;
       void poll();
     };
@@ -143,9 +147,13 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
     if (root.clientWidth) terminal.focus();
     void poll();
   }
-  const shell: ProjectShell = { cwd, root, shown: true, message: "", close };
+  const shell: ProjectShell = { cwd, root, shown: true, message: "", ended: false, close };
   shells.set(chat, shell);
   window.addEventListener("pagehide", close);
-  void start().catch(e => { if (!closed) setMessage(String(e)); close(); });
+  void start().catch(e => {
+    const failed = !closed;
+    close();
+    if (failed) setMessage(String(e));
+  });
   return shell;
 }
