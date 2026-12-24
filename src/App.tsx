@@ -467,6 +467,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setActiveId(id);
     setView("chat");
   };
+  const startChat = () => {
+    const projectId = active ? sidebarProject(active, projects)?.id ?? null : draftProjectId;
+    openChat(null);
+    setDraftProjectId(projectId);
+  };
   const inputRef = useRef("");
   const input = inputRef.current;
   const [inputRevision, refreshInput] = useReducer((n: number) => n + 1, 0);
@@ -1203,7 +1208,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (mod && e.key === "n") {
         e.preventDefault();
         setShowPalette(false);
-        openChat(null);
+        startChat();
       }
       if (IS_MAC && mod && e.key === ",") {
         e.preventDefault();
@@ -1234,7 +1239,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [hideSidebar, compactSplit, view, activeId, showPalette, quickSwitch, preview, artifact, runsRoutineId, browserPane]);
+  }, [hideSidebar, compactSplit, view, activeId, showPalette, quickSwitch, preview, artifact, runsRoutineId, browserPane, active?.projectId, active?.folder, projects, draftProjectId]);
   const draftsRef = useRef<Record<string, Draft & { editAt?: typeof editAt }>>({});
   const liveDraftRef = useRef({ input, attachments, quote, editAt });
   liveDraftRef.current = { input, attachments, quote, editAt };
@@ -3472,11 +3477,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const slashCommands = ([
-    { cmd: "/new", desc: "Start a new chat", run: () => openChat(null) },
+    { cmd: "/new", desc: "Start a new chat", run: startChat },
     {
       cmd: "/clear",
       desc: "Start a new chat and keep this one",
-      run: () => openChat(null),
+      run: startChat,
     },
     {
       cmd: "/delete",
@@ -3804,7 +3809,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }).sort((a, b) => a.rank - b.rank || a.recent - b.recent) : [
     { id: "switch", label: "Search chats", hint: IS_MAC ? "⌘P" : "Ctrl+P", section: "Actions", run: () => showCommands(true) },
     ...(active && view === "chat" ? [{ id: "find", label: "Find in chat", hint: IS_MAC ? "⌘F" : "Ctrl+F", section: "Actions", run: () => setFinding(true) }] : []),
-    { id: "new", label: "New chat", hint: IS_MAC ? "⌘N" : "Ctrl+N", section: "Actions", run: () => openChat(null) },
+    { id: "new", label: "New chat", hint: IS_MAC ? "⌘N" : "Ctrl+N", section: "Actions", run: startChat },
     { id: "settings", label: "Open settings", section: "Actions", run: () => openSettings() },
     { id: "sidebar", label: view === "settings" ? "Back to workspace" : hideSidebar ? "Show sidebar" : "Hide sidebar", hint: IS_MAC ? "⌘\\" : "Ctrl+\\", section: "Actions", run: toggleSidebar },
     { id: "extension", label: "Browser extension", section: "Actions", run: () => openSettings("extension") },
@@ -3877,7 +3882,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         </div>
       )}
       <div className="contents" {...(showPalette ? { inert: "" } : {})}>
-      <NavigationRail active={view === "settings" ? settingsTab : null} hidden={hideSidebar} toggle={toggleSidebar} create={() => openChat(null)}
+      <NavigationRail active={view === "settings" ? settingsTab : null} hidden={hideSidebar} toggle={toggleSidebar} create={startChat}
         switchChat={() => showCommands(true)} usage={() => setShowUsage("all")} commands={() => showCommands()} settings={openSettings} />
       <div className="contents" {...(view === "settings" ? { inert: "" } : {})}>
       <Sidebar hidden={hideSidebar}
