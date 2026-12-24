@@ -368,7 +368,7 @@ export default function Sidebar({
       ) : (
         <button
           data-chat={c.id}
-          className="flex min-h-6 min-w-0 flex-1 items-center rounded-md text-left"
+          className="flex min-h-6 min-w-0 flex-1 select-none items-center rounded-md text-left"
           aria-current={activeId === c.id ? "page" : undefined}
           onClick={() => openChat(c.id)}
           onDoubleClick={() => startRename(c)}
