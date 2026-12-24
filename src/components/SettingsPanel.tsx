@@ -818,7 +818,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
     conns[0].baseUrl === DEFAULT_SETTINGS.baseUrl && conns[0].model === DEFAULT_SETTINGS.model);
   const syncedConnections = () =>
     conns.map((c) =>
-      c.id === currentId ? { ...c, baseUrl: draft.baseUrl, apiKey: draft.apiKey, model: draft.model } : c
+      c.id === currentId ? { ...c, baseUrl: draft.baseUrl, apiKey: draft.apiKey } : c
     );
 
   const makeDefault = (id: string) => {
