@@ -577,9 +577,20 @@ export function claudeInterrupt(convId: string, runId: string) {
   return invoke("claude_interrupt", { convId, runId });
 }
 
+const unshell = (command: string) => {
+  const quoted = /^\/bin\/(?:ba|z)?sh -lc (['"])([\s\S]*)\1$/.exec(command);
+  return quoted ? quoted[2] : command.replace(/^\/bin\/(ba|z)?sh -lc /, "");
+};
+
 const codexCommand = (item: Record<string, unknown>): string => {
   const actions = Array.isArray(item.commandActions) ? (item.commandActions as { command?: string }[]) : [];
-  return String(actions[0]?.command ?? item.command ?? "").replace(/^\/bin\/(ba|z)?sh -lc ['"]?|['"]$/g, "");
+  return unshell(String(actions[0]?.command ?? item.command ?? ""));
+};
+
+const codexFullCommand = (item: Record<string, unknown>): string => {
+  const actions = Array.isArray(item.commandActions) ? (item.commandActions as { command?: string }[]) : [];
+  const full = Array.isArray(item.command) ? item.command.join(" ") : typeof item.command === "string" ? item.command : "";
+  return unshell(full || actions.map((a) => a.command ?? "").filter(Boolean).join(" && "));
 };
 
 const codexChanges = (item: Record<string, unknown>): { path: string; kind: string }[] =>
@@ -786,7 +797,7 @@ export async function codexChat(
       return onAsk?.({
         ...common,
         tool: "Bash",
-        input: { command: codexCommand({ ...item, ...p }) },
+        input: { command: codexFullCommand({ ...item, ...p }) },
         suggestions: [{ type: "addRules", decision: "acceptForSession" }],
       });
     }
