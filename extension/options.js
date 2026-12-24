@@ -3,8 +3,8 @@ const ACTIONS = ["prReview", "grammar", "support", "summarize"];
 
 const send = (msg) => new Promise((res) => chrome.runtime.sendMessage(msg, res));
 
-function setStatus(text, cls) {
-  const el = $("status");
+function setStatus(text, cls, id = "status") {
+  const el = $(id);
   el.textContent = text;
   el.className = "status " + (cls || "");
 }
@@ -103,23 +103,23 @@ $("helpdesk-save").addEventListener("click", async () => {
   const raw = $("helpdesk-site").value.trim();
   if (!raw) {
     await chrome.storage.local.set({ helpdeskSite: "" });
-    setStatus("Helpdesk reset to support.frappe.io", "ok");
+    setStatus("Helpdesk reset to support.frappe.io", "ok", "helpdesk-status");
     return;
   }
   let origin;
   try {
     origin = new URL(raw.includes("://") ? raw : "https://" + raw).origin;
   } catch {
-    setStatus("That doesn't look like a URL.", "err");
+    setStatus("That doesn't look like a URL.", "err", "helpdesk-status");
     return;
   }
   const ok = await chrome.permissions.request({ origins: [origin + "/*"] });
   if (!ok) {
-    setStatus("Permission for " + origin + " was declined.", "err");
+    setStatus("Permission for " + origin + " was declined.", "err", "helpdesk-status");
     return;
   }
   await chrome.storage.local.set({ helpdeskSite: origin });
-  setStatus("Support panel enabled on " + origin + " — reload that tab.", "ok");
+  setStatus("Support panel enabled on " + origin + " — reload that tab.", "ok", "helpdesk-status");
 });
 
 async function drawTabSites() {
