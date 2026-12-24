@@ -374,6 +374,8 @@ a.alter-card-anchor {
 .alter-card-hint {
   color: #71717a;
   margin-left: auto;
+  flex: none;
+  white-space: nowrap;
 }
 .alter-card-x {
   background: transparent;
