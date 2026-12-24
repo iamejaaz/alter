@@ -1176,8 +1176,9 @@ async fn run_completion(
         let mut cmd = crate::agent_cmd(&bin);
         cmd.args(["exec", "--json", "--skip-git-repo-check", "--ephemeral"]);
         cmd.args(["-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\""]);
+        cmd.args(["-c", "mcp_servers={}"]);
         if !agent {
-            cmd.args(["-c", "features.shell_tool=false", "-c", "mcp_servers={}", "-c", "web_search=\"disabled\""]);
+            cmd.args(["-c", "features.shell_tool=false", "-c", "web_search=\"disabled\""]);
         }
         if !conn.model.is_empty() && conn.model != "codex" {
             cmd.arg("-m").arg(&conn.model);
@@ -2625,6 +2626,7 @@ fn spawn_codex_run(
     cmd.arg("-c").arg(format!("sandbox_mode=\"{sandbox}\""));
     cmd.arg("-c").arg("approval_policy=\"never\"");
     cmd.arg("-c").arg("model_reasoning_effort=\"medium\"");
+    cmd.arg("-c").arg("mcp_servers={}");
     if mode_name != "pr-push" {
         let keys: Vec<String> = ["https://", "git@", "ssh://"]
             .iter()
