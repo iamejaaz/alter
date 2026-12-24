@@ -549,7 +549,15 @@ async function autoPollOnce() {
     });
     if (!mine) continue;
     const num = key.split("#")[1];
-    if (p.error === "run not found") continue;
+    if (p.error === "run not found") {
+      await patchStore(AUTO_STORE, (s) => {
+        if (!s[key] || s[key].runId !== rec.runId) return;
+        if (rec.kind === "reply") delete s[key];
+        else Object.assign(s[key], { runId: null, updated: 0 });
+      });
+      notify("lost-" + rec.runId, `${rec.kind === "reply" ? "Reply" : "Review"} for #${num} was interrupted`, "Alter restarted during the run. It starts again on the next check.", rec.url);
+      continue;
+    }
     if (p.error) notify("done-" + rec.runId, `Review failed for #${num}`, p.error.slice(0, 120), rec.url);
     else {
       const verdict = ((p.text || "").split("\n").find((l) => l.trim()) || "Review ready").replace(/[*_`#]/g, "").slice(0, 120);
