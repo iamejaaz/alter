@@ -84,6 +84,7 @@ function ToolSteps({ lines, live, start, end }: { lines: string[]; live: boolean
     return completed.length ? stepSummary(completed) : "Show activity";
   }, [live, lines, count, start, end]);
   if (!count) return null;
+  const asked = lines.filter(line => line.startsWith("Asked: "));
   return (
     <div className="text-[0.8125rem] leading-[1.5] text-[var(--txt-dim)]">
       <button
@@ -105,6 +106,7 @@ function ToolSteps({ lines, live, start, end }: { lines: string[]; live: boolean
           {lines.length > limit && <button className="mt-2 hover:underline" onClick={() => setLimit(limit + 50)}>Show earlier steps</button>}
         </div>
       )}
+      {!expanded && asked.map((line, i) => <p key={i} className="whitespace-pre-wrap break-words py-0.5 [overflow-wrap:anywhere]">{line}</p>)}
     </div>
   );
 }
