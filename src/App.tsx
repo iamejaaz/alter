@@ -1187,12 +1187,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         else if (view === "settings") closeSettings();
         else if (artifact) setArtifact(null);
         else if (runsRoutineId) setRunsRoutineId(null);
+        else if (browserPane && view === "chat") {
+          paneDismissed.current = true;
+          setBrowserPane(false);
+        }
         else setView("chat");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [hideSidebar, compactSplit, view, activeId, showPalette, quickSwitch, preview, artifact, runsRoutineId]);
+  }, [hideSidebar, compactSplit, view, activeId, showPalette, quickSwitch, preview, artifact, runsRoutineId, browserPane]);
   const draftsRef = useRef<Record<string, Draft & { editAt?: typeof editAt }>>({});
   const liveDraftRef = useRef({ input, attachments, quote, editAt });
   liveDraftRef.current = { input, attachments, quote, editAt };
@@ -3689,6 +3693,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "routines", label: "Open routines", section: "Actions", run: () => openSettings("routines") },
     { id: "skills", label: "Open skills", section: "Actions", run: () => openSettings("skills") },
     { id: "projects", label: "Manage projects", section: "Actions", run: () => openProjectSettings() },
+    { id: "folder", label: "Attach a working folder", section: "Actions", run: () => void chooseFolder() },
+    { id: "connections", label: "Open connections", section: "Actions", run: () => openSettings("connections") },
+    { id: "plugins", label: "Open plugins", section: "Actions", run: () => openSettings("plugins") },
+    ...(active
+      ? [
+          { id: "companion", label: "Follow chat on another device…", section: "Actions", run: () => setSharing(active.id) },
+          { id: "export", label: "Export chat as Markdown…", section: "Actions", run: () => void exportConversation() },
+          { id: "copymd", label: "Copy chat as Markdown", section: "Actions", run: () => void copyConversation() },
+        ]
+      : []),
     { id: "proj-all", label: "Project: All chats", section: "Projects", run: () => selectProject(null) },
     ...projects.map((p) => ({
       id: `proj-${p.id}`,
@@ -3697,17 +3711,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       section: "Projects",
       run: () => selectProject(p.id),
     })),
-    { id: "folder", label: "Attach a working folder", section: "Actions", run: () => void chooseFolder() },
-    ...(active
-      ? [
-          { id: "companion", label: "Follow chat on another device…", section: "Actions", run: () => setSharing(active.id) },
-          { id: "export", label: "Export chat as Markdown…", section: "Actions", run: () => void exportConversation() },
-          { id: "copymd", label: "Copy chat as Markdown", section: "Actions", run: () => void copyConversation() },
-        ]
-      : []),
     ...(["auto", "ask", "plan", "chat"] as const).map((m) => ({
       id: `mode-${m}`,
-      label: `Mode: ${m}`,
+      label: `Mode: ${{ auto: "Auto", ask: "Ask first", plan: "Plan", chat: "Chat only" }[m]}`,
       section: "Mode",
       run: () => applyMode(m),
     })),
