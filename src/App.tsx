@@ -1063,11 +1063,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const run = runs?.find(r => r.convId === id);
         const selected = settingsFor(id);
         const conn = selected.connections?.find(x => x.id === c.connectionId);
-        const original = saved && c.messages[saved.start];
+        const http = !!conn && !isLocalAgentUrl(conn.baseUrl);
+        const original = saved && (http ? c.messages.filter(m => m.role === "user").pop() : c.messages[saved.start]);
+        const mode = selected.mode ?? "auto";
         const compatible = saved && conn && original?.role === "user" &&
           saved.connection === conn.id && saved.model === selected.model && saved.folder === c.folder &&
-          (run?.canAttach || (selected.mode ?? "auto") === saved.mode) && isLocalAgentUrl(conn.baseUrl) &&
-          (!run || (run.runId === saved.id && run.provider === (isCodexUrl(conn.baseUrl) ? "codex" : "claude") &&
+          (run?.canAttach || mode === saved.mode || (http && [mode, saved.mode].every(m => m === "auto" || m === "ask"))) &&
+          (!run || (!http && run.runId === saved.id && run.provider === (isCodexUrl(conn.baseUrl) ? "codex" : "claude") &&
             !!run.alterProfile === !!conn.alterProfile));
         if (run?.canAttach && compatible && original && saved) {
           void send({ text: original.content || "(attachment)", targetConvId: id, reattach: run,
@@ -1081,7 +1083,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (run && !run.canAttach && saved?.id === run.runId) receipts.current.set(id, run.runId);
         const answered = c.messages.filter(m => m.role === "user" || m.content || m.tool_calls?.length);
         const stuck = answered.length >= 3 && answered.slice(-3).every(m => m.role === "user" && m.content === RESUME_TEXT);
-        const uncertain = saved && !stopped && (!compatible || !runs || !run || run.status !== "interrupted" ||
+        const uncertain = saved && !stopped && (!compatible || (http ? c.replaced : run?.status !== "interrupted") ||
           saved.waiting || stuck || original?.hidden || original?.peerPrompt || c.bridge || c.routineId || c.followUps?.length);
         const limited = scheduled.some(item => item.convId === id && item.resume);
         const unverified = !saved && !run;
@@ -1093,13 +1095,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const settled = (list: Message[]) => list.filter(m => !(m.role === "assistant" && !m.content && !m.peer && !m.handoff));
           const msgs = settled(chat.messages);
           const request = [...msgs].reverse().find(m => m.role === "user");
-          const resume = compatible && run?.status === "interrupted" &&
+          const resume = compatible && (http || run?.status === "interrupted") &&
             !uncertain && !limited && !chat.queue?.length && request &&
             !request.failed && !stuck && !request.peerPrompt && !request.hidden;
           const kept = resume ? chat : undoRetry(chat);
           return { ...kept, activeRun: undefined, checkpoint: undefined, messages: settled(kept.messages),
             queueHeld: chat.queue?.length ? (limited ? "limit" : "stopped") : undefined,
-            queue: resume ? [{ text: RESUME_TEXT, attachments: request.attachments?.filter(a => a.kind === "image") }] : chat.queue };
+            queue: resume ? [{ text: RESUME_TEXT, attachments: request.attachments?.filter(a => a.kind === "image"), mode: http && saved?.mode === "ask" ? "ask" : undefined }] : chat.queue };
         });
       }
       setRecovering([]);
@@ -2029,10 +2031,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       ...(cut !== null || opts?.redo ? { claudeSessionId: undefined, codexThreadId: undefined } : {}),
       title: c.messages.length === 0 && !c.titled ? opts?.title ?? titleText.slice(0, 40) : c.title,
       replaced: opts?.redo && destination ? beforeRetry(destination, priorMessages.length) : redo ? c.replaced : undefined,
-      activeRun: restore || (isLocalAgentUrl(settings.baseUrl) ? {
+      activeRun: restore || {
         id: runId, start: priorMessages.length, mode: settings.mode ?? "auto",
         retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, folder: context.folder,
-      } : undefined),
+      },
       taskSnapshot: restore ? c.taskSnapshot : undefined,
       plan: opts?.hidden ? c.plan : undefined,
       messages: restore ? c.messages : [...(opts?.historyOverride ?? (cut !== null ? c.messages.slice(0, cut) : c.messages)), userMsg, { role: "assistant", content: "" }],
@@ -2119,10 +2121,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           t.status === "running" ? { ...t, status: "stopped", summary: outcome === "limited" ? "Stopped at the usage limit" : t.summary } : t
         ) } };
       });
-      if (isLocalAgentUrl(settings.baseUrl)) {
-        receipts.current.set(convId!, runId);
-        updateConversation(convId!, c => ({ ...c, activeRun: undefined }));
-      } else if (checkpointId) updateConversation(convId!, c => ({ ...c, checkpoint: undefined }));
+      if (isLocalAgentUrl(settings.baseUrl)) receipts.current.set(convId!, runId);
+      updateConversation(convId!, c => ({ ...c, activeRun: undefined, checkpoint: undefined }));
       finishedTurn(convId!, Date.now() - startedAt, outcome);
       setInflight(convId!, false);
       setStreamingIds((ids) => ids.filter((x) => x !== convId));
@@ -4745,7 +4745,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
                   <span aria-hidden="true" className="live-dots shrink-0"><i /><i /><i /></span>
                   <div className="min-w-0">
-                    {quiet && active.activeRun ? (
+                    {quiet && active.activeRun && isLocalAgentUrl(settings.baseUrl) ? (
                       <RunCheck key={active.activeRun.id} convId={active.id} runId={active.activeRun.id} phase={liveStatus} />
                     ) : liveStatus === "Compacting context" ? (
                       <div role="status" aria-live="polite">Compacting context <span className="text-[var(--txt-faint)]">· This can take a few minutes</span></div>

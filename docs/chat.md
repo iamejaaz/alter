@@ -139,9 +139,9 @@ After 15 minutes without a progress update in the open Claude Code or Codex chat
 
 The live status sits in the chat under the last step. It names the current action, such as the command’s own description or “Reading api.ts”, with moving dots and the elapsed time. Open **Work** to see task details. The timer shows total elapsed time. Alter asks agents to batch file searches. If Claude exits while another process keeps its output open, the chat reports the interruption so you can resume. Expand the activity summary in chat to see the individual steps and command excerpts.
 
-When a local task is interrupted by a restart, pending messages wait for **Resume queue**. A scheduled usage retry still releases the queue when it succeeds.
+When a task is interrupted by a restart, pending messages wait for **Resume queue**. A scheduled usage retry still releases the queue when it succeeds.
 
-If Alter restarts during an API request and cannot verify its previous permissions, it keeps partial replies and pauses queued work for review. Check the last steps before continuing. When a tool needs a login, check that service first. Alter checks the selected local profile before asking you to sign in to the model again.
+If Alter quits or restarts during a task on an API connection, the task goes on by itself when Alter opens again, as a Claude Code task does. Alter first tells the model to check a step that may already have run. The task waits for you instead when it was waiting for your approval, when messages are queued, when you changed the connection, model or folder, when it was a routine or a retried answer, or after three restarts in a row without any answer or step. Partial replies stay in the chat. Check the last steps before continuing. When a tool needs a login, check that service first. Alter checks the selected local profile before asking you to sign in to the model again.
 
 A turn has no step or time limit, for Claude Code, Codex and HTTP models alike. It runs until the model is done or you press Stop. Long HTTP model runs may take many tool steps, but they are supported; the UI does not require switching to Claude Code. For HTTP models Alter also:
 
