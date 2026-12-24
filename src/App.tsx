@@ -2488,7 +2488,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       let finished = false;
       let nudges = 0;
       let plan: PlanItem[] = opts?.hidden ? priorConv?.plan ?? [] : [];
-      let recoveries = 0;
+      let attempt = 0;
       let stepCount = 0;
       let previousCall = "";
       let repeats = 0;
@@ -2502,6 +2502,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       let shrinks = 0;
       const delivered = new Set<NonNullable<Conversation["queue"]>[number]>();
       const asked = [apiUserMsg as unknown as Message];
+      const waitToRetry = async (message: string, tried: number, tries: number) => {
+        const hint = message.match(/(?:retry after|try again in) (\d+(?:\.\d+)?) ?(m?s)/i);
+        const asks = hint ? Number(hint[1]) * (hint[2] === "ms" ? 1 : 1000) : 0;
+        const wait = Math.min(600_000, Math.max(asks, [2000, 5000, 15000, 30000][tried] ?? 60_000));
+        const code = message.match(/\b[45]\d\d\b/)?.[0];
+        progress("Waiting to retry");
+        setConvInfo(convId!, `${connLabel(activeSettings)} didn't answer${code ? ` (${code})` : ""}. Trying again at ${new Date(Date.now() + wait).toLocaleTimeString()}, attempt ${tried + 2} of ${tries}…`);
+        await new Promise<void>(resolve => {
+          const timer = setTimeout(resolve, wait);
+          streamController.signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+        });
+        setConvInfo(convId!, "");
+      };
       const compact = async (limit: number) => {
         const cut = tailStart(payload, asked[asked.length - 1], limit / 4);
         const older = payload.slice(0, cut);
@@ -2547,31 +2560,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (textSize(payload) > limit) await compact(limit);
           progress("Thinking");
           sent = textSize(payload);
-          for (let attempt = 0; ; attempt++) {
-            try {
-              result = await streamChat(activeSettings, payload, writePartial, streamController.signal, useTools, convId);
-              break;
-            } catch (e) {
-              const m = e instanceof Error ? e.message : String(e);
-              if (interruptsRef.current[convId] || controller.signal.aborted || roundPartial || tooLong.test(m) || !isRetryable(m) || attempt >= 4) throw e;
-              progress("Waiting to retry");
-              setConvInfo(convId, `${connLabel(activeSettings)} didn't answer${m.match(/\b[45]\d\d\b/) ? ` (${m.match(/\b[45]\d\d\b/)![0]})` : ""}. Trying again at ${new Date(Date.now() + [2000, 5000, 15000, 30000][attempt]).toLocaleTimeString()}, attempt ${attempt + 2} of 5…`);
-              await new Promise<void>((r) => {
-                const signal = streamController.signal;
-                const finish = () => {
-                  clearTimeout(t);
-                  signal.removeEventListener("abort", finish);
-                  r();
-                };
-                const t = setTimeout(finish, [2000, 5000, 15000, 30000][attempt]);
-                if (signal.aborted) finish();
-                else signal.addEventListener("abort", finish, { once: true });
-              });
-              setConvInfo(convId, "");
-              if (interruptsRef.current[convId] || controller.signal.aborted) throw new DOMException("Stopped", "AbortError");
-              progress("Thinking");
-            }
-          }
+          result = await streamChat(activeSettings, payload, writePartial, streamController.signal, useTools, convId);
+          attempt = 0;
           if (result.httpTokens?.input) perToken = Math.max(1, Math.min(4, (sent + toolsSize) / result.httpTokens.input));
           shrinks = 0;
           lastFinish = result.finishReason;
@@ -2591,10 +2581,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             windowTokens = 0.9 * (sent + toolsSize) / perToken;
             continue;
           }
-          if (controller.signal.aborted || streamController.signal.aborted || recoveries >= 2 || (!roundPartial && /timed out after/i.test(message)) ||
-              !/closed the stream|incomplete tool call|error decoding response body|connection (?:was )?(?:reset|aborted)|timed out after|unexpected eof/i.test(message)) throw e;
-          recoveries++;
-          progress("Recovering interrupted response");
+          const broken = /closed the stream|incomplete tool call|error decoding response body|connection (?:was )?(?:reset|aborted)|unexpected eof/i.test(message);
+          const tries = /incomplete tool call|\b402\b|payment|credit|balance|quota/i.test(message) ? 3 : 10;
+          if (controller.signal.aborted || streamController.signal.aborted || attempt >= tries - 1 || !(broken || isRetryable(message))) throw e;
           if (roundPartial) {
             const partial = roundPartial;
             payload.push({ role: "assistant", content: partial });
@@ -2603,7 +2592,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               messages: [...c.messages.slice(0, -1), assistantMessage(partial), { role: "assistant", content: "" }],
             }));
           }
-          payload.push({ role: "user", content: "The response stream broke before completion. No tools from that response ran. Resume at the interruption, using smaller calls. Do not repeat earlier completed work or bypass any required approval." });
+          if (roundPartial || broken) payload.push({ role: "user", content: "The response stream broke before completion. No tools from that response ran. Resume at the interruption, using smaller calls. Do not repeat earlier completed work or bypass any required approval." });
+          await waitToRetry(message, attempt++, tries);
           continue;
         }
 
@@ -2635,7 +2625,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           break;
         }
         nudges = 0;
-        recoveries = 0;
 
         payload.push({ role: "assistant", content: result.content, tool_calls: result.toolCalls });
         const activity = result.toolCalls
