@@ -81,12 +81,15 @@ fn segments(command: &str) -> Result<Vec<Vec<String>>, String> {
                 for _ in 0..if rest.starts_with("&1") { 2 } else { 9 } {
                     chars.next();
                 }
+                if chars.peek().is_some_and(|c| !matches!(c, ' ' | '\t' | '\n' | ';' | '|' | '&')) {
+                    return Err("a redirect to a file".into());
+                }
             }
             ';' | '|' | '&' | '\n' => {
                 flush(&mut word, &mut open, &mut words);
                 all.push(std::mem::take(&mut words));
             }
-            c if c.is_whitespace() => flush(&mut word, &mut open, &mut words),
+            ' ' | '\t' => flush(&mut word, &mut open, &mut words),
             c => {
                 open = true;
                 word.push(c);
@@ -295,6 +298,8 @@ mod tests {
             "GIT_CONFIG_COUNT=0 git -C apps/frappe fetch",
             "git -C apps/frappe p",
             "# don't\ngit -C apps/frappe push origin HEAD:x # isn't",
+            "ls 2>&1#; git -C apps/frappe push origin HEAD:x",
+            "ls x\r#; git -C apps/frappe push origin HEAD:x",
             "true && \\\ngit -C apps/frappe push origin HEAD:x",
             "timeout 60 git -C apps/frappe push origin HEAD:x",
             "timeout -k 5 60 git -C apps/frappe config remote.origin.pushurl https://example.com/x.git",
