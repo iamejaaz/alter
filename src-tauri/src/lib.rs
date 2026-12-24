@@ -1789,7 +1789,7 @@ mod local_boundary_tests {
         for folder in ["src", "dist", "node_modules/x", ".github"] {
             fs::create_dir_all(root.join(folder)).unwrap();
         }
-        fs::write(root.join("src/app.js"), "alpha()\nbeta()\nfoo(1)\nxfoo\n").unwrap();
+        fs::write(root.join("src/app.js"), "alpha()\nbeta()\nfoo(1)\nxfoo\ngetUser(id)\nitems[0]\n").unwrap();
         fs::write(root.join(".github/ci.yml"), "deploy: beta\n").unwrap();
         assert!(search(root, "alpha|beta").contains("plain text, not a pattern]\n[hidden files not searched]"));
 
@@ -1802,6 +1802,11 @@ mod local_boundary_tests {
         assert_eq!(search(&root.join("src"), r"\bfoo"), format!("{app}:3: foo(1)"));
         assert_eq!(search(&root.join("src/app.js"), "ALPHA|beta"), format!("{app}:1: alpha()\n{app}:2: beta()"));
         assert_eq!(search(root, "foo("), format!("{app}:3: foo(1)\n[not a valid pattern, searched as plain text]"));
+        for (line, text) in [(5, "getUser(id)"), (6, "items[0]")] {
+            for place in [root.to_path_buf(), root.join("src/app.js")] {
+                assert_eq!(search(&place, text), format!("{app}:{line}: {text}\n[no match as a pattern, searched as plain text]"));
+            }
+        }
         assert!(search(root, "deploy").ends_with("ci.yml:1: deploy: beta"));
         assert!(search(&root.join("dist"), "bundled").ends_with("[more matches not shown, narrow the query]"));
         assert!(search(root, "bundled").contains("in ignored files or nested repositories]"));
@@ -4964,7 +4969,11 @@ fn git_search(root: &std::path::Path, query: &str, deadline: std::time::Instant)
     if run_within(git().args(["check-ignore", "-q", "--", name.unwrap_or(".")]), 5).ok()?.status.code() != Some(1) {
         return None;
     }
-    for (syntax, note) in [("-P", ""), ("-E", ""), ("-F", "\n[not a valid pattern, searched as plain text]")] {
+    let mut plain_note = "\n[not a valid pattern, searched as plain text]";
+    for syntax in ["-P", "-E", "-F"] {
+        if syntax == "-E" && plain_note == NO_PATTERN_MATCH {
+            continue;
+        }
         let mut child = git()
             .args(["grep", "-n", "-z", "-I", "-i", syntax, "--untracked", "--no-color", "--no-column", "--no-full-name", "-e", query, "--"])
             .args([&scope, ":(exclude,glob)**/node_modules/**"])
@@ -4995,14 +5004,23 @@ fn git_search(root: &std::path::Path, query: &str, deadline: std::time::Instant)
         }
         let status = child.wait().ok()?;
         drop(done);
-        if hits.is_empty() && status.code().is_some_and(|code| code > 1) {
+        let note = match syntax {
+            _ if std::time::Instant::now() > deadline => SEARCH_STOPPED,
+            "-F" if !hits.is_empty() => plain_note,
+            _ => "",
+        };
+        if hits.is_empty() && note.is_empty() && syntax != "-F" {
+            if status.code() == Some(1) {
+                plain_note = NO_PATTERN_MATCH;
+            }
             continue;
         }
-        return Some((hits, if std::time::Instant::now() > deadline { SEARCH_STOPPED } else { note }));
+        return Some((hits, note));
     }
     None
 }
 
+const NO_PATTERN_MATCH: &str = "\n[no match as a pattern, searched as plain text]";
 const MORE_MATCHES: &str = "\n[more matches not shown, narrow the query]";
 const SEARCH_STOPPED: &str = "\n[search stopped after 10 seconds, narrow the path or the query]";
 
@@ -5065,7 +5083,7 @@ fn search_files(path: String, query: String) -> Result<String, String> {
         note = MORE_MATCHES.into();
     }
     if in_git && !hits.is_empty() {
-        note.insert_str(0, "\n[no match for the pattern in the project's own files, these are plain text matches in ignored files or nested repositories]");
+        note.insert_str(0, "\n[no match in the project's own files, these are plain text matches in ignored files or nested repositories]");
     } else if !in_git && hits.is_empty() && query.contains(['|', '\\', '*', '[', '^', '$', '+']) {
         note += "\n[outside a Git project the query is plain text, not a pattern]";
     }
