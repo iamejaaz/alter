@@ -288,8 +288,11 @@ import {
   taskState,
   transcriptOf,
   withoutTaskState,
+  keepFacts,
+  splitFacts,
   withQuote,
   clipResults,
+  searchChat,
   clipText,
   estimateTokens,
   retryAfter,
@@ -2566,14 +2569,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           };
           const written = await write(useTools) || useTools && await write(false);
           const conv = convsRef.current.find(c => c.id === convId)!;
-          const summary = summaryMessage(written || transcriptOf(withoutTaskState(conv.messages.slice(0, -1)), limit / 8), taskState(conv, undefined, Math.min(20_000, limit / 12)));
+          const summary = summaryMessage(keepFacts(written || transcriptOf(withoutTaskState(conv.messages.slice(0, -1)), limit / 8), conv.messages, Math.min(40_000, limit / 5)), taskState(conv, undefined, Math.min(20_000, limit / 12)));
           const kept = payload[cut]?.tool_calls ? payload.slice(cut).filter(m => m.tool_calls).length : 0;
           payload.splice(1, cut - 1, ...buildHistory([summary], useTools), ...older.filter(m => asked.includes(m)));
           updateConversation(convId!, c => {
             const starts = c.messages.flatMap((m, i) => (kept ? m.tool_calls?.length && m.toolResults?.length : m.role === "user") ? [i] : []);
             let at = starts[starts.length - (kept || 1)];
             if (kept && c.messages[at - 1]?.role === "assistant") at--;
-            return { ...c, messages: [...c.messages.slice(0, at).map(clipResults), summary, ...c.messages.slice(at)] };
+            const before = c.messages.slice(0, at);
+            return { ...c, messages: [...(JSON.stringify(before).length > 3_000_000 ? before.map(clipResults) : before), summary, ...c.messages.slice(at)] };
           });
         }
         payload.splice(0, payload.length, ...shorten(payload, fixed + room / 2));
@@ -2752,6 +2756,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               convId, signal: streamController.signal,
               onProgress: (bytes) => progress(`${Math.ceil(bytes / 1024)} KB received · ${label}`),
             });
+          } else if (tc.function.name === "search_chat") {
+            output = searchChat(convsRef.current.find(c => c.id === convId)?.messages ?? [], String(args.query ?? ""));
           } else if (tc.function.name === "use_skill") {
             const wanted = String(args.name ?? "").toLowerCase();
             const skill = skills.find((s) => s.name.toLowerCase() === wanted);
@@ -3692,7 +3698,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const summaryMessage = (summary: string, state: string, heading = "**Context compacted.** The next turn starts from this summary."): Message => ({
     role: "assistant",
     createdAt: Date.now(),
-    content: `${heading}\n\n${summary}`,
+    content: `${heading}\n\n${splitFacts(summary).prose}`,
     summary: state ? `${summary}\n\n${state}` : summary,
   });
   const compactSession = async (c: Conversation): Promise<boolean> => {
@@ -3765,7 +3771,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       }
       const heading = !codex ? undefined : "**Started a fresh Codex session with recent messages from this chat.**" +
         (summary === transcriptOf(withoutTaskState(active.messages), Infinity, true, Infinity) ? "" : " Some older or longer text was left out.");
-      updateConversation(id, (c) => ({ ...c, claudeSessionId: undefined, codexThreadId: undefined, lastTokens: undefined, messages: [...c.messages, summaryMessage(summary, taskState(c, codex ? "codex" : undefined), heading)] }));
+      updateConversation(id, (c) => ({ ...c, claudeSessionId: undefined, codexThreadId: undefined, lastTokens: undefined, messages: [...c.messages, summaryMessage(keepFacts(summary, c.messages), taskState(c, codex ? "codex" : undefined), heading)] }));
       setConvInfo(id, "");
     } catch (e) {
       setConvInfo(id, run?.signal.aborted ? "Compacting stopped." : `Compact failed: ${errText(e).slice(0, 200)}`);

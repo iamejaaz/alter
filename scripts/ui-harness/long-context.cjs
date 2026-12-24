@@ -53,9 +53,17 @@ const provider = () => {
         t.dropSummary = false;
         throw "HTTP 503 — overloaded";
       }
-      return say("Found " + [...new Set(all.match(/FINDING-\d+/g))].join(" "));
+      const found = [...new Set(all.match(/FINDING-\d+/g))];
+      if (t.forget) return say(t.summaries > 1 ? "I can't summarize this." : `Going on.\n\nExact facts:\n${found.filter(f => f !== "FINDING-007").map(f => "- " + f).join("\n")}`);
+      return say("Found " + found.join(" "));
     }
     if (t.down) throw "HTTP 503 — overloaded";
+    if (t.step >= t.until && t.lookup) {
+      const query = t.lookup;
+      t.lookup = "";
+      emit({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: "look", type: "function", function: { name: "search_chat", arguments: JSON.stringify({ query }) } }] } }] });
+      return finish("tool_calls");
+    }
     if (t.step >= t.until) return say("ALLDONE " + t.step);
     emit({ choices: [{ index: 0, delta: { tool_calls: Array.from({ length: t.multi }, (_, index) => ({
       index, id: t.sameIds ? "call_" + index : "call_" + t.step, type: "function",
@@ -150,6 +158,14 @@ const provider = () => {
       assert.equal(r.reads, options.until, detail);
       assert.ok(r.valid && r.summaries && r.found >= least && r.savedFound >= least, detail);
       assert.doesNotMatch(r.last, /No result was saved/, detail);
+    });
+
+    await chat({ until: 200, size: 9000, forget: true, lookup: "finding file-7.ts" }, async ({ send, done, result }) => {
+      await send("Read every file and list each finding.");
+      await done();
+      const r = await result();
+      assert.ok(r.summaries > 1, String(r.summaries));
+      for (const n of ["001", "007", "020"]) assert.ok(r.last.includes("FINDING-" + n), n);
     });
 
     await chat({ until: 30, size: 2000 }, async ({ send, done, result }) => {

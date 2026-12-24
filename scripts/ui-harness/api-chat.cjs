@@ -116,7 +116,7 @@ const scenarios = {
       const [first, second] = await evaluate(() => bodies);
       assert.equal(await evaluate(() => bodies.length), 2);
       assert.deepEqual(await evaluate(() => calls.map(c => c[0])), ["read_file"]);
-      assert.deepEqual(first.tools.map(t => t.function.name).sort(), ["ask_user", "fetch_url", "list_dir", "list_tree", "read_file", "search_files", "web_search", "which_command"]);
+      assert.deepEqual(first.tools.map(t => t.function.name).sort(), ["ask_user", "fetch_url", "list_dir", "list_tree", "read_file", "search_chat", "search_files", "web_search", "which_command"]);
       assert.doesNotMatch(first.messages[0].content, /USE THE TOOLS IMMEDIATELY/);
       assert.match(second.messages.at(-2).content, /disabled in Plan mode/);
       assert.match(second.messages.at(-1).content, /disabled in Plan mode/);

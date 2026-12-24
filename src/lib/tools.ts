@@ -49,6 +49,19 @@ export const TOOL_DEFINITIONS = [
   {
     type: "function",
     function: {
+      name: "search_chat",
+      description:
+        "Search the earlier steps of this chat, including command output and file text that the summary left out. Returns the best matching lines, each with its step number. Use it to get back an exact value (id, number, name, path, error text, reason) instead of redoing work, guessing or saying you do not know. When lines disagree, the later step is newer.",
+      parameters: {
+        type: "object",
+        properties: { query: { type: "string", description: "A few words that stood in or near the line. One call per fact." } },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "list_dir",
       description: "List entries of a directory on the user's computer. Directory names end with a slash.",
       parameters: {
@@ -370,10 +383,10 @@ export function forcePushes(cmd: string): boolean {
 const count = (value: unknown) => Math.max(1, Math.trunc(Number(value))) || undefined;
 
 const executableTools = new Set(
-  TOOL_DEFINITIONS.map((tool) => tool.function.name).filter((name) => !["ask_user", "update_plan", "use_skill"].includes(name))
+  TOOL_DEFINITIONS.map((tool) => tool.function.name).filter((name) => !["ask_user", "update_plan", "use_skill", "search_chat"].includes(name))
 );
 
-const PLAN_TOOLS = ["list_dir", "list_tree", "search_files", "read_file", "web_search", "fetch_url", "which_command", "ask_user"];
+const PLAN_TOOLS = ["list_dir", "list_tree", "search_files", "read_file", "web_search", "fetch_url", "which_command", "ask_user", "search_chat"];
 
 export const toolsFor = (mode: string = "auto") => mode === "auto" || mode === "ask" ? TOOL_DEFINITIONS
   : mode === "plan" ? TOOL_DEFINITIONS.filter((tool) => PLAN_TOOLS.includes(tool.function.name)) : [];
@@ -481,6 +494,7 @@ export function describeToolCall(name: string, argsJson: string): string {
       }
       case "ask_user": return "Asking you a question";
       case "use_skill": return `Using the ${a.name ?? ""} skill`;
+      case "search_chat": return `Looking back in this chat for "${cut(a.query)}"`;
       case "list_dir": return `Listing ${where}`;
       case "list_tree": return `Looking through ${where}`;
       case "search_files": return `Searching ${where} for "${cut(a.query ?? a.pattern)}"`;

@@ -40,7 +40,7 @@ function check(provider, name, lines, expected, { painted, offline, cancelled, u
       if (provider === "http") {
         const offered = JSON.parse(body).tools?.map(t => t.function.name);
         assert.equal(!!offered, useTools && mode !== "chat");
-        if (mode === "plan") assert.deepEqual(offered.sort(), ["ask_user", "fetch_url", "list_dir", "list_tree", "read_file", "search_files", "web_search", "which_command"]);
+        if (mode === "plan") assert.deepEqual(offered.sort(), ["ask_user", "fetch_url", "list_dir", "list_tree", "read_file", "search_chat", "search_files", "web_search", "which_command"]);
       }
       if (provider !== "http" && mode) {
         const browser = mode !== "chat" && !(provider === "codex" && mode === "plan");
