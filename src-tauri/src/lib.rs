@@ -4226,10 +4226,10 @@ pub fn install_bundled_skills() {
         ("demo-video", "compositor.py", include_str!("../../skills/demo-video/compositor.py"), false),
         ("demo-video", "example-multicase.py", include_str!("../../skills/demo-video/example-multicase.py"), false),
     ];
-    let repo = bridge::repo_root().join("skills");
+    let repo = (cfg!(debug_assertions) || !updater::use_releases()).then(|| bridge::repo_root().join("skills"));
     let write = |skill: &str, rel: &str, body: &str, exec: bool| {
         let path = root.join(skill).join(rel);
-        let disk = std::fs::read_to_string(repo.join(skill).join(rel)).ok();
+        let disk = repo.as_ref().and_then(|repo| std::fs::read_to_string(repo.join(skill).join(rel)).ok());
         let body = disk.as_deref().unwrap_or(body);
         if std::fs::read_to_string(&path).map(|cur| cur == body).unwrap_or(false) {
             return;
