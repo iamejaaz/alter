@@ -1440,6 +1440,17 @@ mod bridge_file_tests {
     }
 
     #[test]
+    fn a_feedback_file_that_does_not_parse_is_left_alone() {
+        let path = std::env::temp_dir().join(format!("alter-feedback-test-{}", gen_token())).join("pr.json");
+        change_feedback(Some(path.clone()), |items| items.push(serde_json::json!({"id": "a"}))).unwrap();
+        assert_eq!(read_feedback(&path).unwrap().len(), 1);
+        std::fs::write(&path, "[{\"id\": \"a\"},]").unwrap();
+        assert!(change_feedback(Some(path.clone()), |items| items.clear()).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[{\"id\": \"a\"},]");
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
     fn pull_request_references_name_a_github_repository() {
         assert!(valid_pr("frappe/frappe", "123") && valid_pr("some-org/.github", "7"));
         for (repo, num) in [("git@example.com:x/y", "1"), ("frappe/frappe", "1; ls"), ("-R/x", "1"), ("https://example.com/x/y", "1"), ("frappe", "1"), ("a/b/c", "1"), ("frappe/..", "1")] {
@@ -1695,14 +1706,13 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 return (400, "{\"error\":\"area and text are required\"}".into());
             }
             let id = gen_token();
-            let mut items = read_feedback(area);
-            items.push(serde_json::json!({
+            let item = serde_json::json!({
                 "id": id,
                 "at": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
                 "ref": v["ref"].as_str().unwrap_or("").chars().take(200).collect::<String>(),
                 "text": text,
-            }));
-            match write_feedback(area, &items) {
+            });
+            match change_feedback(feedback_path(area), |items| items.push(item)) {
                 Ok(()) => (200, serde_json::json!({ "ok": true, "id": id }).to_string()),
                 Err(e) => (500, serde_json::json!({ "error": e }).to_string()),
             }
@@ -1711,8 +1721,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             let v: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let area = v["area"].as_str().unwrap_or("");
             let id = v["id"].as_str().unwrap_or("");
-            let items: Vec<serde_json::Value> = read_feedback(area).into_iter().filter(|x| x["id"].as_str() != Some(id)).collect();
-            match write_feedback(area, &items) {
+            match change_feedback(feedback_path(area), |items| items.retain(|x| x["id"].as_str() != Some(id))) {
                 Ok(()) => (200, "{\"ok\":true}".into()),
                 Err(e) => (500, serde_json::json!({ "error": e }).to_string()),
             }
@@ -2556,19 +2565,24 @@ fn feedback_path(area: &str) -> Option<std::path::PathBuf> {
     matches!(area, "pr" | "support").then(|| alter_support_dir().join("feedback").join(format!("{area}.json")))
 }
 
-fn read_feedback(area: &str) -> Vec<serde_json::Value> {
-    feedback_path(area)
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+fn read_feedback(path: &std::path::Path) -> Result<Vec<serde_json::Value>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => serde_json::from_str(&t).map_err(|e| format!("{} is not valid JSON ({e}). Fix the file, then try again.", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("Couldn't read {}: {e}", path.display())),
+    }
 }
 
-fn write_feedback(area: &str, items: &[serde_json::Value]) -> Result<(), String> {
-    let p = feedback_path(area).ok_or("unknown area")?;
-    if let Some(d) = p.parent() {
+fn change_feedback(path: Option<std::path::PathBuf>, change: impl FnOnce(&mut Vec<serde_json::Value>)) -> Result<(), String> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let path = path.ok_or("unknown area")?;
+    let mut items = read_feedback(&path)?;
+    change(&mut items);
+    if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&p, serde_json::to_string_pretty(items).unwrap_or_default()).map_err(|e| e.to_string())
+    put(&path, &serde_json::to_string_pretty(&items).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
 fn with_lessons(system: String, prompt: &str) -> String {
@@ -2579,7 +2593,7 @@ fn with_lessons(system: String, prompt: &str) -> String {
     } else {
         return system;
     };
-    let items = read_feedback(area);
+    let items = feedback_path(area).and_then(|p| read_feedback(&p).ok()).unwrap_or_default();
     if items.is_empty() {
         return system;
     }
