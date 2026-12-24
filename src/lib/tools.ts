@@ -309,7 +309,7 @@ function writesRunLater(cmd: string): boolean {
     const targets: string[] = [];
     const words = part.replace(/["'()]/g, "").replace(/\d?>+\s*(\S*)/g, (_, to: string) => (targets.push(to), " ")).trim().split(/\s+/);
     if (targets.some(runsLater)) return true;
-    const verb = words.findIndex((word) => WRITES.test(word) || COPIES.test(word) || (word === "sed" && words.some((flag) => /^-\w*i/.test(flag))));
+    const verb = words.findIndex((word) => WRITES.test(word) || COPIES.test(word) || (/^(?:sed|perl)$/.test(word) && words.some((flag) => /^-[\dEalnprsuwz]*i/.test(flag))));
     if (inside && (verb >= 0 || targets.some((to) => !/^(?:\d|\/dev\/.*|\$null)$/.test(to)))) return true;
     const folder = words.indexOf("cd") + 1;
     if (folder) inside = runsLater(words[folder] ?? "");
