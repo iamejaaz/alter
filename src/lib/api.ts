@@ -1089,7 +1089,7 @@ export async function claudeCodeChat(
   effort: string | null,
   permissionMode: string | null,
   onDelta: (text: string) => void,
-  onActivity: (label: string, stepId?: string) => void | (() => void),
+  onActivity: (label: string, stepId?: string, note?: string) => void | (() => void),
   signal: AbortSignal,
   onSession?: (sid: string | undefined) => void,
   onPr?: (url: string) => void,
@@ -1319,7 +1319,7 @@ export async function claudeCodeChat(
         trackEdit(pending.id, pending.name, parsed);
         const label = toolLabel(pending.name, parsed, cwd);
         if (pending.id && /\bgh\b.*\bpr\b/.test(String(parsed.command))) prCommands.set(pending.id, String(parsed.command));
-        const markFailed = onActivity(label, pending.id);
+        const markFailed = onActivity(label, pending.id, pending.name === "Bash" && typeof parsed.description === "string" ? parsed.description : undefined);
         if (pending.id && typeof markFailed === "function") failureLabels.set(pending.id, markFailed);
         pending = null;
         streamed = "";

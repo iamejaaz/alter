@@ -196,6 +196,36 @@ input {
   animation: fade-up 0.25s ease-out;
 }
 
+.live-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.live-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: #6366f1;
+  animation: live-dot 1.2s ease-in-out infinite;
+}
+.live-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.live-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes live-dot {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
 
 /* Thinking: the two logo lobes drift apart and back through each other. */
 @keyframes alter-lobe-a {
@@ -333,7 +363,7 @@ textarea.composer-text {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-fade-up, .animate-pulse, .animate-spin {
+  .animate-fade-up, .animate-pulse, .animate-spin, .live-dots i {
     animation: none;
   }
   .alter-shell * {

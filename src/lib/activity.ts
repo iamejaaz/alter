@@ -19,6 +19,27 @@ export function activityLabel(line: string) {
   return action(line)?.[1] ?? line;
 }
 
+const live = [
+  [/^Bash: (.+)/, "Running "],
+  [/^Read (.+)/, "Reading "],
+  [/^Edit (.+)/, "Editing "],
+  [/^Write (.+)/, "Writing "],
+  [/^Grep (.+)/, "Searching for "],
+  [/^Glob (.+)/, "Finding files "],
+  [/^Fetch (.+)/, "Reading "],
+  [/^Search (.+)/, "Searching the web for "],
+  [/^Browser: (.+)/, "Browser: "],
+] as const;
+
+export function liveLabel(line: string, note?: string) {
+  if (note?.trim()) return note.trim();
+  for (const [pattern, verb] of live) {
+    const found = line.match(pattern);
+    if (found) return verb + found[1];
+  }
+  return activityLabel(line);
+}
+
 export function stepSummary(lines: string[]) {
   const counts = new Map<typeof actions[number], number>();
   let other = 0;

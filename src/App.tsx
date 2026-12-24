@@ -2,7 +2,7 @@ import { flushSync } from "react-dom";
 import Companion from "./components/Companion";
 import { reconcileReplay } from "./lib/reconcileReplay";
 import { hasWords, messageSnippet } from "./lib/chatSearch";
-import { activityLabel, stepSummary } from "./lib/activity";
+import { liveLabel, stepSummary } from "./lib/activity";
 import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeRound } from "./lib/agentBridge";
 import { chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
 import NavigationRail from "./components/NavigationRail";
@@ -1835,9 +1835,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       bridgeRounds.current.set(room, startBridgeRound(bridgeRounds.current.get(room), startedAt));
     }
     let lastPhase = "";
-    const progress = (detail: string, count = false) => {
+    const progress = (detail: string, count = false, note?: string) => {
       lastProgress.current.set(convId!, Date.now());
-      const step = /^(?:Agent[: ]|Task[: ]|Running background task)/.test(detail) ? "Thinking" : activityLabel(detail);
+      const step = /^(?:Agent[: ]|Task[: ]|Running background task)/.test(detail) ? "Thinking" : liveLabel(detail, note);
       if (!count && lastPhase === step) return;
       lastPhase = step;
       setJobs((all) => {
@@ -2124,9 +2124,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               messages: [...c.messages.slice(0, -1), assistantMessage(partial, c.messages[c.messages.length - 1]?.createdAt)],
             }));
         };
-        const writeStep = (label: string, localStepId?: string) => {
+        const writeStep = (label: string, localStepId?: string, note?: string) => {
             prefix = "";
-            progress(label, true);
+            progress(label, true, note);
             if (label.startsWith("Browser:")) showBrowser();
             const step: Message = { role: "tool", content: `▸ ${label}`, localStepId };
             updateTranscript((c) => {
@@ -4322,8 +4322,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               const duration = elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${String(elapsed % 60).padStart(2, "0")}s`;
               return (
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
-                  <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-indigo-500" />
-                  <div className="min-w-0 flex-[1_1_8rem]">
+                  <span aria-hidden="true" className="live-dots shrink-0"><i /><i /><i /></span>
+                  <div className="min-w-0">
                     {quiet && active.activeRun ? (
                       <RunCheck key={active.activeRun.id} convId={active.id} runId={active.activeRun.id} phase={status} />
                     ) : status === "Compacting context" ? (
