@@ -13,8 +13,12 @@ const tunnel = (host: string) => {
 };
 const stop = (id: string) => invoke("sync_companion", { id, snapshot: null });
 
-export default function Companion({ chat, ask, onAnswer, onClose }: {
+const button = "rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40";
+
+export default function Companion({ chat, here, closeSetup, ask, onAnswer, onClose }: {
   chat: Conversation;
+  here: boolean;
+  closeSetup: { current: (() => void) | null };
   ask?: ToolAsk;
   onAnswer: (ask: ToolAsk, allow: boolean) => void;
   onClose: () => void;
@@ -31,6 +35,12 @@ export default function Companion({ chat, ask, onAnswer, onClose }: {
     live.current = true;
     return () => { live.current = false; };
   }, []);
+  const close = () => { live.current = false; onClose(); };
+  useEffect(() => {
+    if (!here || session || busy) return;
+    closeSetup.current = close;
+    return () => { closeSetup.current = null; };
+  });
   async function start() {
     setBusy(true);
     setError("");
@@ -80,15 +90,19 @@ export default function Companion({ chat, ask, onAnswer, onClose }: {
     void sync();
     return () => { cancelled = true; clearTimeout(timer); void stop(session.id).catch(() => {}); };
   }, [session]);
+  if (!here) return !session && !error ? null : <section aria-label="Chat companion" className="flex items-center justify-between gap-2 border-b border-[var(--bd)] px-4 py-1 text-[0.8125rem] text-[var(--txt-dim)]">
+    <span role={error ? "alert" : undefined} className="truncate">{error || (paired ? "Sharing" : "Waiting for the other device")} · {chat.title}</span>
+    <button className="shrink-0 rounded-md px-2 py-1 hover:bg-[var(--panel-2)] hover:text-[var(--txt)]" onClick={close}>{session ? "Stop sharing" : "Dismiss"}</button>
+  </section>;
   return <section aria-label="Chat companion" className="border-b border-[var(--bd)] px-4 py-3 text-sm">
     <div className="flex items-center justify-between gap-2">
       <strong>{paired ? "Sharing" : "Follow on another device"} · {chat.title}</strong>
-      <button disabled={busy} onClick={() => { live.current = false; onClose(); }}>{session ? "Stop sharing" : "Cancel"}</button>
+      <button className={button} disabled={busy} onClick={close}>{session ? "Stop sharing" : "Cancel"}</button>
     </div>
     {!session ? <>
       <p className="my-2">Experimental. You need a terminal with SSH on the other device. Share this chat’s latest reply and task names over your SSH tunnel for up to four hours. Only pair a device you trust.</p>
       <label><input type="checkbox" disabled={busy} checked={approvals} onChange={e => setApprovals(e.target.checked)} /> Also share action details and allow one-time approvals</label>
-      <button className="ml-4 underline" disabled={busy} onClick={start}>Start pairing</button>
+      <button className={`${button} ml-4`} disabled={busy} onClick={start}>Start pairing</button>
     </> : !paired ? <ol className="mt-2 list-decimal space-y-1 pl-5 select-text">
       <li>On the other device, run this with your own login and this computer’s address:
         <span className="mt-1 flex items-center gap-1"><code className="min-w-0 [overflow-wrap:anywhere]">{tunnel(session.host)}</code><CopyIconButton text={tunnel(session.host)} label="Copy command" className={panelAction} /></span>

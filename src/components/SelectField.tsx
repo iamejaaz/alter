@@ -15,6 +15,8 @@ interface Props {
   placeholder?: string;
   showAllOnOpen?: boolean;
   note?: string;
+  detail?: string;
+  tooltip?: string;
 }
 
 declare global {
@@ -33,7 +35,7 @@ const styles = {
 };
 
 export default function SelectField(props: Props) {
-  const { value, options, title, className = "", variant = "field", placeholder } = props;
+  const { value, options, title, className = "", variant = "field", placeholder, detail, tooltip } = props;
   const root = useRef<HTMLSpanElement>(null);
   const latest = useRef(props);
   useLayoutEffect(() => { latest.current = props; });
@@ -50,10 +52,11 @@ export default function SelectField(props: Props) {
           onChange={event => props.onChange(event.target.value)}
           className={`w-full rounded-lg font-mono focus:outline-none focus:border-[var(--txt-faint)] ${styles.field}`} />
       ) : (
-        <button type="button" title={title} aria-label={title} disabled={!options.length}
+        <button type="button" title={tooltip ?? title} aria-label={title} disabled={!options.length}
           className={`relative flex w-full min-w-0 items-center gap-2 rounded-lg text-left hover:bg-[var(--panel-2)] aria-expanded:bg-[var(--panel-2)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--txt-dim)] ${styles[variant]}`}>
           {variant === "project" && <span className="flex w-4 shrink-0 justify-center text-[var(--txt-dim)] [&_svg]:h-4 [&_svg]:w-4"><IconFolder /></span>}
-          <span className="truncate">{label}</span>
+          <span className={detail ? "max-w-full shrink-0 truncate" : "truncate"}>{label}</span>
+          {detail && <span className="truncate text-[var(--txt-faint)]">{detail}</span>}
           <Chevron field={variant === "field"} />
         </button>
       )}

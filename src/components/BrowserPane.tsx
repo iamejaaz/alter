@@ -33,6 +33,18 @@ const IconExternal = () => (
 
 const KEYS = new Set(["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Delete", "PageUp", "PageDown", "Home", "End"]);
 
+const LOAD_ERRORS: [RegExp, string][] = [
+  [/NAME_NOT_RESOLVED|ADDRESS_INVALID/, "This address was not found"],
+  [/INTERNET_DISCONNECTED/, "This computer is offline"],
+  [/CONNECTION_REFUSED|ADDRESS_UNREACHABLE/, "Nothing answered at this address. If it is a local site, check that its server is running."],
+  [/TIMED_OUT/, "The site took too long to answer"],
+  [/CERT_|SSL_/, "The secure connection to this site failed. If it is a local site, try the address with http://."],
+  [/ERR_ABORTED/, "This address did not open a page"],
+];
+const loadError = (raw: string) => LOAD_ERRORS.find(([code]) => code.test(raw))?.[1]
+  ?? (raw.includes("net::") ? "This page could not be opened" : raw);
+const bareAddress = (url: string) => url.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
+
 export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const [shot, setShot] = useState<Shot | null>(null);
   const [icons, setIcons] = useState<Record<string, string>>({});
@@ -50,12 +62,17 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
       invoke<string>("pane_icon", { url: icon }).then(src => setIcons(all => ({ ...all, [icon]: src })), () => {});
     }
   }, [shot?.tabs]);
-  const [state, setState] = useState<"loading" | "live" | "off" | "error">("loading");
+  const [state, setState] = useState<"loading" | "live" | "off" | "empty" | "error">("loading");
   const [error, setError] = useState("");
-  const [actError, setActError] = useState<{ message: string; address?: string } | null>(null);
+  const [actError, setActError] = useState<{ message: string; address?: string; load?: object; page?: string } | null>(null);
   const addressRef = useRef<HTMLInputElement>(null);
+  const closedTab = useRef("");
   const [address, setAddress] = useState("");
   const [editing, setEditing] = useState(false);
+  const [loading, setLoading] = useState<{ target: string; url: string } | null>(null);
+  const loadingNow = useRef(loading);
+  const loaded = useRef<typeof loading>(null);
+  const loadingHere = loading && loading.target === shot?.target ? loading : null;
   const [focused, setFocused] = useState(false);
   const [starting, setStarting] = useState(false);
   const afterInput = useRef<(() => void) | null>(null);
@@ -69,6 +86,11 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const viewRef = useRef<HTMLDivElement>(null);
   const streaming = useRef("");
   const size = useRef<number[] | null>(null);
+
+  const showLoading = (next: typeof loading) => {
+    loadingNow.current = next;
+    setLoading(next);
+  };
 
   useEffect(() => {
     let timer: number | undefined;
@@ -87,6 +109,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
       busy = true;
       try {
         const target = selected.current;
+        const done = loaded.current;
         const view = viewRef.current;
         const s = await invoke<Shot>("pane_snapshot", { selected: target, width: view?.clientWidth, height: view?.clientHeight, scale: window.devicePixelRatio, image: !streaming.current });
         if (closed || target !== selected.current) return;
@@ -98,12 +121,25 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         }
         if (streaming.current === s.target && s.streaming === false) restream.current?.();
         setShot(s);
+        const page = s.url + "\n" + s.title;
+        setActError(error => {
+          if (!error?.address || error.load !== done || error.page === page) return error;
+          const late = !error.page?.startsWith(s.url + "\n") && (s.url.startsWith("chrome-error:") || bareAddress(s.url) === bareAddress(error.address));
+          return !error.page || late ? { ...error, page } : null;
+        });
+        if (done && loadingNow.current === done) showLoading(null);
         setState("live");
         setError("");
       } catch (e) {
         if (closed || pending) return;
         const msg = String(e);
         if (msg.includes("not_running")) setState("off");
+        else if (msg.includes("no_open_tab")) {
+          selected.current = null;
+          setShot(null);
+          setAddress("");
+          setState("empty");
+        }
         else {
           setState("error");
           setError(msg);
@@ -133,8 +169,8 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   }, []);
 
   useEffect(() => {
-    if (!editing && shot) setAddress(shot.url === "about:blank" ? "" : shot.url);
-  }, [shot, editing]);
+    if (!editing && shot) setAddress(loadingHere ? loadingHere.url : shot.url === "about:blank" ? "" : shot.url);
+  }, [shot, editing, loadingHere]);
 
   const target = state === "live" ? shot?.target : undefined;
   useEffect(() => {
@@ -196,6 +232,12 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     }
   }, [shot?.target]);
 
+  useEffect(() => {
+    if (!closedTab.current || !shot || shot.tabs.some(tab => tab.id === closedTab.current)) return;
+    closedTab.current = "";
+    if (document.activeElement === document.body) activeTab.current?.focus();
+  }, [shot]);
+
   const selectTab = (id: string) => {
     selected.current = id;
     wheel.current = null;
@@ -206,6 +248,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const closeTab = async (id: string) => {
     try {
       await invoke("pane_close_tab", { target: id });
+      closedTab.current = id;
       if (selected.current === id) selected.current = null;
       afterInput.current?.();
     } catch (e) {
@@ -232,16 +275,34 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         await invoke(cmd, cmd.startsWith("pane_") ? { target: shot?.target, ...args } : args);
         setActError(null);
       } catch (e) {
-        setActError({
-          message: String(e).replace(/^Error:\s*/, ""),
-          address: cmd === "pane_navigate" && args.action === "open" && typeof args.url === "string" ? args.url : undefined,
-        });
+        setActError({ message: String(e).replace(/^Error:\s*/, "") });
       }
     });
     actions.current = pending;
     return pending.then(() => {
       if (actions.current === pending) afterInput.current?.();
     });
+  };
+
+  const openAddress = async (url: string) => {
+    if (!shot) return;
+    const next = { target: shot.target, url };
+    showLoading(next);
+    setActError(null);
+    await actions.current;
+    await mouseIdle.current;
+    if (loadingNow.current !== next) return;
+    const error = await invoke("pane_navigate", { target: next.target, action: "open", url }).then(() => "", e => String(e));
+    if (loadingNow.current !== next) return;
+    if (error) setActError({ message: loadError(error.replace(/^Error:\s*/, "")), address: url, load: next });
+    loaded.current = next;
+    afterInput.current?.();
+  };
+
+  const stopLoading = () => {
+    if (!loadingHere) return;
+    showLoading(null);
+    void invoke("pane_navigate", { target: loadingHere.target, action: "stop" }).catch(() => {}).then(() => afterInput.current?.());
   };
 
   const point = (e: { clientX: number; clientY: number }) => {
@@ -315,7 +376,24 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     scrolled.current = window.setTimeout(() => afterInput.current?.(), 250);
   };
 
+  const onShortcut = (e: React.KeyboardEvent) => {
+    const key = e.key.toLowerCase();
+    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || !["l", "r", "t", "w"].includes(key)) return;
+    e.preventDefault();
+    if (state !== "live") return;
+    if (key === "l") addressRef.current?.focus();
+    else if (key === "r") loadingHere || void act("pane_navigate", { action: "reload" });
+    else if (key === "t") void createTab();
+    else if (shot && shot.tabs.length > 1) void closeTab(shot.target);
+  };
+
   const onKey = async (e: React.KeyboardEvent) => {
+    if (loadingNow.current && loadingNow.current.target === shot?.target) {
+      if (e.key === "Tab" || e.metaKey || e.ctrlKey) return;
+      e.preventDefault();
+      if (e.key === "Escape") stopLoading();
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && ["c", "a"].includes(e.key.toLowerCase())) {
       e.preventDefault();
       const all = e.key.toLowerCase() === "a";
@@ -330,29 +408,29 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
       if (text) void act("pane_type", { text });
       return;
     }
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && ["l", "r", "t", "w"].includes(e.key.toLowerCase())) {
+    const command = e.metaKey || e.ctrlKey;
+    const edit = command && !e.altKey && ["x", "z"].includes(e.key.toLowerCase()) ? e.key.toLowerCase() : "";
+    if ((command && !edit && !KEYS.has(e.key)) || (e.shiftKey && e.key === "Tab")) return;
+    if (edit || KEYS.has(e.key)) {
       e.preventDefault();
-      const key = e.key.toLowerCase();
-      if (key === "l") addressRef.current?.focus();
-      else if (key === "r") void act("pane_navigate", { action: "reload" });
-      else if (key === "t") void createTab();
-      else if (shot && shot.tabs.length > 1) void closeTab(shot.target);
-      return;
-    }
-    if (e.metaKey || e.ctrlKey || (e.shiftKey && e.key === "Tab")) return;
-    if (KEYS.has(e.key)) {
-      e.preventDefault();
-      void act("pane_key", { key: e.key });
+      const held = { shift: e.shiftKey, alt: e.altKey, command };
+      if (edit === "x") {
+        const text = await invoke<string>("pane_selection", { target: shot?.target, all: false }).catch(() => "");
+        if (!text) return;
+        void navigator.clipboard.writeText(text).catch(() => {});
+      }
+      void act("pane_key", { key: edit || e.key, held });
     } else if (e.key.length === 1) {
       e.preventDefault();
       void act("pane_type", { text: e.key });
     }
   };
 
+  const lineError = (state === "live" || state === "empty") && !actError?.address && actError?.message;
   const nav = "flex [&_svg]:h-4 [&_svg]:w-4 h-7 w-7 items-center justify-center rounded-md text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] disabled:opacity-30";
 
   return (
-    <ResizablePane name="browser" className="browser-pane flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
+    <ResizablePane name="browser" onKeyDown={onShortcut} className="browser-pane flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
       <div className="flex h-[var(--header-height)] shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2">
         <div role="group" aria-label="Browser tabs" className="flex min-w-0 flex-1 items-center gap-1">
           {state === "live" && shot && (
@@ -398,15 +476,16 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         </div>
         <PanelClose onClose={onClose} label="Close browser pane" hint="Close the browser. If a chat is still running, it closes when the chat is done." />
       </div>
-      <div className="flex shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2 py-1.5">
-        <button className={nav} disabled={state !== "live"} onClick={() => void act("pane_navigate", { action: "back" })} title="Back" aria-label="Back">
+      <div className="relative flex shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2 py-1.5">
+        {loadingHere && <div role="progressbar" aria-label="Loading page" className="absolute inset-x-0 -bottom-px z-10 h-0.5 bg-[var(--txt-dim)] motion-safe:animate-pulse" />}
+        <button className={nav} disabled={state !== "live" || !!loadingHere} onClick={() => void act("pane_navigate", { action: "back" })} title="Back" aria-label="Back">
           <IconArrow back />
         </button>
-        <button className={nav} disabled={state !== "live"} onClick={() => void act("pane_navigate", { action: "forward" })} title="Forward" aria-label="Forward">
+        <button className={nav} disabled={state !== "live" || !!loadingHere} onClick={() => void act("pane_navigate", { action: "forward" })} title="Forward" aria-label="Forward">
           <IconArrow />
         </button>
-        <button className={nav} disabled={state !== "live"} onClick={() => void act("pane_navigate", { action: "reload" })} title="Reload" aria-label="Reload">
-          <IconReload />
+        <button className={nav} disabled={state !== "live"} onClick={() => loadingHere ? stopLoading() : void act("pane_navigate", { action: "reload" })} title={loadingHere ? "Stop loading" : "Reload"} aria-label={loadingHere ? "Stop loading" : "Reload"}>
+          {loadingHere ? <IconX /> : <IconReload />}
         </button>
         <div className="relative ml-1 min-w-0 flex-1">
           <input
@@ -430,8 +509,8 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
                 e.preventDefault();
                 e.currentTarget.blur();
               } else if (e.key === "Enter" && address.trim()) {
-                void act("pane_navigate", { action: "open", url: address });
-                (e.target as HTMLInputElement).blur();
+                void openAddress(address);
+                viewRef.current?.querySelector<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
               }
             }}
             aria-label="Browser address"
@@ -483,6 +562,22 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
             />
           </div>
         )}
+        {state === "live" && actError?.address && (
+          <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[var(--bg)] p-8 text-center">
+            <p className="max-w-xs text-sm text-[var(--txt)]">{actError.message}</p>
+            <p className="max-w-xs text-[0.8125rem] text-[var(--txt-faint)] [overflow-wrap:anywhere]">{actError.address}</p>
+            <button
+              className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)]"
+              onClick={() => {
+                addressRef.current?.focus();
+                setAddress(actError.address!);
+                setActError(null);
+              }}
+            >
+              Edit address
+            </button>
+          </div>
+        )}
         {state === "loading" && <p className="p-6 text-center text-sm text-[var(--txt-faint)]">Connecting to the agent browser…</p>}
         {state === "off" && (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
@@ -502,10 +597,18 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
             {actError && <p role="alert" className="max-w-xs text-[0.8125rem] text-[var(--danger)]">{actError.message}</p>}
           </div>
         )}
+        {state === "empty" && (
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+            <p className="text-sm text-[var(--txt)]">No page is open</p>
+            <button disabled={creating} onClick={() => void createTab()} className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40">
+              New tab
+            </button>
+          </div>
+        )}
         {state === "error" && (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
             <p className="text-sm text-[var(--txt)]">Alter lost its link to the agent browser</p>
-            <p className="max-w-xs break-words text-[0.8125rem] text-[var(--txt-faint)]">{error}</p>
+            <p className="max-w-xs break-words text-[0.8125rem] text-[var(--txt-faint)]">{actError?.message ?? error}</p>
             <button
               disabled={starting}
               onClick={async () => {
@@ -520,20 +623,8 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
           </div>
         )}
       </div>
-      <p className={`shrink-0 border-t border-[var(--bd-soft)] px-3 py-1.5 text-xs ${actError ? "text-[var(--danger)]" : "text-[var(--txt-faint)]"}`}>
-        {actError?.message || (state === "live" ? "Click the page to type, select or scroll. Shift + Tab returns to the toolbar." : "Live view of the agent browser.")}
-        {actError?.address && state === "live" && (
-          <button
-            className="ml-2 text-[var(--txt)] underline"
-            onClick={() => {
-              addressRef.current?.focus();
-              setAddress(actError.address!);
-              setActError(null);
-            }}
-          >
-            Edit address
-          </button>
-        )}
+      <p className={`shrink-0 border-t border-[var(--bd-soft)] px-3 py-1.5 text-xs ${lineError ? "text-[var(--danger)]" : "text-[var(--txt-faint)]"}`}>
+        {lineError || (state === "live" ? "Click the page to type, select or scroll. Shift + Tab returns to the toolbar." : "Live view of the agent browser.")}
       </p>
     </ResizablePane>
   );

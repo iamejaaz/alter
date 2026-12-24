@@ -28,6 +28,7 @@ import MediaStrip from "./components/MediaStrip";
 import BrowserPane from "./components/BrowserPane";
 import RunsPanel from "./components/RunsPanel";
 import WorkPane, { useWorkPanels } from "./components/WorkPane";
+import { closeProjectShell } from "./lib/projectShell";
 import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
 import { contextWindowFor, fmtTokens } from "./lib/models";
@@ -38,8 +39,8 @@ import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconEye, IconFolder,
 
 const compactAction = "grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
 
-function extractArtifacts(content: string): ArtifactType[] {
-  const arts: ArtifactType[] = [];
+function extractArtifacts(content: string) {
+  const arts: Pick<ArtifactType, "lang" | "code">[] = [];
   const re = /```(html|svg)\s*\n([\s\S]*?)```/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(content))) arts.push({ lang: m[1].toLowerCase(), code: m[2].trim() });
@@ -635,6 +636,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const runningTasks = tasks.filter(task => task.status === "running").length;
   const cwd = active ? active.folder || null : folder;
+  useEffect(() => closeProjectShell(draftKey, cwd), [draftKey, cwd]);
   const sharedFolder = cwd && conversations.some(c => c.id !== activeId && c.folder === cwd);
   const branchKey = useBranchPr(sharedFolder ? null : cwd, activeId);
   const prKeys = (active?.prs ?? []).filter(key => !active?.prsHidden?.includes(key));
@@ -643,6 +645,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }
   const hiddenPrs = (active?.prsHidden ?? []).filter(key => key === branchKey || active?.prs?.includes(key));
   const panelToggle = useRef<HTMLButtonElement>(null);
+  const browserToggle = useRef<HTMLButtonElement>(null);
   const hasPanel = !!(active || cwd);
   const routine = routines.find(r => r.id === active?.routineId);
   const checkpoints = useCheckpoints();
@@ -664,6 +667,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const compactSplit = narrowSplit && !!(artifact || browserPane || selectedRoutine || workOpen);
   const hideSidebar = sidebarHidden || compactSplit;
   const paneDismissed = useRef(false);
+  const closeProject = useRef<(() => void) | null>(null);
+  const closeSharing = useRef<(() => void) | null>(null);
   const closeBrowserPane = () => {
     paneDismissed.current = true;
     setBrowserPane(false);
@@ -1226,12 +1231,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (preview) setPreview(null);
         else if (showPalette) setShowPalette(false);
         else if (view === "settings") closeSettings();
+        else if (closeSharing.current && view === "chat") closeSharing.current();
         else if (artifact) setArtifact(null);
         else if (runsRoutineId) setRunsRoutineId(null);
         else if (browserPane && view === "chat") {
           paneDismissed.current = true;
           setBrowserPane(false);
         }
+        else if (closeProject.current && view === "chat") closeProject.current();
         else setView("chat");
       }
     };
@@ -4017,6 +4024,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           <UpdateButton onSettings={() => openSettings("general")} />
           {settings.agentBrowser !== false && (
             <button
+              ref={browserToggle}
               onClick={() => {
                 if (browserPane) return closeBrowserPane();
                 paneDismissed.current = false;
@@ -4046,7 +4054,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   requestAnimationFrame(() => document.getElementById("background-tasks")?.focus({ preventScroll: true }));
                 }
               }}
-              className="work-toggle relative grid h-8 w-8 shrink-0 place-items-center rounded-full text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:text-[var(--txt)]"
+              className="work-toggle relative grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:text-[var(--txt)]"
             >
               {!workOpen && runningTasks > 0 && <span role="status" aria-label={`${runningTasks} running`}
                 className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-indigo-500 motion-safe:animate-pulse" />}
@@ -4055,7 +4063,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           )}
         </header>
 
-        {shared && <Companion key={shared.id} chat={shared} ask={asks[shared.id]?.[0]}
+        {shared && <Companion key={shared.id} chat={shared} here={shared.id === activeId} closeSetup={closeSharing} ask={asks[shared.id]?.[0]}
           onAnswer={(ask, allow) => respondOnce(shared.id, ask, allow
             ? { behavior: "allow", updatedInput: ask.input }
             : { behavior: "deny", message: "Denied from paired device." })}
@@ -4302,14 +4310,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           {extractArtifacts(m.content).map((a, k, blocks) => (
                             <button
                               key={k}
+                              aria-pressed={artifact?.at === `${i}:${k}`}
                               title={blocks.length > 1 ? a.code.split("\n", 1)[0].slice(0, 90) : undefined}
                               onClick={() => {
                                 setRunsRoutineId(null);
                                 if (browserPane) paneDismissed.current = true;
                                 setBrowserPane(false);
-                                setArtifact(a);
+                                setArtifact({ ...a, name: blocks.length > 1 ? `${a.lang} ${k + 1}` : a.lang, at: `${i}:${k}` });
                               }}
-                              className="flex min-h-6 items-center gap-1.5 rounded-md border border-[var(--bd)] bg-[var(--panel)] px-2 py-0.5 text-xs text-[var(--txt)] hover:bg-[var(--panel-2)] transition-colors"
+                              className="flex min-h-6 items-center gap-1.5 rounded-md border border-[var(--bd)] bg-[var(--panel)] px-2 py-0.5 text-xs text-[var(--txt)] hover:bg-[var(--panel-2)] aria-pressed:border-[var(--txt-faint)] aria-pressed:bg-[var(--panel-2)] transition-colors"
                             >
                               <span aria-hidden="true"><IconEye /></span> Preview {a.lang}{blocks.length > 1 && ` ${k + 1}`}
                             </button>
@@ -5132,12 +5141,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }}
           onClose={() => {
             setRunsRoutineId(null);
-            panelToggle.current?.focus();
+            requestAnimationFrame(() => (panelToggle.current ?? browserToggle.current)?.focus());
           }}
         />
       )}
       {workMounted && (
-        <WorkPane hidden={!workOpen} chatKey={draftKey} key={JSON.stringify([draftKey, cwd])} cwd={cwd} tasks={tasks} onClear={clearTasks}
+        <WorkPane closeProject={closeProject} hidden={!workOpen} chatKey={draftKey} key={JSON.stringify([draftKey, cwd])} cwd={cwd} tasks={tasks} onClear={clearTasks}
           edits={active?.edits?.folder === cwd ? active.edits.files : undefined}
           checkpoints={active && cwd ? {
             runs: chatCheckpoints,
@@ -5201,7 +5210,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       {browserPane && !artifact && (
         <BrowserPane onClose={() => {
           closeBrowserPane();
-          panelToggle.current?.focus();
+          browserToggle.current?.focus();
         }} />
       )}
       </div>
@@ -5284,7 +5293,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           text={(pendingSwitch.retry?.prompt ?? pendingSwitch.retry?.content)?.trim() ?? composeText(input.trim(), quote, !active.peer).text}
           files={pendingSwitch.retry ? pendingSwitch.retry.attachments ?? [] : attachments}
           retry={!!pendingSwitch.retry} scheduled={scheduled.some(x => x.convId === active.id && !!x.resume)}
-          cancel={() => setPendingSwitch(undefined)}
+          cancel={() => {
+            setPendingSwitch(undefined);
+            requestAnimationFrame(() => document.querySelector<HTMLElement>('button[aria-label="Model and reasoning"]')?.focus());
+          }}
           confirm={() => {
             applyConnection(switchTarget, pendingSwitch.retry);
             setPendingSwitch(undefined);

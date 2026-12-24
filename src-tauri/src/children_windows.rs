@@ -1,5 +1,6 @@
 use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
 use windows_sys::Win32::System::JobObjects::*;
 use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE};
 
@@ -27,6 +28,20 @@ pub fn track(pid: u32) {
             AssignProcessToJobObject(job(), h);
             CloseHandle(h);
         }
+    }
+}
+
+pub fn has_child(pid: u32) -> bool {
+    unsafe {
+        let list = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of_val(&entry) as u32;
+        let mut more = Process32FirstW(list, &mut entry) != 0;
+        while more && entry.th32ParentProcessID != pid {
+            more = Process32NextW(list, &mut entry) != 0;
+        }
+        CloseHandle(list);
+        more
     }
 }
 

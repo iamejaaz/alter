@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps, useLayoutEffect } from "react";
+import { useEffect, useRef, useState, type ComponentProps, useLayoutEffect } from "react";
 import { useSideWidth } from "../lib/useSideWidth";
 import { invoke } from "@tauri-apps/api/core";
 import { IconChevronRight } from "./Icons";
@@ -8,8 +8,10 @@ import WorkSection, { WorkChat } from "./WorkSection";
 import PrChips from "./PrChips";
 import TasksPanel from "./TasksPanel";
 import ProjectPane from "./ProjectPane";
+import { closeProjectShell, moveProjectShell, projectShell } from "../lib/projectShell";
 
 const storageKey = "alter.workPanels";
+const openProjects = new Map<string, { cwd: string; file?: string }>();
 
 export function useWorkPanels() {
   const [panels, setPanels] = useState<Record<string, boolean>>(() => {
@@ -21,11 +23,18 @@ export function useWorkPanels() {
   useEffect(() => {
     try { localStorage.setItem(storageKey, JSON.stringify(panels)); } catch {}
   }, [panels]);
-  const forget = (key: string, to?: string) => setPanels(prev => {
-    if (!to && !(key in prev)) return prev;
-    const { [key]: value = false, ...rest } = prev;
-    return to ? { ...rest, [to]: value } : rest;
-  });
+  const forget = (key: string, to?: string) => {
+    const project = openProjects.get(key);
+    openProjects.delete(key);
+    if (to && project) openProjects.set(to, project);
+    if (to) moveProjectShell(key, to);
+    else closeProjectShell(key);
+    setPanels(prev => {
+      if (!to && !(key in prev)) return prev;
+      const { [key]: value = false, ...rest } = prev;
+      return to ? { ...rest, [to]: value } : rest;
+    });
+  };
   return { panels, forget, set: (key: string, open: boolean) => setPanels(prev => ({ ...prev, [key]: open })) };
 }
 
@@ -37,6 +46,7 @@ interface Props extends ComponentProps<typeof TasksPanel> {
   checkpoints?: ComponentProps<typeof Checkpoints>;
   onComment: (line: string) => void;
   onClose: () => void;
+  closeProject: { current: (() => void) | null };
   routine?: string;
   onRuns: () => void;
   hidden: boolean;
@@ -44,8 +54,20 @@ interface Props extends ComponentProps<typeof TasksPanel> {
 
 const entry = "w-full rounded-lg p-2 text-left text-[length:var(--type-ui)] leading-5 hover:bg-[var(--panel)]";
 
-export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onClose, routine, onRuns, hidden, ...tasks }: Props) {
-  const [project, setProject] = useState<{ file?: string }>();
+export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onClose, closeProject, routine, onRuns, hidden, ...tasks }: Props) {
+  const [project, showProject] = useState<{ file?: string } | undefined>(() => {
+    const saved = openProjects.get(chatKey);
+    return saved?.cwd === cwd ? saved : undefined;
+  });
+  const opened = useRef<string>();
+  const pane = useRef<HTMLElement>(null);
+  const setProject = (next?: { file?: string }) => {
+    if (next && cwd) openProjects.set(chatKey, { ...next, cwd });
+    else openProjects.delete(chatKey);
+    if (next) opened.current = next.file ?? "";
+    else opened.current ??= project?.file ?? "";
+    showProject(next);
+  };
   const [files, setFiles] = useState<string[]>([]);
   useEffect(() => {
     if (!cwd || !edits?.length || project) return;
@@ -62,14 +84,27 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
   const { width, separator } = useSideWidth("alter.tasksWidth", 320, 240, 480);
   const projectOpen = !!(project && cwd);
   useLayoutEffect(() => {
-    if (projectOpen) return;
+    if (projectOpen || hidden) return;
     const shell = document.querySelector(".alter-shell");
     shell?.classList.add("has-work");
     return () => shell?.classList.remove("has-work");
+  }, [projectOpen, hidden]);
+  useEffect(() => {
+    if (!projectOpen || hidden) return;
+    const close = () => { if (!projectShell(chatKey)) setProject(undefined); };
+    closeProject.current = close;
+    return () => { if (closeProject.current === close) closeProject.current = null; };
+  });
+  useEffect(() => {
+    if (projectOpen || opened.current === undefined) return;
+    const rows = [...pane.current!.querySelectorAll<HTMLElement>("[data-project]")];
+    if (document.activeElement === document.body) (rows.find(row => row.dataset.project === opened.current) ?? rows[rows.length - 1])?.focus();
+    opened.current = undefined;
   }, [projectOpen]);
-  if (project && cwd) return <ProjectPane hidden={hidden} cwd={cwd} file={project.file} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} />;
+  if (project && cwd) return <ProjectPane focus={opened.current !== undefined} chatKey={chatKey} hidden={hidden} cwd={cwd} file={project.file} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} />;
   return (
     <aside
+      ref={pane}
       id="background-tasks"
       aria-label="Work"
       onKeyDown={event => {
@@ -91,11 +126,12 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
             {(prs.keys.length > 0 || prs.hiddenCount > 0) && <PrChips {...prs} />}
             {prs.monitor.chatId && <Previews convId={prs.monitor.chatId} />}
             {files.length > 0 && <WorkSection label="Changed files" count={files.length}>
-              {files.map(file => <button key={file} className={entry + " [overflow-wrap:anywhere]"} onClick={() => setProject({ file })}>{file}</button>)}
+              {files.map(file => <button key={file} data-project={file} className={entry + " [overflow-wrap:anywhere]"} onClick={() => setProject({ file })}>{file}</button>)}
             </WorkSection>}
             {checkpoints && <Checkpoints {...checkpoints} />}
             {cwd && (
               <button
+                data-project=""
                 className="flex w-full items-center justify-between gap-2 rounded-lg p-2 text-left text-[length:var(--type-meta)] leading-5 font-medium text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
                 onClick={() => setProject({})}
               >

@@ -21,6 +21,7 @@ import Row, { action, cancelAction, field, SettingsHeading } from "./SettingsRow
 import ProjectsEditor from "./ProjectsEditor";
 import Switch from "./Switch";
 import { confirmDialog } from "../lib/confirm";
+import { focusNear } from "../lib/focusNear";
 import { useEscapeHold } from "../lib/escape";
 
 function accountLabel(account = "", prefix = "Connected") {
@@ -1707,8 +1708,10 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                     {memoryNote?.id === m.id && <p role="status" className="mt-1 text-xs text-[var(--danger)]">{memoryNote.text}</p>}
                     </div>
                     <button
-                      onClick={async () => {
+                      onClick={async event => {
+                        const refocus = focusNear(event.currentTarget);
                         if (await confirmDialog(`Forget "${m.text.length > 80 ? m.text.slice(0, 80) + "…" : m.text}"?`)) onDeleteMemory(m.id);
+                        refocus();
                       }}
                       className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
                     >

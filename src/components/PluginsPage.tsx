@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmDialog } from "../lib/confirm";
+import { focusNear } from "../lib/focusNear";
 import Row, { action, field, SettingsHeading } from "./SettingsRow";
 
 interface Plugin {
@@ -46,7 +47,8 @@ export default function PluginsPage({ active, onChange }: { active: boolean; onC
     onChange?.();
     setBusy("");
   };
-  const remove = async (plugin: Plugin) => {
+  const remove = async (plugin: Plugin, button: Element) => {
+    const refocus = focusNear(button);
     if (!await confirmDialog(`Remove the plugin "${plugin.title}" and its ${count(plugin.skills.length)}?`, { confirmLabel: "Remove", destructive: true })) return;
     setBusy(plugin.name);
     setNote(null);
@@ -58,6 +60,7 @@ export default function PluginsPage({ active, onChange }: { active: boolean; onC
     await load();
     onChange?.();
     setBusy("");
+    refocus();
   };
   const available = AVAILABLE.filter((a) => !plugins.some((p) => p.name === a.name));
 
@@ -89,7 +92,7 @@ export default function PluginsPage({ active, onChange }: { active: boolean; onC
           control={
             <div className="flex gap-2">
               <button disabled={!!busy || !plugin.source} onClick={() => void install(plugin.source, plugin.name)} className={action} aria-label={`Update ${plugin.title}`}>{busy === plugin.name ? "Working…" : "Update"}</button>
-              <button disabled={!!busy} onClick={() => void remove(plugin)} className={action} aria-label={`Remove ${plugin.title}`}>Remove</button>
+              <button disabled={!!busy} onClick={event => void remove(plugin, event.currentTarget)} className={action} aria-label={`Remove ${plugin.title}`}>Remove</button>
             </div>
           }
         />

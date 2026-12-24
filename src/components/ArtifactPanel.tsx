@@ -1,25 +1,43 @@
 import ResizablePane from "./ResizablePane";
 import PanelClose, { panelAction } from "./PanelClose";
 import { CopyIconButton } from "./CopyButton";
-import { useState } from "react";
+import hljs from "highlight.js/lib/common";
+import { useEffect, useMemo, useState } from "react";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
 export interface Artifact {
   lang: string;
   code: string;
+  name: string;
+  at: string;
 }
 
 export default function ArtifactPanel({ artifact, onClose }: { artifact: Artifact; onClose: () => void }) {
   const [view, setView] = useState<"preview" | "code">("preview");
 
-  const srcDoc =
+  const [src, setSrc] = useState("");
+  const [error, setError] = useState("");
+  const html =
     artifact.lang === "svg"
       ? `<!doctype html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:#fff">${artifact.code}</body></html>`
       : artifact.code;
+  const source = useMemo(() => view === "code" ? hljs.highlight(artifact.code, { language: "xml" }).value : "", [view, artifact.code]);
+  const title = useMemo(() => new DOMParser().parseFromString(html, "text/html").querySelector("title")?.textContent?.trim() || artifact.name, [html, artifact.name]);
+  useEffect(() => {
+    let live = true;
+    setSrc("");
+    setError("");
+    invoke<string>("preview_html", { html }).then(
+      id => { if (live) setSrc(convertFileSrc(id, "alter-preview")); },
+      () => { if (live) setError("Could not open the preview. Use Code to read the source."); },
+    );
+    return () => { live = false; };
+  }, [html]);
 
   return (
-    <ResizablePane name="artifact" className="artifact-pane flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
+    <ResizablePane name="artifact" className="flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
       <div className="flex items-center gap-1 h-[var(--header-height)] px-2 shrink-0 border-b border-[var(--bd-soft)]">
-        <span className="artifact-title ml-2 min-w-0 flex-1 truncate text-sm font-medium text-[var(--txt)]">Preview</span>
+        <span className="ml-2 min-w-0 flex-1 truncate text-sm font-medium text-[var(--txt)]" title={title}>{title}</span>
         <div className="mr-auto flex rounded-lg bg-[var(--panel)] p-0.5">
           {(["preview", "code"] as const).map((v) => (
             <button
@@ -37,18 +55,17 @@ export default function ArtifactPanel({ artifact, onClose }: { artifact: Artifac
         <CopyIconButton text={artifact.code} label="Copy code" className={panelAction} />
         <PanelClose onClose={onClose} label="Close preview" />
       </div>
-      <div className="flex-1 overflow-auto bg-white">
+      <div className={`flex-1 overflow-auto ${view === "code" ? "bg-[var(--code-bg)]" : "bg-white"}`}>
         {view === "preview" ? (
-          <iframe
+          error ? <p role="alert" className="p-6 text-center text-sm text-red-700">{error}</p> : src && <iframe
             title="artifact"
-            sandbox="allow-scripts"
-            srcDoc={srcDoc}
+            sandbox="allow-scripts allow-forms"
+            src={src}
             className="h-full w-full border-0 bg-white"
           />
         ) : (
-          <pre className="h-full overflow-auto bg-zinc-950 p-4 text-[0.8125rem] font-mono text-zinc-100 whitespace-pre-wrap">
-            {artifact.code}
-          </pre>
+          <pre className="hljs p-4 text-[0.8125rem] font-mono whitespace-pre-wrap"
+            dangerouslySetInnerHTML={{ __html: source }} />
         )}
       </div>
     </ResizablePane>
