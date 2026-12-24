@@ -759,6 +759,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [dictating, setDictating] = useState("");
   const [farFromBottom, setFarFromBottom] = useState(false);
   const atBottomRef = useRef(true);
+  const pinnedHeight = useRef(0);
 
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -1355,6 +1356,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const el = scrollRef.current;
     if (!el) return;
     const observer = new ResizeObserver(() => {
+      pinnedHeight.current = el.clientHeight;
       if (atBottomRef.current) el.scrollTop = el.scrollHeight;
     });
     observer.observe(el);
@@ -4126,6 +4128,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             const el = scrollRef.current;
             if (!el) return;
             if (selMenu) setSelMenu(null);
+            if (atBottomRef.current && el.clientHeight !== pinnedHeight.current) return;
             const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
             atBottomRef.current = gap < 50;
             if (activeId) {
