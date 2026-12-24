@@ -467,9 +467,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setActiveId(id);
     setView("chat");
   };
+  const [composerFocus, focusComposer] = useReducer((n: number) => n + 1, 0);
   const startChat = () => {
     const projectId = active ? sidebarProject(active, projects)?.id ?? null : draftProjectId;
     openChat(null);
+    focusComposer();
     setDraftProjectId(projectId);
   };
   const inputRef = useRef("");
@@ -797,6 +799,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   }, [active, activeProjectId, projects]);
   const selectProject = (id: string | null) => {
+    focusComposer();
     setDraftProjectId(null);
     setView("chat");
     setActiveProjectId(id);
@@ -3658,7 +3661,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useLayoutEffect(() => {
     if (view === "chat") composerRef.current?.focus({ preventScroll: true });
     else composerRef.current?.blur();
-  }, [activeId, view]);
+  }, [activeId, view, composerFocus]);
   const AUTO_TURNS = 20;
   const autoSeenRef = useRef(new Map<string, string>());
   const autoRuns = useRef(new Map<string, AbortController>());
@@ -3901,6 +3904,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         onSelect={openChat}
         onNewIn={(projectId, dir) => {
           openChat(null);
+          focusComposer();
           setDraftProjectId(projectId);
           setFolder(dir || null);
           if (dir) localStorage.setItem("alter.folder", dir);
