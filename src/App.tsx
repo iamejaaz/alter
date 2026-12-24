@@ -917,7 +917,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           continue;
         }
         setInflight(id, false);
-        if (saved?.checkpointId && saved.folder) void checkpoints.finish(saved.checkpointId, id, saved.folder, Date.now()).catch(() => {});
+        const checkpoint = saved?.checkpointId && saved.folder ? { id: saved.checkpointId, folder: saved.folder } : c.checkpoint;
+        if (checkpoint) void checkpoints.finish(checkpoint.id, id, checkpoint.folder, Date.now()).catch(() => {});
         const stopped = run?.status === "stopped";
         if (run && !run.canAttach && saved?.id === run.runId) receipts.current.set(id, run.runId);
         const uncertain = saved && !stopped && (!compatible || !runs || !run || run.status !== "interrupted" ||
@@ -932,7 +933,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const resume = compatible && run?.status === "interrupted" &&
             !uncertain && !limited && !chat.queue?.length && request &&
             !request.failed && request.content !== RESUME_TEXT && !request.peerPrompt && !request.hidden;
-          return { ...chat, activeRun: undefined, messages: msgs,
+          return { ...chat, activeRun: undefined, checkpoint: undefined, messages: msgs,
             queueHeld: chat.queue?.length ? (limited ? "limit" : "stopped") : undefined,
             queue: resume ? [{ text: RESUME_TEXT, attachments: request.attachments?.filter(a => a.kind === "image") }] : chat.queue };
         });
@@ -1885,7 +1886,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (isLocalAgentUrl(settings.baseUrl)) {
         receipts.current.set(convId!, runId);
         updateConversation(convId!, c => ({ ...c, activeRun: undefined }));
-      }
+      } else if (checkpointId) updateConversation(convId!, c => ({ ...c, checkpoint: undefined }));
       finishedTurn(convId!, Date.now() - startedAt, outcome);
       setInflight(convId!, false);
       setStreamingIds((ids) => ids.filter((x) => x !== convId));
@@ -1943,6 +1944,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             ? { ...c, activeRun: { ...c.activeRun, checkpointId } }
             : c));
           await storage.saveBeforeRestart();
+        } else {
+          const checkpoint = { id: checkpointId, folder: workDir };
+          updateConversation(convId, c => ({ ...c, checkpoint }));
         }
       } catch (e) {
         const reason = `Could not start checkpoint. ${String(e)} Turn off checkpoints in the folder menu to continue without one.`;

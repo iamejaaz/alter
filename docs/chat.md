@@ -241,7 +241,7 @@ If the pane is closed, reopen **Work** to access restore controls. Select **Revi
 
 The comparison includes edits by anyone working in that folder during the turn. Use separate worktrees for parallel tasks. Checkpoints cover existing tracked UTF-8 text files under the attached folder, up to 512 KiB and 5,000 lines per file, 5,000 files and 24 MiB of contents per snapshot side. They skip new, removed, binary, linked and untracked files. They cannot undo commands, permission changes or other effects outside file contents.
 
-Alter holds up to eight checkpoints in memory across chats. Older ones expire when space is needed. Quitting clears all checkpoints. Reloading clears completed reviews. When Alter reconnects to a running Claude Code or Codex turn, it keeps the original checkpoint and makes it available for review when the turn ends.
+Alter holds up to eight checkpoints in memory across chats. Older ones expire when space is needed. Quitting clears all checkpoints. Reloading clears completed reviews. When Alter reconnects to a running Claude Code or Codex turn, it keeps the original checkpoint and makes it available for review when the turn ends. A turn that the reload stopped, including one on an API model, keeps its checkpoint for review too.
 
 ## Separate Git worktrees
 
