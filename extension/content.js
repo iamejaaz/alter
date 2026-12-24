@@ -1115,6 +1115,9 @@ function renderPostPreview(text, suggested) {
   const foot = document.querySelector("#alter-panel-foot");
   const ev = suggested || (session && extractEvent(session.review)) || "comment";
   const d = parseDraft(text);
+  const j = botLogin && session ? reviewJson(session.review) : null;
+  d.replies = (j && Array.isArray(j.replies) ? j.replies : []).filter((x) => x && typeof x.in_reply_to === "number" && (x.body || "").trim()).map((x) => ({ in_reply_to: x.in_reply_to, body: x.body }));
+  d.resolve = window.ALTER.resolveIds(j);
   foot.innerHTML = `
     <div id="alter-cards"></div>
     <div id="alter-foot-btns">
@@ -1147,7 +1150,9 @@ function renderPostPreview(text, suggested) {
     if (session) session.draft = current();
     const dest = session ? `${session.parts.owner}/${session.parts.repo}#${session.parts.num}` : "this PR";
     const n = d.comments.length;
-    noteEl.textContent = empty
+    noteEl.textContent = empty && (d.replies.length || d.resolve.length)
+      ? `Nothing to post as you. Post as ${botLogin} sends the thread replies and resolves shown above to ${dest}.`
+      : empty
       ? "Nothing to post yet. Write the review body below, or ask for a draft comment."
       : `Goes to ${dest} as a public review${n ? ` with ${n} inline comment${n > 1 ? "s" : ""}` : ""}. The text above is exactly what posts.`;
   };
@@ -1194,6 +1199,32 @@ function renderPostPreview(text, suggested) {
       });
       cards.appendChild(bodyCard);
     }
+    d.replies.forEach((r, i) => {
+      const card = document.createElement("div");
+      card.className = "alter-card";
+      card.innerHTML = `<div class="alter-card-head"><span class="alter-card-anchor">Reply in thread ${r.in_reply_to}</span><span class="alter-card-hint">only with Post as ${escapeHtml(botLogin)}</span><button class="alter-card-x" title="Drop this reply">×</button></div><textarea class="alter-post-text" rows="1"></textarea>`;
+      const ta = card.querySelector("textarea");
+      ta.value = r.body || "";
+      ta.addEventListener("input", () => {
+        r.body = ta.value;
+        fit(ta);
+      });
+      onAction(card.querySelector(".alter-card-x"), "click", () => {
+        d.replies.splice(i, 1);
+        draw();
+      });
+      cards.appendChild(card);
+    });
+    d.resolve.forEach((id, i) => {
+      const card = document.createElement("div");
+      card.className = "alter-card";
+      card.innerHTML = `<div class="alter-card-head"><span class="alter-card-anchor" title="${escapeHtml(id)}">Resolve thread ${escapeHtml(id.slice(-8))}</span><span class="alter-card-hint">only with Post as ${escapeHtml(botLogin)}</span><button class="alter-card-x" title="Keep this thread open">×</button></div>`;
+      onAction(card.querySelector(".alter-card-x"), "click", () => {
+        d.resolve.splice(i, 1);
+        draw();
+      });
+      cards.appendChild(card);
+    });
     cards.querySelectorAll("textarea").forEach(fit);
     syncEvents();
   };
@@ -1203,18 +1234,18 @@ function renderPostPreview(text, suggested) {
     onAction(b, "click", () => postToGh(b.dataset.ev, current(), b))
   );
   const bot = foot.querySelector("#alter-post-bot");
-  if (bot) onAction(bot, "click", () => postAsBot(current(), bot));
+  if (bot) onAction(bot, "click", () => postAsBot(current(), bot, d));
 }
 
 // Same text, posted by the bot: the bridge dispatches the repo's post-review
 // workflow, which posts a COMMENT review under the bot account. Never as you.
-async function postAsBot(text, btn) {
+async function postAsBot(text, btn, shown) {
   if (!session || !botLogin) return;
   const note = document.querySelector("#alter-foot-note");
   const { body, comments } = parseDraft(text);
-  const j = reviewJson(session.review);
-  const replies = (j && Array.isArray(j.replies) ? j.replies : []).filter((x) => x && typeof x.in_reply_to === "number" && (x.body || "").trim());
-  const resolve = window.ALTER.resolveIds(j);
+  const replies = shown.replies.filter((x) => (x.body || "").trim());
+  const resolve = shown.resolve;
+  const asks = comments.length > 0 || (!!body && !/^no changes requested\.?/i.test(body));
   if (!body && !comments.length && !replies.length && !resolve.length) {
     if (note) note.innerHTML = `<span class="alter-err">Nothing to post — the comment is empty.</span>`;
     return;
@@ -1226,7 +1257,7 @@ async function postAsBot(text, btn) {
     type: "gh-bot",
     repo: `${session.parts.owner}/${session.parts.repo}`,
     num: session.parts.num,
-    review: { event: window.ALTER.botEvent(window.ALTER.reviewJson(session.review || "")), body, comments: comments.map((c) => ({ path: c.path, line: c.line, side: "RIGHT", body: c.body })), replies, resolve },
+    review: { event: asks ? window.ALTER.botEvent(reviewJson(session.review || "")) : "COMMENT", body, comments: comments.map((c) => ({ path: c.path, line: c.line, side: "RIGHT", body: c.body })), replies, resolve },
     head: session.head,
   });
   btn.disabled = false;
