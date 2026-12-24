@@ -933,8 +933,14 @@ fn open_privacy_settings(pane: String) -> Result<(), String> {
     std::process::Command::new("open")
         .arg(format!("x-apple.systempreferences:com.apple.preference.security?{anchor}"))
         .spawn()
-        .map(|_| ())
+        .map(reap)
         .map_err(|e| e.to_string())
+}
+
+fn reap(mut child: std::process::Child) {
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
 }
 fn external_url(raw: &str) -> Result<reqwest::Url, String> {
     let invalid = "Only valid HTTP or HTTPS links can be opened.";
@@ -957,6 +963,7 @@ fn open_external(url: String) -> Result<(), String> {
     std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" })
         .arg(url.as_str())
         .spawn()
+        .map(reap)
         .map_err(|e| e.to_string())?;
     #[cfg(windows)]
     {
