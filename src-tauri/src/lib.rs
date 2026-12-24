@@ -2792,11 +2792,11 @@ fn trusted_folders(file: &std::path::Path) -> Vec<std::path::PathBuf> {
     std::fs::read_to_string(file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
-async fn folder_trusted(app: &tauri::AppHandle, cwd: &str) -> bool {
+async fn folder_trusted(app: tauri::AppHandle, cwd: String) -> bool {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
     static ASKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     static DECLINED: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
-    let cwd = std::path::Path::new(cwd);
+    let cwd = std::path::Path::new(&cwd);
     if !folder_runs_code(cwd) {
         return true;
     }
@@ -2978,8 +2978,21 @@ async fn run_claude(
         } else {
             cmd.arg("--permission-mode").arg(&perm);
         }
-        if !perm.starts_with("review-") && !cwd.is_empty() && !folder_trusted(&app, &cwd).await {
-            cmd.args(["--setting-sources", "user"]);
+        if !perm.starts_with("review-") && !cwd.is_empty() {
+            let mut trust = tokio::spawn(folder_trusted(app.clone(), cwd.clone()));
+            let trusted = loop {
+                tokio::select! {
+                    answer = &mut trust => break answer.unwrap_or(false),
+                    _ = tokio::time::sleep(std::time::Duration::from_millis(100)) => {
+                        if stop.stopped() {
+                            return Ok(true);
+                        }
+                    }
+                }
+            };
+            if !trusted {
+                cmd.args(["--setting-sources", "user"]);
+            }
         }
         if let Some(id) = identity.as_deref().filter(|i| !i.is_empty()) {
             cmd.arg("--append-system-prompt").arg(id);
