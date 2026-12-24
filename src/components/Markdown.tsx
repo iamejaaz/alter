@@ -151,8 +151,8 @@ function Block({ raw, links, heading, tail }: { raw: string; links: string; head
 
 const MemoBlock = memo(Block);
 const opening = /<details[\s>]/gi;
-const closing = /<\/details>/gi;
-const detailsCount = (raw: string, tag: RegExp) => raw.match(tag)?.length ?? 0;
+const closing = /<\/details\s*>/gi;
+const detailsCount = (raw: string, tag: RegExp) => raw.replace(/<!--[\s\S]*?-->/g, "").match(tag)?.length ?? 0;
 
 function Markdown({ text }: { text: string }) {
   const { blocks, links } = useMemo(() => {
@@ -163,7 +163,7 @@ function Markdown({ text }: { text: string }) {
       if (depth) blocks[blocks.length - 1].raw += token.raw;
       else if (token.type !== "space" && token.type !== "def") blocks.push({ raw: token.raw, heading: token.type === "heading" });
       else continue;
-      if (token.type !== "code") depth = Math.max(0, depth + detailsCount(token.raw, opening) - detailsCount(token.raw, closing));
+      if (token.type === "html" || (depth && token.type !== "code")) depth = Math.max(0, depth + detailsCount(token.raw, opening) - detailsCount(token.raw, closing));
     }
     return { blocks, links: JSON.stringify(tokens.links) };
   }, [text]);
