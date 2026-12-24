@@ -2536,9 +2536,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         payload.splice(0, payload.length, ...shorten(payload, limit / 2));
       };
       for (;;) {
-        if (controller.signal.aborted) break;
         const chat = convsRef.current.find(c => c.id === convId);
-        const waiting = stepCount && !chat?.queueHeld ? (chat?.queue ?? []).filter(q => !delivered.has(q)) : [];
+        const waiting = stepCount && !chat?.queueHeld && !streamController.signal.aborted ? (chat?.queue ?? []).filter(q => !delivered.has(q)) : [];
         const stop = waiting.findIndex(q => !canSteer(q));
         const steers = stop < 0 ? waiting : waiting.slice(0, stop);
         if (steers.length) {
