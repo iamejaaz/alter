@@ -438,7 +438,6 @@ chrome.storage.onChanged.addListener((c) => {
 const AUTO_ALARM = "alter-auto-review";
 const AUTO_POLL = "alter-auto-poll";
 const AUTO_STORE = "auto_reviews";
-const notifyUrls = {};
 
 let storeChain = Promise.resolve();
 function patchStore(name, change) {
@@ -467,10 +466,13 @@ async function syncAutoReview() {
 
 function notify(id, title, message, url) {
   chrome.notifications.create(id, { type: "basic", iconUrl: "icons/icon128.png", title, message, priority: 1 });
-  if (url) notifyUrls[id] = url;
+  if (url) chrome.storage.session.set({ ["notify:" + id]: url });
 }
-chrome.notifications.onClicked.addListener((id) => {
-  if (notifyUrls[id]) chrome.tabs.create({ url: notifyUrls[id] });
+chrome.notifications.onClicked.addListener(async (id) => {
+  const key = "notify:" + id;
+  const url = (await chrome.storage.session.get(key))[key];
+  if (url) chrome.tabs.create({ url });
+  chrome.storage.session.remove(key);
   chrome.notifications.clear(id);
 });
 
