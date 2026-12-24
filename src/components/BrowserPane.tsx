@@ -43,6 +43,7 @@ const LOAD_ERRORS: [RegExp, string][] = [
 ];
 const loadError = (raw: string) => LOAD_ERRORS.find(([code]) => code.test(raw))?.[1]
   ?? (raw.includes("net::") ? "This page could not be opened" : raw);
+const bareAddress = (url: string) => url.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
 
 export default function BrowserPane({ onClose }: { onClose: () => void }) {
   const [shot, setShot] = useState<Shot | null>(null);
@@ -63,7 +64,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
   }, [shot?.tabs]);
   const [state, setState] = useState<"loading" | "live" | "off" | "empty" | "error">("loading");
   const [error, setError] = useState("");
-  const [actError, setActError] = useState<{ message: string; address?: string; at?: number; page?: string } | null>(null);
+  const [actError, setActError] = useState<{ message: string; address?: string; load?: object; page?: string } | null>(null);
   const addressRef = useRef<HTMLInputElement>(null);
   const closedTab = useRef("");
   const [address, setAddress] = useState("");
@@ -122,8 +123,9 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         setShot(s);
         const page = s.url + "\n" + s.title;
         setActError(error => {
-          if (!error?.address || error.page === page) return error;
-          return performance.now() - error.at! < 1000 ? { ...error, page } : null;
+          if (!error?.address || error.load !== done || error.page === page) return error;
+          const late = !error.page?.startsWith(s.url + "\n") && (s.url.startsWith("chrome-error:") || bareAddress(s.url) === bareAddress(error.address));
+          return !error.page || late ? { ...error, page } : null;
         });
         if (done && loadingNow.current === done) showLoading(null);
         setState("live");
@@ -292,7 +294,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     if (loadingNow.current !== next) return;
     const error = await invoke("pane_navigate", { target: next.target, action: "open", url }).then(() => "", e => String(e));
     if (loadingNow.current !== next) return;
-    if (error) setActError({ message: loadError(error.replace(/^Error:\s*/, "")), address: url, at: performance.now() });
+    if (error) setActError({ message: loadError(error.replace(/^Error:\s*/, "")), address: url, load: next });
     loaded.current = next;
     afterInput.current?.();
   };
