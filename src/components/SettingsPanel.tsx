@@ -1,4 +1,4 @@
-import { checkRelease } from "../lib/release";
+import { checkRelease, helpUrl, problemUrl } from "../lib/release";
 import PanelClose from "./PanelClose";
 import TextSize from "./TextSize";
 import CopyButton from "./CopyButton";
@@ -1164,6 +1164,16 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                     </div>
                   </Row>
                 )}
+                <Row
+                  title="Help"
+                  desc="Setup, common errors and how each part works. Opens in your browser."
+                  control={
+                    <div className="flex flex-wrap gap-2">
+                      <button onClick={() => void invoke("open_external", { url: helpUrl })} className={action}>Open help</button>
+                      <button onClick={() => void invoke("open_external", { url: problemUrl })} className={action}>Report a problem</button>
+                    </div>
+                  }
+                />
               </div>
             )}
 
