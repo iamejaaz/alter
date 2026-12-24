@@ -25,6 +25,7 @@ interface Props {
   onSelect: (id: string) => void;
   onNewIn?: (projectId: string | null, folder?: string) => void;
   onDelete: (id: string) => void;
+  onArchive: (id: string, on: boolean) => void;
   onRename: (id: string, title: string) => void;
   onSnooze: (id: string, until?: number) => void;
   onTogglePin: (id: string) => void;
@@ -95,6 +96,7 @@ export default function Sidebar({
   onSelect,
   onNewIn,
   onDelete,
+  onArchive,
   onRename,
   onSnooze,
   onTogglePin,
@@ -181,10 +183,12 @@ export default function Sidebar({
     routines.find((r) => (c.routineId ? r.id === c.routineId : c.title === `⏱ ${r.name}`)) ?? null;
   const runsByRoutine = new Map<string, Conversation[]>();
   const snoozed: Conversation[] = [];
+  const archived: Conversation[] = [];
   const loose: Conversation[] = [];
   for (const c of scoped) {
     const r = routineOf(c);
     if (r) runsByRoutine.set(r.id, [...(runsByRoutine.get(r.id) ?? []), c]);
+    else if (c.archived) archived.push(c);
     else if (c.snoozedUntil) snoozed.push(c);
     else loose.push(c);
   }
@@ -225,6 +229,7 @@ export default function Sidebar({
     ...(pinned.length ? [{ key: "pinned", label: "Pinned", items: pinned }] : []),
     ...(activeProjectId || !filled.length ? flat : grouped),
     ...(snoozed.length ? [{ key: "snoozed", label: "Snoozed", items: snoozed }] : []),
+    ...(archived.length ? [{ key: "archived", label: "Archived", items: archived }] : []),
   ];
   const sections: Section[] = chatSections;
   const [collapsed, setCollapsed] = useState<string[]>(() => {
@@ -234,8 +239,11 @@ export default function Sidebar({
       return [];
     }
   });
-  const toggleGroup = (key: string) =>
+  const startsFolded = ["archived"];
+  const isFolded = (key: string) => startsFolded.includes(key) ? !collapsed.includes(`${key}:open`) : collapsed.includes(key);
+  const toggleGroup = (group: string) =>
     setCollapsed((prev) => {
+      const key = startsFolded.includes(group) ? `${group}:open` : group;
       const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
       try {
         localStorage.setItem("alter.collapsedGroups", JSON.stringify(next));
@@ -244,7 +252,7 @@ export default function Sidebar({
     });
   const needsInput = (c: Conversation) => !!asks[c.id]?.length;
   const renderSection = (s: Section) => {
-    const folded = collapsed.includes(s.key);
+    const folded = isFolded(s.key);
     const isProject = s.folder !== undefined;
     return (
       <div key={s.key}>
@@ -282,7 +290,7 @@ export default function Sidebar({
     if (revealed.current !== activeId) {
       revealed.current = activeId;
       const key = chatSections.find((s) => s.items.some((c) => c.id === activeId))?.key;
-      if (key && collapsed.includes(key)) toggleGroup(key);
+      if (key && isFolded(key)) toggleGroup(key);
     }
     const frame = requestAnimationFrame(() =>
       navRef.current?.querySelector(`[data-chat="${activeId}"]`)?.scrollIntoView({ block: "nearest" }));
@@ -481,13 +489,13 @@ export default function Sidebar({
                 <button onClick={() => { startRename(c); setMenu(null); }} className={`${menuItem} text-[var(--txt)]`}>
                   Rename
                 </button>
-                {!routineOf(c) && (
+                {!routineOf(c) && !c.archived && (
                   <button onClick={(e) => { onSnooze(c.id, c.snoozedUntil ? undefined : Date.now() + 3600000); closeMenu(c.id, e); }}
                     className={`${menuItem} text-[var(--txt)]`}>
                     {c.snoozedUntil ? "Wake now" : "Snooze for 1 hour"}
                   </button>
                 )}
-                {!routineOf(c) && !c.snoozedUntil && (
+                {!routineOf(c) && !c.archived && !c.snoozedUntil && (
                   <button onClick={() => setMenu({ ...menu, snoozing: true })} className={menuItem}>
                     Snooze until…
                   </button>
@@ -501,6 +509,26 @@ export default function Sidebar({
                   <span aria-hidden className="text-[var(--txt-faint)]"><IconChevronRight /></span>
                 </button>
                 <div className="my-1 border-t border-[var(--bd-soft)]" />
+                {!routineOf(c) && (
+                  <button
+                    onClick={async (e) => {
+                      if (c.archived) {
+                        onArchive(c.id, false);
+                        return closeMenu(c.id, e);
+                      }
+                      const mouse = e.detail > 0;
+                      setMenu(null);
+                      trigger.current?.focus();
+                      if ((needsInput(c) || streamingIds.includes(c.id)) && !(await confirmDialog(`Archive "${c.title}"? It is still working and will be stopped.`, { confirmLabel: "Stop and archive" }))) return;
+                      const next = nextChat(c.id);
+                      onArchive(c.id, true);
+                      if (c.id !== activeId) focusChat(next, mouse);
+                    }}
+                    className={`${menuItem} text-[var(--txt)]`}
+                  >
+                    {c.archived ? "Unarchive" : "Archive"}
+                  </button>
+                )}
                 <button
                   onClick={async () => {
                     setMenu(null);

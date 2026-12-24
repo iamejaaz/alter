@@ -453,7 +453,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (fileChatId) updateConversation(fileChatId, (c) => ({ ...c, projectId: p.id }));
     openProjectSettings(p.id);
   };
-  const [activeId, setActiveId] = useState<string | null>(conversations[0]?.id ?? null);
+  const [activeId, setActiveId] = useState<string | null>(conversations.find(c => !c.archived)?.id ?? null);
   const sideDrafts = useRef(new Map<string, string>());
   // Selecting or starting a chat must also leave whatever page (routines/settings/
   // skills) is open — otherwise the chat changes underneath a hidden main view.
@@ -697,6 +697,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     window.addEventListener("focus", wake);
     return () => { clearTimeout(timer); window.removeEventListener("focus", wake); };
   }, [conversations, asks, convErrors, activeId]);
+  const archiving = useRef(new Set<string>());
+  useEffect(() => {
+    const busy = (c: Conversation) => streamingIds.includes(c.id) || !!asks[c.id]?.length;
+    const settled = new Set(conversations.filter(c => archiving.current.has(c.id) && !busy(c)).map(c => c.id));
+    const woken = (c: Conversation) => c.archived && (c.unread || busy(c));
+    if (!settled.size && !conversations.some(woken)) return;
+    settled.forEach(id => archiving.current.delete(id));
+    setConversations(prev => prev.map(c => settled.has(c.id) ? { ...c, archived: true, unread: false, snoozedUntil: undefined }
+      : woken(c) ? { ...c, archived: undefined } : c));
+  }, [conversations, streamingIds, asks]);
   const dragDepth = useRef(0);
   useEffect(() => {
     const guard = (e: DragEvent) => {
@@ -2637,6 +2647,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const stop = () => { if (activeId) stopChat(activeId); };
+  const archiveChat = (id: string, on: boolean) => {
+    if (on && (streamingIds.includes(id) || asks[id]?.length)) {
+      archiving.current.add(id);
+      stopChat(id);
+    } else updateConversation(id, c => ({ ...c, archived: on || undefined, unread: false, snoozedUntil: undefined }));
+    if (on && id === activeId) startChat();
+  };
   const partner = active?.bridge && conversations.find(c => c.id === active.bridge?.other &&
     c.id !== active.id && c.bridge?.other === active.id && c.bridge.room === active.bridge.room);
   const stopPair = () => {
@@ -3799,8 +3816,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const waitingChats = conversations.filter(c => c.id !== activeId && !c.snoozedUntil && asks[c.id]?.length).length;
   const paletteCommands: Command[] = !showPalette ? [] : quickSwitch ? conversations.map((c) => {
     const recent = recentChats.current.indexOf(c.id);
-    const section = c.snoozedUntil ? "Snoozed" : asks[c.id]?.length ? "Needs input" : jobs[c.id] ? "Running" : c.unread ? "Unread" : c.pinned ? "Pinned" : "Chats";
-    const rank = c.id === activeId ? 6 : ["Needs input", "Running", "Unread", "Pinned", "Chats", "Snoozed"].indexOf(section);
+    const section = c.archived ? "Archived" : c.snoozedUntil ? "Snoozed" : asks[c.id]?.length ? "Needs input" : jobs[c.id] ? "Running" : c.unread ? "Unread" : c.pinned ? "Pinned" : "Chats";
+    const rank = c.id === activeId ? 7 : ["Needs input", "Running", "Unread", "Pinned", "Chats", "Snoozed", "Archived"].indexOf(section);
     return {
       id: c.id,
       label: c.title,
@@ -3870,7 +3887,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ...conversations.map((c) => ({
       id: `chat-${c.id}`,
       label: c.title,
-      hint: projects.find((p) => p.id === c.projectId)?.name ?? (c.folder && baseName(c.folder)),
+      hint: c.archived ? "Archived" : projects.find((p) => p.id === c.projectId)?.name ?? (c.folder && baseName(c.folder)),
       section: "Chats",
       run: () => openChat(c.id),
     })),
@@ -3912,6 +3929,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           else localStorage.removeItem("alter.folder");
         }}
         onDelete={deleteConversation}
+        onArchive={archiveChat}
         onRename={(id, title) => updateConversation(id, (c) => ({ ...c, title, titled: true }))}
         onSnooze={(id, until) => {
           if (until) asks[id]?.forEach(ask => snoozedAsks.current.add(ask));

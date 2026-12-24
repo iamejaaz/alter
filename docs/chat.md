@@ -216,7 +216,9 @@ Settings, Customize, Plugins adds skills on demand from a Git repository.
 
 ## Sidebar row menu
 
-Each chat row has a ⋮ menu: Pin, Rename, Mute notifications, Move to project, Delete. Delete asks first.
+Each chat row has a ⋮ menu: Pin, Rename, Snooze, Mute notifications, Move to project, Archive, Delete. Delete asks first.
+
+**Archive** takes a finished chat out of the list and keeps everything in it. Archived chats sit behind one **Archived** row at the end of the list, and chat search still finds them. Choose **Unarchive** in the same menu to bring one back. A new reply, a scheduled message or a message you send brings it back too. Archiving a chat that is still working asks first and stops it. Routine runs have no Archive.
 
 Choose **Work** in a routine chat to open its run history. Closing history returns to the chat’s work.
 
