@@ -92,6 +92,11 @@ function showPill(t) {
   document.body.appendChild(pill);
 }
 
+function quoteAround(text) {
+  const s = text.trim().replace(/[“”]/g, "\"").replace(/[‘’]/g, "'");
+  return s.length > 1 && /["']/.test(s[0]) && s.endsWith(s[0]) ? s[0] : "";
+}
+
 function cleanGrammar(raw, original) {
   if (!raw) return "";
   let s = String(raw)
@@ -100,7 +105,9 @@ function cleanGrammar(raw, original) {
     .trim();
   const wrapped = s.match(/^"([\s\S]+)"$/) || s.match(/^'([\s\S]+)'$/);
   const own = String(original || "").trim();
-  if (wrapped && !(own.length > 1 && own[0] === s[0] && own.endsWith(s[0]))) s = wrapped[1].trim();
+  const quote = quoteAround(own);
+  const extraPair = wrapped && quoteAround(wrapped[1]) === quote && quoteAround(own.slice(1, -1)) !== quote;
+  if (wrapped && (!quote || extraPair)) s = wrapped[1].trim();
   return s;
 }
 
@@ -111,10 +118,12 @@ async function fix(t) {
     return;
   }
   fixing = true;
+  const p = pill;
   try {
     await fixOnce(t);
   } finally {
     fixing = false;
+    if (pill && pill !== p) pill.textContent = "Fix grammar";
   }
 }
 
@@ -123,7 +132,7 @@ async function fixOnce(t) {
   // the global `pill`, which would make the post-await mutations throw.
   const p = pill;
   if (!p) return;
-    if (pill && pill !== p) pill.textContent = "Fix grammar";
+  const dropAfter = (ms) => setTimeout(() => pill === p && removePill(), ms);
   let models;
   try {
     ({ models } = await chrome.storage.local.get("models"));
@@ -132,7 +141,6 @@ async function fixOnce(t) {
     dropAfter(4500);
     return;
   }
-  const dropAfter = (ms) => setTimeout(() => pill === p && removePill(), ms);
   const connectionId = models && models.grammar;
   if (!connectionId) {
     p.textContent = "Pick a grammar model in the extension's settings";
@@ -271,6 +279,10 @@ document.addEventListener(
 document.addEventListener("keydown", (e) => {
   if (!e.isTrusted) return;
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "l") {
+    if (fixing) {
+      e.preventDefault();
+      return;
+    }
     const active = deepActive();
     let t = currentTarget();
     if (!t && isEditableInput(active) && active.value.trim()) {
@@ -279,10 +291,6 @@ document.addEventListener("keydown", (e) => {
       const range = document.createRange();
       range.selectNodeContents(active);
       const sel = window.getSelection();
-    if (fixing) {
-      e.preventDefault();
-      return;
-    }
       sel.removeAllRanges();
       sel.addRange(range);
       t = { kind: "ce", el: active, text: active.textContent, range, rangeText: range.toString(), rect: active.getBoundingClientRect() };
