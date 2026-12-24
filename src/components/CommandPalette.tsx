@@ -27,7 +27,7 @@ export default function CommandPalette({ commands, onClose, chatsOnly, chats, fi
   const [inside, setInside] = useState<{ q: string; hits: Command[] }>({ q: "", hits: [] });
   const searching = !!chatsOnly && !!q && inside.q !== q;
   useEffect(() => {
-    if (!chatsOnly || !q) return;
+    if (!chatsOnly || !q) return setInside({ q: "", hits: [] });
     const hits: Command[] = [];
     let next = 0;
     const search = () => {
@@ -46,10 +46,11 @@ export default function CommandPalette({ commands, onClose, chatsOnly, chats, fi
     if (!q) return commands;
     const hits = commands.filter((c) => hasWords(c.label + " " + (c.hint ?? ""), q));
     const best = hits.find((c) => c.label.trim().toLowerCase() === q);
-    return [...(best ? [{ ...best, section: "Best match" }] : []), ...hits.filter((c) => c !== best), ...(inside.q === q ? inside.hits : [])];
+    return [...(best ? [{ ...best, section: "Best match" }] : []), ...hits.filter((c) => c !== best), ...inside.hits.filter((c) => !hasWords(c.label, q))];
   }, [commands, q, inside]);
 
   useEffect(() => setIdx(0), [q]);
+  useEffect(() => setIdx((i) => Math.max(0, Math.min(i, filtered.length - 1))), [filtered]);
   useEffect(() => {
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
   }, [idx]);
