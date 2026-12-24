@@ -14,6 +14,8 @@ pub struct Session {
     since: std::time::Instant,
 }
 
+const OWN_IDLE: std::time::Duration = std::time::Duration::from_secs(600);
+
 fn tab(state: &BrowserState) -> Result<Arc<Tab>, String> {
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
     let shared = crate::agent_browser::ws_url();
@@ -24,7 +26,7 @@ fn tab(state: &BrowserState) -> Result<Arc<Tab>, String> {
             return true;
         }
         if shared.is_none() {
-            return false;
+            return session.browser.get_version().is_err();
         }
         keep = Some(session.tab.get_target_id().clone());
         session.since.elapsed() > crate::browser_pane::RENEW
@@ -35,8 +37,16 @@ fn tab(state: &BrowserState) -> Result<Arc<Tab>, String> {
     if guard.is_none() {
         let browser = match &shared {
             Some(ws) => Browser::connect_with_timeout(ws.clone(), crate::browser_pane::CALL_WAIT).map_err(|e| format!("Could not attach to the agent browser: {e}"))?,
-            None => Browser::default().map_err(|e| format!("Could not start a browser. Install Chrome or start Alter’s agent browser and try again: {e}"))?,
+            None => headless_chrome::LaunchOptions::default_builder()
+                .idle_browser_timeout(OWN_IDLE)
+                .build()
+                .map_err(|e| e.to_string())
+                .and_then(|options| Browser::new(options).map_err(|e| e.to_string()))
+                .map_err(|e| format!("Could not start a browser. Install Chrome or start Alter’s agent browser and try again: {e}"))?,
         };
+        if let Some(pid) = browser.get_process_id() {
+            crate::children::track(pid);
+        }
         let tab = match keep.and_then(|id| crate::browser_pane::find_tab(&browser, &id).ok()) {
             Some(tab) => tab,
             None => browser.new_tab().map_err(|e| e.to_string())?,
