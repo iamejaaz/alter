@@ -348,6 +348,10 @@ textarea.composer-text {
   line-height: 1.25rem;
 }
 
+:root[data-theme="light"] .work-card {
+  background: #fff;
+}
+
 .work-card > :not(:first-child) {
   border-top: 1px solid var(--bd);
 }
