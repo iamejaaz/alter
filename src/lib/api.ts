@@ -294,7 +294,7 @@ export const clipResults = (m: Message): Message =>
   m.toolResults ? { ...m, toolResults: m.toolResults.map(r => ({ ...r, output: clipText(r.output, 6000) })) } : m;
 
 export const textSize = (messages: Message[]) => messages.reduce((n, m) =>
-  n + (typeof m.content === "string" ? m.content.length : 6000) + (m.tool_calls ?? []).reduce((k, t) => k + t.function.arguments.length, 0), 0);
+  n + [m.content].flat().reduce((k, part: string | { text?: string }) => k + (typeof part === "string" ? part.length : part.text?.length ?? 6000), 0) + (m.tool_calls ?? []).reduce((k, t) => k + t.function.arguments.length, 0), 0);
 
 export function tailStart(payload: Message[], request: Message, room: number) {
   let at = payload.length;

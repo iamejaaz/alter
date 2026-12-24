@@ -2515,8 +2515,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         });
         setConvInfo(convId!, "");
       };
-      const compact = async (limit: number) => {
-        const cut = tailStart(payload, asked[asked.length - 1], limit / 4);
+      const compact = async (limit: number, fixed: number) => {
+        const room = limit - fixed;
+        const cut = tailStart(payload, asked[asked.length - 1], room / 4);
         const older = payload.slice(0, cut);
         if (older.slice(1).some(m => !asked.includes(m))) {
           progress("Compacting context");
@@ -2533,7 +2534,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             return { ...c, messages: [...c.messages.slice(0, at).map(clipResults), summary, ...c.messages.slice(at)] };
           });
         }
-        payload.splice(0, payload.length, ...shorten(payload, limit / 2));
+        payload.splice(0, payload.length, ...shorten(payload, fixed + room / 2));
       };
       for (;;) {
         const chat = convsRef.current.find(c => c.id === convId);
@@ -2555,8 +2556,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         roundPartial = "";
         let result: ChatResult;
         try {
-          const limit = Math.max(0.7 * windowTokens * perToken - toolsSize, 8000);
-          if (textSize(payload) > limit) await compact(limit);
+          const target = Math.max(0.7 * windowTokens * perToken - toolsSize, 8000);
+          const fixed = textSize([payload[0], ...asked]);
+          const limit = Math.max(target, fixed + target / 4);
+          if (textSize(payload) > limit) await compact(limit, fixed);
           progress("Thinking");
           sent = textSize(payload);
           result = await streamChat(activeSettings, payload, writePartial, streamController.signal, useTools, convId);
