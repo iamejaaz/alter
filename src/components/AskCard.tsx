@@ -419,16 +419,25 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
   );
 }
 
-export default function AskCard({ ask, first, nextTitle, onAnswer }: {
+export default function AskCard({ ask, first, nextTitle, onAnswer, onLeave }: {
   ask: ToolAsk;
   first: boolean;
   nextTitle?: string;
   onAnswer: (a: Answer, advance: boolean) => void;
+  onLeave: () => void;
 }) {
   const [advance, setAdvance] = useState(false);
-  const send = (answer: Answer) => onAnswer(answer, !!nextTitle && advance);
+  const card = useRef<HTMLDivElement>(null);
+  const send = (answer: Answer) => {
+    const el = card.current;
+    const focused = el?.contains(document.activeElement);
+    const next = el?.nextElementSibling ?? el?.previousElementSibling;
+    const leaving = !!nextTitle && advance;
+    onAnswer(answer, leaving);
+    if (focused && !leaving) requestAnimationFrame(() => next instanceof HTMLElement ? next.focus() : onLeave());
+  };
   return (
-    <div className="flex flex-col only:max-h-[55vh] overflow-y-auto overscroll-contain break-words rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-2.5">
+    <div ref={card} tabIndex={-1} role="group" aria-label={ask.questions?.length ? "Question" : askTitle(ask)} className="flex flex-col only:max-h-[55vh] overflow-y-auto overscroll-contain break-words rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-2.5 focus:outline-none focus-visible:border-[var(--txt-faint)]">
       {nextTitle && (
         <label className="mb-2 flex items-center gap-2 text-[length:var(--type-meta)] text-[var(--txt-dim)]">
           <input type="checkbox" checked={advance} onChange={e => setAdvance(e.target.checked)} />

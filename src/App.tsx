@@ -4671,6 +4671,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   key={JSON.stringify([active.id, ask.id])}
                   ask={ask}
                   nextTitle={nextWaiting?.title}
+                  onLeave={() => composerRef.current?.focus({ preventScroll: true })}
                   onAnswer={(response, advance) => {
                     respondOnce(active.id, ask, response);
                     if (advance && nextWaiting) openChat(nextWaiting.id);
