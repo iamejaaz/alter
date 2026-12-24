@@ -610,6 +610,13 @@ async function autoReplyTick() {
     for (const t of pr.threads || []) {
       const key = `${pr.repo}#${pr.num}#c${t.commentId}`;
       if ((await readStore(AUTO_STORE))[key]) continue;
+      if (!t.trusted) {
+        await patchStore(AUTO_STORE, (s) => {
+          s[key] = { url: t.url, title: pr.title, ts: Date.now(), notified: true, kind: "reply" };
+        });
+        notify("reply-" + t.commentId, `${t.author} answered on #${pr.num}`, "Not an owner, member or collaborator, so no automatic answer. Open the comment to answer it.", t.url);
+        continue;
+      }
       const runId = crypto.randomUUID();
       const where = t.kind === "conversation"
         ? `conversation comment ${t.commentId} on ${pr.repo}#${pr.num} (by ${t.author}, ${t.url}), which has no review thread — put your answer in \`discussion\` as one plain comment, and if it disputes an inline ask of yours that they are right about, resolve that thread too`
