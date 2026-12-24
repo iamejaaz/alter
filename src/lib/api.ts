@@ -380,6 +380,8 @@ export interface ChatResult {
   effortRejected?: boolean;
 }
 
+const noUsage = new Set<string>();
+
 export async function streamChat(
   settings: Settings,
   messages: Message[],
@@ -390,11 +392,12 @@ export async function streamChat(
 ): Promise<ChatResult> {
   const url = settings.baseUrl.replace(/\/+$/, "") + "/chat/completions";
   const tools = useTools ? toolsFor(settings.mode) : [];
-  const bodyFor = (effort: string | undefined) =>
+  const bodyFor = (effort: string | undefined, usage: boolean) =>
     JSON.stringify({
       model: settings.model,
       messages,
       stream: true,
+      ...(usage ? { stream_options: { include_usage: true } } : {}),
       ...(effort ? { reasoning_effort: effort } : {}),
       ...(tools.length ? { tools } : {}),
     });
@@ -455,14 +458,14 @@ export async function streamChat(
   };
 
   let effortRejected = false;
-  const run = async (effort: string | undefined) => {
+  const run = async (effort: string | undefined, usage: boolean) => {
     failure = rawTail = "";
     httpTokens = undefined;
     complete = false;
     finishReason = undefined;
     const channel = new Channel<string>();
     channel.onmessage = handleLine;
-    await invoke("stream_chat", { id: cancelId, url, apiKey: settings.apiKey, body: bodyFor(effort), onChunk: channel });
+    await invoke("stream_chat", { id: cancelId, url, apiKey: settings.apiKey, body: bodyFor(effort, usage), onChunk: channel });
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
     if (failure) throw new Error(failure);
     if (!complete && !finishReason) throw new Error("The provider closed the stream before finishing. Try again.");
@@ -488,14 +491,20 @@ export async function streamChat(
   signal.addEventListener("abort", onAbort);
 
   try {
-    try {
-      await run(settings.effort);
-    } catch (e) {
-      const rejectsEffort = !signal.aborted && !full && !toolCalls.length && settings.effort && /reasoning[ _-]effort/i.test(String(e));
-      if (!rejectsEffort) throw e;
-      effortRejected = true;
-      await run(undefined);
+    let usage = !noUsage.has(url);
+    for (;;) {
+      try {
+        await run(effortRejected ? undefined : settings.effort, usage);
+        break;
+      } catch (e) {
+        const message = String(e);
+        if (signal.aborted || full || toolCalls.length) throw e;
+        if (settings.effort && !effortRejected && /reasoning[ _-]effort/i.test(message)) effortRejected = true;
+        else if (usage && /HTTP 4(?:00|22)\b/.test(message) && !tooLong.test(message)) usage = false;
+        else throw e;
+      }
     }
+    if (!usage) noUsage.add(url);
   } finally {
     signal.removeEventListener("abort", onAbort);
   }
