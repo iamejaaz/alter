@@ -510,6 +510,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setAsks(a => ({ ...a, [cid]: (a[cid] ?? []).filter(x => x !== ask) }));
   }
   const snoozedAsks = useRef(new WeakSet<ToolAsk>());
+  const snoozedErrors = useRef(new Map<string, string>());
   const [asks, setAsks] = useState<Record<string, ToolAsk[]>>({});
   const [streamingIds, setStreamingIds] = useState<string[]>([]); // conversations currently generating
   useEffect(() => {
@@ -666,7 +667,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       clearTimeout(timer);
       const time = Date.now();
       const ready = (c: Conversation) => c.snoozedUntil && (c.snoozedUntil <= time ||
-        asks[c.id]?.some(ask => !snoozedAsks.current.has(ask)) || convErrors[c.id]);
+        asks[c.id]?.some(ask => !snoozedAsks.current.has(ask)) ||
+        (convErrors[c.id] && convErrors[c.id] !== snoozedErrors.current.get(c.id)));
       if (sleeping.some(ready)) setConversations(prev => prev.map(c => ready(c)
         ? { ...c, snoozedUntil: undefined, unread: c.id !== activeId, lastAt: time } : c));
       else timer = window.setTimeout(wake, Math.min(2147483647, Math.min(...sleeping.map(c => c.snoozedUntil!)) - time));
@@ -3802,6 +3804,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         onRename={(id, title) => updateConversation(id, (c) => ({ ...c, title }))}
         onSnooze={(id, until) => {
           if (until) asks[id]?.forEach(ask => snoozedAsks.current.add(ask));
+          if (until && convErrors[id]) snoozedErrors.current.set(id, convErrors[id]);
+          else snoozedErrors.current.delete(id);
           updateConversation(id, c => ({ ...c, snoozedUntil: until }));
         }}
         onTogglePin={(id) => updateConversation(id, (c) => ({ ...c, pinned: !c.pinned }))}
