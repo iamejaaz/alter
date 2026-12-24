@@ -295,7 +295,7 @@ export default function PrChips({
                         if (flag === "autoMerge") {
                           const on = e.target.checked;
                           setMergeErr((m) => ({ ...m, [p.key]: "" }));
-                          void invoke("pr_auto_merge", { pr: p.key, on }).catch((err) => {
+                          void invoke("pr_auto_merge", { pr: p.key, head: p.headSha, on }).catch((err) => {
                             setFlag(p.key, { autoMerge: !on });
                             setMergeErr((m) => ({ ...m, [p.key]: String(err).replace(/^\w*Error:\s*/, "") }));
                           });

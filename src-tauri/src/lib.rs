@@ -1154,14 +1154,14 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
 // Turn GitHub's own auto-merge on or off for a PR. Merging stays GitHub's job:
 // it waits for the checks and the approval, so Alter never has to poll to merge.
 #[tauri::command]
-async fn pr_auto_merge(pr: String, on: bool) -> Result<String, String> {
+async fn pr_auto_merge(pr: String, head: String, on: bool) -> Result<String, String> {
     use std::process::Command;
     tauri::async_runtime::spawn_blocking(move || {
     let (repo, num) = pr.split_once('#').ok_or("bad pr ref")?;
     let mut cmd = Command::new("gh");
     cmd.args(["pr", "merge", num, "-R", repo]);
     if on {
-        cmd.args(["--auto", "--squash"]);
+        cmd.args(["--auto", "--squash", "--match-head-commit", &head]);
     } else {
         cmd.arg("--disable-auto");
     }
