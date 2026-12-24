@@ -1545,7 +1545,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     parentId?: string;
   }) => {
     const routine = opts?.routineId ? routines.find((r) => r.id === opts.routineId) : undefined;
-    const selected = settingsFor(opts?.targetConvId);
+    const selected = settingsFor(opts?.targetConvId ?? (opts?.forceNew ? undefined : activeId ?? undefined));
     const originalMode = opts?.reattach && convsRef.current.find(c => c.id === opts.targetConvId)?.activeRun?.mode;
     const current = originalMode ? { ...selected, mode: originalMode } : opts?.onPeerReply ? { ...selected, mode: "chat" as const } : selected;
     const saved = current.connections?.find((c) => c.id === routine?.connectionId);
