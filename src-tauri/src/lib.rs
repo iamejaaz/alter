@@ -1729,7 +1729,6 @@ async fn run_codex(
     if let Some(state) = app.try_state::<bridge::BridgeState>() {
         cmd.env(agent_browser::BRIDGE_TOKEN_ENV, state.token.lock().unwrap_or_else(|e| e.into_inner()).clone());
     }
-    cmd.envs(agent_browser::codex_env(&mcp));
     let mut child = tokio::process::Command::from(own_group(cmd))
         .args(["app-server", "--enable", "default_mode_request_user_input"])
         .args(&overrides)

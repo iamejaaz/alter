@@ -535,32 +535,22 @@ fn codex_key(name: &str) -> String {
     name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
 }
 
-fn header_vars(key: &str, server: &serde_json::Value) -> Vec<(String, String, String)> {
-    let Some(url) = server["url"].as_str() else { return Vec::new() };
-    if url.starts_with(&format!("http://127.0.0.1:{}/", crate::bridge::BRIDGE_PORT)) {
-        return Vec::new();
-    }
-    let prefix = key.to_uppercase().replace('-', "_");
-    server["headers"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(header, value)| Some((header, value.as_str()?)))
-        .enumerate()
-        .map(|(at, (header, value))| (header.clone(), format!("ALTER_MCP_{prefix}_{at}"), value.to_string()))
-        .collect()
-}
-
-pub fn codex_env(mcp: &Option<serde_json::Value>) -> Vec<(String, String)> {
-    let Some(map) = mcp.as_ref().and_then(|m| m.as_object()) else { return Vec::new() };
-    map.iter().flat_map(|(name, s)| header_vars(&codex_key(name), s)).map(|(_, var, value)| (var, value)).collect()
+fn is_bridge(url: &str) -> bool {
+    url.starts_with(&format!("http://127.0.0.1:{}/", crate::bridge::BRIDGE_PORT))
 }
 
 pub fn codex_config(mcp: &Option<serde_json::Value>) -> serde_json::Value {
     let servers = mcp.as_ref().and_then(|m| m.as_object()).into_iter().flatten();
     servers
-        .filter(|(_, s)| s["url"].is_null() && s["env"].as_object().is_some_and(|env| !env.is_empty()))
-        .map(|(name, s)| (format!("mcp_servers.{}.env", codex_key(name)), s["env"].clone()))
+        .filter_map(|(name, s)| {
+            let (from, to) = match s["url"].as_str() {
+                Some(url) if is_bridge(url) => return None,
+                Some(_) => ("headers", "http_headers"),
+                None => ("env", "env"),
+            };
+            s[from].as_object().filter(|values| !values.is_empty())?;
+            Some((format!("mcp_servers.{}.{to}", codex_key(name)), s[from].clone()))
+        })
         .collect::<serde_json::Map<_, _>>()
         .into()
 }
@@ -572,13 +562,8 @@ pub fn codex_overrides(mcp: &Option<serde_json::Value>) -> Vec<String> {
         let key = codex_key(name);
         if let Some(url) = s["url"].as_str() {
             out.push(format!("mcp_servers.{key}.url={}", toml_str(url)));
-            if url.starts_with(&format!("http://127.0.0.1:{}/", crate::bridge::BRIDGE_PORT)) {
+            if is_bridge(url) {
                 out.push(format!("mcp_servers.{key}.bearer_token_env_var={}", toml_str(BRIDGE_TOKEN_ENV)));
-            } else {
-                let pairs: Vec<String> = header_vars(&key, s).iter().map(|(header, var, _)| format!("{}={}", toml_str(header), toml_str(var))).collect();
-                if !pairs.is_empty() {
-                    out.push(format!("mcp_servers.{key}.env_http_headers={{{}}}", pairs.join(",")));
-                }
             }
             continue;
         }
@@ -613,12 +598,14 @@ mod media_tests {
     use super::*;
 
     #[test]
-    fn codex_gets_connector_headers_by_variable_name() {
-        let mcp = Some(serde_json::json!({ "my docs": { "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer placeholder", "X-Team": "docs" } } }));
-        let overrides = codex_overrides(&mcp).join("\n");
-        assert!(overrides.contains(r#"mcp_servers.my_docs.env_http_headers={"Authorization"="ALTER_MCP_MY_DOCS_0","X-Team"="ALTER_MCP_MY_DOCS_1"}"#), "{overrides}");
-        assert!(!overrides.contains("placeholder"));
-        assert_eq!(codex_env(&mcp), vec![("ALTER_MCP_MY_DOCS_0".to_string(), "Bearer placeholder".to_string()), ("ALTER_MCP_MY_DOCS_1".to_string(), "docs".to_string())]);
+    fn codex_gets_each_connector_its_own_headers_outside_the_command_line() {
+        let server = |token: &str| serde_json::json!({ "url": "https://example.com/mcp", "headers": { "Authorization": token } });
+        let mcp = Some(serde_json::json!({ "my-docs": server("placeholder one"), "my_docs": server("placeholder two") }));
+        assert!(!codex_overrides(&mcp).join("\n").contains("placeholder"));
+        assert_eq!(codex_config(&mcp), serde_json::json!({
+            "mcp_servers.my-docs.http_headers": { "Authorization": "placeholder one" },
+            "mcp_servers.my_docs.http_headers": { "Authorization": "placeholder two" },
+        }));
     }
 
     #[test]
