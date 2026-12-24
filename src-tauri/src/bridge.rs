@@ -731,6 +731,19 @@ fn wrap_up(session_id: &str, model: Option<&str>, running: &Mutex<std::collectio
     Ok(v["result"].as_str().unwrap_or("").to_string())
 }
 
+static STOPPED: Mutex<std::collections::BTreeMap<String, std::time::Instant>> = Mutex::new(std::collections::BTreeMap::new());
+const STOPPED_NOTE: &str = "The run was stopped before it finished.";
+
+fn remember_stop(run_id: &str) {
+    let mut stopped = STOPPED.lock().unwrap_or_else(|e| e.into_inner());
+    stopped.retain(|_, at| at.elapsed().as_secs() < 3600);
+    stopped.insert(run_id.to_string(), std::time::Instant::now());
+}
+
+fn was_stopped(run_id: &str) -> bool {
+    STOPPED.lock().unwrap_or_else(|e| e.into_inner()).contains_key(run_id)
+}
+
 fn push_step(progress: &Mutex<std::collections::HashMap<String, AgentProgress>>, rid: &str, s: String) {
     if let Some(p) = progress.lock().unwrap_or_else(|e| e.into_inner()).get_mut(rid) {
         if !p.done {
@@ -869,6 +882,9 @@ fn spawn_agent_run(
     }
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     std::thread::spawn(move || {
+        if was_stopped(&run_id) {
+            return finish_progress(&progress, &run_id, None, Some(STOPPED_NOTE.into()));
+        }
         let mut child = match spawn_with_prompt(cmd, full) {
             Ok(c) => c,
             Err(e) => {
@@ -878,6 +894,9 @@ fn spawn_agent_run(
         };
         let _awake = crate::awake::job();
         running.lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.clone(), child.id());
+        if was_stopped(&run_id) {
+            kill_group(child.id());
+        }
         // Drain stderr on its own thread so a full pipe can't deadlock stdout.
         let stderr_buf = Arc::new(Mutex::new(String::new()));
         if let Some(mut err) = child.stderr.take() {
@@ -2344,6 +2363,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Ok(r) => r,
                 Err(_) => return (400, "{\"error\":\"bad request\"}".into()),
             };
+            remember_stop(&req.run_id);
             let pid = state.running.lock().unwrap_or_else(|e| e.into_inner()).get(&req.run_id).copied();
             match pid {
                 Some(pid) => {
@@ -2884,6 +2904,9 @@ fn spawn_codex_run(
     }
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     std::thread::spawn(move || {
+        if was_stopped(&run_id) {
+            return finish_progress(&progress, &run_id, None, Some(STOPPED_NOTE.into()));
+        }
         let mut child = match spawn_with_prompt(cmd, full) {
             Ok(c) => c,
             Err(e) => {
@@ -2893,6 +2916,9 @@ fn spawn_codex_run(
         };
         let _awake = crate::awake::job();
         running.lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.clone(), child.id());
+        if was_stopped(&run_id) {
+            kill_group(child.id());
+        }
         let stderr_buf = Arc::new(Mutex::new(String::new()));
         if let Some(mut err) = child.stderr.take() {
             let sb = stderr_buf.clone();
