@@ -106,7 +106,10 @@ function cleanGrammar(raw, original) {
 
 let fixing = false;
 async function fix(t) {
-  if (fixing) return;
+  if (fixing) {
+    if (pill) pill.textContent = "Still fixing the last selection";
+    return;
+  }
   fixing = true;
   try {
     await fixOnce(t);
@@ -120,14 +123,16 @@ async function fixOnce(t) {
   // the global `pill`, which would make the post-await mutations throw.
   const p = pill;
   if (!p) return;
+    if (pill && pill !== p) pill.textContent = "Fix grammar";
   let models;
   try {
     ({ models } = await chrome.storage.local.get("models"));
   } catch {
     p.textContent = RELOADED;
-    setTimeout(removePill, 4500);
+    dropAfter(4500);
     return;
   }
+  const dropAfter = (ms) => setTimeout(() => pill === p && removePill(), ms);
   const connectionId = models && models.grammar;
   if (!connectionId) {
     p.textContent = "Pick a grammar model in the extension's settings";
@@ -142,7 +147,7 @@ async function fixOnce(t) {
     const failed = !r || !r.ok;
     p.textContent = failed ? window.ALTER.humanizeErr(r && r.error) : "No change";
     p.disabled = false;
-    setTimeout(removePill, failed ? 4500 : 1500);
+    dropAfter(failed ? 4500 : 1500);
     return;
   }
   const changed = replace(t, corrected);
@@ -152,10 +157,10 @@ async function fixOnce(t) {
   if (/<think[\s>]/i.test(String(raw)) && !warnedReasoning) {
     warnedReasoning = true;
     p.textContent = "✓ Fixed — slow reasoning model; set a faster grammar model in Alter";
-    setTimeout(removePill, 4500);
+    dropAfter(4500);
   } else {
     p.textContent = changed ? "✓ Fixed" : "✓ Copied";
-    setTimeout(removePill, 1000);
+    dropAfter(1000);
   }
 }
 
@@ -274,6 +279,10 @@ document.addEventListener("keydown", (e) => {
       const range = document.createRange();
       range.selectNodeContents(active);
       const sel = window.getSelection();
+    if (fixing) {
+      e.preventDefault();
+      return;
+    }
       sel.removeAllRanges();
       sel.addRange(range);
       t = { kind: "ce", el: active, text: active.textContent, range, rangeText: range.toString(), rect: active.getBoundingClientRect() };
