@@ -115,7 +115,7 @@ async function runVerbInner(verb) {
   // read task and a heavy model there is pure latency (7-8 min vs ~1-2). The
   // user's chosen model (claudeModel, e.g. opus) is used where reasoning changes
   // the output: the deep confirm-on-bench pass and writing the fix in Create-PR.
-  supSession = {
+  const s = supSession = {
     id,
     connectionId,
     model: SUPPORT_MODEL,
@@ -126,6 +126,7 @@ async function runVerbInner(verb) {
   // spends no tool calls re-reading the thread. Falls back to the agent doing it.
   renderFooter();
   const context = await loadContext(id);
+  if (supSession !== s) return;
   const block = appendBlock("assistant");
   const raw = await streamAgent(block, {
     connectionId,
@@ -134,6 +135,7 @@ async function runVerbInner(verb) {
     support: { ticket: id, verb, site: SITE, voice: verb === "draft" ? REPLY_VOICE : "" },
     label: VERB_LABELS[verb] || verb,
   });
+  if (supSession !== s) return;
   // Seed the transcript with this result so follow-ups carry the diagnosis as
   // context — otherwise each follow-up is a fresh run that can't see what it said.
   if (raw) record(VERB_LABELS[verb] || verb, raw);
@@ -148,13 +150,14 @@ async function runVerbInner(verb) {
   } else {
     renderFooter();
   }
-  if (raw) renderSimilar(context);
+  if (raw && supSession === s) renderSimilar(context);
 }
 
 // The opt-in heavy pass: full version triage + reproduction + gh, continuing from
 // the fast diagnosis. This is where the slow work happens — only when asked.
 async function runDeepDiagnose() {
   if (!supSession) return;
+  const s = supSession;
   appendBlock("user").textContent = "Confirm on bench";
   const t = supSession.transcript.map((x) => `\n\nUser: ${x.q}\nYou: ${x.a}`).join("");
   const block = appendBlock("assistant");
@@ -165,6 +168,7 @@ async function runDeepDiagnose() {
     support: { ticket: supSession.id, verb: "deepen", site: SITE, transcript: t, resume: supSession.sessionId },
     label: "Confirm on bench",
   });
+  if (supSession !== s) return;
   record("Confirm on bench", a);
 }
 
@@ -176,6 +180,7 @@ const VERB_LABELS = {
 
 async function runPr() {
   if (!supSession) return;
+  const s = supSession;
   appendBlock("user").textContent = "Prepare fix";
   const t = supSession.transcript.map((x) => `\n\nUser: ${x.q}\nYou: ${x.a}`).join("");
   const block = appendBlock("assistant");
@@ -187,6 +192,7 @@ async function runPr() {
     support: { ticket: supSession.id, verb: "pr", site: SITE, transcript: t },
     label: "Prepare fix",
   });
+  if (supSession !== s) return;
   record("Prepare fix", a);
   supSession.fixPrepared = true;
   renderFooter();
@@ -194,6 +200,7 @@ async function runPr() {
 
 async function runPrPush() {
   if (!supSession) return;
+  const s = supSession;
   appendBlock("user").textContent = "Push & open PR";
   const t = supSession.transcript.map((x) => `\n\nUser: ${x.q}\nYou: ${x.a}`).join("");
   const block = appendBlock("assistant");
@@ -205,6 +212,7 @@ async function runPrPush() {
     support: { ticket: supSession.id, verb: "pr_push", site: SITE, transcript: t },
     label: "Push & open PR",
   });
+  if (supSession !== s) return;
   record("Push & open PR", a);
   const m = (a || "").match(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/);
   if (m) {
@@ -216,6 +224,7 @@ async function runPrPush() {
 
 async function runPrReply() {
   if (!supSession || !supSession.prUrl) return;
+  const s = supSession;
   appendBlock("user").textContent = "Draft reply about the PR";
   const block = appendBlock("assistant");
   const a = await streamAgent(block, {
@@ -225,6 +234,7 @@ async function runPrReply() {
     support: { ticket: supSession.id, verb: "pr_reply", site: SITE, question: supSession.prUrl, voice: REPLY_VOICE },
     label: "Draft reply",
   });
+  if (supSession !== s) return;
   record("Draft reply about the PR", a);
 }
 
@@ -290,6 +300,7 @@ async function openInAlter() {
 
 async function followUp(q, images) {
   if (!supSession || !q.trim()) return;
+  const s = supSession;
   const u = appendBlock("user");
   u.textContent = q;
   (images || []).forEach((src) => {
@@ -314,10 +325,11 @@ async function followUp(q, images) {
     label: wantsReply ? "Draft reply" : "Follow-up",
     support: { ticket: supSession.id, verb: "followup", site: SITE, transcript: t, question, resume: supSession.sessionId, images: images || [], voice: wantsReply ? "Output ONLY the message text for the customer. " + REPLY_VOICE : "" },
   });
+  if (supSession !== s) return;
   record(q, a);
 }
 
-let activeRun = null; // { runId, stop } while an agent run is in flight
+let activeRun = null; // { runId, stop, detach } while an agent run is in flight
 
 // A run's runId is persisted per ticket so a page-tab reload can RECONNECT to
 // the still-running bridge job (it lives server-side) instead of orphaning it.
@@ -409,6 +421,15 @@ function pollRun(el, runId, opts) {
         workEl.textContent = "Stopped.";
         resolve("");
       },
+      detach: () => {
+        if (done) return;
+        done = true;
+        clearInterval(tick);
+        clearInterval(poll);
+        activeRun = null;
+        showStop(false);
+        resolve("");
+      },
     };
     showStop(true);
 
@@ -428,6 +449,7 @@ function pollRun(el, runId, opts) {
     const doPoll = async () => {
       if (done) return;
       const r = await send({ type: "agent-poll", runId });
+      if (done) return;
       if (r && r.reloaded) return fail(r.error);
       if (!r || !r.ok || !r.data) {
         if (++misses >= 15) fail("Lost contact with Alter. Check the app is running, then run this again.");
@@ -813,11 +835,12 @@ let lastTicketId = ticketId();
 setInterval(() => {
   const id = ticketId();
   if (id !== lastTicketId) {
+    reconnected.delete(lastTicketId);
     lastTicketId = id;
     const panel = document.getElementById("sup-panel");
     if (panel) {
       queue.clear();
-      if (activeRun) activeRun.stop();
+      if (activeRun) activeRun.detach();
       panel.remove();
       supSession = null;
     }

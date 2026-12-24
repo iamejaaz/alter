@@ -61,6 +61,7 @@ GitHub pull requests get **Review with Alter**. Helpdesk tickets get **Summarize
 
 - streams the agent's steps, folded away once the run finishes, with a toggle to open them
 - can be dragged by its header and resized from any edge or corner, the size and position are remembered per site, double click the header to reset
+- keeps its run going when you open another PR or ticket, and comes back to it when you return
 - takes follow up questions while a run is going: the message queues, **Send now** interrupts the run and continues it after answering
 - shows **Copy** (on a ticket it copies the newest answer), **Report a mistake** (thumbs down), minimise and close in the header. A mistake you report is saved in `feedback/pr.json` or `feedback/support.json` in the app data folder, and the last 20 go into every later PR review or ticket diagnosis as corrections to learn the general lesson from. **Undo** right after saving removes it, and you can edit the file by hand. If an edit leaves it unreadable, Alter says so and saves nothing until you fix it
 
