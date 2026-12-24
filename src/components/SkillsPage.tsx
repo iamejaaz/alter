@@ -195,15 +195,15 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
       )}
       {skills.length === 0 && !fromPlugins && <p className="py-8 text-center text-[0.8125rem] text-[var(--txt-dim)]">No skills yet.</p>}
       {skills.map((s, i) => (
-        <div key={s.id} className="group flex items-center gap-3 border-b border-[var(--bd-soft)] py-3 last:border-b-0">
+        <div key={s.id} className="flex items-center gap-3 border-b border-[var(--bd-soft)] py-3 last:border-b-0">
           <button data-item={s.id} onClick={() => openEdit(s)} className="min-w-0 flex-1 text-left">
             <p className="truncate text-sm text-[var(--txt)]">{s.name}{commands[i] !== slugify(s.name) && <span className="ml-2 text-xs text-[var(--txt-dim)]">/{commands[i]}</span>}</p>
             {s.description && <p className="mt-0.5 line-clamp-2 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">{s.description}</p>}
           </button>
-          <button onClick={() => openEdit(s)} className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100">
+          <button onClick={() => openEdit(s)} className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
             Edit
           </button>
-          <button onClick={() => void remove(s)} className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100">
+          <button onClick={() => void remove(s)} className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
             Delete
           </button>
         </div>

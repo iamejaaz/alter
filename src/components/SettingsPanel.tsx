@@ -1652,7 +1652,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                   <p className="py-8 text-center text-[0.8125rem] text-[var(--txt-dim)]">Nothing remembered yet. Add one above, import, or tell Alter something in a chat that should stick.</p>
                 )}
                 {memories.map((m) => (
-                  <div key={m.id} className="group flex items-start gap-2 border-b border-[var(--bd-soft)] py-1 last:border-b-0">
+                  <div key={m.id} className="flex items-start gap-2 border-b border-[var(--bd-soft)] py-1 last:border-b-0">
                     <div className="min-w-0 flex-1">
                     <textarea
                       aria-label="Edit memory"
@@ -1695,7 +1695,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
                       onClick={async () => {
                         if (await confirmDialog(`Forget "${m.text.length > 80 ? m.text.slice(0, 80) + "…" : m.text}"?`)) onDeleteMemory(m.id);
                       }}
-                      className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] opacity-0 hover:bg-[var(--panel-2)] hover:text-[var(--txt)] group-hover:opacity-100 focus-visible:opacity-100"
+                      className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
                     >
                       Forget
                     </button>
