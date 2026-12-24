@@ -134,8 +134,11 @@ function modelSwitch(label) {
 async function run(fresh) {
   if (running) return;
   const parts = prParts();
-  const saved = !fresh && parts ? await savedReview(prKey(parts)) : null;
-  if (saved) return showSaved(parts, saved);
+  if (!fresh && parts) {
+    if (!activeRuns.size && (await reconnectIfActive(true))) return;
+    const saved = await savedReview(prKey(parts));
+    if (saved) return showSaved(parts, saved);
+  }
   running = true;
   const btn = document.querySelector("#alter-actions button");
   if (btn) btn.disabled = true;
@@ -177,6 +180,7 @@ async function runInner() {
     prompt,
     label: "review",
   });
+  if (!session) return;
   session.reviewing = false;
   await reviewDone(raw);
 }
@@ -202,6 +206,7 @@ async function continueReview(q) {
     label: "review",
     resume: session.sessionId,
   });
+  if (!session) return;
   session.reviewing = false;
   await reviewDone(raw);
 }
@@ -657,6 +662,7 @@ function pollRun(el, runId, opts) {
         clearInterval(tick);
         clearInterval(poll);
         activeRuns.delete(run);
+        reconnected.delete(runId);
         showStop(activeRuns.size > 0);
         resolve("");
       },
@@ -780,19 +786,25 @@ function streamAgent(el, params) {
 
 // After a page-tab reload, re-attach to a review still running on the bridge.
 const reconnected = new Set();
-async function reconnectIfActive() {
+async function reconnectIfActive(asked) {
   const parts = pageParts();
-  if (!parts) return;
+  if (!parts || (!asked && document.getElementById("alter-panel"))) return false;
   const key = prKey(parts);
-  if (reconnected.has(key) || document.getElementById("alter-panel")) return;
+  const checked = reconnected.has(key);
   reconnected.add(key);
   const rec = await getActiveRun(key);
-  if (!rec) return;
+  if (!rec) return false;
+  if (asked ? (rec.label || "review") !== "review" : reconnected.has(rec.runId) || (checked && !rec.auto)) return false;
+  reconnected.add(rec.runId);
   const r = await send({ type: "agent-poll", runId: rec.runId });
   if (!r || !r.ok || !r.data || (r.data.done && r.data.error === "run not found")) {
     clearActiveRun(key);
-    return;
+    return false;
   }
+  if (running || (!asked && document.getElementById("alter-panel"))) return running;
+  running = true;
+  const btn = document.querySelector("#alter-actions button");
+  if (btn) btn.disabled = true;
   openPanel();
   const isIssue = !!issueParts();
   const isReview = !rec.label || rec.label === "review";
@@ -806,8 +818,14 @@ async function reconnectIfActive() {
   document.querySelector("#alter-panel-body").appendChild(note);
   renderFooter();
   const block = appendBlock("assistant");
-  const a = await queue.exclusive(() => pollRun(block, rec.runId, { label: rec.label }));
-  if (!session) return;
+  let a = "";
+  try {
+    a = await queue.exclusive(() => pollRun(block, rec.runId, { label: rec.label }));
+  } finally {
+    running = false;
+    if (btn && btn.isConnected) btn.disabled = false;
+  }
+  if (!session) return true;
   if (rec.label === "draft") {
     session.draft = a;
     renderPostPreview(a);
@@ -823,6 +841,7 @@ async function reconnectIfActive() {
     if (rec.label === "Fix PR") session.fixPrepared = /Commit:\s*`?[0-9a-f]{7,40}/i.test(a || "");
     renderFooter();
   }
+  return true;
 }
 
 function showStop(on) {
