@@ -2546,10 +2546,19 @@ fn codex_push_rules(push_to: Option<&str>) -> String {
     rules.replace("pattern=[\"git\", \"push\"]", &format!("pattern=[{exact}]"))
 }
 
+#[cfg(unix)]
 fn link(target: &std::path::Path, at: &std::path::Path) {
     let _ = std::fs::remove_file(at);
-    #[cfg(unix)]
     let _ = std::os::unix::fs::symlink(target, at);
+}
+
+#[cfg(not(unix))]
+fn link(target: &std::path::Path, at: &std::path::Path) {
+    if target.is_dir() {
+        let _ = crate::plugins::copy(target, at);
+    } else if std::fs::copy(target, at).is_err() {
+        let _ = std::fs::remove_file(at);
+    }
 }
 
 fn sync_codex_auth(home: &std::path::Path, real: &std::path::Path) {
@@ -2557,7 +2566,7 @@ fn sync_codex_auth(home: &std::path::Path, real: &std::path::Path) {
     let is_link = std::fs::symlink_metadata(&ours).map(|m| m.file_type().is_symlink()).unwrap_or(false);
     if !is_link && ours.is_file() {
         let newer = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-        if newer(&ours) > newer(&real.join("auth.json")) {
+        if newer(&real.join("auth.json")).is_some_and(|theirs| newer(&ours) > Some(theirs)) {
             let tmp = real.join("auth.json.alter-tmp");
             if std::fs::copy(&ours, &tmp).is_ok() {
                 let _ = std::fs::rename(&tmp, real.join("auth.json"));

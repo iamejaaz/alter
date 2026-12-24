@@ -51,7 +51,7 @@ fn allowed(source: &str) -> bool {
     source.starts_with("https://") || source.starts_with("git@") || source.starts_with("ssh://") || Path::new(source).is_absolute()
 }
 
-fn copy(src: &Path, dst: &Path) -> std::io::Result<()> {
+pub(crate) fn copy(src: &Path, dst: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;
     for entry in std::fs::read_dir(src)?.flatten() {
         let kind = entry.file_type()?;
