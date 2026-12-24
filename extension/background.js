@@ -415,6 +415,19 @@ const AUTO_POLL = "alter-auto-poll";
 const AUTO_STORE = "auto_reviews";
 const notifyUrls = {};
 
+let storeChain = Promise.resolve();
+function patchStore(name, change) {
+  const next = storeChain.then(async () => {
+    const data = (await chrome.storage.local.get(name))[name] || {};
+    const out = change(data);
+    await chrome.storage.local.set({ [name]: data });
+    return out;
+  });
+  storeChain = next.catch(() => {});
+  return next;
+}
+const readStore = async (name) => (await chrome.storage.local.get(name))[name] || {};
+
 async function syncAutoReview() {
   const { autoReview } = await chrome.storage.local.get("autoReview");
   if (autoReview) {
@@ -437,23 +450,25 @@ chrome.notifications.onClicked.addListener((id) => {
 });
 
 async function autoReviewTick() {
-  const { models, claudeModel, pr_active_runs, autoReviewSince } = await chrome.storage.local.get(["models", "claudeModel", "pr_active_runs", "autoReviewSince"]);
+  const { models, claudeModel, autoReviewSince } = await chrome.storage.local.get(["models", "claudeModel", "autoReviewSince"]);
   const connectionId = models && models.prReview;
   if (!connectionId) return;
-  const store = (await chrome.storage.local.get(AUTO_STORE))[AUTO_STORE] || {};
   const r = await bridge("/review-requests");
   if (!r.ok || !Array.isArray(r.body)) return;
-  const runs = pr_active_runs || {};
   let started = 0;
   for (const pr of r.body) {
     const key = `${pr.owner}/${pr.repo}#${pr.num}`;
+    const runs = await readStore("pr_active_runs");
+    const store = await readStore(AUTO_STORE);
     if (runs[key] || Date.parse(pr.updated) < (autoReviewSince || 0)) continue;
     if (store[key] && (store[key].updated || 0) >= Date.parse(pr.updated)) continue;
     const chk = await bridge("/pr-reviewed", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo: `${pr.owner}/${pr.repo}`, num: String(pr.num) }) });
     if (!chk.ok) continue;
     const already = store[key] && store[key].runId && store[key].lastRequest === chk.body.lastRequest;
     if (!chk.body.open || chk.body.reviewed || chk.body.own || already) {
-      store[key] = { ...(store[key] || {}), url: pr.url, title: pr.title, ts: Date.now(), updated: Date.parse(pr.updated), lastRequest: chk.body.lastRequest, notified: store[key] ? store[key].notified : true, skipped: !chk.body.open ? "closed or merged" : chk.body.own ? "own PR" : already ? "run already started for this request" : "already reviewed" };
+      await patchStore(AUTO_STORE, (s) => {
+        s[key] = { ...(s[key] || {}), url: pr.url, title: pr.title, ts: Date.now(), updated: Date.parse(pr.updated), lastRequest: chk.body.lastRequest, notified: s[key] ? s[key].notified : true, skipped: !chk.body.open ? "closed or merged" : chk.body.own ? "own PR" : already ? "run already started for this request" : "already reviewed" };
+      });
       continue;
     }
     const runId = crypto.randomUUID();
@@ -464,15 +479,21 @@ async function autoReviewTick() {
       body: JSON.stringify({ connectionId, system: ALTER.REVIEW_SYSTEM, prompt, includeMemory: true, model: claudeModel || undefined, runId, label: `Auto review ${key}`, url: pr.url, kind: "review" }),
     });
     if (!s.ok) continue;
-    runs[key] = { key, runId, connectionId, model: claudeModel || undefined, label: "review" };
-    store[key] = { runId, url: pr.url, title: pr.title, ts: Date.now(), updated: Date.parse(pr.updated), lastRequest: chk.body.lastRequest, head: chk.body.head || "", notified: false };
+    await patchStore("pr_active_runs", (s) => {
+      s[key] = { key, runId, connectionId, model: claudeModel || undefined, label: "review" };
+    });
+    await patchStore(AUTO_STORE, (s) => {
+      s[key] = { runId, url: pr.url, title: pr.title, ts: Date.now(), updated: Date.parse(pr.updated), lastRequest: chk.body.lastRequest, head: chk.body.head || "", notified: false };
+    });
     notify("start-" + runId, `Reviewing #${pr.num} (${pr.reason === "assign" ? "assigned" : "review requested"})`, pr.title, pr.url);
     started++;
   }
   const week = 7 * 24 * 3600 * 1000;
-  for (const k of Object.keys(store)) if (Date.now() - store[k].ts > week) delete store[k];
-  await chrome.storage.local.set({ pr_active_runs: runs, [AUTO_STORE]: store });
-  if (started || Object.values(store).some((x) => !x.notified)) chrome.alarms.create(AUTO_POLL, { periodInMinutes: 0.5 });
+  const waiting = await patchStore(AUTO_STORE, (s) => {
+    for (const k of Object.keys(s)) if (Date.now() - s[k].ts > week) delete s[k];
+    return Object.values(s).some((x) => !x.notified);
+  });
+  if (started || waiting) chrome.alarms.create(AUTO_POLL, { periodInMinutes: 0.5 });
 }
 
 let polling = false;
@@ -487,7 +508,7 @@ async function autoPollTick() {
 }
 
 async function autoPollOnce() {
-  const store = (await chrome.storage.local.get(AUTO_STORE))[AUTO_STORE] || {};
+  const store = await readStore(AUTO_STORE);
   let pending = 0;
   for (const [key, rec] of Object.entries(store)) {
     if (rec.notified) continue;
@@ -497,8 +518,12 @@ async function autoPollOnce() {
       pending++;
       continue;
     }
-    rec.notified = true;
-    await chrome.storage.local.set({ [AUTO_STORE]: store });
+    const mine = await patchStore(AUTO_STORE, (s) => {
+      if (!s[key] || s[key].notified || s[key].runId !== rec.runId) return false;
+      s[key].notified = true;
+      return true;
+    });
+    if (!mine) continue;
     const num = key.split("#")[1];
     if (p.error === "run not found") continue;
     if (p.error) notify("done-" + rec.runId, `Review failed for #${num}`, p.error.slice(0, 120), rec.url);
@@ -519,8 +544,9 @@ async function autoPollOnce() {
         const post = await bridge("/gh-bot", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo, num: prNum, review_b64: b64, head: rec.head || "" }) });
         if (!post.ok && post.body && post.body.stale) {
           notify("stale-" + rec.runId, `#${num} changed during the review`, "New commits landed while it was being reviewed, so nothing was posted. It will be reviewed again.", rec.url);
-          rec.runId = null;
-          rec.updated = 0;
+          await patchStore(AUTO_STORE, (s) => {
+            if (s[key] && s[key].runId === rec.runId) Object.assign(s[key], { runId: null, updated: 0 });
+          });
           continue;
         }
         const what = rec.kind === "reply" ? "Replied" : "Posted";
@@ -528,7 +554,6 @@ async function autoPollOnce() {
       } else notify("done-" + rec.runId, `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}`, verdict, rec.url);
     }
   }
-  await chrome.storage.local.set({ [AUTO_STORE]: store });
   if (!pending) chrome.alarms.clear(AUTO_POLL);
 }
 
@@ -539,14 +564,13 @@ async function autoReplyTick() {
   const { models, claudeModel, autoReview, autoReviewPost } = await chrome.storage.local.get(["models", "claudeModel", "autoReview", "autoReviewPost"]);
   const connectionId = models && models.prReview;
   if (!autoReview || !connectionId || autoReviewPost === false) return;
-  const store = (await chrome.storage.local.get(AUTO_STORE))[AUTO_STORE] || {};
   const r = await bridge("/bot-replies", { signal: AbortSignal.timeout(170_000) });
   if (!r.ok || !Array.isArray(r.body)) return;
   let started = 0;
   for (const pr of r.body) {
     for (const t of pr.threads || []) {
       const key = `${pr.repo}#${pr.num}#c${t.commentId}`;
-      if (store[key]) continue;
+      if ((await readStore(AUTO_STORE))[key]) continue;
       const runId = crypto.randomUUID();
       const where = t.kind === "conversation"
         ? `conversation comment ${t.commentId} on ${pr.repo}#${pr.num} (by ${t.author}, ${t.url}), which has no review thread — put your answer in \`discussion\` as one plain comment, and if it disputes an inline ask of yours that they are right about, resolve that thread too`
@@ -558,12 +582,13 @@ async function autoReplyTick() {
         body: JSON.stringify({ connectionId, system: ALTER.REVIEW_SYSTEM, prompt, includeMemory: true, model: claudeModel || undefined, runId, label: `Reply on ${pr.repo}#${pr.num}`, url: t.url || "", kind: "reply" }),
       });
       if (!s.ok) continue;
-      store[key] = { runId, url: t.url, title: pr.title, ts: Date.now(), notified: false, kind: "reply" };
+      await patchStore(AUTO_STORE, (s) => {
+        s[key] = { runId, url: t.url, title: pr.title, ts: Date.now(), notified: false, kind: "reply" };
+      });
       notify("start-" + runId, `Reading a reply on #${pr.num}`, t.kind === "conversation" ? `${t.author} answered in the conversation` : `${t.author} answered at ${t.path}:${t.line}`, t.url);
       started++;
     }
   }
-  await chrome.storage.local.set({ [AUTO_STORE]: store });
   if (started) chrome.alarms.create(AUTO_POLL, { periodInMinutes: 0.5 });
 }
 
