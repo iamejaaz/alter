@@ -665,6 +665,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const compactSplit = narrowSplit && !!(artifact || browserPane || selectedRoutine || workOpen);
   const hideSidebar = sidebarHidden || compactSplit;
   const paneDismissed = useRef(false);
+  const closeProject = useRef<(() => void) | null>(null);
   const closeBrowserPane = () => {
     paneDismissed.current = true;
     setBrowserPane(false);
@@ -1231,6 +1232,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           paneDismissed.current = true;
           setBrowserPane(false);
         }
+        else if (closeProject.current && view === "chat") closeProject.current();
         else setView("chat");
       }
     };
@@ -5134,7 +5136,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         />
       )}
       {workMounted && (
-        <WorkPane hidden={!workOpen} chatKey={draftKey} key={JSON.stringify([draftKey, cwd])} cwd={cwd} tasks={tasks} onClear={clearTasks}
+        <WorkPane closeProject={closeProject} hidden={!workOpen} chatKey={draftKey} key={JSON.stringify([draftKey, cwd])} cwd={cwd} tasks={tasks} onClear={clearTasks}
           edits={active?.edits?.folder === cwd ? active.edits.files : undefined}
           checkpoints={active && cwd ? {
             runs: chatCheckpoints,

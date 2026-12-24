@@ -8,7 +8,7 @@ import WorkSection, { WorkChat } from "./WorkSection";
 import PrChips from "./PrChips";
 import TasksPanel from "./TasksPanel";
 import ProjectPane from "./ProjectPane";
-import { closeProjectShell, moveProjectShell } from "../lib/projectShell";
+import { closeProjectShell, moveProjectShell, projectShell } from "../lib/projectShell";
 
 const storageKey = "alter.workPanels";
 const openProjects = new Map<string, { cwd: string; file?: string }>();
@@ -46,6 +46,7 @@ interface Props extends ComponentProps<typeof TasksPanel> {
   checkpoints?: ComponentProps<typeof Checkpoints>;
   onComment: (line: string) => void;
   onClose: () => void;
+  closeProject: { current: (() => void) | null };
   routine?: string;
   onRuns: () => void;
   hidden: boolean;
@@ -53,7 +54,7 @@ interface Props extends ComponentProps<typeof TasksPanel> {
 
 const entry = "w-full rounded-lg p-2 text-left text-[length:var(--type-ui)] leading-5 hover:bg-[var(--panel)]";
 
-export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onClose, routine, onRuns, hidden, ...tasks }: Props) {
+export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onClose, closeProject, routine, onRuns, hidden, ...tasks }: Props) {
   const [project, showProject] = useState<{ file?: string } | undefined>(() => {
     const saved = openProjects.get(chatKey);
     return saved?.cwd === cwd ? saved : undefined;
@@ -84,6 +85,12 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
     shell?.classList.add("has-work");
     return () => shell?.classList.remove("has-work");
   }, [projectOpen, hidden]);
+  useEffect(() => {
+    if (!projectOpen || hidden) return;
+    const close = () => { if (!projectShell(chatKey)) setProject(undefined); };
+    closeProject.current = close;
+    return () => { if (closeProject.current === close) closeProject.current = null; };
+  });
   if (project && cwd) return <ProjectPane chatKey={chatKey} hidden={hidden} cwd={cwd} file={project.file} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} />;
   return (
     <aside
