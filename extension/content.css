@@ -103,7 +103,8 @@
   font-size: 12px;
   line-height: 1.45;
 }
-#alter-panel-body .alter-err {
+#alter-panel-body .alter-err,
+#alter-foot-note .alter-err {
   color: #f87171;
 }
 #alter-panel-body .alter-banner {
