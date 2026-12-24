@@ -226,6 +226,8 @@ export default function PrChips({
         );
         const w = watch[p.key] ?? {};
         const done = CLOSED_STYLE[p.state];
+        const stopped = !!w.stopped && !w.autoFix;
+        const modes = [w.autoFix && "Auto-fix on", w.autoMerge && "Auto-merge on"].filter(Boolean).join(" · ");
         return (
           <div key={p.key} className="relative px-2 py-3 first:pt-1.5">
             {branch}
@@ -272,6 +274,12 @@ export default function PrChips({
                 </>
               )}
             </div>
+            {!done && open !== p.key && (stopped || modes) && (
+              <p className="mt-1 flex flex-wrap gap-x-2 text-[var(--txt-dim)]">
+                {stopped && <span className="text-[var(--warn)]">Auto-fix stopped</span>}
+                {modes}
+              </p>
+            )}
             {(done || open === p.key) && p.branch && p.title && (
               <div className="mt-1.5 font-mono text-[0.71875rem] text-[var(--txt-dim)] [overflow-wrap:anywhere]">{p.branch}</div>
             )}
@@ -292,7 +300,7 @@ export default function PrChips({
                     Use this chat for Auto-fix
                   </button>
                 )}
-                {w.stopped && !w.autoFix && <p className="px-2 text-xs text-[var(--warn)]">Auto-fix stopped after {MAX_PASSES} passes. Turn it on again to continue.</p>}
+                {stopped && <p className="px-2 text-xs text-[var(--warn)]">Auto-fix stopped after {MAX_PASSES} passes. Turn it on again to continue.</p>}
                 {p.feedbackOk === false && <p className="px-2 text-xs text-[var(--warn)]">Couldn’t load comments. Retrying automatically.</p>}
                 {chatId && p.threads > 0 && (
                   <button
