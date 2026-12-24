@@ -35,6 +35,7 @@ impl BridgeConn {
 pub struct BridgeState {
     pub conns: Mutex<Vec<BridgeConn>>,
     pub token: Mutex<String>,
+    pub listening: std::sync::atomic::AtomicBool,
     // runId -> pid of the live `claude` process, so a Stop can kill it (and its
     // tool subprocesses) instead of leaving it running after the panel closes.
     pub running: Arc<Mutex<std::collections::HashMap<String, u32>>>,
@@ -1344,14 +1345,17 @@ pub fn start(app: AppHandle) {
         *state.token.lock().unwrap_or_else(|e| e.into_inner()) = token.clone();
     }
 
+    let server = match tiny_http::Server::http(("127.0.0.1", BRIDGE_PORT)) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("bridge: failed to bind 127.0.0.1:{BRIDGE_PORT}: {e}");
+            return;
+        }
+    };
+    if let Some(state) = app.try_state::<BridgeState>() {
+        state.listening.store(true, std::sync::atomic::Ordering::Release);
+    }
     std::thread::spawn(move || {
-        let server = match tiny_http::Server::http(("127.0.0.1", BRIDGE_PORT)) {
-            Ok(s) => s,
-            Err(e) => {
-                eprintln!("bridge: failed to bind 127.0.0.1:{BRIDGE_PORT}: {e}");
-                return;
-            }
-        };
         // One thread per request: a long streaming response must not block the
         // rest (posting, follow-ups, /connections) while it runs.
         for req in server.incoming_requests() {
