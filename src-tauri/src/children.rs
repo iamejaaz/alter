@@ -4,7 +4,7 @@ use std::sync::Mutex;
 static TRACKED: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
 
 fn file() -> Option<PathBuf> {
-    Some(crate::data_dir().join("children.txt"))
+    (!cfg!(test)).then(|| crate::data_dir().join("children.txt"))
 }
 
 pub(crate) fn start_times(pids: &[u32]) -> Vec<(u32, String)> {

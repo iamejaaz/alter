@@ -169,7 +169,7 @@ pub fn data_dir() -> std::path::PathBuf {
 }
 
 pub fn agent_cmd(bin: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", not(test)))]
     if let Ok(exe) = std::env::current_exe() {
         let mut c = std::process::Command::new(exe);
         c.arg(DISCLAIM_FLAG).arg(bin);
@@ -224,6 +224,8 @@ mod agent_inbox;
 mod codex_follow_up;
 mod companion;
 mod claude_follow_up;
+#[cfg(test)]
+mod follow_up_check;
 mod local_cli;
 mod dictation;
 mod credentials;
@@ -1894,8 +1896,8 @@ fn codex_image(img: &ImageAttachment) -> Result<tempfile::NamedTempFile, String>
 }
 
 #[tauri::command]
-async fn codex_chat(
-    app: tauri::AppHandle,
+async fn codex_chat<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     prompt: String,
     cwd: Option<String>,
     conv_id: String,
@@ -1915,8 +1917,8 @@ async fn codex_chat(
     run.execute(run_codex(app, prompt, cwd, conv_id, run_id, session_id, model, effort, permission_mode, images, identity, mcp, alter_profile, on_chunk)).await
 }
 
-async fn run_codex(
-    app: tauri::AppHandle,
+async fn run_codex<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     prompt: String,
     cwd: Option<String>,
     conv_id: String,
@@ -2939,7 +2941,7 @@ fn trusted_now(cwd: &str) -> bool {
     folder_listed(&trusted_folders(&data_dir().join("trusted-folders.json")), &root)
 }
 
-async fn folder_trusted(app: tauri::AppHandle, cwd: String) -> bool {
+async fn folder_trusted<R: tauri::Runtime>(app: tauri::AppHandle<R>, cwd: String) -> bool {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
     static ASKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let cwd = std::path::Path::new(&cwd);
@@ -3025,8 +3027,8 @@ fn reviewer_mcp(servers: Option<&serde_json::Value>) -> Result<serde_json::Value
 }
 
 #[tauri::command]
-async fn claude_code(
-    app: tauri::AppHandle,
+async fn claude_code<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     prompt: String,
     cwd: Option<String>,
     conv_id: String,
@@ -3047,8 +3049,8 @@ async fn claude_code(
     run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or(false), on_chunk)).await
 }
 
-async fn run_claude(
-    app: tauri::AppHandle,
+async fn run_claude<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     prompt: String,
     cwd: Option<String>,
     conv_id: String,

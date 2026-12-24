@@ -160,7 +160,7 @@ pub fn browser_name() -> Option<String> {
     chrome_app().and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_string()))
 }
 
-pub fn profile_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub fn profile_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("browser-profile");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
@@ -411,7 +411,7 @@ pub fn touch() {
     LAST_USE.store(now(), Ordering::SeqCst);
 }
 
-pub fn ensure(app: &tauri::AppHandle, front: bool) -> Result<(), String> {
+pub fn ensure<R: tauri::Runtime>(app: &tauri::AppHandle<R>, front: bool) -> Result<(), String> {
     static START: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _lock = START.lock().unwrap_or_else(|err| err.into_inner());
     touch();
@@ -569,7 +569,7 @@ fn needs_browser(mcp: &Option<serde_json::Value>) -> bool {
     mcp.as_ref().map(|m| m.get("browser").is_some()).unwrap_or(false)
 }
 
-pub async fn prepare(app: &tauri::AppHandle, mcp: &mut Option<serde_json::Value>) -> Result<(), String> {
+pub async fn prepare<R: tauri::Runtime>(app: &tauri::AppHandle<R>, mcp: &mut Option<serde_json::Value>) -> Result<(), String> {
     if !needs_browser(mcp) {
         return Ok(());
     }
