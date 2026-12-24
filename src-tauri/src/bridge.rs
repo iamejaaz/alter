@@ -1152,18 +1152,28 @@ async fn run_completion(
             Some(s) if !s.is_empty() => format!("{s}\n\n{prompt}"),
             _ => prompt.to_string(),
         };
-        let home = codex_home("agent", &codex_rules(&agent_allowed_tools(), &agent_disallowed_tools(), true))
-            .map_err(|e| format!("can't prepare the Codex folder: {e}"))?;
         let bin = crate::local_cli::find("codex").ok_or("Codex is not installed. Install it in Alter, Settings, Connections, Codex.")?;
+        if !agent && !codex_runs_without_tools(&bin) {
+            return Err("This action runs without tools, and the installed Codex cannot do that. Update Codex, or pick another model for this action in the Alter extension settings.".into());
+        }
+        let home = if agent {
+            codex_home("agent", &codex_rules(&agent_allowed_tools(), &agent_disallowed_tools(), true), true)
+        } else {
+            codex_home("plain", "", false)
+        }
+        .map_err(|e| format!("can't prepare the Codex folder: {e}"))?;
         let mut cmd = crate::agent_cmd(&bin);
         cmd.args(["exec", "--json", "--skip-git-repo-check", "--ephemeral"]);
         cmd.args(["-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\""]);
+        if !agent {
+            cmd.args(["-c", "features.shell_tool=false", "-c", "mcp_servers={}", "-c", "web_search=\"disabled\""]);
+        }
         if !conn.model.is_empty() && conn.model != "codex" {
             cmd.arg("-m").arg(&conn.model);
         }
         cmd.arg(&full);
         cmd.env("CODEX_HOME", &home);
-        let dir = if agent { agent_workdir() } else { String::new() };
+        let dir = if agent { agent_workdir() } else { home.join("empty").to_string_lossy().into_owned() };
         if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
             cmd.current_dir(&dir);
         }
@@ -2465,7 +2475,12 @@ fn sync_codex_auth(home: &std::path::Path, real: &std::path::Path) {
     link(&real.join("auth.json"), &ours);
 }
 
-fn codex_home(mode: &str, rules: &str) -> std::io::Result<std::path::PathBuf> {
+fn codex_runs_without_tools(bin: &std::path::Path) -> bool {
+    crate::run_within(crate::agent_cmd(bin).args(["features", "list"]), CLI_SECS)
+        .is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).lines().any(|l| l.split_whitespace().next() == Some("shell_tool")))
+}
+
+fn codex_home(mode: &str, rules: &str, with_skills: bool) -> std::io::Result<std::path::PathBuf> {
     let user_home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
     let real = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| user_home.join(".codex"));
     let home = alter_support_dir().join("codex").join(mode);
@@ -2478,6 +2493,10 @@ fn codex_home(mode: &str, rules: &str) -> std::io::Result<std::path::PathBuf> {
     let skills = home.join("skills");
     let _ = std::fs::remove_dir_all(&skills);
     std::fs::create_dir_all(&skills)?;
+    if !with_skills {
+        std::fs::create_dir_all(home.join("empty"))?;
+        return Ok(home);
+    }
     for src in [user_home.join(".claude/skills"), real.join("skills"), alter_skills_dir()] {
         if let Ok(rd) = std::fs::read_dir(&src) {
             for e in rd.flatten() {
@@ -2567,7 +2586,7 @@ fn spawn_codex_run(
         "verify" => (codex_rules(&verify_allowed_tools(), "", false), "read-only"),
         _ => (codex_rules(&agent_allowed_tools(), &agent_disallowed_tools(), true), "read-only"),
     };
-    let home = match codex_home(mode_name, &rules) {
+    let home = match codex_home(mode_name, &rules, true) {
         Ok(h) => h,
         Err(e) => return finish_progress(&progress, &run_id, None, Some(format!("can't prepare the Codex folder: {e}"))),
     };
