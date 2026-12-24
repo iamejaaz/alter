@@ -1223,6 +1223,36 @@ fn load_conversations(app: tauri::AppHandle) -> Result<Option<String>, String> {
     read_chats(&dir)
 }
 
+fn pair_surrogates(json: &str) -> String {
+    let unit = |at: usize| {
+        json.get(at..at + 6).filter(|e| e.starts_with("\\u")).and_then(|e| u16::from_str_radix(&e[2..], 16).ok())
+    };
+    let bytes = json.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'\\' {
+            out.push(bytes[i]);
+            i += 1;
+            continue;
+        }
+        let len = match unit(i) {
+            Some(0xD800..=0xDBFF) if matches!(unit(i + 6), Some(0xDC00..=0xDFFF)) => 12,
+            Some(0xD800..=0xDFFF) => {
+                out.extend_from_slice(b"\\ufffd");
+                i += 6;
+                continue;
+            }
+            Some(_) => 6,
+            None => 2,
+        };
+        let end = (i + len).min(bytes.len());
+        out.extend_from_slice(&bytes[i..end]);
+        i = end;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| json.to_string())
+}
+
 fn read_chats(dir: &std::path::Path) -> Result<Option<String>, String> {
     let order = match std::fs::read_to_string(storage_file(dir.join("_order.json"))?) {
         Ok(data) => data,
@@ -1241,7 +1271,9 @@ fn read_chats(dir: &std::path::Path) -> Result<Option<String>, String> {
     for id in ids {
         let path = chat_file(dir, &id)?;
         let data = std::fs::read_to_string(path).map_err(|e| format!("Cannot read {id}.json: {e}"))?;
-        let chat: serde_json::Value = serde_json::from_str(&data).map_err(|e| format!("Invalid {id}.json: {e}"))?;
+        let chat: serde_json::Value = serde_json::from_str(&data)
+            .or_else(|_| serde_json::from_str(&pair_surrogates(&data)))
+            .map_err(|e| format!("Invalid {id}.json: {e}"))?;
         if chat["id"].as_str() != Some(&id) || !chat["messages"].is_array() {
             return Err(format!("Invalid chat data in {id}.json"));
         }
@@ -1393,6 +1425,9 @@ mod chat_storage_tests {
         assert!(read_chats(&dir).is_err());
         save().unwrap();
         assert!(read_chats(&dir).unwrap().unwrap().contains("new"));
+        fs::write(dir.join("new.json"), r#"{"id":"new","title":"a\\\ud83d \ud83d\ude00 \ude00","messages":[]}"#).unwrap();
+        let read = read_chats(&dir).unwrap().unwrap();
+        assert!(read.contains("a\\\\\u{fffd} \u{1f600} \u{fffd}"), "{read}");
         write_chats(&dir, vec![], vec![], vec!["new".into()]).unwrap();
         assert_eq!(read_chats(&dir).unwrap().as_deref(), Some("[]"));
         assert!(!dir.join("new.json").exists());
