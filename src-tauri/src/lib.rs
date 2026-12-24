@@ -1,8 +1,58 @@
-#[tauri::command]
-fn read_file(path: String) -> Result<String, String> {
+const PAGE: usize = 28_000;
+
+fn is_binary(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"%PDF-") || bytes.iter().take(8000).any(|byte| *byte == 0)
+}
+
+fn read_page(path: &str, offset: usize, limit: Option<usize>) -> Result<String, String> {
+    use std::io::BufRead;
+    let mut file = std::io::BufReader::new(std::fs::File::open(path).map_err(|e| e.to_string())?);
+    if is_binary(file.fill_buf().map_err(|e| e.to_string())?) {
+        return Err("This is a binary file, not text.".into());
+    }
+    let first = offset.max(1);
+    let limit = limit.unwrap_or(usize::MAX).max(1);
+    let (mut page, mut size, mut last, mut total) = (String::new(), 0, first - 1, 0);
+    let (mut full, mut cut) = (false, "");
+    let mut line = Vec::new();
+    while file.read_until(b'\n', &mut line).map_err(|e| e.to_string())? > 0 {
+        total += 1;
+        if total >= first && total - first < limit && !full {
+            let text = String::from_utf8_lossy(&line);
+            let length = text.encode_utf16().count();
+            full = size + length > PAGE;
+            if !full {
+                page.push_str(&text);
+                (size, last) = (size + length, total);
+            } else if size == 0 {
+                page = text.chars().scan(0, |used, c| { *used += c.len_utf16(); (*used <= PAGE).then_some(c) }).collect();
+                last = total;
+                cut = " The rest of this long line is not shown, use run_command to read it.";
+            }
+        }
+        line.clear();
+    }
+    if total == 0 {
+        return Ok("[The file is empty.]".into());
+    }
+    if first > total {
+        return Err(format!("The file has only {total} lines."));
+    }
+    if first == 1 && last == total && cut.is_empty() {
+        return Ok(page);
+    }
+    let next = if last < total { format!(" Use offset {} to continue.", last + 1) } else { String::new() };
+    Ok(format!("{page}{}[Lines {first} to {last} of {total}.{cut}{next}]", if page.ends_with('\n') { "" } else { "\n" }))
+}
+
+#[tauri::command(async)]
+fn read_file(path: String, offset: Option<usize>, limit: Option<usize>) -> Result<String, String> {
     use std::io::Read;
     if !std::fs::metadata(&path).map_err(|e| e.to_string())?.is_file() {
         return Err("Choose a regular file.".into());
+    }
+    if let Some(offset) = offset {
+        return read_page(&path, offset, limit);
     }
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
@@ -264,66 +314,138 @@ mod children;
 #[path = "children_windows.rs"]
 mod children;
 
-pub(crate) fn html_to_text(html: &str) -> String {
-    let mut out = String::with_capacity(html.len() / 2);
-    let bytes = html.as_bytes();
-    let mut i = 0;
-    let mut in_tag = false;
-    let mut skip_until: Option<&[u8]> = None;
-    let lower = html.to_ascii_lowercase();
-    while i < bytes.len() {
-        if let Some(close) = skip_until {
-            if lower.as_bytes()[i..].starts_with(close) {
-                i += close.len();
-                skip_until = None;
-            } else {
-                i += 1;
-            }
-            continue;
-        }
-        let c = bytes[i];
-        if c == b'<' {
-            if lower[i..].starts_with("<script") {
-                skip_until = Some(b"</script>");
-                i += 1;
-                continue;
-            }
-            if lower[i..].starts_with("<style") {
-                skip_until = Some(b"</style>");
-                i += 1;
-                continue;
-            }
-            in_tag = true;
-        } else if c == b'>' {
-            in_tag = false;
+const BLOCKS: &[&str] = &[
+    "br", "p", "div", "ul", "ol", "li", "tr", "table", "section", "article", "header", "footer", "nav", "main", "aside", "blockquote",
+    "dt", "dd", "title", "form", "hr", "option", "h1", "h2", "h3", "h4", "h5", "h6",
+];
+
+fn new_line(out: &mut String) {
+    if out.ends_with("\n- ") {
+        return;
+    }
+    out.truncate(out.trim_end_matches(' ').len());
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+}
+
+fn push_words(out: &mut String, text: &str) {
+    for c in text.chars() {
+        if !c.is_whitespace() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with([' ', '\n']) {
             out.push(' ');
-        } else if !in_tag {
-            let ch = html[i..].chars().next().unwrap();
-            out.push(ch);
-            i += ch.len_utf8();
+        }
+    }
+}
+
+fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let mut rest = tag.split_once(char::is_whitespace)?.1;
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
+        let (key, after) = rest.split_at(rest.find(|c: char| c.is_whitespace() || "=>".contains(c))?);
+        let Some(value) = after.trim_start().strip_prefix('=').map(str::trim_start) else {
+            if key.is_empty() {
+                return None;
+            }
+            rest = after;
+            continue;
+        };
+        let (value, next) = match value.chars().next()? {
+            quote @ ('"' | '\'') => value[1..].split_once(quote)?,
+            _ => value.split_at(value.find(|c: char| c.is_whitespace() || c == '>')?),
+        };
+        if key.eq_ignore_ascii_case(name) {
+            return Some(value);
+        }
+        rest = next;
+    }
+}
+
+pub(crate) fn html_to_text(html: &str, address: &str) -> String {
+    let address = reqwest::Url::parse(address).ok();
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::with_capacity(html.len() / 2);
+    let mut link: Option<(usize, String)> = None;
+    let (mut pre, mut menus) = (false, 0usize);
+    let mut at = 0;
+    while at < html.len() {
+        let is_tag = lower[at..].starts_with('<') && lower[at + 1..].starts_with(|c: char| c.is_ascii_alphabetic() || "/!?".contains(c));
+        if !is_tag {
+            let first = html[at..].chars().next().map_or(1, char::len_utf8);
+            let end = html[at + first..].find('<').map_or(html.len(), |i| at + first + i);
+            let text = decode_entities(&html[at..end]);
+            if pre { out.push_str(&text) } else { push_words(&mut out, &text) }
+            at = end;
             continue;
         }
-        i += 1;
-    }
-    let mut text = String::new();
-    let mut last_ws = true;
-    for ch in out.chars() {
-        if ch.is_whitespace() {
-            if !last_ws {
-                text.push(' ');
-                last_ws = true;
+        let skip = [("<script", "</script>"), ("<style", "</style>"), ("<!--", "-->")].into_iter().find(|(open, _)| lower[at..].starts_with(open));
+        let close = skip.map_or(">", |(_, close)| close);
+        let end = lower[at..].find(close).map_or(html.len(), |i| at + i + close.len());
+        let tag = &html[at..end];
+        let name = lower[at + 1..end].split(|c: char| !c.is_ascii_alphanumeric() && c != '/').next().unwrap_or_default().trim_end_matches('/');
+        at = end;
+        if skip.is_some() {
+            continue;
+        }
+        match name {
+            "nav" | "header" | "footer" => menus += 1,
+            "/nav" | "/header" | "/footer" => menus = menus.saturating_sub(1),
+            _ => {}
+        }
+        match name {
+            "pre" | "/pre" => {
+                new_line(&mut out);
+                pre = name == "pre";
             }
-        } else {
-            text.push(ch);
-            last_ws = false;
+            "li" => {
+                new_line(&mut out);
+                if !out.ends_with("\n- ") {
+                    out.push_str("- ");
+                }
+            }
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                new_line(&mut out);
+                out.push_str(&"#".repeat(name[1..].parse().unwrap_or(1)));
+                out.push(' ');
+            }
+            "a" => {
+                let href = decode_entities(attribute(tag, "href").unwrap_or_default());
+                let target = address.as_ref().and_then(|page| page.join(&href).ok()).filter(|to| menus == 0 && !href.is_empty() && !href.starts_with('#') && ["http", "https"].contains(&to.scheme()));
+                link = target.map(|to| (out.len(), to.to_string()));
+            }
+            "/a" => {
+                if let Some((start, to)) = link.take() {
+                    if out.get(start..).is_some_and(|text| !text.trim().is_empty()) {
+                        out.truncate(out.trim_end().len());
+                        out.push_str(&format!(" ({to})"));
+                    }
+                }
+            }
+            _ if BLOCKS.contains(&name.trim_start_matches('/')) => new_line(&mut out),
+            _ if !pre => push_words(&mut out, " "),
+            _ => {}
         }
     }
-    text.trim().to_string()
+    out.trim().to_string()
+}
+
+pub(crate) fn first_page(mut text: String) -> String {
+    if text.len() > PAGE {
+        text.truncate(text.floor_char_boundary(PAGE));
+        text.push_str("\n[truncated]");
+    }
+    text
 }
 
 #[test]
-fn page_text_preserves_non_ascii_content() {
-    assert_eq!(html_to_text("<style>/* 💡 */</style><p>İstanbul भारत</p><script>let x = '中'</script>日本語"), "İstanbul भारत 日本語");
+fn page_text_keeps_structure_code_and_links() {
+    let html = r##"<title>API</title><style>/* 💡 */</style><!-- <p>old</p> --><h2>İstanbul भारत</h2><p>See <a href="/docs/auth?a=1&amp;b=2"><b>auth</b></a>
+        and <a href="#top">top</a>.<br>R&amp;D &amp;lt; 5</p><script>let x = '中'</script><pre><code>def f(x):
+    if x &lt; 3:
+        <span>return</span> 1
+</code></pre><ul><li></li><li><p>one</p></li><li>two</li></ul><p><A class=menu data-href="/no" HREF=/intro>Intro</A> <a name=x>here</a></p><p>1 < 2 日本語"##;
+    assert_eq!(html_to_text(html, "https://example.com/guide"), "API\n## İstanbul भारत\nSee auth (https://example.com/docs/auth?a=1&b=2) and top.\nR&D &lt; 5\ndef f(x):\n    if x < 3:\n        return 1\n- one\n- two\nIntro (https://example.com/intro) here\n1 < 2 日本語");
 }
 
 use std::collections::HashSet;
@@ -1604,7 +1726,43 @@ mod local_boundary_tests {
         let file = dir.path().join("sample.txt");
         let prefix = "a".repeat(99_999);
         fs::write(&file, format!("{prefix}💻more")).unwrap();
-        assert_eq!(read_file(file.display().to_string()).unwrap(), format!("{prefix}\n[truncated]"));
+        assert_eq!(read_file(file.display().to_string(), None, None).unwrap(), format!("{prefix}\n[truncated]"));
+    }
+
+    #[test]
+    fn pages_join_back_to_the_whole_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("large.txt");
+        let read = |offset, limit| read_file(file.display().to_string(), Some(offset), limit);
+        let body: String = (1..=5600).map(|i| format!("{i} {}💻\n", "é".repeat(i % 60))).collect();
+        fs::write(&file, &body).unwrap();
+        let (mut joined, mut next, mut pages) = (String::new(), 1, 0);
+        while next <= 5600 {
+            let page = read(next, None).unwrap();
+            assert!(page.encode_utf16().count() < 30_000);
+            let (text, note) = page.rsplit_once("[Lines ").unwrap();
+            joined.push_str(text);
+            next = note.split_once("Use offset ").map_or(5601, |(_, rest)| rest.split(' ').next().unwrap().parse().unwrap());
+            pages += 1;
+        }
+        assert_eq!(joined, body);
+        assert!(pages > 5);
+        assert_eq!(read(5599, Some(1)).unwrap(), format!("{}\n[Lines 5599 to 5599 of 5600. Use offset 5600 to continue.]", body.lines().nth(5598).unwrap()));
+        assert_eq!(read(5601, None).unwrap_err(), "The file has only 5600 lines.");
+
+        fs::write(&file, format!("one\n{}\nthree", "é".repeat(40_000))).unwrap();
+        assert_eq!(read(1, None).unwrap(), "one\n[Lines 1 to 1 of 3. Use offset 2 to continue.]");
+        let long = read(2, None).unwrap();
+        assert!(long.starts_with(&format!("{}\n[Lines 2 to 2 of 3. The rest of this long line", "é".repeat(PAGE))));
+        assert!(long.ends_with("Use offset 3 to continue.]"));
+        assert_eq!(read(3, None).unwrap(), "three\n[Lines 3 to 3 of 3.]");
+
+        fs::write(&file, "short\n").unwrap();
+        assert_eq!(read(1, None).unwrap(), "short\n");
+        fs::write(&file, "").unwrap();
+        assert_eq!(read(1, None).unwrap(), "[The file is empty.]");
+        fs::write(&file, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
+        assert_eq!(read(1, None).unwrap_err(), "This is a binary file, not text.");
     }
 
     #[test]
@@ -1649,6 +1807,56 @@ mod local_boundary_tests {
         assert!(search_files(base.path().join("image.bin").display().to_string(), "marker".into()).is_err());
         write_chats(&inside, vec![], vec![], vec![]).unwrap();
         assert_eq!(fs::read_to_string(outside).unwrap(), "marker");
+    }
+
+    #[test]
+    fn project_search_takes_patterns_and_leaves_out_ignored_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let search = |path: &std::path::Path, query: &str| search_files(path.display().to_string(), query.into()).unwrap();
+        for folder in ["src", "dist", "node_modules/x", ".github"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        fs::write(root.join("src/app.js"), "alpha()\nbeta()\nfoo(1)\nxfoo\ngetUser(id)\nitems[0]\n").unwrap();
+        fs::write(root.join(".github/ci.yml"), "deploy: beta\n").unwrap();
+        assert!(search(root, "alpha|beta").contains("plain text, not a pattern]\n[hidden files not searched]"));
+
+        assert!(run_within(std::process::Command::new("git").current_dir(root).args(["init", "-q"]), 10).unwrap().status.success());
+        fs::write(root.join(".gitignore"), "dist/\n").unwrap();
+        fs::write(root.join("dist/bundle.js"), "alpha() bundled\n".repeat(300)).unwrap();
+        fs::write(root.join("node_modules/x/index.js"), "alpha()\n").unwrap();
+        let app = root.join("src/app.js").display().to_string();
+        assert_eq!(search(root, "alpha\\(|xfoo"), format!("{app}:1: alpha()\n{app}:4: xfoo"));
+        assert_eq!(search(&root.join("src"), r"\bfoo"), format!("{app}:3: foo(1)"));
+        assert_eq!(search(&root.join("src/app.js"), "ALPHA|beta"), format!("{app}:1: alpha()\n{app}:2: beta()"));
+        assert_eq!(search(root, "foo("), format!("{app}:3: foo(1)\n[not a valid pattern, searched as plain text]"));
+        for (line, text) in [(5, "getUser(id)"), (6, "items[0]")] {
+            for place in [root.to_path_buf(), root.join("src/app.js")] {
+                assert_eq!(search(&place, text), format!("{app}:{line}: {text}\n[no match as a pattern, searched as plain text]"));
+            }
+        }
+        assert!(search(root, "deploy").ends_with("ci.yml:1: deploy: beta"));
+        assert!(search(&root.join("dist"), "bundled").ends_with("[more matches not shown, narrow the query]"));
+        assert!(search(root, "bundled").contains("in ignored files or nested repositories]"));
+        assert_eq!(search(root, "absent"), "No matches for \"absent\".");
+    }
+
+    #[test]
+    fn a_folder_full_of_files_does_not_hide_the_rest_of_the_tree() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["a_data/z_sub", "src"] {
+            fs::create_dir_all(dir.path().join(folder)).unwrap();
+        }
+        for i in 0..2500 {
+            fs::write(dir.path().join(format!("a_data/{i}.csv")), "").unwrap();
+        }
+        fs::write(dir.path().join("src/main.py"), "").unwrap();
+        let tree = list_tree(dir.path().display().to_string(), None).unwrap();
+        assert!(tree.contains("  z_sub/\n  [2400 more files]\nsrc/\n  main.py"), "{tree}");
+        for i in 0..2000 {
+            fs::create_dir(dir.path().join(format!("a_data/{i}"))).unwrap();
+        }
+        assert!(list_tree(dir.path().display().to_string(), None).unwrap().ends_with("[more entries not shown, list a subfolder]"));
     }
 }
 
@@ -3720,13 +3928,13 @@ fn http_builder() -> reqwest::ClientBuilder {
 }
 
 fn decode_entities(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
+    s.replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
         .replace("&#x27;", "'")
         .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
 }
 
 fn slice_between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
@@ -3794,6 +4002,7 @@ async fn fetch_url(url: String) -> Result<String, String> {
             let Some(next) = next else {
                 let mut resp = resp;
                 let status = resp.status();
+                let kind = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|kind| kind.to_str().ok()).map(str::to_ascii_lowercase);
                 let mut body = Vec::new();
                 while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
                     body.extend_from_slice(&chunk);
@@ -3801,10 +4010,12 @@ async fn fetch_url(url: String) -> Result<String, String> {
                         break;
                     }
                 }
-                if body.starts_with(b"%PDF-") || body.iter().take(8000).any(|byte| *byte == 0) {
+                if is_binary(&body) {
                     return Err(format!("{target} is not a text page."));
                 }
-                return Ok((status, String::from_utf8_lossy(&body).into_owned()));
+                let body = String::from_utf8_lossy(&body).into_owned();
+                let is_html = kind.map_or(body.trim_start().starts_with('<'), |kind| kind.contains("html"));
+                return Ok((status, if is_html { html_to_text(&body, target.as_str()) } else { body }));
             };
             if !local && local_host(&next).await {
                 return Err(format!("{target} redirects to {next}, an address on this computer or its local network, so it was not opened."));
@@ -3813,14 +4024,9 @@ async fn fetch_url(url: String) -> Result<String, String> {
         }
         Err("Too many redirects.".to_string())
     };
-    let (status, body) = tokio::time::timeout(std::time::Duration::from_secs(20), page).await
+    let (status, text) = tokio::time::timeout(std::time::Duration::from_secs(20), page).await
         .map_err(|_| "The page took longer than 20 seconds.".to_string())??;
-    let mut text = html_to_text(&body);
-    if text.len() > 12_000 {
-        text.truncate(text.floor_char_boundary(12_000));
-        text.push_str("\n[truncated]");
-    }
-    Ok(format!("HTTP {} — {}\n\n{}", status.as_u16(), target, text))
+    Ok(format!("HTTP {} — {}\n\n{}", status.as_u16(), target, first_page(text)))
 }
 
 fn ddg_real_url(href: &str) -> String {
@@ -3868,11 +4074,11 @@ async fn web_search(query: String) -> Result<String, String> {
             continue;
         }
         let title = slice_between(block, ">", "</a>")
-            .map(|t| decode_entities(&html_to_text(t)))
+            .map(|t| html_to_text(t, ""))
             .unwrap_or_default();
         let snippet = slice_between(&html[base..], "class=\"result__snippet\"", "</a>")
             .and_then(|s| s.find('>').map(|p| &s[p + 1..]))
-            .map(|t| decode_entities(&html_to_text(t)))
+            .map(|t| html_to_text(t, ""))
             .unwrap_or_default();
         if title.is_empty() {
             continue;
@@ -4307,6 +4513,7 @@ fn walk(dir: &std::path::Path, prefix: &str, depth: usize, out: &mut Vec<String>
         Err(_) => return,
     };
     entries.sort_by_key(|e| e.file_name());
+    let mut files = 0;
     for e in entries {
         let name = e.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') || name == "node_modules" || name == "target" {
@@ -4316,51 +4523,86 @@ fn walk(dir: &std::path::Path, prefix: &str, depth: usize, out: &mut Vec<String>
             break;
         }
         let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
+        files += usize::from(!is_dir);
+        if !is_dir && files > 100 {
+            continue;
+        }
         out.push(format!("{}{}{}", prefix, name, if is_dir { "/" } else { "" }));
         if is_dir {
             walk(&e.path(), &format!("{}  ", prefix), depth - 1, out);
         }
     }
+    if files > 100 {
+        out.push(format!("{prefix}[{} more files]", files - 100));
+    }
 }
 
 #[derive(Default)]
-struct CommandTail {
-    bytes: Vec<u8>,
+struct CommandText {
+    head: Vec<u8>,
+    tail: Vec<u8>,
     total: usize,
 }
 
-impl CommandTail {
+impl CommandText {
     fn push(&mut self, data: &[u8]) {
         self.total += data.len();
-        self.bytes.extend_from_slice(data);
-        if self.bytes.len() > 65536 {
-            self.bytes.drain(..self.bytes.len() - 48000);
+        let (head, tail) = data.split_at(data.len().min(48_000 - self.head.len()));
+        self.head.extend_from_slice(head);
+        self.tail.extend_from_slice(tail);
+        if self.tail.len() > 96_000 {
+            self.tail.drain(..self.tail.len() - 72_000);
         }
     }
 
-    fn text(&self) -> String {
-        let output = String::from_utf8_lossy(&self.bytes);
+    fn text(&self, limit: usize) -> (String, bool) {
+        let bytes = [self.head.as_slice(), &self.tail].concat();
+        let output = String::from_utf8_lossy(&bytes);
         let text = output.trim_end();
-        if let Some((i, _)) = text.char_indices().rev().nth(11999) {
-            if i > 0 || self.total > self.bytes.len() {
-                return format!("…(earlier output cut)\n{}", &text[i..]);
-            }
+        let count = text.chars().count();
+        if count <= limit && bytes.len() == self.total {
+            return (text.to_string(), false);
         }
-        text.to_string()
+        let start: String = text.chars().take(limit * 2 / 5).collect();
+        let end: String = text.chars().skip(count.saturating_sub(limit * 3 / 5).max(limit * 2 / 5)).collect();
+        (format!("{start}\n[middle of the output cut]\n{end}"), true)
+    }
+}
+
+const FULL_OUTPUT: usize = 20_000_000;
+
+fn command_outputs() -> std::path::PathBuf {
+    data_dir().join("command-output")
+}
+
+fn remove_old_outputs(dir: &std::path::Path, days: u64) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let age = entry.metadata().and_then(|meta| meta.modified()).ok().and_then(|at| at.elapsed().ok());
+        if age.is_some_and(|age| age.as_secs() >= days * 86_400) {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
 }
 
 async fn collect_command(
     mut child: tokio::process::Child,
     limit: std::time::Duration,
+    outputs: &std::path::Path,
     cancelled: impl Fn() -> bool,
     progress: impl Fn(usize),
 ) -> Result<String, String> {
+    use std::io::Write;
     use tokio::io::AsyncReadExt;
     let mut out = child.stdout.take().ok_or("No command stdout")?;
     let mut err = child.stderr.take().ok_or("No command stderr")?;
-    let mut stdout = CommandTail::default();
-    let mut stderr = CommandTail::default();
+    let mut stdout = CommandText::default();
+    let mut stderr = CommandText::default();
+    let mut full = std::fs::create_dir_all(outputs).and_then(|_| tempfile::Builder::new().prefix("output-").suffix(".log").tempfile_in(outputs)).ok();
+    let mut keep = |data: &[u8], before: usize| {
+        if let Some(file) = full.as_mut().filter(|_| before < FULL_OUTPUT) {
+            let _ = file.write_all(&data[..data.len().min(FULL_OUTPUT - before)]);
+        }
+    };
     let (mut a, mut b) = ([0; 8192], [0; 8192]);
     let (mut out_open, mut err_open) = (true, true);
     let started = tokio::time::Instant::now();
@@ -4380,6 +4622,7 @@ async fn collect_command(
                     }
                 };
                 out_open = n != 0;
+                keep(&a[..n], stdout.total + stderr.total);
                 stdout.push(&a[..n]);
             }
             count = err.read(&mut b), if err_open => {
@@ -4391,6 +4634,7 @@ async fn collect_command(
                     }
                 };
                 err_open = n != 0;
+                keep(&b[..n], stdout.total + stderr.total);
                 stderr.push(&b[..n]);
             }
             status = child.wait(), if finished.is_none() => {
@@ -4429,8 +4673,15 @@ async fn collect_command(
             break;
         }
     }
-    let err = stderr.text();
-    Ok(format!("{head}\n{}{}", stdout.text(), if err.is_empty() { String::new() } else { format!("\n[stderr]\n{err}") }))
+    let (err, err_cut) = stderr.text(PAGE - stdout.total.min(PAGE / 2));
+    let (out, out_cut) = stdout.text(PAGE - err.chars().count().min(PAGE / 2));
+    if out_cut || err_cut {
+        if let Some((_, path)) = full.and_then(|file| file.keep().ok()) {
+            let part = if stdout.total + stderr.total > FULL_OUTPUT { "first 20 MB of the" } else { "full" };
+            head += &format!("\n[The output is cut below. Use read_file for the {part} output: {}]", path.display());
+        }
+    }
+    Ok(format!("{head}\n{out}{}", if err.is_empty() { String::new() } else { format!("\n[stderr]\n{err}") }))
 }
 
 #[tauri::command]
@@ -4466,7 +4717,7 @@ async fn run_command(
         children::track(pid);
     }
     let _previews = previews::Root::new(conv_id.as_deref().unwrap_or_default(), child.id(), cwd.as_deref().unwrap_or_default());
-    let result = collect_command(child, std::time::Duration::from_secs(seconds),
+    let result = collect_command(child, std::time::Duration::from_secs(seconds), &command_outputs(),
         || command_id.as_ref().is_some_and(|id| state.is_cancelled(id)),
         |bytes| {
             let _ = on_progress.send(bytes);
@@ -4560,13 +4811,13 @@ mod command_tests {
 
     #[tokio::test]
     async fn cancels_and_reaps_an_active_command() {
-        let result = collect_command(shell("sleep 10"), Duration::from_secs(30), || true, |_| {}).await.unwrap();
+        let result = collect_command(shell("sleep 10"), Duration::from_secs(30), "/tmp".as_ref(), || true, |_| {}).await.unwrap();
         assert!(result.starts_with("stopped by user"));
     }
 
     #[tokio::test]
     async fn returns_when_a_descendant_holds_a_pipe() {
-        let run = collect_command(shell("sleep 3 & echo ready; echo error >&2"), Duration::from_secs(30), || false, |_| {});
+        let run = collect_command(shell("sleep 3 & echo ready; echo error >&2"), Duration::from_secs(30), "/tmp".as_ref(), || false, |_| {});
         let result = tokio::time::timeout(Duration::from_secs(2), run).await.unwrap().unwrap();
         assert_eq!(result, "exit code 0\nready\n[stderr]\nerror");
     }
@@ -4629,13 +4880,35 @@ mod command_tests {
 
     #[test]
     fn bounds_large_command_output() {
-        let mut tail = CommandTail::default();
+        let mut output = CommandText::default();
+        output.push("started ✓".as_bytes());
         for _ in 0..200 {
-            tail.push(&[b'x'; 8192]);
+            output.push(&[b'x'; 8192]);
         }
-        tail.push("finished ✓".as_bytes());
-        assert!(tail.bytes.len() <= 65536);
-        assert!(tail.text().ends_with("finished ✓"));
+        output.push("finished ✓".as_bytes());
+        assert!(output.head.len() + output.tail.len() <= 144_000);
+        let (text, cut) = output.text(PAGE);
+        assert!(cut && text.starts_with("started ✓") && text.ends_with("finished ✓"));
+        assert!(text.chars().count() < PAGE + 100);
+    }
+
+    #[tokio::test]
+    async fn long_output_is_kept_in_a_file_that_can_be_paged() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = |script| collect_command(shell(script), Duration::from_secs(30), dir.path(), || false, |_| {});
+        assert_eq!(run("echo short").await.unwrap(), "exit code 0\nshort");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        let result = run("seq 1 20000").await.unwrap();
+        assert!(result.ends_with("\n19999\n20000") && result.chars().count() < 29_000);
+        let path = result.split_once("full output: ").unwrap().1.split_once(']').unwrap().0;
+        assert_eq!(std::fs::read_to_string(path).unwrap().lines().count(), 20_000);
+        assert!(read_file(path.into(), Some(1), None).unwrap().starts_with("1\n2\n3\n"));
+
+        remove_old_outputs(dir.path(), 7);
+        assert!(std::path::Path::new(path).exists());
+        remove_old_outputs(dir.path(), 0);
+        assert!(!std::path::Path::new(path).exists());
     }
 }
 
@@ -4686,6 +4959,9 @@ fn list_tree(path: String, depth: Option<usize>) -> Result<String, String> {
     }
     let mut out = Vec::new();
     walk(root, "", depth.unwrap_or(3).min(64), &mut out);
+    if out.len() >= 2000 {
+        out.push("[more entries not shown, list a subfolder]".into());
+    }
     Ok(out.join("\n"))
 }
 
@@ -4707,13 +4983,91 @@ fn search_file(path: &std::path::Path, needle: &str, hits: &mut Vec<String>) -> 
     Ok(())
 }
 
+fn git_search(root: &std::path::Path, query: &str, deadline: std::time::Instant) -> Option<(Vec<String>, &'static str)> {
+    use std::io::BufRead;
+    let linked = if root.is_file() && root.is_symlink() { Some(root.canonicalize().ok()?) } else { None };
+    let target = linked.as_deref().unwrap_or(root);
+    let (dir, name) = if target.is_file() { (target.parent()?, Some(target.file_name()?.to_str()?)) } else { (target, None) };
+    if !dir.ancestors().any(|folder| folder.join(".git").exists()) {
+        return None;
+    }
+    let scope = name.map_or(".".into(), |name| format!(":(literal){name}"));
+    let git = || {
+        let mut cmd = own_group(std::process::Command::new("git"));
+        cmd.arg("-C").arg(dir).args(["-c", "core.fsmonitor=false"]).env("LC_ALL", if cfg!(target_os = "macos") { "en_US.UTF-8" } else { "C.UTF-8" });
+        cmd
+    };
+    if run_within(git().args(["check-ignore", "-q", "--", name.unwrap_or(".")]), 5).ok()?.status.code() != Some(1) {
+        return None;
+    }
+    let mut plain_note = "\n[not a valid pattern, searched as plain text]";
+    for syntax in ["-P", "-E", "-F"] {
+        if syntax == "-E" && plain_note == NO_PATTERN_MATCH {
+            continue;
+        }
+        let mut child = git()
+            .args(["grep", "-n", "-z", "-I", "-i", syntax, "--untracked", "--no-color", "--no-column", "--no-full-name", "-e", query, "--"])
+            .args([&scope, ":(exclude,glob)**/node_modules/**"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .ok()?;
+        let (pid, output) = (child.id(), child.stdout.take()?);
+        let (done, timer) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            let wait = deadline.saturating_duration_since(std::time::Instant::now());
+            if timer.recv_timeout(wait) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                kill_tree(pid);
+            }
+        });
+        let mut hits = Vec::new();
+        for line in std::io::BufReader::new(output).split(b'\n').map_while(Result::ok) {
+            let line = String::from_utf8_lossy(&line);
+            let mut parts = line.splitn(3, '\0');
+            let (Some(file), Some(number), Some(text)) = (parts.next(), parts.next(), parts.next()) else { continue };
+            let path = if name.is_some() { root.to_path_buf() } else { root.join(file) };
+            hits.push(format!("{}:{number}: {}", path.display(), text.trim().chars().take(1000).collect::<String>()));
+            if hits.len() >= 200 {
+                let _ = child.kill();
+                break;
+            }
+        }
+        let status = child.wait().ok()?;
+        drop(done);
+        let note = match syntax {
+            _ if std::time::Instant::now() > deadline => SEARCH_STOPPED,
+            "-F" if !hits.is_empty() => plain_note,
+            _ => "",
+        };
+        if hits.is_empty() && note.is_empty() && syntax != "-F" {
+            if status.code() == Some(1) {
+                plain_note = NO_PATTERN_MATCH;
+            }
+            continue;
+        }
+        return Some((hits, note));
+    }
+    None
+}
+
+const NO_PATTERN_MATCH: &str = "\n[no match as a pattern, searched as plain text]";
+const MORE_MATCHES: &str = "\n[more matches not shown, narrow the query]";
+const SEARCH_STOPPED: &str = "\n[search stopped after 10 seconds, narrow the path or the query]";
+
 #[tauri::command(async)]
 fn search_files(path: String, query: String) -> Result<String, String> {
     let root = std::path::Path::new(&path);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let found = git_search(root, &query, deadline);
+    let in_git = found.is_some();
+    if let Some((hits, note)) = found.filter(|(hits, _)| !hits.is_empty() || root.is_file()) {
+        let note = if hits.len() >= 200 { MORE_MATCHES } else { note };
+        return Ok(if hits.is_empty() { format!("No matches for \"{query}\".{note}") } else { hits.join("\n") + note });
+    }
     let mut hits = Vec::new();
     let mut note = String::new();
-    let mut too_large = 0;
+    let (mut too_large, mut hidden) = (0, false);
     let needle = query.to_lowercase();
     let mut stack = Vec::new();
     if std::fs::metadata(root).map_err(|e| format!("Cannot search {path}: {e}"))?.is_file() {
@@ -4733,10 +5087,11 @@ fn search_files(path: String, query: String) -> Result<String, String> {
         for entry in entries.filter_map(|x| x.ok()) {
             let name = entry.file_name().to_string_lossy().into_owned();
             if name.starts_with('.') || name == "node_modules" || name == "target" {
+                hidden |= name.starts_with('.') && name != ".DS_Store";
                 continue;
             }
             if std::time::Instant::now() > deadline {
-                note = "\n[search stopped after 10 seconds, narrow the path or the query]".into();
+                note = SEARCH_STOPPED.into();
                 break 'search;
             }
             let Ok(kind) = entry.file_type() else { continue };
@@ -4756,9 +5111,17 @@ fn search_files(path: String, query: String) -> Result<String, String> {
         }
     }
     if hits.len() >= 200 {
-        note = "\n[more matches not shown, narrow the query]".into();
+        note = MORE_MATCHES.into();
     }
-    if too_large > 0 {
+    if in_git && !hits.is_empty() {
+        note.insert_str(0, "\n[no match in the project's own files, these are plain text matches in ignored files or nested repositories]");
+    } else if !in_git && hits.is_empty() && query.contains(['|', '\\', '*', '[', '^', '$', '+']) {
+        note += "\n[outside a Git project the query is plain text, not a pattern]";
+    }
+    if hidden && !in_git {
+        note += "\n[hidden files not searched]";
+    }
+    if too_large > 0 && !in_git {
         note += &format!("\n[files over 2 MB not searched: {too_large}]");
     }
     if hits.is_empty() {
@@ -5034,6 +5397,7 @@ pub fn run() {
             children::sweep();
             let _ = std::fs::remove_dir_all(browser::own_profile());
             let _ = std::fs::remove_dir_all(agent_browser::config_dir());
+            remove_old_outputs(&command_outputs(), 7);
             #[cfg(unix)]
             if let Ok(exe) = std::env::current_exe() {
                 let _ = own_group(std::process::Command::new(exe))

@@ -4,8 +4,8 @@ import { confirmDialog } from "./confirm";
 import { IS_MAC, IS_WINDOWS } from "./store";
 
 const SHELL_NOTE = IS_WINDOWS
-  ? "This computer runs Windows and the command runs in Windows PowerShell, so write PowerShell, not bash."
-  : `The command runs in ${IS_MAC ? "zsh on macOS" : "bash on Linux"}.`;
+  ? "This computer runs Windows and the command runs in Windows PowerShell, so write PowerShell, not bash. To leave a server running, use `Start-Process cmd -WindowStyle Hidden -ArgumentList '/c command > file.log 2>&1'`."
+  : `The command runs in ${IS_MAC ? "zsh on macOS" : "bash on Linux"}. To leave a server running, use \`command > file.log 2>&1 &\`.`;
 
 export const TOOL_DEFINITIONS = [
   {
@@ -63,7 +63,7 @@ export const TOOL_DEFINITIONS = [
     function: {
       name: "list_tree",
       description:
-        "Show a recursive tree of a directory (skips hidden files, node_modules, target). Use to understand a project's layout.",
+        "Show a recursive tree of a directory (skips hidden files, node_modules, target, and files after the first 100 in a folder). Use to understand a project's layout.",
       parameters: {
         type: "object",
         properties: {
@@ -79,12 +79,12 @@ export const TOOL_DEFINITIONS = [
     function: {
       name: "search_files",
       description:
-        "Search all text files under a directory for a string (case-insensitive) and return matching file:line: results. Like grep.",
+        "Search the text files under a directory (case-insensitive) and return matching file:line: results. In a Git project the query is a regular expression and ignored files are left out. Elsewhere it is plain text and hidden files are left out.",
       parameters: {
         type: "object",
         properties: {
           path: { type: "string", description: "Absolute directory to search" },
-          query: { type: "string", description: "Text to search for" },
+          query: { type: "string", description: "Pattern or text to search for" },
         },
         required: ["path", "query"],
       },
@@ -212,10 +212,15 @@ export const TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "read_file",
-      description: "Read a text file from the user's computer by absolute path.",
+      description:
+        "Read a text file from the user's computer by absolute path. A long file comes in pages: the last line then gives the lines shown, the total and the offset of the next page.",
       parameters: {
         type: "object",
-        properties: { path: { type: "string", description: "Absolute file path" } },
+        properties: {
+          path: { type: "string", description: "Absolute file path" },
+          offset: { type: "integer", minimum: 1, description: "Line to start from (default 1)" },
+          limit: { type: "integer", minimum: 1, description: "How many lines to read (optional)" },
+        },
         required: ["path"],
       },
     },
@@ -283,6 +288,36 @@ const DELETES = [
   ...(IS_WINDOWS ? [new RegExp(WINDOWS_DELETE + String.raw`\s`, "i")] : []),
 ];
 
+const RUNS_LATER = /(?:^|[/=])(?:\.(?:zshrc|zshenv|zprofile|zlogin|zlogout|bashrc|bash_profile|bash_login|bash_logout|profile|kshrc|cshrc|tcshrc|gitconfig|ssh)|\.git\/(?:.*\/)?(?:hooks|config)|\.config\/(?:fish|git|autostart|systemd)|\.claude\/(?:hooks|settings[\w.]*\.json)|LaunchAgents|LaunchDaemons|Programs\/Startup|(?:Microsoft\.\w+_)?profile\.ps1|\$PROFILE)(?![\w.-])/i;
+
+export function runsLater(path: string): boolean {
+  let flat = path.replace(/\\/g, "/").replace(/\/(?:\.?\/)+/g, "/");
+  for (let before = ""; before !== flat; ) {
+    before = flat;
+    flat = flat.replace(/[^/]+\/\.\.\//g, "");
+  }
+  return RUNS_LATER.test(flat);
+}
+
+const WRITES = /^(?:tee|mv|touch|truncate|dd|Set-Content|Add-Content|Out-File|New-Item|Move-Item)$/i;
+const COPIES = /^(?:cp|ln|install|rsync|scp|Copy-Item)$/i;
+const SAVES_TO = /^(?:-[oO]|--output(?:-document)?)$/;
+
+function writesRunLater(cmd: string): boolean {
+  let inside = false;
+  return cmd.replace(/>[&|]/g, ">").split(/[;&|\n]/).some((part) => {
+    const targets: string[] = [];
+    const words = part.replace(/["'()]/g, "").replace(/\d?>+\s*(\S*)/g, (_, to: string) => (targets.push(to), " ")).trim().split(/\s+/);
+    if (targets.some(runsLater)) return true;
+    const verb = words.findIndex((word) => WRITES.test(word) || COPIES.test(word) || (/^(?:sed|perl)$/.test(word) && words.some((flag) => /^-[\dEalnprsuwz]*i/.test(flag))));
+    if (inside && (verb >= 0 || targets.some((to) => !/^(?:\d|\/dev\/.*|\$null)$/.test(to)))) return true;
+    const folder = words.indexOf("cd") + 1;
+    if (folder) inside = runsLater(words[folder] ?? "");
+    if (verb >= 0 && (COPIES.test(words[verb]) ? words.slice(-1) : words.slice(verb + 1)).some(runsLater)) return true;
+    return /\b(?:curl|wget)\b/.test(part) && words.some((word, i) => runsLater(word) && (SAVES_TO.test(words[i - 1] ?? "") || word.startsWith("--output")));
+  });
+}
+
 const RISKY = [
   /\brm\b[^;&|\n]*\s-(-recursive|-force|\w*[rRf])/,
   DELETES[1],
@@ -293,8 +328,8 @@ const RISKY = [
   new RegExp(GIT + String.raw`checkout[ \t]+(-q[ \t]+)?[^-\s;&|<>#)][^\s;&|<>)]*[ \t]+(?!\d?>)[^-\s;&|<#)]`),
   new RegExp(GIT + String.raw`restore\b(?![^;&|\n]*\s(-S|--staged)\b)`),
   new RegExp(GIT + String.raw`restore\b[^;&|\n]*\s(-W|--worktree)\b`),
-  /--force\b|\s-f\s.*\bpush\b/,
-  /\bgh\s+(pr\s+(merge|close|comment|review|create|edit)|issue\s+(close|comment|create|edit|delete)|release|repo\s+(delete|edit|rename)|workflow\s+run|secret)\b/i,
+  /(?:^|[;&|\n])(?!\s*(?:npm|pnpm|yarn)\s+(?:i|install|ci|add)\b)[^;&|\n]*--force\b|\s-f\s.*\bpush\b/,
+  /\bgh\s+(pr\s+(merge|close|comment|review|create|edit)|issue\s+(close|comment|create|edit|delete)|release\b(?!(?:\s+(?:-R\s*|--repo[=\s]\s*)\S+)?\s+(?:list|ls|view|download|verify|verify-asset|--help)\b)|repo\s+(delete|edit|rename)|workflow\s+run|secret)\b/i,
   new RegExp(String.raw`\bgh\s+api\b${ARGS}\s(-X|--method\b)(?!["'=\s]*GET\b)`),
   new RegExp(String.raw`\bgh\s+api\b(?!(?:(?!\s#)${ARG})*\s(-X|--method\b)["'=\s]*GET\b)(?!${GRAPHQL_READ})${ARGS}\s(-[fF]|--(raw-)?field\b|--input\b)`),
   /\bdrop\s+(database|table|schema)\b|\btruncate\s+table\b/i,
@@ -321,7 +356,7 @@ const matches = (rules: RegExp[], cmd: string) => {
 };
 
 export function riskyCommand(cmd: string): boolean {
-  return matches(RISKY, cmd);
+  return matches(RISKY, cmd) || writesRunLater(cmd);
 }
 
 export function deletesFiles(cmd: string): boolean {
@@ -331,6 +366,8 @@ export function deletesFiles(cmd: string): boolean {
 export function forcePushes(cmd: string): boolean {
   return matches(FORCE_PUSH, cmd);
 }
+
+const count = (value: unknown) => Math.max(1, Math.trunc(Number(value))) || undefined;
 
 const executableTools = new Set(
   TOOL_DEFINITIONS.map((tool) => tool.function.name).filter((name) => !["ask_user", "update_plan", "use_skill"].includes(name))
@@ -366,14 +403,14 @@ export async function executeTool(
     let existing: string | null = null;
     try {
       existing = await invoke<string>("read_file", { path });
-    } catch {
-      existing = null;
+    } catch (e) {
+      if (!/\(os error [23]\)$/.test(String(e))) return `Error: ${path} was not replaced because it could not be read as text: ${String(e)}`;
     }
     const summary =
       existing === null
         ? `Create new file (${next.split("\n").length} lines).`
         : `Overwrite existing file: ${existing.split("\n").length} → ${next.split("\n").length} lines.`;
-    const ok = mode === "auto" || (await ask("Write", { file_path: path, content: next }, summary));
+    const ok = (mode === "auto" && !runsLater(path)) || (await ask("Write", { file_path: path, content: next }, summary));
     if (!ok) return "User denied the write.";
   }
   if (name === "edit_file") {
@@ -393,7 +430,7 @@ export async function executeTool(
       return `Error: ${String(e)}`;
     }
     if (problem(count)) return problem(count);
-    const ok = mode === "auto" || (await ask("Edit", { file_path: path, old_string: oldS, new_string: newS }, count > 1 ? `${count} replacements` : ""));
+    const ok = (mode === "auto" && !runsLater(path)) || (await ask("Edit", { file_path: path, old_string: oldS, new_string: newS }, count > 1 ? `${count} replacements` : ""));
     if (!ok) return "User denied the edit.";
     try {
       count = await edit(true);
@@ -405,6 +442,7 @@ export async function executeTool(
   }
   try {
     if (name === "browser_open") args.shared = sharedBrowser;
+    if (name === "read_file") args = { path: args.path, offset: count(args.offset) ?? 1, limit: count(args.limit) };
     if (name === "run_command" && commandRun) {
       const { signal, onProgress } = commandRun;
       if (signal.aborted) return "Stopped by user.";

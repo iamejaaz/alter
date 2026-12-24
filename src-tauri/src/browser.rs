@@ -86,12 +86,7 @@ fn tab(state: &BrowserState) -> Result<HeldTab, String> {
 
 fn page_text(tab: &Tab) -> Result<String, String> {
     let html = tab.get_content().map_err(|e| e.to_string())?;
-    let mut text = crate::html_to_text(&html);
-    if text.len() > 12_000 {
-        text.truncate(text.floor_char_boundary(12_000));
-        text.push_str("\n[truncated]");
-    }
-    Ok(text)
+    Ok(crate::first_page(crate::html_to_text(&html, &tab.get_url())))
 }
 
 #[tauri::command]
