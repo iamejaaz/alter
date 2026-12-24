@@ -281,6 +281,7 @@ import {
   codexModels,
   extractMemories,
   streamChat,
+  CONTINUE_PROMPT,
   SUMMARY_PROMPT,
   localTurnContext,
   localUsage,
@@ -2524,11 +2525,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           progress("Compacting context");
           const request: Message[] = [...shorten(older, limit), { role: "user", content: SUMMARY_PROMPT + " Do not call tools." }];
           sent = textSize(request);
-          const write = (tools: boolean) => streamChat(activeSettings, request, () => {}, streamController.signal, tools, convId).then(r => r.content.trim(), e => {
-            const message = e instanceof Error ? e.message : String(e);
-            if (streamController.signal.aborted || (tooLong.test(message) ? shrinks < 3 : attempt < Math.min(5, triesFor(message) - 1) && isRetryable(message))) throw e;
-            return "";
-          });
+          const write = async (tools: boolean) => {
+            let text = "";
+            try {
+              for (let part = 0; part < 4; part++) {
+                const r = await streamChat(activeSettings, text ? [...request, { role: "assistant", content: text }, { role: "user", content: CONTINUE_PROMPT }] : request, () => {}, streamController.signal, tools, convId);
+                if (r.toolCalls.length) return "";
+                text += r.content;
+                if (r.finishReason !== "length" || !r.content) break;
+              }
+            } catch (e) {
+              const message = e instanceof Error ? e.message : String(e);
+              if (streamController.signal.aborted || (tooLong.test(message) ? shrinks < 3 : attempt < Math.min(5, triesFor(message) - 1) && isRetryable(message))) throw e;
+            }
+            return text.trim();
+          };
           const written = await write(useTools) || useTools && await write(false);
           const conv = convsRef.current.find(c => c.id === convId)!;
           const summary = summaryMessage(written || transcriptOf(withoutTaskState(conv.messages.slice(0, -1)), limit / 8), taskState(conv, undefined, Math.min(20_000, limit / 16)));
@@ -2620,7 +2631,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             nudges++;
             if (result.content) payload.push({ role: "assistant", content: result.content });
             payload.push({ role: "user", content: reason === "length"
-              ? "Your response reached the output limit. Continue from the last sentence without repeating earlier text."
+              ? CONTINUE_PROMPT
               : "Resume the original task from the latest results. Take the next authorized step if work remains. If finished, mark the done steps with update_plan and give the verified outcome. Stop for missing permissions, decisions or blockers. Do not repeat completed actions." });
             updateConversation(convId, (c) => ({
               ...c,
