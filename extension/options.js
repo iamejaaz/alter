@@ -17,7 +17,7 @@ const modelOptions = [
   { value: "claude-haiku-4-5-20251001", label: "Haiku 4.5" },
 ];
 
-function setChoices(button, options, preferred) {
+function setChoices(button, options, preferred, save) {
   button.detachChoice?.();
   button.disabled = !options.length;
   const select = value => {
@@ -28,7 +28,7 @@ function setChoices(button, options, preferred) {
   select(preferred);
   button.detachChoice = attachAlterChoice(button, () => ({ options, value: button.value }), value => {
     select(value);
-    saveModels();
+    save();
   });
 }
 
@@ -41,7 +41,7 @@ async function loadConnections() {
   $("grammar-everywhere").checked = stored.grammarEverywhere !== false;
   const alias = { fable: "claude-fable-5-1", opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-4-5-20251001" };
   const cm = stored.claudeModel != null ? stored.claudeModel : "sonnet";
-  setChoices($("claude-model"), modelOptions, alias[cm] || cm);
+  setChoices($("claude-model"), modelOptions, alias[cm] || cm, saveClaudeModel);
 
   const r = await send({ type: "connections" });
   if (!r || !r.ok) {
@@ -63,16 +63,21 @@ async function loadConnections() {
     setChoices(sel, [
       { value: "", label: "Not set" },
       ...eligible.map(c => ({ value: c.id, label: c.name })),
-    ], preferred);
+    ], preferred, saveModels);
   });
   await saveModels();
+  await saveClaudeModel();
   setStatus(`Connected · ${conns.length} models`, "ok");
 }
 
 async function saveModels() {
   const models = {};
   ACTIONS.forEach((a) => (models[a] = $("m-" + a).value));
-  await chrome.storage.local.set({ models, claudeModel: $("claude-model").value });
+  await chrome.storage.local.set({ models });
+}
+
+async function saveClaudeModel() {
+  await chrome.storage.local.set({ claudeModel: $("claude-model").value });
 }
 
 $("save").addEventListener("click", async () => {
