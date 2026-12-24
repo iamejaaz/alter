@@ -12,7 +12,7 @@ const GRAMMAR_SYSTEM = [
   "Reply with ONLY the corrected text — no quotes, no commentary, no explanation.",
 ].join(" ");
 
-const send = (msg) => new Promise((res) => chrome.runtime.sendMessage(msg, res));
+const { send, RELOADED } = window.ALTER;
 
 let pill = null;
 let target = null; // { kind, el, start?, end?, text, rect }
@@ -120,7 +120,14 @@ async function fixOnce(t) {
   // the global `pill`, which would make the post-await mutations throw.
   const p = pill;
   if (!p) return;
-  const { models } = await chrome.storage.local.get("models");
+  let models;
+  try {
+    ({ models } = await chrome.storage.local.get("models"));
+  } catch {
+    p.textContent = RELOADED;
+    setTimeout(removePill, 4500);
+    return;
+  }
   const connectionId = models && models.grammar;
   if (!connectionId) {
     p.textContent = "Pick a grammar model in the extension's settings";
