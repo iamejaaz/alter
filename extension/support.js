@@ -525,15 +525,27 @@ async function reconnectIfActive() {
     return;
   }
   const verb = /diagn/i.test(rec.label) ? "diagnose" : /draft/i.test(rec.label) ? "draft" : "summarize";
-  openPanel(verb);
   const { claudeModel } = await chrome.storage.local.get("claudeModel");
+  if (supRunning || document.getElementById("sup-panel")) return;
+  supRunning = true;
+  openPanel(verb);
   supSession = { id, connectionId: rec.connectionId, model: rec.model, fixModel: claudeModel || rec.model, transcript: [] };
   const note = document.createElement("div");
   note.className = "sup-step sup-step-say";
   note.textContent = "Reconnected to a run in progress…";
   document.querySelector("#sup-body").appendChild(note);
   const block = appendBlock("assistant");
-  const a = await pollRun(block, rec.runId, {});
+  const session = supSession;
+  const btns = document.querySelectorAll("#sup-actions .sup-btn");
+  btns.forEach((b) => (b.disabled = true));
+  let a = "";
+  try {
+    a = await exclusive(() => pollRun(block, rec.runId, {}));
+  } finally {
+    supRunning = false;
+    btns.forEach((b) => b.isConnected && (b.disabled = false));
+  }
+  if (supSession !== session) return;
   supSession.last = a;
   if (a) supSession.transcript.push({ q: rec.label || "Run", a });
   renderFooter();
