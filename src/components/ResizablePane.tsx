@@ -36,7 +36,7 @@ export default function ResizablePane({ name, className, hidden, onKeyDown, chil
         role="separator" aria-orientation="vertical" aria-label={`Resize ${name}`}
         aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} aria-valuetext={`${width} pixels`}
         tabIndex={0} title="Drag to resize. Double-click to reset."
-        className="group absolute inset-y-0 -left-1.5 z-20 flex w-3 cursor-col-resize touch-none select-none items-center justify-center focus-visible:outline-none"
+        className="pane-grip left-0 -translate-x-1/2"
         onPointerDown={e => {
           const x0 = e.clientX;
           const w0 = width;
@@ -54,9 +54,7 @@ export default function ResizablePane({ name, className, hidden, onKeyDown, chil
           e.preventDefault();
           e.stopPropagation();
         }}
-      >
-        <span className="h-10 w-1 rounded-full bg-[var(--bd)] group-hover:bg-indigo-400 group-focus-visible:bg-indigo-400 group-active:bg-indigo-400" />
-      </div>
+      />
       {children}
     </aside>
   );

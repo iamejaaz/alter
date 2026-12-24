@@ -304,10 +304,20 @@ textarea.composer-text {
   width: 8px;
   cursor: col-resize;
   touch-action: none;
+  outline: none;
 }
 
-.pane-grip:is(:hover, :focus-visible, :active) {
-  background: linear-gradient(var(--txt-dim), var(--txt-dim)) center / 2px 100% no-repeat;
+.pane-grip::after {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 20px) 2px auto;
+  height: 40px;
+  border-radius: 2px;
+  background: var(--bd);
+}
+
+.pane-grip:is(:hover, :focus-visible, :active)::after {
+  background: var(--txt-dim);
 }
 
 .alter-shell.has-work .work-toggle {
