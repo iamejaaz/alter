@@ -3385,7 +3385,14 @@ async fn web_search(query: String) -> Result<String, String> {
         .send()
         .await
         .map_err(|e| e.to_string())?;
+    let status = resp.status();
+    if !status.is_success() || status == reqwest::StatusCode::ACCEPTED {
+        return Err(format!("Search is unavailable right now (HTTP {}).", status.as_u16()));
+    }
     let html = resp.text().await.map_err(|e| e.to_string())?;
+    if !html.contains("class=\"result__a\"") && !html.contains("no-results") && !html.contains("No results") {
+        return Err("Search is unavailable right now.".into());
+    }
 
     let mut results = Vec::new();
     let mut idx = 0;
