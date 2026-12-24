@@ -4313,6 +4313,28 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     </div>
                   </div>
                 ))}
+            {activeStreaming && active && (() => {
+              const job = jobs[active.id];
+              const ask = asks[active.id]?.[0];
+              const status = ask ? (ask.questions ? "Waiting for your answer" : "Waiting for approval") : job?.step || "Thinking";
+              const quiet = !ask && !runningTasks && now - (lastProgress.current.get(active.id) ?? job?.since ?? now) >= 15 * 60000;
+              const elapsed = Math.max(0, Math.floor((now - (job?.since ?? now)) / 1000));
+              const duration = elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${String(elapsed % 60).padStart(2, "0")}s`;
+              return (
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
+                  <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-indigo-500" />
+                  <div className="min-w-0 flex-[1_1_8rem]">
+                    {quiet && active.activeRun ? (
+                      <RunCheck key={active.activeRun.id} convId={active.id} runId={active.activeRun.id} phase={status} />
+                    ) : status === "Compacting context" ? (
+                      <div role="status" aria-live="polite">Compacting context <span className="text-[var(--txt-faint)]">· This can take a few minutes</span></div>
+                    ) : <div role="status" aria-live="polite" className="truncate" title={status}>{status}</div>}
+                  </div>
+                  <span aria-hidden="true" className="shrink-0 tabular-nums">{job?.steps ? `${job.steps} ${job.steps === 1 ? "step" : "steps"} · ` : ""}{duration}</span>
+                  {compactSplit && queueButton}
+                </div>
+              );
+            })()}
               <div ref={bottomRef} />
             </div>
             </>
@@ -4583,28 +4605,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 </button>
               </div>
             )}
-            {activeStreaming && active && (() => {
-              const job = jobs[active.id];
-              const ask = asks[active.id]?.[0];
-              const status = ask ? (ask.questions ? "Waiting for your answer" : "Waiting for approval") : job?.step || "Thinking";
-              const quiet = !ask && !runningTasks && now - (lastProgress.current.get(active.id) ?? job?.since ?? now) >= 15 * 60000;
-              const elapsed = Math.max(0, Math.floor((now - (job?.since ?? now)) / 1000));
-              const duration = elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${String(elapsed % 60).padStart(2, "0")}s`;
-              return (
-                <div className="mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-2 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
-                  <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-indigo-500" />
-                  <div className="min-w-0 flex-[1_1_8rem]">
-                    {quiet && active.activeRun ? (
-                      <RunCheck key={active.activeRun.id} convId={active.id} runId={active.activeRun.id} phase={status} />
-                    ) : status === "Compacting context" ? (
-                      <div role="status" aria-live="polite">Compacting context <span className="text-[var(--txt-faint)]">· This can take a few minutes</span></div>
-                    ) : <div role="status" aria-live="polite" className="truncate" title={status}>{status}</div>}
-                  </div>
-                  <span aria-hidden="true" className="shrink-0 tabular-nums">{job?.steps ? `${job.steps} ${job.steps === 1 ? "step" : "steps"} · ` : ""}{duration}</span>
-                  {compactSplit && queueButton}
-                </div>
-              );
-            })()}
             <div className="chat-composer relative rounded-[0.9375rem] border border-[var(--bd)] bg-[var(--composer)] transition-colors">
               {readingFiles > 0 && <p role="status" className="px-4 pt-2 text-[0.8125rem] text-[var(--txt-dim)]">Reading attachment…</p>}
               {attachments.length > 0 && (
