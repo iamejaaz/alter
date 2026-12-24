@@ -3411,6 +3411,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const claudeCodeActive = isClaudeCodeUrl(settings.baseUrl);
   const [claudeSkills, setClaudeSkills] = useState<{ name: string; description: string; project?: boolean }[]>([]);
   const ownClaudeSkills = claudeSkills.filter((s) => !s.project);
+  const apiSkills = !isLocalAgentUrl(settings.baseUrl) && !/generativelanguage\.googleapis\.com/i.test(settings.baseUrl) && ["auto", "ask"].includes(settings.mode ?? "auto");
   const [skillsRev, setSkillsRev] = useState(0);
   useEffect(() => {
     invoke<typeof claudeSkills>("list_claude_skills", { cwd })
@@ -3504,8 +3505,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       desc: (s.description || "Skill").slice(0, 90),
       skill: true,
     })),
-    ...(claudeCodeActive
-      ? claudeSkills
+    ...(claudeCodeActive || apiSkills
+      ? (claudeCodeActive ? claudeSkills : ownClaudeSkills)
           .filter((cs) => !builtInCommands.has(cs.name.toLowerCase()) && !commands.includes(cs.name.toLowerCase()))
           .map((cs) => ({
             cmd: "/" + cs.name,
