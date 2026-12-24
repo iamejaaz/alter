@@ -678,6 +678,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return () => { clearTimeout(timer); window.removeEventListener("focus", wake); };
   }, [conversations, asks, convErrors, activeId]);
   const dragDepth = useRef(0);
+  useEffect(() => {
+    const guard = (e: DragEvent) => {
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes("Files")) return;
+      if (e.type === "dragover" && !e.defaultPrevented) e.dataTransfer.dropEffect = "none";
+      e.preventDefault();
+    };
+    window.addEventListener("dragover", guard);
+    window.addEventListener("drop", guard);
+    return () => {
+      window.removeEventListener("dragover", guard);
+      window.removeEventListener("drop", guard);
+    };
+  }, []);
   const [preview, setPreview] = useState<string | null>(null);
   const [pickerDismissed, setPickerDismissed] = useState(false);
   useLayoutEffect(() => setPickerDismissed(false), [input, draftKey]);
