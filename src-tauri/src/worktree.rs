@@ -59,7 +59,13 @@ fn create(cwd: &Path, base: &Path) -> Result<(String, String), String> {
     let branch = format!("alter/task-{}", &id[..12]);
     let path = base.join(&branch);
     let folder = path.to_str().ok_or("Invalid worktree path")?;
-    git(cwd, &["worktree", "add", "-b", &branch, folder, &head])?;
+    if let Err(error) = git(cwd, &["worktree", "add", "-b", &branch, folder, &head]) {
+        if !path.join(".git").exists() || git(&path, &["rev-parse", "--verify", "HEAD"]).as_ref() != Ok(&head) {
+            let _ = git(cwd, &["worktree", "remove", "--force", folder]);
+            let _ = git(cwd, &["branch", "-D", &branch]);
+            return Err(error);
+        }
+    }
     let selected = if prefix.is_empty() {
         path.clone()
     } else {
@@ -147,4 +153,31 @@ fn worktree_tasks_start_at_head_and_keep_unfinished_files() {
         fs::read_to_string(subdir.join("file")).unwrap(),
         "local changes"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_worktree_leaves_nothing_behind() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, base) = (dir.path().join("repo"), dir.path().join("tasks"));
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q"]).unwrap();
+    std::fs::write(repo.join("file"), "committed").unwrap();
+    git(&repo, &["add", "file"]).unwrap();
+    git(&repo, &["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--no-gpg-sign", "-qm", "initial"]).unwrap();
+    let hook = repo.join(".git/hooks/post-checkout");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\nexit 2\n").unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (folder, branch) = create(&repo, &base).unwrap();
+    assert_eq!(git(Path::new(&folder), &["branch", "--show-current"]).unwrap(), branch);
+    git(&repo, &["worktree", "remove", "--force", &folder]).unwrap();
+    git(&repo, &["branch", "-D", &branch]).unwrap();
+    std::fs::write(repo.join(".git/info/attributes"), "* filter=broken\n").unwrap();
+    git(&repo, &["config", "filter.broken.smudge", "false"]).unwrap();
+    git(&repo, &["config", "filter.broken.required", "true"]).unwrap();
+    assert!(create(&repo, &base).is_err());
+    assert_eq!(git(&repo, &["branch", "--list", "alter/*"]).unwrap(), "");
+    assert_eq!(git(&repo, &["worktree", "list", "--porcelain"]).unwrap().matches("worktree ").count(), 1);
 }
