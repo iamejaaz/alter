@@ -14,6 +14,17 @@ function tableText(table: HTMLTableElement) {
   ).join("\n");
 }
 
+function linkRemoteImage(img: HTMLImageElement) {
+  const src = (img.getAttribute("src") ?? "").trim().replace(/^\/\//, "https://");
+  if (!/^https?:\/\//i.test(src) || /^http:\/\/asset\.localhost\//i.test(src)) return;
+  const text = img.alt.trim() || src;
+  if (img.closest("a")) return img.replaceWith(text);
+  const link = img.ownerDocument.createElement("a");
+  link.href = src;
+  link.textContent = text;
+  img.replaceWith(link);
+}
+
 const parsed = new Map<string, string>();
 const measures: (() => () => void)[] = [];
 
@@ -35,12 +46,15 @@ function Block({ raw, links, heading, tail }: { raw: string; links: string; head
     const lexer = new marked.Lexer();
     Object.assign(lexer.tokens.links, JSON.parse(links));
     const tokens = lexer.lex(raw);
-    const clean = DOMPurify.sanitize(marked.parser(tokens), {
+    const body = DOMPurify.sanitize(marked.parser(tokens), {
       USE_PROFILES: { html: true },
       FORBID_TAGS: ["style", "form", "button", "input", "select", "textarea", "dialog", "base", "link", "meta", "map", "area"],
       FORBID_ATTR: ["style", "autofocus", "contenteditable", "popover", "tabindex", "usemap"],
       ALLOW_DATA_ATTR: false,
-    });
+      RETURN_DOM: true,
+    }) as HTMLElement;
+    body.querySelectorAll("img").forEach(linkRemoteImage);
+    const clean = body.innerHTML;
     if (tail) return clean;
     if (parsed.size >= 4000) parsed.delete(parsed.keys().next().value!);
     parsed.set(key, clean);

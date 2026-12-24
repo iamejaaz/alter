@@ -10,6 +10,8 @@ Wide tables keep their horizontal position as a reply streams. Tab to a table an
 
 Prices such as $5 and $12.50 stay readable. Write inline equations like `$x^2$` with no space inside either dollar sign. Use `$$` on both sides for display math.
 
+A web image in an answer shows as a link with its description. Click it to open the picture in your browser.
+
 Long chats open at the latest 80 entries. Choose **Show earlier messages** at the top to load another page without losing your place. Find in chat searches the full transcript. Returning to the bottom restores the compact view. Paging only changes what is drawn on screen.
 
 When you scroll up to read an earlier part of a reply, use the down arrow above the message box to return to the latest message.
