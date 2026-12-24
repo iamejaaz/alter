@@ -2675,7 +2675,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             refused = true;
             return false;
           }
-          if (readsInside(tool, input, chatFolder())) return true;
+          const folder = chatFolder();
+          if (readsInside(tool, input, folder) && await invoke<boolean>("reads_inside", { path: input.path, folder }).catch(() => false)) return true;
           return localAsk(convId!, tool, input, description, (ask) => {
             setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
             if (convId === activeIdRef.current && document.hasFocus()) return;

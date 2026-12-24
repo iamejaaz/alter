@@ -201,6 +201,12 @@ fn edit_file(path: String, old_string: String, new_string: String, replace_all: 
 }
 
 #[tauri::command]
+fn reads_inside(path: String, folder: String) -> bool {
+    let real = std::path::Path::new(&path).ancestors().find_map(|p| p.canonicalize().ok());
+    real.zip(std::fs::canonicalize(folder).ok()).is_some_and(|(real, folder)| real.starts_with(folder))
+}
+
+#[tauri::command]
 fn list_dir(path: String) -> Result<Vec<String>, String> {
     let entries = std::fs::read_dir(&path).map_err(|e| e.to_string())?;
     let mut names: Vec<String> = entries
@@ -4921,6 +4927,7 @@ pub fn run() {
             read_claude_skill,
             delete_attachments,
             list_dir,
+            reads_inside,
             list_tree,
             search_files,
             which_command,

@@ -88,6 +88,15 @@ const scenarios = {
       assert.match(messages[1].content, /Image mockup\.png was attached here/);
     },
   },
+  link: {
+    boot: `const s = JSON.parse(localStorage.getItem("alter.settings")); s.mode = "ask"; localStorage.setItem("alter.settings", JSON.stringify(s));`,
+    model: n => n ? { text: "Done." } : { tools: [["read_file", { path: "linked.txt" }]] },
+    async test({ send, page, evaluate }) {
+      await send("Read it");
+      await page.getByRole("button", { name: /Allow once/ }).waitFor();
+      assert.equal(await evaluate(() => calls.length), 0);
+    },
+  },
   escape: {
     boot: `const s = JSON.parse(localStorage.getItem("alter.settings")); s.mode = "ask"; localStorage.setItem("alter.settings", JSON.stringify(s));`,
     model: n => n ? { text: "Done." } : { tools: [["read_file", { path: "../other/file.txt" }]] },
@@ -113,15 +122,6 @@ const scenarios = {
       assert.match(second.messages.at(-1).content, /disabled in Plan mode/);
     },
   },
-  chat: {
-    boot: `const s = JSON.parse(localStorage.getItem("alter.settings")); s.mode = "chat"; localStorage.setItem("alter.settings", JSON.stringify(s));`,
-    model: () => ({ text: "Hello." }),
-    async test({ send, until, evaluate }) {
-      await send("Hello");
-      await until(() => bodies.length === 1);
-      const body = await evaluate(() => bodies[0]);
-      assert.equal(body.tools, undefined);
-      assert.match(body.messages[0].content, /You have no tools/);
   "plan-without-tools": {
     boot: `const s = JSON.parse(localStorage.getItem("alter.settings")); s.mode = "plan"; localStorage.setItem("alter.settings", JSON.stringify(s));`,
     model: (n, m, body) => body.tools ? { error: 'HTTP 400 — {"error":{"message":"example/model does not support tools"}}' } : { text: "1. Add the page." },
@@ -131,6 +131,15 @@ const scenarios = {
       assert.deepEqual(await evaluate(() => bodies.map(b => [!!b.tools, !!b.stream_options])), [[true, true], [false, true]]);
     },
   },
+  chat: {
+    boot: `const s = JSON.parse(localStorage.getItem("alter.settings")); s.mode = "chat"; localStorage.setItem("alter.settings", JSON.stringify(s));`,
+    model: () => ({ text: "Hello." }),
+    async test({ send, until, evaluate }) {
+      await send("Hello");
+      await until(() => bodies.length === 1);
+      const body = await evaluate(() => bodies[0]);
+      assert.equal(body.tools, undefined);
+      assert.match(body.messages[0].content, /You have no tools/);
       assert.doesNotMatch(body.messages[0].content, /list_tree|USE THE TOOLS/);
     },
   },
@@ -256,7 +265,7 @@ const page = (boot, model) => `
         const body = (await response.text())
           .replace("const CHATS =", () => page(scenario.boot, scenario.model))
           .replace("load_conversations: () => CHATS,", () => `load_conversations: () => localStorage.getItem("h.saved") || CHATS,
-            project_rules: a => "RULES of " + a.cwd, fetch_url: native("fetch_url"), edit_file: native("edit_file"),
+            project_rules: a => "RULES of " + a.cwd, reads_inside: a => !a.path.endsWith("linked.txt"), fetch_url: native("fetch_url"), edit_file: native("edit_file"),
             take_due_routines: () => JSON.stringify(due.splice(0)),`)
           .replace("save_conversations: () => null,", () => `save_conversations: a => {
             const saved = new Map(JSON.parse(localStorage.getItem("h.saved") || CHATS).map(c => [c.id, c]));
