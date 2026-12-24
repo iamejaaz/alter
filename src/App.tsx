@@ -467,6 +467,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setActiveId(id);
     setView("chat");
   };
+  const newChatIn = (projectId: string | null, dir?: string) => {
+    openChat(null);
+    focusComposer();
+    setDraftProjectId(projectId);
+    setFolder(dir || null);
+    if (dir) localStorage.setItem("alter.folder", dir);
+    else localStorage.removeItem("alter.folder");
+  };
   const [composerFocus, focusComposer] = useReducer((n: number) => n + 1, 0);
   const startChat = () => {
     const projectId = active ? sidebarProject(active, projects)?.id ?? null : draftProjectId;
@@ -3920,14 +3928,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         onNewProject={newProject}
         onMoveToProject={(id, projectId) => updateConversation(id, (c) => ({ ...c, projectId }))}
         onSelect={openChat}
-        onNewIn={(projectId, dir) => {
-          openChat(null);
-          focusComposer();
-          setDraftProjectId(projectId);
-          setFolder(dir || null);
-          if (dir) localStorage.setItem("alter.folder", dir);
-          else localStorage.removeItem("alter.folder");
-        }}
+        onNewIn={newChatIn}
         onDelete={deleteConversation}
         onArchive={archiveChat}
         onRename={(id, title) => updateConversation(id, (c) => ({ ...c, title, titled: true }))}
@@ -5286,6 +5287,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           tab={settingsTab}
           setTab={setSettingsTab}
           projectsInitialId={settingsProjectId}
+          onNewChat={(project) => {
+            freshProjects.current.delete(project.id);
+            newChatIn(project.id, project.folder);
+          }}
         />
       )}
       </div>

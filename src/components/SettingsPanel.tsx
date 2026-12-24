@@ -371,6 +371,7 @@ interface Props {
   tab: SettingsTab;
   setTab: (tab: SettingsTab) => void;
   projectsInitialId?: string | null;
+  onNewChat: (project: Project) => void;
 }
 
 const connectionProviders = [
@@ -522,7 +523,7 @@ function connectionFailure(raw: string, finding: boolean, baseUrl: string) {
 }
 
 export default function SettingsPanel({ connectorProblems, installedSkills, onPluginsChange,
-  connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitialId, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId }: Props) {
+  connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitialId, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId, onNewChat }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const reviewOn = !!installedSkills?.some((s) => s.name === "frappe-pr-review");
   const supportOn = !!installedSkills?.some((s) => s.name === "frappe-support-diagnosis");
@@ -1149,7 +1150,7 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
 
             {tab === "projects" && (
               <div>
-                <ProjectsEditor projects={projects} onChange={onProjectsChange} initialSelectedId={projectsInitialId} />
+                <ProjectsEditor projects={projects} onChange={onProjectsChange} initialSelectedId={projectsInitialId} onNewChat={onNewChat} />
         </div>
             )}
 
