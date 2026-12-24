@@ -156,6 +156,14 @@ export default function Sidebar({
     const index = ids.indexOf(id);
     return ids[index + 1] ?? ids[index - 1];
   };
+  const openMenu = (id: string, button: HTMLButtonElement) => {
+    trigger.current = button;
+    const r = button.getBoundingClientRect();
+    const up = r.top > window.innerHeight - r.bottom;
+    setMenu((cur) =>
+      cur?.id === id ? null : { id, x: r.right, y: up ? window.innerHeight - r.top + 4 : r.bottom + 4, up, moving: false }
+    );
+  };
   const closeMenu = (id: string, e: React.MouseEvent) => {
     setMenu(null);
     focusChat(id, e.detail > 0);
@@ -322,6 +330,12 @@ export default function Sidebar({
   const renderChat = (c: Conversation, nested: boolean) => (
     <div
       key={c.id}
+      onContextMenu={(e) => {
+        if (editingId === c.id) return;
+        e.preventDefault();
+        if (menu) setMenu(null);
+        else openMenu(c.id, e.currentTarget.querySelector<HTMLButtonElement>("[data-more]")!);
+      }}
       className={`chat-row group relative flex items-center rounded-lg pr-1 ${nested ? "nested" : ""} py-0.5 cursor-pointer transition-colors ${
         c.id === activeId
           ? "bg-[var(--selected-row)] text-[var(--txt)]"
@@ -410,13 +424,9 @@ export default function Sidebar({
       <button
         onClick={(e) => {
           e.stopPropagation();
-          trigger.current = e.currentTarget;
-          const r = e.currentTarget.getBoundingClientRect();
-          const up = r.top > window.innerHeight - r.bottom;
-          setMenu((cur) =>
-            cur?.id === c.id ? null : { id: c.id, x: r.right, y: up ? window.innerHeight - r.top + 4 : r.bottom + 4, up, moving: false }
-          );
+          openMenu(c.id, e.currentTarget);
         }}
+        data-more
         className={`ml-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] transition-opacity ${
           menu?.id === c.id ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus:opacity-100 group-has-[:focus-visible]:opacity-100"
         } ${!needsInput(c) && !streamingIds.includes(c.id) && menu?.id !== c.id ?
