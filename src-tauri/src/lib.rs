@@ -368,6 +368,7 @@ struct ClaudeProc {
     api_key: String,
     alter_profile: bool,
     last_used: std::time::Instant,
+    pid: Option<u32>,
     child: tokio::process::Child,
     stdin: tokio::process::ChildStdin,
     rx: tokio::sync::mpsc::UnboundedReceiver<String>,
@@ -379,6 +380,10 @@ fn same_claude_session(requested: Option<&str>, running: Option<&str>) -> bool {
 
 async fn close_claude(slot: &mut Option<ClaudeProc>) {
     if let Some(mut p) = slot.take() {
+        #[cfg(unix)]
+        if let Some(pid) = p.pid.filter(|pid| p.child.id().is_none() && children::group_left(*pid)) {
+            kill_tree(pid);
+        }
         stop_group(&mut p.child).await;
     }
 }
@@ -2822,6 +2827,7 @@ async fn run_claude(
             }
         });
         *guard = Some(ClaudeProc {
+            pid: child.id(),
             _previews: previews::Root::new(&conv_id, child.id(), &cwd),
             session_id: session_id.clone(),
             model: model.clone(),
@@ -3808,6 +3814,7 @@ mod command_tests {
         *slot.lock().await = Some(ClaudeProc {
             _previews: previews::Root::new("helper", None, ""),
             session_id: None,
+            pid: child.id(),
             stdin: child.stdin.take().unwrap(),
             child,
             rx: tokio::sync::mpsc::unbounded_channel().1,
@@ -3821,6 +3828,39 @@ mod command_tests {
             alter_profile: false,
         });
         state.close("helper").await;
+        let eof = tokio::time::timeout(Duration::from_secs(2), lines.next_line()).await;
+        assert!(eof.unwrap().unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn closing_a_chat_stops_helpers_left_by_a_cli_that_already_exited() {
+        use tokio::io::{AsyncBufReadExt, BufReader};
+        let mut cmd = own_group(std::process::Command::new("/bin/sh"));
+        cmd.args(["-c", "sleep 5 & echo ready"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+        let mut child = tokio::process::Command::from(cmd).kill_on_drop(true).spawn().unwrap();
+        let pid = child.id();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        assert_eq!(lines.next_line().await.unwrap().as_deref(), Some("ready"));
+        let stdin = child.stdin.take().unwrap();
+        child.wait().await.unwrap();
+        assert!(child.id().is_none());
+        let mut slot = Some(ClaudeProc {
+            _previews: previews::Root::new("left", None, ""),
+            session_id: None,
+            pid,
+            stdin,
+            child,
+            rx: tokio::sync::mpsc::unbounded_channel().1,
+            last_used: std::time::Instant::now(),
+            model: String::new(),
+            cwd: String::new(),
+            effort: String::new(),
+            perm: String::new(),
+            mcp: String::new(),
+            api_key: String::new(),
+            alter_profile: false,
+        });
+        close_claude(&mut slot).await;
         let eof = tokio::time::timeout(Duration::from_secs(2), lines.next_line()).await;
         assert!(eof.unwrap().unwrap().is_none());
     }
