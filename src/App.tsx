@@ -1579,6 +1579,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const commandWarned = useRef("");
+  const commandError = useRef("");
+  const showCommandError = (msg: string | null) => {
+    if (activeId && (msg || convErrors[activeId] === commandError.current)) setConvError(activeId, msg);
+    setError(activeId ? null : msg);
+    commandError.current = msg ?? "";
+  };
   const commandProblem = (typed: string) => {
     const [, word, rest] = typed.match(/^\/([\p{L}\p{N}\p{M}_:-]+)(?:\s+([\s\S]*))?$/u) ?? [];
     const name = word?.toLowerCase();
@@ -1645,9 +1651,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const problem = commandProblem(typed);
       if (problem && commandWarned.current !== typed) {
         commandWarned.current = typed;
-        return setError(problem);
+        return showCommandError(problem);
       }
       commandWarned.current = "";
+      showCommandError(null);
     }
     const display = skill ? raw : opts?.display;
     const shown = display ?? typed;
@@ -2791,7 +2798,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const typed = inputRef.current.trim();
     if (!typed) return;
     const command = typed.match(/^\/(\S+)/)?.[1].toLowerCase();
-    if (command && !active?.peer && builtInCommands.has(command)) return setError(`/${command} can't be scheduled. Send it now instead.`);
+    if (command && !active?.peer && builtInCommands.has(command)) return showCommandError(`/${command} can't be scheduled. Send it now instead.`);
     let cid = activeId;
     if (!cid) {
       cid = newId();
@@ -2812,6 +2819,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const pairedPeer = conversations.find((c) => c.id === cid)?.peer;
     const item: Scheduled = { id: newId(), convId: cid, text: typed, quote: quote ?? undefined, at, createdChat: !activeId || scheduled.some(x => x.convId === cid && x.createdChat), peer: pairedPeer ? { pid: pairedPeer.pid, routeId: pairedPeer.routeId, name: pairedPeer.name } : undefined };
     setScheduled((prev) => [...prev, item].sort((a, b) => a.at - b.at));
+    showCommandError(null);
     setInput("");
     setQuote(null);
     atBottomRef.current = true;
@@ -3829,7 +3837,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return;
     }
     setInput("");
-    setError(null);
+    showCommandError(null);
     c.run?.();
   };
   const queueButton = activeStreaming && !readingFiles && (input.trim() || attachments.length > 0) && (
