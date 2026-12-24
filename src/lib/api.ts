@@ -599,10 +599,11 @@ const codexFullCommand = (item: Record<string, unknown>): string => {
   return unshell(full || actions.map((a) => a.command ?? "").filter(Boolean).join(" && "));
 };
 
-const codexChanges = (item: Record<string, unknown>): { path: string; kind: string }[] =>
-  (Array.isArray(item.changes) ? (item.changes as { path?: string; kind?: { type?: string } | string }[]) : []).map((c) => ({
+const codexChanges = (item: Record<string, unknown>): { path: string; kind: string; diff: string }[] =>
+  (Array.isArray(item.changes) ? (item.changes as { path?: string; kind?: { type?: string } | string; diff?: string }[]) : []).map((c) => ({
     path: String(c.path ?? ""),
     kind: typeof c.kind === "string" ? c.kind : String(c.kind?.type ?? "update"),
+    diff: String(c.diff ?? ""),
   }));
 
 const codexLabel = (item: Record<string, unknown>, cwd: string | null): string | null => {
@@ -812,7 +813,7 @@ export async function codexChat(
       return onAsk?.({
         ...common,
         tool: changes.length === 1 && changes[0].kind === "add" ? "Write" : "Edit",
-        input: { file_path: changes.map((c) => c.path).join("\n") || String(p.grantRoot ?? "files in this folder") },
+        input: { file_path: changes.map((c) => c.path).join("\n") || String(p.grantRoot ?? "files in this folder"), changes },
         suggestions: [{ type: "setMode", decision: "acceptForSession" }],
       });
     }

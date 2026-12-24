@@ -48,8 +48,21 @@ export function diffLines(before: string, after: string): Line[] {
   ];
 }
 
+function changeLines({ kind, diff }: { kind: string; diff: string }): Line[] {
+  const lines = diff.replace(/\n$/, "").split("\n");
+  if (kind === "add" || kind === "delete") return lines.map((text) => ({ sign: kind === "add" ? "+" : "-", text }));
+  return lines.map((text) => {
+    const sign = text[0];
+    return sign === "+" || sign === "-" || sign === " " ? { sign, text: text.slice(1) } : { sign: " ", text };
+  });
+}
+
 function editDiff(ask: ToolAsk): Line[] | null {
   const i = ask.input;
+  if (Array.isArray(i.changes)) {
+    const changes = (i.changes as { path: string; kind: string; diff: string }[]).filter((c) => c.diff);
+    return changes.flatMap((c) => [...(changes.length > 1 ? [{ sign: " " as const, text: c.path }] : []), ...changeLines(c)]);
+  }
   if (ask.tool === "Edit") return diffLines(str(i.old_string), str(i.new_string));
   if (ask.tool === "MultiEdit" && Array.isArray(i.edits))
     return (i.edits as Record<string, unknown>[]).flatMap((e, k) => [
@@ -115,7 +128,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
   const diff = editDiff(ask);
   const plan = ask.tool === "ExitPlanMode";
   const [allLines, setAllLines] = useState(false);
-  const long = ask.tool === "Write" && !!diff && diff.length > 400;
+  const long = (ask.tool === "Write" || ask.engine === "codex") && !!diff && diff.length > 400;
   const [changes, setChanges] = useState<string>();
   const detail = useRef<HTMLPreElement>(null);
   const [cut, setCut] = useState(false);
