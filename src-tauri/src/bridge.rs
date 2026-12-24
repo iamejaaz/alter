@@ -2314,11 +2314,7 @@ fn launch_fr_assistant(task: &str, repro_env: &str) -> Result<(), String> {
     let path = std::env::temp_dir().join(format!("alter-handoff-{}.sh", gen_token()));
     write_private(&path, script.as_bytes()).map_err(|e| e.to_string())?;
     let osa = "on run argv\ntell application \"Terminal\"\nactivate\ndo script \"/bin/sh \" & quoted form of (item 1 of argv)\nend tell\nend run";
-    let launch = std::process::Command::new("osascript")
-        .arg("-e")
-        .arg(osa)
-        .arg(&path)
-        .output();
+    let launch = crate::run_within(std::process::Command::new("osascript").arg("-e").arg(osa).arg(&path), CLI_SECS);
     if !matches!(launch, Ok(ref out) if out.status.success()) {
         let _ = std::fs::remove_file(path);
         return Err("Could not open Terminal for the assistant.".into());
