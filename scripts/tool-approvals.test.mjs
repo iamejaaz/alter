@@ -26,10 +26,12 @@ const paths = {
 const commands = {
   card: ["echo 'export A=1' >> ~/.zshrc", 'cat > "$HOME/.bashrc" <<EOF', "echo key | tee -a ~/.ssh/authorized_keys", "cp hook.sh .git/hooks/pre-commit", "cp key.pub ~/.ssh/",
     "ln -s ~/dotfiles/zshrc ~/.zshrc && echo ok", "sed -i '' 's/a/b/' ~/.zprofile", "perl -pi -e s/a/b/ ~/.zshrc", "mv x.plist ~/Library/LaunchAgents/", "curl -o ~/.profile https://example.com/p",
-    "cd .git/hooks && cat > pre-commit", "echo x>>.zshrc", "cp 1 ~/.ssh/config 2>/dev/null", "tool >& ~/.zshrc", "if true; then cp a .git/hooks/x; fi", "dd if=a of=$HOME/.profile", "Add-Content $PROFILE 'x'", "gh release create v1", "gh release delete v1", "gh release new v1 --notes x", "gh release -R o/r create v1", "gh release --repo o/r delete v1 --yes", "git branch --force main", "cd app && git push --force"],
+    "cd .git/hooks && cat > pre-commit", "echo x>>.zshrc", "cp 1 ~/.ssh/config 2>/dev/null", "tool >& ~/.zshrc", "if true; then cp a .git/hooks/x; fi", "dd if=a of=$HOME/.profile", "Add-Content $PROFILE 'x'", "gh release create v1", "gh release delete v1", "gh release new v1 --notes x", "gh release -R o/r create v1", "gh release --repo o/r delete v1 --yes", "git branch --force main", "cd app && git push --force",
+    "gh pr -R o/r merge 1", "gh -R o/r pr merge 1", "gh pr --repo o/r merge 1", "gh pr --repo=o/r close 1", "gh issue -R o/r close 1", "gh workflow -R o/r run ci.yml", "gh -R o/r release create v1"],
   none: ["cat ~/.zshrc", "perl -Mstrict -ne print ~/.zshrc", "cat ~/.zshrc > /tmp/copy.txt", "cp ~/.zshrc /tmp/zshrc", "ls .git/hooks 2>/dev/null", "ssh -o StrictHostKeyChecking=no -i ~/.ssh/id example.com",
     "source ~/.zshrc && npm test > out.log", "grep -rn profile src > hits.txt", "cd ~/.ssh && ls 2>/dev/null", "git config user.name", "gh release list", "gh release view v1", "gh release -R o/r list",
-    "npm install --force", "cd app && npm install --force", "echo done > .gitignore"],
+    "npm install --force", "cd app && npm install --force", "echo done > .gitignore",
+    "gh pr -R o/r view 1", "gh -R o/r pr list", "gh -R o/r release list", "gh issue --repo=o/r view 1", "gh workflow -R o/r view ci.yml"],
 };
 
 test("files that run later ask in every mode, also after an earlier Always allow", async () => {

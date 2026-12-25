@@ -287,6 +287,7 @@ export function setSharedBrowser(on: boolean) {
 const GIT = String.raw`\bgit\b(?:\s+(?:(?:-[cC]|--git-dir|--work-tree|--namespace)\s+(?:"[^"]*"|'[^']*'|[^-\s"']\S*)|-[\w-]+(?:=\S+)?))*\s+`;
 const ARG = String.raw`(?:"[^"]*"|'[^']*'|>&|[^;&|\n"'])`;
 const ARGS = ARG + "*";
+const GH_REPO = String.raw`(?:(?:-R\s*|--repo[=\s]\s*)\S+\s+)?`;
 const GRAPHQL_READ = String.raw`\s+graphql\b${ARGS}\squery=["']?\s*(?:query\b|\{)(?![\s\S]*(?:\bmutation\b|=["']?@|--input\b))`;
 const RUNS_RM = String.raw`(?:\S*\/)?(?:rm|(?:ba|z)?sh\s+-c\s+["']?rm)\b`;
 const SCRIPT_ON_STDIN = String.raw`(?:python[\d.]*|perl|ruby|node)(?:\s+(?!-\w*[cmep]|--(?:eval|print)\b)-[^\s;&|)]+)*(?:\s+(?:-|\/dev\/stdin)(?=\s|$)|\s*(?:$|[;&|)}\n#\x60]|\d?>))`;
@@ -342,7 +343,7 @@ const RISKY = [
   new RegExp(GIT + String.raw`restore\b(?![^;&|\n]*\s(-S|--staged)\b)`),
   new RegExp(GIT + String.raw`restore\b[^;&|\n]*\s(-W|--worktree)\b`),
   /(?:^|[;&|\n])(?!\s*(?:npm|pnpm|yarn)\s+(?:i|install|ci|add)\b)[^;&|\n]*--force\b|\s-f\s.*\bpush\b/,
-  /\bgh\s+(pr\s+(merge|close|comment|review|create|edit)|issue\s+(close|comment|create|edit|delete)|release\b(?!(?:\s+(?:-R\s*|--repo[=\s]\s*)\S+)?\s+(?:list|ls|view|download|verify|verify-asset|--help)\b)|repo\s+(delete|edit|rename)|workflow\s+run|secret)\b/i,
+  new RegExp(String.raw`\bgh\s+${GH_REPO}(pr\s+${GH_REPO}(merge|close|comment|review|create|edit)|issue\s+${GH_REPO}(close|comment|create|edit|delete)|release\b(?!\s+${GH_REPO}(?:list|ls|view|download|verify|verify-asset|--help)\b)|repo\s+(delete|edit|rename)|workflow\s+${GH_REPO}run|secret)\b`, "i"),
   new RegExp(String.raw`\bgh\s+api\b${ARGS}\s(-X|--method\b)(?!["'=\s]*GET\b)`),
   new RegExp(String.raw`\bgh\s+api\b(?!(?:(?!\s#)${ARG})*\s(-X|--method\b)["'=\s]*GET\b)(?!${GRAPHQL_READ})${ARGS}\s(-[fF]|--(raw-)?field\b|--input\b)`),
   /\bdrop\s+(database|table|schema)\b|\btruncate\s+table\b/i,
