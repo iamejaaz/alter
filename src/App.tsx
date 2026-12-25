@@ -32,7 +32,8 @@ import AskCard, { askTitle } from "./components/AskCard";
 import { useApps } from "./lib/apps";
 import SettingsPanel, { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
 import { CopyIconButton, messageAction } from "./components/CopyButton";
-import Markdown from "./components/Markdown";
+import LiveAnswer from "./components/LiveAnswer";
+import { closeLive, forgetLive, withAnswer, writeLive } from "./lib/liveText";
 import ImportChats from "./components/ImportChats";
 import LinkPreview from "./components/LinkPreview";
 import ChatPopover from "./components/ChatPopover";
@@ -1555,8 +1556,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, []);
 
   const updateConversation = (id: string, fn: (c: Conversation) => Conversation) => {
-    setConversations((prev) => prev.map((c) => (c.id === id ? fn(c) : c)));
+    const text = closeLive(id);
+    setConversations((prev) => prev.map((c) => (c.id === id ? fn(text === undefined ? c : withAnswer(c, text)) : c)));
   };
+  const writeAnswer = (id: string, partial: string) => writeLive(id, partial, text =>
+    setConversations(prev => prev.map(c => c.id === id ? withAnswer(c, text) : c)));
 
   const dismissPr = (key: string) => {
     if (!activeId) return;
@@ -2284,6 +2288,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       delete liveRuns.current[convId!];
       delete runningProviders.current[convId!];
       delete streamCtlsRef.current[convId!];
+      forgetLive(convId!);
     };
 
     const notStarted = (reason: string) => {
@@ -2551,10 +2556,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const writeDelta = (partial: string) => {
             partial = restoredText(partial);
             progress("Writing response");
-            updateTranscript((c) => ({
-              ...c,
-              messages: [...c.messages.slice(0, -1), assistantMessage(partial, c.messages[c.messages.length - 1]?.createdAt)],
-            }));
+            if (rebuilding) rebuilding = withAnswer(rebuilding, partial);
+            else writeAnswer(convId!, partial);
         };
         const writeStep = (label: string, localStepId?: string, note?: string) => {
             prefix = "";
@@ -2686,10 +2689,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const writePartial = (partial: string) => {
       progress("Writing response");
       roundPartial = partial;
-      updateConversation(convId!, (c) => ({
-        ...c,
-        messages: [...c.messages.slice(0, -1), assistantMessage(partial, c.messages[c.messages.length - 1]?.createdAt)],
-      }));
+      writeAnswer(convId!, partial);
     };
     const streamController = new AbortController();
     streamCtlsRef.current[convId] = streamController;
@@ -4937,7 +4937,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       )}
                       {m.content ? (
                         <>
-                          <Markdown key={activeId} text={m.content} live={activeStreaming && i === active.messages.length - 1} onGrow={keepLatest} />
+                          <LiveAnswer key={activeId} id={active.id} text={m.content} saved={active.messages[i].content} live={activeStreaming && i === active.messages.length - 1} onGrow={keepLatest} />
                           {!(activeStreaming && i === active.messages.length - 1) && (
                             <MediaStrip text={m.content} base={active.folder || undefined} onPreview={setPreview} />
                           )}

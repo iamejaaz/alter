@@ -24,6 +24,7 @@ import AgentVersions from "./AgentVersions";
 import ProjectsEditor from "./ProjectsEditor";
 import Switch from "./Switch";
 import { confirmDialog } from "../lib/confirm";
+import { keepAllLive } from "../lib/liveText";
 import type { Apps } from "../lib/apps";
 import { focusNear } from "../lib/focusNear";
 import { useEscapeHold } from "../lib/escape";
@@ -648,6 +649,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
     if (!await confirmDialog("Stop all running chats and background tasks to update Alter now? Unfinished work may be lost. Cancel to keep waiting.", { confirmLabel: "Stop and update", destructive: true })) return;
     setUpdating(true);
     try {
+      keepAllLive();
       await storage.saveBeforeRestart();
       await invoke("force_update");
     } catch (e) {

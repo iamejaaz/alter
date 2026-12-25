@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { keepAllLive } from "./liveText";
 import { tailOf, withTail, withUnread, type Tail } from "./chatTail";
 export interface ToolCall {
   id: string;
@@ -575,7 +576,10 @@ function saveChatsFile(chats: Conversation[], report: typeof reportSave) {
   }
 }
 
-window.addEventListener("pagehide", () => void flushChats());
+window.addEventListener("pagehide", () => {
+  keepAllLive();
+  void flushChats();
+});
 
 function save(key: string, value: unknown): boolean {
   try {
