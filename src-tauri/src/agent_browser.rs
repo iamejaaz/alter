@@ -642,7 +642,7 @@ fn toml_str(s: &str) -> String {
 
 pub const BRIDGE_TOKEN_ENV: &str = "ALTER_BRIDGE_TOKEN";
 
-fn codex_key(name: &str) -> String {
+pub(crate) fn codex_key(name: &str) -> String {
     name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
 }
 

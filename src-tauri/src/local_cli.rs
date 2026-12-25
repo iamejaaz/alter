@@ -445,7 +445,7 @@ fn a_copied_file_follows_its_source_until_it_is_edited() {
     assert_eq!(text().as_deref(), Some("edited"));
 }
 
-fn profile_binary(name: &str, alter_profile: bool) -> Option<PathBuf> {
+pub(crate) fn profile_binary(name: &str, alter_profile: bool) -> Option<PathBuf> {
     if alter_profile && name == "claude" {
         let path = claude_bin();
         return path.is_file().then_some(path);

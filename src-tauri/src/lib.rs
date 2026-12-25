@@ -274,6 +274,7 @@ fn list_dir(path: String) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
+mod app_signin;
 mod awake;
 mod bridge;
 mod agent_inbox;
@@ -537,6 +538,7 @@ struct ClaudeProc {
     api_key: String,
     alter_profile: bool,
     untrusted: bool,
+    signins: u64,
     last_used: std::time::Instant,
     pid: Option<u32>,
     child: tokio::process::Child,
@@ -683,6 +685,7 @@ async fn close_claude(slot: &mut Option<ClaudeProc>) {
 type ClaudeSlot = std::sync::Arc<tokio::sync::Mutex<Option<ClaudeProc>>>;
 #[derive(Default)]
 pub struct ClaudeState {
+    signins: Mutex<std::collections::HashMap<(bool, bool), u64>>,
     slots: tokio::sync::Mutex<std::collections::HashMap<String, ClaudeSlot>>,
     follow_ups: Mutex<std::collections::HashMap<(String, String), tokio::sync::mpsc::Sender<ClaudeFollowUp>>>,
 }
@@ -817,6 +820,14 @@ const MAX_WARM_PROCS: usize = 4;
 const WARM_IDLE: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 impl ClaudeState {
+    fn signins(&self, codex: bool, alter_profile: bool) -> u64 {
+        self.signins.lock().unwrap_or_else(|e| e.into_inner()).get(&(codex, alter_profile)).copied().unwrap_or(0)
+    }
+
+    pub(crate) fn app_signins_changed(&self, codex: bool, alter_profile: bool) {
+        *self.signins.lock().unwrap_or_else(|e| e.into_inner()).entry((codex, alter_profile)).or_default() += 1;
+    }
+
     fn inbox(&self, conv_id: &str, run_id: String) -> ClaudeInbox<'_> {
         let (tx, rx) = tokio::sync::mpsc::channel(16);
         let key = (conv_id.to_string(), run_id);
@@ -2409,7 +2420,8 @@ async fn run_codex<R: tauri::Runtime>(
         cmd.env(agent_browser::BRIDGE_TOKEN_ENV, token);
     }
     let setup = codex_setup_changes(&cmd, &bin, &dir);
-    let key = format!("{:?}", (&dir, policy, sandbox, &model, effort, &identity, &mcp, alter_profile, &token, setup));
+    let signins = procs.signins(true, alter_profile);
+    let key = format!("{:?}", (&dir, policy, sandbox, &model, effort, &identity, &mcp, alter_profile, &token, setup, signins));
     let slot = procs.slot(&conv_id).await;
     let mut guard = slot.lock().await;
     let reuse = guard.as_mut().is_some_and(|p| {
@@ -2447,6 +2459,7 @@ async fn run_codex<R: tauri::Runtime>(
             api_key: String::new(),
             alter_profile,
             untrusted: false,
+            signins,
             last_used: std::time::Instant::now(),
             pid: child.id(),
             child,
@@ -3738,6 +3751,7 @@ async fn run_claude<R: tauri::Runtime>(
     let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
     let slot = procs.slot(&conv_id).await;
     let mut guard = slot.lock().await;
+    let signins = procs.signins(false, alter_profile);
 
     // Reuse this conversation's warm process only if model, folder, effort and permission
     // mode all match and it hasn't died — otherwise spawn a fresh one.
@@ -3746,6 +3760,7 @@ async fn run_claude<R: tauri::Runtime>(
             let alive = matches!(p.child.try_wait(), Ok(None));
             alive && (prompt != "/compact" || !p.woke()) && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
                 && p.model == model && p.cwd == cwd && p.effort == effort && p.perm == perm && p.mcp == mcp_key && p.api_key == api_key && p.alter_profile == alter_profile
+                && p.signins == signins
                 && !(p.untrusted && trusted_now(&cwd))
         }
         None => false,
@@ -3850,6 +3865,7 @@ async fn run_claude<R: tauri::Runtime>(
             api_key: api_key.clone(),
             alter_profile,
             untrusted,
+            signins,
             last_used: std::time::Instant::now(),
             child,
             stdin,
@@ -5020,6 +5036,7 @@ mod command_tests {
             api_key: String::new(),
             alter_profile: false,
             untrusted: false,
+            signins: 0,
             held: Default::default(),
             told: false,
             codex: None,
@@ -5057,6 +5074,7 @@ mod command_tests {
             api_key: String::new(),
             alter_profile: false,
             untrusted: false,
+            signins: 0,
             held: Default::default(),
             told: false,
             codex: None,
@@ -5503,6 +5521,7 @@ pub fn run() {
         .manage(codex_follow_up::Routes::default())
         .manage(companion::Companion::default())
         .manage(ClaudeState::default())
+        .manage(app_signin::AppSignins::default())
         .manage(AskReplies::default())
         .manage(task_state::TaskStates::default())
         .manage(browser_pane::PaneState::default())
@@ -5572,6 +5591,10 @@ pub fn run() {
             task_state::set_task_state,
             import_frappe_credentials,
             open_external,
+            app_signin::app_signin_states,
+            app_signin::app_signin_start,
+            app_signin::app_signin_cancel,
+            app_signin::app_signin_out,
             credentials::store_api_key,
             credentials::delete_api_key,
             dictation_start,
