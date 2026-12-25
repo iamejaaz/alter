@@ -22,6 +22,7 @@ import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "
 import FindInChat from "./components/FindInChat";
 import UndoNotice, { useUndo } from "./components/UndoNotice";
 import { shortcutHint, shortcutOf, useShortcuts, type ShortcutId } from "./lib/shortcuts";
+import { dropStashed, putAside, stashed, stashedFiles, stashLabel } from "./lib/stash";
 import { finishedChats } from "./lib/tidyChats";
 import { routineState } from "./lib/routineState";
 import { agentName, outdatedAgent, updateAgent } from "./lib/agentUpdate";
@@ -851,9 +852,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const recentChats = useRef<string[]>([]);
   const showCommands = (chatsOnly = false) => {
     setQuickSwitch(chatsOnly);
+    setPickAside(false);
     setShowPalette(true);
     setFinding(false);
   };
+  const [pickAside, setPickAside] = useState(false);
   const [theme, setTheme] = useState<"system" | "light" | "dark">(
     () => (localStorage.getItem("alter.theme") as "system" | "light" | "dark") || "system"
   );
@@ -1387,6 +1390,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || sizeShortcut(e)) return;
       const hit = shortcutOf(e);
+      if (e.repeat && (hit?.id === "aside" || hit?.id === "archive")) return e.preventDefault();
       if (hit && runShortcut.current(hit.id, hit.digit)) return e.preventDefault();
       if (e.key === "Escape" && !e.defaultPrevented) {
         if (preview) setPreview(null);
@@ -1459,6 +1463,38 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return () => window.removeEventListener("pagehide", saveDrafts);
   }, []);
   useEffect(() => { queueDraftSave(); }, [inputRevision, attachments, draftKey, conversations.length]);
+  const setAside = () => {
+    if (editAt) return { problem: "Send or cancel the edit first." };
+    if (readingFiles) return { problem: "Wait until the attachments are read." };
+    const kept = putAside({ input: inputRef.current, attachments, quote, from: active?.title });
+    if ("id" in kept) restoreDraft();
+    return kept;
+  };
+  const hasDraft = () => !!(inputRef.current.trim() || attachments.length || quote);
+  const bringBack = (id: string) => {
+    const saved = stashed().find(s => s.id === id);
+    if (!saved) return;
+    const kept = hasDraft() || editAt || readingFiles ? setAside() : undefined;
+    if (kept && "problem" in kept) return undo.show({ text: kept.problem });
+    dropStashed(id);
+    restoreDraft(saved);
+    setTimeout(() => focusComposer(), 0);
+    if (kept) undo.show({ text: "The message you were writing is set aside now." });
+  };
+  const bringBackNow = useRef(bringBack);
+  bringBackNow.current = bringBack;
+  const asideKey = () => {
+    if (hasDraft() || editAt || readingFiles) {
+      const kept = setAside();
+      if ("problem" in kept) return undo.show({ text: kept.problem });
+      return undo.show({ text: `Set aside. ${shortcutHint("aside") ?? "The command palette"} brings it back.`, undo: () => bringBackNow.current(kept.id) });
+    }
+    const list = stashed();
+    if (!list.length) return undo.show({ text: "Nothing is set aside." });
+    if (list.length === 1) return bringBack(list[0].id);
+    showCommands();
+    setPickAside(true);
+  };
   const paletteWasOpen = useRef(false);
   useLayoutEffect(() => {
     if (showPalette) paletteWasOpen.current = true;
@@ -3608,7 +3644,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!removed?.stored) return;
     const has = (list?: Attachment[]) => !!list?.some((a) => a.id === id);
     const kept = conversations.some((c) => [...c.messages, ...(c.queue ?? [])].some((m) => has(m.attachments))) ||
-      has(editAt?.original.attachments) ||
+      has(editAt?.original.attachments) || has(stashedFiles()) ||
       Object.values(draftsRef.current).some((d) => has(d.attachments) || has(d.editAt?.original.attachments));
     if (!kept && !storage.unreadChats().size) void invoke("delete_attachments", { ids: [id] }).catch(() => {});
   };
@@ -3715,7 +3751,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const retained = new Set(conversations.filter((c) => c.id !== id && !also.includes(c.id)).flatMap(filesIn));
     const drafts = Object.entries({ ...draftsRef.current, [draftKeyRef.current]: liveDraftRef.current })
       .map(([key, draft]) => ({ own: key === id || also.includes(key), files: [...draft.attachments, ...draft.editAt?.original.attachments ?? []] }));
-    for (const file of drafts.flatMap(d => d.own ? [] : d.files)) retained.add(file.id);
+    for (const file of [...drafts.flatMap(d => d.own ? [] : d.files), ...stashedFiles()]) retained.add(file.id);
     const unused = [...conversations.filter((c) => c.id === id).flatMap(filesIn), ...drafts.flatMap(d => d.own ? d.files : []).filter(a => a.stored).map(a => a.id)]
       .filter((key) => !retained.has(key));
     if (unused.length && !storage.unreadChats().size) void invoke("delete_attachments", { ids: [...new Set(unused)] }).catch(() => {});
@@ -4502,7 +4538,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       toggleSidebar();
       return true;
     }
-    if (id === "allow" || id === "deny" || (["find", "file", "model", "archive"].includes(id) && !inChat) || (id === "find" && (!activeId || showPalette))) return false;
+    if (id === "allow" || id === "deny" || (["find", "file", "model", "archive", "aside"].includes(id) && !inChat) || (id === "find" && (!activeId || showPalette))) return false;
     setShowPalette(false);
     if (id === "new") startChat();
     else if (id === "settings") openSettings();
@@ -4510,7 +4546,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     else if (id === "jump") openListed(1, digit);
     else if (id === "file") findFile.current();
     else if (id === "model") document.querySelector<HTMLElement>('button[title="Model and reasoning"]')?.click();
-    else if (id === "archive") {
+    else if (id === "aside") {
+      if (!showPalette && [composerRef.current, document.body].includes(document.activeElement as HTMLTextAreaElement)) asideKey();
+    } else if (id === "archive") {
       if (active && !active.routineId) void archiveChats([active.id], !active.archived);
     } else if (id === "find") {
       setFinding(true);
@@ -4518,7 +4556,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     return true;
   };
-  const paletteCommands: Command[] = !showPalette ? [] : quickSwitch ? conversations.map((c) => {
+  const paletteCommands: Command[] = !showPalette ? [] : pickAside ? stashed().map(s => ({
+    id: s.id, label: stashLabel(s), section: "Newest first",
+    hint: [s.attachments.length && `${s.attachments.length} ${s.attachments.length === 1 ? "file" : "files"}`, s.from, new Date(s.at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })].filter(Boolean).join(" · "),
+    run: () => bringBack(s.id),
+  })) : quickSwitch ? conversations.map((c) => {
     const recent = recentChats.current.indexOf(c.id);
     const section = c.archived ? "Archived" : c.snoozedUntil ? "Snoozed" : asks[c.id]?.length ? "Needs input" : jobs[c.id] ? "Running" : c.unread ? "Unread" : c.pinned ? "Pinned" : "Chats";
     const rank = c.id === activeId ? 7 : ["Needs input", "Running", "Unread", "Pinned", "Chats", "Snoozed", "Archived"].indexOf(section);
@@ -4535,6 +4577,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "switch", label: "Search chats", hint: shortcutHint("search"), section: "Actions", run: () => showCommands(true) },
     ...(active && view === "chat" ? [{ id: "find", label: "Find in chat", hint: shortcutHint("find"), section: "Actions", run: () => setFinding(true) }] : []),
     ...(cwd && view === "chat" ? [{ id: "file", label: "Find a file", hint: shortcutHint("file"), section: "Actions", run: () => findFile.current() }] : []),
+    ...(view === "chat" && hasDraft() && !editAt ? [{ id: "aside", label: "Set this message aside", hint: shortcutHint("aside"), section: "Actions", run: asideKey }] : []),
+    ...(view === "chat" && stashed().length ? [{ id: "aside-list", label: "Bring back a message you set aside", hint: `${stashed().length}`, section: "Actions", run: () => { showCommands(); setPickAside(true); } }] : []),
     { id: "new", label: "New chat", hint: shortcutHint("new"), section: "Actions", run: startChat },
     { id: "settings", label: "Open settings", hint: shortcutHint("settings"), section: "Actions", run: () => openSettings() },
     { id: "sidebar", label: view === "settings" ? "Back to workspace" : hideSidebar ? "Show sidebar" : "Hide sidebar", hint: shortcutHint("sidebar"), section: "Actions", run: toggleSidebar },
@@ -6089,7 +6133,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
       {showPalette && (
         <CommandPalette
-          key={quickSwitch ? "chats" : "all"}
+          key={pickAside ? "aside" : quickSwitch ? "chats" : "all"}
+          title={pickAside ? "Messages set aside" : undefined}
           chatsOnly={quickSwitch}
           chats={conversations}
           findInside={(c, q) => {

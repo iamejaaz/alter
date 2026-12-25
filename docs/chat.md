@@ -36,6 +36,10 @@ Unsent text is saved on this device and comes back after a reload or restart, in
 
 When you send a follow-up during a Claude or Codex run, Alter starts saving it immediately. If the window reloads before the agent confirms receipt, Alter checks the original run for confirmation and avoids sending the same instruction twice.
 
+## Set a message aside
+
+Press `⌘S` (`Ctrl+S` on Windows and Linux) in the message field to put away what you were writing, with its attachments and quote, and ask something else first. Press it again in an empty field to bring the message back, in any chat. When more than one is set aside, a list opens. The command palette has the same two actions. A message set aside stays after a restart, and Alter keeps up to 50. When a message cannot be saved, it stays in the field. Bringing one back while you are writing sets the current text aside first. While you edit an earlier message, send or cancel the edit first.
+
 ## Mentions
 
 Type `@` at the start of a message or after a space, then part of a name. Use the arrow keys and Enter or Tab to pick, and Escape to close the list.

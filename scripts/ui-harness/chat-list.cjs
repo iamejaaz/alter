@@ -344,6 +344,86 @@ const assert = require("node:assert/strict");
       assert.equal(await box.inputValue(), "");
       await context.close();
     };
+    scenarios.aside = async () => {
+      const { context, page, side, row, box, menu, item, shot } = await start(`
+        window.__HARNESS_CHATS__[1].messages[0].attachments = [{ id: "kept", kind: "image", name: "a.png", stored: true }];`);
+      const list = () => page.evaluate(() => JSON.parse(localStorage.getItem("alter.stash") ?? "[]"));
+      await row("t1").click();
+      await box.click();
+      await box.press("Meta+s");
+      await side.getByText("Nothing is set aside.").waitFor();
+      await box.fill("First long message");
+      await box.press("Meta+s");
+      await side.getByText("Set aside. ⌘S brings it back.").waitFor();
+      await shot("aside");
+      assert.equal(await box.inputValue(), "");
+      await row("t2").click();
+      await box.click();
+      await box.press("Meta+s");
+      assert.equal(await box.inputValue(), "First long message");
+      assert.deepEqual(await list(), []);
+
+      await box.press("Meta+s");
+      await box.press("Meta+z");
+      assert.equal(await box.inputValue(), "First long message");
+      await page.locator('input[type="file"]').first().setInputFiles({ name: "pic.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") });
+      await page.getByRole("button", { name: "Remove pic.png" }).waitFor();
+      await box.click();
+      await box.press("Meta+s");
+      await page.getByRole("button", { name: "Remove pic.png" }).waitFor({ state: "detached" });
+      const [image] = await list();
+      assert.equal(image.attachments[0].dataUrl, undefined);
+      assert.ok(image.attachments[0].stored);
+
+      await box.fill("Second message");
+      await box.press("Meta+s");
+      await box.fill("Third one, being typed");
+      await page.keyboard.press("Meta+k");
+      await page.getByRole("combobox", { name: "Command palette" }).fill("Bring back");
+      await page.keyboard.press("Enter");
+      const pick = page.getByRole("dialog", { name: "Messages set aside" });
+      await pick.getByRole("option", { name: /First long message/ }).waitFor();
+      await shot("aside-list");
+      await pick.getByRole("option", { name: /First long message/ }).click();
+      assert.equal(await box.inputValue(), "First long message");
+      await page.getByRole("button", { name: "Remove pic.png" }).waitFor();
+      assert.deepEqual((await list()).map(s => s.input), ["Third one, being typed", "Second message"]);
+      await page.reload();
+      await row("t2").click();
+      await page.waitForFunction(() => document.querySelector('[aria-label="Message Alter"]').value === "First long message");
+      await box.fill("");
+      await box.press("Meta+s");
+      await pick.getByRole("option", { name: /Second message/ }).click();
+      assert.equal(await box.inputValue(), "Second message");
+
+      await page.evaluate(() => {
+        const list = JSON.parse(localStorage.getItem("alter.stash"));
+        list[0].attachments = [{ id: "kept", kind: "image", name: "a.png", stored: true }];
+        localStorage.setItem("alter.stash", JSON.stringify(list));
+      });
+      await menu("t2");
+      await item("Delete").click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+      await row("t2").waitFor({ state: "detached" });
+      assert.ok(!(await page.evaluate(() => window.deleted ?? [])).includes("kept"));
+
+      await row("t1").click();
+      await page.evaluate(() => {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) { if (key === "alter.stash") throw new Error("full"); set.call(this, key, value); };
+      });
+      await box.fill("Must stay");
+      await box.press("Meta+s");
+      await side.getByText("There is no room to set this message aside, so it stays here.").waitFor();
+      assert.equal(await box.inputValue(), "Must stay");
+      await page.keyboard.press("Meta+k");
+      await page.getByRole("combobox", { name: "Command palette" }).fill("Bring back");
+      await page.keyboard.press("Enter");
+      await pick.getByRole("option").first().click();
+      assert.equal(await box.inputValue(), "Must stay");
+      assert.equal((await list()).length, 1);
+      await context.close();
+    };
     const only = process.argv[2];
     for (const [name, run] of Object.entries(scenarios)) {
       if (only && name !== only) continue;

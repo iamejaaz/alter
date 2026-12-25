@@ -13,12 +13,13 @@ export interface Command {
 interface Props {
   commands: Command[];
   chatsOnly?: boolean;
+  title?: string;
   chats: Conversation[];
   findInside: (chat: Conversation, query: string) => Command | undefined;
   onClose: () => void;
 }
 
-export default function CommandPalette({ commands, onClose, chatsOnly, chats, findInside }: Props) {
+export default function CommandPalette({ commands, onClose, chatsOnly, title = chatsOnly ? "Search chats" : "Command palette", chats, findInside }: Props) {
   const [query, setQuery] = useState("");
   const [idx, setIdx] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -68,7 +69,7 @@ export default function CommandPalette({ commands, onClose, chatsOnly, chats, fi
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={chatsOnly ? "Search chats" : "Command palette"}
+        aria-label={title}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
           if (e.key === "Escape") {
@@ -106,12 +107,12 @@ export default function CommandPalette({ commands, onClose, chatsOnly, chats, fi
               run(pick);
             }
           }}
-          aria-label={chatsOnly ? "Search chats" : "Command palette"}
+          aria-label={title}
           role="combobox"
           aria-expanded="true"
           aria-controls="palette-list"
           aria-activedescendant={filtered[idx] ? `palette-${idx}` : undefined}
-          placeholder={chatsOnly ? "Search chats…" : "Search chats, models, actions…"}
+          placeholder={title === "Command palette" ? "Search chats, models, actions…" : `${title}…`}
           className="w-full shrink-0 border-b border-[var(--bd-soft)] bg-transparent px-4 py-3 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none"
         />
         <div ref={listRef} className={`min-h-0 overflow-y-auto overscroll-contain py-1 ${chatsOnly ? "h-80" : "max-h-80"}`}>
