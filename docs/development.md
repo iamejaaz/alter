@@ -136,6 +136,8 @@ Run `node scripts/ui-harness/context-cost.cjs` to check the context percentage b
 
 Run `node scripts/ui-harness/start-and-save.cjs` to check the start: the last chat before the others, text typed while chats load, a chat file that cannot be read, a failed load, and what a crash during a turn leaves on disk.
 
+Run `node scripts/ui-harness/import-chats.cjs` to check importing Claude Code and Codex conversations. `session_import.rs` only reads their folders. An imported chat keeps its session as `fork:<id>` until the first reply, and Alter then starts Claude Code with `--fork-session` or Codex with `thread/fork`, so the original file is never written.
+
 Run `node scripts/ui-harness/runs.cjs` to check routine history, the link to the selected routine’s editor and the extension popup’s start time in Chromium.
 
 Run `node scripts/ui-harness/work-pane.cjs` with Chromium to verify two chats sharing one folder, worker and preview controls, CI, file isolation and pane visibility across reloads. Set `ALTER_WORK_SHOT` to a PNG path for a sample screenshot.

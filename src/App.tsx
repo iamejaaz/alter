@@ -23,6 +23,7 @@ import { useApps } from "./lib/apps";
 import SettingsPanel, { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
 import { CopyIconButton, messageAction } from "./components/CopyButton";
 import Markdown from "./components/Markdown";
+import ImportChats from "./components/ImportChats";
 import LinkPreview from "./components/LinkPreview";
 import ChatPopover from "./components/ChatPopover";
 import SelectField from "./components/SelectField";
@@ -458,6 +459,7 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(() => storage.loadSettings());
   const [pendingSwitch, setPendingSwitch] = useState<{ chat: string; id: string; retry?: Message }>();
   const [showUsage, setShowUsage] = useState<"all" | "chat" | null>(null);
+  const [showImport, setShowImport] = useState(false);
   const [codexUsage, setCodexUsage] = useSavedUsage("codex");
   const [claudeUsage, setClaudeUsage] = useSavedUsage("claude");
   const [alterCodexUsage, setAlterCodexUsage] = useSavedUsage("codex-alter");
@@ -4240,6 +4242,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "settings", label: "Open settings", section: "Actions", run: () => openSettings() },
     { id: "sidebar", label: view === "settings" ? "Back to workspace" : hideSidebar ? "Show sidebar" : "Hide sidebar", hint: IS_MAC ? "⌘\\" : "Ctrl+\\", section: "Actions", run: toggleSidebar },
     { id: "extension", label: "Browser extension", section: "Actions", run: () => openSettings("extension") },
+    { id: "import-chats", label: "Import Claude Code or Codex chats…", section: "Actions", run: () => setShowImport(true) },
     { id: "routines", label: "Open routines", section: "Actions", run: () => openSettings("routines") },
     { id: "skills", label: "Open skills", section: "Actions", run: () => openSettings("skills") },
     { id: "memory", label: "Open memory", section: "Actions", run: () => openSettings("memory") },
@@ -4553,6 +4556,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       {s}
                     </button>
                   ))}
+                  {!conversations.some(c => c.messages.length) && (
+                    <button onClick={() => setShowImport(true)} className="w-full px-3.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)] underline hover:text-[var(--txt)]">
+                      Import your Claude Code or Codex chats
+                    </button>
+                  )}
                 </div>
               ) : !checkingAccount && !available.length && (
                 <button
@@ -5784,6 +5792,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       {showUsage && (
         <UsageDialog providers={usageProviders} apiUsage={apiUsage} onClose={() => setShowUsage(null)} />
       )}
+      {showImport && <ImportChats settings={settings} chats={conversations} onClose={() => setShowImport(false)} onImport={(chats) => {
+        setConversations(prev => [...chats, ...prev]);
+        openChat(chats[0].id);
+      }} />}
       <LinkPreview />
       <ConfirmHost />
 

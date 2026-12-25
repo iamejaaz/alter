@@ -1431,7 +1431,8 @@ export async function claudeCodeChat(
         onUntrusted?.();
         return;
       }
-      if (ev.session_id && ev.session_id !== sid) {
+      const copyFailed = ev.type === "result" && ev.is_error && sid?.startsWith("fork:");
+      if (ev.session_id && ev.session_id !== sid && !copyFailed) {
         sid = ev.session_id;
         onSession?.(sid!);
       }
@@ -1669,7 +1670,7 @@ export async function claudeCodeChat(
           const details = Array.isArray(ev.errors) ? ev.errors.join("\n") : "";
           failure = String(ev.result || details || ev.error?.message || ev.subtype || "Claude Code failed.");
           turnError = failure.trim();
-          if (sessionId && sid === sessionId && failure.trim() === "No conversation found with session ID: " + sessionId) {
+          if (sessionId && sid === sessionId && failure.trim() === "No conversation found with session ID: " + sessionId.replace(/^fork:/, "")) {
             onSession?.(undefined);
             failure = "Claude Code could not find this saved session. Your chat is still here. Retry to start a new session with the saved conversation.";
           }

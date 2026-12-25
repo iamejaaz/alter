@@ -89,6 +89,7 @@ export interface Conversation {
   prsHidden?: string[];
   unread?: boolean;
   parentId?: string;
+  importedFrom?: string;
   plan?: PlanItem[];
   codexPlan?: { thread?: string; items: PlanItem[] };
   lastAt?: number;

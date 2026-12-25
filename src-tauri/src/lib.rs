@@ -288,6 +288,7 @@ mod cli_updates;
 mod dictation;
 mod notices;
 mod chat_store;
+mod session_import;
 mod credentials;
 mod local_runs;
 mod browser;
@@ -669,6 +670,21 @@ fn read_lines(stdout: tokio::process::ChildStdout, seen: tokio::sync::watch::Sen
         }
     });
     rx
+}
+
+const COPY_SESSION: &str = "fork:";
+
+fn resume_args(session: &str) -> Vec<String> {
+    match session.strip_prefix(COPY_SESSION) {
+        Some(id) => vec!["--resume".into(), id.into(), "--fork-session".into()],
+        None => vec!["--resume".into(), session.into()],
+    }
+}
+
+#[test]
+fn an_imported_session_continues_as_a_copy() {
+    assert_eq!(resume_args("fork:abc"), ["--resume", "abc", "--fork-session"]);
+    assert_eq!(resume_args("abc"), ["--resume", "abc"]);
 }
 
 fn same_claude_session(requested: Option<&str>, running: Option<&str>) -> bool {
@@ -2422,8 +2438,10 @@ async fn run_codex<R: tauri::Runtime>(
                 thread["model"] = serde_json::Value::String(m.clone());
             }
             let opened = if let Some(sid) = session_id.as_deref().filter(|s| !s.is_empty()) {
-                thread["threadId"] = serde_json::Value::String(sid.to_string());
-                codex_send(&mut stdin, serde_json::json!({ "id": 2, "method": "thread/resume", "params": thread })).await?;
+                let copy = sid.strip_prefix(COPY_SESSION);
+                thread["threadId"] = serde_json::Value::String(copy.unwrap_or(sid).to_string());
+                let method = if copy.is_some() { "thread/fork" } else { "thread/resume" };
+                codex_send(&mut stdin, serde_json::json!({ "id": 2, "method": method, "params": thread })).await?;
                 codex_result(&mut lines, 2, &stop).await
                     .map_err(|e| format!("Could not resume this Codex chat. Retry, or use /compact to start from a summary. {e}"))?
             } else {
@@ -3763,7 +3781,7 @@ async fn run_claude<R: tauri::Runtime>(
         }
         // Resume prior context when respawning (model switch / returning to a chat).
         if let Some(sid) = session_id.as_ref().filter(|s| !s.is_empty()) {
-            cmd.arg("--resume").arg(sid);
+            cmd.args(resume_args(sid));
         }
         if !cwd.is_empty() {
             cmd.current_dir(&cwd);
@@ -5555,6 +5573,8 @@ pub fn run() {
             chat_store::load_chats,
             chat_store::load_conversations,
             chat_store::save_conversations,
+            session_import::import_sessions,
+            session_import::import_session,
             complete_once,
             previews::chat_previews,
             previews::stop_preview,
