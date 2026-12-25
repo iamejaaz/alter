@@ -54,6 +54,8 @@ pub struct Link {
     icons: Mutex<HashMap<String, (String, String)>>,
 }
 
+const PIPE_LIMIT: usize = 100 * 1024 * 1024;
+
 const ICON: &str = r#"new Promise(done => {
   const read = () => done(document.querySelector('link[rel~="icon" i]')?.href || (location.protocol.startsWith("http") ? location.origin + "/favicon.ico" : ""));
   if (document.readyState === "complete") read(); else { addEventListener("load", read); setTimeout(read, 8000); }
@@ -107,7 +109,7 @@ impl Link {
         routes.last += 1;
         let id = routes.last;
         wire.id = Some(id);
-        let text = serde_json::to_string(&wire).ok()?;
+        let text = serde_json::to_string(&wire).ok().filter(|text| text.len() < PIPE_LIMIT)?;
         routes.waiting.insert(id, caller);
         self.out.send(text).ok()?;
         Some(id)
@@ -246,12 +248,14 @@ impl Link {
             routes.clients.insert(client, Client { root: root.clone(), out });
         }
         std::thread::spawn(move || write_socket(writing, queue));
-        let mut socket = WebSocket::from_raw_socket(ReadOnly(stream), Role::Server, Some(unlimited()));
+        let mut socket = WebSocket::from_raw_socket(ReadOnly(stream), Role::Server, Some(limits()));
         while let Ok(message) = socket.read() {
             match message {
                 Message::Text(text) => {
                     if let Ok(wire) = serde_json::from_str::<Wire>(text.as_str()) {
-                        self.send(Caller::Client(client, wire.id.unwrap_or_default()), wire);
+                        if self.send(Caller::Client(client, wire.id.unwrap_or_default()), wire).is_none() {
+                            break;
+                        }
                     }
                 }
                 Message::Ping(data) => {
@@ -291,8 +295,8 @@ impl Write for ReadOnly {
     }
 }
 
-fn unlimited() -> WebSocketConfig {
-    WebSocketConfig::default().max_message_size(None).max_frame_size(None)
+fn limits() -> WebSocketConfig {
+    WebSocketConfig::default().max_message_size(Some(PIPE_LIMIT)).max_frame_size(Some(PIPE_LIMIT))
 }
 
 fn write_pipe(mut output: PipeWriter, queue: Receiver<String>) {
@@ -353,7 +357,7 @@ fn accept(stream: TcpStream) -> Option<()> {
         *refused.status_mut() = tungstenite::http::StatusCode::FORBIDDEN;
         Err(refused)
     };
-    let stream = tungstenite::accept_hdr_with_config(stream, check, Some(unlimited())).ok()?.into_inner();
+    let stream = tungstenite::accept_hdr_with_config(stream, check, Some(limits())).ok()?.into_inner();
     stream.set_read_timeout(None).ok()?;
     link.serve(stream, target.as_deref())
 }
