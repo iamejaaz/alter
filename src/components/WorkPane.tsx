@@ -55,7 +55,7 @@ interface Props extends ComponentProps<typeof TasksPanel> {
   cwd: string | null;
   edits?: string[];
   checkpoints?: ComponentProps<typeof Checkpoints>;
-  onComment: (line: string) => void;
+  onComment: ComponentProps<typeof ProjectPane>["onComment"];
   onPreview?: (url: string) => void;
   onShip: ComponentProps<typeof ProjectPane>["onShip"];
   busy: boolean;

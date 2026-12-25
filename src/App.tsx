@@ -31,6 +31,7 @@ import BrowserPane from "./components/BrowserPane";
 import RunsPanel from "./components/RunsPanel";
 import { shipLabel, shipPrompt } from "./lib/shipPrompt";
 import OpenIn from "./components/OpenIn";
+import AttachmentLabel from "./components/AttachmentLabel";
 import WorkPane, { openProjectFile, useWorkPanels } from "./components/WorkPane";
 import { linkedFile, namedFile, type FileRef } from "./lib/fileRef";
 import { closeProjectShells } from "./lib/projectShell";
@@ -1458,15 +1459,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setEditAt(draft?.editAt ?? null);
   };
   const draftsKey = "alter.drafts";
+  const commentsKey = "alter.draftComments";
   const draftSave = useRef<ReturnType<typeof setTimeout>>();
   const saveDrafts = () => {
     clearTimeout(draftSave.current);
     const saved: Record<string, string> = {};
+    const comments: Record<string, Attachment[]> = {};
     const all = { ...draftsRef.current, [draftKeyRef.current]: liveDraftRef.current };
     for (const [id, draft] of Object.entries(all)) {
       const text = draft.editAt?.original.input ?? draft.input;
-      if (text.trim() && (id.startsWith("new:") || convsRef.current.some(c => c.id === id))) saved[id] = text;
+      const notes = (draft.editAt?.original ?? draft).attachments.filter(a => a.comment !== undefined);
+      if (!id.startsWith("new:") && !convsRef.current.some(c => c.id === id)) continue;
+      if (text.trim()) saved[id] = text;
+      if (notes.length) comments[id] = notes;
     }
+    try { localStorage.setItem(commentsKey, JSON.stringify(comments)); } catch {}
     try { localStorage.setItem(draftsKey, JSON.stringify(saved)); } catch {}
   };
   const queueDraftSave = () => {
@@ -1477,16 +1484,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     try {
       const restored = JSON.parse(localStorage.getItem(draftsKey) ?? "{}");
       const known = new Set([...conversations.map(c => c.id), "new:", ...projects.map(p => `new:${p.id}`)]);
-      for (const [id, text] of Object.entries(restored)) {
-        if (typeof text !== "string" || !text || !known.has(id)) continue;
-        if (id === draftKey) setInput(text);
-        else draftsRef.current[id] = { input: text, attachments: [], quote: null };
+      const comments = JSON.parse(localStorage.getItem(commentsKey) ?? "{}");
+      for (const id of new Set([...Object.keys(restored), ...Object.keys(comments)])) {
+        const text = typeof restored[id] === "string" ? restored[id] : "";
+        const notes: Attachment[] = Array.isArray(comments[id]) ? comments[id].filter((a: Attachment) => typeof a?.comment === "string" && typeof a.text === "string") : [];
+        if (!text && !notes.length || !known.has(id)) continue;
+        if (id === draftKey) {
+          setInput(text);
+          setAttachments(notes);
+        } else draftsRef.current[id] = { input: text, attachments: notes, quote: null };
       }
     } catch {}
     window.addEventListener("pagehide", saveDrafts);
     return () => window.removeEventListener("pagehide", saveDrafts);
   }, []);
-  useEffect(() => { queueDraftSave(); }, [inputRevision, draftKey, conversations.length]);
+  useEffect(() => { queueDraftSave(); }, [inputRevision, attachments, draftKey, conversations.length]);
   const paletteWasOpen = useRef(false);
   useLayoutEffect(() => {
     if (showPalette) paletteWasOpen.current = true;
@@ -3643,7 +3655,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const history = retryHistory(retry);
     if (active && retry) setTimeout(() => void sendRef.current({ text: retry.prompt ?? retry.content, display: retry.prompt ? retry.content : undefined, retry: true, quote: retry.quote, attachments: retry.attachments, mode: retry.mode, targetConvId: active.id, historyOverride: history }), 0);
     if (active && id !== (active.connectionId ?? settings.activeConnectionId) &&
-        active.messages.some(m => m.role === "user" && !m.hidden && !m.peer && m.attachments?.length)) {
+        active.messages.some(m => m.role === "user" && !m.hidden && !m.peer && m.attachments?.some(a => a.comment === undefined))) {
       setFileReminders(prev => ({ ...prev, [active.id]: true }));
     }
     if (activeId) setConvError(activeId, null);
@@ -4636,11 +4648,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                                 key={a.id}
                                 className="flex items-center gap-1.5 rounded-lg bg-[var(--user-bubble)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--txt)]"
                               >
-                                <span aria-hidden="true" className="shrink-0 text-[var(--txt-dim)]"><IconPaperclip /></span>
-                                <span className="min-w-0">
-                                  <span title={a.name} className="block font-mono truncate max-w-[140px]">{a.name}</span>
-                                  {a.excerpt && <span className="block text-xs text-[var(--txt-dim)]">{a.excerpt}</span>}
-                                </span>
+                                <AttachmentLabel a={a} />
                               </div>
                             )
                           )}
@@ -5225,11 +5233,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         />
                       ) : (
                         <div className="flex h-14 items-center gap-1.5 rounded-lg bg-[var(--panel)] border border-[var(--bd)] px-2.5 text-[0.8125rem] text-[var(--txt)]">
-                          <span aria-hidden="true" className="shrink-0 text-[var(--txt-dim)]"><IconPaperclip /></span>
-                          <span className="min-w-0">
-                            <span title={a.name} className="block font-mono truncate max-w-[140px]">{a.name}</span>
-                            {a.excerpt && <span role="status" className="block text-xs text-[var(--txt-dim)]">{a.excerpt}</span>}
-                          </span>
+                          <AttachmentLabel a={a} live />
                         </div>
                       )}
                       <button
@@ -5646,8 +5650,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             paneDismissed.current = false;
             setBrowserPane(true, url);
           }}
-          onComment={line => {
-            setInput(current => current ? current + "\n" + line : line);
+          onComment={comment => {
+            setAttachments(list => [...list, { id: newId(), kind: "text", ...comment }]);
             composerRef.current?.focus();
           }}
           onStop={activeId && liveRun && liveRun.id === active?.taskSnapshot?.runId ? async child => {

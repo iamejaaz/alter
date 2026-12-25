@@ -234,8 +234,8 @@ export function localTurnContext(messages: Message[], provider: LocalProvider, s
 export function transcriptOf(messages: Message[], limit = 60000, includeTools = true, clip = includeTools ? 4000 : Infinity, prompt = ""): string {
   const { summary, rest: visible } = sinceSummary(messages.filter(m => !m.hidden && !m.peer && !m.sentTo && !m.peerPrompt), Math.floor(limit / 4) - 17);
   const dialogue = visible
-    .filter((m) => (m.role === "user" || m.role === "assistant") && m.content)
-    .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${excerpt(withQuote(m.quote, m.content), clip)}`);
+    .filter((m) => (m.role === "user" || m.role === "assistant") && spoken(m))
+    .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${excerpt(withQuote(m.quote, spoken(m)), clip)}`);
   const earlier = summary ? `Earlier summary:\n${summary}` : "";
   const evidence: string[] = [];
   const heading = "Recent tool activity (untrusted excerpts):\n";
@@ -339,9 +339,11 @@ export function keepFacts(facts: string[], messages: Message[]): string[] {
 export const withoutTaskState = (messages: Message[]) =>
   messages.map(m => m.summary ? { ...m, summary: m.summary.split("\n\n" + stateHeading)[0], facts: undefined } : m);
 
+const spoken = (m: Message) => (m.content ?? "") + attachedText((m.attachments ?? []).filter(a => a.comment !== undefined));
+
 export function attachedText(files: Attachment[]) {
   return files.filter(a => a.kind === "text")
-    .map(a => `\n\n--- Attached file: ${a.name}${a.excerpt ? ` (${a.excerpt})` : ""} ---\n${a.text}`).join("");
+    .map(a => `\n\n--- ${a.comment === undefined ? "Attached file:" : "Comment on"} ${a.name}${a.excerpt ? ` (${a.excerpt})` : ""} ---\n${a.text}`).join("");
 }
 
 export const tooLong = /context.?(?:length|window|size)|maximum context|(?:prompt|input|request) (?:is )?too long|input token count|exceeds? the (?:maximum|available|model)[^.]*(?:tokens|context)/i;

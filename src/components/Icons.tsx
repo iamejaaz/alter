@@ -31,6 +31,11 @@ export const IconMic = () => (
   </svg>
 );
 
+export const IconComment = () => (
+  <svg viewBox="0 0 24 24" className="h-4 w-4" {...s} strokeWidth={1.8}>
+    <path d="M20 4H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3v3.5L11.5 17H20a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1z" />
+  </svg>
+);
 export const IconFolder = () => (
   <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" {...s}>
     <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
