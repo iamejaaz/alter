@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { stepSummary } from "../lib/activity";
 import type { Step } from "../lib/steps";
@@ -38,7 +38,12 @@ function StepLine({ step, open, onToggle }: { step: Step; open: boolean; onToggl
   );
 }
 
-export default function ToolSteps({ steps, live, view, start, end }: { steps: Step[]; live: boolean; view?: Settings["activity"]; start?: number; end?: number }) {
+type Props = { steps: Step[]; live: boolean; view?: Settings["activity"]; start?: number; end?: number };
+
+const sameSteps = (a: Step[], b: Step[]) => a.length === b.length &&
+  a.every((step, i) => step.text === b[i].text && step.output === b[i].output && step.thought === b[i].thought);
+
+function ToolSteps({ steps, live, view, start, end }: Props) {
   const [toggled, setToggled] = useState<boolean>();
   const expanded = toggled ?? view === "open";
   const [limit, setLimit] = useState(50);
@@ -102,3 +107,5 @@ export default function ToolSteps({ steps, live, view, start, end }: { steps: St
     </div>
   );
 }
+
+export default memo(ToolSteps, (a, b) => a.live === b.live && a.view === b.view && a.start === b.start && a.end === b.end && sameSteps(a.steps, b.steps));
