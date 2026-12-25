@@ -11,6 +11,7 @@ import { busyProjectShells, closeProjectShell, openProjectShell, projectShells, 
 import { confirmDialog } from "../lib/confirm";
 import "@xterm/xterm/css/xterm.css";
 
+const LONGEST = 20_000;
 const action = "rounded-md px-2 py-1 text-sm text-[var(--txt-dim)] hover:bg-[var(--panel-2)] aria-pressed:bg-[var(--panel-2)] aria-pressed:text-[var(--txt)]";
 
 function Shell({ shell, restart }: { shell: ProjectShell; restart: () => void }) {
@@ -39,7 +40,7 @@ export interface ProjectView {
 }
 
 export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, scope, view, onView, busy, hidden, focus }: Pick<ComponentProps<typeof DiffView>, "cwd" | "scope" | "onShip"> & {
-  onComment: (comment: { name: string; text: string; comment: string }) => void; chatKey: string; view: ProjectView; onView: (view: ProjectView) => void; busy: boolean; focus: boolean; onClose: () => void; hidden: boolean;
+  onComment: (comment: { name: string; text: string; comment: string; excerpt?: string }) => void; chatKey: string; view: ProjectView; onView: (view: ProjectView) => void; busy: boolean; focus: boolean; onClose: () => void; hidden: boolean;
 }) {
   const [shells, setShells] = useState(() => projectShells(chatKey));
   const [shell, setShell] = useState(() => shells.find(s => s.shown));
@@ -104,7 +105,10 @@ export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, 
       {error && <p role="alert" className="px-3 py-2 text-sm text-[var(--danger)]">{error}</p>}
       {!shell && !files && <DiffView cwd={cwd} file={view.file} scope={scope} busy={busy} picked={comment.draft.picked} onPick={comment.pick} onShip={onShip} onError={setError} onOpen={openFile} />}
       {filesUsed && <FileView cwd={cwd} target={view.target} hidden={hidden || !files} busy={busy} find={!!view.find} onFind={() => onView({ ...view, find: undefined })} picked={comment.draft.picked} onPick={comment.pick} onError={setError} onOpen={openFile} />}
-      {!shell && <CommentBar {...comment} onAdd={({ place, code }, text) => onComment({ name: place, comment: text, text: code + (text && `\n\nComment: ${text}`) })} />}
+      {!shell && <CommentBar {...comment} onAdd={({ place, code }, text) => onComment({
+        name: place, comment: text, text: code.slice(0, LONGEST) + (text && `\n\nComment: ${text}`),
+        excerpt: code.length > LONGEST ? "First 20,000 characters only" : undefined,
+      })} />}
       {shells.map(item => <div key={item.number} className={item === shell ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
         <Shell shell={item} restart={() => open(item)} />
       </div>)}
