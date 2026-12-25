@@ -2440,7 +2440,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             prior,
             settings.model,
             settings.effort ?? null,
-            settings.mode ?? "auto",
+            opts?.onPeerReply ? "reply" : settings.mode ?? "auto",
             writeDelta,
             writeStep,
             controller.signal,

@@ -2330,8 +2330,10 @@ async fn run_codex<R: tauri::Runtime>(
     let dir = cwd
         .filter(|d| std::path::Path::new(d).is_dir())
         .unwrap_or_else(|| std::env::var("HOME").unwrap_or_else(|_| "/".into()));
-    let mut mcp = if permission_mode.as_deref() == Some("chat") { None } else { mcp };
+    let auto_reply = permission_mode.as_deref() == Some("reply");
+    let mut mcp = if auto_reply || permission_mode.as_deref() == Some("chat") { None } else { mcp };
     let (policy, sandbox) = match permission_mode.as_deref() {
+        Some("reply") => ("never", CODEX_REPLY_PROFILE),
         Some("auto") => ("never", "danger-full-access"),
         Some("ask") => ("untrusted", "workspace-write"),
         _ => ("never", "read-only"),
@@ -2442,7 +2444,15 @@ async fn run_codex<R: tauri::Runtime>(
             codex_result(&mut lines, 1, &stop).await?;
             codex_send(&mut stdin, serde_json::json!({ "method": "initialized" })).await?;
 
-            let mut thread = serde_json::json!({ "cwd": dir, "approvalPolicy": policy, "sandbox": sandbox, "config": agent_browser::codex_config(&mcp) });
+            let mut thread = serde_json::json!({ "cwd": dir, "approvalPolicy": policy });
+            if auto_reply {
+                codex_send(&mut stdin, serde_json::json!({ "id": 6, "method": "config/read", "params": { "cwd": dir } })).await?;
+                let setup = codex_result(&mut lines, 6, &stop).await?;
+                thread["config"] = codex_reply_config(&setup["config"]["mcp_servers"], &dir);
+            } else {
+                thread["sandbox"] = sandbox.into();
+                thread["config"] = agent_browser::codex_config(&mcp);
+            }
             if let Some(id) = identity.as_deref().filter(|i| !i.is_empty()) {
                 thread["developerInstructions"] = serde_json::Value::String(id.to_string());
             }
@@ -2458,6 +2468,9 @@ async fn run_codex<R: tauri::Runtime>(
                 codex_send(&mut stdin, serde_json::json!({ "id": 3, "method": "thread/start", "params": thread })).await?;
                 codex_result(&mut lines, 3, &stop).await?
             };
+            if auto_reply && opened["activePermissionProfile"]["id"] != CODEX_REPLY_PROFILE {
+                return Err("The installed Codex cannot limit an auto reply to the chat's folder. Update Codex to use auto reply.".into());
+            }
             codex.history = opened["thread"]["path"].as_str().map(Into::into);
             opened["thread"]["id"].as_str().ok_or("Codex didn't open a session.")?.to_string()
         };
@@ -2645,6 +2658,31 @@ async fn run_codex<R: tauri::Runtime>(
         }
     }?;
     Ok(true)
+}
+
+const CODEX_REPLY_PROFILE: &str = "alter_reply";
+
+fn codex_reply_config(servers: &serde_json::Value, dir: &str) -> serde_json::Value {
+    let real = |path: &str| std::fs::canonicalize(path).unwrap_or_else(|_| path.into());
+    let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
+    let mut files = serde_json::json!({ ":minimal": "read", ":slash_tmp": "deny", ":tmpdir": "deny" });
+    if !real(&home).starts_with(real(dir)) {
+        files[":workspace_roots"] = serde_json::json!({ ".": "read" });
+    }
+    let off: serde_json::Map<String, serde_json::Value> = servers.as_object().into_iter().flatten()
+        .map(|(name, _)| (name.clone(), serde_json::json!({ "enabled": false })))
+        .collect();
+    serde_json::json!({
+        "default_permissions": CODEX_REPLY_PROFILE,
+        format!("permissions.{CODEX_REPLY_PROFILE}"): { "filesystem": files, "network": { "enabled": false } },
+        "mcp_servers": off,
+        "features.apps": false,
+        "features.plugins": false,
+        "features.memories": false,
+        "features.shell_tool": !cfg!(windows),
+        "features.view_image": !cfg!(windows),
+        "shell_environment_policy.set.GIT_CONFIG_GLOBAL": if cfg!(windows) { "NUL" } else { "/dev/null" },
+    })
 }
 
 fn codex_setup_changes(cmd: &std::process::Command, bin: &std::path::Path, dir: &str) -> Vec<Option<std::time::SystemTime>> {

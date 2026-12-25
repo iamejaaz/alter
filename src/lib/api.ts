@@ -30,7 +30,7 @@ const chatIdentity = () => {
   return ALTER_IDENTITY + BROWSER_NOTE + (media ? ` Save screenshots, images, videos and downloads with absolute paths inside ${media}, and mention each saved file's full path in your reply so Alter can show it.` : "");
 };
 async function localContext(mode: string | null, room: string | undefined, role: "codex" | "claude") {
-  if (mode === "chat") return { identity: ALTER_IDENTITY + " Answer from this conversation only. Do not use tools or inspect the workspace.", mcp: null };
+  if (mode === "chat" || mode === "reply") return { identity: ALTER_IDENTITY + " Answer from this conversation only. Do not use tools or inspect the workspace.", mcp: null };
   if (role === "codex" && mode === "plan") {
     return { identity: ALTER_IDENTITY + " Inspect relevant files read-only if needed. Return a plan and wait for approval. Do not make changes or take external actions.", mcp: null };
   }
