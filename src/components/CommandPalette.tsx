@@ -114,38 +114,42 @@ export default function CommandPalette({ commands, onClose, chatsOnly, chats, fi
           placeholder={chatsOnly ? "Search chats…" : "Search chats, models, actions…"}
           className="w-full shrink-0 border-b border-[var(--bd-soft)] bg-transparent px-4 py-3 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none"
         />
-        <div ref={listRef} id="palette-list" role="listbox" aria-label="Results" className={`min-h-0 overflow-y-auto overscroll-contain py-1 ${chatsOnly ? "h-80" : "max-h-80"}`}>
-          {filtered.length === 0 && (
-            <p className="px-4 py-6 text-center text-sm text-[var(--txt-faint)]">{searching ? "Searching messages…" : "No matches."}</p>
-          )}
-          {filtered.map((c, i) => {
-            const header = c.section !== lastSection ? c.section : null;
-            lastSection = c.section;
-            return (
-              <div key={c.id} role="presentation">
-                {header && (
-                  <p role="presentation" className="px-4 pb-1 pt-2 text-xs font-medium text-[var(--txt-faint)]">
-                    {header}
-                  </p>
-                )}
-                <button
-                  id={`palette-${i}`}
-                  role="option"
-                  aria-selected={i === idx}
-                  data-active={i === idx}
-                  onFocus={() => setIdx(i)}
-                  onMouseMove={() => setIdx(i)}
-                  onClick={() => run(c)}
-                  className={`flex w-full items-center justify-between gap-3 px-4 py-2 text-left text-sm transition-colors ${
-                    i === idx ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)]"
-                  }`}
-                >
-                  <span className="truncate">{c.label}</span>
-                  {c.hint && <span className={`max-w-[45%] shrink-0 truncate text-[0.8125rem] ${i === idx ? "text-[var(--selected-dim)]" : "text-[var(--txt-faint)]"}`}>{c.hint}</span>}
-                </button>
-              </div>
-            );
-          })}
+        <div ref={listRef} className={`min-h-0 overflow-y-auto overscroll-contain py-1 ${chatsOnly ? "h-80" : "max-h-80"}`}>
+          <div role="status">
+            {filtered.length === 0 && (
+              <p className="px-4 py-6 text-center text-sm text-[var(--txt-faint)]">{searching ? "Searching messages…" : "No matches."}</p>
+            )}
+          </div>
+          <div id="palette-list" role="listbox" aria-label="Results">
+            {filtered.map((c, i) => {
+              const header = c.section !== lastSection ? c.section : null;
+              lastSection = c.section;
+              return (
+                <div key={c.id} role="presentation">
+                  {header && (
+                    <p role="presentation" className="px-4 pb-1 pt-2 text-xs font-medium text-[var(--txt-faint)]">
+                      {header}
+                    </p>
+                  )}
+                  <button
+                    id={`palette-${i}`}
+                    role="option"
+                    aria-selected={i === idx}
+                    data-active={i === idx}
+                    onFocus={() => setIdx(i)}
+                    onMouseMove={() => setIdx(i)}
+                    onClick={() => run(c)}
+                    className={`flex w-full items-center justify-between gap-3 px-4 py-2 text-left text-sm transition-colors ${
+                      i === idx ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)]"
+                    }`}
+                  >
+                    <span className="truncate">{c.label}</span>
+                    {c.hint && <span className={`max-w-[45%] shrink-0 truncate text-[0.8125rem] ${i === idx ? "text-[var(--selected-dim)]" : "text-[var(--txt-faint)]"}`}>{c.hint}</span>}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-4 gap-y-1 border-t border-[var(--bd-soft)] px-4 py-2 text-xs text-[var(--txt-dim)]">
           <span>↑ ↓ Navigate</span><span>↵ Open</span><span>Esc Close</span>
