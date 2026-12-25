@@ -3349,7 +3349,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         setFolder(dir);
         localStorage.setItem("alter.folder", dir);
         if (active && convErrors[active.id] === FOLDER_GONE) setConvError(active.id, null);
+        const old = folderGone.gone && active && !active.worktree ? active.folder : undefined;
         if (active) updateConversation(active.id, (c) => ({ ...c, folder: dir, worktree: undefined, claudeSessionId: c.folder === dir && !c.worktree ? c.claudeSessionId : undefined }));
+        const usesOld = (c: Conversation) => !!old && old !== dir && c.id !== active?.id && c.folder === old && !c.worktree && !abortsRef.current[c.id];
+        const others = conversations.filter(usesOld).length;
+        if (others && await confirmDialog(`${others === 1 ? "1 other chat uses" : `${others} other chats use`} the missing folder ${old}. Use ${dir} there too?\n\nCancel changes only this chat.`, { confirmLabel: "Use for all" }))
+          setConversations(chats => chats.map(c => usesOld(c) ? { ...c, folder: dir, claudeSessionId: undefined } : c));
       }
     } catch {
       setError("Folder picker is only available in the desktop app (npm run dev).");

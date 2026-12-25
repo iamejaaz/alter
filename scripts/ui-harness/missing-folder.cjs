@@ -38,6 +38,7 @@ const providers = {
           LS["alter.settings"] = JSON.stringify(settings);
           localStorage.setItem("alter.settings", LS["alter.settings"]);
           Object.assign(window.__HARNESS_CHATS__[0], { folder: ${JSON.stringify(old)}, connectionId: ${JSON.stringify(provider.id)}, model: undefined });
+          window.__HARNESS_CHATS__[1].folder = ${JSON.stringify(old)};
           const entry = event => [10, JSON.stringify(event)];
           const twice = turn => [turn, turn];
           window.__HARNESS_REPLAY__ = {
@@ -71,6 +72,18 @@ const providers = {
       }
 
       await page.getByRole("button", { name: "Choose folder" }).click();
+      await page.getByText("1 other chat uses the missing folder", { exact: false }).waitFor();
+      if (shots) await page.screenshot({ path: `${shots}/folder-other-chats-${name}.png` });
+      await page.getByRole("button", { name: name === "codex" ? "Cancel" : "Use for all" }).click();
+      await notice.waitFor({ state: "hidden" });
+      await page.getByText("Weekly report draft", { exact: true }).first().click();
+      await page.getByText("Here is a first draft:").waitFor();
+      if (name === "codex") await notice.waitFor();
+      else {
+        await page.waitForTimeout(500);
+        assert.equal(await notice.count(), 0);
+      }
+      await page.getByText("Fix the login redirect", { exact: true }).first().click();
       await notice.waitFor({ state: "hidden" });
       await box.press("Enter");
       await page.waitForFunction(() => window.requests.length === 1);
