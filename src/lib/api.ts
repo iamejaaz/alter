@@ -1537,7 +1537,7 @@ export async function claudeCodeChat(
         onUntrusted?.();
         return;
       }
-      const copyFailed = ev.type === "result" && ev.is_error && sid?.startsWith("fork:");
+      const copyFailed = ev.type === "result" && ev.is_error && (fork || !!rewind || !!sid?.startsWith("fork:"));
       if (ev.session_id && ev.session_id !== sid && !copyFailed) {
         sid = ev.session_id;
         onSession?.(sid!);

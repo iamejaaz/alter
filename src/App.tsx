@@ -293,7 +293,7 @@ const readsInside = (tool: string, input: Record<string, unknown>, folder: strin
 };
 
 const noMessages: Message[] = [];
-const codexSkills = (s: Settings) => isCodexUrl(s.baseUrl) && ["auto", "ask"].includes(s.mode ?? "auto");
+const codexSkills = (s: Settings) => isCodexUrl(s.baseUrl) && ["auto", "edits", "ask"].includes(s.mode ?? "auto");
 
 const canSteer = (q: NonNullable<Conversation["queue"]>[number]) =>
   !q.autoFixPr && !q.after && !q.expand && !q.display && !q.mode && !q.attachments?.some(a => a.kind === "image");
@@ -736,7 +736,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const runningTasks = tasks.filter(task => task.status === "running").length;
   const cwd = active ? active.folder || null : folder;
   useEffect(() => closeProjectShells(draftKey, cwd), [draftKey, cwd]);
-  const sharedFolder = cwd && conversations.some(c => c.id !== activeId && c.folder === cwd);
+  const sharedFolder = cwd && conversations.some(c => c.id !== activeId && c.side?.of !== activeId && c.folder === cwd);
   const branchKey = useBranchPr(sharedFolder && !active?.worktree ? null : cwd, activeId, !!activeId && streamingIds.includes(activeId));
   const prKeys = (active?.prs ?? []).filter(key => !active?.prsHidden?.includes(key));
   if (branchKey && !active?.prsHidden?.includes(branchKey) && !conversations.some(c => c.prs?.includes(branchKey))) {
@@ -1570,7 +1570,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, dismissPr, (cid, pr) => {
     if (cid === activeIdRef.current && document.hasFocus()) return;
     const chat = convsRef.current.find(c => c.id === cid);
-    if (!chat?.muted) void invoke("notify", { title: chat?.title || "Alter", body: `All checks pass on ${pr.key}.` }).catch(() => {});
+    if (!chat?.muted) void notify(chat?.title || "Alter", `All checks pass on ${pr.key}.`, cid);
   });
 
   // Generate a concise chat title from the first message (like Claude Code does),
@@ -2116,7 +2116,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const parent = opts?.parentId ? conversations.find((c) => c.id === opts.parentId) : undefined;
     const useDraft = !targetId && !opts?.parentId && !opts?.routineId;
     const context = chatContext(useDraft ? undefined : destination ?? parent ?? opts?.place ?? {}, draftProjectId, activeProjectId, folder);
-    const speed = useDraft ? draftSpeed : destination?.speed;
+    const speed = useDraft ? draftSpeed : (destination ?? opts?.seed)?.speed;
     const freshConv = !convId;
     if (!convId) {
       convId = opts?.chatId ?? newId();
@@ -2286,10 +2286,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       delete streamCtlsRef.current[convId!];
     };
 
+    const notStarted = (reason: string) => {
+      const fork = destination?.fork ?? opts?.seed?.fork;
+      if (fork) updateConversation(convId!, c => ({ ...c, fork }));
+      if (!putBack) return markFailed(convId!, reason);
+      setConvError(convId!, reason);
+      const back = (original: Draft) => ({ ...edited, editAt: { ...edited.editAt!, original } });
+      if (draftKeyRef.current === convId) restoreDraft(back(liveDraftRef.current));
+      else draftsRef.current[convId!] = back(draftsRef.current[convId!] ?? edited.editAt!.original);
+    };
     lostFolder = !!workDir && !opts?.reattach && !woken && await isFolderGone(workDir);
     if (lostFolder) {
       if (opts?.hidden || opts?.onPeerReply) setConvError(convId, FOLDER_GONE);
-      markFailed(convId, FOLDER_GONE);
+      notStarted(FOLDER_GONE);
       await endStream();
       return;
     }
@@ -2305,7 +2314,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       } catch {
         const reason = "Couldn’t load the saved image. Edit this message and attach it again.";
         setConvError(convId, reason);
-        markFailed(convId, reason);
+        notStarted(reason);
         await endStream();
         return;
       }
@@ -2328,10 +2337,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         setConvInfo(convId, await checkpoints.rewind(convId, putBack));
         updateConversation(convId, c => ({ ...c, replaced: undefined }));
       } catch (e) {
-        setConvError(convId, `The files were not put back, so this message was not sent. ${String(e)}`);
-        const back = (original: Draft) => ({ ...edited, editAt: { ...edited.editAt!, original } });
-        if (draftKeyRef.current === convId) restoreDraft(back(liveDraftRef.current));
-        else draftsRef.current[convId] = back(draftsRef.current[convId] ?? edited.editAt!.original);
+        notStarted(`The files were not put back, so this message was not sent. ${String(e)}`);
         await endStream();
         return;
       }
@@ -2354,6 +2360,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       } else if (started.stop && !woken) {
         const reason = `${started.note} Turn off Undo file changes in the chat title menu to continue without it.`;
         setConvError(convId, reason);
+        if (destination?.fork) updateConversation(convId, c => ({ ...c, fork: destination.fork }));
         markFailed(convId, reason);
         await endStream();
         return;
@@ -3450,11 +3457,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         localStorage.setItem("alter.folder", dir);
         if (active && convErrors[active.id] === FOLDER_GONE) setConvError(active.id, null);
         const old = folderGone.gone && active && !active.worktree ? active.folder : undefined;
-        if (active) updateConversation(active.id, (c) => ({ ...c, folder: dir, worktree: undefined, claudeSessionId: c.folder === dir && !c.worktree ? c.claudeSessionId : undefined }));
+        if (active) updateConversation(active.id, (c) => ({ ...c, folder: dir, worktree: undefined, ...(c.folder === dir && !c.worktree ? {} : { claudeSessionId: undefined, fork: undefined }) }));
         const usesOld = (c: Conversation) => !!old && old !== dir && c.id !== active?.id && c.folder === old && !c.worktree && !abortsRef.current[c.id];
-        const others = conversations.filter(usesOld).length;
-        if (others && await confirmDialog(`${others === 1 ? "1 other chat uses" : `${others} other chats use`} the missing folder ${old}. Use ${dir} there too?\n\nCancel changes only this chat.`, { confirmLabel: "Use for all" }))
-          setConversations(chats => chats.map(c => usesOld(c) ? { ...c, folder: dir, claudeSessionId: undefined } : c));
+        const own = (c: Conversation) => c.side?.of === active?.id;
+        const others = conversations.filter(c => usesOld(c) && (!c.side || c.side.closed) && !own(c)).length;
+        const all = !!others && await confirmDialog(`${others === 1 ? "1 other chat uses" : `${others} other chats use`} the missing folder ${old}. Use ${dir} there too?\n\nCancel changes only this chat.`, { confirmLabel: "Use for all" });
+        if (conversations.some(c => usesOld(c) && (all || own(c))))
+          setConversations(chats => chats.map(c => usesOld(c) && (all || own(c)) ? { ...c, folder: dir, claudeSessionId: undefined, fork: undefined } : c));
       }
     } catch {
       setError("Folder picker is only available in the desktop app (npm run dev).");
@@ -3650,8 +3659,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const offerCleanup = (id: string, deleted: boolean) => {
     const chat = conversations.find(c => c.id === id);
-    if (!chat?.worktree || !chat.folder) return;
-    const free = (path: string) => !convsRef.current.some(c => c.id !== id && c.side?.of !== id && inFolder(c.folder, path)) && !scheduled.some(item => item.convId === id && !deleted);
+    if (!chat?.worktree || !chat.folder || storage.unreadChats().size) return;
+    const free = (path: string) => !convsRef.current.some(c => c.id !== id && !(c.side?.of === id && c.archived) && inFolder(c.folder, path)) && !scheduled.some(item => item.convId === id && !deleted);
     void offerWorktreeRemoval(chat.folder, deleted, free, () => { releaseWorktree(chat.folder!); }).then(note => { if (note) setInfo(note); });
   };
 
@@ -4099,7 +4108,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       desc: (s.description || "Skill").slice(0, 90),
       skill: true,
     })),
-    ...(claudeCodeActive || apiSkills || codexSkills(settings)
+    ...(claudeCodeActive || apiSkills || codexSkills({ ...settings, mode: chatMode })
       ? (claudeCodeActive ? claudeSkills : ownClaudeSkills)
           .filter((cs) => !builtInCommands.has(cs.name.toLowerCase()) && !commands.includes(cs.name.toLowerCase()))
           .map((cs) => ({
@@ -4219,14 +4228,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (side && !viewing) updateConversation(side.of, c => ({ ...c, unread: true }));
     updateConversation(cid, (c) => ({ ...c, lastAt: Date.now(), unread: viewing || side ? c.unread : true }));
     const conv = convsRef.current.find((c) => c.id === cid);
+    const home = side ? convsRef.current.find(c => c.id === side.of) : conv;
     const run = routines.find((r) => r.id === conv?.routineId);
-    if (viewing || conv?.muted || (run ? run.schedule?.kind === "interval" && outcome === "finished" : ms < 20000)) return;
+    if (viewing || home?.muted || (run ? run.schedule?.kind === "interval" && outcome === "finished" : ms < 20000)) return;
     const mins = Math.round(ms / 60000);
     if (outcome === "stopped") return;
     const body = outcome === "limited" ? "Usage limit reached. Check the chat for resume options."
       : outcome === "failed" ? "The task stopped. Open the chat to see what happened."
       : `Finished${mins >= 1 ? ` after ${mins} min` : ""}. Ready for you.`;
-    void notify(conv?.title || "Alter", body, cid);
+    void notify(conv?.title || "Alter", body, side?.of ?? cid);
   };
   useEffect(() => {
     const clear = () => {
@@ -5304,7 +5314,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 </button>
               </div>
             )}
-            {active && !activeStreaming && !recovering.includes(active.id) && !active.peer && !active.queue?.length && !folderGone.gone && !showBanner && !editAt &&
+            {active && !activeStreaming && !recovering.includes(active.id) && !active.peer && !active.queue?.length && !sides.length && !folderGone.gone && !showBanner && !editAt &&
               usageConnection && isClaudeCodeUrl(usageConnection.baseUrl) && localSession(active, false, !!usageConnection.alterProfile && !usageConnection.apiKey) && (
               <CompactHint key={active.id} chatId={active.id} tokens={active.lastTokens} lastAt={active.lastAt} onCompact={() => { void compactChat(); focusComposer(); }} />
             )}
@@ -5415,7 +5425,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 const m = chat.messages[at];
                 void send({ text: m.prompt ?? m.content, display: m.prompt && m.content, retry: true, quote: m.quote, attachments: m.attachments, targetConvId: chat.id, historyOverride: chat.messages.slice(0, at) });
               }} />}
-            {origin && (
+            {origin && !(active!.forkedFrom && active!.messages.some(m => m.role === "user" && (m.createdAt ?? 0) > active!.createdAt)) && (
               <button
                 onClick={() => openChat(origin.id)}
                 className="mb-2 flex w-fit items-center gap-1.5 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-1 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)]"
@@ -5728,8 +5738,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </button>
                 ) : null}
                 {available.length > 0 && !checkingAccount && <ChatPopover label="Model and reasoning" text={contextShown ? `${composerModel}, ${contextNow!.pct}% of context used` : composerModel} position="right" trigger={<>
-                  <span title={composerModel} className="max-w-[190px] truncate font-medium">{composerModel}</span>{speed && <span className="text-[var(--txt-faint)]">Fast</span>}
-                  {contextShown && <ContextPercent use={contextNow!} />}
+                  <span title={composerModel} className="min-w-[3.5rem] max-w-[190px] truncate font-medium">{composerModel}</span><span className="composer-extra flex shrink-0 items-center gap-1.5 empty:hidden">{speed && <span className="text-[var(--txt-faint)]">Fast</span>}
+                  {contextShown && <ContextPercent use={contextNow!} />}</span>
                   <Chevron />
                 </>}>
                   {() => <div className="model-options">
@@ -5873,9 +5883,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           checkpoints={active ? { chat: active.id, turns: checkpoints.turns, busy: activeStreaming, changed: () => checkpoints.load(active.id) } : undefined}
           commands={worktreeProject?.commands}
           busy={activeStreaming} routine={routine?.name} onRuns={() => routine && setRunsRoutineId(routine.id)}
-          onShip={(action, clean) => {
+          onShip={(action, clean, where) => {
+            if (active?.side) return setError("A side question can only read. Commit from the main chat.");
             if (chatMode === "plan" || chatMode === "chat") return setError("This chat cannot change files or run Git in its current mode. Switch to Ask first or Auto, then try again.");
-            void send({ text: shipPrompt(action, clean), display: shipLabel(action, clean) });
+            void send({ text: shipPrompt(action, clean, where), display: shipLabel(action, clean) });
           }}
           onPreview={settings.agentBrowser === false ? undefined : url => {
             paneDismissed.current = false;
@@ -5956,6 +5967,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             .filter(c => c.activeRun || streamingIds.includes(c.id) || recovering.includes(c.id))
             .map(c => c.connectionId ?? settings.activeConnectionId ?? ""))}
           worktrees={{
+            unread: !!storage.unreadChats().size,
             chats: conversations.map(c => ({ id: c.id, title: c.title, folder: c.folder, archived: c.archived, busy: streamingIds.includes(c.id) || !!c.activeRun })),
             onRelease: releaseWorktree,
           }}

@@ -2,7 +2,7 @@ import { useRef } from "react";
 import type { Message } from "./store";
 
 const promptsIn = (messages: Message[]) => messages
-  .filter(m => m.role === "user" && m.content && !m.hidden && !m.woke && !m.resume && !m.peer && !m.peerPrompt)
+  .filter(m => m.role === "user" && m.content && !m.prompt && !m.hidden && !m.woke && !m.resume && !m.peer && !m.peerPrompt)
   .map(m => m.content)
   .filter((text, i, all) => text !== all[i + 1]);
 

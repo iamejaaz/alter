@@ -552,6 +552,12 @@ textarea.composer-text {
   container-type: inline-size;
 }
 
+@container (max-width: 440px) {
+  .composer-extra {
+    display: none;
+  }
+}
+
 .chat-flow {
   max-width: var(--chat-width);
   padding: var(--space-5);

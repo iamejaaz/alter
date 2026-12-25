@@ -22,7 +22,7 @@ function written(messages: Message[]) {
 
 export function sideOf(chat: Conversation) {
   return {
-    seed: { archived: true, worktree: chat.worktree, side: { of: chat.id }, fork: { ...session(chat), from: chat.id } } satisfies Partial<Conversation>,
+    seed: { archived: true, speed: chat.speed, worktree: chat.worktree, side: { of: chat.id }, fork: { ...session(chat), from: chat.id } } satisfies Partial<Conversation>,
     messages: written(chat.messages).map(m => m.output || m.thought || m.undo ? { ...m, output: undefined, thought: undefined, undo: undefined } : m),
   };
 }
