@@ -889,10 +889,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const folderProject = cwd && projects.find(project => project.folder === cwd);
   const folderInSidebar = !hideSidebar && sidebarShowsFolder(active, projects, activeProjectId, cwd);
   const activeStreaming = !!activeId && streamingIds.includes(activeId);
+  const chatMode = active?.mode ?? settings.mode ?? "auto";
   const folderGone = useFolderGone(cwd, activeStreaming);
   const liveRun = activeId ? liveRuns.current[activeId] : undefined;
   const canFollowUp = liveRun && liveRun.connection === settings.activeConnectionId &&
-    liveRun.model === settings.model && liveRun.mode === (settings.mode ?? "auto") &&
+    liveRun.model === settings.model && liveRun.mode === chatMode &&
     !attachments.length && !editAt && !active?.queue?.some(q => !q.autoFixPr) && !active?.peer;
   const renderItems = useMemo(() => active ? groupMessages(active.messages, activeStreaming) : [], [active?.messages, activeStreaming]);
   const latestStart = Math.max(0, renderItems.length - historyPageSize);
@@ -1307,6 +1308,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         connectionId: conn?.id ?? settings.activeConnectionId,
         model: conn && isClaudeCodeUrl(conn.baseUrl) && model_ ? model_ : conn?.model ?? settings.model,
         effort: settings.effort,
+        mode: settings.mode,
         projectId: activeProjectId ?? draftProjectId ?? undefined, folder: folder ?? undefined,
       },
       ...prev,
@@ -1739,9 +1741,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!convId) return settings;
     const conv = conversations.find((c) => c.id === convId);
     const conn = (settings.connections ?? []).find((c) => c.id === conv?.connectionId);
-    if (!conv || !conn) return settings;
+    if (!conv) return settings;
+    const mode = conv.mode ?? settings.mode;
+    if (!conn) return { ...settings, mode };
     return {
       ...settings,
+      mode,
       activeConnectionId: conn.id,
       baseUrl: conn.baseUrl,
       apiKey: conn.apiKey,
@@ -1782,8 +1787,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const checkingSchedule = useRef(new Set<string>());
-  const modeRef = useRef<Mode>("auto");
-  modeRef.current = settings.mode ?? "auto";
   const send = async (opts?: {
     text?: string;
     retry?: boolean;
@@ -2047,6 +2050,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         connectionId: settings.activeConnectionId,
         model: settings.model,
         effort: settings.effort,
+        mode: selected.mode,
         ...context,
         routineId: opts?.routineId,
         parentId: opts?.parentId,
@@ -2111,7 +2115,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (freshConv && !opts?.title) void generateTitle(convId, titleText, settings.activeConnectionId);
 
     const mode = settings.mode ?? "auto";
-    const liveMode = () => mode === "auto" && !opts?.routineId && modeRef.current !== "auto" ? "ask" : mode;
+    const liveMode = () => mode === "auto" && !opts?.routineId && (convsRef.current.find(c => c.id === convId)?.mode ?? "auto") !== "auto" ? "ask" : mode;
     const unattended = !!opts?.background && !!opts.routineId && mode === "auto";
     // Gemini reasoning models require a proprietary "thought_signature" round-trip that
     // the OpenAI tool format can't carry, so they error on multi-turn tool use.
@@ -3088,6 +3092,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         connectionId: settings.activeConnectionId,
         model: settings.model,
         effort: settings.effort,
+        mode: settings.mode,
         projectId: activeProjectId ?? draftProjectId ?? undefined, folder: folder ?? undefined,
       };
       setConversations((prev) => [conv, ...prev]);
@@ -3103,7 +3108,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const firedRef = useRef<Set<string>>(new Set());
-  const resumePaused = (item: Scheduled) => !!item.resume && item.resume.mode !== (settings.mode ?? "auto");
+  const resumePaused = (item: Scheduled) => !!item.resume && item.resume.mode !== (settingsFor(item.convId).mode ?? "auto");
   const validResume = (item: Scheduled) => {
     const info = item.resume;
     if (!info) return true;
@@ -3297,7 +3302,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const projectId = active ? sidebarProject(active, projects)?.id ?? active.projectId : draftProjectId ?? activeProjectId ?? undefined;
       const task: Conversation = {
         id, title: branch, createdAt: Date.now(), messages: [], projectId,
-        connectionId: settings.activeConnectionId, model: settings.model, effort: settings.effort,
+        connectionId: settings.activeConnectionId, model: settings.model, effort: settings.effort, mode: chatMode,
         folder: path, worktree: { source: active?.worktree?.source ?? cwd, branch },
       };
       setConversations(chats => [task, ...chats]);
@@ -3645,10 +3650,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   };
   const applyMode = (mode: NonNullable<Settings["mode"]>) => {
+    if (active) {
+      updateConversation(active.id, c => ({ ...c, mode }));
+      if (mode === "ask") forgetAllowed(active.id);
+      return;
+    }
     const s = { ...settings, mode };
     setSettings(s);
     storage.saveSettings(s);
-    if (mode === "ask") forgetAllowed();
   };
   // For Claude Code mode: change the model on the active connection (respawns warm on next send).
   const setClaudeModel = (model: string) => {
@@ -3726,7 +3735,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const claudeCodeActive = isClaudeCodeUrl(settings.baseUrl);
   const [claudeSkills, setClaudeSkills] = useState<{ name: string; description: string; project?: boolean }[]>([]);
   const ownClaudeSkills = claudeSkills.filter((s) => !s.project);
-  const apiSkills = !isLocalAgentUrl(settings.baseUrl) && !/generativelanguage\.googleapis\.com/i.test(settings.baseUrl) && ["auto", "ask"].includes(settings.mode ?? "auto");
+  const apiSkills = !isLocalAgentUrl(settings.baseUrl) && !/generativelanguage\.googleapis\.com/i.test(settings.baseUrl) && ["auto", "ask"].includes(chatMode);
   const [skillsRev, setSkillsRev] = useState(0);
   useEffect(() => {
     invoke<typeof claudeSkills>("list_claude_skills", { cwd })
@@ -3949,7 +3958,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const id = newId();
       sideDrafts.current.set(id, text.slice(0, 40));
       setConversations((prev) => [
-        { id, title: text.slice(0, 40), messages: [], createdAt: Date.now(), connectionId: settings.activeConnectionId, model: settings.model, effort: settings.effort, ...chatContext(active ?? undefined, draftProjectId, activeProjectId, folder) },
+        { id, title: text.slice(0, 40), messages: [], createdAt: Date.now(), connectionId: settings.activeConnectionId, model: settings.model, effort: settings.effort, mode: chatMode, ...chatContext(active ?? undefined, draftProjectId, activeProjectId, folder) },
         ...prev,
       ]);
       draftsRef.current[id] = { input: "", attachments: [], quote: text };
@@ -3976,7 +3985,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setPeerIdx(0);
     const peer = { pid: p.pid, routeId: p.routeId, name: p.name };
     const current = activeId && view === "chat" ? conversations.find((c) => c.id === activeId) : undefined;
-    const pin = { connectionId: settings.activeConnectionId, model: settings.model, effort: settings.effort };
+    const pin = { connectionId: settings.activeConnectionId, model: settings.model, effort: settings.effort, mode: chatMode };
     if (current?.messages.length) {
       cancelAutoReply(current.id);
       return updateConversation(current.id, (c) => ({ ...c, ...(!c.connectionId ? pin : {}), peer }));
@@ -5438,15 +5447,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </>}
                 </ChatPopover>
                 <SelectField variant="composer" className="max-w-[220px] shrink-0"
-                  value={settings.mode ?? "auto"}
+                  value={chatMode}
                   onChange={(v) => applyMode(v as NonNullable<Settings["mode"]>)}
                   options={[
                     { value: "auto", label: "Auto", description: "Runs tools without asking" },
                     { value: "ask", label: "Ask first", description: "Asks before changes and commands" },
-                    ...(settings.mode === "plan" ? [{ value: "plan", label: "Plan" }] : []),
+                    ...(chatMode === "plan" ? [{ value: "plan", label: "Plan" }] : []),
                     { value: "chat", label: "Chat only", description: "No files, commands or web" },
                   ]}
-                  note="Applies to all chats"
+                  note={active ? "For this chat only" : "Also the default for new chats"}
                   title="How Alter uses tools / permissions"
                 />
 

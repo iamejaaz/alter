@@ -267,7 +267,7 @@ Each of these comes from a bug that already happened.
 - Don't put large data in local storage; it caps at about 5 MB.
 
 **Permissions**
-- Auto mode acts like Claude Code: commands, edits and writes run without asking, except what the `RISKY` list in `tools.ts` matches. "Always allow" persists in `alter.localAllowed`, never covers a `RISKY` command, and is cleared when the mode changes to Ask first.
+- Auto mode acts like Claude Code: commands, edits and writes run without asking, except what the `RISKY` list in `tools.ts` matches. "Always allow" persists in `alter.localAllowed`, never covers a `RISKY` command, and is cleared for a chat when its mode changes to Ask first. The mode lives in `Conversation.mode`; `Settings.mode` is only the default for new chats. Read it through `settingsFor`.
 - The extension never holds API keys. It sends a connection id and the bridge looks up the key.
 
 **UI**

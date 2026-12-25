@@ -74,6 +74,7 @@ export interface Conversation {
   connectionId?: string; // which connection this chat uses (per-chat, not global)
   model?: string; // resolved model for this chat (e.g. Claude Code sub-model)
   effort?: Effort;
+  mode?: Mode;
   pinned?: boolean;
   snoozedUntil?: number;
   archived?: boolean;
@@ -534,7 +535,10 @@ export const storage = {
   saveSettings: (s: Settings) => save("alter.settings", s),
   loadAppSignins: () => load<Record<string, AppSignin>>("alter.appSignins", {}),
   saveAppSignins: (s: Record<string, AppSignin>) => save("alter.appSignins", s),
-  loadConversations: () => fileChats,
+  loadConversations: () => {
+    const mode = load<Settings>("alter.settings", DEFAULT_SETTINGS).mode ?? "auto";
+    return fileChats.map((c) => c.mode ? c : { ...c, mode });
+  },
   saveConversations: saveChatsFile,
   retryChatSave: flushChats,
   async saveBeforeRestart() {

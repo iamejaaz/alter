@@ -27,11 +27,10 @@ const scenarios = {
       await page.keyboard.press("Meta+n");
       await box.fill("/chat");
       await box.press("Enter");
-      await page.waitForTimeout(1500);
-      const count = await evaluate(() => calls.length);
+      await until(() => calls.length === 6);
       await page.getByText("Fix the login redirect", { exact: true }).first().click();
-      await page.getByRole("button", { name: /Allow once/ }).click();
-      await until(n => calls.length === n, count + 1);
+      await page.getByText("Finished.", { exact: true }).waitFor();
+      assert.equal(await page.getByRole("button", { name: /Allow once/ }).count(), 0);
       assert.ok(await evaluate(() => !JSON.stringify(bodies).includes("disabled in")));
     },
   },

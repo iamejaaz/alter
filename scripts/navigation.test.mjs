@@ -130,7 +130,7 @@ test("late bridge messages wake each side once per sequence within a bounded exc
   const queued = startBridgeRound(round, 20);
   assert.equal(queued.since, 20);
   assert.equal(bridgeFollowUp(pair, queued, [null, 6]).targetConvId, chats[0].id);
-  assert.equal(bridgePair(chats, { ...settings, mode: "plan" }, room), undefined);
+  assert.equal(bridgePair(chats.map(c => ({ ...c, mode: "plan" })), settings, room), undefined);
   assert.equal(bridgePair(chats.slice(1), settings, room), undefined);
   assert.equal(bridgePair([{...chats[0], connectionId: "api"}, chats[1]], settings, room), undefined);
   assert.equal(bridgePair([{...chats[0], queue: [{ text: "waiting" }]}, chats[1]], settings, room), undefined);

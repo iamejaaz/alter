@@ -1284,8 +1284,8 @@ const keepAllowed = () => {
   } catch {}
 };
 
-export function forgetAllowed() {
-  localAllowed.clear();
+export function forgetAllowed(convId: string) {
+  localAllowed.delete(convId);
   keepAllowed();
 }
 

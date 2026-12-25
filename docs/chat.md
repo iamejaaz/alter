@@ -58,7 +58,7 @@ Use **Cmd F** to find text in the current chat. Enter moves forward, Shift Enter
 
 ## Modes
 
-The mode menu sits beside the attachment button below the message field. It is a global setting and applies to the next turn of any chat. On an API connection, choosing any other mode while an Auto turn runs makes that turn ask first from its next step, so the next command waits until you approve it. This covers every running Auto turn, also in other chats. Any other change waits for the next turn. A routine keeps its own mode.
+The mode menu sits beside the attachment button below the message field. Each chat keeps its own mode, also after a restart, so one chat can be on Auto while another asks first. A change applies from that chat's next turn and leaves other chats alone. In a new chat, before its first message, the menu also sets the default for later new chats. Handoffs, side chats and worktree chats start with the mode of the chat they came from. Chats from before this setting keep the mode that was in use. On an API connection, choosing any other mode while an Auto turn runs makes that turn ask first from its next step, so the next command waits until you approve it. Any other change waits for the next turn. A routine keeps its own mode.
 
 | Mode | HTTP connections | Claude Code | Codex |
 | --- | --- | --- | --- |
@@ -69,7 +69,7 @@ The mode menu sits beside the attachment button below the message field. It is a
 
 The composer offers Auto, Ask first and Chat only. Choose Plan from the command palette or type `/plan` for a planning session. Plan stays visible while selected. Codex uses a read-only sandbox for both modes. Plan asks it to inspect relevant files and suggest steps. Chat only asks it to answer from the conversation. Both omit Alter’s browser and connector servers for Codex.
 
-Slash commands `/auto`, `/ask`, `/plan`, `/chat` switch the mode.
+Slash commands `/auto`, `/ask`, `/plan`, `/chat` switch the mode of the open chat, or the default when no chat is open.
 
 The first time a Claude Code chat uses a folder that has its own `.claude/settings.json`, `.claude/settings.local.json` or `.mcp.json`, Alter asks whether to trust that folder. Until you choose **Trust folder**, chats there use only your own Claude Code settings, so the folder's hooks, permission rules and MCP servers stay off in every mode. If you choose **Not now**, the chat says that the folder's settings are off. Select **Trust folder** there to be asked again. The slash menu marks that folder's skills as off until then. Trusted folders are remembered. Trust covers subfolders and the worktrees Alter creates from that folder.
 
@@ -80,7 +80,7 @@ In Ask first mode a Claude Code or Codex turn pauses and shows a card above the 
 - **Permission card:** the tool and its input (a file edit shows a red and green diff with long unchanged parts folded, and a new or deleted file is named as such), with Allow once, rule buttons the CLI suggested (for the rest of the session), and Deny. A line above the buttons says what **Always allow** covers. Deny ends that action with a message to the model. **⌘⇧↩** allows once and **⌘⇧⌫** denies the first card (Ctrl on Windows and Linux). Commands that delete files and force pushes need a click. A force push has no **Always allow**. A plan is shown formatted. Its buttons stay in view while you scroll: Start, **Ask for changes** to send notes back, and Reject.
 - **Question card:** one question at a time, with the options the model offered and a free text box. You can also type the answer to a single question in the message box. With more than one question, nothing is sent until you select **Send answers**. Skip skips only that question. Skipping all answers nothing and the model continues. The question and your answer stay in the chat’s steps.
 
-HTTP models (OpenRouter, DeepSeek and the rest) use the same inline cards above the composer for file writes, and in Ask first for every tool except reading, listing and searching inside the chat folder. A link that leads out of the folder shows a card. **Always allow in this chat** stops asking for that tool in that chat, also after a restart, until you switch the mode to Ask first again. Risky commands still ask every time and their card has no Always allow. A chat waiting on a card shows as unread and sends a notification when you are looking elsewhere.
+HTTP models (OpenRouter, DeepSeek and the rest) use the same inline cards above the composer for file writes, and in Ask first for every tool except reading, listing and searching inside the chat folder. A link that leads out of the folder shows a card. **Always allow in this chat** stops asking for that tool in that chat, also after a restart, until you switch that chat to Ask first again. Risky commands still ask every time and their card has no Always allow. A chat waiting on a card shows as unread and sends a notification when you are looking elsewhere.
 
 Cards appear in any mode when the model asks a question. In Chat only mode Alter omits its browser and connector servers for both local agents. Claude Code starts with built-in tools disabled. Codex retains its read-only sandbox.
 
