@@ -3695,8 +3695,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         { role: "user", content: SUMMARY_PROMPT + " Do not call tools." }];
       let text = "";
       let cut = false;
-      try {
-        for (let part = 0; request.length > 1 && part < 4; part++) {
+      let retried = false;
+      for (let part = 0; request.length > 1 && part < 4; part++) {
+        try {
           const r = await streamChat(chat, text ? [...request, { role: "assistant", content: text }, { role: "user", content: CONTINUE_PROMPT }] : request, () => {}, new AbortController().signal, tools, `${conv.id}-summary`);
           if (r.toolCalls.length && tools) {
             tools = false;
@@ -3705,9 +3706,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           text += r.content;
           cut = r.finishReason === "length";
           if (!cut || !r.content) break;
+        } catch (e) {
+          if (tooLong.test(String(e))) factsRoom = textSize(request) / 8;
+          else if (!retried && isRetryable(String(e))) {
+            retried = true;
+            part--;
+            await new Promise(resolve => setTimeout(resolve, 3000));
+            continue;
+          }
+          break;
         }
-      } catch (e) {
-        if (tooLong.test(String(e))) factsRoom = textSize(request) / 8;
       }
       text = wholeLines(text, cut);
       if (text) return { text, factsRoom };
