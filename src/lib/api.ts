@@ -305,7 +305,7 @@ const noFacts = /^\W*(?:(?:none|nothing|no)(?: (?:new|or|changed|further|additio
 
 export const splitFacts = (summary: string) => {
   const [prose, ...rest] = summary.split(factsTitle);
-  const title = summary.match(/^#{1,6}(?=[^#\n].*exact facts)/im);
+  const title = summary.match(/^#{1,6}(?!#)(?=.*exact facts)/im);
   const level = (title ?? prose.match(/^#+(?= )/gm)?.slice(-1))?.[0].length ?? 2;
   const parts = rest.map(part => part.split(new RegExp(`^(?=#{1,${title ? level : (part.match(/^\s*(#+) /)?.[1].length ?? level + 1) - 1}} )`, "m")));
   return { prose: [prose, ...parts.flatMap(([, ...sections]) => sections)].join("").trim() || summary.trim(),
