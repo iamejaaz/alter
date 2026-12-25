@@ -208,22 +208,63 @@ const shots = process.env.ALTER_APPS_SHOTS;
       await ui.end("my-notion", terminal, true);
       await ui.see("Connected");
       assert.deepEqual((await ui.calls("app_signin_start"))[0].mcp, { "my-notion": { type: "http", url: "https://mcp.notion.com/mcp/" } });
+      await ui.button("Notion · my-notion").click();
+      await ui.page.getByLabel("Name", { exact: true }).fill("work");
+      await ui.button("Save changes").click();
+      assert.match(await ui.page.getByRole("alertdialog").innerText(), /ends the sign in/);
+      await ui.shot(`${engine.name()}-12-rename`);
+      await ui.confirm("Cancel");
+      assert.equal((await ui.connectors())[0].name, "my-notion");
+      await ui.button("Save changes").click();
+      await ui.confirm("Save");
+      await ui.button("Notion · work").waitFor();
+      await ui.see("Not connected");
+      assert.deepEqual((await ui.calls("app_signin_out")).map((c) => Object.keys(c.mcp)), [["my-notion"]]);
+      await ui.button("Connect, Notion").click();
+      await ui.confirm("Connect");
+      await ui.end("work", terminal, true);
+      await ui.see("Connected");
       await ui.button("Connect, Supabase").click();
       await ui.confirm("Connect");
       await ui.end("supabase-2", terminal, true);
       await ui.see("Connected", 1);
-      assert.deepEqual((await ui.connectors()).map((c) => c.name), ["my-notion", "Linear", "Supabase", "Supabase 2"]);
-      await ui.button("Notion · my-notion").click();
+      assert.deepEqual((await ui.connectors()).map((c) => c.name), ["work", "Linear", "Supabase", "Supabase 2"]);
+      await ui.button("Notion · work").click();
       await ui.button("Delete").click();
       await ui.confirm("Disconnect");
       await ui.button("Connect, Notion").waitFor();
-      assert.equal((await ui.calls("app_signin_out")).length, 1);
+      assert.equal((await ui.calls("app_signin_out")).length, 2);
       await ui.close();
 
       ui = await open({ connectors: [{ ...mine[0], name: "Notion" }] });
       await ui.page.evaluate(() => { window.__HARNESS_SIGNIN__.down = true; });
       await ui.settings();
       await ui.page.getByRole("status").getByText(/did not answer/).waitFor();
+      await ui.close();
+
+      const known = { "alter.appSignins": JSON.stringify({ "notion|claude|false": { app: "notion", ...terminal, state: "error", message: "", before: true } }) };
+      ui = await open({ connectors: [{ ...mine[0], name: "Notion" }], saved: known });
+      await ui.page.evaluate((l) => { window.__HARNESS_SIGNIN__.down = true; window.__HARNESS_SIGNIN__.set("notion", l, "connected"); }, terminal);
+      await ui.settings();
+      await ui.page.getByRole("status").getByText(/did not answer/).waitFor();
+      await ui.page.evaluate(() => { window.__HARNESS_SIGNIN__.down = false; });
+      await ui.button("Try again, Notion").click();
+      await ui.see("Connected");
+      assert.equal((await ui.calls("app_signin_start")).length, 0, "a working sign in is checked, not replaced");
+      await ui.close();
+
+      ui = await open({ connections: [claude, codex] });
+      await ui.page.evaluate(() => { window.__HARNESS_SIGNIN__.codex = [{ name: "linear", url: null }, { name: "notion", url: "https://mcp.notion.com/mcp" }]; });
+      await ui.settings();
+      await ui.button("Sign in, Linear, Claude Code").click();
+      await ui.confirm("Connect");
+      await ui.end("linear-2", terminal, true);
+      await ui.see("Connected");
+      await ui.button("Sign in, Notion, Codex").click();
+      await ui.confirm("Connect");
+      await ui.end("notion", codexLogin, true);
+      await ui.see("Connected", 1);
+      assert.deepEqual((await ui.connectors()).map((c) => c.name), ["Linear 2", "Notion"], "a name Codex uses for another server is not taken");
       await ui.close();
 
       for (const scheme of ["light", "dark"]) {
@@ -273,7 +314,7 @@ const shots = process.env.ALTER_APPS_SHOTS;
       }
       await browser.close();
       browser = undefined;
-      console.log(engine.name(), "app sign in, cancel, refusal, reopen, agents, own connectors, keyboard and narrow window passed");
+      console.log(engine.name(), "app sign in, cancel, refusal, reopen, agents, own connectors, rename, check again, names Codex uses, keyboard and narrow window passed");
     }
     assert.deepEqual(errors, []);
   } finally {
