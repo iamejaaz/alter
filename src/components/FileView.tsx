@@ -172,7 +172,8 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
   const type = (value: string) => {
     if (!data) return;
     const changed = value !== text;
-    setFileEdit(cwd, data.file, changed || conflict ? { text: value.replace(/\n/g, eol), version: fileEdit(cwd, data.file)?.version ?? data.version } : undefined);
+    setFileEdit(cwd, data.file, changed || conflict ? { text: value.replace(/\n/g, eol), version: fileEdit(cwd, data.file)?.version ?? data.version } : undefined,
+      () => onError("There is no room to keep these edits after a restart. Save the file before you quit Alter."));
     setEdited(changed || conflict);
   };
   const save = async () => {

@@ -8,23 +8,23 @@ const edits = new Map<string, FileEdit>((() => {
 })());
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-const store = () => {
+const store = (failed?: () => void) => {
   clearTimeout(timer);
   timer = undefined;
   try {
     if (edits.size) localStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(edits)));
     else localStorage.removeItem(storageKey);
-  } catch {}
+  } catch { failed?.(); }
 };
 window.addEventListener("pagehide", () => { if (timer) store(); });
 
 export const fileEdit = (cwd: string, file: string) => edits.get(key(cwd, file));
 
-export function setFileEdit(cwd: string, file: string, edit?: FileEdit) {
+export function setFileEdit(cwd: string, file: string, edit?: FileEdit, failed?: () => void) {
   if (edit) edits.set(key(cwd, file), edit);
   else if (!edits.delete(key(cwd, file))) return;
   if (!edit) return store();
-  timer ??= setTimeout(store, 400);
+  timer ??= setTimeout(() => store(failed), 400);
 }
 
 export const editedFiles = (cwd: string) => [...edits.keys()].filter(k => k.startsWith(cwd + "\n")).map(k => k.slice(cwd.length + 1));
