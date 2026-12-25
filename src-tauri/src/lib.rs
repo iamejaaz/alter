@@ -1494,7 +1494,7 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
             if v["state"] == "OPEN" {
                 if let Ok(t) = run_within(Command::new("gh")
                     .args([
-                        "api", "graphql", "-F", &format!("o={owner}"), "-F", &format!("r={name}"),
+                        "api", "graphql", "-f", &format!("o={owner}"), "-f", &format!("r={name}"),
                         "-F", &format!("n={num}"), "-f",
                         "query=query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ pullRequest(number:$n){
                           comments(last:100){nodes{id updatedAt viewerDidAuthor authorAssociation}}
