@@ -23,15 +23,15 @@ function written(messages: Message[]) {
 export function sideOf(chat: Conversation) {
   return {
     seed: { archived: true, worktree: chat.worktree, side: { of: chat.id }, fork: { ...session(chat), from: chat.id } } satisfies Partial<Conversation>,
-    messages: written(chat.messages).map(m => m.output || m.thought ? { ...m, output: undefined, thought: undefined } : m),
+    messages: written(chat.messages).map(m => m.output || m.thought || m.undo ? { ...m, output: undefined, thought: undefined, undo: undefined } : m),
   };
 }
 
 export function forkAt(chat: Conversation, index: number, id: string): Conversation {
   const whole = index === chat.messages.length - 1;
   return {
-    id, title: `${chat.title} (fork)`, titled: true, createdAt: Date.now(), messages: chat.messages.slice(0, index + 1),
-    connectionId: chat.connectionId, model: chat.model, effort: chat.effort,
+    id, title: `${chat.title} (fork)`, titled: true, createdAt: Date.now(), messages: chat.messages.slice(0, index + 1).map(m => m.undo ? { ...m, undo: undefined } : m),
+    connectionId: chat.connectionId, model: chat.model, effort: chat.effort, speed: chat.speed, mode: chat.mode,
     projectId: chat.projectId, folder: chat.folder, worktree: chat.worktree,
     forkedFrom: chat.id, fork: whole ? { ...session(chat), from: chat.id, count: chat.messages.length } : undefined,
   };

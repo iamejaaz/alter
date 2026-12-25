@@ -9,6 +9,8 @@ import PanelClose, { panelAction } from "./PanelClose";
 import { IconChevronRight, IconClose, IconPlus } from "./Icons";
 import { busyProjectShells, closeProjectShell, openProjectShell, projectShells, showProjectShell, type ProjectShell } from "../lib/projectShell";
 import { confirmDialog } from "../lib/confirm";
+import type { ProjectCommand } from "../lib/store";
+import ProjectCommands from "./ProjectCommands";
 import "@xterm/xterm/css/xterm.css";
 
 const LONGEST = 20_000;
@@ -39,7 +41,8 @@ export interface ProjectView {
   find?: boolean;
 }
 
-export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, scope, view, onView, busy, hidden, focus }: Pick<ComponentProps<typeof DiffView>, "cwd" | "scope" | "onShip"> & {
+export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, scope, view, onView, busy, hidden, focus, chat, turns, commands }: Pick<ComponentProps<typeof DiffView>, "cwd" | "scope" | "onShip" | "chat" | "turns"> & {
+  commands?: ProjectCommand[];
   onComment: (comment: { name: string; text: string; comment: string; excerpt?: string }) => void; chatKey: string; view: ProjectView; onView: (view: ProjectView) => void; busy: boolean; focus: boolean; onClose: () => void; hidden: boolean;
 }) {
   const [shells, setShells] = useState(() => projectShells(chatKey));
@@ -103,7 +106,8 @@ export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, 
         <OpenIn cwd={cwd} onError={setError} className="shrink-0 rounded-md px-1.5 py-1 hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">Open in</OpenIn>
       </div>
       {error && <p role="alert" className="px-3 py-2 text-sm text-[var(--danger)]">{error}</p>}
-      {!shell && !files && <DiffView cwd={cwd} file={view.file} scope={scope} busy={busy} picked={comment.draft.picked} onPick={comment.pick} onShip={onShip} onError={setError} onOpen={openFile} />}
+      <ProjectCommands chatKey={chatKey} cwd={cwd} commands={commands} onRun={show} />
+      {!shell && !files && <DiffView cwd={cwd} chat={chat} turns={turns} file={view.file} scope={scope} busy={busy} picked={comment.draft.picked} onPick={comment.pick} onShip={onShip} onError={setError} onOpen={openFile} />}
       {filesUsed && <FileView cwd={cwd} target={view.target} hidden={hidden || !files} busy={busy} find={!!view.find} onFind={() => onView({ ...view, find: undefined })} picked={comment.draft.picked} onPick={comment.pick} onError={setError} onOpen={openFile} />}
       {!shell && <CommentBar {...comment} onAdd={({ place, code }, text) => onComment({
         name: place, comment: text, text: code.slice(0, LONGEST) + (text && `\n\nComment: ${text}`),

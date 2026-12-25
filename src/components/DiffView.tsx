@@ -4,22 +4,29 @@ import ActionMenu from "./ActionMenu";
 import CodeView from "./CodeView";
 import OpenIn from "./OpenIn";
 import { panelAction } from "./PanelClose";
+import { RepoField, SourceField, type Source } from "./ChangeSource";
+import type { Turn } from "./Checkpoints";
 import { Chevron, IconChevronRight, IconExternal, IconEye, IconReload } from "./Icons";
 import type { PickedCode } from "./CommentBar";
 import { baseName, folderName, type FileRef } from "../lib/fileRef";
 import { patchLines, patchPlace } from "../lib/patch";
+import { repoOf, type RepoGroup } from "../lib/repoGroups";
 import { shipLabel, type Ship } from "../lib/shipPrompt";
 
 interface Changes {
   files: string[];
   file: string | null;
   patch: string;
+  repos?: RepoGroup[];
+  cut?: boolean;
 }
 
 interface Props {
   cwd: string;
   file?: string;
   scope?: string[];
+  chat?: string;
+  turns?: Turn[];
   busy: boolean;
   picked?: PickedCode;
   onPick: (picked: PickedCode, focus: boolean) => void;
@@ -33,8 +40,8 @@ const PAGE = 200;
 const spaceKey = "alter.hideWhitespace";
 const menu = "relative h-8 shrink-0 rounded-lg pl-2 pr-5 text-[0.8125rem] font-medium text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:bg-[var(--panel-2)]";
 
-function FileChanges({ cwd, file, folded, onFold, hideSpace, stamp, scroller, queue, picked, onPick, onOpen, onError }: Pick<Props, "cwd" | "picked" | "onPick" | "onOpen" | "onError"> & {
-  file: string; folded: boolean; onFold: () => void; hideSpace: boolean; stamp: number; scroller: RefObject<HTMLDivElement>; queue: { current: Promise<unknown> };
+function FileChanges({ cwd, file, source, folded, onFold, hideSpace, stamp, scroller, queue, picked, onPick, onOpen, onError }: Pick<Props, "cwd" | "picked" | "onPick" | "onOpen" | "onError"> & {
+  file: string; source?: Source; folded: boolean; onFold: () => void; hideSpace: boolean; stamp: number; scroller: RefObject<HTMLDivElement>; queue: { current: Promise<unknown> };
 }) {
   const root = useRef<HTMLElement>(null);
   const [near, setNear] = useState(false);
@@ -53,7 +60,7 @@ function FileChanges({ cwd, file, folded, onFold, hideSpace, stamp, scroller, qu
     let closed = false;
     queue.current = queue.current.then(async () => {
       if (closed) return;
-      const [next, failed] = await invoke<Changes>("project_diff", { cwd, file, scope: [file], hideSpace }).then(
+      const [next, failed] = await invoke<Changes>("project_diff", { cwd, file, scope: [file], source, hideSpace }).then(
         result => [result.file === file ? result.patch : "", result.file === file ? "" : "No changes left in this file"], e => ["", String(e)]);
       if (closed) return;
       setPatch(next);
@@ -97,12 +104,18 @@ function FileChanges({ cwd, file, folded, onFold, hideSpace, stamp, scroller, qu
   );
 }
 
-export default function DiffView({ cwd, file, scope, busy, picked, onPick, onOpen, onShip, onError }: Props) {
-  const [files, setFiles] = useState<string[]>();
+export default function DiffView({ cwd, file, scope: edited, chat, turns = [], busy, picked, onPick, onOpen, onShip, onError }: Props) {
+  const [source, setSource] = useState<Source>();
+  const [repo, setRepo] = useState<string>();
+  const [groups, setGroups] = useState<RepoGroup[]>([]);
+  const [cut, setCut] = useState(false);
+  const [all, setFiles] = useState<string[]>();
   const [error, setError] = useState("");
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const [most, setMost] = useState(PAGE);
   const [stamp, setStamp] = useState(0);
+  const fresh = useRef(false);
+  const scope = source ? undefined : edited;
   const [hideSpace, setHideSpace] = useState(() => localStorage.getItem(spaceKey) === "1");
   const scroller = useRef<HTMLDivElement>(null);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -114,26 +127,48 @@ export default function DiffView({ cwd, file, scope, busy, picked, onPick, onOpe
   }, [busy]);
   useEffect(() => {
     let closed = false;
-    void invoke<Changes>("project_diff", { cwd, scope: scope ?? null }).then(result => {
+    void invoke<Changes>("project_diff", { cwd, scope: scope ?? null, source, fresh: fresh.current }).then(result => {
       if (closed) return;
+      fresh.current = false;
+      setGroups(result.repos ?? []);
+      setCut(!!result.cut);
       const found = scope ? result.files.filter(f => scope.includes(f)) : result.files;
       if (!started.current) {
         started.current = true;
-        if (file) setFolded(new Set(found.filter(f => f !== file)));
+        if (file && !source) setFolded(new Set(found.filter(f => f !== file)));
         else if (found.length > MANY) setFolded(new Set(found));
-        if (file) requestAnimationFrame(() => scroller.current?.querySelector(`[data-changes="${CSS.escape(file)}"]`)?.scrollIntoView());
+        if (file && !source) requestAnimationFrame(() => scroller.current?.querySelector(`[data-changes="${CSS.escape(file)}"]`)?.scrollIntoView());
       }
       setError("");
       setFiles(found);
     }, e => { if (!closed) setError(String(e)); });
     return () => { closed = true; };
-  }, [cwd, scope, stamp]);
-  const clean = !scope && !files?.length;
+  }, [cwd, scope, source, stamp]);
+  const names = groups.map(group => group.name);
+  const inRepo = (name: string) => repo === undefined || repoOf(name, names) === repo;
+  const files = repo === undefined ? all : all?.filter(inRepo);
+  const failed = groups.length > 1 ? groups.filter(group => group.error && inRepo(group.name + "/")) : [];
+  const base = groups.find(group => group.name === repo)?.base ?? (groups.length === 1 ? groups[0].base : undefined);
+  const none = !source ? "No local changes" : source.kind === "branch" ? "No changes in this branch" : "No changes in this turn";
+  const from = !source ? "" : source.kind === "branch" ? "branch" : source.id;
+  const clean = !scope && !source && !all?.length;
   const allFolded = !!files?.length && files.every(f => folded.has(f));
   return (
     <>
+      <div className="flex items-center gap-2 px-3 pt-2">
+        <SourceField chat={chat} turns={turns} value={source} base={base} onChange={next => {
+          started.current = false;
+          setRepo(undefined);
+          setFolded(new Set());
+          setMost(PAGE);
+          setError("");
+          setFiles(undefined);
+          setSource(next);
+        }} />
+        {(groups.length > 1 || repo !== undefined) && <RepoField repos={groups} value={repo} onChange={setRepo} />}
+      </div>
       <div className="flex items-center gap-1 border-b border-[var(--bd-soft)] py-2 pl-3 pr-2">
-        <p className="min-w-0 flex-1 truncate text-sm text-[var(--txt-dim)]">{error || (!files ? "Reading changes…" : !files.length ? "No local changes" : files.length === 1 ? "1 changed file" : `${files.length} changed files`)}</p>
+        <p className="min-w-0 flex-1 truncate text-sm text-[var(--txt-dim)]">{error || (!files ? "Reading changes…" : !files.length ? none : files.length === 1 ? "1 changed file" : `${files.length} changed files`)}</p>
         {!!files?.length && <ActionMenu label="View changes as" title="Fold files or hide whitespace changes" className={menu}
           options={[{ value: "fold", label: allFolded ? "Unfold all files" : "Fold all files" }, { value: "space", label: hideSpace ? "Show whitespace changes" : "Hide whitespace changes" }]}
           onPick={value => {
@@ -146,11 +181,13 @@ export default function DiffView({ cwd, file, scope, busy, picked, onPick, onOpe
           onPick={action => onShip(action as Ship, clean)}>
           {clean ? "Share" : "Commit"}<Chevron />
         </ActionMenu>}
-        <button className={panelAction} title="Refresh changes" aria-label="Refresh changes" onClick={() => setStamp(n => n + 1)}><IconReload /></button>
+        <button className={panelAction} title="Refresh changes" aria-label="Refresh changes" onClick={() => { fresh.current = true; setStamp(n => n + 1); }}><IconReload /></button>
       </div>
-      {file && files && !files.includes(file) && <p className="px-3 py-2 text-sm text-[var(--txt-dim)]">No changes left in {file}</p>}
+      {failed.length > 0 && <p className="px-3 pt-2 text-sm text-[var(--txt-dim)] [overflow-wrap:anywhere]">Could not read {failed.map(group => group.name || "this folder").join(", ")}. {failed.length === 1 ? failed[0].error : ""}</p>}
+      {cut && <p className="px-3 pt-2 text-sm text-[var(--txt-dim)]">This folder has many repositories, so some may be missing here. Attach one of them to see it.</p>}
+      {file && !source && all && !all.includes(file) && <p className="px-3 py-2 text-sm text-[var(--txt-dim)]">No changes left in {file}</p>}
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-        {(scope ? files : files?.slice(0, most))?.map(name => <FileChanges key={name} cwd={cwd} file={name} folded={folded.has(name)} hideSpace={hideSpace} stamp={stamp} scroller={scroller} queue={queue}
+        {(scope ? files : files?.slice(0, most))?.map(name => <FileChanges key={from + ":" + name} cwd={cwd} file={name} source={source} folded={folded.has(name)} hideSpace={hideSpace} stamp={stamp} scroller={scroller} queue={queue}
           onFold={() => setFolded(old => {
             const next = new Set(old);
             if (!next.delete(name)) next.add(name);

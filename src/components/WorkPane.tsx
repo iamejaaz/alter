@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps, useLayoutEffect } from "react";
+import { Fragment, useEffect, useRef, useState, type ComponentProps, useLayoutEffect } from "react";
 import { useSideWidth } from "../lib/useSideWidth";
 import { invoke } from "@tauri-apps/api/core";
 import { IconChevronRight } from "./Icons";
@@ -11,7 +11,9 @@ import ProjectPane, { type ProjectView } from "./ProjectPane";
 import { moveCommentDrafts } from "./CommentBar";
 import { editedFiles } from "../lib/fileEdits";
 import type { FileRef } from "../lib/fileRef";
-import { closeProjectShells, moveProjectShells, projectShells, showProjectShell } from "../lib/projectShell";
+import { closeProjectShells, moveProjectShells, projectShells, runInProjectShell, showProjectShell } from "../lib/projectShell";
+import { groupByRepo } from "../lib/repoGroups";
+import type { ProjectCommand } from "../lib/store";
 
 const storageKey = "alter.workPanels";
 const openProjects = new Map<string, ProjectView & { cwd: string }>();
@@ -23,6 +25,11 @@ export function openProjectFile(chatKey: string, cwd: string, target?: FileRef) 
   openProjects.set(chatKey, view);
   showProjectShell(chatKey);
   panes.get(chatKey)?.(view);
+}
+
+export function runInProject(chatKey: string, cwd: string, command: string) {
+  openProjects.set(chatKey, { cwd });
+  runInProjectShell(chatKey, cwd, command);
 }
 
 export function useWorkPanels() {
@@ -66,11 +73,12 @@ interface Props extends ComponentProps<typeof TasksPanel> {
   routine?: string;
   onRuns: () => void;
   hidden: boolean;
+  commands?: ProjectCommand[];
 }
 
 const entry = "w-full rounded-lg p-2 text-left text-[length:var(--type-ui)] leading-5 hover:bg-[var(--panel)]";
 
-export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onPreview, onShip, busy, onClose, closeProject, routine, onRuns, hidden, ...tasks }: Props) {
+export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onPreview, onShip, busy, onClose, closeProject, routine, onRuns, hidden, commands, ...tasks }: Props) {
   const [project, showProject] = useState<ProjectView | undefined>(() => {
     const saved = openProjects.get(chatKey);
     return saved?.cwd === cwd ? saved : undefined;
@@ -94,12 +102,15 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
     showProject(view);
   };
   const [files, setFiles] = useState<string[]>([]);
+  const [repos, setRepos] = useState<string[]>([]);
   useEffect(() => {
     if (!cwd || !edits?.length || project) return;
     let live = true;
     const refresh = () => {
-      void invoke<{ files: string[] }>("project_diff", { cwd, scope: edits }).then(result => {
-        if (live) setFiles((result?.files ?? []).filter(file => edits.includes(file)));
+      void invoke<{ files: string[]; repos?: { name: string }[] }>("project_diff", { cwd, scope: edits }).then(result => {
+        if (!live) return;
+        setRepos(result?.repos?.map(repo => repo.name) ?? []);
+        setFiles((result?.files ?? []).filter(file => edits.includes(file)));
       }).catch(() => { if (live) setFiles([]); });
     };
     refresh();
@@ -128,7 +139,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
     if (document.activeElement === document.body) (rows.find(row => row.dataset.project === opened.current) ?? rows[rows.length - 1])?.focus();
     opened.current = undefined;
   }, [projectOpen]);
-  if (project && cwd) return <ProjectPane focus={opened.current !== undefined} chatKey={chatKey} hidden={hidden} cwd={cwd} view={project} onView={viewProject} busy={busy} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} onShip={onShip} />;
+  if (project && cwd) return <ProjectPane focus={opened.current !== undefined} chatKey={chatKey} hidden={hidden} cwd={cwd} view={project} onView={viewProject} busy={busy} scope={project.file ? edits : undefined} chat={checkpoints?.chat} turns={checkpoints?.turns} commands={commands} onClose={() => setProject(undefined)} onComment={onComment} onShip={onShip} />;
   return (
     <aside
       ref={pane}
@@ -153,7 +164,10 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
             {(prs.keys.length > 0 || prs.hiddenCount > 0) && <PrChips {...prs} />}
             {prs.monitor.chatId && <Previews convId={prs.monitor.chatId} onOpen={onPreview} />}
             {files.length > 0 && <WorkSection label="Changed files" count={files.length}>
-              {files.map(file => <button key={file} data-project={file} className={entry + " [overflow-wrap:anywhere]"} onClick={() => setProject({ file })}>{file}</button>)}
+              {groupByRepo(files, file => file, repos).map(({ name, items }) => <Fragment key={name}>
+                {name && <p className="px-2 pt-1.5 text-xs text-[var(--txt-dim)] [overflow-wrap:anywhere]">{name}</p>}
+                {items.map(file => <button key={file} data-project={file} title={file} className={entry + " [overflow-wrap:anywhere]"} onClick={() => setProject({ file })}>{name ? file.slice(name.length + 1) : file}</button>)}
+              </Fragment>)}
             </WorkSection>}
             {checkpoints && <Checkpoints {...checkpoints} />}
             {cwd && (

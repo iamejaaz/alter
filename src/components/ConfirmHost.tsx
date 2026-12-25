@@ -18,7 +18,7 @@ export default function ConfirmHost() {
   useEffect(() => {
     if (!message) return;
     const previous = document.activeElement;
-    okRef.current?.focus();
+    (opts.keepLabel ? cancelRef : okRef).current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey) return e.stopImmediatePropagation();
       if (e.key !== "Escape" && e.key !== "Enter" && e.key !== "Tab") return;
@@ -66,7 +66,7 @@ export default function ConfirmHost() {
             onClick={() => close(false)}
             className="rounded-lg px-4 py-2 text-sm text-[var(--txt-dim)] hover:text-[var(--txt)] hover:bg-[var(--panel)] transition-colors"
           >
-            Cancel
+            {opts.keepLabel ?? "Cancel"}
           </button>
           <button
             ref={okRef}

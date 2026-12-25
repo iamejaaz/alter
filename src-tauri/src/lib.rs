@@ -422,7 +422,10 @@ mod peers;
 mod peers;
 mod updater;
 mod worktree;
+mod repos;
+mod worktree_cleanup;
 mod checkpoint;
+mod rewind;
 mod previews;
 mod plugins;
 pub mod git_guard;
@@ -2404,11 +2407,12 @@ async fn codex_chat<R: tauri::Runtime>(
     mcp: Option<serde_json::Value>,
     alter_profile: Option<bool>,
     fork: Option<bool>,
+    rewind: Option<rewind::Rewind>,
     on_chunk: tauri::ipc::Channel<String>,
 ) -> Result<bool, String> {
     let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "codex", alter_profile.unwrap_or(false), on_chunk)?;
     let on_chunk = run.clone();
-    run.execute(run_codex(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, alter_profile, fork.unwrap_or(false), on_chunk)).await
+    run.execute(run_codex(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, alter_profile, fork.unwrap_or(false), rewind, on_chunk)).await
 }
 
 async fn run_codex<R: tauri::Runtime>(
@@ -2427,6 +2431,7 @@ async fn run_codex<R: tauri::Runtime>(
     mcp: Option<serde_json::Value>,
     alter_profile: Option<bool>,
     fork: bool,
+    rewind: Option<rewind::Rewind>,
     on_chunk: std::sync::Arc<local_runs::Run>,
 ) -> Result<bool, String> {
     let _awake = awake::job();
@@ -2499,7 +2504,7 @@ async fn run_codex<R: tauri::Runtime>(
     let key = format!("{:?}", (&dir, policy, sandbox, &model, effort, &identity, &mcp, alter_profile, &token, setup, signins));
     let slot = procs.slot(&conv_id).await;
     let mut guard = slot.lock().await;
-    let reuse = !fork && guard.as_mut().is_some_and(|p| {
+    let reuse = !fork && rewind.is_none() && guard.as_mut().is_some_and(|p| {
         matches!(p.child.try_wait(), Ok(None))
             && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
             && p.codex.as_ref().is_some_and(|codex| codex.key == key && !codex.continued_elsewhere())
@@ -2584,7 +2589,23 @@ async fn run_codex<R: tauri::Runtime>(
             if let Some(m) = &model {
                 thread["model"] = serde_json::Value::String(m.clone());
             }
-            let opened = if let Some(sid) = session_id.as_deref().filter(|s| !s.is_empty()) {
+            let mut forked = None;
+            if let (Some(back), Some(sid)) = (&rewind, session_id.as_deref()) {
+                let mut fork = thread.clone();
+                fork["threadId"] = sid.into();
+                fork["lastTurnId"] = back.at.as_str().into();
+                codex_send(&mut stdin, serde_json::json!({ "id": 8, "method": "thread/fork", "params": fork })).await?;
+                forked = codex_result(&mut lines, 8, &stop).await.ok().filter(|opened| rewind::codex_ends_at(opened, &back.at));
+                if stop.stopped() {
+                    return Ok(false);
+                }
+                if forked.is_none() {
+                    input[0]["text"] = back.prompt.as_str().into();
+                }
+            }
+            let opened = if let Some(opened) = forked {
+                opened
+            } else if let Some(sid) = session_id.as_deref().filter(|s| !s.is_empty() && rewind.is_none()) {
                 let copy = sid.strip_prefix(COPY_SESSION);
                 thread["threadId"] = serde_json::Value::String(copy.unwrap_or(sid).to_string());
                 let method = if fork || copy.is_some() { "thread/fork" } else { "thread/resume" };
@@ -3793,11 +3814,12 @@ async fn claude_code<R: tauri::Runtime>(
     alter_profile: Option<bool>,
     unattended: Option<bool>,
     fork: Option<bool>,
+    rewind: Option<rewind::Rewind>,
     on_chunk: tauri::ipc::Channel<String>,
 ) -> Result<bool, String> {
     let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "claude", alter_profile.unwrap_or(false), on_chunk)?;
     let on_chunk = run.clone();
-    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or(false), unattended.unwrap_or(false), fork.unwrap_or(false), on_chunk)).await
+    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or(false), unattended.unwrap_or(false), fork.unwrap_or(false), rewind, on_chunk)).await
 }
 
 const CLAUDE_THINKING: &str = r#"{"type":"control_request","request_id":"alter-thinking","request":{"subtype":"set_max_thinking_tokens","max_thinking_tokens":null,"thinking_display":"summarized"}}"#;
@@ -3820,6 +3842,7 @@ async fn run_claude<R: tauri::Runtime>(
     alter_profile: bool,
     unattended: bool,
     fork: bool,
+    rewind: Option<rewind::Rewind>,
     on_chunk: std::sync::Arc<local_runs::Run>,
 ) -> Result<bool, String> {
     let _awake = awake::job();
@@ -3863,6 +3886,17 @@ async fn run_claude<R: tauri::Runtime>(
     let mcp_key = mcp.as_ref().map(|m| m.to_string()).unwrap_or_default();
     let api_key = api_key.map(|k| k.trim().to_string()).unwrap_or_default();
     let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
+    let (mut prompt, mut session_id, mut back_to) = (prompt, session_id, None);
+    if let Some(back) = rewind {
+        let mut command = agent_cmd(crate::local_cli::claude_bin());
+        local_cli::apply_profile(&mut command, alter_profile, &api_key)?;
+        if rewind::claude_can(command, session_id.as_deref(), &back.at).await {
+            back_to = Some(back.at);
+        } else {
+            prompt = back.prompt;
+            session_id = None;
+        }
+    }
     let slot = procs.slot(&conv_id).await;
     let mut guard = slot.lock().await;
     let signins = procs.signins(false, alter_profile);
@@ -3872,7 +3906,7 @@ async fn run_claude<R: tauri::Runtime>(
     let reuse = match guard.as_mut() {
         Some(p) => {
             let alive = matches!(p.child.try_wait(), Ok(None));
-            !fork && alive && (prompt != "/compact" || !p.woke()) && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
+            !fork && back_to.is_none() && alive && (prompt != "/compact" || !p.woke()) && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
                 && p.model == model && p.cwd == cwd && p.effort == effort && p.fast == fast && p.perm == perm && p.mcp == mcp_key && p.api_key == api_key && p.alter_profile == alter_profile
                 && p.signins == signins
                 && !(p.untrusted && trusted_now(&cwd))
@@ -3944,7 +3978,10 @@ async fn run_claude<R: tauri::Runtime>(
         // Resume prior context when respawning (model switch / returning to a chat).
         if let Some(sid) = session_id.as_ref().filter(|s| !s.is_empty()) {
             cmd.args(resume_args(sid));
-            if fork && !sid.starts_with(COPY_SESSION) {
+            if let Some(at) = &back_to {
+                cmd.args(["--resume-session-at", at]);
+            }
+            if (fork || back_to.is_some()) && !sid.starts_with(COPY_SESSION) {
                 cmd.arg("--fork-session");
             }
         }
@@ -3977,7 +4014,7 @@ async fn run_claude<R: tauri::Runtime>(
         *guard = Some(ClaudeProc {
             pid: child.id(),
             _previews: previews::Root::new(&conv_id, child.id(), &cwd),
-            session_id: session_id.clone().filter(|_| !fork),
+            session_id: session_id.clone().filter(|_| !fork && back_to.is_none()),
             model: model.clone(),
             cwd: cwd.clone(),
             effort: effort.clone(),
@@ -5761,7 +5798,16 @@ pub fn run() {
             checkpoint::checkpoint_finish,
             checkpoint::checkpoint_review,
             checkpoint::checkpoint_restore,
+            checkpoint::checkpoint_list,
+            checkpoint::checkpoint_plan,
+            checkpoint::checkpoint_rewind,
+            checkpoint::checkpoint_forget,
             worktree::new_worktree,
+            worktree::worktree_starts,
+            worktree_cleanup::worktree_list,
+            worktree_cleanup::worktree_state,
+            worktree_cleanup::worktree_size,
+            worktree_cleanup::worktree_remove,
             worktree::worktree_branch,
             pr_meta,
             link_preview,
@@ -5795,6 +5841,7 @@ pub fn run() {
             project_files::project_file_save,
             open_in::installed_editors,
             open_in::open_in,
+            repos::project_repos,
             project_terminal::terminal_start,
             project_terminal::terminal_io,
             project_terminal::terminal_busy,

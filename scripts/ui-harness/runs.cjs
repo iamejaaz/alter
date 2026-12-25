@@ -8,7 +8,7 @@ const { pathToFileURL } = require("node:url");
   const { createServer } = await import("vite");
   const server = await createServer({
     configFile: "scripts/ui-harness/vite.config.mjs",
-    server: { port: 53087, host: "127.0.0.1", hmr: false },
+    server: { port: 54321, host: "127.0.0.1", hmr: false },
     logLevel: "error",
   });
   let browser;

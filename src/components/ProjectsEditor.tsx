@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { IconChevronRight } from "./Icons";
-import { Project, newId } from "../lib/store";
+import { IconChevronRight, IconClose } from "./Icons";
+import { panelAction } from "./PanelClose";
+import { Project, ProjectCommand, newId } from "../lib/store";
 import { pickFolder } from "../lib/tools";
 import { confirmDialog } from "../lib/confirm";
 import Row, { action, field } from "./SettingsRow";
@@ -115,6 +116,42 @@ export default function ProjectsEditor({ projects, onChange, initialSelectedId, 
           placeholder="This is the web app. Run the tests before you finish."
           className={`${field} h-32 resize-none leading-[1.5]`}
         />
+      </Row>
+      <Row title="Setup command" desc="Runs in the terminal of every new worktree of this project. $ALTER_SOURCE is the original folder, so you can copy files such as .env from it.">
+        <input
+          aria-label="Setup command"
+          value={editing.setup ?? ""}
+          onChange={(e) => upsert({ ...editing, setup: e.target.value || undefined })}
+          placeholder={'npm install && cp "$ALTER_SOURCE/.env" .'}
+          autoCapitalize="off" autoCorrect="off" spellCheck={false}
+          className={`${field} font-mono`}
+        />
+      </Row>
+      <Row
+        title="Commands"
+        desc="Buttons beside the project terminal, for example to start a server or run the tests."
+        control={
+          <button onClick={() => upsert({ ...editing, commands: [...(editing.commands ?? []), { id: newId(), name: "", command: "" }] })} className={action}>
+            Add command
+          </button>
+        }
+      >
+        {!!editing.commands?.length && <div className="space-y-2">
+          {editing.commands.map((item) => {
+            const change = (next: Partial<ProjectCommand>) => upsert({ ...editing, commands: editing.commands!.map((x) => (x.id === item.id ? { ...x, ...next } : x)) });
+            return (
+              <div key={item.id} className="flex items-center gap-2">
+                <div className="w-32 shrink-0">
+                  <input aria-label="Command name" value={item.name} onChange={(e) => change({ name: e.target.value })} placeholder="Tests" className={field} />
+                </div>
+                <input aria-label="Command" value={item.command} onChange={(e) => change({ command: e.target.value })} placeholder="npm test"
+                  autoCapitalize="off" autoCorrect="off" spellCheck={false} className={`${field} min-w-0 flex-1 font-mono`} />
+                <button aria-label={`Remove command ${item.name || item.command}`} title="Remove command" className={panelAction}
+                  onClick={() => upsert({ ...editing, commands: editing.commands!.filter((x) => x.id !== item.id) })}><IconClose /></button>
+              </div>
+            );
+          })}
+        </div>}
       </Row>
       <Row
         title="New chat"

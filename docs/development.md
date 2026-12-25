@@ -25,6 +25,8 @@ A macOS desktop chat app built with Tauri 2: a Rust backend (`src-tauri/`) and a
 | `src-tauri/src/browser_link.rs` | Shares the agent browser's one pipe between Alter, the Browser pane and the Playwright connectors, over a local WebSocket that needs a key. |
 | `src-tauri/src/browser.rs`, `browser_pane.rs` | Browser tools for API models and the in app Browser pane, both attached to the agent browser. |
 | `src-tauri/src/peers.rs` | Registers Alter as a peer of Claude Code sessions so they can message each other. |
+| `src-tauri/src/repos.rs` | Finds the Git repositories in a folder, within limits on depth, folders and time, and remembers them for 30 seconds. |
+| `src-tauri/src/worktree_cleanup.rs` | Lists the worktrees Alter made and removes one after checking that no work would be lost. |
 | `src-tauri/src/updater.rs` | Auto update of the installed app (see Shipping). |
 | `src-tauri/src/children.rs` | Tracks every long lived process Alter starts so they die with it. |
 | `src-tauri/src/main.rs` | Entry point. Handles the `--alter-run-disclaimed` relaunch so macOS privacy prompts name the tool that asked, not Alter. |
@@ -59,6 +61,8 @@ The agent browser is started only when a chat's MCP config includes it (`needs_b
 | Working folder | Each chat's own `folder`. It is the cwd for its tools, Claude Code and Codex, and the header chip shows it. `alter.folder` is only the default for the next new chat, and follows the last chat opened. |
 | Bridge token, update log, installed version, tracked processes | `bridge.token`, `update.log`, `installed-commit`, `children.txt` in the same app data folder. `instance.lock` and `sweep.lock` sit there too. |
 | Files attached by path | `attached-files/<id>/` in the app data folder, one copy each. `delete_attachments` keeps a copy that was changed or has new files next to it. |
+| Undo points | `undo/<chat>/<point>/` in the app data folder: `point.json` with the files before and after a turn, and `objects/` with their contents. `checkpoint.rs` runs Git in the user's folder with its own index and object folder, so nothing is written to the user's `.git`. A turn in a folder with several repositories has one point for each, joined by `turn`. |
+| Worktrees | `worktrees/alter/` in the app data folder. `alter.json` in the Git folder of each worktree keeps its branch and where it started. |
 | Agent browser profile and media | `browser-profile/` and `media/` in the app data folder. |
 
 The app data folder is shared by the dev build and the installed app. **WebKit local storage is not**: the dev build stores it under `~/Library/WebKit/alter`, the installed app under `~/Library/WebKit/com.ejaaz.alter`. Settings changed in one do not show in the other. Never change the bundle identifier `com.ejaaz.alter`; it would orphan every user's data.
@@ -116,6 +120,10 @@ Run `node scripts/ui-harness/app-list.cjs` in WebKit and Chromium to check the a
 Run `node scripts/ui-harness/reconnect.cjs` to test a reload with a pending follow-up and no pagehide event. The harness uses a Node subprocess and simulates provider and Tauri events.
 
 Run `node scripts/ui-harness/idle-turn.cjs` with Playwright WebKit to check a turn that Claude starts by itself: an approval, a follow-up, a reload, a closed chat and a message sent at the same moment.
+
+Run `node scripts/ui-harness/undo.cjs` with Playwright WebKit to check undo of a turn, putting files back while editing a message, continuing the agent session from before that message, and folders without undo.
+
+Run `node scripts/ui-harness/repositories.cjs` with Playwright WebKit to check changes by repository, branch and turn, project commands, and worktrees from creation to removal. Set `ALTER_REPO_SHOTS` to a folder for screenshots.
 
 Run `node scripts/ui-harness/api-chat.cjs` with Playwright Chromium to check API chats: a mode switch during a turn, routines with nobody there, project rules, Plan mode, web reads together, Stop and a restart. Add a scenario name to run only that one.
 

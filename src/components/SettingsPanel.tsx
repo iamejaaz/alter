@@ -2,6 +2,7 @@ import { checkRelease, helpUrl, problemUrl } from "../lib/release";
 import PanelClose from "./PanelClose";
 import TextSize from "./TextSize";
 import BrowserFiles from "./BrowserFiles";
+import Worktrees from "./Worktrees";
 import CopyButton from "./CopyButton";
 import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -366,6 +367,7 @@ interface Props {
   onSave: (s: Settings) => void;
   onAccountSwitch: (previous: Connection, next: Connection) => void;
   chatOpen: boolean;
+  worktrees: React.ComponentProps<typeof Worktrees>;
   theme: Theme;
   setTheme: (theme: Theme) => void;
   busyConnections: Set<string>;
@@ -541,7 +543,7 @@ function connectionFailure(raw: string, finding: boolean, baseUrl: string) {
 }
 
 export default function SettingsPanel({ connectorProblems, apps, installedSkills, onPluginsChange,
-  connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitialId, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId, onNewChat }: Props) {
+  connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, worktrees, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitialId, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId, onNewChat }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const reviewOn = !!installedSkills?.some((s) => s.name === "frappe-pr-review");
   const supportOn = !!installedSkills?.some((s) => s.name === "frappe-support-diagnosis");
@@ -1171,6 +1173,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                   }
                 />
                 <BrowserFiles />
+                <Worktrees {...worktrees} />
                 {(reviewOn || supportOn) && (
                   <Row
                     title="Working folder for browser agents"

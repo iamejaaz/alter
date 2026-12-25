@@ -66,7 +66,7 @@ function demo() {
   const { createServer } = await import("vite");
   const server = await createServer({
     configFile: "scripts/ui-harness/vite.config.mjs",
-    server: { port: 52987, host: "127.0.0.1", hmr: false }, logLevel: "error",
+    server: { port: 54324, host: "127.0.0.1", hmr: false }, logLevel: "error",
   });
   let browser;
   try {

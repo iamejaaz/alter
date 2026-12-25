@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { IS_WINDOWS } from "./store";
 import type { Terminal } from "@xterm/xterm";
 import { confirmDialog } from "./confirm";
 import { nextChunk, PASTE_LIMIT, pasteLines, pasteText } from "./terminalPaste";
@@ -13,6 +14,7 @@ export interface ProjectShell {
   changed?: () => void;
   id?: string;
   terminal?: Terminal;
+  run: (command: string) => void;
   close: () => void;
 }
 
@@ -67,6 +69,8 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
     shell.message = message;
     shell.changed?.();
   };
+  let pending = "";
+  let send = () => {};
   const stop = () => {
     closed = shell.ended = true;
     clearTimeout(timer);
@@ -103,7 +107,6 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
     if (closed) return close();
     shell.id = id;
     for (const [key, open] of shells) if (open.includes(shell)) listServers(key, id);
-    let pending = "";
     let resize: [number,number] | undefined = [terminal.cols,terminal.rows];
     let busy = false;
     const poll = async () => {
@@ -175,12 +178,14 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
     document.addEventListener("visibilitychange", shown);
     dispose = () => { document.removeEventListener("visibilitychange", shown); root.removeEventListener("paste", paste, true); themed.disconnect(); observer.disconnect(); terminal.dispose(); };
     if (root.clientWidth) terminal.focus();
+    send = () => void poll();
     void poll();
   }
   const open = projectShells(chat);
   let number = old?.number ?? 1;
   while (!old && open.some(s => s.number === number)) number++;
-  const shell: ProjectShell = { number, cwd, root, shown: true, message: "", ended: false, close };
+  const shell: ProjectShell = { number, cwd, root, shown: true, message: "", ended: false, close,
+    run: command => { pending += (IS_WINDOWS ? "" : "\x05\x15") + command + "\r"; send(); } };
   shells.set(chat, old ? open.map(s => s === old ? shell : s) : [...open, shell]);
   old?.close();
   window.addEventListener("pagehide", close);
@@ -189,5 +194,15 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
     close();
     if (failed) setMessage(String(e));
   });
+  return shell;
+}
+
+export async function runInProjectShell(chat: string, cwd: string, command: string) {
+  const open = projectShells(chat).filter(s => !s.ended && s.cwd === cwd).sort((a, b) => Number(b.shown) - Number(a.shown));
+  let idle: ProjectShell | undefined;
+  for (const item of open) if (!idle && !await busyProjectShells([item])) idle = item;
+  const shell = idle ?? openProjectShell(chat, cwd);
+  showProjectShell(chat, shell);
+  shell.run(command);
   return shell;
 }

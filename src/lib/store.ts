@@ -29,10 +29,12 @@ export interface Message {
   thought?: boolean;
   createdAt?: number;
   localReply?: "codex" | "claude";
+  sessionPoint?: { session: string; at: string; folder: string | null; profile: boolean };
   localUsage?: { session: string; model: string; used: number; capacity: number };
   role: "user" | "assistant" | "system" | "tool";
   content: string;
   prompt?: string;
+  undo?: string;
   skillText?: string;
   mode?: "ask";
   tool_calls?: ToolCall[];
@@ -153,6 +155,14 @@ export interface Project {
   name: string;
   folder?: string;
   instructions?: string;
+  setup?: string;
+  commands?: ProjectCommand[];
+}
+
+export interface ProjectCommand {
+  id: string;
+  name: string;
+  command: string;
 }
 
 // Sentinel base URL that routes a connection to the local `claude` CLI instead of HTTP.

@@ -1,74 +1,217 @@
-import { useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmDialog } from "../lib/confirm";
+import type { Message } from "../lib/store";
 import { Diff, diffLines } from "./AskCard";
+import { IconChevronRight } from "./Icons";
+import WorkSection from "./WorkSection";
 
-type Snapshot = { id: string; chat: string; folder: string; at: number; files: string[]; skipped: number };
+export type Turn = {
+  id: string;
+  title: string;
+  at: number;
+  late: boolean;
+  restore: boolean;
+  count: number;
+  files: { path: string; repo?: string; kind: "new" | "deleted" | "changed" }[];
+  skipped: number;
+  lost?: string[];
+};
+type Restored = { files: string[]; left: [string, string][] };
+export type PutBackPlan = { from: string[]; files: string[]; left: string[]; busy: boolean };
 
-export function useCheckpoints() {
-  const [runs, setRuns] = useState<Snapshot[]>([]);
-  const [enabled, setEnabled] = useState<Record<string, boolean>>({});
-  const on = (folder: string, isolated: boolean) => enabled[folder] ?? isolated;
-  const toggle = async (folder: string, isolated: boolean) => {
-    if (!on(folder, isolated) && await invoke("worktree_branch", { cwd: folder }).then(() => false, e => /not a git repository/i.test(String(e)))) return false;
-    setEnabled(old => ({ ...old, [folder]: !(old[folder] ?? isolated) }));
-    return true;
-  };
-  const finish = async (id: string, chat: string, folder: string, at: number) => {
-    const [files, skipped] = await invoke<[string[], number]>("checkpoint_finish", { id });
-    if (files.length) setRuns(old => [{ id, chat, folder, at, files, skipped }, ...old].slice(0, 8));
-    return files.length ? 0 : skipped;
-  };
-  const restored = (id: string, file: string) => setRuns(old => old.map(run => run.id !== id ? run :
-    { ...run, files: run.files.filter(f => f !== file) }).filter(run => run.files.length));
-  return { runs, on, toggle, finish, restored };
+const storageKey = "alter.undoFolders";
+export const fileCount = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
+
+export function restoredNote({ files: done, left }: Restored) {
+  const names = left.slice(0, 5).map(([file, why]) => `${file} (${why})`).join(", ");
+  const more = left.length > 5 ? ` and ${left.length - 5} more` : "";
+  return [
+    done.length ? `Put back ${fileCount(done.length)}.` : left.length ? "" : "These files were already back.",
+    left.length ? `Left as ${left.length === 1 ? "it is" : "they are"}: ${names}${more}.` : "",
+  ].filter(Boolean).join(" ");
 }
 
-function FileReview({ run, file, busy, restored }: { run: Snapshot; file: string; busy: boolean; restored: (id: string, file: string) => void }) {
-  const [preview, setPreview] = useState<[string, string]>();
+export function useCheckpoints(chat: string | null) {
+  const [turns, setTurns] = useState<Record<string, Turn[]>>({});
+  const [folders, setFolders] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
+      return saved && typeof saved === "object" ? saved : {};
+    } catch { return {}; }
+  });
+  const load = async (id: string) => {
+    const list = await invoke<Turn[] | null>("checkpoint_list", { chat: id }).catch(() => null);
+    setTurns(old => list?.length || old[id]?.length ? { ...old, [id]: list ?? [] } : old);
+  };
+  useEffect(() => { if (chat) void load(chat); }, [chat]);
+  const set = (folder: string, on: boolean) => setFolders(old => {
+    const next = { ...old, [folder]: on };
+    try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch {}
+    return next;
+  });
+  const start = async (id: string, folder: string, title: string): Promise<{ id?: string; note?: string; stop?: boolean }> => {
+    if (folders[folder] === false) return {};
+    const asked = folders[folder] === true;
+    const fail = (why: string) => ({ note: `Could not get ready to undo this turn. ${why.replace(/[.\s]*$/, ".")}${asked ? "" : " This turn continues without it."}`, stop: asked });
+    try {
+      const started = await invoke<{ id?: string; why?: "not-git" | "ignored" | "slow" } | null>("checkpoint_start", { chat: id, cwd: folder, title, patient: asked });
+      if (started?.id) return { id: started.id };
+      if (started?.why === "slow") {
+        if (asked) return fail("Reading this folder took too long");
+        set(folder, false);
+        return { note: "Undo is now off for this folder because reading it takes too long. You can switch it on again in the chat title menu." };
+      }
+      if (started?.why && asked) return fail(started.why === "ignored" ? "Git ignores this folder" : "This folder does not use Git");
+      return {};
+    } catch (e) { return fail(String(e)); }
+  };
+  const finish = async (id: string, chatId: string) => {
+    try { await invoke("checkpoint_finish", { chat: chatId, id }); }
+    finally { await load(chatId); }
+  };
+  const plan = async (id: string, messages: Message[]): Promise<PutBackPlan | undefined> => {
+    const from = messages.flatMap(m => m.undo ?? []);
+    if (!from.length || messages[0].followUpId) return;
+    const found = await invoke<Omit<PutBackPlan, "from"> | null>("checkpoint_plan", { chat: id, from }).catch(() => null);
+    return found?.files.length ? { ...found, from } : undefined;
+  };
+  const rewind = async (id: string, from: string[]) => {
+    try { return restoredNote(await invoke<Restored>("checkpoint_rewind", { chat: id, from })); }
+    finally { await load(id); }
+  };
+  const forget = (id: string) => void invoke("checkpoint_forget", { chat: id }).catch(() => {});
+  return { turns: (chat && turns[chat]) || [], load, on: (folder: string) => folders[folder] ?? true, set, start, finish, plan, rewind, forget };
+}
+
+export function UndoSwitch({ folder, on, onChange }: { folder: string; on: boolean; onChange: (on: boolean) => void }) {
+  const [git, setGit] = useState(true);
+  useEffect(() => {
+    let live = true;
+    setGit(true);
+    invoke("worktree_branch", { cwd: folder }).catch(async e => {
+      if (!/not a git repository/i.test(String(e))) return;
+      const repos = await invoke<unknown[] | null>("project_repos", { cwd: folder }).catch(() => null);
+      if (live) setGit(!!repos?.length);
+    });
+    return () => { live = false; };
+  }, [folder]);
+  return (
+    <button role="switch" aria-checked={git && on} aria-label="Undo file changes" disabled={!git} onClick={() => onChange(!on)}
+      title={git ? "Remember the files before each turn, so you can put them back" : "Undo works in folders that use Git"}
+      className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)] disabled:opacity-60">
+      Undo file changes <span className="text-[var(--txt-dim)]">{git ? on ? "On" : "Off" : "Needs Git"}</span>
+    </button>
+  );
+}
+
+export function PutBack({ plan, on, onChange }: { plan: PutBackPlan; on: boolean; onChange: (on: boolean) => void }) {
+  if (plan.busy) return <p className="mt-1">Another chat is working in this folder, so files cannot be put back now.</p>;
+  return (
+    <div className="mt-1.5">
+      <label className="flex w-fit items-center gap-2 text-[var(--txt)]">
+        <input type="checkbox" checked={on} onChange={event => onChange(event.target.checked)} className="accent-[var(--txt)]" />
+        Also put back {fileCount(plan.files.length)} changed since then
+      </label>
+      {on && <ul className="mt-1 max-h-28 overflow-y-auto pl-6 font-mono text-xs [overflow-wrap:anywhere]">
+        {plan.files.slice(0, 100).map(file => <li key={file}>{file}</li>)}
+        {plan.files.length > 100 && <li>and {plan.files.length - 100} more</li>}
+      </ul>}
+      {on && plan.left.length > 0 && <p className="mt-1 pl-6">{plan.left.length === 1 ? "1 file stays as it is, because you or another chat changed it too." : `${plan.left.length} files stay as they are, because you or another chat changed them too.`}</p>}
+    </div>
+  );
+}
+
+const small = "rounded-lg border border-[var(--bd)] px-2 py-1 text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-50";
+
+function FileReview({ chat, turn, file, disabled, undo }: { chat: string; turn: Turn; file: Turn["files"][number]; disabled: boolean; undo: () => void }) {
+  const [preview, setPreview] = useState<[string, string] | "none">();
   const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
   const review = async () => {
     if (preview) return;
     try {
-      setPreview(await invoke<[string, string]>("checkpoint_review", { id: run.id, file }));
+      setPreview(await invoke<[string, string] | null>("checkpoint_review", { chat, id: turn.id, file: file.path }) ?? "none");
+      setError("");
     } catch (e) { setError(String(e)); }
   };
-  const undo = async () => {
-    if (!preview || busy || saving) return;
-    if (!await confirmDialog(`Restore ${file} in ${run.folder} to its contents before this turn? This includes any edits made by other people or tools during the turn.`, { confirmLabel: "Restore file", destructive: true })) return;
-    setSaving(true);
-    try {
-      await invoke("checkpoint_restore", { id: run.id, file });
-      restored(run.id, file);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSaving(false);
-    }
-  };
   return (
-    <details className="my-1" onToggle={event => { if (event.currentTarget.open) void review(); }}>
-      <summary className="cursor-pointer break-all font-mono">{file}</summary>
-      {preview && <>
-        <Diff lines={diffLines(...preview)} />
-        <button className="mt-2 rounded-lg border border-[var(--bd)] px-2 py-1 hover:bg-[var(--panel)] disabled:opacity-50" disabled={busy || saving} onClick={() => void undo()}>Undo file changes</button>
-      </>}
-      {error && <p role="alert" className="mt-1 text-[var(--danger)]">{error}</p>}
+    <details className="group/file" onToggle={event => { if (event.currentTarget.open) void review(); }}>
+      <summary className="flex cursor-pointer list-none items-start gap-2 rounded-md py-1 hover:bg-[var(--panel)]">
+        <span className="min-w-0 flex-1 font-mono text-xs leading-5 [overflow-wrap:anywhere]" title={file.path}>{file.repo ? file.path.slice(file.repo.length + 1) : file.path}</span>
+        {file.kind !== "changed" && <span className="shrink-0 text-xs leading-5 text-[var(--txt-faint)]">{file.kind === "new" ? "New" : "Deleted"}</span>}
+      </summary>
+      {preview === "none" ? <p className="py-1 text-[var(--txt-dim)]">This file is binary or too large to show.</p>
+        : preview && <Diff lines={diffLines(...preview).filter(line => line.text || !(line.sign === "-" ? preview[0] === "" : line.sign === "+" && preview[1] === ""))} />}
+      {error && <p role="alert" className="py-1 text-[var(--danger)]">{error}</p>}
+      {preview && <button className={small + " my-1.5"} disabled={disabled} onClick={undo}>Undo this file</button>}
     </details>
   );
 }
 
-export function Checkpoints({ runs, busy, restored }: { runs: Snapshot[]; busy: boolean; restored: (id: string, file: string) => void }) {
-  if (!runs.length) return null;
+export const when = (at: number) => {
+  const date = new Date(at);
+  const today = date.toDateString() === new Date().toDateString();
+  return date.toLocaleString([], { ...(today ? {} : { day: "numeric", month: "short" }), hour: "numeric", minute: "2-digit" });
+};
+
+function TurnReview({ chat, turn, busy, changed }: { chat: string; turn: Turn; busy: boolean; changed: () => Promise<void> }) {
+  const [shown, setShown] = useState(30);
+  const [working, setWorking] = useState(false);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const undo = async (file?: string) => {
+    if (busy || working) return;
+    const one = !!file || turn.count === 1;
+    const late = turn.late ? " Alter was closed during this turn, so this can include edits you made before it opened again." : "";
+    if (!await confirmDialog([
+      `Put ${file ?? fileCount(turn.count)} back to how ${one ? "it was" : "they were"} before this turn?`,
+      `Edits you made during the turn go back too. ${one ? "If the file changed after the turn, it stays" : "Files that changed after the turn stay"} as ${one ? "it is" : "they are"}. Commits stay.${late}`,
+      "You can undo this step as well.",
+    ].join("\n\n"), { confirmLabel: one ? "Put file back" : "Put files back", destructive: false })) return;
+    setWorking(true);
+    setNote("");
+    setError("");
+    try {
+      setNote(restoredNote(await invoke<Restored>("checkpoint_restore", { chat, id: turn.id, file })));
+      await changed();
+    } catch (e) { setError(String(e)); }
+    finally { setWorking(false); }
+  };
   return (
-    <details className="max-h-[40%] shrink-0 overflow-auto border-b border-[var(--bd-soft)] px-5 pb-2 text-[0.8125rem]">
-      <summary className="cursor-pointer">Review checkpoints ({runs.length})</summary>
-      <p className="my-2 text-[var(--txt-dim)]">Tracked text files changed during each turn, including edits from other tools. Up to eight checkpoints are kept until you quit or reload.</p>
-      {runs.map(run => <section key={run.id} className="mt-3">
-        <h3 className="font-medium">{new Date(run.at).toLocaleString()} · {run.files.length} changed{run.skipped ? ` · ${run.skipped} skipped` : ""}</h3>
-        {run.files.map(file => <FileReview key={file} run={run} file={file} busy={busy} restored={restored} />)}
-      </section>)}
+    <details className="group">
+      <summary className="flex cursor-pointer list-none items-start gap-2 rounded-lg p-2 text-[length:var(--type-ui)] leading-5 hover:bg-[var(--panel)]">
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          <span className="line-clamp-2 text-[var(--txt)]">{turn.restore ? "Files put back" : turn.title || "A turn"}</span>
+          <span className="block text-xs text-[var(--txt-faint)]">{when(turn.at)} · {fileCount(turn.count)}</span>
+        </span>
+        <span aria-hidden className="grid h-5 shrink-0 place-items-center text-[var(--txt-faint)] group-open:rotate-90"><IconChevronRight /></span>
+      </summary>
+      <div className="px-2 pb-2">
+        {turn.files.slice(0, shown).map((file, index, all) => <Fragment key={file.path}>
+          {file.repo && all[index - 1]?.repo !== file.repo && <p className="pb-0.5 pt-1.5 text-xs text-[var(--txt-dim)] [overflow-wrap:anywhere]">{file.repo}</p>}
+          <FileReview chat={chat} turn={turn} file={file} disabled={busy || working} undo={() => void undo(file.path)} />
+        </Fragment>)}
+        {turn.files.length > shown && <button className="py-1 text-[var(--txt-dim)] hover:text-[var(--txt)]" onClick={() => setShown(turn.files.length)}>Show {turn.files.length - shown} more</button>}
+        {turn.count > turn.files.length && shown >= turn.files.length && <p className="py-1 text-[var(--txt-dim)]">And {turn.count - turn.files.length} more</p>}
+        {turn.skipped > 0 && <p className="py-1 text-[var(--txt-dim)]">{fileCount(turn.skipped)} could not be saved and cannot be undone here.</p>}
+        {!!turn.lost?.length && <p className="py-1 text-[var(--txt-dim)] [overflow-wrap:anywhere]">Alter could not read {turn.lost.join(", ")} after this turn, so changes there cannot be undone here.</p>}
+        {note && <p role="status" className="py-1 text-[var(--txt-dim)] [overflow-wrap:anywhere]">{note}</p>}
+        {error && <p role="alert" className="py-1 text-[var(--danger)]">{error}</p>}
+        <button className={small + " mt-1.5"} disabled={busy || working} title={busy ? "Wait for this chat to finish" : undefined} onClick={() => void undo()}>
+          {working ? "Putting back…" : turn.restore ? "Undo this step" : "Undo this turn"}
+        </button>
+      </div>
     </details>
+  );
+}
+
+export function Checkpoints({ chat, turns, busy, changed }: { chat: string; turns: Turn[]; busy: boolean; changed: () => Promise<void> }) {
+  const [shown, setShown] = useState(5);
+  if (!turns.length) return null;
+  return (
+    <WorkSection label="Undo" count={turns.length}>
+      {turns.slice(0, shown).map(turn => <TurnReview key={turn.id} chat={chat} turn={turn} busy={busy} changed={changed} />)}
+      {turns.length > shown && <button className="px-2 py-1 text-[var(--txt-dim)] hover:text-[var(--txt)]" onClick={() => setShown(turns.length)}>Show {turns.length - shown} older</button>}
+    </WorkSection>
   );
 }

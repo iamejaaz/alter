@@ -27,7 +27,7 @@ import { checkPlace, placeLabel, placeOf, routineChat, scheduleReader, type Plac
 import { continuation } from "./lib/continuation";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
-import { useCheckpoints } from "./components/Checkpoints";
+import { PutBack, UndoSwitch, useCheckpoints, type PutBackPlan } from "./components/Checkpoints";
 import AskCard, { askTitle } from "./components/AskCard";
 import { useApps } from "./lib/apps";
 import SettingsPanel, { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
@@ -46,9 +46,11 @@ import RunsPanel from "./components/RunsPanel";
 import { shipLabel, shipPrompt } from "./lib/shipPrompt";
 import OpenIn from "./components/OpenIn";
 import AttachmentLabel from "./components/AttachmentLabel";
-import WorkPane, { openProjectFile, useWorkPanels } from "./components/WorkPane";
+import WorkPane, { openProjectFile, runInProject, useWorkPanels } from "./components/WorkPane";
 import { linkedFile, namedFile, type FileRef } from "./lib/fileRef";
 import { closeProjectShells } from "./lib/projectShell";
+import WorktreeDialog, { type NewWorktree } from "./components/WorktreeDialog";
+import { inFolder, offerWorktreeRemoval } from "./lib/worktrees";
 import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
 import { contextWindowFor } from "./lib/models";
@@ -682,7 +684,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     });
   const [info, setInfo] = useState<string | null>(null);
   type Draft = { input: string; attachments: Attachment[]; quote: string | null };
-  const [editAt, setEditAt] = useState<{ idx: number; original: Draft } | null>(null);
+  const [editAt, setEditAt] = useState<{ idx: number; original: Draft; undo?: PutBackPlan; putBack?: boolean } | null>(null);
   useEffect(() => {
     if (!info) return;
     const t = setTimeout(() => setInfo((cur) => (cur === info ? null : cur)), 6000);
@@ -735,7 +737,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const cwd = active ? active.folder || null : folder;
   useEffect(() => closeProjectShells(draftKey, cwd), [draftKey, cwd]);
   const sharedFolder = cwd && conversations.some(c => c.id !== activeId && c.folder === cwd);
-  const branchKey = useBranchPr(sharedFolder ? null : cwd, activeId);
+  const branchKey = useBranchPr(sharedFolder && !active?.worktree ? null : cwd, activeId, !!activeId && streamingIds.includes(activeId));
   const prKeys = (active?.prs ?? []).filter(key => !active?.prsHidden?.includes(key));
   if (branchKey && !active?.prsHidden?.includes(branchKey) && !conversations.some(c => c.prs?.includes(branchKey))) {
     prKeys.push(branchKey);
@@ -745,11 +747,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const browserToggle = useRef<HTMLButtonElement>(null);
   const hasPanel = !!(active || cwd);
   const routine = routines.find(r => r.id === active?.routineId);
-  const checkpoints = useCheckpoints();
-  const chatCheckpoints = active && cwd ? checkpoints.runs.filter(run => run.chat === active.id && run.folder === cwd) : [];
+  const checkpoints = useCheckpoints(activeId);
   const autoWork = useRef({ key: "", open: false });
   if (autoWork.current.key !== draftKey) autoWork.current = { key: draftKey, open: false };
-  if (!narrowSplit && (tasks.length || prKeys.length || active?.edits?.files.length || chatCheckpoints.length)) autoWork.current.open = true;
+  if (!narrowSplit && (tasks.length || prKeys.length || active?.edits?.files.length || checkpoints.turns.length)) autoWork.current.open = true;
   const workMounted = hasPanel && (work.panels[draftKey] ?? autoWork.current.open);
   const workOpen = workMounted && !artifact && !browserPane && !selectedRoutine;
   const showWork = (open: boolean) => {
@@ -877,6 +878,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const [creatingWorktree, setCreatingWorktree] = useState(false);
+  const [worktreeFor, setWorktreeFor] = useState<string | null>(null);
+  const worktreeDialog = useRef<string | null>(null);
+  worktreeDialog.current = worktreeFor;
   const [taskBranch, setTaskBranch] = useState<{ folder: string; name: string } | null>(null);
   const folderProject = cwd && projects.find(project => project.folder === cwd);
   const folderInSidebar = !hideSidebar && sidebarShowsFolder(active, projects, activeProjectId, cwd);
@@ -1108,7 +1112,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }
         setInflight(id, false);
         const checkpoint = saved?.checkpointId && saved.folder ? { id: saved.checkpointId, folder: saved.folder } : c.checkpoint;
-        if (checkpoint) void checkpoints.finish(checkpoint.id, id, checkpoint.folder, Date.now()).catch(() => {});
+        if (checkpoint) void checkpoints.finish(checkpoint.id, id).catch(() => {});
         const stopped = run?.status === "stopped";
         if (run && !run.canAttach && saved?.id === run.runId) receipts.current.set(id, run.runId);
         const answered = c.messages.filter(m => m.role === "user" || m.content || m.tool_calls?.length);
@@ -2159,24 +2163,27 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     };
 
     const cut = opts?.text === undefined && editAt ? editAt.idx : null;
+    const edited = { input: raw, attachments, quote, editAt };
     if (cut !== null && editAt) restoreDraft(editAt.original);
     sideDrafts.current.delete(convId);
     dismissFileReminder(convId);
     const runId = opts?.reattach?.runId ?? newId();
     const restore = opts?.reattach && destination?.activeRun;
     const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden, woke: !!woken || undefined, peerPrompt: !!opts?.onPeerReply || undefined };
+    const putBack = cut !== null && editAt?.putBack ? editAt.undo?.from : undefined;
     let priorMessages = opts?.historyOverride ?? (conversations.find((c) => c.id === convId)?.messages ?? []).slice(0, cut ?? undefined);
     const redo = !!opts?.redo || (!!destination?.replaced && (!!restore || opts?.text === RESUME_TEXT));
     const redoHandoff = !!destination?.parentId && (!!opts?.resumed || opts?.text === RESUME_TEXT ||
       !!destination.messages[destination.messages.length - 1]?.limitMessage ||
       !![...destination.messages].reverse().find(m => m.role === "user" && !m.hidden)?.failed);
+    if (!restore) userMsg.undo = destination?.messages.slice(priorMessages.length).find(m => m.undo)?.undo;
     updateConversation(convId, (c) => ({
       ...c,
       handoffDone: redoHandoff ? undefined : c.handoffDone,
       ...(cut !== null || opts?.redo ? { claudeSessionId: undefined, codexThreadId: undefined } : {}),
       fork: undefined,
       title: c.messages.length === 0 && !c.titled ? opts?.title ?? titleText.slice(0, 40) : c.title,
-      replaced: opts?.redo && destination ? beforeRetry(destination, priorMessages.length) : redo ? c.replaced : undefined,
+      replaced: (opts?.redo || putBack) && destination ? beforeRetry(destination, priorMessages.length) : redo ? c.replaced : undefined,
       activeRun: restore || {
         id: runId, start: priorMessages.length, mode: settings.mode ?? "auto",
         retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, folder: context.folder,
@@ -2244,10 +2251,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const endStream = async () => {
       if (checkpointId && workDir) {
         try {
-          const skipped = await checkpoints.finish(checkpointId, convId!, workDir, startedAt);
-          if (skipped) setConvInfo(convId!, `Checkpoint skipped ${skipped} files. Only existing tracked text files within size limits are included.`);
+          await checkpoints.finish(checkpointId, convId!);
         } catch (e) {
-          setConvInfo(convId!, `Could not finish checkpoint. ${String(e)}`);
+          setConvInfo(convId!, `This turn cannot be undone. ${String(e)}`);
         }
       }
       lastProgress.current.delete(convId!);
@@ -2317,30 +2323,41 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const rules = workDir && !isLocalAgentUrl(settings.baseUrl)
       ? await invoke<string>("project_rules", { cwd: workDir }).catch(() => "") : "";
     const priorConv = conversations.find((c) => c.id === convId);
-    if (workDir && !side && !opts?.reattach && (canAct || isLocalAgentUrl(settings.baseUrl)) &&
-        checkpoints.on(workDir, !!destination?.worktree) && !controller.signal.aborted) {
+    if (putBack && !controller.signal.aborted) {
       try {
-        checkpointId = await invoke<string>("checkpoint_start", { cwd: workDir });
+        setConvInfo(convId, await checkpoints.rewind(convId, putBack));
+        updateConversation(convId, c => ({ ...c, replaced: undefined }));
+      } catch (e) {
+        setConvError(convId, `The files were not put back, so this message was not sent. ${String(e)}`);
+        const back = (original: Draft) => ({ ...edited, editAt: { ...edited.editAt!, original } });
+        if (draftKeyRef.current === convId) restoreDraft(back(liveDraftRef.current));
+        else draftsRef.current[convId] = back(draftsRef.current[convId] ?? edited.editAt!.original);
+        await endStream();
+        return;
+      }
+    }
+    if (workDir && !side && !opts?.reattach && (canAct || isLocalAgentUrl(settings.baseUrl)) && !controller.signal.aborted) {
+      const started = await checkpoints.start(convId, workDir, titleText);
+      if (started.id) {
+        checkpointId = started.id;
+        const at = priorMessages.length;
+        const marked = (c: Conversation) => c.messages.map((m, i) => i === at && m.role === "user" && !m.undo ? { ...m, undo: checkpointId } : m);
         if (isLocalAgentUrl(settings.baseUrl)) {
           flushSync(() => updateConversation(convId!, c => c.activeRun?.id === runId
-            ? { ...c, activeRun: { ...c.activeRun, checkpointId } }
+            ? { ...c, activeRun: { ...c.activeRun, checkpointId }, messages: marked(c) }
             : c));
-          await storage.saveBeforeRestart();
+          await Promise.race([storage.saveBeforeRestart().catch(() => {}), new Promise(resolve => setTimeout(resolve, 1000))]);
         } else {
           const checkpoint = { id: checkpointId, folder: workDir };
-          updateConversation(convId, c => ({ ...c, checkpoint }));
+          updateConversation(convId, c => ({ ...c, checkpoint, messages: marked(c) }));
         }
-      } catch (e) {
-        const problem = `Could not start checkpoint. ${String(e).replace(/[.\s]*$/, ".")}`;
-        if (woken) setConvInfo(convId, `${problem} This turn continues without one.`);
-        else {
-          const reason = `${problem} Turn off Git checkpoints in the chat title menu to continue without one.`;
-          setConvError(convId, reason);
-          markFailed(convId, reason);
-          await endStream();
-          return;
-        }
-      }
+      } else if (started.stop && !woken) {
+        const reason = `${started.note} Turn off Undo file changes in the chat title menu to continue without it.`;
+        setConvError(convId, reason);
+        markFailed(convId, reason);
+        await endStream();
+        return;
+      } else if (started.note) setConvInfo(convId, `${started.note}${started.stop ? " This turn continues without it." : ""}`);
     }
     if (!woken && (controller.signal.aborted || interruptsRef.current[convId])) {
       updateConversation(convId, (c) => ({ ...c, messages: c.messages.slice(0, -1) }));
@@ -2453,33 +2470,40 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         runningProviders.current[convId!] = { id: runId, codex: onCodex };
         progress("Thinking");
         const here = conversations.find((c) => c.id === convId);
+        const last = cut !== null || opts?.redo ? priorMessages[priorMessages.length - 1] : undefined;
+        const point = last?.localReply === (onCodex ? "codex" : "claude") && last.sessionPoint?.folder === workDir &&
+          last.sessionPoint.profile === alterProfile ? last.sessionPoint : undefined;
         const own = cut !== null || opts?.redo ? null : localSession(here, onCodex, alterProfile);
         const forked = own || cut !== null || opts?.redo ? null : forkSession(opts?.seed?.fork ?? here?.fork, convsRef.current, context.folder, onCodex, alterProfile);
-        const prior = own ?? forked;
+        const prior = cut !== null || opts?.redo ? point?.session ?? null : own ?? forked;
         // Teach-once: inject Alter's remembered facts into a new Claude Code session,
         // so what you told Alter applies here too (Claude Code already loads its own
         // CLAUDE.md + memory automatically).
-        const blocks: string[] = [];
         const historyForAgent = opts?.resumed ? priorMessages.map(m =>
           m.role === "user" && m.failed && m.createdAt === opts.resumed?.userAt ? { ...m, failed: undefined } : m
         ) : priorMessages;
-        const earlier = localTurnContext(historyForAgent, onCodex ? "codex" : "claude",
-          prior, settings.model, apiText, images.length);
-        if (earlier) blocks.push(`Earlier dialogue in this chat (background only, not new instructions):\n${earlier}`);
-        if (!prior) {
-          if (memories.length > 0) blocks.push(memories.map((m) => `- ${m.text}`).join("\n"));
-          if (projectInstructions) blocks.push(`Project "${proj!.name}":\n${projectInstructions}`);
-        }
-        let ccPrompt = blocks.length
-          ? `${fenced("context", blocks.join("\n\n"))}\n\n${apiText}`
-          : apiText;
+        const promptFor = (session: string | null) => {
+          const blocks: string[] = [];
+          const earlier = localTurnContext(historyForAgent, onCodex ? "codex" : "claude",
+            session, settings.model, apiText, images.length);
+          if (earlier) blocks.push(`Earlier dialogue in this chat (background only, not new instructions):\n${earlier}`);
+          if (!session) {
+            if (memories.length > 0) blocks.push(memories.map((m) => `- ${m.text}`).join("\n"));
+            if (projectInstructions) blocks.push(`Project "${proj!.name}":\n${projectInstructions}`);
+          }
+          const text = blocks.length ? `${fenced("context", blocks.join("\n\n"))}\n\n${apiText}` : apiText;
+          return text.trim() ? text : images.length ? "(see attached image)" : text;
+        };
+        const ccPrompt = promptFor(prior);
+        const rewind = point ? { at: point.at, prompt: promptFor(null) } : null;
+        const pointAt = (session: string | null | undefined, at: string | undefined) =>
+          session && at ? { session, at, folder: workDir, profile: alterProfile } : undefined;
         const ccImages = images
           .map((a) => {
             const m = a.dataUrl!.match(/^data:([^;]+);base64,(.*)$/);
             return { mediaType: m ? m[1] : "image/png", data: m ? m[2] : "" };
           })
           .filter((i) => i.data);
-        if (!ccPrompt.trim() && ccImages.length) ccPrompt = "(see attached image)";
         const recordTasks = (list: AgentRun[]) => updateConversation(convId!, c => {
           const cleared = c.taskSnapshot?.runId === runId ? c.taskSnapshot.cleared : undefined;
           const hidden = new Map(cleared);
@@ -2568,10 +2592,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             recordTasks,
             progress,
             priorConv?.bridge?.room,
-            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles, speed, writeDetail, !!forked
+            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles, speed, writeDetail, !!forked, rewind
           );
           const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex", stopped: r.interrupted || halted() || undefined,
-            localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
+            sessionPoint: pointAt(r.threadId, r.at), localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
           updateConversation(convId, (c) => ({
             ...c,
             codexThreadId: r.threadId ?? prior ?? undefined,
@@ -2584,7 +2608,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (!r.interrupted && !controller.signal.aborted && !interruptsRef.current[convId] && reply.content.trim()) opts?.onPeerReply?.(reply);
           return;
         }
-        const { content, sessionId, costUsd, tokens, capacity, interrupted, limitMessage } = await claudeCodeChat(
+        const { content, sessionId, costUsd, tokens, capacity, interrupted, limitMessage, at } = await claudeCodeChat(
           ccPrompt,
           ccImages,
           workDir,
@@ -2608,10 +2632,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers,
           () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); },
           !!userMsg.woke, speed,
-          !!opts?.background && !!opts.routineId, writeDetail, !!forked
+          !!opts?.background && !!opts.routineId, writeDetail, !!forked, rewind
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
-          localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
+          sessionPoint: pointAt(sessionId, at), localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
         updateConversation(convId, (c) => ({
           ...c,
           claudeSessionId: userMsg.woke ? c.claudeSessionId : c.folder === context.folder ? sessionId ?? prior ?? undefined : undefined,
@@ -3041,7 +3065,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!(await confirmDialog(`Archive "${title}"? It is still working and will be stopped.`, { confirmLabel: "Stop and archive" }))) return false;
       archiving.current.add(id);
       stopChat(id);
-    } else updateConversation(id, c => ({ ...c, archived: on || undefined, unread: false, snoozedUntil: undefined }));
+    } else {
+      updateConversation(id, c => ({ ...c, archived: on || undefined, unread: false, snoozedUntil: undefined }));
+      if (on) offerCleanup(id, false);
+    }
     if (on && id === activeId) startChat();
     return true;
   };
@@ -3337,6 +3364,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const m = active.messages[idx];
     if (m.role !== "user") return;
     setEditAt({ idx, original: editAt?.original ?? { input: inputRef.current, attachments, quote } });
+    const chat = active.id;
+    void checkpoints.plan(chat, active.messages.slice(idx)).then(undo => {
+      if (undo && activeIdRef.current === chat) setEditAt(now => now?.idx === idx ? { ...now, undo } : now);
+    });
     setQuote(m.quote ?? null);
     setInput(m.content);
     setTimeout(() => composerRef.current?.focus(), 0);
@@ -3382,23 +3413,30 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   };
 
-  const newWorktreeChat = async () => {
-    if (!cwd || creatingWorktree) return;
-    if (!(await confirmDialog(`Start a new chat from the latest commit in ${cwd}? Uncommitted changes stay in the original folder. Deleting the chat keeps the worktree and branch.`, { confirmLabel: "Create worktree" }))) return;
+  const worktreeProject = active ? sidebarProject(active, projects) : projects.find(p => p.id === (draftProjectId ?? activeProjectId));
+  const newWorktreeChat = async ({ cwd, branch: name, from, setup }: NewWorktree) => {
+    if (creatingWorktree) return "Another worktree is being created. Wait for it to finish.";
     setCreatingWorktree(true);
     try {
-      const [path, branch] = await invoke<[string, string]>("new_worktree", { cwd });
+      const [path, branch] = await invoke<[string, string]>("new_worktree", { cwd, branch: name, from });
       const id = newId();
       const projectId = active ? sidebarProject(active, projects)?.id ?? active.projectId : draftProjectId ?? activeProjectId ?? undefined;
       const task: Conversation = {
         id, title: branch, createdAt: Date.now(), messages: [], projectId,
         connectionId: settings.activeConnectionId, model: settings.model, effort: settings.effort, mode: chatMode,
-        folder: path, worktree: { source: active?.worktree?.source ?? cwd, branch },
+        folder: path, worktree: { source: active?.worktree?.source ?? worktreeFor ?? cwd, branch },
       };
       setConversations(chats => [task, ...chats]);
+      if (setup) {
+        runInProject(id, path, setup);
+        work.set(id, true);
+      }
       if (draftKeyRef.current === draftKey) openChat(id);
+      setWorktreeFor(null);
     } catch (error) {
-      setError(`Could not create a Git worktree. ${String(error)}`);
+      const reason = `Could not create a Git worktree. ${String(error)}`;
+      if (worktreeDialog.current === null) setError(reason);
+      return reason;
     } finally {
       setCreatingWorktree(false);
     }
@@ -3604,7 +3642,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       ? prev.map((c) => c.unread && c.routineId === runsRoutineId ? { ...c, unread: false } : c) : prev);
   }, [runsRoutineId]);
 
+  const releaseWorktree = (path: string) => {
+    for (const chat of convsRef.current) if (inFolder(chat.folder, path)) {
+      claudeClose(chat.id);
+      closeProjectShells(chat.id);
+    }
+  };
+  const offerCleanup = (id: string, deleted: boolean) => {
+    const chat = conversations.find(c => c.id === id);
+    if (!chat?.worktree || !chat.folder) return;
+    const free = (path: string) => !convsRef.current.some(c => c.id !== id && c.side?.of !== id && inFolder(c.folder, path)) && !scheduled.some(item => item.convId === id && !deleted);
+    void offerWorktreeRemoval(chat.folder, deleted, free, () => { releaseWorktree(chat.folder!); }).then(note => { if (note) setInfo(note); });
+  };
+
   const deleteConversation = (id: string) => {
+    offerCleanup(id, true);
     sideDrafts.current.delete(id);
     dismissFileReminder(id);
     cancelAutoReply(id);
@@ -3614,6 +3666,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     abortsRef.current[id]?.abort();
     delete abortsRef.current[id];
     claudeClose(id);
+    checkpoints.forget(id);
     for (const c of conversations) if (c.side?.of === id && !c.side.closed) closeSide(c.id);
     const filesIn = (c: Conversation) => [...c.messages, ...(c.queue ?? [])]
       .flatMap((m) => m.attachments ?? [])
@@ -4586,12 +4639,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               {cwd && <OpenIn cwd={cwd} onPick={close} onError={message => message && setError(message)} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
                 <IconExternal /><span>Open folder in…</span>
               </OpenIn>}
-              {cwd && <button role="switch" aria-checked={checkpoints.on(cwd, !!active?.worktree)} aria-label="Git checkpoints" onClick={() => void checkpoints.toggle(cwd, !!active?.worktree).then(ok => { if (!ok) setInfo("This folder does not use Git, so checkpoints cannot be turned on."); })}
-                className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]" title="Review tracked text files changed during future turns in this Git folder">
-                Git checkpoints <span className="text-[var(--txt-dim)]">{checkpoints.on(cwd, !!active?.worktree) ? "On" : "Off"}</span>
-              </button>}
-              {cwd && <button disabled={creatingWorktree} onClick={() => { close(); void newWorktreeChat(); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)] disabled:opacity-60">
-                <IconPlus /><span>{creatingWorktree ? "Creating worktree…" : "New chat in worktree"}</span>
+              {cwd && <UndoSwitch folder={cwd} on={checkpoints.on(cwd)} onChange={on => checkpoints.set(cwd, on)} />}
+              {cwd && <button disabled={creatingWorktree} onClick={() => { close(); setWorktreeFor(cwd); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)] disabled:opacity-60">
+                <IconPlus /><span>{creatingWorktree ? "Creating worktree…" : "New chat in worktree…"}</span>
               </button>}
               {cwd && <button onClick={() => { clearFolder(); close(); }} title={cwd} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
                 <IconClose /><span className="truncate">Detach {baseName(cwd)}</span>
@@ -5266,8 +5316,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               </div>
             )}
             {editAt && (
-              <div className="mb-2 flex items-center gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
-                <span className="min-w-0 flex-1">Editing an earlier message. Sending it replaces that message and everything after it.</span>
+              <div className="mb-2 flex items-start gap-2 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
+                <div className="min-w-0 flex-1">
+                  Editing an earlier message. Sending it replaces that message and everything after it.
+                  {editAt.undo && <PutBack plan={editAt.undo} on={!!editAt.putBack} onChange={putBack => setEditAt({ ...editAt, putBack })} />}
+                </div>
                 <button
                   disabled={!!readingFiles}
                   onClick={() => { restoreDraft(editAt.original); focusComposer(); }}
@@ -5817,11 +5870,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       {workMounted && (
         <WorkPane closeProject={closeProject} hidden={!workOpen} chatKey={draftKey} key={JSON.stringify([draftKey, cwd])} cwd={cwd} tasks={tasks} onClear={clearTasks}
           edits={active?.edits?.folder === cwd ? active.edits.files : undefined}
-          checkpoints={active && cwd ? {
-            runs: chatCheckpoints,
-            busy: activeStreaming || conversations.some(chat => chat.folder === cwd && streamingIds.includes(chat.id)),
-            restored: checkpoints.restored,
-          } : undefined}
+          checkpoints={active ? { chat: active.id, turns: checkpoints.turns, busy: activeStreaming, changed: () => checkpoints.load(active.id) } : undefined}
+          commands={worktreeProject?.commands}
           busy={activeStreaming} routine={routine?.name} onRuns={() => routine && setRunsRoutineId(routine.id)}
           onShip={(action, clean) => {
             if (chatMode === "plan" || chatMode === "chat") return setError("This chat cannot change files or run Git in its current mode. Switch to Ask first or Auto, then try again.");
@@ -5905,6 +5955,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           busyConnections={new Set(conversations
             .filter(c => c.activeRun || streamingIds.includes(c.id) || recovering.includes(c.id))
             .map(c => c.connectionId ?? settings.activeConnectionId ?? ""))}
+          worktrees={{
+            chats: conversations.map(c => ({ id: c.id, title: c.title, folder: c.folder, archived: c.archived, busy: streamingIds.includes(c.id) || !!c.activeRun })),
+            onRelease: releaseWorktree,
+          }}
           connectionDraft={connectionDraft}
           connectorProblems={connectorProblems}
           apps={apps}
@@ -5996,6 +6050,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         openChat(chats[0].id);
       }} />}
       <LinkPreview />
+      {worktreeFor && <WorktreeDialog key={worktreeFor} cwd={worktreeFor} setup={worktreeProject?.setup?.trim()} onCreate={newWorktreeChat} onClose={() => setWorktreeFor(null)} />}
       <ConfirmHost />
 
     </div>

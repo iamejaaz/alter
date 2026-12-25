@@ -25,8 +25,8 @@ async function reloadDuringCommand(browser, url, provider) {
   });
   await page.exposeFunction("completeCheckpoint", id => {
     completed.push(id);
-    return [["src/report.ts"], 0];
   });
+  await page.exposeFunction("savedCheckpoints", mine => mine ? completed.map((id, i) => ({ id, title: "Run " + i, at: i, late: false, restore: false, count: 1, files: [{ path: "src/report.ts", kind: "changed" }], skipped: 0 })).reverse() : []);
   const attachments = [];
   const followUps = [];
   const errors = [];
@@ -61,8 +61,9 @@ async function reloadDuringCommand(browser, url, provider) {
         window.addEventListener("pagehide", e => e.stopImmediatePropagation(), true);
         const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
-          if (cmd === "checkpoint_start") return window.beginCheckpoint(args.cwd);
+          if (cmd === "checkpoint_start") return window.beginCheckpoint(args.cwd).then(id => ({ id, why: null }));
           if (cmd === "checkpoint_finish") return window.completeCheckpoint(args.id);
+          if (cmd === "checkpoint_list") return window.savedCheckpoints(args.chat === chat.id);
           if (cmd === "save_conversations") {
             for (const [id,data] of args.changed) if (id === chat.id) sessionStorage.saved = data;
           }
@@ -138,13 +139,13 @@ async function reloadDuringCommand(browser, url, provider) {
     }
     assert.deepEqual(checkpoints, ["snapshot-0"]);
     assert.deepEqual(completed, checkpoints);
-    await page.getByText("Review checkpoints (1)").click();
+    await page.getByText("Run 0", {exact:true}).click();
     await page.getByText("src/report.ts", {exact:true}).waitFor();
     if (!codex) {
       await page.evaluate(() => { window.runningAgain = true; });
       await box.fill("Run again.");
       await box.press("Enter");
-      await page.getByText("Review checkpoints (2)").waitFor();
+      await page.getByText("Run 1", {exact:true}).waitFor();
       assert.deepEqual(checkpoints, ["snapshot-0", "snapshot-1"]);
       assert.deepEqual(completed, checkpoints);
     }

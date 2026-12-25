@@ -992,6 +992,11 @@ export async function readLimits(agent: "claude" | "codex", alterProfile: boolea
   return session || weekly ? { readAt: Date.now(), session, weekly } : undefined;
 }
 
+export interface Rewind {
+  at: string;
+  prompt: string;
+}
+
 export async function codexChat(
   prompt: string,
   images: { mediaType: string; data: string }[],
@@ -1020,8 +1025,10 @@ export async function codexChat(
   onFiles?: (paths: string[]) => void,
   speed?: string,
   onDetail?: (stepId: string, text: string, thought?: boolean) => void,
-  fork = false
-): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number }> {
+  fork = false,
+  rewind: Rewind | null = null
+): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number; at?: string }> {
+  let at: string | undefined;
   let streamed = "";
   let base = "";
   let current = "";
@@ -1182,7 +1189,7 @@ export async function codexChat(
           onProgress?.("Thinking");
           return;
         case "turn/completed": {
-          const turn = p.turn as { status?: string; error?: { message?: string; codexErrorInfo?: unknown } } | undefined;
+          const turn = p.turn as { id?: string; status?: string; error?: { message?: string; codexErrorInfo?: unknown } } | undefined;
           const info = turn?.error?.codexErrorInfo;
           const details = info && typeof info === "object"
             ? info as Record<string, { httpStatusCode?: number } | null> : undefined;
@@ -1193,6 +1200,7 @@ export async function codexChat(
           const prefix = code === "usageLimitExceeded" ? "Usage limit reached." : throttled ? "Codex rate limit reached." : "";
           usageError = turn?.status === "failed" && prefix && !/usage limit/i.test(reason)
             ? `${prefix} ${reason}`.trim() : undefined;
+          at = turn?.status === "completed" ? turn.id : undefined;
           if (turn?.status === "interrupted") interrupted = true;
           if (turn?.status === "completed" || turn?.status === "interrupted") failure = "";
           else failure = turn?.error?.message || "Codex failed to complete the turn.";
@@ -1281,7 +1289,7 @@ export async function codexChat(
     const context = reattach ? {} : await localContext(permissionMode, room, "codex");
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
-    await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, speed: speed ?? null, permissionMode, alterProfile, fork, ...context }, channel, reattach, stage => {
+    await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, speed: speed ?? null, permissionMode, alterProfile, fork, rewind, ...context }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);
     });
@@ -1293,7 +1301,7 @@ export async function codexChat(
     smoother.finish();
   }
   if (failure && !signal.aborted) throw new Error(usageError ?? failure);
-  return { content: streamed, threadId: thread, tokens, capacity, interrupted };
+  return { content: streamed, threadId: thread, tokens, capacity, interrupted, at };
 }
 
 export interface AgentStep {
@@ -1469,8 +1477,10 @@ export async function claudeCodeChat(
   speed?: string,
   unattended = false,
   onDetail?: (stepId: string, text: string, thought?: boolean) => void,
-  fork = false
-): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string }> {
+  fork = false,
+  rewind: Rewind | null = null
+): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string; at?: string }> {
+  let at: string | undefined;
   let streamed = ""; // text of the current segment (reset at each tool boundary)
   let result = ""; // authoritative final answer from the result event
   let sid: string | null = sessionId;
@@ -1669,6 +1679,7 @@ export async function claudeCodeChat(
         failure = "Claude Code stopped before finishing the turn.";
         return;
       }
+      if (ev.type === "assistant" && typeof ev.uuid === "string") at = ev.uuid;
       if (ev.type === "assistant" && ev.message?.usage) {
         const u = ev.message.usage;
         tokens = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.output_tokens ?? 0);
@@ -1839,7 +1850,7 @@ export async function claudeCodeChat(
     if (signal.aborted && !wake) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
     if (signal.aborted) onAbort();
-    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, speed: speed ?? null, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey, ...(wake ? {} : { unattended, fork }) }, channel, reattach, stage => {
+    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, speed: speed ?? null, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey, ...(wake ? {} : { unattended, fork, rewind }) }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);
     });
@@ -1851,5 +1862,5 @@ export async function claudeCodeChat(
   if (!wake && prompt !== "/compact" && !interrupted && !signal.aborted && !streamed.trim() && !result.trim()) {
     throw new Error("Claude Code ended without an answer. Check the last steps before trying again.");
   }
-  return { content: streamed.trim() ? streamed : result, sessionId: sid, costUsd, tokens, capacity, interrupted, limitMessage };
+  return { content: streamed.trim() ? streamed : result, sessionId: sid, costUsd, tokens, capacity, interrupted, limitMessage, at: interrupted || limitMessage ? undefined : at };
 }
