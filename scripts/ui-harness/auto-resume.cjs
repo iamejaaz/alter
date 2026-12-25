@@ -239,7 +239,11 @@ const assert = require("node:assert/strict");
         await page.getByLabel("How Alter uses tools / permissions").click();
         await page.getByRole("option", { name, exact:true }).click();
       };
-      if (scenario === "mode") await changeMode("Ask first");
+      if (scenario === "mode") {
+        await go("Weekly report draft");
+        await changeMode("Ask first");
+        await go("Fix the login redirect");
+      }
       await box.fill("Keep this draft.");
       const due = scenario === "expired" ? start + 90000000 : scenario === "wake" ? start + 7200000 : plan.at;
       await tickAt(due, reload ? 2 : 1);
