@@ -51,6 +51,8 @@ In a confirmation dialog, Tab and Shift+Tab switch between the two buttons. Ente
 
 On Windows and Linux, press `Ctrl+N` to start a new chat and `Ctrl+\` to toggle the sidebar. On Mac, use `⌘N` and `⌘\`, and `⌘,` to open Settings.
 
+**Settings → Shortcuts** lists every shortcut. Select the keys of an action and press new ones to change it. Backspace removes a shortcut, Escape cancels, and **Reset** brings the first keys back. Alter refuses keys that another action or typing needs. The changes stay on this device. The command palette has **Keyboard shortcuts** too.
+
 In **Settings → General → Theme**, choose System, Light or Dark. System follows your computer.
 
 In **Settings → General → Text size**, choose Compact, Default, Large or Extra large. On Mac, press **⌘ +** or **⌘ −** to adjust and **⌘ 0** to reset. Use Ctrl on Windows and Linux. Alter saves the size on this device. At Default, messages and chat titles use 14px type, project labels use 13px and progress details use 12px. The rail keeps the same button targets at every size. Drafts resize as you change the text size or open a split view.
@@ -72,6 +74,8 @@ Hover over the last answer and choose **Retry answer** to ask the same question 
 ## Navigate chats
 
 Use **Cmd P** to switch chats. Chats waiting for your input appear first. Type to filter, then use the arrow keys and Enter. Returning to a chat restores your reading position while Alter is open.
+
+Press `Ctrl+Tab` and `Ctrl+Shift+Tab` for the next and previous chat in the sidebar, and `⌘1` to `⌘9` (`Ctrl+1` to `Ctrl+9`) for the first nine. They follow the list as you see it, also when it is hidden, and leave out folded groups.
 
 Use **Cmd F** to find text in the current chat. Enter moves forward, Shift Enter moves back and Escape closes search. **Cmd K** opens commands, including Export. On Windows and Linux, use Ctrl in place of Cmd.
 

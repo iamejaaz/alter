@@ -21,6 +21,7 @@ import { sizeShortcut, subscribeSize } from "./lib/textSize";
 import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "./lib/peerMessages";
 import FindInChat from "./components/FindInChat";
 import UndoNotice, { useUndo } from "./components/UndoNotice";
+import { shortcutHint, shortcutOf, useShortcuts, type ShortcutId } from "./lib/shortcuts";
 import { finishedChats } from "./lib/tidyChats";
 import { routineState } from "./lib/routineState";
 import { agentName, outdatedAgent, updateAgent } from "./lib/agentUpdate";
@@ -1380,44 +1381,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       uns.forEach((u) => u());
     };
   }, []);
+  useShortcuts();
+  const runShortcut = useRef<(id: ShortcutId, digit?: number) => boolean>(() => false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || sizeShortcut(e)) return;
-      const mod = IS_MAC ? e.metaKey : e.ctrlKey;
-      if (mod && e.key === "p") {
-        e.preventDefault();
-        if (showPalette && quickSwitch) setShowPalette(false);
-        else showCommands(true);
-      }
-      if (mod && e.shiftKey && e.key.toLowerCase() === "p" && view === "chat") {
-        e.preventDefault();
-        setShowPalette(false);
-        findFile.current();
-      }
-      if (mod && e.key === "f" && view === "chat" && activeId && !showPalette) {
-        e.preventDefault();
-        setFinding(true);
-        scrollRef.current?.parentElement?.querySelector<HTMLInputElement>('input[aria-label="Find in chat"]')?.select();
-      }
-      if (mod && e.key === "n") {
-        e.preventDefault();
-        setShowPalette(false);
-        startChat();
-      }
-      if (IS_MAC && mod && e.key === ",") {
-        e.preventDefault();
-        setShowPalette(false);
-        openSettings();
-      }
-      if (mod && e.key === "\\") {
-        e.preventDefault();
-        toggleSidebar();
-      }
-      if (mod && e.key === "k") {
-        e.preventDefault();
-        if (showPalette && !quickSwitch) setShowPalette(false);
-        else showCommands();
-      }
+      const hit = shortcutOf(e);
+      if (hit && runShortcut.current(hit.id, hit.digit)) return e.preventDefault();
       if (e.key === "Escape" && !e.defaultPrevented) {
         if (preview) setPreview(null);
         else if (showPalette) setShowPalette(false);
@@ -4512,6 +4482,40 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     : undefined;
   const [renaming, setRenaming] = useState<{ id: string }>();
   const waitingChats = conversations.filter(c => c.id !== activeId && !c.snoozedUntil && asks[c.id]?.length).length;
+  const openListed = (step: number, digit?: number) => {
+    const ids = Array.from(document.querySelectorAll<HTMLElement>('[aria-label="Chat sidebar"] [data-chat]'), el => el.dataset.chat!);
+    const at = ids.indexOf(activeId ?? "");
+    const id = digit ? ids[digit - 1] : at < 0 ? ids[step > 0 ? 0 : ids.length - 1] : ids[(at + step + ids.length) % ids.length];
+    if (id) openChat(id);
+  };
+  runShortcut.current = (id, digit) => {
+    if (!showPalette && document.querySelector('[aria-modal="true"], dialog[open]')) return false;
+    const inChat = view === "chat";
+    if (id === "search" || id === "commands") {
+      if (showPalette && quickSwitch === (id === "search")) setShowPalette(false);
+      else showCommands(id === "search");
+      return true;
+    }
+    if (id === "sidebar") {
+      toggleSidebar();
+      return true;
+    }
+    if (id === "allow" || id === "deny" || (["find", "file", "model", "archive"].includes(id) && !inChat) || (id === "find" && (!activeId || showPalette))) return false;
+    setShowPalette(false);
+    if (id === "new") startChat();
+    else if (id === "settings") openSettings();
+    else if (id === "next" || id === "previous") openListed(id === "next" ? 1 : -1);
+    else if (id === "jump") openListed(1, digit);
+    else if (id === "file") findFile.current();
+    else if (id === "model") document.querySelector<HTMLElement>('button[title="Model and reasoning"]')?.click();
+    else if (id === "archive") {
+      if (active && !active.routineId) void archiveChats([active.id], !active.archived);
+    } else if (id === "find") {
+      setFinding(true);
+      scrollRef.current?.parentElement?.querySelector<HTMLInputElement>('input[aria-label="Find in chat"]')?.select();
+    }
+    return true;
+  };
   const paletteCommands: Command[] = !showPalette ? [] : quickSwitch ? conversations.map((c) => {
     const recent = recentChats.current.indexOf(c.id);
     const section = c.archived ? "Archived" : c.snoozedUntil ? "Snoozed" : asks[c.id]?.length ? "Needs input" : jobs[c.id] ? "Running" : c.unread ? "Unread" : c.pinned ? "Pinned" : "Chats";
@@ -4526,12 +4530,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       run: () => openChat(c.id),
     };
   }).sort((a, b) => a.rank - b.rank || a.recent - b.recent) : [
-    { id: "switch", label: "Search chats", hint: IS_MAC ? "⌘P" : "Ctrl+P", section: "Actions", run: () => showCommands(true) },
-    ...(active && view === "chat" ? [{ id: "find", label: "Find in chat", hint: IS_MAC ? "⌘F" : "Ctrl+F", section: "Actions", run: () => setFinding(true) }] : []),
-    ...(cwd && view === "chat" ? [{ id: "file", label: "Find a file", hint: IS_MAC ? "⇧⌘P" : "Ctrl+Shift+P", section: "Actions", run: () => findFile.current() }] : []),
-    { id: "new", label: "New chat", hint: IS_MAC ? "⌘N" : "Ctrl+N", section: "Actions", run: startChat },
-    { id: "settings", label: "Open settings", section: "Actions", run: () => openSettings() },
-    { id: "sidebar", label: view === "settings" ? "Back to workspace" : hideSidebar ? "Show sidebar" : "Hide sidebar", hint: IS_MAC ? "⌘\\" : "Ctrl+\\", section: "Actions", run: toggleSidebar },
+    { id: "switch", label: "Search chats", hint: shortcutHint("search"), section: "Actions", run: () => showCommands(true) },
+    ...(active && view === "chat" ? [{ id: "find", label: "Find in chat", hint: shortcutHint("find"), section: "Actions", run: () => setFinding(true) }] : []),
+    ...(cwd && view === "chat" ? [{ id: "file", label: "Find a file", hint: shortcutHint("file"), section: "Actions", run: () => findFile.current() }] : []),
+    { id: "new", label: "New chat", hint: shortcutHint("new"), section: "Actions", run: startChat },
+    { id: "settings", label: "Open settings", hint: shortcutHint("settings"), section: "Actions", run: () => openSettings() },
+    { id: "sidebar", label: view === "settings" ? "Back to workspace" : hideSidebar ? "Show sidebar" : "Hide sidebar", hint: shortcutHint("sidebar"), section: "Actions", run: toggleSidebar },
     { id: "extension", label: "Browser extension", section: "Actions", run: () => openSettings("extension") },
     { id: "import-chats", label: "Import Claude Code or Codex chats…", section: "Actions", run: () => setShowImport(true) },
     { id: "routines", label: "Open routines", section: "Actions", run: () => openSettings("routines") },
@@ -4542,6 +4546,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "new-project", label: "New project", section: "Actions", run: () => newProject() },
     { id: "folder", label: "Attach a working folder", section: "Actions", run: () => void chooseFolder() },
     { id: "connections", label: "Open connections", section: "Actions", run: () => openSettings("connections") },
+    { id: "shortcuts", label: "Keyboard shortcuts", section: "Actions", run: () => openSettings("shortcuts") },
     { id: "help", label: "Open help", section: "Actions", run: () => void invoke("open_external", { url: helpUrl }).catch(() => {}) },
     { id: "plugins", label: "Open plugins", section: "Actions", run: () => openSettings("plugins") },
     ...(active && view === "chat"
@@ -4553,7 +4558,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               setRenaming({ id: active.id });
             } },
             { id: "new-title", label: "New title for this chat", section: "Actions", run: () => void newTitle(active.id) },
-            { id: "archive", label: active.archived ? "Unarchive chat" : "Archive chat", section: "Actions", run: () => void archiveChats([active.id], !active.archived) },
+            { id: "archive", label: active.archived ? "Unarchive chat" : "Archive chat", hint: shortcutHint("archive"), section: "Actions", run: () => void archiveChats([active.id], !active.archived) },
           ]),
           { id: "delete", label: "Delete chat…", section: "Actions", run: () => void deleteActive() },
         ]
