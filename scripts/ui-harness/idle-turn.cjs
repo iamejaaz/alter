@@ -237,7 +237,7 @@ const bash = (id, command) => [
       const [run] = await calls("claude_wake");
       if (stop) assert.deepEqual(await calls("cancel_chat"), [{ id: run.convId, runId: run.runId }]);
       else {
-        await page.getByText("Could not start checkpoint. Folder not found. This turn continues without one.", { exact: true }).waitFor();
+        await page.getByText("Could not get ready to undo this turn. Folder not found. This turn continues without it.", { exact: true }).waitFor();
         await emit(say("The folder is gone."), { type: "result", result: "The folder is gone." });
       }
       await finish();

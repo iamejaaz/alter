@@ -26,6 +26,7 @@ export interface Message {
   role: "user" | "assistant" | "system" | "tool";
   content: string;
   prompt?: string;
+  undo?: string;
   skillText?: string;
   mode?: "ask";
   tool_calls?: ToolCall[];

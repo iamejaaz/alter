@@ -5,7 +5,7 @@ use std::process::Stdio;
 const LIMIT: u64 = 512 * 1024;
 const UNREADABLE: &str = "Could not read changes. Check that this is a Git working folder.";
 
-fn folder_filters(cwd: &Path) -> Result<Vec<String>, String> {
+pub(super) fn folder_filters(cwd: &Path) -> Result<Vec<String>, String> {
     let listed = crate::worktree::command(cwd)
         .args(["config", "--list", "--name-only", "--show-scope", "-z"])
         .stdin(Stdio::null())
