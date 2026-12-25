@@ -470,7 +470,7 @@ fn configure_codex_profile(cmd: &mut Command, dir: &std::path::Path) {
     for key in ["OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL", "CODEX_THREAD_ID"] {
         cmd.env_remove(key);
     }
-    cmd.env("CODEX_HOME", dir);
+    cmd.env("CODEX_HOME", dir).args(["-c", "mcp_oauth_credentials_store=\"file\""]);
 }
 
 pub fn apply_cli_profile(cmd: &mut Command, name: &str, alter_profile: bool) -> Result<(), String> {
@@ -494,7 +494,9 @@ fn isolated_codex_profile_is_process_local() {
     cmd.env("OPENAI_BASE_URL", "fixture").env("CODEX_HOME", "original");
     apply_cli_profile(&mut cmd, "codex", false).unwrap();
     assert!(cmd.get_envs().any(|(key, value)| key == "CODEX_HOME" && value == Some("original".as_ref())));
+    assert_eq!(cmd.get_args().count(), 0);
     configure_codex_profile(&mut cmd, dir.path());
+    assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["-c", "mcp_oauth_credentials_store=\"file\""]);
     assert!(cmd.get_envs().any(|(key, value)| key == "CODEX_HOME" && value == Some(dir.path().as_os_str())));
     assert!(cmd.get_envs().filter(|(key, _)| *key != "CODEX_HOME").all(|(_, value)| value.is_none()));
 }
