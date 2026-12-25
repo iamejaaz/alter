@@ -4993,7 +4993,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       const kind = outdatedAgent(bannerText)!;
                       const chat = activeId;
                       setUpdatingAgent(true);
-                      setInfo(`Updating ${agentName(kind)}. This can take a few minutes.`);
+                      setInfo(`Updating ${agentName(kind)}. This can take a few minutes. Keep Alter open until it is done.`);
                       void updateAgent(kind).then((done) => {
                         if (done.ok) {
                           if (chat) setConvError(chat, null);

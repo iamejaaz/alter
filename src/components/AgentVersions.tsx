@@ -38,7 +38,7 @@ function VersionRow({ kind }: { kind: Agent }) {
           {version.installed} is installed.{" "}
           {version.outdated ? `${version.latest} is available.` : version.latest ? "Up to date." : "Couldn’t check for a newer version."}
           {version.outdated && version.note && <> {version.note}</>}
-          {busy && <span role="status" className="mt-1 block">Updating with <code className="text-xs [overflow-wrap:anywhere]">{version.command}</code>. This can take a few minutes.</span>}
+          {busy && <span role="status" className="mt-1 block">Updating with <code className="text-xs [overflow-wrap:anywhere]">{version.command}</code>. This can take a few minutes. Keep Alter open until it is done.</span>}
           {!busy && result && (
             <span role={result.ok ? "status" : "alert"} className={`mt-1 block ${result.ok ? "" : "text-[var(--danger)]"}`}>
               {result.text}{" "}
