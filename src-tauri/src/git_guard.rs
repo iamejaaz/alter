@@ -105,6 +105,22 @@ fn is_git(word: &str) -> bool {
     word == "git" || word.ends_with("/git")
 }
 
+fn bad_option(sub: &str, arg: &str) -> bool {
+    let name = arg.split('=').next().unwrap_or_default();
+    let shortened = name.len() > 2 && name.starts_with("--") && name != "--text" && BAD_ARGS.iter().any(|b| b.starts_with(name));
+    let grouped = sub == "grep" && arg.starts_with('-') && !arg.starts_with("--")
+        && arg.chars().take_while(|c| !matches!(c, 'e' | 'f' | 'm' | 'A' | 'B' | 'C')).any(|c| c == 'O');
+    shortened || grouped || BAD_ARGS.iter().any(|b| arg.starts_with(b)) || (arg.starts_with("-O") && arg.len() > 1)
+}
+
+fn diffs_outside_files(rest: &[String]) -> bool {
+    let start = rest.iter().position(|a| !a.starts_with('-') || a == "--").unwrap_or(rest.len());
+    let paths = &rest[start..];
+    let paths = if paths.first().is_some_and(|a| a == "--") { &paths[1..] } else { paths };
+    let outside = |a: &String| a.starts_with(['/', '~']) || a.split('/').any(|part| part == "..");
+    rest.iter().any(|a| a == "/dev/null") || (paths.len() == 2 && paths.iter().any(outside))
+}
+
 fn allowed(args: &[String], mode: &str) -> Result<(), String> {
     let mut i = 0;
     while i < args.len() && args[i].starts_with('-') {
@@ -122,10 +138,13 @@ fn allowed(args: &[String], mode: &str) -> Result<(), String> {
         return Err(format!("git {sub}"));
     }
     let rest = &args[i + 1..];
-    if let Some(bad) = rest.iter().find(|a| BAD_ARGS.iter().any(|b| a.starts_with(b)) || (a.starts_with("-O") && a.len() > 1)) {
+    if let Some(bad) = rest.iter().find(|a| bad_option(sub, a)) {
         return Err(format!("the option {bad}"));
     }
     match sub.as_str() {
+        "diff" if diffs_outside_files(rest) => {
+            return Err("a diff of files outside the repository (put -- before a path inside it)".into());
+        }
         "push" => return push_ok(rest, push.unwrap_or_default().trim_start_matches('=')),
         "branch" | "tag" if work => {}
         "branch" => {
@@ -307,6 +326,7 @@ mod tests {
             "echo origin | xargs git -C apps/frappe push",
             "if true; then git -C apps/frappe push origin HEAD:x; fi",
             "git -C apps/frappe fetch --upload-pack=sh origin",
+            "git fetch --upload-p=./run.sh .",
         ] {
             assert!(check_as(bad, "work").is_err(), "{bad}");
         }
@@ -322,6 +342,9 @@ mod tests {
             "git -C apps/frappe grep -n \"def validate\" -- '*.py'",
             "git -C apps/frappe branch --show-current; git -C apps/frappe status --short",
             "git -C apps/frappe tag -l 'v16*'",
+            "git -C apps/frappe grep -neTODO -- frappe; git -C apps/frappe grep --text needle",
+            "git -C apps/frappe diff --text develop HEAD; git -C apps/frappe/frappe diff HEAD -- ../README.md",
+            "git -C apps/frappe diff develop..HEAD frappe/app.py",
             "ls apps && echo done",
             "gh pr view 12 --json title",
         ] {
@@ -336,7 +359,14 @@ mod tests {
             "git -C apps/frappe log --output=/tmp/x",
             "git -C apps/frappe grep -Osh needle",
             "git -C apps/frappe grep --open-files-in-pager=sh needle",
+            "git grep --open-files=./run.sh needle",
+            "git grep -nO./run.sh needle",
+            "git grep -nO'some command;' word",
+            "git grep -5O./run.sh needle",
             "git -C / diff --no-index /dev/null /etc/passwd",
+            "git diff /dev/null ../out",
+            "git diff --stat -- ../out a",
+            "git -C apps/frappe diff ~/out frappe/app.py",
             "git -C apps/frappe show HEAD > /tmp/x",
             "git -C apps/frappe show $(cat /etc/passwd)",
             "git -C apps/frappe show \"`id`\"",
