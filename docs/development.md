@@ -108,7 +108,7 @@ Run `node scripts/ui-harness/credentials.cjs` for simulated system key migration
 
 Run `node scripts/ui-harness/provider-switch.cjs` to compare the switch preview with the prompt sent to a simulated provider and check profile limits, attachments and cancellation.
 
-Run `node scripts/ui-harness/app-list.cjs` in WebKit and Chromium to check the app list in Settings, Connectors with a simulated sign in: cancel, refusal, reopening Settings during a wait, several agents, disconnect, keyboard use and a narrow window. Set `ALTER_APPS_SHOTS` to a folder for screenshots.
+Run `node scripts/ui-harness/app-list.cjs` in WebKit and Chromium to check the app list in Settings, Connectors with a simulated sign in: cancel, refusal, reopening Settings during a wait, several agents, disconnect, rename, a check after an error, names Codex already uses, keyboard use and a narrow window. Set `ALTER_APPS_SHOTS` to a folder for screenshots.
 
 Run `node scripts/ui-harness/reconnect.cjs` to test a reload with a pending follow-up and no pagehide event. The harness uses a Node subprocess and simulates provider and Tauri events.
 

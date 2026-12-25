@@ -332,8 +332,9 @@ Settings, Connectors. MCP servers that give Claude Code and Codex chats extra to
   - Claude Code or Codex does the sign in and keeps it. Alter never sees or stores it. Each agent, and each Alter profile, has its own sign in. When your connections use more than one, each app shows a line with **Sign in** for each. Chats with a custom API cannot use apps.
   - A sign in waits up to 5 minutes and goes on when you close Settings. **Cancel** stops it. Quitting Alter stops it too. The connector is added only after the sign in worked.
   - The state is checked when you open the page, only for apps you have added. Until the answer arrives you see the last known state.
-  - **Disconnect** signs out in every agent that was signed in and removes the connector. Codex only removes the sign in from this computer, so also remove Codex in the settings of the app to end its access fully.
-  - A connector you added earlier with the same address counts as that app and keeps its name. Click its name to edit it. One with headers keeps using them and has no sign in button.
+  - When Codex already has another server with the same name in its `config.toml`, the new connector gets a number, for example "Linear 2".
+  - **Disconnect** signs out in every agent that was signed in and removes the connector. Codex only removes the sign in from this computer, so also remove Codex in the settings of the app to end its access fully. If Claude Code or Codex in Terminal uses the same sign in, it ends there too.
+  - A connector you added earlier with the same address counts as that app and keeps its name. Click its name to edit it. A new name or address ends the old sign in, after a confirmation, so you sign in again. One with headers keeps using them and has no sign in button.
 - **Browser** is built in, on the same switch as the agent browser above.
 - **Add a connector** with one of: a command Alter starts (command, arguments separated by spaces with quotes around one that has a space, and `KEY=value` lines for environment), or a remote URL with optional `Name: value` headers.
 - Names must be unique and `browser` is reserved. The tools show up to the model under the name.

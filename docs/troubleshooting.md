@@ -94,6 +94,10 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | `That name is already used.` | Two connectors would get the same key, or the name is `browser` | Pick another name |
 | Add connector stays disabled | Name empty, or no command, or the URL is still `https://` | Fill them in |
 | The model says it has no such tool | The connector failed to start. Claude Code drops a server that does not answer | Run the command and arguments in Terminal. Check the environment lines. For `npx` or `uvx` make sure the program is installed |
+| `The app did not answer.` | No internet, or the app is down | **Try again** checks the app again. An app that was connected keeps its sign in |
+| `The sign in was not approved or did not finish.` or `The sign in took too long and was stopped.` | The page in the browser was closed, refused, or left open for more than 5 minutes | Click **Try again** and approve it in the browser |
+| `This version of Claude Code cannot sign in to apps.` or the same for Codex | The installed version is too old | Run `claude update` in Terminal. For Codex, update the ChatGPT app, or run `npm install -g @openai/codex@latest` if you installed it with npm |
+| `Codex already has its own server named ...` | Its `config.toml` has a server that runs a command under the name of an app in Alter, and Codex cannot load both | Click **Disconnect** for that app and connect it again. It then gets another name |
 | A connector works in Claude Code chats but not in API chats | Connectors are only passed to Claude Code and Codex | Use a Claude Code or Codex connection for that chat |
 
 ## Extension and bridge
