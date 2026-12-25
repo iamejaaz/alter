@@ -122,7 +122,7 @@ Run `node scripts/ui-harness/reading.cjs` to measure the transcript at normal an
 
 Run `node scripts/ui-harness/link-preview.cjs` to check the GitHub card on links in WebKit at 720 × 560: placement, one request per link, plain text, Escape, scroll and keyboard focus.
 
-Run `node scripts/ui-harness/composer.cjs` in WebKit to check the message box: recalling earlier prompts. Set `ALTER_COMPOSER_SHOTS` to a folder for screenshots.
+Run `node scripts/ui-harness/composer.cjs` in WebKit to check the message box: recalling earlier prompts and `@` mentions. Set `ALTER_COMPOSER_SHOTS` to a folder for screenshots.
 
 Run `node scripts/ui-harness/tables.cjs` to check scrolling during a streamed reply, keyboard navigation, return to latest and copying a table in WebKit and Chromium.
 

@@ -292,6 +292,7 @@ mod agent_browser;
 mod browser_link;
 mod tab_control;
 mod task_state;
+mod mentions;
 mod browser_pane;
 mod pane_link;
 mod html_preview;
@@ -5575,6 +5576,7 @@ pub fn run() {
             reads_inside,
             list_tree,
             search_files,
+            mentions::mention_files,
             which_command,
             run_command,
             fetch_url,

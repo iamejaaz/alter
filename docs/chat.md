@@ -4,7 +4,7 @@ At the default text size the 40-pixel navigation rail and 272-pixel chat list us
 
 Open **Settings → Connections** to see whether Claude Code and Codex are installed and signed in. Select a provider to install it, locate a different executable or sign in. The status refreshes when you return to Alter. It reflects the local CLI login, which may differ from a desktop account.
 
-The model name opens connection, model, reasoning and context details. Open it with Enter to focus the first selector, or click and use Tab to reach it. The **+** menu contains attachments and scheduling. Type `/` for commands or `@` for a Claude Code session.
+The model name opens connection, model, reasoning and context details. Open it with Enter to focus the first selector, or click and use Tab to reach it. The **+** menu contains attachments and scheduling. Type `/` for commands or `@` for files, chats, projects and Claude Code sessions.
 
 Wide tables keep their horizontal position as a reply streams. Tab to a table and use the left and right arrow keys to scroll. Timings and percentages stay together while longer descriptions wrap. **Copy table** copies all rows and columns as tab-separated text for spreadsheets.
 
@@ -31,6 +31,15 @@ Press the up arrow in an empty message box to bring back your last message in th
 Unsent text is saved on this device and comes back after a reload or restart, including new chat drafts for each project. **New chat** started from a project chat brings along a draft that has no project yet, unless that project already has its own draft. If you were editing an earlier message, your original draft comes back. Files and quotes stay in memory only. Switch back to restore your text and files. If projects share a name, the project menu and **Move to project** show the folder too. Editing a project's folder updates a new chat started from its **+** button. Existing chats keep their own working folders.
 
 When you send a follow-up during a Claude or Codex run, Alter starts saving it immediately. If the window reloads before the agent confirms receipt, Alter checks the original run for confirmation and avoids sending the same instruction twice.
+
+## Mentions
+
+Type `@` at the start of a message or after a space, then part of a name. Use the arrow keys and Enter or Tab to pick, and Escape to close the list.
+
+- **Files** and folders come from the chat's folder. Alter puts the path in your message. In a Git project the list leaves out ignored files. In other folders it leaves out hidden files, `node_modules` and `target`. The list stops at 100,000 files.
+- **Chats** adds the title to your message and attaches the text of that chat, so any model can read it. A long chat is shortened to about 60,000 bytes and the attachment says **Part of this chat**. Tool output, hidden prompts and messages with Claude Code sessions stay out. Remove the attachment to send only the title.
+- **Projects** adds the path of the project folder.
+- **Claude Code sessions** show only when `@` is the first character. See [Handoff and sessions](#handoff-and-sessions).
 
 ## Text size and navigation
 
@@ -299,7 +308,7 @@ The built-in [Alter Bridge](https://github.com/iamejaaz/alter-bridge) gives each
 ## Handoff and sessions
 
 - `/handoff <task>` starts a background chat that does the task and reports back into the current chat with a card. `/handoff-full` includes the recent conversation. If the task fails, select **Handoff failed** in the original chat to review the error and retry. The card updates when the retry or an automatic retry after a usage limit finishes.
-- `@` lists running Claude Code sessions on this computer. Picking one pairs the chat with it: what you type goes to that session and its replies land here. A pairing belongs to that one session. When it closes, pick a running session with `@` again. **Auto reply** lets this chat's model answer the session on its own, capped at 20 turns. Auto reply uses the chat’s selected connection in Chat only mode. Claude Code replies without tools. Codex can read only the chat's own folder, and its connectors, plugins, skills and memories are off for that reply. Its commands get only basic environment variables, such as `PATH` and `HOME`. A chat without a folder, or on the home folder, gives Codex no files. On Windows Codex replies without reading files. A Codex version that cannot apply this limit sends nothing and asks for an update. Local agents keep their existing session context, so enable it only for a session you trust. Unpairing stops pending replies from going to that session. Direct exchanges stay out of ordinary HTTP model requests and summaries.
+- `@` at the start of a message lists running Claude Code sessions on this computer. Picking one pairs the chat with it: what you type goes to that session and its replies land here. A pairing belongs to that one session. When it closes, pick a running session with `@` again. **Auto reply** lets this chat's model answer the session on its own, capped at 20 turns. Auto reply uses the chat’s selected connection in Chat only mode. Claude Code replies without tools. Codex can read only the chat's own folder, and its connectors, plugins, skills and memories are off for that reply. Its commands get only basic environment variables, such as `PATH` and `HOME`. A chat without a folder, or on the home folder, gives Codex no files. On Windows Codex replies without reading files. A Codex version that cannot apply this limit sends nothing and asks for an update. Local agents keep their existing session context, so enable it only for a session you trust. Unpairing stops pending replies from going to that session. Direct exchanges stay out of ordinary HTTP model requests and summaries.
 - On Windows, choose a session by its name, folder and process ID. Only native sessions with an available messaging pipe and authentication key appear. Messages support text only. **Sent** means Alter wrote to the pipe. **Delivered** or **Read** appears when the selected session confirms it. If that session closes or changes, choose it again with `@`.
 
 ## Agent browser

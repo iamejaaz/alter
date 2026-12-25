@@ -34,6 +34,8 @@ import { closeProjectShell } from "./lib/projectShell";
 import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
 import { usePromptRecall } from "./lib/promptRecall";
+import { chatAttachment, mentionAt, quoted, useMentions, type Mention, type Peer } from "./lib/mentions";
+import MentionMenu from "./components/MentionMenu";
 import { contextWindowFor, fmtTokens } from "./lib/models";
 import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
@@ -379,14 +381,6 @@ import {
   skillCommands,
 } from "./lib/store";
 
-interface Peer {
-  routeId?: string;
-  pid: number;
-  name: string;
-  cwd: string;
-  status: string;
-  sessionId: string;
-}
 import { useBranchPr, usePrMonitor } from "./components/PrChips";
 import ConfirmHost from "./components/ConfirmHost";
 import ProviderSwitch, { attachedText, localSession } from "./components/ProviderSwitch";
@@ -845,7 +839,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [slashIdx, setSlashIdx] = useState(0);
   const [slashCaret, setSlashCaret] = useState<number | null>(null);
   const [peers, setPeers] = useState<Peer[]>([]);
-  const [peerIdx, setPeerIdx] = useState(0);
+  const [mentionIdx, setMentionIdx] = useState(0);
   const [showPalette, setShowPalette] = useState(false);
   const [quickSwitch, setQuickSwitch] = useState(false);
   const [finding, setFinding] = useState(false);
@@ -3958,7 +3952,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const peerMatches = showPeers ? matchingPeers(input) : [];
   const bindPeer = (p: Peer) => {
     setInput("");
-    setPeerIdx(0);
     const peer = { pid: p.pid, routeId: p.routeId, name: p.name };
     const current = activeId && view === "chat" ? conversations.find((c) => c.id === activeId) : undefined;
     const pin = { connectionId: settings.activeConnectionId, model: settings.model, effort: settings.effort };
@@ -4142,8 +4135,29 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const slashMatches = !pickerDismissed && !recalled && slash
     ? slashCommands.filter(c => ((!slashStart && caret === input.length) || c.skill) && c.cmd.toLowerCase().normalize().startsWith(slash.toLowerCase().normalize()))
     : [];
+  const mention = !pickerDismissed && !recalled ? mentionAt(input, caret) : undefined;
+  const mentions: Mention[] = [
+    ...peerMatches.map((peer): Mention => ({ kind: "session", peer })),
+    ...useMentions(mention?.query, cwd, conversations, projects, activeId),
+  ];
+  const showMentions = mentions.length > 0 || (showPeers && !!mention);
+  const mentionPick = mentions.length ? mentionIdx % mentions.length : 0;
+  const pickMention = (m: Mention) => {
+    setMentionIdx(0);
+    if (m.kind === "session") return bindPeer(m.peer);
+    if (!mention) return;
+    const shared = m.kind === "chat" ? chatAttachment(m.chat) : undefined;
+    if (m.kind === "chat" && !shared) return setInfo("That chat has no text to share yet.");
+    if (shared) setAttachments(prev => [...prev.filter(a => a.id !== shared.id), shared]);
+    const text = m.kind === "file" ? quoted(m.path) : m.kind === "project" ? quoted(m.project.folder!) : `"${shared!.name}"`;
+    const after = input.slice(caret);
+    const start = input.slice(0, mention.start) + text + " ";
+    setInput(start + after.replace(/^ /, ""));
+    setSlashCaret(start.length);
+    pendingCaret.current = start.length;
+  };
   const pickerRef = useRef<HTMLDivElement>(null);
-  const pickerOpen = showPeers || slashMatches.length > 0;
+  const pickerOpen = showMentions || slashMatches.length > 0;
   useEffect(() => {
     if (!pickerOpen) return;
     const outside = (e: PointerEvent) => {
@@ -5218,32 +5232,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 }}
               />
               <div ref={pickerRef} className="relative">
-                {showPeers && (
-                  <div id="composer-peers" role="listbox" aria-label="Claude Code sessions" className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(18rem,42vh)] overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-xl">
-                    {peerMatches.map((p, k) => (
-                      <button
-                        key={p.pid}
-                        id={`composer-peer-${k}`}
-                        role="option"
-                        aria-selected={k === peerIdx % peerMatches.length}
-                        onMouseEnter={() => setPeerIdx(k)}
-                        onClick={() => bindPeer(p)}
-                        className={`flex w-full items-center gap-3 px-3 py-1.5 text-left transition-colors ${
-                          k === peerIdx % peerMatches.length ? "bg-[var(--panel-2)]" : "hover:bg-[var(--panel)]"
-                        }`}
-                      >
-                        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${p.status === "busy" ? "bg-amber-400" : "bg-green-500"}`} />
-                        <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-[var(--txt)]">{p.name || `session ${p.pid}`}</span>
-                        {p.routeId && <span className="shrink-0 text-xs text-[var(--txt-faint)]">PID {p.pid}</span>}
-                        <span className="max-w-[45%] truncate font-mono text-xs text-[var(--txt-faint)]">{p.cwd.replace(/^\/Users\/[^/]+/, "~")}</span>
-                      </button>
-                    ))}
-                    {!peerMatches.length && (
-                      <p className="px-3 py-2 text-[0.8125rem] text-[var(--txt-faint)]">
-                        {peers.length ? "No running Claude Code session matches that name." : "No Claude Code sessions are running. Start one in Claude Code, then pick it here."}
-                      </p>
-                    )}
-                  </div>
+                {showMentions && (
+                  <MentionMenu options={mentions} selected={mentionPick} onHover={setMentionIdx} onPick={pickMention}
+                    empty={mention?.query ? "Nothing matches that name." : "Nothing to mention yet. Attach a folder to mention its files."} />
                 )}
                 {slashMatches.length > 0 && (
                   <div id="composer-commands" role="listbox" aria-label="Commands" className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(18rem,42vh)] overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-xl">
@@ -5296,18 +5287,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   onSelect={(e) => {
                     const field = e.currentTarget;
                     const pos = field.selectionStart === field.selectionEnd ? field.selectionStart : 0;
-                    if (slash || slashAt(field.value, pos)) setSlashCaret(pos);
+                    if (slash || mention || slashAt(field.value, pos) || mentionAt(field.value, pos)) setSlashCaret(pos);
                   }}
                   onChange={(e) => {
                     const { value, selectionStart } = e.currentTarget;
                     const previous = inputRef.current;
                     const peersChanged = peerQuery(value) !== showPeers ||
                       (showPeers && (peerMatches.length > 0 || matchingPeers(value).length > 0));
-                    if (dictating || pendingSwitch || peersChanged || slash || slashAt(value, selectionStart) ||
+                    if (dictating || pendingSwitch || peersChanged || slash || mention || slashAt(value, selectionStart) || mentionAt(value, selectionStart) ||
                         !previous !== !value || !previous.trim() !== !value.trim()) {
                       setSlashCaret(selectionStart);
                       setInput(value);
                       setSlashIdx(0);
+                      setMentionIdx(0);
                     } else {
                       inputRef.current = value;
                       liveDraftRef.current.input = value;
@@ -5329,16 +5321,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       document.execCommand("insertText", false, "\n");
                       return;
                     }
-                    if (showPeers) {
+                    if (showMentions) {
                       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                         e.preventDefault();
-                        const n = Math.max(peerMatches.length, 1);
-                        setPeerIdx((i) => (e.key === "ArrowDown" ? i + 1 : i - 1 + n) % n);
+                        const n = Math.max(mentions.length, 1);
+                        setMentionIdx((i) => (e.key === "ArrowDown" ? i + 1 : i - 1 + n) % n);
                         return;
                       }
-                      if ((e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) && peerMatches.length) {
+                      if ((e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) && mentions.length) {
                         e.preventDefault();
-                        bindPeer(peerMatches[peerIdx % peerMatches.length]);
+                        pickMention(mentions[mentionPick]);
                         return;
                       }
                       if (e.key === "Escape") {
@@ -5407,11 +5399,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   aria-label="Message Alter"
                   {...(pickerOpen ? {
                     role: "combobox", "aria-expanded": true, "aria-haspopup": "listbox" as const,
-                    "aria-controls": showPeers ? "composer-peers" : "composer-commands",
-                    "aria-activedescendant": !showPeers ? `composer-command-${slashIdx % slashMatches.length}`
-                      : peerMatches.length ? `composer-peer-${peerIdx % peerMatches.length}` : undefined,
+                    "aria-controls": showMentions ? "composer-mentions" : "composer-commands",
+                    "aria-activedescendant": !showMentions ? `composer-command-${slashIdx % slashMatches.length}`
+                      : mentions.length ? `composer-mention-${mentionPick}` : undefined,
                   } : {})}
-                  title="Type / for commands or @ for a Claude Code session"
+                  title="Type / for commands or @ for files, chats, projects and Claude Code sessions"
                   className="relative block w-full resize-none bg-transparent composer-text focus:outline-none placeholder:text-[var(--txt-faint)]"
                 />
                 </div>
