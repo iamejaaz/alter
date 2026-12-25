@@ -37,7 +37,7 @@ export default function CommentBar({ draft: { picked, text }, focus, change, onA
   useLayoutEffect(() => {
     if (!box.current) return;
     box.current.style.height = "auto";
-    box.current.style.height = `${Math.min(160, box.current.scrollHeight)}px`;
+    box.current.style.height = `${Math.min(160, box.current.scrollHeight + 2)}px`;
   }, [text, picked]);
   if (!picked) return null;
   const add = () => {
