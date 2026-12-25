@@ -32,7 +32,7 @@ export default function CodeView({ label, lines, picked, shown, onPick }: Props)
 
   const at = (target: EventTarget | null) => {
     const line = target instanceof Element ? target.closest<HTMLElement>(".code-line") : null;
-    return line && root.current!.contains(line) && !line.classList.contains("note") ? Number(line.dataset.i) : undefined;
+    return line && root.current?.contains(line) && !line.classList.contains("note") ? Number(line.dataset.i) : undefined;
   };
   const pick = (to: number, extend: boolean, focus: boolean) => {
     if (!extend) start.current = to;
@@ -52,15 +52,15 @@ export default function CodeView({ label, lines, picked, shown, onPick }: Props)
     if (!inNumbers(event)) return;
     event.preventDefault();
     pick(line, event.shiftKey && !!picked, false);
+    let last = line;
     const move = (e: globalThis.MouseEvent) => {
       const over = at(document.elementFromPoint(e.clientX, e.clientY));
-      if (over !== undefined) pick(over, true, false);
+      if (over !== undefined) pick(last = over, true, false);
     };
-    const up = (e: globalThis.MouseEvent) => {
+    const up = () => {
       document.removeEventListener("mousemove", move);
       document.removeEventListener("mouseup", up);
-      const over = at(document.elementFromPoint(e.clientX, e.clientY));
-      pick(over ?? line, true, true);
+      if (root.current) pick(last, true, true);
     };
     document.addEventListener("mousemove", move);
     document.addEventListener("mouseup", up);
