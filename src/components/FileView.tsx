@@ -141,7 +141,7 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
     onFind();
   }, [find, hidden]);
 
-  const text = data ? plain(data.text) : "";
+  const text = useMemo(() => data ? plain(data.text) : "", [data]);
   const lines = useMemo(() => {
     const html = codeLines(text, data?.file ?? "");
     if (html.length > 1 && !html[html.length - 1]) html.pop();
@@ -164,7 +164,7 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
   }, [editing]);
 
   const eol = data?.text.includes("\r\n") ? "\r\n" : "\n";
-  const editable = !!data && text.replace(/\n/g, eol) === data.text;
+  const editable = useMemo(() => !!data && text.replace(/\n/g, eol) === data.text, [data]);
   const edit = () => {
     const box = scroller.current!;
     topLine.current = Math.round(box.scrollTop / lineHeight(box)) + 1;

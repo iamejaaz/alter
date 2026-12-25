@@ -29,6 +29,7 @@ interface Props {
 }
 
 const MANY = 20;
+const PAGE = 200;
 const spaceKey = "alter.hideWhitespace";
 const menu = "relative h-8 shrink-0 rounded-lg pl-2 pr-5 text-[0.8125rem] font-medium text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:bg-[var(--panel-2)]";
 
@@ -100,6 +101,7 @@ export default function DiffView({ cwd, file, scope, busy, picked, onPick, onOpe
   const [files, setFiles] = useState<string[]>();
   const [error, setError] = useState("");
   const [folded, setFolded] = useState<Set<string>>(new Set());
+  const [most, setMost] = useState(PAGE);
   const [stamp, setStamp] = useState(0);
   const [hideSpace, setHideSpace] = useState(() => localStorage.getItem(spaceKey) === "1");
   const scroller = useRef<HTMLDivElement>(null);
@@ -148,13 +150,16 @@ export default function DiffView({ cwd, file, scope, busy, picked, onPick, onOpe
       </div>
       {file && files && !files.includes(file) && <p className="px-3 py-2 text-sm text-[var(--txt-dim)]">No changes left in {file}</p>}
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-        {files?.map(name => <FileChanges key={name} cwd={cwd} file={name} folded={folded.has(name)} hideSpace={hideSpace} stamp={stamp} scroller={scroller} queue={queue}
+        {(scope ? files : files?.slice(0, most))?.map(name => <FileChanges key={name} cwd={cwd} file={name} folded={folded.has(name)} hideSpace={hideSpace} stamp={stamp} scroller={scroller} queue={queue}
           onFold={() => setFolded(old => {
             const next = new Set(old);
             if (!next.delete(name)) next.add(name);
             return next;
           })}
           picked={picked} onPick={onPick} onOpen={onOpen} onError={onError} />)}
+        {!scope && !!files && files.length > most && <button className="m-1 rounded-md px-2 py-1.5 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]" onClick={() => setMost(n => n + PAGE)}>
+          Show {Math.min(PAGE, files.length - most)} more files
+        </button>}
       </div>
     </>
   );
