@@ -183,8 +183,29 @@ const assert = require("node:assert/strict");
     await page.waitForTimeout(600);
     assert.equal(await page.evaluate(() => localStorage.getItem("alter.draftFiles")), null);
 
+    await page.keyboard.press("Meta+n");
+    const before = await page.evaluate(() => window.requests.length);
+    for (const task of ["First background task", "Second background task"]) {
+      await box.fill(task);
+      await box.press("Meta+Enter");
+      await sidebar.getByText(task, { exact: true }).waitFor();
+      assert.equal(await box.inputValue(), "");
+      assert.equal(await page.locator("[data-chat-message]").count(), 0);
+    }
+    await page.getByText("Started “Second background task” in the background.").waitFor();
+    await shot("send-and-next");
+    await page.waitForFunction(count => window.requests.length === count, before + 2);
+    await box.fill("Stay in this one");
+    await box.press("Enter");
+    await page.locator('[data-chat-message="user"]').getByText("Stay in this one", { exact: true }).waitFor();
+    await idle();
+    await box.fill("Follow up here");
+    await box.press("Meta+Enter");
+    await page.locator('[data-chat-message="user"]').getByText("Follow up here", { exact: true }).waitFor();
+    await idle();
+
     assert.deepEqual(errors, []);
-    console.log("Passed recalling prompts, mentions, Codex skills and long pastes.");
+    console.log("Passed recalling prompts, mentions, Codex skills, long pastes and background starts.");
   } finally {
     await browser?.close();
     await server.close();

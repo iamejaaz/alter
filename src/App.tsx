@@ -2055,6 +2055,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       };
       setConversations((prev) => [conv, ...prev]);
       if (!opts?.background) setActiveId(convId);
+      else if (opts.text === undefined) setInfo(`Started “${conv.title}” in the background.`);
     }
     const workDir = context.folder ?? null;
     const recordFiles = (paths: string[]) => {
@@ -5418,7 +5419,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     }
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
-                      send();
+                      send(!activeId && (IS_MAC ? e.metaKey : e.ctrlKey) ? { background: true, forceNew: true } : undefined);
                     }
                   }}
                   rows={1}
@@ -5593,7 +5594,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     onClick={() => send()}
                     disabled={!!readingFiles || (!input.trim() && attachments.length === 0)}
                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--txt)] text-[var(--bg)] hover:opacity-80 disabled:opacity-25 transition-opacity ml-0.5"
-                    title="Send"
+                    title={activeId ? "Send" : `Send. Press ${IS_MAC ? "⌘Enter" : "Ctrl+Enter"} to send and stay here for the next task`}
                     aria-label="Send message"
                   >
                     <IconArrowUp />
