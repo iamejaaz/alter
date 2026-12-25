@@ -96,6 +96,7 @@ npx tsc --noEmit -p .              # front end types
 node --test scripts/*.test.mjs extension/tests/access.test.mjs # streams, peers, routines and extension access
 (cd src-tauri && cargo check)      # Rust
 npx vite build                     # when you touched Tailwind classes or imports
+node scripts/start-size.mjs        # after the build: fails when the code loaded at start grows past its limit
 ```
 
 `node scripts/three-tasks.mjs` starts a six step task through the Rust chat commands, sends three follow-ups while it runs, and prints for Claude Code and Codex how many were read inside the running turn, how many new turns and processes started, the seconds from send to read, whether the first task finished, where the time of the next message went, and whether the session and the note about waiting messages survive a compaction. It uses stand-ins for both CLIs, needs no account, and also runs as part of `cargo test`. With `--real` it uses your installed CLIs and your own sign in, so it spends usage. Add `claude` or `codex` to run one, `--keep` to keep the event log, and set `ALTER_CHECK_MODEL` to pick a model.
