@@ -28,7 +28,7 @@ The composer grows as you type, up to 200 pixels. You can keep typing after a fi
 
 Press the up arrow in an empty message box to bring back your last message in this chat, and again for older ones. The down arrow goes back towards the empty box. Once you change the text or move the cursor, the arrows move the cursor as usual.
 
-Unsent text is saved on this device and comes back after a reload or restart, including new chat drafts for each project. **New chat** started from a project chat brings along a draft that has no project yet, unless that project already has its own draft. If you were editing an earlier message, your original draft comes back. Files and quotes stay in memory only. Switch back to restore your text and files. If projects share a name, the project menu and **Move to project** show the folder too. Editing a project's folder updates a new chat started from its **+** button. Existing chats keep their own working folders.
+Unsent text is saved on this device and comes back after a reload or restart, including new chat drafts for each project. **New chat** started from a project chat brings along a draft that has no project yet, unless that project already has its own draft. If you were editing an earlier message, your original draft comes back. A long paste that became a file comes back too. Other files and quotes stay in memory only. Switch back to restore your text and files. If projects share a name, the project menu and **Move to project** show the folder too. Editing a project's folder updates a new chat started from its **+** button. Existing chats keep their own working folders.
 
 When you send a follow-up during a Claude or Codex run, Alter starts saving it immediately. If the window reloads before the agent confirms receipt, Alter checks the original run for confirmation and avoids sending the same instruction twice.
 
@@ -361,6 +361,8 @@ Settings, Connectors. MCP servers that give Claude Code and Codex chats extra to
 Alter reads up to 200,000 characters per text file and up to the first 50 pages of a PDF. A PDF can be up to 50 MB. A label on the attachment tells you when Alter will send only part of a file. A text file that is not UTF-8 or UTF-16 is read as Windows-1252, and the label says so. A UTF-8 file with a few damaged characters is still read as UTF-8. For a long log, attach a shorter file containing the lines you want to discuss. A reply keeps its quote even when you attach a file without typing or retry a failed message.
 
 Choose **+** and **Attach images or files**, paste, or drag files from Finder or another app onto the chat. A dashed "Drop to attach" frame shows while you drag. The window setting `dragDropEnabled: false` in `src-tauri/tauri.conf.json` is what lets the page receive those drops; turning it back on breaks drag and drop.
+
+A paste of 32,000 to 200,000 characters becomes a text file above the message box, so the box stays readable. Choose **Put in message** on it to have the text in the message instead. A longer paste goes into the message. So does any paste while you answer a question, write to a Claude Code session or use `/bridge` or `/routine`.
 
 Images can be PNG, JPEG, WebP or GIF, and an SVG is attached as text. Images are saved to disk under the app data folder, PDFs and text files are read in. HTML and SVG the model produces open in the artifact side panel.
 

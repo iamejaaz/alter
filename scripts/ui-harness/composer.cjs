@@ -151,8 +151,40 @@ const assert = require("node:assert/strict");
     assert.match(await page.locator('[data-chat-message="user"]').last().innerText(), /^You\n\/review-notes today\n/);
     await idle();
 
+    await open("Fix the login redirect");
+    const log = Array.from({ length: 2000 }, (_, i) => `line ${i + 1} of the build log`).join("\n");
+    const paste = text => box.evaluate((el, text) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      return el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, text);
+    assert.equal(await paste("short text"), true);
+    assert.equal(await paste("a".repeat(200001)), true);
+    await box.fill("Why does this fail?");
+    assert.equal(await paste(log), false);
+    assert.equal(await paste(log.replaceAll("build", "test")), false);
+    await button("Remove pasted-text-2.txt").waitFor();
+    assert.equal(await page.getByRole("status").filter({ hasText: "2,000 lines" }).count(), 2);
+    assert.equal(await box.inputValue(), "Why does this fail?");
+    await shot("large-paste");
+    await page.waitForTimeout(600);
+    await page.reload();
+    await open("Fix the login redirect");
+    await button("Remove pasted-text-2.txt").click();
+    await box.press("Enter");
+    await idle();
+    assert.equal(await lastRequest(), `Why does this fail?\n\n--- Attached file: pasted-text.txt (2,000 lines) ---\n${log}`);
+    await box.fill("See");
+    await paste(log);
+    await button("Put in message").click();
+    assert.equal(await box.inputValue(), "See\n" + log);
+    assert.equal(await button("Put in message").count(), 0);
+    await box.fill("");
+    await page.waitForTimeout(600);
+    assert.equal(await page.evaluate(() => localStorage.getItem("alter.draftFiles")), null);
+
     assert.deepEqual(errors, []);
-    console.log("Passed recalling prompts, mentions and Codex skills.");
+    console.log("Passed recalling prompts, mentions, Codex skills and long pastes.");
   } finally {
     await browser?.close();
     await server.close();

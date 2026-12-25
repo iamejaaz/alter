@@ -12,6 +12,7 @@ export interface Attachment {
   dataUrl?: string;
   text?: string;
   stored?: boolean;
+  pasted?: boolean;
   excerpt?: string;
 }
 

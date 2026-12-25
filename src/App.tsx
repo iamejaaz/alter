@@ -36,6 +36,7 @@ import AttachmentImage from "./components/AttachmentImage";
 import { usePromptRecall } from "./lib/promptRecall";
 import { chatAttachment, mentionAt, quoted, useMentions, type Mention, type Peer } from "./lib/mentions";
 import MentionMenu from "./components/MentionMenu";
+import { loadDraftFiles, pastedText, saveDraftFiles } from "./lib/draftFiles";
 import { contextWindowFor, fmtTokens } from "./lib/models";
 import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
@@ -1425,11 +1426,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const saveDrafts = () => {
     clearTimeout(draftSave.current);
     const saved: Record<string, string> = {};
-    const all = { ...draftsRef.current, [draftKeyRef.current]: liveDraftRef.current };
-    for (const [id, draft] of Object.entries(all)) {
+    const all = Object.entries({ ...draftsRef.current, [draftKeyRef.current]: liveDraftRef.current })
+      .filter(([id]) => id.startsWith("new:") || convsRef.current.some(c => c.id === id));
+    for (const [id, draft] of all) {
       const text = draft.editAt?.original.input ?? draft.input;
-      if (text.trim() && (id.startsWith("new:") || convsRef.current.some(c => c.id === id))) saved[id] = text;
+      if (text.trim()) saved[id] = text;
     }
+    saveDraftFiles(all.map(([id, draft]) => [id, (draft.editAt?.original ?? draft).attachments]));
     try { localStorage.setItem(draftsKey, JSON.stringify(saved)); } catch {}
   };
   const queueDraftSave = () => {
@@ -1440,16 +1443,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     try {
       const restored = JSON.parse(localStorage.getItem(draftsKey) ?? "{}");
       const known = new Set([...conversations.map(c => c.id), "new:", ...projects.map(p => `new:${p.id}`)]);
-      for (const [id, text] of Object.entries(restored)) {
-        if (typeof text !== "string" || !text || !known.has(id)) continue;
-        if (id === draftKey) setInput(text);
-        else draftsRef.current[id] = { input: text, attachments: [], quote: null };
+      const files = loadDraftFiles();
+      for (const id of new Set([...Object.keys(restored), ...Object.keys(files)])) {
+        const text = typeof restored[id] === "string" ? restored[id] : "";
+        const attachments = files[id] ?? [];
+        if ((!text && !attachments.length) || !known.has(id)) continue;
+        if (id === draftKey) {
+          setInput(text);
+          setAttachments(attachments);
+        } else draftsRef.current[id] = { input: text, attachments, quote: null };
       }
     } catch {}
     window.addEventListener("pagehide", saveDrafts);
     return () => window.removeEventListener("pagehide", saveDrafts);
   }, []);
-  useEffect(() => { queueDraftSave(); }, [inputRevision, draftKey, conversations.length]);
+  useEffect(() => { queueDraftSave(); }, [inputRevision, attachments, draftKey, conversations.length]);
   const paletteWasOpen = useRef(false);
   useLayoutEffect(() => {
     if (showPalette) paletteWasOpen.current = true;
@@ -3428,7 +3436,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (f) files.push(f);
       }
     }
-    const lines = e.clipboardData.getData("text/plain").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    const text = e.clipboardData.getData("text/plain");
+    const answering = !!activeId && asks[activeId]?.length === 1 && asks[activeId][0].questions?.length === 1;
+    const pasted = files.length || active?.peer || answering || /^\/(?:bridge|routine)\b/i.test(inputRef.current) ? undefined : pastedText(text, attachments);
+    if (pasted) {
+      e.preventDefault();
+      setAttachments((prev) => [...prev, pasted]);
+      return;
+    }
+    const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
     if (lines.some((line) => !files.some((f) => f.name === line) && !/^\S+:\/\/\S+$/.test(line))) return;
     if (files.length) {
       e.preventDefault();
@@ -5211,7 +5227,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           <span aria-hidden="true" className="shrink-0 text-[var(--txt-dim)]"><IconPaperclip /></span>
                           <span className="min-w-0">
                             <span title={a.name} className="block font-mono truncate max-w-[140px]">{a.name}</span>
-                            {a.excerpt && <span role="status" className="block text-xs text-[var(--txt-dim)]">{a.excerpt}</span>}
+                            {a.excerpt && <span role="status" className="flex gap-2 text-xs text-[var(--txt-dim)]">{a.excerpt}
+                              {a.pasted && <button className="text-[var(--txt)] hover:underline"
+                                onClick={() => {
+                                  removeAttachment(a.id);
+                                  setInput((cur) => cur + (cur && !/\s$/.test(cur) ? "\n" : "") + a.text);
+                                  focusComposer();
+                                }}>Put in message</button>}</span>}
                           </span>
                         </div>
                       )}
