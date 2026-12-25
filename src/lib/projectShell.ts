@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { IS_WINDOWS } from "./store";
 import type { Terminal } from "@xterm/xterm";
 
 export interface ProjectShell {
@@ -153,7 +154,7 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
     send = () => void poll();
     void poll();
   }
-  const shell: ProjectShell = { cwd, root, shown: true, message: "", ended: false, run: command => { pending += command + "\r"; send(); }, close };
+  const shell: ProjectShell = { cwd, root, shown: true, message: "", ended: false, run: command => { pending += (IS_WINDOWS ? "" : "\x05\x15") + command + "\r"; send(); }, close };
   shells.set(chat, shell);
   window.addEventListener("pagehide", close);
   void start().catch(e => {
