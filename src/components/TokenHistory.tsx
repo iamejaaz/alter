@@ -107,7 +107,7 @@ export default function TokenHistory() {
     };
   }, [open]);
   return (
-    <section aria-label="Tokens used" className="mt-4 border-t border-[var(--bd-soft)] pt-2">
+    <div className="mt-4 border-t border-[var(--bd-soft)] pt-2">
       <h3>
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-9 w-full items-center gap-1.5 text-left text-sm font-medium">
           Tokens used
@@ -119,6 +119,6 @@ export default function TokenHistory() {
       {open && used && <p className="mt-3 text-xs leading-5 text-[var(--txt-dim)]">
         Counted on this computer from the logs of Claude Code and Codex, also for work outside Alter. API connections are not included.
       </p>}
-    </section>
+    </div>
   );
 }
