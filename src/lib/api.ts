@@ -408,7 +408,7 @@ export function searchChat(messages: Message[], query: string): string {
     });
   });
   const weights = terms.map((_, i) => Math.log(1 + lines.length / (lines.filter(l => l.hits[i] === 1).length || 1)));
-  const ranked = lines.reverse().map(l => ({ ...l, score: l.hits.reduce<number>((n, hit, i) => n + hit * weights[i], 0) }))
+  const ranked = lines.map((l, at) => ({ ...l, at, score: l.hits.reduce<number>((n, hit, i) => n + hit * weights[i], 0) })).reverse()
     .filter(l => l.score && l.line.trim()).sort((a, b) => b.score - a.score || b.step - a.step);
   const similar = new Map<string, typeof ranked>();
   for (const l of ranked) {
@@ -430,7 +430,7 @@ export function searchChat(messages: Message[], query: string): string {
     const lines = group.filter((l, i) => !i || extra.has(l));
     const left = group.length - lines.length;
     return lines.map((l, i) => ({ ...l, note: !i && left ? `, ${left} similar lines left out` : "" }));
-  }).reverse().sort((a, b) => a.step - b.step).map(({ step, from, line, note }) => `[step ${step}, ${from}${note}] ${line.trim()}`);
+  }).sort((a, b) => a.at - b.at).map(({ step, from, line, note }) => `[step ${step}, ${from}${note}] ${line.trim()}`);
   return shown.length ? [...shown, staleNote].join("\n") : "Nothing in this chat matches. Try other words.";
 }
 
