@@ -287,6 +287,11 @@ export function setSharedBrowser(on: boolean) {
 const GIT = String.raw`\bgit\b(?:\s+(?:(?:-[cC]|--git-dir|--work-tree|--namespace)\s+(?:"[^"]*"|'[^']*'|[^-\s"']\S*)|-[\w-]+(?:=\S+)?))*\s+`;
 const ARG = String.raw`(?:"[^"]*"|'[^']*'|>&|[^;&|\n"'])`;
 const ARGS = ARG + "*";
+const alone = (value: string) => String.raw`(?:"(?:${value})"|'(?:${value})'|(?:${value}))`;
+const programKey = (sep: string, whole: (value: string) => string) => {
+  const to = (harmless: string) => String.raw`${sep}(?!${whole(harmless)}(?:[\s;&|)]|$))`;
+  return String.raw`(?:core\.(?:hooksPath${to("/dev/null")}|pager${to("cat|less|")}|editor${to("true|:")}|fsmonitor${to("true|false|0|1")}|sshCommand${sep})|alias\.[^\s=]+${sep})`;
+};
 const GH_REPO = String.raw`(?:(?:-R\s*|--repo[=\s]\s*)\S+\s+)?`;
 const GRAPHQL_READ = String.raw`\s+graphql\b${ARGS}\squery=["']?\s*(?:query\b|\{)(?![\s\S]*(?:\bmutation\b|=["']?@|--input\b))`;
 const RUNS_RM = String.raw`(?:\S*\/)?(?:rm|(?:ba|z)?sh\s+-c\s+["']?rm)\b`;
@@ -342,6 +347,8 @@ const RISKY = [
   new RegExp(GIT + String.raw`checkout[ \t]+(-q[ \t]+)?[^-\s;&|<>#)][^\s;&|<>)]*[ \t]+(?!\d?>)[^-\s;&|<#)]`),
   new RegExp(GIT + String.raw`restore\b(?![^;&|\n]*\s(-S|--staged)\b)`),
   new RegExp(GIT + String.raw`restore\b[^;&|\n]*\s(-W|--worktree)\b`),
+  new RegExp(GIT + String.raw`config(?:[ \t]+(?:set|(?:-f|--file|--type|--comment)[ \t]+(?:"[^"]*"|'[^']*'|[^-\s"']\S*)|(?!--(?:get|unset))-\S+))*[ \t]+["']?${programKey(String.raw`["']?[ \t]+(?![ \t]|&?\d*[<>]|[#;&|)}])(?=\S)`, alone)}`, "i"),
+  new RegExp(GIT + String.raw`-c\s+(?:${programKey("=", alone)}|["']${programKey("=", (value) => `(?:${value})["']`)})`, "i"),
   /(?:^|[;&|\n])(?!\s*(?:npm|pnpm|yarn)\s+(?:i|install|ci|add)\b)[^;&|\n]*--force\b|\s-f\s.*\bpush\b/,
   new RegExp(String.raw`\bgh\s+${GH_REPO}(pr\s+${GH_REPO}(merge|close|comment|review|create|edit)|issue\s+${GH_REPO}(close|comment|create|edit|delete)|release\b(?!\s+${GH_REPO}(?:list|ls|view|download|verify|verify-asset|--help)\b)|repo\s+(delete|edit|rename)|workflow\s+${GH_REPO}run|secret)\b`, "i"),
   new RegExp(String.raw`\bgh\s+api\b${ARGS}\s(-X|--method\b)(?!["'=\s]*GET\b)`),
