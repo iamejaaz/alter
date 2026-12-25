@@ -37,6 +37,7 @@ export async function importSession(session: SavedSession, settings: Settings): 
     importedFrom: sessionKey(session),
     connectionId: fallback?.id,
     model: fallback?.model,
+    mode: settings.mode ?? "auto",
     folder: session.folderExists ? session.folder : undefined,
     ...(session.agent === "claude" ? { claudeSessionId: resume } : { codexThreadId: resume }),
     messages: messages.map(({ role, content, createdAt }): Message => ({

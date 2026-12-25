@@ -586,6 +586,8 @@ function save(key: string, value: unknown): boolean {
   }
 }
 
+const olderMode = "alter.olderChatMode";
+
 export const storage = {
   loadSettings: () => {
     const s = load<Settings>("alter.settings", { ...DEFAULT_SETTINGS });
@@ -624,8 +626,11 @@ export const storage = {
   loadAppSignins: () => load<Record<string, AppSignin>>("alter.appSignins", {}),
   saveAppSignins: (s: Record<string, AppSignin>) => save("alter.appSignins", s),
   loadConversations: () => {
-    const mode = load<Settings>("alter.settings", DEFAULT_SETTINGS).mode ?? "auto";
-    return fileChats.map((c) => c.mode ? c : { ...c, mode });
+    const mode = load<Conversation["mode"] | null>(olderMode, null) ?? load<Settings>("alter.settings", DEFAULT_SETTINGS).mode ?? "auto";
+    save(olderMode, mode);
+    const chats = fileChats.map((c) => c.mode ? c : { ...c, mode });
+    for (const c of chats) if (chatSaved.has(c.id)) chatSaved.set(c.id, c);
+    return chats;
   },
   unreadChats: () => unreadChats as ReadonlyMap<string, string>,
   saveConversations: saveChatsFile,
