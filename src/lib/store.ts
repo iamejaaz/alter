@@ -62,7 +62,7 @@ export interface Conversation {
   bridge?: { room: string; other: string };
   followUps?: { id: string; runId: string; text: string; quote?: string; createdAt: number; uncertain?: boolean }[];
   queueHeld?: "limit" | "stopped";
-  queue?: { autoFixPr?: string; text: string; quote?: string; expand?: boolean; display?: string; attachments?: Attachment[]; mode?: "ask" }[];
+  queue?: { autoFixPr?: string; after?: boolean; text: string; quote?: string; expand?: boolean; display?: string; attachments?: Attachment[]; mode?: "ask" }[];
   id: string;
   title: string;
   messages: Message[];
@@ -187,6 +187,7 @@ export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface Settings {
   backgroundRoutines?: boolean;
+  whileRunning?: "send" | "queue";
   resumeAfterLimit?: "off" | "session" | "all";
   baseUrl: string;
   apiKey: string;

@@ -168,6 +168,23 @@ const scenarios = {
       assert.equal(await evaluate(() => bodies.length), 1);
     },
   },
+  "send-or-queue": {
+    model: n => n ? { text: n === 1 ? "First done." : "Second done." } : { tools: [["fetch_url", { url: "https://example.com/a" }]] },
+    async test({ send, until, page, box, evaluate }) {
+      await evaluate(() => { window.delay = 2500; });
+      await send("Read a page");
+      await until(() => calls.length === 1);
+      await box.fill("After the task");
+      await box.press("ControlOrMeta+Enter");
+      await page.getByText("Queued until this turn finishes").waitFor();
+      await send("Also look here");
+      await page.getByText("Will be read after the current step").waitFor();
+      await until(() => bodies.length === 3);
+      const asked = await evaluate(() => bodies.map(b => b.messages.filter(m => m.role === "user").map(m => m.content)));
+      assert.ok(asked[1].includes("Also look here") && !asked[1].includes("After the task"), JSON.stringify(asked));
+      assert.equal(asked[2].at(-1), "After the task");
+    },
+  },
   usage: {
     model: (n, m, body) => body.stream_options ? { error: 'HTTP 400 — {"error":{"message":"Extra inputs are not permitted"}}' } : n === 1 ? { tools: [["list_dir", { path: "." }]] } : { text: "Done." },
     async test({ send, until, evaluate }) {

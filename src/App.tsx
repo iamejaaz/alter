@@ -8,6 +8,7 @@ import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeR
 import { mayResume, offeredReset, recoveryTime } from "./lib/limitResume";
 import { FOLDER_GONE, isFolderGone, useFolderGone } from "./lib/folderGone";
 import { codexMode, editsInside, tighterMode } from "./lib/acceptEdits";
+import RunningSend from "./components/RunningSend";
 import CompactHint from "./components/CompactHint";
 import FolderGone from "./components/FolderGone";
 import { baseName, chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
@@ -324,7 +325,7 @@ const readsInside = (tool: string, input: Record<string, unknown>, folder: strin
 };
 
 const canSteer = (q: NonNullable<Conversation["queue"]>[number]) =>
-  !q.autoFixPr && !q.expand && !q.display && !q.mode && !q.attachments?.some(a => a.kind === "image");
+  !q.autoFixPr && !q.after && !q.expand && !q.display && !q.mode && !q.attachments?.some(a => a.kind === "image");
 
 const topUpUrl = (baseUrl: string) =>
   /openrouter\.ai/.test(baseUrl)
@@ -898,7 +899,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const liveRun = activeId ? liveRuns.current[activeId] : undefined;
   const canFollowUp = liveRun && liveRun.connection === settings.activeConnectionId &&
     liveRun.model === settings.model && liveRun.mode === chatMode &&
-    !attachments.length && !editAt && !active?.queue?.some(q => !q.autoFixPr) && !active?.peer;
+    !attachments.length && !editAt && !active?.queue?.some(q => !q.autoFixPr && !q.after) && !active?.peer;
+  const canSendNow = !!canFollowUp || (activeStreaming && !isLocalAgentUrl(settings.baseUrl) && !editAt &&
+    !attachments.some(a => a.kind === "image") && !active?.queue?.some(q => !q.after && !canSteer(q)));
   const renderItems = useMemo(() => active ? groupMessages(active.messages, activeStreaming) : [], [active?.messages, activeStreaming]);
   const latestStart = Math.max(0, renderItems.length - historyPageSize);
   const filledFor = useRef(draftKey);
@@ -1814,6 +1817,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     routineId?: string;
     background?: boolean;
     parentId?: string;
+    later?: boolean;
   }) => {
     const routine = opts?.routineId ? routines.find((r) => r.id === opts.routineId) : undefined;
     const selected = settingsFor(opts?.targetConvId ?? opts?.parentId ?? (opts?.forceNew ? undefined : activeId ?? undefined));
@@ -1995,8 +1999,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const targetId = opts?.targetConvId ?? (opts?.forceNew ? null : activeId);
     if (!opts?.reattach && targetId && (recovering.includes(targetId) || streamingIds.includes(targetId) || abortsRef.current[targetId])) {
       if (opts?.onPeerReply || woken) return;
+      const later = opts?.text === undefined && (opts?.later ?? settings.whileRunning === "queue");
       if (opts?.text === undefined && editAt) return setConvError(targetId, "Wait for this turn to finish or stop it, then send the edit.");
-      if (opts?.text === undefined && targetId === activeId && canFollowUp && liveRun &&
+      if (opts?.text === undefined && targetId === activeId && canFollowUp && liveRun && !later &&
           liveRuns.current[targetId] === liveRun && !interruptsRef.current[targetId]) {
         const followUpId = newId();
         const runId = liveRun.id;
@@ -2015,7 +2020,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }
         return;
       }
-      updateConversation(targetId, (c) => ({ ...c, queue: [...(c.queue ?? []), { ...queued, attachments: atts, mode: opts?.mode }] }));
+      updateConversation(targetId, (c) => ({ ...c, queue: [...(c.queue ?? []), { ...queued, after: later || undefined, attachments: atts, mode: opts?.mode }] }));
       clearDraft();
       return;
     }
@@ -2661,7 +2666,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       };
       for (;;) {
         const chat = convsRef.current.find(c => c.id === convId);
-        const waiting = stepCount && !chat?.queueHeld && !streamController.signal.aborted ? (chat?.queue ?? []).filter(q => !delivered.has(q)) : [];
+        const waiting = stepCount && !chat?.queueHeld && !streamController.signal.aborted ? (chat?.queue ?? []).filter(q => !q.after && !delivered.has(q)) : [];
         const stop = waiting.findIndex(q => !canSteer(q));
         const steers = stop < 0 ? waiting : waiting.slice(0, stop);
         if (steers.length) {
@@ -4213,7 +4218,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     c.run?.();
   };
   const queueButton = activeStreaming && !readingFiles && (input.trim() || attachments.length > 0) && (
-    <button onClick={() => send()} className="h-8 shrink-0 rounded-md px-1.5 text-[0.8125rem] font-medium text-[var(--txt)] hover:bg-[var(--panel-2)]" aria-label={canFollowUp ? "Send while running" : "Queue"} title={canFollowUp ? "Send without stopping work" : "Send after this turn finishes"}>{canFollowUp ? "Send" : "Queue"}</button>
+    <RunningSend canSend={canSendNow} queueFirst={settings.whileRunning === "queue"} onSend={later => void send({ later })} />
   );
   const composerModel = missingConnection ? "Choose connection"
     : settings.model === "claude-code" ? "Claude Code"
@@ -5437,7 +5442,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     }
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
-                      send();
+                      send(activeStreaming && canSendNow && (IS_MAC ? e.metaKey : e.ctrlKey) ? { later: settings.whileRunning !== "queue" } : undefined);
                     }
                   }}
                   rows={1}

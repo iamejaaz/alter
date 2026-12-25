@@ -122,6 +122,8 @@ Run `node scripts/ui-harness/permission-modes.cjs` with Playwright WebKit to che
 
 Run `node scripts/ui-harness/compact-hint.cjs` with Playwright WebKit to check when a large idle Claude Code chat offers Compact.
 
+Run `node scripts/ui-harness/send-choice.cjs` with Playwright WebKit to check Send and Queue during a running task.
+
 Run `node scripts/ui-harness/bridge.cjs` with Playwright Chromium to replay a delayed paired review. The connector comes from the `alter-bridge` package, installed from GitHub at the commit pinned in `package.json`. The app extracts bridge.mjs, notify.mjs and inbox.mjs for paired chats. Bridge 1.8.10 checks longer Codex transcripts for idle status. Direct Desktop delivery uses the standalone installation with its own WebSocket dependency. Keep the extraction directory version in `bridge_connector` in sync with the pinned package. Named contacts in the standalone connector check the destination before storing the first message. Missing or expired named routes reject follow-ups before storage. Reconnect by verified chat name only when the send explicitly reports that nothing was stored. To update the bridge, change the commit in `package.json` and run `npm install`. To try local bridge changes in dev mode, run `npm link` in your alter-bridge folder and `npm link alter-bridge` here.
 
 Run `node scripts/ui-harness/reading.cjs` to measure the transcript at normal and enlarged text sizes. Check both Chromium and WebKit when changing sidebar or message sizing. The sidebar measures the border box so that adjusting its own padding does not trigger another resize notification.
