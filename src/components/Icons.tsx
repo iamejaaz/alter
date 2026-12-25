@@ -71,6 +71,12 @@ export const IconSparkles = () => (
   </svg>
 );
 
+export const IconExternal = () => (
+  <svg viewBox="0 0 24 24" className="h-4 w-4" {...s} strokeWidth={1.75}>
+    <path d="M14 4h6v6m0-6-9 9m-3-7H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" />
+  </svg>
+);
+
 export const IconPuzzle = () => (
   <svg viewBox="0 0 24 24" className="h-4 w-4" {...s}>
     <path d="M10 4a2 2 0 1 1 4 0v1h3a1 1 0 0 1 1 1v3h1a2 2 0 1 1 0 4h-1v3a1 1 0 0 1-1 1h-3v-1a2 2 0 1 0-4 0v1H6a1 1 0 0 1-1-1v-3H4a2 2 0 1 1 0-4h1V6a1 1 0 0 1 1-1h4V4z" />

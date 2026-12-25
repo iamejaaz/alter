@@ -29,6 +29,7 @@ import SendLater, { WhenPicker } from "./components/SendLater";
 import MediaStrip from "./components/MediaStrip";
 import BrowserPane from "./components/BrowserPane";
 import RunsPanel from "./components/RunsPanel";
+import OpenIn from "./components/OpenIn";
 import WorkPane, { useWorkPanels } from "./components/WorkPane";
 import { closeProjectShells } from "./lib/projectShell";
 import MicButton from "./components/MicButton";
@@ -37,7 +38,7 @@ import { contextWindowFor, fmtTokens } from "./lib/models";
 import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
-import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconEye, IconFolder, IconGlobe, IconWork, IconPaperclip, IconPencil, IconPlus, IconReload } from "./components/Icons";
+import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconExternal, IconEye, IconFolder, IconGlobe, IconWork, IconPaperclip, IconPencil, IconPlus, IconReload } from "./components/Icons";
 
 const compactAction = "grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
 
@@ -4382,6 +4383,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]" title="Review tracked text files changed during future turns in this Git folder">
                 Git checkpoints <span className="text-[var(--txt-dim)]">{checkpoints.on(cwd, !!active?.worktree) ? "On" : "Off"}</span>
               </button>}
+              {cwd && <OpenIn cwd={cwd} onPick={close} onError={message => message && setError(message)} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
+                <IconExternal /><span>Open folder in…</span>
+              </OpenIn>}
               {cwd && <button disabled={creatingWorktree} onClick={() => { close(); void newWorktreeChat(); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)] disabled:opacity-60">
                 <IconPlus /><span>{creatingWorktree ? "Creating worktree…" : "New chat in worktree"}</span>
               </button>}

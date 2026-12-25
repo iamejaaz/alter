@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import ResizablePane from "./ResizablePane";
 import SelectField from "./SelectField";
+import OpenIn from "./OpenIn";
 import PanelClose, { panelAction } from "./PanelClose";
-import { IconChevronRight, IconClose, IconPlus, IconReload } from "./Icons";
+import { IconChevronRight, IconClose, IconExternal, IconPlus, IconReload } from "./Icons";
 import { busyProjectShells, closeProjectShell, openProjectShell, projectShells, showProjectShell, type ProjectShell } from "../lib/projectShell";
 import { confirmDialog } from "../lib/confirm";
 import "@xterm/xterm/css/xterm.css";
@@ -41,7 +42,7 @@ interface DiffProps {
   onComment: (line: string) => void;
 }
 
-function DiffView({ cwd, onComment, file, scope }: DiffProps) {
+function DiffView({ cwd, onComment, file, scope, onError }: DiffProps & { onError: (message: string) => void }) {
   const [request, setRequest] = useState<{ file?: string }>({ file });
   const [data, setData] = useState<Changes>();
   const [error, setError] = useState("");
@@ -77,6 +78,7 @@ function DiffView({ cwd, onComment, file, scope }: DiffProps) {
             onChange={file => setRequest({ file })} />
         ) : <p className="flex-1 text-sm text-[var(--txt-dim)]">{error || (data ? "No local changes" : "Reading changes…")}</p>}
         {data?.file && data.files.length > 1 && <span className="shrink-0 text-xs text-[var(--txt-dim)]">{data.files.indexOf(data.file) + 1} of {data.files.length}</span>}
+        {data?.file && <OpenIn cwd={cwd} file={data.file} onError={onError} className={panelAction}><IconExternal /></OpenIn>}
         <button className={panelAction} title="Refresh changes" aria-label="Refresh changes" onClick={() => setRequest({ file: data?.file ?? request.file })}>
           <IconReload />
         </button>
@@ -127,6 +129,7 @@ function Shell({ shell, restart }: { shell: ProjectShell; restart: () => void })
 export default function ProjectPane({ chatKey, cwd, onClose, onComment, scope, file, hidden, focus }: DiffProps & { chatKey: string; focus: boolean; onClose: () => void; hidden: boolean }) {
   const [shells, setShells] = useState(() => projectShells(chatKey));
   const [shell, setShell] = useState(() => shells.find(s => s.shown));
+  const [error, setError] = useState("");
   const show = (next?: ProjectShell) => {
     showProjectShell(chatKey, next);
     setShells(projectShells(chatKey));
@@ -170,8 +173,12 @@ export default function ProjectPane({ chatKey, cwd, onClose, onComment, scope, f
         <PanelClose onClose={() => void stop(shells, "close the pane").then(ok => { if (ok) onClose(); })} label="Close project pane"
           hint={shells.length > 1 ? "Close pane and stop terminals" : shells.length ? "Close pane and stop terminal" : "Close pane"} />
       </div>
-      <div className="truncate border-b border-[var(--bd-soft)] px-3 py-2 text-xs text-[var(--txt-dim)]" title={cwd}>{cwd}</div>
-      {!shell && <DiffView cwd={cwd} file={file} scope={scope} onComment={onComment} />}
+      <div className="flex items-center gap-2 border-b border-[var(--bd-soft)] py-1 pl-3 pr-2 text-xs text-[var(--txt-dim)]">
+        <span className="min-w-0 flex-1 truncate" title={cwd}>{cwd}</span>
+        <OpenIn cwd={cwd} onError={setError} className="shrink-0 rounded-md px-1.5 py-1 hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">Open in</OpenIn>
+      </div>
+      {error && <p role="alert" className="px-3 py-2 text-sm text-[var(--danger)]">{error}</p>}
+      {!shell && <DiffView cwd={cwd} file={file} scope={scope} onComment={onComment} onError={setError} />}
       {shells.map(item => <div key={item.number} className={item === shell ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
         <Shell shell={item} restart={() => open(item)} />
       </div>)}

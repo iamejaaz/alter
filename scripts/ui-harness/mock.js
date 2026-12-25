@@ -84,6 +84,7 @@
     cli_status: (a) => ({ kind: a.kind, installed: true, path: "/usr/local/bin/" + a.kind, signedIn: true, version: "2.1.0", account: "user@example.com" }),
     agent_browser_status: () => ({ running: false, browser: "Chromium" }),
     fr_profiles: () => [],
+    installed_editors: () => [{ id: "vscode", name: "VS Code" }, { id: "zed", name: "Zed" }],
     read_user_memory: () => "",
     take_due_routines: () => "[]",
     test_connection: ({ url, apiKey, model }) => {

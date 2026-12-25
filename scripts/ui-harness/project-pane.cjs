@@ -37,6 +37,11 @@ const assert = require("node:assert/strict");
           window.projectLog.push(args.cwd);
           return "first-shell";
         }
+        if (cmd === "open_in") {
+          window.openedIn = args;
+          if (args.editor === "zed") throw "Zed did not open.";
+          return null;
+        }
         if (cmd === "terminal_busy") return !!window.programRuns;
         if (cmd === "terminal_close") window.projectLog.push(args.id);
         if (cmd === "terminal_io") {
@@ -55,6 +60,17 @@ const assert = require("node:assert/strict");
     await page.getByTitle("Comment on new line 20").click();
     assert.match(await box.inputValue(), /^Existing draft\napp.js:10 \(old line\) a\nFeedback: \napp.js:20 \(new line\) b/);
     assert.deepEqual(await page.evaluate(() => window.projectLog), ["/projects/first test"]);
+    const menu = (label, choice) => page.getByRole("combobox", { name: label, exact: true }).click()
+      .then(() => page.getByRole("option", { name: choice, exact: true }).click());
+    await menu("Open this file in", "VS Code");
+    assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(window.openedIn))), { cwd: "/projects/first test", file: "app.js", editor: "vscode" });
+    await menu("Open folder in", "Zed");
+    await page.getByRole("alert").getByText("Zed did not open.").waitFor();
+    await button("Fix the login redirect, Chat folder and project").click();
+    await page.getByRole("group", { name: "Chat folder and project" }).getByText("Open folder in…").click();
+    await page.getByRole("option").last().click();
+    assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(window.openedIn))), { cwd: "/projects/first test" });
+    await page.getByRole("group", { name: "Chat folder and project" }).waitFor({ state: "detached" });
     await button("Terminal").click();
     await page.waitForFunction(() => document.activeElement?.classList.contains("xterm-helper-textarea"));
     await page.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {
@@ -87,7 +103,7 @@ const assert = require("node:assert/strict");
     await page.waitForFunction(() => window.projectLog.includes("first-shell"));
     await button("Project changes and terminal").waitFor();
     assert.deepEqual(errors, []);
-    console.log("Passed Git feedback, terminal input, tab switching, one kept terminal per chat and project isolation");
+    console.log("Passed Git feedback, opening in an editor, terminal input, tab switching, one kept terminal per chat and project isolation");
   } finally {
     await browser?.close();
     await server.close();

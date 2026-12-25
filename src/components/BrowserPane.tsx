@@ -1,5 +1,5 @@
 import ResizablePane from "./ResizablePane";
-import { IconPlus, IconReload } from "./Icons";
+import { IconExternal, IconPlus, IconReload } from "./Icons";
 import PanelClose from "./PanelClose";
 import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
@@ -26,12 +26,6 @@ const IconX = () => (
     <path d="M6 6l12 12M18 6 6 18" />
   </svg>
 );
-const IconExternal = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M14 4h6v6m0-6-9 9m-3-7H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" />
-  </svg>
-);
-
 const KEYS = new Set(["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Delete", "PageUp", "PageDown", "Home", "End"]);
 
 const LOAD_ERRORS: [RegExp, string][] = [

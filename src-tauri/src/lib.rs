@@ -297,6 +297,7 @@ mod pane_link;
 mod html_preview;
 mod project_terminal;
 mod project_diff;
+mod open_in;
 #[cfg(any(windows, test))]
 mod peer_registry;
 #[cfg(unix)]
@@ -1365,21 +1366,25 @@ fn external_url(raw: &str) -> Result<reqwest::Url, String> {
 
 #[tauri::command]
 fn open_external(url: String) -> Result<(), String> {
-    let url = external_url(&url)?;
+    open_default(external_url(&url)?.as_str().as_ref())
+}
+
+fn open_default(target: &std::ffi::OsStr) -> Result<(), String> {
     #[cfg(unix)]
     std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" })
-        .arg(url.as_str())
+        .arg(target)
         .spawn()
         .map(reap)
         .map_err(|e| e.to_string())?;
     #[cfg(windows)]
     {
+        use std::os::windows::ffi::OsStrExt;
         use std::ptr::{null, null_mut};
         use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-        let wide: Vec<u16> = url.as_str().encode_utf16().chain([0]).collect();
+        let wide: Vec<u16> = target.encode_wide().chain([0]).collect();
         let result = unsafe { ShellExecuteW(null_mut(), null(), wide.as_ptr(), null(), null(), SW_SHOWNORMAL) };
         if result as isize <= 32 {
-            return Err("Could not open the link in your default browser.".into());
+            return Err("Could not open this with the default app.".into());
         }
     }
     Ok(())
@@ -5653,6 +5658,8 @@ pub fn run() {
             agent_browser::media_size,
             agent_browser::media_clear,
             project_diff::project_diff,
+            open_in::installed_editors,
+            open_in::open_in,
             project_terminal::terminal_start,
             project_terminal::terminal_io,
             project_terminal::terminal_busy,
