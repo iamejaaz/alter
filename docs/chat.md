@@ -259,6 +259,7 @@ For the entire folder, choose **Work → Project changes and terminal**. Check t
 - **Changes** lists local changes below that folder relative to the latest Git commit, including staged edits and new files that Git does not ignore. Choose a file and click a line to append its path, line number and an excerpt to your draft. Add feedback and send when ready. Use **Refresh changes** to read the current files again. Previews stop at 512 KiB and 5,000 lines.
 - **Several repositories.** A folder such as a Frappe bench, with Git repositories in the folders below it, shows the changes of all of them, grouped by repository. Pick one in the list next to the file list to see only its files. Alter looks up to three folders deep, skips folders such as `node_modules`, and stops after 40 repositories. It remembers what it found for 30 seconds. **Refresh changes** looks again.
 - **Terminal** starts an interactive shell in the attached folder. Type commands directly or paste a single line, then press Enter. A line break at the end of the pasted line is left out. Switching to **Changes** keeps the shell running. Each chat has its own terminal. It keeps running while you look at another chat or close Work, and the pane is still open when you come back. The × on the pane ends the terminal and asks first if a program is running. Escape goes back to Work while no terminal is open. Changing the attached folder, deleting the chat or quitting Alter ends it too. The terminal keeps 3,000 lines of scrollback in memory.
+- **Commands** you add to a project in **Settings → Projects** show as buttons above both. A click runs the command in the terminal. If a program is still running there, Alter says so and does not type into it.
 
 ## Review and undo a turn
 
@@ -284,6 +285,9 @@ Attach a folder in a Git checkout, open the chat title menu and choose **New cha
 - **Repository** shows in a folder with several repositories. The worktree and the chat are for the one you pick.
 - **Start from** is the current commit, the newest main branch of a remote, such as **Newest upstream/develop**, or another branch. Alter fetches a remote branch first, and stops with the reason if that fails. It remembers your choice for the folder.
 - **Branch name** can stay empty. Alter then uses `alter/task-…`.
+- **Run the setup command** shows when the project has one.
+
+A new worktree has no packages, `.env` or other files that Git ignores. Add a **Setup command** in **Settings → Projects** to prepare each new one, for example `npm install && cp "$ALTER_SOURCE/.env" .`. It runs in the terminal of the new chat, where you can watch it. `ALTER_SOURCE` is the original folder. In PowerShell write `$env:ALTER_SOURCE`. You can start to write while it runs.
 
 Uncommitted changes and untracked files stay in the source folder. Alter keeps the original folder as the default for ordinary new chats. Worktrees share Git history, remotes and references. Tools can still access other folders.
 

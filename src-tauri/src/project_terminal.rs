@@ -48,6 +48,9 @@ impl Terminal {
         let mut command = CommandBuilder::new("/bin/sh");
         command.cwd(cwd);
         command.env("TERM", "xterm-256color");
+        if let Some(source) = crate::worktree::source_folder(cwd) {
+            command.env("ALTER_SOURCE", source);
+        }
         let child = pair
             .slave
             .spawn_command(command)

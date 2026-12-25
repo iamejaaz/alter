@@ -4,7 +4,7 @@ import { useDialogFocus } from "../lib/dialogFocus";
 import SelectField from "./SelectField";
 import { cancelAction, field } from "./SettingsRow";
 
-export interface NewWorktree { cwd: string; branch?: string; from?: string }
+export interface NewWorktree { cwd: string; branch?: string; from?: string; setup?: string }
 interface Repo { name: string; folder: string }
 interface Starts { current: string | null; latest: string[]; branches: string[] }
 
@@ -17,7 +17,7 @@ const remembered = (): Record<string, string> => {
   } catch { return {}; }
 };
 
-export default function WorktreeDialog({ cwd, onCreate, onClose }: { cwd: string; onCreate: (options: NewWorktree) => Promise<string | undefined>; onClose: () => void }) {
+export default function WorktreeDialog({ cwd, setup, onCreate, onClose }: { cwd: string; setup?: string; onCreate: (options: NewWorktree) => Promise<string | undefined>; onClose: () => void }) {
   const box = useRef<HTMLFormElement>(null);
   useDialogFocus(box, true, onClose);
   const [repos, setRepos] = useState<Repo[]>();
@@ -25,6 +25,7 @@ export default function WorktreeDialog({ cwd, onCreate, onClose }: { cwd: string
   const [starts, setStarts] = useState<Starts>();
   const [from, setFrom] = useState("");
   const [branch, setBranch] = useState("");
+  const [runSetup, setRunSetup] = useState(true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const folder = repo?.name ? repo.folder : cwd;
@@ -58,7 +59,7 @@ export default function WorktreeDialog({ cwd, onCreate, onClose }: { cwd: string
     setCreating(true);
     setError("");
     try { localStorage.setItem(storageKey, JSON.stringify({ ...remembered(), [folder]: from, ...(repo?.name ? { ["repo:" + cwd]: repo.name } : {}) })); } catch {}
-    const failed = await onCreate({ cwd: folder, branch: branch.trim() || undefined, from: from || undefined });
+    const failed = await onCreate({ cwd: folder, branch: branch.trim() || undefined, from: from || undefined, setup: runSetup ? setup : undefined });
     setCreating(false);
     if (failed) setError(failed);
   };
@@ -92,6 +93,10 @@ export default function WorktreeDialog({ cwd, onCreate, onClose }: { cwd: string
             <span className={label}>Branch name</span>
             <input aria-label="Branch name" value={branch} onChange={event => setBranch(event.target.value)} placeholder="Chosen for you if empty" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} className={`${field} font-mono`} />
           </label>
+          {setup ? <label className="flex items-start gap-2 text-[0.8125rem] text-[var(--txt)]">
+            <input type="checkbox" checked={runSetup} onChange={event => setRunSetup(event.target.checked)} className="mt-0.5 accent-[var(--txt)]" />
+            <span className="min-w-0">Run the setup command<span className="mt-0.5 line-clamp-2 block font-mono text-xs text-[var(--txt-dim)] [overflow-wrap:anywhere]">{setup}</span></span>
+          </label> : <p className="text-xs leading-snug text-[var(--txt-faint)]">To install packages in each new worktree by itself, add a setup command to the project in Settings.</p>}
           {error && <p role="alert" className="text-[0.8125rem] text-[var(--danger)] [overflow-wrap:anywhere]">{error}</p>}
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-[var(--bd-soft)] px-5 py-3">

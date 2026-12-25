@@ -10,6 +10,7 @@ export interface ProjectShell {
   changed?: () => void;
   id?: string;
   terminal?: Terminal;
+  run: (command: string) => void;
   close: () => void;
 }
 
@@ -48,6 +49,8 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
     shell.message = message;
     shell.changed?.();
   };
+  let pending = "";
+  let send = () => {};
   const stop = () => {
     closed = shell.ended = true;
     clearTimeout(timer);
@@ -83,7 +86,6 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
     id = await invoke<string>("terminal_start", { cwd, cols: terminal.cols, rows: terminal.rows });
     if (closed) return close();
     shell.id = id;
-    let pending = "";
     let resize: [number,number] | undefined = [terminal.cols,terminal.rows];
     let busy = false;
     const poll = async () => {
@@ -148,9 +150,10 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
     document.addEventListener("visibilitychange", shown);
     dispose = () => { document.removeEventListener("visibilitychange", shown); root.removeEventListener("paste", paste, true); themed.disconnect(); observer.disconnect(); terminal.dispose(); };
     if (root.clientWidth) terminal.focus();
+    send = () => void poll();
     void poll();
   }
-  const shell: ProjectShell = { cwd, root, shown: true, message: "", ended: false, close };
+  const shell: ProjectShell = { cwd, root, shown: true, message: "", ended: false, run: command => { pending += command + "\r"; send(); }, close };
   shells.set(chat, shell);
   window.addEventListener("pagehide", close);
   void start().catch(e => {
@@ -158,5 +161,13 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
     close();
     if (failed) setMessage(String(e));
   });
+  return shell;
+}
+
+export function runInProjectShell(chat: string, cwd: string, command: string) {
+  const old = shells.get(chat);
+  const shell = old && !old.ended && old.cwd === cwd ? old : openProjectShell(chat, cwd);
+  shell.shown = true;
+  shell.run(command);
   return shell;
 }

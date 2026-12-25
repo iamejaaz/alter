@@ -45,6 +45,7 @@ pub(super) struct Start {
 pub(super) struct Record {
     pub branch: String,
     base: String,
+    source: PathBuf,
 }
 
 fn note(cwd: &Path) -> Option<PathBuf> {
@@ -53,6 +54,10 @@ fn note(cwd: &Path) -> Option<PathBuf> {
 
 pub(super) fn record(cwd: &Path) -> Record {
     note(cwd).and_then(|path| serde_json::from_slice(&std::fs::read(path).ok()?).ok()).unwrap_or_default()
+}
+
+pub(super) fn source_folder(cwd: &Path) -> Option<PathBuf> {
+    Some(record(cwd).source).filter(|source| source.is_absolute() && source.is_dir())
 }
 
 pub(super) fn started_from(cwd: &Path) -> Option<String> {
@@ -148,7 +153,7 @@ pub(super) fn create(cwd: &Path, base: &Path, start: &Start) -> Result<(String, 
         }
     }
     let base = start.from.clone().or_else(|| git(cwd, &["symbolic-ref", "-q", "HEAD"]).ok()).unwrap_or_default();
-    if let (Some(file), Ok(bytes)) = (note(&path), serde_json::to_vec(&Record { branch: branch.clone(), base })) {
+    if let (Some(file), Ok(bytes)) = (note(&path), serde_json::to_vec(&Record { branch: branch.clone(), base, source: cwd.to_owned() })) {
         let _ = std::fs::write(file, bytes);
     }
     let selected = if prefix.is_empty() {
@@ -323,6 +328,7 @@ fn a_worktree_can_start_from_the_newest_remote_code_on_a_named_branch() {
     assert!(folder.file_name().unwrap().to_str().unwrap().starts_with("fix-print-bug-"));
     assert_eq!(std::fs::read_to_string(folder.join("file")).unwrap(), "newest");
     assert_eq!(started_from(folder).as_deref(), Some("refs/remotes/origin/develop"));
+    assert_eq!((source_folder(folder), source_folder(&repo)), (Some(repo.clone()), None));
     assert!(git(folder, &["rev-parse", "@{upstream}"]).is_err());
     assert_eq!(git(&repo, &["log", "-1", "--format=%s", "develop"]).unwrap(), "old");
     assert_eq!(std::fs::read_to_string(repo.join("file")).unwrap(), "my edits");

@@ -29,7 +29,7 @@ import SendLater, { WhenPicker } from "./components/SendLater";
 import MediaStrip from "./components/MediaStrip";
 import BrowserPane from "./components/BrowserPane";
 import RunsPanel from "./components/RunsPanel";
-import WorkPane, { useWorkPanels } from "./components/WorkPane";
+import WorkPane, { runInProject, useWorkPanels } from "./components/WorkPane";
 import WorktreeDialog, { type NewWorktree } from "./components/WorktreeDialog";
 import { closeProjectShell } from "./lib/projectShell";
 import MicButton from "./components/MicButton";
@@ -3292,7 +3292,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   };
 
-  const newWorktreeChat = async ({ cwd, branch: name, from }: NewWorktree) => {
+  const worktreeProject = active ? sidebarProject(active, projects) : projects.find(p => p.id === (draftProjectId ?? activeProjectId));
+  const newWorktreeChat = async ({ cwd, branch: name, from, setup }: NewWorktree) => {
     if (creatingWorktree) return "Another worktree is being created. Wait for it to finish.";
     setCreatingWorktree(true);
     try {
@@ -3305,6 +3306,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         folder: path, worktree: { source: active?.worktree?.source ?? worktreeFor ?? cwd, branch },
       };
       setConversations(chats => [task, ...chats]);
+      if (setup) {
+        runInProject(id, path, setup);
+        work.set(id, true);
+      }
       if (draftKeyRef.current === draftKey) openChat(id);
       setWorktreeFor(null);
     } catch (error) {
@@ -5617,6 +5622,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         <WorkPane closeProject={closeProject} hidden={!workOpen} chatKey={draftKey} key={JSON.stringify([draftKey, cwd])} cwd={cwd} tasks={tasks} onClear={clearTasks}
           edits={active?.edits?.folder === cwd ? active.edits.files : undefined}
           checkpoints={active ? { chat: active.id, turns: checkpoints.turns, busy: activeStreaming, changed: () => checkpoints.load(active.id) } : undefined}
+          commands={worktreeProject?.commands}
           routine={routine?.name} onRuns={() => routine && setRunsRoutineId(routine.id)}
           onComment={line => {
             setInput(current => current ? current + "\n" + line : line);
@@ -5776,7 +5782,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         <UsageDialog providers={usageProviders} apiUsage={apiUsage} onClose={() => setShowUsage(null)} />
       )}
       <LinkPreview />
-      {worktreeFor && <WorktreeDialog key={worktreeFor} cwd={worktreeFor} onCreate={newWorktreeChat} onClose={() => setWorktreeFor(null)} />}
+      {worktreeFor && <WorktreeDialog key={worktreeFor} cwd={worktreeFor} setup={worktreeProject?.setup?.trim()} onCreate={newWorktreeChat} onClose={() => setWorktreeFor(null)} />}
       <ConfirmHost />
 
     </div>

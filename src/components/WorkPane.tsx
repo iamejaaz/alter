@@ -9,10 +9,16 @@ import PrChips from "./PrChips";
 import TasksPanel from "./TasksPanel";
 import ProjectPane from "./ProjectPane";
 import { groupByRepo } from "../lib/repoGroups";
-import { closeProjectShell, moveProjectShell, projectShell } from "../lib/projectShell";
+import { closeProjectShell, moveProjectShell, projectShell, runInProjectShell } from "../lib/projectShell";
+import type { ProjectCommand } from "../lib/store";
 
 const storageKey = "alter.workPanels";
 const openProjects = new Map<string, { cwd: string; file?: string }>();
+
+export function runInProject(chatKey: string, cwd: string, command: string) {
+  openProjects.set(chatKey, { cwd });
+  runInProjectShell(chatKey, cwd, command);
+}
 
 export function useWorkPanels() {
   const [panels, setPanels] = useState<Record<string, boolean>>(() => {
@@ -51,11 +57,12 @@ interface Props extends ComponentProps<typeof TasksPanel> {
   routine?: string;
   onRuns: () => void;
   hidden: boolean;
+  commands?: ProjectCommand[];
 }
 
 const entry = "w-full rounded-lg p-2 text-left text-[length:var(--type-ui)] leading-5 hover:bg-[var(--panel)]";
 
-export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onClose, closeProject, routine, onRuns, hidden, ...tasks }: Props) {
+export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onClose, closeProject, routine, onRuns, hidden, commands, ...tasks }: Props) {
   const [project, showProject] = useState<{ file?: string } | undefined>(() => {
     const saved = openProjects.get(chatKey);
     return saved?.cwd === cwd ? saved : undefined;
@@ -105,7 +112,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
     if (document.activeElement === document.body) (rows.find(row => row.dataset.project === opened.current) ?? rows[rows.length - 1])?.focus();
     opened.current = undefined;
   }, [projectOpen]);
-  if (project && cwd) return <ProjectPane focus={opened.current !== undefined} chatKey={chatKey} hidden={hidden} cwd={cwd} file={project.file} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} />;
+  if (project && cwd) return <ProjectPane focus={opened.current !== undefined} chatKey={chatKey} hidden={hidden} cwd={cwd} file={project.file} scope={project.file ? edits : undefined} commands={commands} onClose={() => setProject(undefined)} onComment={onComment} />;
   return (
     <aside
       ref={pane}

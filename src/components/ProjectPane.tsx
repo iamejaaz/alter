@@ -7,7 +7,9 @@ import { IconReload } from "./Icons";
 import { closeProjectShell, openProjectShell, projectShell, projectShellBusy, type ProjectShell } from "../lib/projectShell";
 import { confirmDialog } from "../lib/confirm";
 import { repoOf, type RepoGroup } from "../lib/repoGroups";
+import type { ProjectCommand } from "../lib/store";
 import { RepoField } from "./ChangeSource";
+import ProjectCommands from "./ProjectCommands";
 import "@xterm/xterm/css/xterm.css";
 
 interface Changes {
@@ -142,7 +144,7 @@ function Shell({ shell, restart }: { shell: ProjectShell; restart: () => void })
   </>;
 }
 
-export default function ProjectPane({ chatKey, cwd, onClose, onComment, scope, file, hidden, focus }: DiffProps & { chatKey: string; focus: boolean; onClose: () => void; hidden: boolean }) {
+export default function ProjectPane({ chatKey, cwd, onClose, onComment, scope, file, hidden, focus, commands }: DiffProps & { commands?: ProjectCommand[]; chatKey: string; focus: boolean; onClose: () => void; hidden: boolean }) {
   const [session, setSession] = useState(() => projectShell(chatKey));
   const [shell, setShell] = useState(!!session?.shown);
   const show = (terminal: boolean) => {
@@ -164,6 +166,7 @@ export default function ProjectPane({ chatKey, cwd, onClose, onComment, scope, f
         <PanelClose onClose={() => void close()} label="Close project pane" hint={session ? "Close pane and stop terminal" : "Close pane"} />
       </div>
       <div className="truncate border-b border-[var(--bd-soft)] px-3 py-2 text-xs text-[var(--txt-dim)]" title={cwd}>{cwd}</div>
+      <ProjectCommands chatKey={chatKey} cwd={cwd} commands={commands} onRun={shell => { setSession(shell); setShell(true); }} />
       {!shell && <DiffView cwd={cwd} file={file} scope={scope} onComment={onComment} />}
       {session && <div className={shell ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
         <Shell shell={session} restart={() => setSession(openProjectShell(chatKey, cwd))} />

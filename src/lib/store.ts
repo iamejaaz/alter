@@ -142,6 +142,14 @@ export interface Project {
   name: string;
   folder?: string;
   instructions?: string;
+  setup?: string;
+  commands?: ProjectCommand[];
+}
+
+export interface ProjectCommand {
+  id: string;
+  name: string;
+  command: string;
 }
 
 // Sentinel base URL that routes a connection to the local `claude` CLI instead of HTTP.
