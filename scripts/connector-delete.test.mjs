@@ -32,6 +32,7 @@ for (const confirmed of [false, true]) {
       "react/jsx-runtime": { jsx: element, jsxs: element },
       "./SettingsRow": { segment: () => "" },
       "../lib/store": { connectorKey: name => name.toLowerCase() },
+      "../lib/apps": { APPS: [] },
       "../lib/escape": { useEscapeHold() {} },
       "../lib/settingsForm": { heldForm() {}, useHeldForm() {}, useReturnFocus() {} },
       "../lib/confirm": { confirmDialog: async message => { prompts.push(message); return confirmed; } },

@@ -21,6 +21,7 @@ import Row, { action, cancelAction, field, SettingsHeading } from "./SettingsRow
 import ProjectsEditor from "./ProjectsEditor";
 import Switch from "./Switch";
 import { confirmDialog } from "../lib/confirm";
+import type { Apps } from "../lib/apps";
 import { focusNear } from "../lib/focusNear";
 import { useEscapeHold } from "../lib/escape";
 
@@ -355,6 +356,7 @@ interface Props {
   onPluginsChange?: () => void;
   connectionDraft: React.MutableRefObject<ConnectionForm | null>;
   connectorProblems: Record<string, string>;
+  apps: Apps;
   settings: Settings;
   memories: MemoryItem[];
   projects: Project[];
@@ -536,12 +538,15 @@ function connectionFailure(raw: string, finding: boolean, baseUrl: string) {
   return `The server rejected the request${status ? ` (HTTP ${status})` : ""}. Check the connection details.`;
 }
 
-export default function SettingsPanel({ connectorProblems, installedSkills, onPluginsChange,
+export default function SettingsPanel({ connectorProblems, apps, installedSkills, onPluginsChange,
   connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitialId, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId, onNewChat }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const reviewOn = !!installedSkills?.some((s) => s.name === "frappe-pr-review");
   const supportOn = !!installedSkills?.some((s) => s.name === "frappe-support-diagnosis");
   const [draft, setDraft] = useState<Settings>(settings);
+  useEffect(() => {
+    setDraft((d) => (d.connectors === settings.connectors ? d : { ...d, connectors: settings.connectors }));
+  }, [settings.connectors]);
   const [newMemory, setNewMemory] = useState("");
   const [autostart, setAutostart] = useState<boolean | null>(null);
   const [testing, setTesting] = useState<"models" | "chat" | "stream" | null>(null);
@@ -1722,9 +1727,12 @@ export default function SettingsPanel({ connectorProblems, installedSkills, onPl
             <PluginsPage active={tab === "plugins"} onChange={onPluginsChange} />
             <ConnectorsPage
               active={tab === "connectors"}
-              connectors={draft.connectors ?? []}
+              connectors={settings.connectors ?? []}
               onChange={(connectors) => setDraft({ ...draft, connectors })}
               problems={connectorProblems}
+              apps={apps}
+              connections={conns}
+              onConnections={() => setTab("connections")}
               browserOn={draft.agentBrowser !== false}
               onBrowser={(on) => setDraft({ ...draft, agentBrowser: on })}
             />

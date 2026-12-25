@@ -18,6 +18,7 @@ A macOS desktop chat app built with Tauri 2: a Rust backend (`src-tauri/`) and a
 | `src-tauri/src/lib.rs` | Tauri commands (everything `invoke(...)` calls), the Claude Code and Codex process handling, chat file storage, tray, global shortcut, `setup` and the exit handler. Every new command must be added to `generate_handler!`. |
 | `src-tauri/src/bridge.rs` | The HTTP bridge on `127.0.0.1:8765` used by the extension, agent runs, `self_update`. Routes are listed in [bridge-and-extension.md](bridge-and-extension.md). |
 | `src-tauri/src/local_cli.rs` | Finds and signs in the `claude` and `codex` CLIs. |
+| `src-tauri/src/app_signin.rs` | Signs in to the apps in Settings, Connectors through the `claude` and `codex` CLIs. The page side is `src/lib/apps.ts`. |
 | `src-tauri/src/agent_browser.rs` | The browser agents drive: Playwright's Chromium on a debugging pipe, its own profile, closed after 2 idle minutes and on quit. |
 | `src-tauri/src/browser_link.rs` | Shares the agent browser's one pipe between Alter, the Browser pane and the Playwright connectors, over a local WebSocket that needs a key. |
 | `src-tauri/src/browser.rs`, `browser_pane.rs` | Browser tools for API models and the in app Browser pane, both attached to the agent browser. |
@@ -106,6 +107,8 @@ npm run ui-harness:mine    # your own chats and settings, API keys replaced and 
 Run `node scripts/ui-harness/credentials.cjs` for simulated system key migration, failed writes, account switches, routine snapshots, duplicate connections and replacement. Run `cargo test --manifest-path src-tauri/Cargo.toml --lib credentials::tests` for mock credential origin checks. The `apiKey` field holds an opaque `alter-keyring:` reference for protected keys. Resolve it only in Rust at the point of use.
 
 Run `node scripts/ui-harness/provider-switch.cjs` to compare the switch preview with the prompt sent to a simulated provider and check profile limits, attachments and cancellation.
+
+Run `node scripts/ui-harness/app-list.cjs` in WebKit and Chromium to check the app list in Settings, Connectors with a simulated sign in: cancel, refusal, reopening Settings during a wait, several agents, disconnect, keyboard use and a narrow window. Set `ALTER_APPS_SHOTS` to a folder for screenshots.
 
 Run `node scripts/ui-harness/reconnect.cjs` to test a reload with a pending follow-up and no pagehide event. The harness uses a Node subprocess and simulates provider and Tauri events.
 

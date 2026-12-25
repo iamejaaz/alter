@@ -328,6 +328,12 @@ The globe button (**Browser**) in the chat header shows the agent browser next t
 
 Settings, Connectors. MCP servers that give Claude Code and Codex chats extra tools.
 
+- **Apps** lists Notion, Linear, Supabase, and Jira and Confluence. Click **Connect**, confirm, and approve on the app's own page in your browser. Your next message can then use the app, also in chats that are already open. In Auto mode chats read and change data in a connected app without asking.
+  - Claude Code or Codex does the sign in and keeps it. Alter never sees or stores it. Each agent, and each Alter profile, has its own sign in. When your connections use more than one, each app shows a line with **Sign in** for each. Chats with a custom API cannot use apps.
+  - A sign in waits up to 5 minutes and goes on when you close Settings. **Cancel** stops it. Quitting Alter stops it too. The connector is added only after the sign in worked.
+  - The state is checked when you open the page, only for apps you have added. Until the answer arrives you see the last known state.
+  - **Disconnect** signs out in every agent that was signed in and removes the connector. Codex only removes the sign in from this computer, so also remove Codex in the settings of the app to end its access fully.
+  - A connector you added earlier with the same address counts as that app and keeps its name. Click its name to edit it. One with headers keeps using them and has no sign in button.
 - **Browser** is built in, on the same switch as the agent browser above.
 - **Add a connector** with one of: a command Alter starts (command, arguments separated by spaces with quotes around one that has a space, and `KEY=value` lines for environment), or a remote URL with optional `Name: value` headers.
 - Names must be unique and `browser` is reserved. The tools show up to the model under the name.
@@ -336,7 +342,7 @@ Settings, Connectors. MCP servers that give Claude Code and Codex chats extra to
 - Each connector has an on/off switch. The change applies to the next message in any chat, because a changed connector list restarts that chat's Claude Code process (the session resumes).
 - How they are passed: Claude Code gets a `--mcp-config` file in `mcp` in the app data folder, which only your user can open and which Alter empties each time it starts, Codex gets `-c mcp_servers.<name>...` overrides. Header values and the `KEY=value` lines are handed over in the request that opens the chat, not on the command line. API connections do not use connectors.
 - **Already in Claude Code** lists the servers in `~/.claude.json`. Claude Code loads those on its own, so they are shown, not edited. Use `claude mcp` in Terminal for them.
-- Stored in `alter.settings` under `connectors`, environment values included.
+- Stored in `alter.settings` under `connectors`, environment values included. The last known state of each app is in `alter.appSignins`, without any key.
 
 ## Attachments and artifacts
 

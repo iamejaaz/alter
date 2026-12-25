@@ -16,6 +16,7 @@ import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo
 import Sidebar from "./components/Sidebar";
 import { useCheckpoints } from "./components/Checkpoints";
 import AskCard, { askTitle } from "./components/AskCard";
+import { useApps } from "./lib/apps";
 import SettingsPanel, { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
 import { CopyIconButton, messageAction } from "./components/CopyButton";
 import Markdown from "./components/Markdown";
@@ -1155,6 +1156,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     storage.saveScheduled(scheduled);
   }, [scheduled]);
   const connectorsKey = JSON.stringify(settings.connectors ?? []);
+  const apps = useApps(settings.connectors ?? [], (edit) => setSettings((s) => {
+    const next = { ...s, connectors: edit(s.connectors ?? []) };
+    storage.saveSettings(next);
+    return next;
+  }));
   const [connectorProblems, setConnectorProblems] = useState<Record<string, string>>({});
   const connectorProblemsRef = useRef(connectorProblems);
   connectorProblemsRef.current = connectorProblems;
@@ -5662,6 +5668,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             .map(c => c.connectionId ?? settings.activeConnectionId ?? ""))}
           connectionDraft={connectionDraft}
           connectorProblems={connectorProblems}
+          apps={apps}
           settings={settings}
           memories={memories}
           projects={projects}

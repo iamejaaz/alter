@@ -222,6 +222,18 @@ export interface Connector {
   enabled: boolean;
 }
 
+export interface Login {
+  agent: "claude" | "codex";
+  alterProfile: boolean;
+}
+
+export interface AppSignin extends Login {
+  app: string;
+  state: "checking" | "waiting" | "connected" | "signedOut" | "notInstalled" | "error";
+  message: string;
+  before?: boolean;
+}
+
 export function connectorKey(name: string): string {
   const text = name.toLowerCase().trim();
   const key = text.replace(/[^a-z0-9_-]+/g, "-").replace(/^-|-$/g, "") || "connector";
@@ -520,6 +532,8 @@ export const storage = {
     return s;
   },
   saveSettings: (s: Settings) => save("alter.settings", s),
+  loadAppSignins: () => load<Record<string, AppSignin>>("alter.appSignins", {}),
+  saveAppSignins: (s: Record<string, AppSignin>) => save("alter.appSignins", s),
   loadConversations: () => fileChats,
   saveConversations: saveChatsFile,
   retryChatSave: flushChats,

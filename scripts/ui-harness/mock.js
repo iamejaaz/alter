@@ -13,7 +13,50 @@
   let nextId = 1;
   const log = [];
   window.__HARNESS_LOG__ = log;
+  const listeners = [];
+  const emit = (event, payload) => listeners.filter((l) => l.event === event).forEach((l) => callbacks.get(l.handler)?.({ event, payload }));
+  const signins = new Map();
+  const SIGNIN = (window.__HARNESS_SIGNIN__ = { delay: 4000, down: false, calls: [], ...window.__HARNESS_SIGNIN__ });
+  const signinKey = (app, login) => [app, login.agent, login.alterProfile].join("|");
+  const setSignin = (app, login, state, message = "", signedIn = false) => {
+    signins.set(signinKey(app, login), { state, message });
+    emit("alter://app-signin", { app, ...login, state, message, signedIn });
+  };
+  const endSignin = (app, login, approved) => {
+    if (signins.get(signinKey(app, login))?.state !== "waiting") return;
+    if (approved) setSignin(app, login, "connected", "", true);
+    else setSignin(app, login, "error", "The sign in was not approved or did not finish. Try again and approve it in the browser.");
+  };
+  SIGNIN.end = endSignin;
+  SIGNIN.set = (app, login, state) => signins.set(signinKey(app, login), { state, message: "" });
   const answers = {
+    app_signin_states: ({ mcp, logins }) => logins.flatMap((login) => Object.keys(mcp).map((app) => {
+      const row = signins.get(signinKey(app, login)) ?? { state: "checking", message: "" };
+      if (row.state !== "waiting") setTimeout(() => {
+        const now = signins.get(signinKey(app, login))?.state;
+        if (now === "waiting") return;
+        if (SIGNIN.down) emit("alter://app-signin", { app, ...login, state: "error", message: "The app did not answer. Check your internet connection and try again.", signedIn: false });
+        else setSignin(app, login, now === "connected" ? "connected" : "signedOut");
+      }, 300);
+      return { app, ...login, ...row, signedIn: false };
+    })),
+    app_signin_start: ({ mcp, login }) => {
+      const [app] = Object.keys(mcp);
+      if (signins.get(signinKey(app, login))?.state === "waiting") return null;
+      setSignin(app, login, "waiting");
+      if (SIGNIN.delay) setTimeout(() => endSignin(app, login, true), SIGNIN.delay);
+      return null;
+    },
+    app_signin_cancel: ({ name, login }) => {
+      if (signins.get(signinKey(name, login))?.state === "waiting") setSignin(name, login, "signedOut");
+      return null;
+    },
+    app_signin_out: async ({ mcp, login }) => {
+      await sleep(200);
+      if (SIGNIN.stuck) throw "Could not sign out of this app in Claude Code. Try again.";
+      setSignin(Object.keys(mcp)[0], login, "signedOut");
+      return null;
+    },
     load_conversations: () => CHATS,
     save_conversations: () => null,
     link_preview: ({ repo, number, pull }) => {
@@ -201,7 +244,11 @@
     },
     async invoke(cmd, args) {
       log.push(cmd);
-      if (cmd.startsWith("plugin:event|listen")) return nextId++;
+      if (cmd.startsWith("app_signin")) SIGNIN.calls.push({ cmd, ...args });
+      if (cmd.startsWith("plugin:event|listen")) {
+        listeners.push(args);
+        return nextId++;
+      }
       if (cmd.startsWith("plugin:")) return null;
       const fixed = (window.__HARNESS_REPLAY__ || {}).static;
       if (fixed && cmd in fixed) return fixed[cmd];

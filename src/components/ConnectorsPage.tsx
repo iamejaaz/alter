@@ -1,9 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Connector, connectorKey, newId } from "../lib/store";
+import { APPS, App, appConnector, Apps, hasHeaders, localLogins, loginKey, NamedLogin } from "../lib/apps";
+import { cliStatus } from "../lib/api";
+import { Connection, Connector, connectorKey, newId } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
 import Row, { action, cancelAction, field, segment, SettingsBack, SettingsHeading } from "./SettingsRow";
 import Switch from "./Switch";
+import { focusNear } from "../lib/focusNear";
 import { useEscapeHold } from "../lib/escape";
 import { confirmDiscard, heldForm, useHeldForm, useReturnFocus } from "../lib/settingsForm";
 
@@ -14,6 +17,9 @@ interface Props {
   problems: Record<string, string>;
   browserOn: boolean;
   onBrowser: (on: boolean) => void;
+  apps: Apps;
+  connections: Connection[];
+  onConnections: () => void;
 }
 
 const PRESETS: { name: string; c: Omit<Connector, "id" | "enabled"> }[] = [
@@ -25,7 +31,146 @@ const PRESETS: { name: string; c: Omit<Connector, "id" | "enabled"> }[] = [
   { name: "Command", c: { name: "", kind: "command", command: "", args: "" } },
 ];
 
-export default function ConnectorsPage({ active, connectors, onChange, problems, browserOn, onBrowser }: Props) {
+function Problem({ status }: { status?: string }) {
+  if (!status) return null;
+  return <span className="mt-0.5 block text-xs text-[var(--danger)]">{status === "needs-auth" ? "Needs sign-in. Claude Code could not use it in the last chat." : "Did not connect in the last Claude Code chat. Check the command or URL."}</span>;
+}
+
+function AppRow({ app, connector, logins, apps, problem, onToggle, onEdit }: {
+  app: App;
+  connector?: Connector;
+  logins: NamedLogin[];
+  apps: Apps;
+  problem?: string;
+  onToggle: () => void;
+  onEdit: () => void;
+}) {
+  const own = hasHeaders(connector);
+  const leaving = apps.leaving(app);
+  const refocus = useRef<() => void>();
+  useEffect(() => {
+    if (leaving) return;
+    refocus.current?.();
+    refocus.current = undefined;
+  }, [leaving]);
+  const [only] = logins.length === 1 ? logins : [];
+  const status = (login: NamedLogin) => {
+    const row = apps.signin(app, login);
+    const state = row?.state ?? "checking";
+    if (state === "waiting") return { state, text: "Waiting for your browser", button: "Cancel" };
+    if (state === "error") return { state, text: row?.message, button: "Try again" };
+    if (state === "notInstalled") return { state, text: "Not installed" };
+    if (connector && state === "connected") return { state, text: connector.enabled ? "Connected" : "Connected, turned off" };
+    if (connector && state === "checking") return { state, text: "Checking…" };
+    if (connector && row?.before) return { state, text: "Signed out. Sign in again to use it.", button: "Sign in" };
+    return { state, text: "Not connected", button: only ? "Connect" : "Sign in" };
+  };
+  const text = (login: NamedLogin) => {
+    const s = status(login);
+    return (
+      <span role="status" className={`text-[0.8125rem] leading-snug ${s.state === "error" ? "text-[var(--danger)]" : "text-[var(--txt-dim)]"}`}>
+        {s.state === "connected" && connector && <span aria-hidden className="mr-1.5 inline-block size-1.5 rounded-full bg-emerald-500 align-middle" />}
+        {s.text}
+      </span>
+    );
+  };
+  const button = (login: NamedLogin) => {
+    const { state, button } = status(login);
+    if (!button) return null;
+    return (
+      <button
+        key="sign-in"
+        disabled={leaving}
+        aria-label={`${button}, ${app.name}${only ? "" : `, ${login.label}`}`}
+        onClick={() => void (state === "waiting" ? apps.cancel(app, login) : apps.signIn(app, login))}
+        className={action}
+      >
+        {button}
+      </button>
+    );
+  };
+  const named = connector && (own || connector.name !== app.name);
+  return (
+    <Row
+      title={named ? <button data-item={connector.id} onClick={onEdit} className="text-left">{app.name}{connector.name !== app.name && ` · ${connector.name}`}</button> : app.name}
+      desc={own ? <>Uses the headers you added.{connector?.enabled && <Problem status={problem} />}</> : only ? text(only) : !logins.length && !connector ? "Not connected" : undefined}
+      control={(connector || only) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {!own && only && button(only)}
+          {!own && connector && (
+            <button disabled={leaving} aria-label={leaving ? undefined : `Disconnect, ${app.name}`} onClick={(e) => {
+              refocus.current = focusNear(e.currentTarget);
+              void apps.disconnect(app, logins);
+            }} className={action}>
+              {leaving ? "Disconnecting…" : "Disconnect"}
+            </button>
+          )}
+          {connector && <Switch title={app.name} on={connector.enabled} onChange={onToggle} />}
+        </div>
+      )}
+    >
+      {!own && logins.length > 1 && logins.map((login) => (
+        <div key={loginKey(login)} className="flex min-h-10 items-center gap-4">
+          <span className="min-w-0 flex-1 text-[0.8125rem] leading-snug text-[var(--txt)]">
+            <span className="mr-2">{login.label}</span>
+            {text(login)}
+          </span>
+          {button(login)}
+        </div>
+      ))}
+    </Row>
+  );
+}
+
+function AppList({ apps, connectors, connections, problems, onChange, onEdit, onConnections }:
+  Pick<Props, "apps" | "connectors" | "connections" | "problems" | "onChange" | "onConnections"> & { onEdit: (c: Connector) => void }) {
+  const saved = localLogins(connections);
+  const [installed, setInstalled] = useState<Record<string, boolean>>({});
+  const logins = saved.filter((l) => installed[loginKey(l)] !== false);
+  const savedKey = saved.map(loginKey).join();
+  useEffect(() => {
+    for (const l of saved) {
+      void cliStatus(l.agent, l.alterProfile, true).then((s) => setInstalled((all) => ({ ...all, [loginKey(l)]: s.installed }))).catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedKey]);
+  useEffect(() => {
+    apps.check(saved.map(({ agent, alterProfile }) => ({ agent, alterProfile })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedKey, apps.checked]);
+  return (
+    <>
+      <p className="pb-1 text-sm font-medium text-[var(--txt)]">Apps</p>
+      <p className="pb-1 text-[0.8125rem] text-[var(--txt-dim)]">
+        Sign in on the app's own page and your next message can use it. Claude Code or Codex keeps the sign in, not Alter. Chats with a custom API cannot use apps.
+      </p>
+      {!logins.length && (
+        <Row
+          title="Apps need Claude Code or Codex"
+          desc="Set up one of them first."
+          control={<button onClick={onConnections} className={action}>Open Connections</button>}
+        />
+      )}
+      {APPS.map((app) => {
+        const connector = appConnector(app, connectors);
+        return (
+          <AppRow
+            key={app.name}
+            app={app}
+            connector={connector}
+            logins={logins}
+            apps={apps}
+            problem={connector && problems[connectorKey(connector.name)]}
+            onToggle={() => onChange(connectors.map((x) => (x.id === connector?.id ? { ...x, enabled: !x.enabled } : x)))}
+            onEdit={() => connector && onEdit(connector)}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+export default function ConnectorsPage({ active, connectors, onChange, problems, browserOn, onBrowser, apps, connections, onConnections }: Props) {
   const [kept] = useState(() => heldForm<{ editing: Connector; start: Connector }>("connector"));
   const [editing, setEditing] = useState<Connector | null>(kept?.editing ?? null);
   const [start, setStart] = useState<Connector | null>(kept?.start ?? null);
@@ -130,6 +275,11 @@ export default function ConnectorsPage({ active, connectors, onChange, problems,
             control={
               <button
                 onClick={async () => {
+                  const app = APPS.find((a) => appConnector(a, connectors) === saved);
+                  if (app && !hasHeaders(saved)) {
+                    if (await apps.disconnect(app, localLogins(connections))) setEditing(null);
+                    return;
+                  }
                   if (!(await confirmDialog(`Delete the connector "${saved.name}"?`))) return;
                   onChange(connectors.filter((x) => x.id !== saved.id));
                   setEditing(null);
@@ -153,9 +303,12 @@ export default function ConnectorsPage({ active, connectors, onChange, problems,
     );
   }
 
+  const others = connectors.filter((c) => !APPS.some((app) => appConnector(app, connectors) === c));
   return (
     <div>
       <div className="mb-2"><SettingsHeading>Connectors</SettingsHeading></div>
+      <AppList apps={apps} connectors={connectors} connections={connections} problems={problems} onChange={onChange} onEdit={openForm} onConnections={onConnections} />
+      <p className="pt-6 pb-1 text-sm font-medium text-[var(--txt)]">Other connectors</p>
       <p className="pb-1 text-[0.8125rem] text-[var(--txt-dim)]">
         MCP servers that give Claude Code and Codex chats extra tools. Turn one off and the next message in a chat runs without it. API connections use Alter's own tools.
       </p>
@@ -164,12 +317,12 @@ export default function ConnectorsPage({ active, connectors, onChange, problems,
         desc="Built in. Drives the agent browser window, so chats can open sites you are signed in to."
         control={<Switch title="Agent browser" on={browserOn} onChange={() => onBrowser(!browserOn)} />}
       />
-      {connectors.map((c) => (
+      {others.map((c) => (
         <div key={c.id} className="flex items-center gap-4 border-b border-[var(--bd-soft)] py-3.5">
           <button data-item={c.id} onClick={() => openForm(c)} className="min-w-0 flex-1 text-left">
             <span className={`block truncate text-sm ${c.enabled ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}>{c.name}</span>
             <span className="mt-0.5 block truncate font-mono text-xs text-[var(--txt-dim)]" title={what(c)}>{what(c)}</span>
-            {c.enabled && problems[connectorKey(c.name)] && <span className="mt-0.5 block text-xs text-[var(--danger)]">{problems[connectorKey(c.name)] === "needs-auth" ? "Needs sign-in. Claude Code could not use it in the last chat." : "Did not connect in the last Claude Code chat. Check the command or URL."}</span>}
+            {c.enabled && <Problem status={problems[connectorKey(c.name)]} />}
           </button>
           <Switch title={c.name} on={c.enabled} onChange={() => onChange(connectors.map((x) => (x.id === c.id ? { ...x, enabled: !x.enabled } : x)))} />
         </div>
