@@ -3770,7 +3770,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const deleteConversation = (id: string, also: string[] = []) => {
-    offerCleanup(id, true);
+    const folder = conversations.find(c => c.id === id && c.worktree)?.folder;
+    if (!also.slice(0, also.indexOf(id)).some(other => conversations.some(c => c.id === other && c.worktree && c.folder === folder))) offerCleanup(id, true);
     sideDrafts.current.delete(id);
     dismissFileReminder(id);
     cancelAutoReply(id);
