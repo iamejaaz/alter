@@ -1929,7 +1929,7 @@ mod local_boundary_tests {
     fn project_search_takes_patterns_and_leaves_out_ignored_files() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let search = |path: &std::path::Path, query: &str| search_files(path.display().to_string(), query.into()).unwrap();
+        let search = |path: &std::path::Path, query: &str| search_files(path.display().to_string(), query.into()).unwrap().replace('\\', "/");
         for folder in ["src", "dist", "node_modules/x", ".github"] {
             fs::create_dir_all(root.join(folder)).unwrap();
         }
@@ -1941,7 +1941,7 @@ mod local_boundary_tests {
         fs::write(root.join(".gitignore"), "dist/\n").unwrap();
         fs::write(root.join("dist/bundle.js"), "alpha() bundled\n".repeat(300)).unwrap();
         fs::write(root.join("node_modules/x/index.js"), "alpha()\n").unwrap();
-        let app = root.join("src/app.js").display().to_string();
+        let app = root.join("src/app.js").display().to_string().replace('\\', "/");
         assert_eq!(search(root, "alpha\\(|xfoo"), format!("{app}:1: alpha()\n{app}:4: xfoo"));
         assert_eq!(search(&root.join("src"), r"\bfoo"), format!("{app}:3: foo(1)"));
         assert_eq!(search(&root.join("src/app.js"), "ALPHA|beta"), format!("{app}:1: alpha()\n{app}:2: beta()"));
