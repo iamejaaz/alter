@@ -128,16 +128,19 @@ pub async fn pane_icon(url: String) -> Result<String, String> {
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return Err("Not a web address.".into());
     }
-    let res = crate::http_builder().timeout(std::time::Duration::from_secs(5)).build().map_err(|e| e.to_string())?
+    let mut res = crate::http_builder().timeout(std::time::Duration::from_secs(5)).build().map_err(|e| e.to_string())?
         .get(&url).send().await.map_err(|e| e.to_string())?;
     let kind = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or_default()
         .split(';').next().unwrap_or_default().trim().to_owned();
     if !res.status().is_success() || !kind.starts_with("image/") || res.content_length().is_some_and(|n| n > 100_000) {
         return Err("No icon.".into());
     }
-    let bytes = res.bytes().await.map_err(|e| e.to_string())?;
-    if bytes.len() > 100_000 {
-        return Err("Icon too large.".into());
+    let mut bytes = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|e| e.to_string())? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > 100_000 {
+            return Err("Icon too large.".into());
+        }
     }
     Ok(format!("data:{kind};base64,{}", crate::bridge::base64_encode(&bytes)))
 }
