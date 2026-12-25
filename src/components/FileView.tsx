@@ -149,7 +149,7 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
   }, [text, data?.file]);
   const shown = useMemo<LineRange | undefined>(() => target?.line ? [target.line - 1, (target.end ?? target.line) - 1] : undefined, [target]);
   useLayoutEffect(() => {
-    if (!data || hidden || editing || shownFor.current === target) return;
+    if (!data || data.file !== path || hidden || editing || shownFor.current === target) return;
     shownFor.current = target;
     const box = scroller.current!;
     const line = shown && box.querySelector<HTMLElement>(`[data-i="${Math.min(shown[0], lines.length - 1)}"]`);
