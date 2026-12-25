@@ -5738,7 +5738,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </button>
                 ) : null}
                 {available.length > 0 && !checkingAccount && <ChatPopover label="Model and reasoning" text={contextShown ? `${composerModel}, ${contextNow!.pct}% of context used` : composerModel} position="right" trigger={<>
-                  <span title={composerModel} className="min-w-[3.5rem] max-w-[190px] truncate font-medium">{composerModel}</span><span className="composer-extra flex shrink-0 items-center gap-1.5 empty:hidden">{speed && <span className="text-[var(--txt-faint)]">Fast</span>}
+                  <span title={composerModel} style={{ minWidth: `min(3.5rem, ${composerModel.length / 2}em)` }} className="max-w-[190px] truncate font-medium">{composerModel}</span><span className="composer-extra flex shrink-0 items-center gap-1.5 empty:hidden">{speed && <span className="text-[var(--txt-faint)]">Fast</span>}
                   {contextShown && <ContextPercent use={contextNow!} />}</span>
                   <Chevron />
                 </>}>
