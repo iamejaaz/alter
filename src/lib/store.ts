@@ -86,6 +86,7 @@ export interface Conversation {
   speed?: string;
   mode?: Mode;
   pinned?: boolean;
+  pinOrder?: number;
   snoozedUntil?: number;
   archived?: boolean;
   keptAt?: number;

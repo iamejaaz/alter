@@ -30,6 +30,7 @@ interface Props {
   onRename: (id: string, title: string) => void;
   onSnooze: (ids: string[], until?: number) => void;
   onTogglePin: (id: string) => void;
+  onOrderPins: (ids: string[]) => void;
   onToggleMute: (id: string) => void;
   onOpenRuns: (routineId: string) => void;
   notice?: React.ReactNode;
@@ -103,6 +104,7 @@ export default function Sidebar({
   onRename,
   onSnooze,
   onTogglePin,
+  onOrderPins,
   onToggleMute,
   onOpenRuns,
   notice,
@@ -204,7 +206,16 @@ export default function Sidebar({
     else if (c.snoozedUntil) snoozed.push(c);
     else loose.push(c);
   }
-  const pinned = loose.filter((c) => c.pinned);
+  const byPin = (a: Conversation, b: Conversation) => (a.pinOrder ?? -1) - (b.pinOrder ?? -1);
+  const pinned = loose.filter((c) => c.pinned).sort(byPin);
+  const [dragged, setDragged] = useState<string | null>(null);
+  const [dropAt, setDropAt] = useState<{ id: string; after: boolean } | null>(null);
+  const movePin = (id: string, target: string, after: boolean) => {
+    const ids = recent.filter((c) => c.pinned && !c.archived).sort(byPin).map((c) => c.id).filter((x) => x !== id);
+    if (id === target || !ids.includes(target)) return;
+    ids.splice(ids.indexOf(target) + Number(after), 0, id);
+    onOrderPins(ids);
+  };
   const rest = loose.filter((c) => !c.pinned);
   type Section = { key: string; label: string; items: Conversation[]; projectId?: string | null; folder?: string };
   const groups: Section[] = [];
@@ -360,12 +371,38 @@ export default function Sidebar({
         if (menu) setMenu(null);
         else openMenu(c.id, e.currentTarget.querySelector<HTMLButtonElement>("[data-more]")!);
       }}
+      {...(pinned.length > 1 && pinned.includes(c) && editingId !== c.id && {
+        draggable: true,
+        onDragStart: (e: React.DragEvent) => {
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("application/x-alter-chat", c.id);
+          setDragged(c.id);
+        },
+        onDragOver: (e: React.DragEvent) => {
+          if (!dragged) return;
+          e.preventDefault();
+          const box = e.currentTarget.getBoundingClientRect();
+          const after = e.clientY > box.top + box.height / 2;
+          if (dropAt?.id !== c.id || dropAt.after !== after) setDropAt({ id: c.id, after });
+        },
+        onDrop: (e: React.DragEvent) => {
+          e.preventDefault();
+          if (dragged && dropAt) movePin(dragged, dropAt.id, dropAt.after);
+          setDragged(null);
+          setDropAt(null);
+        },
+        onDragEnd: () => {
+          setDragged(null);
+          setDropAt(null);
+        },
+      })}
       className={`chat-row group relative flex items-center rounded-lg pr-1 ${nested ? "nested" : ""} py-0.5 cursor-pointer transition-colors ${
         c.id === activeId || selection.has(c.id)
           ? "bg-[var(--selected-row)] text-[var(--txt)]"
           : "text-[var(--chat-title)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
       }`}
     >
+      {dragged && dragged !== c.id && dropAt?.id === c.id && <span aria-hidden className={`absolute inset-x-1 h-0.5 rounded bg-[var(--txt)] ${dropAt.after ? "-bottom-0.5" : "-top-0.5"}`} />}
       {editingId === c.id ? (
         <input
           autoFocus
@@ -400,6 +437,14 @@ export default function Sidebar({
             if (e.key === "F2") {
               e.preventDefault();
               startRename(c);
+            }
+            if (e.altKey && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && pinned.includes(c)) {
+              e.preventDefault();
+              const next = pinned[pinned.indexOf(c) + (e.key === "ArrowUp" ? -1 : 1)];
+              if (next) {
+                movePin(c.id, next.id, e.key === "ArrowDown");
+                focusChat(c.id);
+              }
             }
           }}
         >

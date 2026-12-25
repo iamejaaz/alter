@@ -4532,7 +4532,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "plugins", label: "Open plugins", section: "Actions", run: () => openSettings("plugins") },
     ...(active && view === "chat"
       ? [
-          { id: "pin", label: active.pinned ? "Unpin chat" : "Pin chat", section: "Actions", run: () => updateConversation(active.id, (c) => ({ ...c, pinned: !c.pinned })) },
+          { id: "pin", label: active.pinned ? "Unpin chat" : "Pin chat", section: "Actions", run: () => updateConversation(active.id, (c) => ({ ...c, pinned: !c.pinned, pinOrder: undefined })) },
           ...(active.routineId ? [] : [
             { id: "rename", label: "Rename chat", section: "Actions", run: () => {
               if (hideSidebar) toggleSidebar();
@@ -4630,7 +4630,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         renaming={renaming}
         onRename={(id, title) => updateConversation(id, (c) => ({ ...c, title, titled: true }))}
         onSnooze={snoozeChats}
-        onTogglePin={(id) => updateConversation(id, (c) => ({ ...c, pinned: !c.pinned }))}
+        onTogglePin={(id) => updateConversation(id, (c) => ({ ...c, pinned: !c.pinned, pinOrder: undefined }))}
+        onOrderPins={ids => setConversations(prev => prev.map(c => ids.includes(c.id) ? { ...c, pinOrder: ids.indexOf(c.id) } : c))}
         onToggleMute={(id) => updateConversation(id, (c) => ({ ...c, muted: !c.muted }))}
         onOpenRuns={(id) => {
           if (runsRoutineId === id) return setRunsRoutineId(null);
