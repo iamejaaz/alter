@@ -8,7 +8,7 @@ import WorkSection, { WorkChat } from "./WorkSection";
 import PrChips from "./PrChips";
 import TasksPanel from "./TasksPanel";
 import ProjectPane from "./ProjectPane";
-import { closeProjectShell, moveProjectShell, projectShell } from "../lib/projectShell";
+import { closeProjectShells, moveProjectShells, projectShells, showProjectShell } from "../lib/projectShell";
 
 const storageKey = "alter.workPanels";
 const openProjects = new Map<string, { cwd: string; file?: string }>();
@@ -27,8 +27,8 @@ export function useWorkPanels() {
     const project = openProjects.get(key);
     openProjects.delete(key);
     if (to && project) openProjects.set(to, project);
-    if (to) moveProjectShell(key, to);
-    else closeProjectShell(key);
+    if (to) moveProjectShells(key, to);
+    else closeProjectShells(key);
     setPanels(prev => {
       if (!to && !(key in prev)) return prev;
       const { [key]: value = false, ...rest } = prev;
@@ -66,6 +66,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
     else openProjects.delete(chatKey);
     if (next) opened.current = next.file ?? "";
     else opened.current ??= project?.file ?? "";
+    if (next?.file) showProjectShell(chatKey);
     showProject(next);
   };
   const [files, setFiles] = useState<string[]>([]);
@@ -83,6 +84,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
   }, [cwd, edits, project]);
   const { width, separator } = useSideWidth("alter.tasksWidth", 320, 240, 480);
   const projectOpen = !!(project && cwd);
+  const terminals = projectShells(chatKey).length;
   useLayoutEffect(() => {
     if (projectOpen || hidden) return;
     const shell = document.querySelector(".alter-shell");
@@ -91,7 +93,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
   }, [projectOpen, hidden]);
   useEffect(() => {
     if (!projectOpen || hidden) return;
-    const close = () => { if (!projectShell(chatKey)) setProject(undefined); };
+    const close = () => { if (!projectShells(chatKey).length) setProject(undefined); };
     closeProject.current = close;
     return () => { if (closeProject.current === close) closeProject.current = null; };
   });
@@ -135,7 +137,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
                 className="flex w-full items-center justify-between gap-2 rounded-lg p-2 text-left text-[length:var(--type-meta)] leading-5 font-medium text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
                 onClick={() => setProject({})}
               >
-                Project changes and terminal
+                <span>Project changes and terminal{terminals > 0 && <span className="block font-normal text-[var(--txt-faint)]">{terminals === 1 ? "1 terminal open" : `${terminals} terminals open`}</span>}</span>
                 <span aria-hidden className="shrink-0"><IconChevronRight /></span>
               </button>
             )}

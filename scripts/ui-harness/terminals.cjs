@@ -18,13 +18,21 @@ const assert = require("node:assert/strict");
     page.setDefaultTimeout(8000);
     const errors = [];
     page.on("pageerror", e => errors.push(e.message));
+    const shot = async name => {
+      if (!process.env.ALTER_TERMINAL_SHOTS) return;
+      for (const theme of ["dark", "light"]) {
+        await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: `${process.env.ALTER_TERMINAL_SHOTS}/${name}-${theme}.png`, animations: "disabled" });
+      }
+    };
     const button = name => page.getByRole("button", { name, exact: true });
     await page.route("**/@harness/boot.js", async route => {
       const response = await route.fetch();
       const body = (await response.text()).replace("const CHATS =", `
         window.__HARNESS_CHATS__[0].folder = "/projects/first";
         window.shells = {};
-        window.closed = [];
+        window.closedShells = [];
         const CHATS =`).replace("log.push(cmd);", `
         log.push(cmd);
         if (cmd === "project_diff") return { files: [], file: null, patch: "" };
@@ -34,7 +42,7 @@ const assert = require("node:assert/strict");
           return id;
         }
         if (cmd === "terminal_busy") return window.shells[args.id].busy;
-        if (cmd === "terminal_close") window.closed.push(args.id);
+        if (cmd === "terminal_close") window.closedShells.push(args.id);
         if (cmd === "terminal_io") {
           const shell = window.shells[args.id];
           if (args.input) { shell.typed += args.input; shell.inputs.push(args.input.length); }
@@ -100,8 +108,60 @@ const assert = require("node:assert/strict");
     await page.getByText("This text is too long to paste. Paste up to 500,000 characters at a time.").waitFor();
     assert.equal(await typed("shell-1"), "");
 
+    const pane = page.locator("aside").filter({ has: button("Close project pane") });
+    const closed = () => page.evaluate(() => window.closedShells);
+    const helper = page.locator(".xterm-helper-textarea:focus");
+    const write = async (id, text) => {
+      await page.waitForFunction(id => window.shells[id], id);
+      await page.evaluate(([id, text]) => { window.shells[id].out = text; }, [id, text]);
+    };
+    await button("New terminal").click();
+    await helper.waitFor({ state: "attached" });
+    await write("shell-2", "second$ ");
+    await pane.locator(".xterm-rows:visible").getByText("second$").waitFor();
+    assert.equal(await button("Terminal 2").getAttribute("aria-pressed"), "true");
+    await page.keyboard.type("ls");
+    await until("shell-2", "ls");
+    assert.equal(await typed("shell-1"), "");
+    await button("Terminal 1").click();
+    await helper.waitFor({ state: "attached" });
+    assert.equal(await pane.locator(".xterm-rows:visible").getByText("second$").count(), 0);
+    await button("New terminal").click();
+    await helper.waitFor({ state: "attached" });
+    await write("shell-3", "~/projects/first $ npm run dev\r\n\r\n  VITE ready in 212 ms\r\n\r\n  Local: http://localhost:5173/\r\n");
+    await pane.locator(".xterm-rows:visible").getByText("VITE ready").waitFor();
+    await shot("terminals");
+    await button("Terminal 2").click();
+    await button("Close terminal 2").click();
+    await button("Terminal 2").waitFor({ state: "detached" });
+    assert.deepEqual(await closed(), ["shell-2"]);
+    assert.equal(await button("Terminal 3").getAttribute("aria-pressed"), "true");
+
+    await button("Back to Work").click();
+    await page.getByText("2 terminals open").waitFor();
+    await shot("work-with-terminals");
+    assert.deepEqual(await closed(), ["shell-2"]);
+    await sidebar.getByText("Weekly report draft", { exact: true }).click();
+    await sidebar.getByText("Fix the login redirect", { exact: true }).click();
+    await button("Project changes and terminal 2 terminals open").click();
+    assert.equal(await button("Terminal 3").getAttribute("aria-pressed"), "true");
+    await pane.locator(".xterm-rows:visible").getByText("VITE ready").waitFor();
+
+    await page.evaluate(() => { window.shells["shell-1"].busy = window.shells["shell-3"].busy = true; });
+    await button("Close terminal 3").click();
+    await page.getByText("A program is running in this terminal. Stop it and close the terminal?").waitFor();
+    await button("Cancel").click();
+    await button("Close project pane").click();
+    await page.getByText("Programs are running in 2 terminals. Stop them and close the pane?").waitFor();
+    await button("Cancel").click();
+    assert.deepEqual(await closed(), ["shell-2"]);
+    await button("Close project pane").click();
+    await button("Stop and close").click();
+    await button("Project changes and terminal").waitFor();
+    assert.deepEqual((await closed()).sort(), ["shell-1", "shell-2", "shell-3"]);
+
     assert.deepEqual(errors, []);
-    console.log("Passed pasting one, several and many lines into the terminal");
+    console.log("Passed pasting into the terminal and several terminals in one chat");
   } finally {
     await browser?.close();
     await server.close();

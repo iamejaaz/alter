@@ -4,6 +4,7 @@ import { confirmDialog } from "./confirm";
 import { nextChunk, PASTE_LIMIT, pasteLines, pasteText } from "./terminalPaste";
 
 export interface ProjectShell {
+  number: number;
   cwd: string;
   root: HTMLDivElement;
   shown: boolean;
@@ -15,37 +16,48 @@ export interface ProjectShell {
   close: () => void;
 }
 
-const shells = new Map<string, ProjectShell>();
+const shells = new Map<string, ProjectShell[]>();
 
-export const projectShell = (chat: string) => shells.get(chat);
+export const projectShells = (chat: string) => shells.get(chat) ?? [];
 
-export function closeProjectShell(chat: string, keep?: string | null) {
-  const shell = shells.get(chat);
-  if (!shell || shell.cwd === keep) return;
-  shells.delete(chat);
+function setShells(chat: string, list: ProjectShell[]) {
+  if (list.length) shells.set(chat, list);
+  else shells.delete(chat);
+}
+
+export function closeProjectShell(chat: string, shell: ProjectShell) {
+  setShells(chat, projectShells(chat).filter(s => s !== shell));
   shell.close();
 }
 
-export function moveProjectShell(from: string, to: string) {
-  const shell = shells.get(from);
-  if (!shell) return;
+export function closeProjectShells(chat: string, keep?: string | null) {
+  for (const shell of projectShells(chat)) if (shell.cwd !== keep) closeProjectShell(chat, shell);
+}
+
+export function moveProjectShells(from: string, to: string) {
+  const open = projectShells(from);
+  if (!open.length) return;
   shells.delete(from);
-  shells.set(to, shell);
+  shells.set(to, open);
 }
 
-export async function projectShellBusy(chat: string) {
-  const id = shells.get(chat)?.id;
-  return !!id && await invoke<boolean>("terminal_busy", { id }).catch(() => false);
+export function showProjectShell(chat: string, shown?: ProjectShell) {
+  for (const shell of projectShells(chat)) shell.shown = shell === shown;
 }
 
-export function openProjectShell(chat: string, cwd: string): ProjectShell {
-  closeProjectShell(chat);
+export async function busyProjectShells(open: ProjectShell[]) {
+  const busy = await Promise.all(open.map(({ id }) => !!id && invoke<boolean>("terminal_busy", { id }).catch(() => false)));
+  return busy.filter(Boolean).length;
+}
+
+export function openProjectShell(chat: string, cwd: string, old?: ProjectShell): ProjectShell {
   const root = document.createElement("div");
   root.className = "h-full";
   let closed = false;
   let id: string | undefined;
   let dispose: (() => void) | undefined;
   let timer: number | undefined;
+  let quiet = 0;
   const setMessage = (message: string) => {
     shell.message = message;
     shell.changed?.();
@@ -106,7 +118,8 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
           return;
         }
         if (bytes.length) await new Promise<void>(resolve => terminal.write(Uint8Array.from(bytes), resolve));
-        if (!closed) timer = window.setTimeout(poll, pending || resize || bytes.length ? 0 : document.hidden || !root.clientWidth ? 1000 : 50);
+        quiet = bytes.length ? 0 : Math.min(quiet + 1, 4);
+        if (!closed) timer = window.setTimeout(poll, pending || resize || bytes.length ? 0 : document.hidden || !root.clientWidth ? 500 * 2 ** quiet : 50);
       } catch (e) {
         const failed = !closed;
         close();
@@ -158,8 +171,12 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
     if (root.clientWidth) terminal.focus();
     void poll();
   }
-  const shell: ProjectShell = { cwd, root, shown: true, message: "", ended: false, close };
-  shells.set(chat, shell);
+  const open = projectShells(chat);
+  let number = old?.number ?? 1;
+  while (!old && open.some(s => s.number === number)) number++;
+  const shell: ProjectShell = { number, cwd, root, shown: true, message: "", ended: false, close };
+  shells.set(chat, old ? open.map(s => s === old ? shell : s) : [...open, shell]);
+  old?.close();
   window.addEventListener("pagehide", close);
   void start().catch(e => {
     const failed = !closed;

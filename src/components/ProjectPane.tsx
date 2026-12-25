@@ -3,8 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import ResizablePane from "./ResizablePane";
 import SelectField from "./SelectField";
 import PanelClose, { panelAction } from "./PanelClose";
-import { IconReload } from "./Icons";
-import { closeProjectShell, openProjectShell, projectShell, projectShellBusy, type ProjectShell } from "../lib/projectShell";
+import { IconChevronRight, IconClose, IconPlus, IconReload } from "./Icons";
+import { busyProjectShells, closeProjectShell, openProjectShell, projectShells, showProjectShell, type ProjectShell } from "../lib/projectShell";
 import { confirmDialog } from "../lib/confirm";
 import "@xterm/xterm/css/xterm.css";
 
@@ -125,31 +125,56 @@ function Shell({ shell, restart }: { shell: ProjectShell; restart: () => void })
 }
 
 export default function ProjectPane({ chatKey, cwd, onClose, onComment, scope, file, hidden, focus }: DiffProps & { chatKey: string; focus: boolean; onClose: () => void; hidden: boolean }) {
-  const [session, setSession] = useState(() => projectShell(chatKey));
-  const [shell, setShell] = useState(!!session?.shown);
-  const show = (terminal: boolean) => {
-    setShell(terminal);
-    if (session) session.shown = terminal;
-    else if (terminal) setSession(openProjectShell(chatKey, cwd));
+  const [shells, setShells] = useState(() => projectShells(chatKey));
+  const [shell, setShell] = useState(() => shells.find(s => s.shown));
+  const show = (next?: ProjectShell) => {
+    showProjectShell(chatKey, next);
+    setShells(projectShells(chatKey));
+    setShell(next);
+    requestAnimationFrame(() => next?.terminal?.focus());
   };
-  const close = async () => {
-    if (await projectShellBusy(chatKey) && !await confirmDialog("A program is running in this terminal. Stop it and close the pane?", { confirmLabel: "Stop and close", destructive: true })) return;
-    closeProjectShell(chatKey);
-    onClose();
+  const open = (old?: ProjectShell) => show(openProjectShell(chatKey, cwd, old));
+  const stop = async (list: ProjectShell[], action: string) => {
+    const busy = await busyProjectShells(list);
+    const message = busy > 1 ? `Programs are running in ${busy} terminals. Stop them and ${action}?` : `A program is running in this terminal. Stop it and ${action}?`;
+    if (busy && !await confirmDialog(message, { confirmLabel: "Stop and close", destructive: true })) return false;
+    for (const item of list) closeProjectShell(chatKey, item);
+    return true;
+  };
+  const closeShell = async (item: ProjectShell) => {
+    const next = shells[shells.indexOf(item) + 1] ?? shells[shells.indexOf(item) - 1];
+    if (await stop([item], "close the terminal")) show(shell === item ? next : shell);
   };
   return (
     <ResizablePane name="project" hidden={hidden} className="flex flex-col border-l border-[var(--bd-soft)] bg-[var(--bg)]">
       <div className="flex h-[var(--header-height)] shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2">
-        <button autoFocus={focus} className={action} aria-pressed={!shell} onClick={() => show(false)}>Changes</button>
-        <button className={action} aria-pressed={shell} onClick={() => show(true)}>Terminal</button>
+        {shells.length > 0 && <button className={panelAction} aria-label="Back to Work" title={`Back to Work. ${shells.length > 1 ? "Terminals keep" : "The terminal keeps"} running.`} onClick={onClose}>
+          <span className="rotate-180"><IconChevronRight /></span>
+        </button>}
+        <div role="group" aria-label="Project views" className="flex min-w-0 items-center gap-1 overflow-x-auto">
+          <button autoFocus={focus} className={action} aria-pressed={!shell} onClick={() => show()}>Changes</button>
+          {!shells.length && <button className={action} aria-pressed={false} onClick={() => open()}>Terminal</button>}
+          {shells.map(item => {
+            const name = shells.length > 1 ? `Terminal ${item.number}` : "Terminal";
+            return (
+              <div key={item.number} className={`flex shrink-0 items-center rounded-md ${item === shell ? "bg-[var(--panel-2)]" : ""}`}>
+                <button className={action} aria-pressed={item === shell} onClick={() => show(item)}>{name}</button>
+                {item === shell && <button aria-label={`Close ${name.toLowerCase()}`} title={`Close ${name.toLowerCase()}`} onClick={() => void closeShell(item)}
+                  className="mr-1 grid h-5 w-5 shrink-0 place-items-center rounded text-[var(--txt-faint)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"><IconClose /></button>}
+              </div>
+            );
+          })}
+        </div>
+        {shells.length > 0 && <button className={panelAction} aria-label="New terminal" title="New terminal" onClick={() => open()}><IconPlus /></button>}
         <div className="flex-1" />
-        <PanelClose onClose={() => void close()} label="Close project pane" hint={session ? "Close pane and stop terminal" : "Close pane"} />
+        <PanelClose onClose={() => void stop(shells, "close the pane").then(ok => { if (ok) onClose(); })} label="Close project pane"
+          hint={shells.length > 1 ? "Close pane and stop terminals" : shells.length ? "Close pane and stop terminal" : "Close pane"} />
       </div>
       <div className="truncate border-b border-[var(--bd-soft)] px-3 py-2 text-xs text-[var(--txt-dim)]" title={cwd}>{cwd}</div>
       {!shell && <DiffView cwd={cwd} file={file} scope={scope} onComment={onComment} />}
-      {session && <div className={shell ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-        <Shell shell={session} restart={() => setSession(openProjectShell(chatKey, cwd))} />
-      </div>}
+      {shells.map(item => <div key={item.number} className={item === shell ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+        <Shell shell={item} restart={() => open(item)} />
+      </div>)}
     </ResizablePane>
   );
 }
