@@ -315,7 +315,7 @@ export const splitFacts = (summary: string) => {
     facts: parts.flatMap(([list]) => list.split("\n")).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(fact => fact && !noFacts.test(fact)) };
 };
 
-export const wholeLines = (text: string, cut: boolean) => (cut ? text.slice(0, text.lastIndexOf("\n") + 1) : text).trim();
+export const wholeLines = (text: string, cut: boolean) => (cut && text.includes("\n") ? text.slice(0, text.lastIndexOf("\n") + 1) : text).trim();
 
 const wordsOf = (text: string) => text.toLowerCase().match(/(?:(?<![\p{L}\p{M}\p{N}])-(?=\d))?[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
