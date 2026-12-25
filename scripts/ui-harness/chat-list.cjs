@@ -36,6 +36,12 @@ const assert = require("node:assert/strict");
           } else window.__HARNESS_CHATS__ = JSON.parse(localStorage.testChats);
           const CHATS =`).replace("log.push(cmd);", `
             log.push(cmd);
+            if (cmd === "quick_complete" || cmd === "complete_once") {
+              (window.asked ??= []).push({ cmd, ...args });
+              await new Promise(resolve => setTimeout(resolve, 600));
+              if (window.noTitle) throw "HTTP 500";
+              return '"Export Fix For Reports"';
+            }
             if (cmd === "delete_attachments") (window.deleted ??= []).push(...args.ids);
           `);
         await route.fulfill({ response, body });
@@ -221,6 +227,40 @@ const assert = require("node:assert/strict");
       await side.getByRole("combobox", { name: "Project" }).click();
       await page.getByRole("option", { name: "All chats" }).click();
       assert.deepEqual((await rows()).slice(0, 4), ["t4", "t1", "t2", "t3"]);
+      await context.close();
+    };
+    scenarios.title = async () => {
+      const { context, page, side, row, menu, item, shot } = await start(`
+        window.__HARNESS_CHATS__[0].titled = true;
+        window.__HARNESS_CHATS__[0].messages.push({ role: "user", content: "Internal", hidden: true }, { role: "user", content: "Now fix the export" }, { role: "assistant", content: "Fixed." });
+        window.__HARNESS_CHATS__[1].connectionId = "conn-cc";
+        window.__HARNESS_CHATS__[2].connectionId = "conn-codex";
+        const stored = JSON.parse(localStorage.getItem("alter.settings"));
+        stored.connections.push({ id: "conn-codex", name: "Codex", baseUrl: "codex://local", apiKey: "", model: "codex" });
+        localStorage.setItem("alter.settings", JSON.stringify(stored));`);
+      await menu("t1");
+      await shot("row-menu");
+      await item("New title").click();
+      await side.getByText("Making a new title…").waitFor();
+      await side.getByText('New title: "Export Fix For Reports".').waitFor();
+      assert.equal(await row("t1").innerText(), "Export Fix For Reports");
+      const first = await page.evaluate(() => window.asked[0]);
+      assert.equal(first.cmd, "quick_complete");
+      assert.ok(first.prompt.includes("Question One") && first.prompt.includes("Now fix the export") && !first.prompt.includes("Internal"));
+      await side.getByRole("button", { name: "Undo", exact: true }).click();
+      assert.equal(await row("t1").innerText(), "Task One");
+      await menu("t2");
+      await item("New title").click();
+      await side.getByText('New title: "Export Fix For Reports".').waitFor();
+      assert.deepEqual(await page.evaluate(() => [window.asked[1].cmd, window.asked[1].model]), ["complete_once", "haiku"]);
+      await menu("t3");
+      await item("New title").click();
+      await side.getByText("Could not make a new title on the connection of this chat. Use Rename instead.").waitFor();
+      await page.evaluate(() => { window.noTitle = true; });
+      await menu("t2");
+      await item("New title").click();
+      await side.getByText(/Could not make a new title/).waitFor();
+      assert.equal(await row("t2").innerText(), "Export Fix For Reports");
       await context.close();
     };
     const only = process.argv[2];

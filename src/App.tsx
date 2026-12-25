@@ -1623,7 +1623,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [streamingIds]);
 
-  const generateTitle = async (cid: string, firstMessage: string, connectionId?: string) => {
+  const generateTitle = async (cid: string, firstMessage: string, connectionId?: string, again = false) => {
     try {
       // Resolve the chat's OWN connection (per-chat model), not the global default.
       // A just-created chat isn't in `conversations` yet, so the caller passes its id.
@@ -1634,14 +1634,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const baseUrl = conn?.baseUrl ?? settings.baseUrl;
       const apiKey = conn?.apiKey ?? settings.apiKey;
       const model = conn?.model ?? settings.model;
-      const titlePrompt = `Generate a 3-6 word title in Title Case (no quotes, no trailing punctuation) for a chat that starts with this message. Reply with ONLY the title.\n\nMessage: ${firstMessage.slice(0, 500)}`;
+      const titlePrompt = `Generate a 3-6 word title in Title Case (no quotes, no trailing punctuation) for a chat ${again ? "with these messages from the user" : "that starts with this message"}. Reply with ONLY the title.\n\nMessage: ${firstMessage.slice(0, again ? 1600 : 500)}`;
       let title = "";
-      if (!conn || (isClaudeCodeUrl(baseUrl) && apiKey)) return;
-      if (isClaudeCodeUrl(baseUrl)) {
+      if (!conn || (isClaudeCodeUrl(baseUrl) && apiKey && !again)) return;
+      if (again && isClaudeCodeUrl(baseUrl)) {
+        title = await invoke<string>("complete_once", { baseUrl, apiKey, alterProfile: !!conn.alterProfile && !apiKey, model: "haiku", system: "", prompt: titlePrompt });
+      } else if (isClaudeCodeUrl(baseUrl)) {
         title = await invoke<string>("claude_title", { text: firstMessage, alterProfile: !!conn.alterProfile });
       } else if (isCodexUrl(baseUrl)) {
         title = await askSmallCodex(baseUrl, !!conn.alterProfile, "", titlePrompt);
-      } else if (apiKey) {
+      } else if (apiKey || (again && isLoopbackEndpoint(baseUrl))) {
         title = await invoke<string>("quick_complete", {
           url: baseUrl.replace(/\/$/, ""),
           apiKey,
@@ -1656,10 +1658,22 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         .replace(/^["']|["'.]$/g, "")
         .trim()
         .slice(0, 60);
+      if (again) return title;
       if (title) updateConversation(cid, (c) => (c.titled ? c : { ...c, title }));
     } catch {
       /* keep the fallback title */
     }
+  };
+  const newTitle = async (id: string) => {
+    const old = conversations.find(c => c.id === id);
+    const asked = old?.messages.filter(m => m.role === "user" && !m.hidden && !m.peerPrompt && m.content.trim()).map(m => m.content.trim()) ?? [];
+    if (!old || !asked.length) return undo.show({ text: "Send a message first, then make a title." });
+    undo.show({ text: "Making a new title…", wait: true });
+    const text = [asked[0].slice(0, 400), ...asked.slice(1).slice(-3).map(m => m.slice(0, 400))].join("\n---\n");
+    const title = await generateTitle(id, text, undefined, true);
+    if (!title) return undo.show({ text: `Could not make a new title${old.connectionId ? " on the connection of this chat" : ""}. Use Rename instead.` });
+    updateConversation(id, c => ({ ...c, title, titled: true }));
+    undo.show({ text: `New title: "${title}".`, undo: () => updateConversation(id, c => ({ ...c, title: old.title, titled: old.titled })) });
   };
 
   const isRetryable = (msg: string) =>
@@ -4538,6 +4552,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               if (hideSidebar) toggleSidebar();
               setRenaming({ id: active.id });
             } },
+            { id: "new-title", label: "New title for this chat", section: "Actions", run: () => void newTitle(active.id) },
             { id: "archive", label: active.archived ? "Unarchive chat" : "Archive chat", section: "Actions", run: () => void archiveChats([active.id], !active.archived) },
           ]),
           { id: "delete", label: "Delete chat…", section: "Actions", run: () => void deleteActive() },
@@ -4629,6 +4644,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         notice={hideSidebar ? undefined : <UndoNotice notice={undo.notice} onClose={undo.clear} />}
         renaming={renaming}
         onRename={(id, title) => updateConversation(id, (c) => ({ ...c, title, titled: true }))}
+        onNewTitle={id => void newTitle(id)}
         onSnooze={snoozeChats}
         onTogglePin={(id) => updateConversation(id, (c) => ({ ...c, pinned: !c.pinned, pinOrder: undefined }))}
         onOrderPins={ids => setConversations(prev => prev.map(c => ids.includes(c.id) ? { ...c, pinOrder: ids.indexOf(c.id) } : c))}

@@ -28,6 +28,7 @@ interface Props {
   onArchive: (ids: string[], on: boolean) => Promise<boolean>;
   renaming?: { id: string };
   onRename: (id: string, title: string) => void;
+  onNewTitle: (id: string) => void;
   onSnooze: (ids: string[], until?: number) => void;
   onTogglePin: (id: string) => void;
   onOrderPins: (ids: string[]) => void;
@@ -102,6 +103,7 @@ export default function Sidebar({
   onArchive,
   renaming,
   onRename,
+  onNewTitle,
   onSnooze,
   onTogglePin,
   onOrderPins,
@@ -603,6 +605,7 @@ export default function Sidebar({
                 <button onClick={() => { startRename(c); setMenu(null); }} className={`${menuItem} text-[var(--txt)]`}>
                   Rename
                 </button>
+                <button onClick={(e) => { onNewTitle(c.id); closeMenu(c.id, e); }} className={menuItem} title="Alter writes a title from your messages">New title</button>
                 <button onClick={(e) => { selection.toggle(c.id); closeMenu(c.id, e); }} className={menuItem}>{selection.has(c.id) ? "Deselect" : "Select"}</button>
                 {!routineOf(c) && !c.archived && (
                   <button onClick={(e) => { onSnooze([c.id], c.snoozedUntil ? undefined : Date.now() + 3600000); closeMenu(c.id, e); }}

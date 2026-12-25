@@ -120,6 +120,8 @@ Select text in an answer to start a side chat. The reply preview fits on one lin
 
 A new chat gets a short title from its first message. Claude Code chats use Haiku and Codex chats use a small Codex model with no tools and no saved session. When Codex offers no small model, or your Codex config names its own provider, the first words of the message stay as the title.
 
+When a chat has moved on to something else, choose **New title** in its row menu or in the command palette. Alter writes one from your first and latest messages, with one short request on the chat's own connection. **Undo** brings the old title back. A chat with a title you asked for or typed keeps it.
+
 After a reply that asks or offers something, Alter can suggest your next message in the empty message field. Press **Tab** to accept it. **Settings → General → Suggest the next message** has **Off**, **All except Codex** (the default) and **All chats**. Each suggestion is one short request on the chat's own connection.
 
 ## Side questions
@@ -290,7 +292,7 @@ Settings, Customize, Plugins adds skills on demand from a Git repository.
 
 ## Sidebar row menu
 
-Each chat row has a ⋮ menu, also on right click: Pin, Rename, Select, Snooze, Mute notifications, Move to project, Archive, Delete. Delete asks first.
+Each chat row has a ⋮ menu, also on right click: Pin, Rename, New title, Select, Snooze, Mute notifications, Move to project, Archive, Delete. Delete asks first.
 
 To act on several chats, hold `⌘` on Mac or `Ctrl` on Windows and Linux and click each one. Hold Shift and click to take all chats in between. **Archive** and **Delete** show at the end of the list. Right click a selected chat to snooze or move them all. Only chats you can see are included, so folding a group leaves its chats out. Escape or a normal click clears the selection.
 
