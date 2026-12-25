@@ -351,8 +351,19 @@ export function retryAfter(message: string) {
 export const clipText = (text: string, size: number) => text.length <= size ? text :
   `${text.slice(0, Math.floor(size * 0.4))}\n[${text.length - size} characters cut]\n${text.slice(-Math.floor(size * 0.6))}`;
 
-export const clipResults = (m: Message): Message =>
+const clipResults = (m: Message): Message =>
   m.toolResults ? { ...m, toolResults: m.toolResults.map(r => ({ ...r, output: clipText(r.output, 6000) })) } : m;
+
+export function clipOldest(messages: Message[], limit: number) {
+  const size = (m: Message) => (m.toolResults ?? []).reduce((n, r) => n + r.output.length, 0);
+  let over = messages.reduce((n, m) => n + size(m), -limit);
+  return messages.map(m => {
+    if (over <= 0) return m;
+    const clipped = clipResults(m);
+    over -= size(m) - size(clipped);
+    return clipped;
+  });
+}
 
 export const textSize = (messages: Message[]) => messages.reduce((n, m) =>
   n + [m.content].flat().reduce((k, part: string | { text?: string }) => k + (typeof part === "string" ? part.length : part.text?.length ?? 6000), 0) + (m.tool_calls ?? []).reduce((k, t) => k + t.function.arguments.length, 0), 0);

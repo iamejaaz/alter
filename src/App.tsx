@@ -291,7 +291,7 @@ import {
   keepFacts,
   splitFacts,
   withQuote,
-  clipResults,
+  clipOldest,
   wholeLines,
   searchChat,
   clipText,
@@ -2583,8 +2583,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             const starts = c.messages.flatMap((m, i) => (kept ? m.tool_calls?.length && m.toolResults?.length : m.role === "user") ? [i] : []);
             let at = starts[starts.length - (kept || 1)];
             if (kept && c.messages[at - 1]?.role === "assistant") at--;
-            const before = c.messages.slice(0, at);
-            return { ...c, messages: [...(JSON.stringify(before).length > 3_000_000 ? before.map(clipResults) : before), summary, ...c.messages.slice(at)] };
+            return { ...c, messages: [...clipOldest(c.messages.slice(0, at), 600_000), summary, ...c.messages.slice(at)] };
           });
         }
         payload.splice(0, payload.length, ...shorten(payload, fixed + room / 2));
