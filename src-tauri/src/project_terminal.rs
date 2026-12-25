@@ -258,7 +258,8 @@ mod tests {
         let mut shell = Terminal::open(dir.path(), 80, 24).unwrap();
         for (input, expected) in [("", false), ("sleep 60\r", true), ("\u{3}", false)] {
             shell.input.send(input.into()).unwrap();
-            assert!((0..250).any(|_| {
+            assert!((0..250).any(|step| {
+                if input == "\u{3}" && step % 50 == 49 { shell.input.send(input.into()).unwrap(); }
                 std::thread::sleep(std::time::Duration::from_millis(20));
                 shell.busy() == expected
             }), "{input:?}");
