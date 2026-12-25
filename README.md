@@ -40,7 +40,7 @@ All changes are in [Releases](https://github.com/iamejaaz/alter/releases).
 - Any OpenAI-compatible endpoint. Presets for DeepSeek, Moonshot/Kimi, Gemini and OpenRouter are quick-fills, not an allowlist. Requests go through the Rust backend, so any host works.
 - **Claude Code** as a backend: add one connection and use your `claude` subscription with no key. Each chat keeps a warm `claude` process, so follow-ups are instant and chats never interrupt each other. Pick Opus, Sonnet or Haiku and an effort level per chat.
 - Per-chat connection, model and effort. Retries stay on the selected connection. Change it from the model menu.
-- Context meter in the composer: tokens used against the model's window, plus session cost.
+- Context meter in the composer: how full the model's window is, beside the model name. The model menu adds the tokens and, for Claude Code, what the chat would cost at API prices.
 
 **Chat**
 - Streaming markdown with syntax-highlighted code, KaTeX math, tables and collapsible details, in light and dark themes.

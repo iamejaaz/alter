@@ -132,6 +132,8 @@ Run `node scripts/ui-harness/agent-updates.cjs` in WebKit to check the versions 
 
 Run `node scripts/ui-harness/notification-click.cjs` to check that a clicked notification opens its chat, also from Settings, and the sound switch.
 
+Run `node scripts/ui-harness/context-cost.cjs` to check the context percentage beside the model name and the cost of a Claude Code chat over several replies. `total_cost_usd` is a running total for the session, also after a resume, so only the increase is added.
+
 Run `node scripts/ui-harness/runs.cjs` to check routine history, the link to the selected routine’s editor and the extension popup’s start time in Chromium.
 
 Run `node scripts/ui-harness/work-pane.cjs` with Chromium to verify two chats sharing one folder, worker and preview controls, CI, file isolation and pane visibility across reloads. Set `ALTER_WORK_SHOT` to a PNG path for a sample screenshot.

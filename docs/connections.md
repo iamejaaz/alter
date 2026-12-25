@@ -90,7 +90,7 @@ On Windows, **Install** and **Sign in from Terminal instead** open Windows Power
 
 ## Switching connection for a chat
 
-Click the model name beside Send, then choose **Connection**. The same menu shows the available models, reasoning effort and context usage. It changes that chat only and is remembered on it. A message scheduled or queued into a chat you are not looking at uses that chat's own connection.
+Click the model name beside Send, then choose **Connection**. The same menu shows the available models, reasoning effort, context usage and the cost of a Claude Code chat at API prices. It changes that chat only and is remembered on it. A message scheduled or queued into a chat you are not looking at uses that chat's own connection.
 
 Retries, summaries and suggested replies stay on the selected connection. Codex compacts its own session. Without a session, Alter uses a local transcript excerpt. No backup provider receives the chat automatically.
 

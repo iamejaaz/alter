@@ -36,7 +36,9 @@ import WorkPane, { useWorkPanels } from "./components/WorkPane";
 import { closeProjectShell } from "./lib/projectShell";
 import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
-import { contextWindowFor, fmtTokens } from "./lib/models";
+import { contextWindowFor } from "./lib/models";
+import { addCost, contextUse } from "./lib/context";
+import { ContextPercent, ContextRows } from "./components/ContextUse";
 import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
@@ -2520,7 +2522,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           ...c,
           claudeSessionId: userMsg.woke ? c.claudeSessionId : c.folder === context.folder ? sessionId ?? prior ?? undefined : undefined,
           claudeAlterProfile: alterProfile,
-          costUsd: costUsd != null ? (c.costUsd ?? 0) + costUsd : c.costUsd,
+          cost: addCost(c.cost, sessionId ?? prior, costUsd),
           lastTokens: tokens ?? c.lastTokens,
           messages: [
             ...c.messages.slice(0, -1),
@@ -3733,6 +3735,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ...(FAMILIES.includes(settings.model) ? [{ id: settings.model, label: `${settings.model[0].toUpperCase()}${settings.model.slice(1)}` }] : []),
   ];
   const claudeCodeActive = isClaudeCodeUrl(settings.baseUrl);
+  const contextNow = active ? contextUse(active, settings.model, claudeCodeActive, tokenEstimate) : null;
+  const contextShown = !!contextNow?.read && contextNow.pct != null;
   const [claudeSkills, setClaudeSkills] = useState<{ name: string; description: string; project?: boolean }[]>([]);
   const ownClaudeSkills = claudeSkills.filter((s) => !s.project);
   const apiSkills = !isLocalAgentUrl(settings.baseUrl) && !/generativelanguage\.googleapis\.com/i.test(settings.baseUrl) && ["auto", "ask"].includes(settings.mode ?? "auto");
@@ -5476,8 +5480,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     {setupNeeded}
                   </button>
                 ) : null}
-                {available.length > 0 && !checkingAccount && <ChatPopover label="Model and reasoning" text={composerModel} position="right" trigger={<>
+                {available.length > 0 && !checkingAccount && <ChatPopover label="Model and reasoning" text={contextShown ? `${composerModel}, ${contextNow!.pct}% of context used` : composerModel} position="right" trigger={<>
                   <span title={composerModel} className="max-w-[190px] truncate font-medium">{composerModel}</span>
+                  {contextShown && <ContextPercent use={contextNow!} />}
                   <Chevron />
                 </>}>
                   {() => <div className="model-options">
@@ -5554,23 +5559,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 />
                 </div>
                 </>}
-                {active && active.messages.length > 0 && (() => {
-                  const used = active.lastTokens || tokenEstimate;
-                  const window = contextWindowFor(active.model ?? settings.model, claudeCodeActive);
-                  const pct = window ? Math.min(100, Math.round((used / window) * 100)) : null;
-                  const hot = pct != null && pct >= 80;
-                  return (
-                    <div className="model-option border-t border-[var(--bd-soft)]"><span>Context</span><span
-                      className={`ml-1 min-w-0 pr-2 text-right text-xs tabular-nums ${hot ? "text-[var(--warn)]" : "text-[var(--txt-faint)]"}`}
-                      title={window ? `${used.toLocaleString()} of ${window.toLocaleString()} context tokens` : "Context tokens"}
-                    >
-                      {active.lastTokens ? "" : "~"}
-                      {fmtTokens(used)}
-                      {window && ` / ${fmtTokens(window)}`}
-                      {pct != null && ` (${pct}%)`}
-                    </span></div>
-                  );
-                })()}
+                {active && contextNow && active.messages.length > 0 && <ContextRows use={contextNow} cost={claudeCodeActive ? active.cost?.usd : undefined} />}
                   </div>}
                 </ChatPopover>}
                 <MicButton

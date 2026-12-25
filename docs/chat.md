@@ -4,7 +4,7 @@ At the default text size the 40-pixel navigation rail and 272-pixel chat list us
 
 Open **Settings → Connections** to see whether Claude Code and Codex are installed and signed in. Select a provider to install it, locate a different executable or sign in. The status refreshes when you return to Alter. It reflects the local CLI login, which may differ from a desktop account.
 
-The model name opens connection, model, reasoning and context details. Open it with Enter to focus the first selector, or click and use Tab to reach it. The **+** menu contains attachments and scheduling. Type `/` for commands or `@` for a Claude Code session.
+The model name opens connection, model, reasoning and context details. After a reply from Claude Code or Codex, the percentage beside the model name shows how full the context is. It changes color from 80%. The menu shows the tokens and, for Claude Code, **Cost**: what Claude Code says this chat would cost at API prices. With a Claude plan you do not pay that amount. A chat from an older version of Alter starts to count at its next reply. Subagents are included. Open it with Enter to focus the first selector, or click and use Tab to reach it. The **+** menu contains attachments and scheduling. Type `/` for commands or `@` for a Claude Code session.
 
 Wide tables keep their horizontal position as a reply streams. Tab to a table and use the left and right arrow keys to scroll. Timings and percentages stay together while longer descriptions wrap. **Copy table** copies all rows and columns as tab-separated text for spreadsheets.
 
