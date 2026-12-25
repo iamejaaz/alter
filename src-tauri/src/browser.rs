@@ -37,7 +37,9 @@ pub fn close_idle(state: &BrowserState) {
     drop(idle);
 }
 
-fn tab(state: &BrowserState) -> Result<HeldTab, String> {
+const NO_PAGE: &str = "No page is open. Open it again with browser_open.";
+
+fn tab(state: &BrowserState, open: bool) -> Result<HeldTab, String> {
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
     let shared = crate::agent_browser::ws_url();
     let mut keep = None;
@@ -56,6 +58,9 @@ fn tab(state: &BrowserState) -> Result<HeldTab, String> {
         *guard = None;
     }
     if guard.is_none() {
+        if !open && keep.is_none() {
+            return Err(NO_PAGE.into());
+        }
         let profile = shared.is_none().then(|| OwnProfile(own_profile()));
         if let Some(OwnProfile(dir)) = &profile {
             let _ = std::fs::remove_dir_all(dir);
@@ -75,6 +80,7 @@ fn tab(state: &BrowserState) -> Result<HeldTab, String> {
         }
         let tab = match keep.and_then(|id| crate::browser_pane::find_tab(&browser, &id).ok()) {
             Some(tab) => tab,
+            None if !open => return Err(NO_PAGE.into()),
             None => browser.new_tab().map_err(|e| e.to_string())?,
         };
         *guard = Some(Session { browser, tab, endpoint: shared, since: std::time::Instant::now(), used: std::time::Instant::now(), _profile: profile });
@@ -96,7 +102,7 @@ pub async fn browser_open(app: tauri::AppHandle, state: tauri::State<'_, Browser
         if shared.unwrap_or(false) {
             crate::agent_browser::ensure(&app, false)?;
         }
-        let tab = tab(state)?;
+        let tab = tab(state, true)?;
         tab.navigate_to(url.as_str()).map_err(|e| e.to_string())?;
         tab.wait_until_navigated().map_err(|e| e.to_string())?;
         let title = tab.get_title().unwrap_or_default();
@@ -106,13 +112,13 @@ pub async fn browser_open(app: tauri::AppHandle, state: tauri::State<'_, Browser
 
 #[tauri::command]
 pub async fn browser_read(state: tauri::State<'_, BrowserState>) -> Result<String, String> {
-    blocking(state.inner(), |state| page_text(&*tab(state)?)).await
+    blocking(state.inner(), |state| page_text(&*tab(state, false)?)).await
 }
 
 #[tauri::command]
 pub async fn browser_click(state: tauri::State<'_, BrowserState>, text: String) -> Result<String, String> {
     blocking(state.inner(), move |state| {
-        let tab = tab(state)?;
+        let tab = tab(state, false)?;
         let xpath = format!(
             "//a[contains(normalize-space(.), '{t}')] | //button[contains(normalize-space(.), '{t}')]",
             t = text.replace('\'', "")
@@ -133,7 +139,7 @@ pub async fn browser_type(
     text: String,
 ) -> Result<String, String> {
     blocking(state.inner(), move |state| {
-        let tab = tab(state)?;
+        let tab = tab(state, false)?;
         let el = tab
             .find_element(&selector)
             .map_err(|_| format!("No element matches selector \"{}\".", selector))?;
@@ -149,7 +155,7 @@ pub async fn browser_screenshot(
     state: tauri::State<'_, BrowserState>,
 ) -> Result<String, String> {
     blocking(state.inner(), move |state| {
-        let tab = tab(state)?;
+        let tab = tab(state, false)?;
         let data = tab
             .capture_screenshot(Page::CaptureScreenshotFormatOption::Png, None, None, true)
             .map_err(|e| e.to_string())?;
