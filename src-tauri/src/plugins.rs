@@ -63,7 +63,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
 }
 
 fn folder_name(source: &str) -> Result<String, String> {
-    let last = source.trim().trim_end_matches('/').trim_end_matches(".git").rsplit(['/', ':']).next().unwrap_or_default();
+    let last = source.trim().trim_end_matches('/').trim_end_matches(".git").rsplit(['/', '\\', ':']).next().unwrap_or_default();
     let name: String = last.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).collect();
     if name.is_empty() || name.starts_with('.') {
         return Err("Enter a Git repository link or a folder.".into());
