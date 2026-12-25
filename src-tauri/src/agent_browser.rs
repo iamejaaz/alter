@@ -759,10 +759,10 @@ pub fn media_allow(app: tauri::AppHandle, path: String, base: Option<String>) ->
 #[tauri::command]
 pub fn media_reveal(path: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    std::process::Command::new("open").arg("-R").arg(&path).spawn().map_err(|e| e.to_string())?;
+    std::process::Command::new("open").arg("-R").arg(&path).spawn().map(crate::reap).map_err(|e| e.to_string())?;
     #[cfg(target_os = "linux")]
-    std::process::Command::new("xdg-open").arg(std::path::Path::new(&path).parent().unwrap_or(std::path::Path::new("/"))).spawn().map_err(|e| e.to_string())?;
+    std::process::Command::new("xdg-open").arg(std::path::Path::new(&path).parent().unwrap_or(std::path::Path::new("/"))).spawn().map(crate::reap).map_err(|e| e.to_string())?;
     #[cfg(windows)]
-    std::process::Command::new("explorer").arg(format!("/select,{path}")).spawn().map_err(|e| e.to_string())?;
+    std::process::Command::new("explorer").arg(format!("/select,{path}")).spawn().map(crate::reap).map_err(|e| e.to_string())?;
     Ok(())
 }
