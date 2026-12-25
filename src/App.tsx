@@ -8,6 +8,7 @@ import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeR
 import { mayResume, offeredReset, recoveryTime } from "./lib/limitResume";
 import { FOLDER_GONE, isFolderGone, useFolderGone } from "./lib/folderGone";
 import { codexMode, editsInside, tighterMode } from "./lib/acceptEdits";
+import CompactHint from "./components/CompactHint";
 import FolderGone from "./components/FolderGone";
 import { baseName, chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
 import NavigationRail from "./components/NavigationRail";
@@ -5073,6 +5074,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <IconClose />
                 </button>
               </div>
+            )}
+            {active && !activeStreaming && !recovering.includes(active.id) && !active.peer && !active.queue?.length && !folderGone.gone && !showBanner && !editAt &&
+              usageConnection && isClaudeCodeUrl(usageConnection.baseUrl) && localSession(active, false, !!usageConnection.alterProfile && !usageConnection.apiKey) && (
+              <CompactHint key={active.id} chatId={active.id} tokens={active.lastTokens} lastAt={active.lastAt} onCompact={() => { void compactChat(); focusComposer(); }} />
             )}
             {active && fileReminders[active.id] && !attachments.length && !readingFiles && !editAt && (
               <div className="mb-2 flex items-center gap-2 rounded-lg bg-[var(--panel)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
