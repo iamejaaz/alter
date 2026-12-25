@@ -465,7 +465,7 @@ fn launch(exe: &std::path::Path, profile: &std::path::Path, front: bool, sandbox
             owned.take();
         }
     });
-    let ready = answers(&link, Duration::from_secs(10))
+    let ready = answers(&link, Duration::from_secs(30))
         && link.call("Target.setDiscoverTargets", serde_json::json!({ "discover": true }), Duration::from_secs(3)).is_ok()
         && (!front || open_blank(&link).is_ok());
     if ready {
