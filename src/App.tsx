@@ -1706,6 +1706,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     undo.show({ text: "Making a new title…", wait: true });
     const text = [asked[0].slice(0, 400), ...asked.slice(1).slice(-3).map(m => m.slice(0, 400))].join("\n---\n");
     const title = await generateTitle(id, text, undefined, true);
+    if (convsRef.current.find(c => c.id === id)?.title !== old.title) return undo.clear();
     if (!title) return undo.show({ text: `Could not make a new title${old.connectionId ? " on the connection of this chat" : ""}. Use Rename instead.` });
     updateConversation(id, c => ({ ...c, title, titled: true }));
     undo.show({ text: `New title: "${title}".`, undo: () => updateConversation(id, c => ({ ...c, title: old.title, titled: old.titled })) });
