@@ -19,7 +19,8 @@ const assert = require("node:assert/strict");
       "claude-rejected", "claude", "codex", "claude-reload", "codex-reload", "claude-text", "claude-partial", "claude-weekly", "codex-no-reset",
       "cancel", "switch", "manual", "send-now", "wake", "expired", "mode", "second-limit", "nearby",
       "queue-reload", "stop-reload", "profile-reload", "codex-profile-reload",
-    ]) {
+      "claude-weekly-reload", "codex-weekly", "claude-weekly-ends", "claude-off",
+    ].filter(name => !process.env.ALTER_ONLY || process.env.ALTER_ONLY.split(",").includes(name))) {
       const page = await browser.newPage({ timezoneId: "Asia/Calcutta" });
       const start = Date.parse("2026-12-16T15:10:00+05:30");
       await page.clock.setFixedTime(start);
@@ -33,7 +34,8 @@ const assert = require("node:assert/strict");
       const changeProfile = scenario.endsWith("profile-reload");
       const cmd = codex ? "codex_chat" : "claude_code";
       const entry = data => [2, JSON.stringify(data)];
-      const resetsAt = start / 1000 + 600;
+      const weekly = scenario.includes("-weekly-") || scenario === "codex-weekly";
+      const resetsAt = start / 1000 + (weekly ? 3 * 86400 : 600);
       const reminder = { id: "nearby", convId: "chat-2", text: "Unrelated reminder", at: resetsAt * 1000 + 65000 };
       const sessionId = "session-" + scenario;
       const capped = codex ? [
@@ -51,10 +53,11 @@ const assert = require("node:assert/strict");
           result: "You've hit your 5-hour limit • resets 3:20pm (Asia/Calcutta)" }));
       if (scenario === "claude-partial") capped.unshift(
         entry({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Checkpoint reached." } } }));
-      if (scenario === "claude-weekly") capped.splice(0, 2,
+      if (scenario.startsWith("claude-weekly")) capped.splice(0, 2,
         entry({ type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "seven_day", resetsAt,
           unifiedWindows: { five_hour: { utilization: 1, resetsAt } } } }),
         entry({ type: "result", is_error: true, result: "You've hit your usage limit." }));
+      if (scenario === "codex-weekly") capped[0] = entry({ method: "account/rateLimits/updated", params: { rateLimits: { limitId: "codex", primary: { windowDurationMins: 10080, usedPercent: 100, resetsAt } } } });
       if (scenario === "codex-no-reset") capped.shift();
       if (reload) capped.unshift(entry(codex ? { type: "alter_thread", thread_id: sessionId }
         : { type: "system", subtype: "init", session_id: sessionId }));
@@ -91,6 +94,7 @@ const assert = require("node:assert/strict");
             const { connectionId } = JSON.parse(sessionStorage.savedChat);
             settings.connections.find(c => c.id === connectionId).alterProfile = true;
           }
+          if (!window.calls.length) settings.resumeAfterLimit = ${weekly ? `"all"` : scenario === "claude-off" ? `"off"` : "undefined"};
           localStorage.setItem("alter.settings", JSON.stringify(settings));
           if (${codex}) Object.assign(window.__HARNESS_CHATS__[1], {connectionId:"cx",model:"codex"});
           if (sessionStorage.savedChat) window.__HARNESS_CHATS__[1] = JSON.parse(sessionStorage.savedChat);
@@ -170,8 +174,9 @@ const assert = require("node:assert/strict");
         console.log(scenario, "passed");
         continue;
       }
-      if (scenario === "codex-no-reset" || scenario === "claude-weekly") {
+      if (scenario === "codex-no-reset" || scenario === "claude-weekly" || scenario === "claude-off") {
         assert.deepEqual(await scheduled(), []);
+        await page.getByRole("button", { name: /^Continue / }).waitFor({ state: scenario === "codex-no-reset" ? "detached" : "visible" });
         await tickAt(start + 21600000);
         assert.equal((await requests()).length, 1);
         assert.equal(await planned.count(), 0);
@@ -191,6 +196,21 @@ const assert = require("node:assert/strict");
       assert.equal(plan.resume.userAt, original.createdAt);
       assert.equal(plan.convId, (await requests())[0].convId);
       assert.ok(plan.at >= resetsAt * 1000 && plan.at <= resetsAt * 1000 + 60000);
+      if (scenario === "claude-weekly-ends") {
+        if (process.env.ALTER_RESUME_SHOT) await page.waitForTimeout(500).then(() => page.screenshot({ path: process.env.ALTER_RESUME_SHOT }));
+        await page.getByRole("button", { name: "Settings", exact: true }).first().click();
+        await page.getByRole("combobox", { name: "Continue after a usage limit" }).click();
+        await page.getByRole("option", { name: "5-hour limit", exact: true }).click();
+        await page.waitForFunction(() => JSON.parse(localStorage.getItem("alter.settings")).resumeAfterLimit === "session");
+        await page.waitForTimeout(500);
+        await tickAt(plan.at);
+        await page.waitForFunction(() => localStorage.getItem("alter.scheduled") === "[]");
+        assert.equal((await requests()).length, 1);
+        assert.deepEqual(errors, []);
+        await page.close();
+        console.log(scenario, "passed");
+        continue;
+      }
       if (scenario === "follow-change-reload") {
         await page.evaluate(() => {
           const chat = JSON.parse(sessionStorage.savedChat);

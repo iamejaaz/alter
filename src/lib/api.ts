@@ -1676,7 +1676,7 @@ export async function claudeCodeChat(
             onSession?.(undefined);
             failure = "Claude Code could not find this saved session. Your chat is still here. Retry to start a new session with the saved conversation.";
           }
-          if (rejectedWindow && !limitNotice.test(failure.trim()) && !/usage limit/i.test(failure)) {
+          if (rejectedWindow && !limitNotice.test(failure.trim()) && !(rejectedWindow === "weekly" ? /weekly/i : /usage limit/i).test(failure)) {
             failure = `${rejectedWindow} usage limit reached. ${failure}`;
           }
           return;

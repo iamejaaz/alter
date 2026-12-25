@@ -101,7 +101,7 @@ export interface Conversation {
 export interface Scheduled {
   editDraft?: string;
   createdChat?: boolean;
-  resume?: { pendingIds?: string[]; corrected?: boolean; provider?: "claude" | "codex"; alterProfile?: boolean; folder?: string; projectId?: string | null; connection: string; model: string; userAt: number; mode: Settings["mode"] };
+  resume?: { weekly?: boolean; pendingIds?: string[]; corrected?: boolean; provider?: "claude" | "codex"; alterProfile?: boolean; folder?: string; projectId?: string | null; connection: string; model: string; userAt: number; mode: Settings["mode"] };
   id: string;
   convId: string;
   text: string;
@@ -187,6 +187,7 @@ export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface Settings {
   backgroundRoutines?: boolean;
+  resumeAfterLimit?: "off" | "session" | "all";
   baseUrl: string;
   apiKey: string;
   model: string;

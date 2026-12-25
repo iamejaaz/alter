@@ -17,6 +17,7 @@ import RoutinesPage from "./RoutinesPage";
 import ConnectorsPage from "./ConnectorsPage";
 import PluginsPage from "./PluginsPage";
 import MemoryImport from "./MemoryImport";
+import ChatSettings from "./ChatSettings";
 import Row, { action, cancelAction, field, SettingsHeading } from "./SettingsRow";
 import ProjectsEditor from "./ProjectsEditor";
 import Switch from "./Switch";
@@ -1086,6 +1087,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                   }
                 />
                 <TextSize />
+                <ChatSettings value={draft} onChange={setDraft} />
                 {version?.windows && (
                   <Row
                     title="Background routines"

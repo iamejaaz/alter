@@ -5,6 +5,7 @@ import { helpUrl } from "./lib/release";
 import { findTerm, hasWords, messageSnippet } from "./lib/chatSearch";
 import { liveLabel, stepSummary } from "./lib/activity";
 import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeRound } from "./lib/agentBridge";
+import { mayResume, offeredReset, recoveryTime } from "./lib/limitResume";
 import { FOLDER_GONE, isFolderGone, useFolderGone } from "./lib/folderGone";
 import { codexMode, editsInside, tighterMode } from "./lib/acceptEdits";
 import FolderGone from "./components/FolderGone";
@@ -1654,6 +1655,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (limitNotice.test(raw.trim())) return raw.trim();
     if (!isClaudeCodeUrl(settings.baseUrl) && /(?:session|usage|weekly) limit|limit reached/i.test(raw)) return raw.length > 420 ? raw.slice(0, 420) + "…" : raw;
     const limit = raw.match(/(?:session|usage)\s+limit[^\n.]*?(resets?[^\n.]*)/i);
+    if (/weekly (?:usage )?limit/i.test(raw))
+      return "Claude Code weekly limit reached. All Claude models share it, so switch to another connection below to keep going, or continue after the reset.";
     if (limit || /hit your (?:session|usage|weekly) limit|limit reached/i.test(raw))
       return `Claude Code session limit reached. All Claude models share it, so switch to another connection below to keep going. It ${limit?.[1]?.trim() ?? "resets on a rolling 5-hour window."}`;
     if (!isLocalAgentUrl(settings.baseUrl) && (/\b402\b/.test(raw) || /payment|insufficient.?(balance|credit|fund)|out of credits/i.test(raw)))
@@ -2304,24 +2307,20 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (localConn?.apiKey || restore?.retry || opts?.resumed?.source === "manual" || opts?.text === RESUME_TEXT || redo || opts?.onPeerReply || opts?.hidden || opts?.routineId || room || destination?.peer || destination?.routineId ||
             controller.signal.aborted || interruptsRef.current[convId!] || !settings.activeConnectionId) return;
         const now = Date.now();
-        const cap = reading?.session;
-        if (reading?.weekly && reading.weekly.percent >= 100) return;
-        if (/weekly|7.day|out of credits/i.test(notice)) return;
-        const confirmed = cap && cap.percent >= 100;
-        if (!confirmed && !providerError) return;
-        const at = confirmed && cap.resetsAt ? cap.resetsAt + 5000
-          : limitNotice.test(notice) && /5-hour|session limit/i.test(notice) ? limitResetAt(notice, now) : null;
-        if (!at || at <= now || at - now > 301 * 60000) return;
+        if (/out of credits/i.test(notice)) return;
+        const { weekly, confirmed, known, at } = recoveryTime(reading, notice,
+          text => limitNotice.test(text) && /5-hour|session limit/i.test(text) ? limitResetAt(text, now) : null, now);
+        if (!at || (!confirmed && !providerError) || !mayResume(settingsRef.current.resumeAfterLimit, weekly)) return;
         const retry = opts?.resumed;
-        if (retry && (retry.corrected || !confirmed || !cap.resetsAt ||
+        if (retry && (retry.corrected || !known ||
             lastRequest !== userMsg.createdAt || now - retry.scheduledAt > 60000 ||
-            cap.resetsAt <= now || at - retry.scheduledAt > 120000)) return;
+            at - retry.scheduledAt > 120000)) return;
         const pendingIds = !onCodex ? convsRef.current.find(c => c.id === convId)?.followUps
           ?.filter(m => m.runId === runId || (retry && destination?.followUps?.some(f => f.id === m.id)))
           .map(m => m.id) : undefined;
         const item: Scheduled = {
           id: newId(), convId: convId!, at, text: "Continue from where you stopped.",
-          resume: { ...context, pendingIds: pendingIds?.length ? pendingIds : undefined, corrected: retry ? true : undefined, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId, model: settings.model, userAt: lastRequest, mode },
+          resume: { ...context, weekly: weekly || undefined, pendingIds: pendingIds?.length ? pendingIds : undefined, corrected: retry ? true : undefined, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId, model: settings.model, userAt: lastRequest, mode },
         };
         setScheduled(prev => prev.some(x => x.convId === item.convId && (x.resume || (x.text === item.text && Math.abs(x.at - at) < 120000)))
           ? prev : [...prev, item].sort((a, b) => a.at - b.at));
@@ -3074,8 +3073,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const ResumeButton = ({ convId, text, cls, received }: { convId: string; text: string; cls: string; received?: number }) => {
     if (scheduled.some(x => x.convId === convId && x.resume)) return null;
-    const at = limitResetAt(text, received);
-    if (received && at && (at <= Date.now() || at - received > 301 * 60_000)) return null;
+    const at = offeredReset(text, usageProvider?.reading, received);
     if (!at || scheduled.some((x) => x.convId === convId && x.text === "Continue from where you stopped." && Math.abs(x.at - at) < 120_000)) return null;
     return (
       <button onClick={() => resumeAt(convId, at)} className={cls} title="Sends “Continue from where you stopped.” into this chat when the limit resets">
@@ -3171,8 +3169,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const now = Date.now();
     if (recovering.length) return;
     const picked: Scheduled[] = [];
-    const stale = scheduled.filter(x => x.resume && (!validResume(x) || now - x.at > 24 * 60 * 60 * 1000));
-    for (const item of stale) setConvInfo(item.convId, now - item.at > 86400000
+    const turnedOff = (x: Scheduled) => !!x.resume && !mayResume(settings.resumeAfterLimit, !!x.resume.weekly);
+    const stale = scheduled.filter(x => x.resume && (turnedOff(x) || !validResume(x) || now - x.at > 24 * 60 * 60 * 1000));
+    for (const item of stale) setConvInfo(item.convId, turnedOff(item) ? "Automatic retry cancelled because it is off in Settings." : now - item.at > 86400000
       ? "Automatic retry cancelled. More than a day has passed. Review the request before resending."
       : "Automatic retry cancelled because the chat changed. Review the request before resending.");
     if (stale.length) setScheduled(prev => prev.filter(x => !stale.includes(x)));
@@ -3548,7 +3547,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     : undefined;
   const usageProvider = providerReading(usageConnection);
   const bannerText = (activeId && convErrors[activeId]) || error || "";
-  const bannerAction = !!activeId && !!limitResetAt(bannerText) || /claude update|or newer is required|update the claude/i.test(bannerText) ||
+  const bannerAction = !!activeId && !!offeredReset(bannerText, usageProvider?.reading) && !scheduled.some(x => x.convId === activeId && x.resume) || /claude update|or newer is required|update the claude/i.test(bannerText) ||
     (/out of credits \(HTTP 402\)/.test(bannerText) && !!topUpUrl(settings.baseUrl)) ||
     (!!usageProvider && !!usageConnection && bannerText === loginError(usageConnection.baseUrl));
   const lastAsked = active?.messages.filter(m => m.role === "user" && !m.hidden).pop();
@@ -4021,6 +4020,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   activeIdRef.current = activeId;
   const convsRef = useRef(conversations);
   convsRef.current = conversations;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   const finishedTurn = (cid: string, ms: number, outcome: TurnOutcome) => {
     const viewing = cid === activeIdRef.current && document.hasFocus();
     updateConversation(cid, (c) => ({ ...c, lastAt: Date.now(), unread: viewing ? c.unread : true }));
@@ -4740,7 +4741,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                                 onClick={() => retryFailed(active.messages.map(x => x.role === "user" && !x.hidden).lastIndexOf(true))}>
                                 Resume task
                               </button>
-                              {m.createdAt && (m.limitMessage ?? m.content).includes("5-hour limit") && (
+                              {m.createdAt && (m.limitMessage ?? m.content).match(/5-hour limit|weekly/i) && (
                                 <ResumeButton convId={active.id} text={m.limitMessage ?? active.messages[i].content} received={m.createdAt}
                                   cls="rounded-lg px-3 py-1 text-[0.8125rem] hover:bg-[var(--panel-2)]" />
                               )}
