@@ -9,7 +9,7 @@ use std::{
     process::Stdio,
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc, Mutex, OnceLock,
+        mpsc, Arc, Mutex, OnceLock, RwLock,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -33,7 +33,7 @@ const SHARED: &str = "another chat was working here at the same time";
 const BUSY: &str = "Another chat is working in this folder. Wait for it to finish, then undo.";
 const RUNNING: &str = "This chat is still working. Wait for it to finish, then undo.";
 
-static RESTORING: Mutex<()> = Mutex::new(());
+static RESTORING: RwLock<()> = RwLock::new(());
 static CLEANING: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -396,6 +396,7 @@ fn begin(base: &Path, chat: &str, cwd: &Path, title: &str, seconds: u64) -> Resu
     chat_dir(base, chat)?;
     let found = crate::repos::find(cwd)?;
     let root = cwd.canonicalize().map_err(|e| e.to_string())?;
+    let _settled = RESTORING.read().unwrap_or_else(|e| e.into_inner());
     open_turn(base, chat, &root, &found.repos, title, seconds, false)
 }
 
@@ -749,7 +750,7 @@ fn put_back(git: &Git, change: &Change, seen: &Stamp) -> Result<(), String> {
 }
 
 fn restore(base: &Path, chat: &str, sources: Vec<Point>, file: Option<&str>) -> Result<Restored, String> {
-    let _one = RESTORING.lock().unwrap_or_else(|e| e.into_inner());
+    let _alone = RESTORING.write().unwrap_or_else(|e| e.into_inner());
     let first = sources.first().ok_or(GONE)?;
     if points(base, chat).iter().any(|p| p.until.is_none() && p.app == this_app()) {
         return Err(RUNNING.into());
@@ -1414,6 +1415,26 @@ mod tests {
         let list = turns(&lab.base, "chat");
         assert_eq!((list[0].count, list[0].lost.as_slice()), (1, &["two".to_string()][..]));
         assert_eq!(restore(&lab.base, "chat", turn(&lab.base, "chat", &id).unwrap(), None).unwrap().files, ["one/file"]);
+    }
+
+    #[test]
+    fn a_message_sent_while_files_go_back_waits_for_them() {
+        let lab = Lab::new();
+        let repo = &lab.repo;
+        for n in 0..150 { put(repo.join(format!("f{n}")), "0"); }
+        commit(repo);
+        let id = lab.start("chat");
+        for n in 0..150 { put(repo.join(format!("f{n}")), "1"); }
+        lab.finish("chat", &id);
+        let next = std::thread::scope(|scope| {
+            let undo = scope.spawn(|| lab.undo("chat", &id));
+            while lab.text("f0") != "0" { std::thread::sleep(Duration::from_millis(1)); }
+            let next = lab.start("chat");
+            assert_eq!(undo.join().unwrap().files.len(), 150);
+            next
+        });
+        assert!(lab.finish("chat", &next).files.is_empty());
+        assert!(turns(&lab.base, "chat")[0].restore);
     }
 
     #[test]
