@@ -332,6 +332,18 @@ const assert = require("node:assert/strict");
       assert.equal(await page.evaluate(() => localStorage.getItem("alter.shortcuts")), null);
       await context.close();
     };
+    scenarios.clear = async () => {
+      const { context, page, row, box } = await start(`localStorage.setItem("alter.drafts", JSON.stringify({ t2: "Not needed" }));`);
+      await row("t2").click();
+      await page.waitForFunction(() => document.querySelector('[aria-label="Message Alter"]').value === "Not needed");
+      await box.press("Meta+a");
+      await box.press("Backspace");
+      await page.waitForFunction(() => localStorage.getItem("alter.drafts") === "{}");
+      await row("t1").click();
+      await row("t2").click();
+      assert.equal(await box.inputValue(), "");
+      await context.close();
+    };
     const only = process.argv[2];
     for (const [name, run] of Object.entries(scenarios)) {
       if (only && name !== only) continue;

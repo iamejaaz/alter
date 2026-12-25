@@ -4390,9 +4390,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   }, [conversations, streamingIds, autoBusy]);
   const nextHint = active && !input && !activeStreaming && !dictating ? nextHints[active.id] ?? "" : "";
+  const syncedField = useRef<HTMLTextAreaElement | null>(null);
   useLayoutEffect(() => {
     const field = composerRef.current;
-    if (field && field.value !== inputRef.current) field.value = inputRef.current;
+    if (field && (field !== syncedField.current || field.value !== inputRef.current)) field.value = inputRef.current;
+    syncedField.current = field;
     resizeComposer();
   }, [resizeComposer, inputRevision, dictating, nextHint, view]);
   const slashAt = (text: string, pos: number) => {
