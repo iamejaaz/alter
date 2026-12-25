@@ -39,7 +39,11 @@ const LOAD_ERRORS: [RegExp, string][] = [
 const loadError = (raw: string) => LOAD_ERRORS.find(([code]) => code.test(raw))?.[1]
   ?? (raw.includes("net::") ? "This page could not be opened" : raw);
 
-export default function BrowserPane({ onClose }: { onClose: () => void }) {
+const originOf = (url: string) => {
+  try { return new URL(url).origin; } catch { return ""; }
+};
+
+export default function BrowserPane({ onClose, first }: { onClose: () => void; first: { current?: string } }) {
   const [shot, setShot] = useState<Shot | null>(null);
   const [icons, setIcons] = useState<Record<string, string>>({});
   const asked = useRef(new Set<string>());
@@ -283,9 +287,9 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     });
   };
 
-  const openAddress = async (url: string) => {
-    if (!shot) return;
-    const next = { target: shot.target, url };
+  const openAddress = async (url: string, target = shot?.target) => {
+    if (!target) return;
+    const next = { target, url };
     showLoading(next);
     setActError(null);
     await actions.current;
@@ -297,6 +301,27 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     loaded.current = next;
     afterInput.current?.();
   };
+
+  const startingNow = useRef(false);
+  const start = async () => {
+    if (startingNow.current) return;
+    startingNow.current = true;
+    setStarting(true);
+    await act("agent_browser_open", { embedded: true });
+    const url = first.current;
+    if (url) try {
+      const { tabs } = await invoke<Shot>("pane_snapshot", { selected: null, image: false });
+      const open = tabs.find(tab => originOf(tab.url) === originOf(url));
+      const blank = tabs.length === 1 && tabs[0].url === "about:blank" ? tabs[0].id : undefined;
+      const id = open?.id ?? blank ?? await invoke<string>("pane_new_tab");
+      first.current = undefined;
+      selectTab(id);
+      if (!open) void openAddress(url, id);
+    } catch {}
+    startingNow.current = false;
+    setStarting(false);
+  };
+  useEffect(() => { if (first.current) void start(); }, []);
 
   const stopLoading = () => {
     if (!loadingHere) return;
@@ -584,11 +609,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
             <p className="max-w-xs text-sm text-[var(--txt-faint)]">Start browsing here, or ask Alter to open a site in chat.</p>
             <button
               disabled={starting}
-              onClick={async () => {
-                setStarting(true);
-                await act("agent_browser_open", { embedded: true });
-                setStarting(false);
-              }}
+              onClick={() => void start()}
               className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40"
             >
               {starting ? "Starting…" : "Start browser"}
@@ -610,11 +631,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
             <p className="max-w-xs break-words text-[0.8125rem] text-[var(--txt-faint)]">{actError?.message ?? error}</p>
             <button
               disabled={starting}
-              onClick={async () => {
-                setStarting(true);
-                await act("agent_browser_open", { embedded: true });
-                setStarting(false);
-              }}
+              onClick={() => void start()}
               className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40"
             >
               {starting ? "Starting…" : "Try again"}

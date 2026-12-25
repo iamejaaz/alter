@@ -42,6 +42,7 @@ const assert = require("node:assert/strict");
           return id;
         }
         if (cmd === "terminal_busy") return window.shells[args.id].busy;
+        if (cmd === "terminal_chat") window.shells[args.id].chat = args.chat;
         if (cmd === "terminal_close") window.closedShells.push(args.id);
         if (cmd === "terminal_io") {
           const shell = window.shells[args.id];
@@ -59,6 +60,7 @@ const assert = require("node:assert/strict");
     await button("Project changes and terminal").click();
     await button("Terminal").click();
     await page.waitForFunction(() => document.activeElement?.classList.contains("xterm-helper-textarea"));
+    await page.waitForFunction(() => window.shells["shell-1"].chat === window.__HARNESS_CHATS__[0].id);
     const key = process.platform === "darwin" ? "Meta" : "Control";
     const typed = id => page.evaluate(id => window.shells[id].typed, id);
     const clear = id => page.evaluate(id => { window.shells[id].typed = ""; window.shells[id].inputs = []; }, id);

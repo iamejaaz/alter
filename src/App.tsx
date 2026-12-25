@@ -734,7 +734,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [dropping, setDropping] = useState(false);
   const [browserPaneChat, setBrowserPaneChat] = useState<string | null>(null);
   const browserPane = browserPaneChat === draftKey;
-  const setBrowserPane = (on: boolean) => setBrowserPaneChat(on ? draftKeyRef.current : null);
+  const firstPage = useRef<string>();
+  const setBrowserPane = (on: boolean, url?: string) => {
+    firstPage.current = url;
+    setBrowserPaneChat(on ? draftKeyRef.current : null);
+  };
   const [artifact, setArtifact] = useState<ArtifactType | null>(null);
   const selectedRoutine = routines.find((r) => r.id === runsRoutineId);
   const shared = sharing && conversations.find(c => c.id === sharing);
@@ -4379,13 +4383,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               <button onClick={() => { close(); void chooseFolder(); }} title={cwd ?? "Attach a working folder"} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
                 <IconFolder /><span className="truncate">{cwd ? "Change folder" : "Attach folder"}</span>
               </button>
+              {cwd && <OpenIn cwd={cwd} onPick={close} onError={message => message && setError(message)} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
+                <IconExternal /><span>Open folder in…</span>
+              </OpenIn>}
               {cwd && <button role="switch" aria-checked={checkpoints.on(cwd, !!active?.worktree)} aria-label="Git checkpoints" onClick={() => void checkpoints.toggle(cwd, !!active?.worktree).then(ok => { if (!ok) setInfo("This folder does not use Git, so checkpoints cannot be turned on."); })}
                 className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]" title="Review tracked text files changed during future turns in this Git folder">
                 Git checkpoints <span className="text-[var(--txt-dim)]">{checkpoints.on(cwd, !!active?.worktree) ? "On" : "Off"}</span>
               </button>}
-              {cwd && <OpenIn cwd={cwd} onPick={close} onError={message => message && setError(message)} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
-                <IconExternal /><span>Open folder in…</span>
-              </OpenIn>}
               {cwd && <button disabled={creatingWorktree} onClick={() => { close(); void newWorktreeChat(); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)] disabled:opacity-60">
                 <IconPlus /><span>{creatingWorktree ? "Creating worktree…" : "New chat in worktree"}</span>
               </button>}
@@ -5599,6 +5603,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             restored: checkpoints.restored,
           } : undefined}
           routine={routine?.name} onRuns={() => routine && setRunsRoutineId(routine.id)}
+          onPreview={settings.agentBrowser === false ? undefined : url => {
+            paneDismissed.current = false;
+            setBrowserPane(true, url);
+          }}
           onComment={line => {
             setInput(current => current ? current + "\n" + line : line);
             composerRef.current?.focus();
@@ -5653,7 +5661,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         panelToggle.current?.focus();
       }} />}
       {browserPane && !artifact && (
-        <BrowserPane onClose={() => {
+        <BrowserPane first={firstPage} onClose={() => {
           closeBrowserPane();
           browserToggle.current?.focus();
         }} />

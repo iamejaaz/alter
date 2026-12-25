@@ -45,6 +45,7 @@ interface Props extends ComponentProps<typeof TasksPanel> {
   edits?: string[];
   checkpoints?: ComponentProps<typeof Checkpoints>;
   onComment: (line: string) => void;
+  onPreview?: (url: string) => void;
   onClose: () => void;
   closeProject: { current: (() => void) | null };
   routine?: string;
@@ -54,7 +55,7 @@ interface Props extends ComponentProps<typeof TasksPanel> {
 
 const entry = "w-full rounded-lg p-2 text-left text-[length:var(--type-ui)] leading-5 hover:bg-[var(--panel)]";
 
-export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onClose, closeProject, routine, onRuns, hidden, ...tasks }: Props) {
+export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onPreview, onClose, closeProject, routine, onRuns, hidden, ...tasks }: Props) {
   const [project, showProject] = useState<{ file?: string } | undefined>(() => {
     const saved = openProjects.get(chatKey);
     return saved?.cwd === cwd ? saved : undefined;
@@ -126,7 +127,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
             <TasksPanel {...tasks} />
             {routine && <button className={entry} onClick={onRuns}>Runs · {routine}</button>}
             {(prs.keys.length > 0 || prs.hiddenCount > 0) && <PrChips {...prs} />}
-            {prs.monitor.chatId && <Previews convId={prs.monitor.chatId} />}
+            {prs.monitor.chatId && <Previews convId={prs.monitor.chatId} onOpen={onPreview} />}
             {files.length > 0 && <WorkSection label="Changed files" count={files.length}>
               {files.map(file => <button key={file} data-project={file} className={entry + " [overflow-wrap:anywhere]"} onClick={() => setProject({ file })}>{file}</button>)}
             </WorkSection>}

@@ -15,15 +15,24 @@ struct Owner {
     pid: u32,
     started: String,
     cwd: String,
+    terminal: bool,
 }
 
 pub struct Root(Option<Arc<Owner>>);
 
 impl Root {
     pub fn new(chat: &str, pid: Option<u32>, cwd: &str) -> Self {
+        Self::open(chat, pid, cwd, false)
+    }
+
+    pub fn terminal(chat: &str, pid: Option<u32>, cwd: &str) -> Self {
+        Self::open(chat, pid, cwd, true)
+    }
+
+    fn open(chat: &str, pid: Option<u32>, cwd: &str, terminal: bool) -> Self {
         let Some(pid) = pid.filter(|p| *p > 1 && !chat.is_empty() && cfg!(unix)) else { return Self(None) };
         let Some((_, started)) = start_times(&[pid]).pop() else { return Self(None) };
-        let owner = Arc::new(Owner { chat: chat.into(), pid, started, cwd: cwd.into() });
+        let owner = Arc::new(Owner { chat: chat.into(), pid, started, cwd: cwd.into(), terminal });
         ROOTS.lock().unwrap_or_else(|e| e.into_inner()).push(owner.clone());
         Self(Some(owner))
     }
@@ -32,7 +41,7 @@ impl Root {
 impl Drop for Root {
     fn drop(&mut self) {
         if let Some(owner) = &self.0 {
-            ROOTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|r| (!Arc::ptr_eq(r, owner) && Arc::strong_count(r) > 1) || group_left(r.pid));
+            ROOTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|r| (!Arc::ptr_eq(r, owner) && Arc::strong_count(r) > 1) || (!r.terminal && group_left(r.pid)));
         }
     }
 }
@@ -168,7 +177,7 @@ fn scan(chat: &str) -> Vec<(Preview, Arc<Owner>)> {
 }
 
 pub fn stop_chat(chat: &str) {
-    let mut pids: Vec<u32> = ROOTS.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|r| r.chat == chat).map(|r| r.pid).collect();
+    let mut pids: Vec<u32> = ROOTS.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|r| r.chat == chat && !r.terminal).map(|r| r.pid).collect();
     pids.sort_unstable();
     pids.dedup();
     for pid in &pids {
@@ -273,9 +282,23 @@ mod tests {
         assert!(!group_left(kept));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_terminal_outlives_the_agent_of_its_chat() {
+        let mut child = crate::own_group(std::process::Command::new("/bin/sleep")).arg("300").spawn().unwrap();
+        let root = Root::terminal("test-terminal", Some(child.id()), "/sample");
+        let listed = || ROOTS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|r| r.chat == "test-terminal");
+        stop_chat("test-terminal");
+        assert!(listed() && matches!(child.try_wait(), Ok(None)));
+        drop(root);
+        assert!(!listed());
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
     #[test]
     fn nearest_live_root_owns_server() {
-        let root = |pid, chat: &str| Arc::new(Owner { pid, chat: chat.into(), started: "now".into(), cwd: "/same".into() });
+        let root = |pid, chat: &str| Arc::new(Owner { pid, chat: chat.into(), started: "now".into(), cwd: "/same".into(), terminal: false });
         let roots = [root(3, "a"), root(4, "b")];
         let mut tree = Tree::from([(3, (1, "now".into())), (4, (3, "now".into())), (5, (4, "now".into()))]);
         assert_eq!(owner_of(5, &tree, &roots).unwrap().chat, "b");

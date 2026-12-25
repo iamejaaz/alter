@@ -12,6 +12,8 @@ struct Terminal {
     input: SyncSender<String>,
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
+    cwd: String,
+    previews: Option<crate::previews::Root>,
 }
 
 static ACTIVE: Mutex<BTreeMap<String, Terminal>> = Mutex::new(BTreeMap::new());
@@ -83,6 +85,8 @@ impl Terminal {
             child,
             output,
             input,
+            cwd: cwd.to_string_lossy().into_owned(),
+            previews: None,
         })
     }
 
@@ -172,6 +176,19 @@ pub async fn terminal_busy(id: String) -> bool {
 }
 
 #[tauri::command]
+pub async fn terminal_chat(id: String, chat: String) {
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        let known = ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).get(&id).map(|t| (t.child.process_id(), t.cwd.clone()));
+        let Some((pid, cwd)) = known else { return };
+        let root = crate::previews::Root::terminal(&chat, pid, &cwd);
+        if let Some(shell) = ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&id) {
+            shell.previews = Some(root);
+        }
+    })
+    .await;
+}
+
+#[tauri::command]
 pub async fn terminal_close(id: String) {
     let _ = tauri::async_runtime::spawn_blocking(move || {
         let shell = ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
@@ -210,6 +227,28 @@ mod tests {
             }
         }
         panic!("Terminal did not show the project file.");
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    #[ignore = "requires python3 and lsof"]
+    async fn a_server_typed_in_the_terminal_is_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let shell = Terminal::open(dir.path(), 80, 24).unwrap();
+        shell.input.send("python3 -m http.server 0 --bind 127.0.0.1\r".into()).unwrap();
+        ACTIVE.lock().unwrap().insert("listed".into(), shell);
+        terminal_chat("listed".into(), "test-draft".into()).await;
+        terminal_chat("listed".into(), "test-typed".into()).await;
+        let mut found = 0;
+        for _ in 0..40 {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            found = crate::previews::chat_previews("test-typed".into()).await.len();
+            if found > 0 { break; }
+        }
+        assert_eq!(found, 1);
+        assert!(crate::previews::chat_previews("test-draft".into()).await.is_empty());
+        terminal_close("listed".into()).await;
+        assert!(crate::previews::chat_previews("test-typed".into()).await.is_empty());
     }
 
     #[test]

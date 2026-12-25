@@ -34,11 +34,16 @@ export function closeProjectShells(chat: string, keep?: string | null) {
   for (const shell of projectShells(chat)) if (shell.cwd !== keep) closeProjectShell(chat, shell);
 }
 
+const listServers = (chat: string, id?: string) => {
+  if (id && !chat.startsWith("new:")) void invoke("terminal_chat", { id, chat }).catch(() => {});
+};
+
 export function moveProjectShells(from: string, to: string) {
   const open = projectShells(from);
   if (!open.length) return;
   shells.delete(from);
   shells.set(to, open);
+  for (const shell of open) listServers(to, shell.id);
 }
 
 export function showProjectShell(chat: string, shown?: ProjectShell) {
@@ -97,6 +102,7 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
     id = await invoke<string>("terminal_start", { cwd, cols: terminal.cols, rows: terminal.rows });
     if (closed) return close();
     shell.id = id;
+    for (const [key, open] of shells) if (open.includes(shell)) listServers(key, id);
     let pending = "";
     let resize: [number,number] | undefined = [terminal.cols,terminal.rows];
     let busy = false;

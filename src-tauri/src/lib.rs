@@ -5663,6 +5663,7 @@ pub fn run() {
             project_terminal::terminal_start,
             project_terminal::terminal_io,
             project_terminal::terminal_busy,
+            project_terminal::terminal_chat,
             project_terminal::terminal_close,
             browser_pane::pane_snapshot,
             browser_pane::pane_new_tab,
