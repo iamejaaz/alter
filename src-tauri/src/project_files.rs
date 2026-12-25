@@ -115,12 +115,22 @@ fn list(cwd: &Path) -> Result<Vec<String>, String> {
     if !cwd.is_absolute() || !cwd.is_dir() {
         return Err("This folder is no longer there.".into());
     }
-    let mut git = crate::worktree::command(cwd);
-    git.args(crate::worktree::NO_HOOKS).args(["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."]);
-    let mut files = match crate::run_within(&mut git, 20) {
-        Ok(out) if out.status.success() => out.stdout.split(|b| *b == 0).filter(|name| !name.is_empty())
-            .map(|name| String::from_utf8_lossy(name).into_owned()).take(MOST).collect(),
-        _ => walk(cwd),
+    let tracked = |folder: &Path| -> Option<Vec<String>> {
+        let mut git = crate::worktree::command(folder);
+        git.args(crate::worktree::NO_HOOKS).args(["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."]);
+        let out = crate::run_within(&mut git, 20).ok().filter(|out| out.status.success())?;
+        Some(out.stdout.split(|b| *b == 0).filter(|name| !name.is_empty() && !name.ends_with(b"/"))
+            .map(|name| String::from_utf8_lossy(name).into_owned()).take(MOST).collect())
+    };
+    let mut files = match tracked(cwd) {
+        Some(mut files) => {
+            for repo in crate::repos::find(cwd)?.repos.iter().filter(|repo| !repo.name.is_empty()) {
+                files.extend(tracked(&repo.folder).unwrap_or_default().iter().map(|file| crate::repos::joined(&repo.name, file)));
+            }
+            files.truncate(MOST);
+            files
+        }
+        None => walk(cwd),
     };
     files.sort();
     files.dedup();
