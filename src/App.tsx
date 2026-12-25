@@ -5,6 +5,7 @@ import { helpUrl } from "./lib/release";
 import { findTerm, hasWords, messageSnippet } from "./lib/chatSearch";
 import { liveLabel, stepSummary } from "./lib/activity";
 import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeRound } from "./lib/agentBridge";
+import { askSmallCodex } from "./lib/codexOnce";
 import { mayResume, offeredReset, recoveryTime } from "./lib/limitResume";
 import { FOLDER_GONE, isFolderGone, useFolderGone } from "./lib/folderGone";
 import { codexMode, editsInside, tighterMode } from "./lib/acceptEdits";
@@ -1561,16 +1562,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const lastUser = [...visible].reverse().find((m) => m.role === "user");
     const all = settings.connections ?? [];
     const conn = all.find((c) => c.id === (conv.connectionId ?? settings.activeConnectionId));
-    if (!conn || isCodexUrl(conn.baseUrl) || (!isClaudeCodeUrl(conn.baseUrl) && !conn.apiKey)) return;
+    const codex = !!conn && isCodexUrl(conn.baseUrl);
+    if (!conn || settings.suggestNext === "off" || (codex && settings.suggestNext !== "all") || (!isLocalAgentUrl(conn.baseUrl) && !conn.apiKey)) return;
     const claude = isClaudeCodeUrl(conn.baseUrl);
     try {
-      const out = await invoke<string>("complete_once", {
+      const system = "You decide whether to suggest the user's next message in a chat with an AI assistant. Most of the time the answer is NONE. Suggest only when the assistant's reply asks the user a question, offers a choice or a follow-up it can do (for example 'Should I build it?'), or leaves one obvious next action. Then reply with ONLY that message: one short line, under 12 words, written as the user would type it, in the same language and tone. Otherwise reply exactly NONE.";
+      const prompt = `User said:\n${(lastUser?.content ?? "").slice(-1500)}\n\nAssistant replied:\n${last.content.slice(-2500)}`;
+      const out = codex ? await askSmallCodex(conn.baseUrl, !!conn.alterProfile, system, prompt) : await invoke<string>("complete_once", {
         baseUrl: conn.baseUrl,
         apiKey: conn.apiKey,
         alterProfile: !!conn.alterProfile && !conn.apiKey,
         model: claude ? "haiku" : conv.model ?? conn.model,
-        system: "You decide whether to suggest the user's next message in a chat with an AI assistant. Most of the time the answer is NONE. Suggest only when the assistant's reply asks the user a question, offers a choice or a follow-up it can do (for example 'Should I build it?'), or leaves one obvious next action. Then reply with ONLY that message: one short line, under 12 words, written as the user would type it, in the same language and tone. Otherwise reply exactly NONE.",
-        prompt: `User said:\n${(lastUser?.content ?? "").slice(-1500)}\n\nAssistant replied:\n${last.content.slice(-2500)}`,
+        system,
+        prompt,
       });
       const hint = out
         .replace(/<think>[\s\S]*?<\/think>/gi, "")
@@ -1605,16 +1609,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const baseUrl = conn?.baseUrl ?? settings.baseUrl;
       const apiKey = conn?.apiKey ?? settings.apiKey;
       const model = conn?.model ?? settings.model;
+      const titlePrompt = `Generate a 3-6 word title in Title Case (no quotes, no trailing punctuation) for a chat that starts with this message. Reply with ONLY the title.\n\nMessage: ${firstMessage.slice(0, 500)}`;
       let title = "";
       if (!conn || (isClaudeCodeUrl(baseUrl) && apiKey)) return;
       if (isClaudeCodeUrl(baseUrl)) {
         title = await invoke<string>("claude_title", { text: firstMessage, alterProfile: !!conn.alterProfile });
+      } else if (isCodexUrl(baseUrl)) {
+        title = await askSmallCodex(baseUrl, !!conn.alterProfile, "", titlePrompt);
       } else if (apiKey) {
         title = await invoke<string>("quick_complete", {
           url: baseUrl.replace(/\/$/, ""),
           apiKey,
           model,
-          prompt: `Generate a 3-6 word title in Title Case (no quotes, no trailing punctuation) for a chat that starts with this message. Reply with ONLY the title.\n\nMessage: ${firstMessage.slice(0, 500)}`,
+          prompt: titlePrompt,
         });
       }
       title = title

@@ -355,6 +355,7 @@ fn list_dir(path: String) -> Result<Vec<String>, String> {
 }
 
 mod account_info;
+mod codex_once;
 mod app_signin;
 mod awake;
 mod bridge;
@@ -2240,6 +2241,9 @@ async fn complete(
             let text = |bytes: &[u8]| Some(String::from_utf8_lossy(bytes).trim().to_string()).filter(|s| !s.is_empty());
             Err(text(&out.stderr).or_else(|| text(&out.stdout)).unwrap_or_else(|| "Claude Code stopped without an answer.".into()))
         }
+    } else if base_url.starts_with("codex") {
+        let full = if system.is_empty() { prompt } else { format!("{system}\n\n{prompt}") };
+        codex_once::answer(alter_profile.unwrap_or(false), &model, full).await
     } else {
         let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
         let (client, api_key) = credentials::provider(api_key, &url).await?;

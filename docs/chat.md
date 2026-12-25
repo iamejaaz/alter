@@ -97,6 +97,12 @@ Questions and replies use the same text size and line spacing. Headings have ext
 
 Select text in an answer to start a side chat. The reply preview fits on one line. Hover over it to read the full quote, or select **×** to remove it. If you remove the quote and leave the side chat empty, it disappears from the sidebar. A draft with a quote, text or files stays available while Alter is open.
 
+## Titles and suggested messages
+
+A new chat gets a short title from its first message. Claude Code chats use Haiku and Codex chats use a small Codex model with no tools and no saved session. When Codex offers no small model, or your Codex config names its own provider, the first words of the message stay as the title.
+
+After a reply that asks or offers something, Alter can suggest your next message in the empty message field. Press **Tab** to accept it. **Settings → General → Suggest the next message** has **Off**, **All except Codex** (the default) and **All chats**. Each suggestion is one short request on the chat's own connection.
+
 ## Interrupt and queue
 
 - **Send or Queue:** while a task runs, the message field shows both. **Send** gives the message to the agent now. **Queue** keeps it for after the task. **Enter** sends and **⌘ Enter** (Ctrl+Enter on Windows and Linux) queues. To swap them, choose **Settings → General → Messages during a task**. When the agent cannot take the message now, only **Queue** is shown. You can still send messages now while others are queued.
