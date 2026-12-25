@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { baseName } from "../lib/chatProject";
 import { confirmDialog } from "../lib/confirm";
-import { changedText, commitsText, inFolder, lossText, removeWorktree, type WorktreeState } from "../lib/worktrees";
+import { changedText, commitsText, inFolder, lossText, removeWorktree, unsavedText, type WorktreeState } from "../lib/worktrees";
 import { busyProjectShells, projectShells } from "../lib/projectShell";
 import Row, { action } from "./SettingsRow";
 
@@ -11,7 +11,7 @@ export interface WorktreeChat { id: string; title: string; folder?: string; arch
 
 const sizeText = (bytes: number) => bytes < 1e9 ? `${Math.max(1, Math.round(bytes / 1e6))} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
 
-export default function Worktrees({ chats, onRelease }: { chats: WorktreeChat[]; onRelease: (path: string) => void }) {
+export default function Worktrees({ chats, unread, onRelease }: { chats: WorktreeChat[]; unread: boolean; onRelease: (path: string) => void }) {
   const [list, setList] = useState<Entry[]>();
   const [states, setStates] = useState<Record<string, WorktreeState | string>>({});
   const [sizes, setSizes] = useState<Record<string, number>>({});
@@ -53,8 +53,8 @@ export default function Worktrees({ chats, onRelease }: { chats: WorktreeChat[];
     const state = states[entry.path];
     const ready = typeof state === "object" ? state : undefined;
     const why = !entry.repo ? "Its repository was moved or deleted" : users.some(chat => chat.busy) ? "A chat is working here"
-      : typeof state === "string" ? state : ready?.changes ? changedText(ready.changes) : ready?.problem ?? "";
-    return { users, ready, why, can: !!ready && !why, spare: !!ready && !why && !ready.commits && users.every(chat => chat.archived) };
+      : typeof state === "string" ? state : ready?.changes ? changedText(ready.changes) : ready?.problem || unsavedText(entry.path);
+    return { users, ready, why, can: !!ready && !why, spare: !!ready && !why && !ready.commits && !(unread && !users.length) && users.every(chat => chat.archived) };
   };
   const remove = async (entries: Entry[]) => {
     const rows = entries.map(entry => ({ entry, ...info(entry) })).filter(row => row.can);
@@ -97,7 +97,7 @@ export default function Worktrees({ chats, onRelease }: { chats: WorktreeChat[];
               <li key={entry.path} className="flex items-center gap-3 px-3 py-2.5">
                 <div className="min-w-0 flex-1 text-[0.8125rem] leading-snug" title={entry.path}>
                   <p className="truncate text-[var(--txt)]">{entry.branch || baseName(entry.path)}</p>
-                  <p className="truncate text-[var(--txt-dim)]">{[entry.repo && baseName(entry.repo), users.length ? users.map(chat => chat.title + (chat.archived ? " (archived)" : "")).join(", ") : "No chat", size !== undefined && sizeText(size)].filter(Boolean).join(" · ")}</p>
+                  <p className="truncate text-[var(--txt-dim)]">{[entry.repo && baseName(entry.repo), users.length ? users.map(chat => chat.title + (chat.archived ? " (archived)" : "")).join(", ") : unread ? "Maybe used by a chat that could not be opened" : "No chat", size !== undefined && sizeText(size)].filter(Boolean).join(" · ")}</p>
                   <p className={can ? "text-[var(--txt-faint)]" : "text-[var(--txt-dim)]"}>{why || (!ready ? "Checking…" : ready.commits ? commitsText(ready.commits) : "Nothing to lose")}</p>
                 </div>
                 <button className={action} disabled={!can || working} title={can ? undefined : why || "Checking"} onClick={() => void remove([entry])}>Remove</button>

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { confirmDialog } from "./confirm";
+import { editedFolders } from "./fileEdits";
 
 export interface WorktreeState {
   path: string;
@@ -17,6 +18,11 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export const changedText = (n: number) => `${count(n, "file")} not committed`;
 export const commitsText = (n: number) => `${count(n, "commit")} only here`;
 export const inFolder = (folder: string | undefined, path: string) => !!folder && (folder === path || (folder.startsWith(path) && /[\\/]/.test(folder[path.length])));
+
+export function unsavedText(path: string) {
+  const edits = editedFolders().filter(folder => inFolder(folder, path)).length;
+  return edits ? `${count(edits, "file")} with edits not saved in Files` : "";
+}
 
 export function lossText(states: WorktreeState[]) {
   const kept = states.filter(state => state.keeps_branch).map(state => state.branch);
@@ -37,8 +43,9 @@ export async function removeWorktree(path: string) {
 export async function offerWorktreeRemoval(folder: string, deleted: boolean, free: (path: string) => boolean, before: () => void) {
   const state = await invoke<WorktreeState | null>("worktree_state", { path: folder }).catch(() => null);
   if (!state || !free(state.path)) return;
-  if (state.changes || state.problem) {
-    return deleted ? `The worktree of this chat was kept. ${state.changes ? `It has ${changedText(state.changes)}.` : state.problem} You can find it in Settings, General, Worktrees.` : undefined;
+  const unsaved = unsavedText(state.path);
+  if (state.changes || state.problem || unsaved) {
+    return deleted ? `The worktree of this chat was kept. ${state.changes ? `It has ${changedText(state.changes)}.` : state.problem || `It has ${unsaved}.`} You can find it in Settings, General, Worktrees.` : undefined;
   }
   if (!deleted && state.commits) return;
   const chat = deleted ? "" : " The chat stays in Archived, but it cannot work in this folder again.";

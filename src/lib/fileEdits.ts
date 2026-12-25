@@ -27,4 +27,5 @@ export function setFileEdit(cwd: string, file: string, edit?: FileEdit, failed?:
   timer ??= setTimeout(() => store(failed), 400);
 }
 
+export const editedFolders = () => [...edits.keys()].map(k => k.slice(0, k.indexOf("\n")));
 export const editedFiles = (cwd: string) => [...edits.keys()].filter(k => k.startsWith(cwd + "\n")).map(k => k.slice(cwd.length + 1));
