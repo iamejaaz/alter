@@ -28,5 +28,5 @@ export function findTerm(c: Conversation, q: string): string {
     const line = { ...m, content };
     return m.role === "user" ? [visibleText(line), typedText(line)] : [visibleText(line)];
   })).map(text => text.toLowerCase());
-  return [q, ...q.split(/\s+/)].find(term => lines.some(line => line.includes(term))) ?? q;
+  return [q, ...q.split(/\s+/).sort((a, b) => b.length - a.length)].find(term => lines.some(line => line.includes(term))) ?? q;
 }
