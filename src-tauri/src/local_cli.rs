@@ -5,12 +5,12 @@ fn home() -> PathBuf {
     std::env::var("HOME").map(PathBuf::from).unwrap_or_default()
 }
 
-fn shell_path() -> Option<String> {
+fn shell_path(track: bool) -> Option<String> {
     let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/zsh".into());
-    printed_path(&mut Command::new(&shell))
+    printed_path(&mut crate::own_group(Command::new(&shell)), track).filter(|path| !path.is_empty())
 }
 
-fn printed_path(shell: &mut Command) -> Option<String> {
+fn printed_path(shell: &mut Command, track: bool) -> Option<String> {
     let mut child = shell
         .args(["-ilc", "printf '__ALTER_PATH__%s__ALTER_PATH__' \"$PATH\""])
         .stdin(Stdio::null())
@@ -18,6 +18,9 @@ fn printed_path(shell: &mut Command) -> Option<String> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    if track {
+        crate::children::track(child.id());
+    }
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let mut pipe = child.stdout.take()?;
     let (found, path) = std::sync::mpsc::channel();
@@ -49,7 +52,7 @@ fn shell_path_does_not_wait_for_a_background_job() {
     let home = tempfile::tempdir().unwrap();
     std::fs::write(home.path().join(".zshrc"), "sleep 8 &\n").unwrap();
     let started = std::time::Instant::now();
-    let path = printed_path(Command::new("/bin/zsh").env("ZDOTDIR", home.path()));
+    let path = printed_path(Command::new("/bin/zsh").env("ZDOTDIR", home.path()), false);
     assert!(path.is_some_and(|path| path.contains("/bin")));
     assert!(started.elapsed() < std::time::Duration::from_secs(4));
 }
@@ -103,17 +106,32 @@ pub fn exe_names(name: &str) -> Vec<String> {
     }
 }
 
-pub fn fix_path() {
-    if cfg!(windows) {
-        return;
+fn saved_path_file() -> PathBuf {
+    crate::data_dir().join("shell-path")
+}
+
+fn save_path(file: &std::path::Path, path: &str) {
+    let _ = file.parent().map(std::fs::create_dir_all);
+    let _ = crate::replace_storage_file(file, path.as_bytes());
+}
+
+fn first_path(file: &std::path::Path, ask: impl FnOnce() -> Option<String>) -> Option<String> {
+    if let Some(path) = std::fs::read_to_string(file).ok().filter(|path| !path.is_empty()) {
+        return Some(path);
     }
+    let path = ask()?;
+    save_path(file, &path);
+    Some(path)
+}
+
+fn apply_path(shell: Option<&str>) {
     let mut parts: Vec<String> = Vec::new();
     let mut add = |p: &str| {
         if !p.is_empty() && !parts.iter().any(|x| x == p) {
             parts.push(p.to_string());
         }
     };
-    if let Some(sp) = shell_path() {
+    if let Some(sp) = shell {
         sp.split(':').for_each(&mut add);
     }
     std::env::var("PATH").unwrap_or_default().split(':').for_each(&mut add);
@@ -121,6 +139,39 @@ pub fn fix_path() {
         add(&d.display().to_string());
     }
     std::env::set_var("PATH", parts.join(":"));
+}
+
+pub fn fix_path() {
+    if cfg!(windows) {
+        return;
+    }
+    apply_path(first_path(&saved_path_file(), || shell_path(false)).as_deref());
+}
+
+pub fn refresh_path() {
+    if cfg!(windows) {
+        return;
+    }
+    std::thread::spawn(|| {
+        let Some(path) = shell_path(true) else { return };
+        let file = saved_path_file();
+        if std::fs::read_to_string(&file).ok().as_deref() == Some(&path) {
+            return;
+        }
+        save_path(&file, &path);
+        if cfg!(target_os = "macos") {
+            apply_path(Some(&path));
+        }
+    });
+}
+
+#[test]
+fn a_saved_shell_path_starts_without_asking_the_shell() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("data/shell-path");
+    assert_eq!(first_path(&file, || None), None);
+    assert_eq!(first_path(&file, || Some("/a:/b".into())).as_deref(), Some("/a:/b"));
+    assert_eq!(first_path(&file, || panic!("the shell was asked again")).as_deref(), Some("/a:/b"));
 }
 
 fn overrides_file() -> PathBuf {
@@ -215,6 +266,10 @@ fn claude_candidates() -> Vec<PathBuf> {
 }
 
 static NEWEST_CLAUDE: std::sync::Mutex<Option<(std::time::Instant, PathBuf)>> = std::sync::Mutex::new(None);
+
+pub fn forget_claude() {
+    *NEWEST_CLAUDE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
 
 pub fn claude_bin() -> PathBuf {
     if let Some(p) = override_for("claude") {
@@ -599,26 +654,10 @@ fn install_command(name: &str) -> Result<String, String> {
 
 #[cfg(unix)]
 fn update_command(name: &str) -> Result<String, String> {
-    let brew = find("brew");
-    if name == "claude" {
-        let on_path = find("claude");
-        if let (Some(b), Some(p)) = (&brew, &on_path) {
-            if std::fs::canonicalize(p).map(|r| r.to_string_lossy().contains("/Caskroom/")).unwrap_or(false) {
-                return Ok(format!("{} upgrade --cask claude-code", shell_path_arg(&b)));
-            }
-        }
-        return match on_path {
-            Some(p) => Ok(format!("{} update", shell_path_arg(&p))),
-            None => install_command(name),
-        };
+    match crate::cli_updates::update_command(name)? {
+        Some(command) => Ok(command),
+        None => install_command(name),
     }
-    if let Some(npm) = find("npm") {
-        return Ok(format!("{} install -g @openai/codex@latest", shell_path_arg(&npm)));
-    }
-    if let Some(b) = brew {
-        return Ok(format!("{} upgrade codex", shell_path_arg(&b)));
-    }
-    install_command(name)
 }
 
 #[cfg(unix)]

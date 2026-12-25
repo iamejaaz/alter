@@ -19,6 +19,7 @@ import PluginsPage from "./PluginsPage";
 import MemoryImport from "./MemoryImport";
 import ChatSettings from "./ChatSettings";
 import Row, { action, cancelAction, field, SettingsHeading } from "./SettingsRow";
+import AgentVersions from "./AgentVersions";
 import ProjectsEditor from "./ProjectsEditor";
 import Switch from "./Switch";
 import { confirmDialog } from "../lib/confirm";
@@ -1108,6 +1109,11 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                   />
                 )}
                 <Row
+                  title="Notification sound"
+                  desc="Play a sound when a chat finishes or needs you."
+                  control={<Switch title="Notification sound" on={!!draft.notificationSound} onChange={() => setDraft({ ...draft, notificationSound: !draft.notificationSound })} />}
+                />
+                <Row
                   title="Your browser"
                   desc={
                     <>
@@ -1244,6 +1250,10 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                       <button onClick={onClose} className="mt-3 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500">Start chat</button>
                     )}
                     <ConnectionPicker connections={firstSetup ? [] : conns} applyPreset={applyPreset} addConnection={addConnection} />
+                    <AgentVersions kinds={[
+                      ...(conns.some((c) => isClaudeCodeUrl(c.baseUrl)) ? ["claude" as const] : []),
+                      ...(conns.some((c) => isCodexUrl(c.baseUrl)) ? ["codex" as const] : []),
+                    ]} />
                   </div>
                 );
               const problem = connectionError(editing);
@@ -1742,6 +1752,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
               active={tab === "routines"}
               initialId={routinesInitialId}
               routines={routines}
+              projects={projects}
               connections={settings.connections ?? []}
               activeConnectionId={settings.activeConnectionId}
               onChange={onRoutinesChange}

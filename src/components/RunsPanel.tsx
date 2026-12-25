@@ -20,8 +20,8 @@ const MAX_W = 520;
 
 // When a run happened, in the routine's own terms: the title only repeats the
 // routine name, so the time is the identity.
-function runLabel(c: Conversation) {
-  const d = new Date(c.createdAt);
+function runLabel(c: Conversation, last = false) {
+  const d = new Date((last && c.lastAt) || c.createdAt);
   const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const midnight = new Date();
   midnight.setHours(0, 0, 0, 0);
@@ -112,7 +112,7 @@ export default function RunsPanel({
                     )}
                   </span>
                   <span className={`min-w-0 flex-1 truncate text-[0.8125rem] ${run.id === activeId ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]"} group-hover:text-[var(--txt)]`}>
-                    {runLabel(run)}
+                    {runLabel(run, routine.keepChat)}
                   </span>
                 </button>
                 <button

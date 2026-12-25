@@ -1,6 +1,9 @@
 import { useRef, useState } from "react";
-import { Routine, Schedule, Connection, newId, routineLabels, routineProblem, scheduleLabel, isCodexUrl } from "../lib/store";
+import { Routine, Schedule, Connection, Project, newId, routineLabels, routineProblem, scheduleLabel } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
+import { placeLabel, routinePlace, scheduleReader } from "../lib/routinePlace";
+import { baseName, projectLabel } from "../lib/chatProject";
+import { pickFolder } from "../lib/tools";
 import SelectField from "./SelectField";
 import Switch from "./Switch";
 import Row, { action, cancelAction, field, segment, SettingsBack, SettingsHeading } from "./SettingsRow";
@@ -11,6 +14,7 @@ interface Props {
   active: boolean;
   initialId?: string;
   routines: Routine[];
+  projects: Project[];
   connections: Connection[];
   activeConnectionId?: string;
   onChange: (r: Routine[]) => void;
@@ -31,6 +35,9 @@ type Draft = {
   connectionId: string;
   model?: string;
   mode: NonNullable<Routine["mode"]>;
+  projectId?: string;
+  folder?: string;
+  keepChat: boolean;
 };
 
 const emptyDraft = (connectionId: string): Draft => ({
@@ -42,6 +49,7 @@ const emptyDraft = (connectionId: string): Draft => ({
   days: [1, 2, 3, 4, 5],
   connectionId,
   mode: "ask",
+  keepChat: false,
 });
 
 function editDraft(r: Routine, connectionId: string): Draft {
@@ -57,6 +65,9 @@ function editDraft(r: Routine, connectionId: string): Draft {
     connectionId: r.connectionId ?? connectionId,
     model: r.model,
     mode: r.mode ?? "ask",
+    projectId: r.projectId,
+    folder: r.folder,
+    keepChat: !!r.keepChat,
   };
 }
 
@@ -64,6 +75,7 @@ export default function RoutinesPage({
   initialId,
   active,
   routines,
+  projects,
   connections,
   activeConnectionId,
   onChange,
@@ -92,6 +104,7 @@ export default function RoutinesPage({
     setGenerating(false);
   };
   const problemFor = (id?: string) => routineProblem(connections, id || activeConnectionId);
+  const placeProblem = (r: Routine) => routinePlace(r, projects).problem || r.problem;
   const openForm = (next: Draft) => {
     invalidateGeneration();
     setDraft(next);
@@ -109,14 +122,14 @@ export default function RoutinesPage({
   const problem = problemFor(draft.connectionId);
   const selected = connections.find(c => c.id === draft.connectionId);
   const model = draft.model || selected?.model;
-  const canFill = !problem && !!selected && !isCodexUrl(selected.baseUrl);
+  const reader = problem ? undefined : scheduleReader(connections, draft.connectionId);
   const generate = async () => {
-    if (!desc.trim() || generating || !canFill || !selected) return;
+    if (!desc.trim() || generating || !reader) return;
     const request = ++generation.current;
     setGenerating(true);
     setGenError("");
     try {
-      const parsed = await parseRoutine(desc.trim(), selected.id);
+      const parsed = await parseRoutine(desc.trim(), reader.id);
       if (request !== generation.current) return;
       if (!parsed) {
         setGenError("Could not read a routine from that. Try naming the task and a time.");
@@ -150,15 +163,24 @@ export default function RoutinesPage({
     ? (!Number.isSafeInteger(draft.everyMinutes) || draft.everyMinutes < 1 ? "Enter a whole number of minutes, at least 1." : "")
     : !/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time) ? "Choose a time."
     : draft.kind === "weekly" && !draft.days.length ? "Select at least one day." : "";
+  const { problem: placeError, ...place } = routinePlace(draft, projects);
+  const choosePlace = async (value: string) => {
+    if (value === "folder") return;
+    if (value !== "pick") return setDraft((d) => ({ ...d, projectId: value.replace("project:", "") || undefined, folder: undefined }));
+    const folder = await pickFolder().catch(() => null);
+    if (folder) setDraft((d) => ({ ...d, projectId: undefined, folder }));
+  };
   const labels = routineLabels(routines);
   const nameTaken = routines.some((r) => r.id !== draft.id && r.name.trim().toLowerCase() === draft.name.trim().toLowerCase());
-  const ready = !!draft.name.trim() && !!draft.prompt.trim() && !scheduleError && !problem && !generating;
+  const ready = !!draft.name.trim() && !!draft.prompt.trim() && !scheduleError && !problem && !placeError && !generating;
   const save = () => {
     if (!ready) return;
     const schedule = buildSchedule(draft);
     const conn = connections.find((c) => c.id === draft.connectionId);
     const old = routines.find((r) => r.id === draft.id);
     const same = old && JSON.stringify(schedule) === JSON.stringify(buildSchedule(editDraft(old, "")));
+    const model = draft.model || conn?.model;
+    const sameChat = old && old.connectionId === (draft.connectionId || undefined) && old.model === model && old.projectId === draft.projectId && old.folder === draft.folder;
     const routine: Routine = {
       id: draft.id ?? newId(),
       name: draft.name.trim(),
@@ -166,8 +188,12 @@ export default function RoutinesPage({
       everyMinutes: schedule.kind === "interval" ? schedule.everyMinutes : 60,
       schedule,
       connectionId: draft.connectionId || undefined,
-      model: draft.model || conn?.model,
+      model,
       mode: draft.mode,
+      projectId: draft.projectId,
+      folder: draft.folder,
+      keepChat: draft.keepChat || undefined,
+      chatId: draft.keepChat && sameChat ? old.chatId : undefined,
       lastRun: old?.lastRun ?? null,
       since: same ? old.since : Date.now(),
       enabled: old?.enabled ?? true,
@@ -196,7 +222,7 @@ export default function RoutinesPage({
           </button>
         </div>
         <p className="pb-2 text-[0.8125rem] text-[var(--txt-dim)]">
-          Prompts Alter runs on a schedule while it is open. Each run lands as its own chat under the routine in the sidebar. You can also create one by telling Alter in a chat, like "every weekday at 9am, write a short plan for my day".
+          Prompts Alter runs on a schedule while it is open. Runs show under the routine in the sidebar. You can also create one by telling Alter in a chat, like "every weekday at 9am, write a short plan for my day".
         </p>
         {routines.length === 0 && <p className="py-8 text-center text-[0.8125rem] text-[var(--txt-dim)]">No routines yet.</p>}
         {routines.map((r) => (
@@ -205,8 +231,10 @@ export default function RoutinesPage({
               <span className={`block [overflow-wrap:anywhere] text-sm ${r.enabled ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}>{labels.get(r.id) ?? r.name}</span>
               {labels.has(r.id) && <span title={r.prompt} className="mt-0.5 line-clamp-2 text-[0.8125rem] text-[var(--txt-dim)] [overflow-wrap:anywhere]">{r.prompt}</span>}
               {problemFor(r.connectionId) && <span className="mt-0.5 block text-xs text-[var(--danger)]">{problemFor(r.connectionId)}</span>}
+              {!problemFor(r.connectionId) && placeProblem(r) && <span className="mt-0.5 block text-xs text-[var(--danger)] [overflow-wrap:anywhere]">{placeProblem(r)}</span>}
               <span className="mt-0.5 block text-[0.8125rem] text-[var(--txt-dim)]">
                 {scheduleLabel(r)}
+                {placeLabel(r, projects) && ` · ${placeLabel(r, projects)}`}
                 {r.enabled ? "" : " · paused"}
                 {r.lastRun ? ` · last run ${new Date(r.lastRun).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : " · not run yet"}
               </span>
@@ -231,7 +259,7 @@ export default function RoutinesPage({
         <SettingsBack label="Back to routines" onBack={() => void leave()} />
         <SettingsHeading>{draft.id ? "Edit routine" : "New routine"}</SettingsHeading>
       </div>
-      <Row title={<label htmlFor="routine-description">Describe it</label>} desc={!canFill ? "Choose Claude Code or an API under Run on to fill in the schedule." : `${selected.name} will turn your description into a schedule. You can edit it before saving.`}>
+      <Row title={<label htmlFor="routine-description">Describe it</label>} desc={!reader ? "Choose Claude Code or an API under Run on to fill in the schedule." : `${reader.name} will turn your description into a schedule. You can edit it before saving.`}>
         <div className="flex gap-2">
           <input
             id="routine-description"
@@ -242,7 +270,7 @@ export default function RoutinesPage({
             placeholder="every weekday at 9am, write a short plan for my day"
             className={`${field} min-w-0 flex-1`}
           />
-          <button onClick={generate} disabled={generating || !desc.trim() || !canFill} className={action}>
+          <button onClick={generate} disabled={generating || !desc.trim() || !reader} className={action}>
             {generating ? "Filling in…" : "Fill in"}
           </button>
         </div>
@@ -326,6 +354,35 @@ export default function RoutinesPage({
           }
         />
       )}
+      <Row
+        title="Project or folder"
+        desc={placeError || (place.folder ? <span className="font-mono text-xs">{place.folder}</span> : draft.projectId ? "This project has no folder. Its instructions still apply." : "Pick one if the task works with files there.")}
+        control={
+          <SelectField title="Project or folder" value={draft.projectId ? `project:${draft.projectId}` : draft.folder ? "folder" : ""} className="w-48 min-[920px]:w-72"
+            onChange={(value) => void choosePlace(value)}
+            options={[
+              { value: "", label: "None" },
+              ...(placeError ? [{ value: `project:${draft.projectId}`, label: "Project unavailable", disabled: true }] : []),
+              ...projects.map((p) => ({ value: `project:${p.id}`, label: projectLabel(p, projects) })),
+              ...(draft.folder ? [{ value: "folder", label: baseName(draft.folder) || draft.folder }] : []),
+              { value: "pick", label: "Choose a folder…", action: true },
+            ]}
+          />
+        }
+      />
+      <Row
+        title="Chat"
+        desc={draft.keepChat ? "Every run continues the same chat, so it can use what earlier runs found." : "Every run starts a new chat."}
+        control={
+          <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-[var(--bd)] p-0.5">
+            {([[false, "New each time"], [true, "Keep one"]] as const).map(([keepChat, text]) => (
+              <button key={text} aria-pressed={draft.keepChat === keepChat} onClick={() => setDraft({ ...draft, keepChat })} className={segment(draft.keepChat === keepChat)}>
+                {text}
+              </button>
+            ))}
+          </div>
+        }
+      />
       <Row
         title="Permissions"
         desc={draft.mode === "auto"

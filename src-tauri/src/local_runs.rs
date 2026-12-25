@@ -385,6 +385,13 @@ impl Registry {
         }
     }
 
+    pub fn provider_running(&self, provider: &str) -> bool {
+        self.runs.lock().unwrap_or_else(|e| e.into_inner()).values().any(|run| {
+            let stream = run.stream.lock().unwrap_or_else(|e| e.into_inner());
+            stream.receipt.status == Status::Running && stream.receipt.provider == provider
+        })
+    }
+
     pub fn start(
         &self,
         conv_id: &str,

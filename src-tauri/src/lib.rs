@@ -375,6 +375,11 @@ fn list_dir(path: String) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
+#[tauri::command(async)]
+fn folder_opens(path: String) -> Result<(), String> {
+    std::fs::read_dir(path).map(drop).map_err(|e| e.to_string())
+}
+
 mod account_info;
 mod codex_once;
 mod app_signin;
@@ -387,7 +392,11 @@ mod claude_follow_up;
 #[cfg(all(test, not(windows)))]
 mod follow_up_check;
 mod local_cli;
+mod cli_updates;
 mod dictation;
+mod notices;
+mod chat_store;
+mod session_import;
 mod credentials;
 mod local_runs;
 mod browser;
@@ -774,6 +783,21 @@ fn read_lines(stdout: tokio::process::ChildStdout, seen: tokio::sync::watch::Sen
     rx
 }
 
+const COPY_SESSION: &str = "fork:";
+
+fn resume_args(session: &str) -> Vec<String> {
+    match session.strip_prefix(COPY_SESSION) {
+        Some(id) => vec!["--resume".into(), id.into(), "--fork-session".into()],
+        None => vec!["--resume".into(), session.into()],
+    }
+}
+
+#[test]
+fn an_imported_session_continues_as_a_copy() {
+    assert_eq!(resume_args("fork:abc"), ["--resume", "abc", "--fork-session"]);
+    assert_eq!(resume_args("abc"), ["--resume", "abc"]);
+}
+
 fn same_claude_session(requested: Option<&str>, running: Option<&str>) -> bool {
     requested.is_some_and(|id| !id.is_empty() && Some(id) == running)
 }
@@ -967,6 +991,24 @@ impl ClaudeState {
     async fn slot(&self, conv_id: &str) -> ClaudeSlot {
         let mut map = self.slots.lock().await;
         map.entry(conv_id.to_string()).or_default().clone()
+    }
+
+    pub(crate) async fn close_idle(&self, codex: bool) -> bool {
+        let slots: Vec<ClaudeSlot> = self.slots.lock().await.values().cloned().collect();
+        let mut idle = Vec::new();
+        for slot in &slots {
+            let Ok(mut guard) = slot.try_lock() else { continue };
+            if let Some(p) = guard.as_mut().filter(|p| p.codex.is_some() == codex) {
+                if p.woke() {
+                    return false;
+                }
+                idle.push(guard);
+            }
+        }
+        for mut guard in idle {
+            close_claude(&mut guard).await;
+        }
+        true
     }
 
     async fn close_stale(&self) {
@@ -1778,12 +1820,6 @@ async fn pr_auto_merge(pr: String, head: String, on: bool, plan: Option<(String,
     .unwrap_or_else(|e| Err(e.to_string()))
 }
 
-#[tauri::command]
-fn notify(app: tauri::AppHandle, title: String, body: String) -> Result<(), String> {
-    use tauri_plugin_notification::NotificationExt;
-    app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())
-}
-
 // Generate a short chat title from the first message (HTTP providers).
 #[tauri::command]
 async fn quick_complete(url: String, api_key: String, model: String, prompt: String) -> Result<String, String> {
@@ -1857,12 +1893,6 @@ fn chat_file(dir: &std::path::Path, id: &str) -> Result<std::path::PathBuf, Stri
     storage_file(dir.join(format!("{id}.json")))
 }
 
-#[tauri::command]
-fn load_conversations(app: tauri::AppHandle) -> Result<Option<String>, String> {
-    let dir = chats_dir(&app)?;
-    read_chats(&dir)
-}
-
 fn pair_surrogates(json: &str) -> String {
     let unit = |at: usize| {
         json.get(at..at + 6).filter(|e| e.starts_with("\\u")).and_then(|e| u16::from_str_radix(&e[2..], 16).ok())
@@ -1893,73 +1923,6 @@ fn pair_surrogates(json: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| json.to_string())
 }
 
-fn read_chats(dir: &std::path::Path) -> Result<Option<String>, String> {
-    let order = match std::fs::read_to_string(storage_file(dir.join("_order.json"))?) {
-        Ok(data) => data,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let legacy = dir.parent().ok_or("Missing app data directory")?.join("conversations.json");
-            return match std::fs::read_to_string(storage_file(legacy)?) {
-                Ok(data) => Ok(Some(data)),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                Err(e) => Err(format!("Cannot read conversations.json: {e}")),
-            };
-        }
-        Err(e) => return Err(format!("Cannot read the chat index: {e}")),
-    };
-    let ids: Vec<String> = serde_json::from_str(&order).map_err(|e| format!("Invalid chat index: {e}"))?;
-    let mut out = Vec::with_capacity(ids.len());
-    for id in ids {
-        let path = chat_file(dir, &id)?;
-        let data = std::fs::read_to_string(path).map_err(|e| format!("Cannot read {id}.json: {e}"))?;
-        let chat: serde_json::Value = serde_json::from_str(&data)
-            .or_else(|_| serde_json::from_str(&pair_surrogates(&data)))
-            .map_err(|e| format!("Invalid {id}.json: {e}"))?;
-        if chat["id"].as_str() != Some(&id) || !chat["messages"].is_array() {
-            return Err(format!("Invalid chat data in {id}.json"));
-        }
-        out.push(chat);
-    }
-    Ok(Some(serde_json::Value::Array(out).to_string()))
-}
-
-#[tauri::command]
-async fn save_conversations(
-    app: tauri::AppHandle,
-    order: Vec<String>,
-    changed: Vec<(String, String)>,
-    removed: Option<Vec<String>>,
-) -> Result<(), String> {
-    let dir = chats_dir(&app)?;
-    write_chats(&dir, order, changed, removed.unwrap_or_default())
-}
-
-fn write_chats(
-    dir: &std::path::Path,
-    order: Vec<String>,
-    changed: Vec<(String, String)>,
-    removed: Vec<String>,
-) -> Result<(), String> {
-    if order.iter().any(|id| id.eq_ignore_ascii_case("_order") || !storage_id(id)) {
-        return Err("bad chat id".into());
-    }
-    for (id, json) in changed {
-        let p = chat_file(dir, &id)?;
-        replace_storage_file(&p, json.as_bytes())?;
-    }
-    replace_storage_file(&dir.join("_order.json"), &serde_json::to_vec(&order).map_err(|e| e.to_string())?)?;
-    for id in removed {
-        if !order.contains(&id) {
-            let path = chat_file(dir, &id)?;
-            if let Err(e) = std::fs::remove_file(path) {
-                if e.kind() != std::io::ErrorKind::NotFound {
-                    return Err(format!("Cannot delete {id}.json: {e}"));
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod local_boundary_tests {
     use super::*;
@@ -1980,7 +1943,7 @@ mod local_boundary_tests {
         fs::write(dir.path().join("_order.json"), "[]").unwrap();
         for id in ["_ORDER", "../chat", "..\\chat", "/tmp/chat", "NUL", "com1", "x:y", ""] {
             assert!(chat_file(dir.path(), id).is_err());
-            assert!(write_chats(dir.path(), vec![id.into()], vec![], vec![]).is_err());
+            assert!(chat_store::write_chats(dir.path(), vec![id.into()], vec![], vec![], vec![]).is_err());
         }
         assert_eq!(fs::read_to_string(dir.path().join("_order.json")).unwrap(), "[]");
         assert!(storage_id("chat-12_A"));
@@ -2098,7 +2061,7 @@ mod local_boundary_tests {
         assert!(search_files(base.path().display().to_string(), "absent".into()).unwrap().ends_with("[files over 2 MB not searched: 1]"));
         fs::write(base.path().join("image.bin"), [0xff, 0xfe, 0x00]).unwrap();
         assert!(search_files(base.path().join("image.bin").display().to_string(), "marker".into()).is_err());
-        write_chats(&inside, vec![], vec![], vec![]).unwrap();
+        chat_store::write_chats(&inside, vec![], vec![], vec![], vec![]).unwrap();
         assert_eq!(fs::read_to_string(outside).unwrap(), "marker");
     }
 
@@ -2150,41 +2113,6 @@ mod local_boundary_tests {
             fs::create_dir(dir.path().join(format!("a_data/{i}"))).unwrap();
         }
         assert!(list_tree(dir.path().display().to_string(), None).unwrap().ends_with("[more entries not shown, list a subfolder]"));
-    }
-}
-
-#[cfg(test)]
-mod chat_storage_tests {
-    use super::{read_chats, write_chats};
-    use std::fs;
-
-    #[test]
-    fn history_survives_failed_reads_and_explicit_deletions() {
-        let base = std::env::temp_dir().join(format!("alter-chats-{}", std::process::id()));
-        fs::create_dir(&base).unwrap();
-        let dir = base.join("chats");
-        fs::create_dir(&dir).unwrap();
-        let legacy = r#"[{"id":"old","messages":[]}]"#;
-        fs::write(base.join("conversations.json"), legacy).unwrap();
-        assert_eq!(read_chats(&dir).unwrap().as_deref(), Some(legacy));
-        let save = || write_chats(&dir, vec!["new".into()], vec![("new".into(), r#"{"id":"new","messages":[]}"#.into())], vec![]);
-        save().unwrap();
-        fs::write(dir.join("unlisted.json"), "preserved").unwrap();
-        fs::write(dir.join("_order.json"), "[").unwrap();
-        assert!(read_chats(&dir).is_err());
-        save().unwrap();
-        fs::write(dir.join("new.json"), "{").unwrap();
-        assert!(read_chats(&dir).is_err());
-        save().unwrap();
-        assert!(read_chats(&dir).unwrap().unwrap().contains("new"));
-        fs::write(dir.join("new.json"), r#"{"id":"new","title":"a\\\ud83d \ud83d\ude00 \ude00","messages":[]}"#).unwrap();
-        let read = read_chats(&dir).unwrap().unwrap();
-        assert!(read.contains("a\\\\\u{fffd} \u{1f600} \u{fffd}"), "{read}");
-        write_chats(&dir, vec![], vec![], vec!["new".into()]).unwrap();
-        assert_eq!(read_chats(&dir).unwrap().as_deref(), Some("[]"));
-        assert!(!dir.join("new.json").exists());
-        assert_eq!(fs::read_to_string(dir.join("unlisted.json")).unwrap(), "preserved");
-        fs::remove_dir_all(base).unwrap();
     }
 }
 
@@ -2506,6 +2434,12 @@ async fn run_codex<R: tauri::Runtime>(
     if stop.stopped() {
         return Ok(true);
     }
+    while cli_updates::updating("codex") {
+        if stop.stopped() {
+            return Ok(true);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
     let mut follow_ups = routes.attach(&conv_id, &run_id)?;
     replies.take(&conv_id);
     let bin = local_cli::find("codex").ok_or("Codex isn't installed. Settings, Connections, Codex has an Install button.")?;
@@ -2646,8 +2580,10 @@ async fn run_codex<R: tauri::Runtime>(
                 thread["model"] = serde_json::Value::String(m.clone());
             }
             let opened = if let Some(sid) = session_id.as_deref().filter(|s| !s.is_empty()) {
-                thread["threadId"] = serde_json::Value::String(sid.to_string());
-                codex_send(&mut stdin, serde_json::json!({ "id": 2, "method": "thread/resume", "params": thread })).await?;
+                let copy = sid.strip_prefix(COPY_SESSION);
+                thread["threadId"] = serde_json::Value::String(copy.unwrap_or(sid).to_string());
+                let method = if copy.is_some() { "thread/fork" } else { "thread/resume" };
+                codex_send(&mut stdin, serde_json::json!({ "id": 2, "method": method, "params": thread })).await?;
                 codex_result(&mut lines, 2, &stop).await
                     .map_err(|e| format!("Could not resume this Codex chat. Retry, or use /compact to start from a summary. {e}"))?
             } else {
@@ -3743,6 +3679,17 @@ async fn ask_to_trust<R: tauri::Runtime>(_: tauri::AppHandle<R>, _: &std::path::
     false
 }
 
+fn trust_settled(cwd: &str) -> bool {
+    !folder_runs_code(std::path::Path::new(cwd)) || trusted_now(cwd)
+}
+
+async fn folder_allowed<R: tauri::Runtime>(app: tauri::AppHandle<R>, cwd: String, unattended: bool) -> bool {
+    if unattended {
+        return trust_settled(&cwd);
+    }
+    folder_trusted(app, cwd).await
+}
+
 async fn folder_trusted<R: tauri::Runtime>(app: tauri::AppHandle<R>, cwd: String) -> bool {
     static ASKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let cwd = std::path::Path::new(&cwd);
@@ -3787,8 +3734,10 @@ fn project_settings_need_trust_once_per_folder() {
     std::fs::create_dir_all(repo.join("src")).unwrap();
     std::fs::create_dir_all(&tree).unwrap();
     assert!(!folder_runs_code(&repo.join("src")));
+    assert!(trust_settled(repo.to_str().unwrap()));
     std::fs::write(repo.join(".mcp.json"), "{}").unwrap();
     assert!(folder_runs_code(&repo.join("src")));
+    assert!(!trust_settled(repo.to_str().unwrap()));
     assert_eq!(trust_root(&repo.join("src"), &worktrees), repo.join("src"));
     std::fs::write(tree.join(".git"), format!("gitdir: {}\n", repo.join(".git/worktrees/task").display())).unwrap();
     assert_eq!(trust_root(&tree, &worktrees), repo);
@@ -3837,11 +3786,12 @@ async fn claude_code<R: tauri::Runtime>(
     mcp: Option<serde_json::Value>,
     api_key: Option<String>,
     alter_profile: Option<bool>,
+    unattended: Option<bool>,
     on_chunk: tauri::ipc::Channel<String>,
 ) -> Result<bool, String> {
     let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "claude", alter_profile.unwrap_or(false), on_chunk)?;
     let on_chunk = run.clone();
-    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or(false), on_chunk)).await
+    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or(false), unattended.unwrap_or(false), on_chunk)).await
 }
 
 async fn run_claude<R: tauri::Runtime>(
@@ -3860,6 +3810,7 @@ async fn run_claude<R: tauri::Runtime>(
     mcp: Option<serde_json::Value>,
     api_key: Option<String>,
     alter_profile: bool,
+    unattended: bool,
     on_chunk: std::sync::Arc<local_runs::Run>,
 ) -> Result<bool, String> {
     let _awake = awake::job();
@@ -3871,6 +3822,12 @@ async fn run_claude<R: tauri::Runtime>(
     let stop = LocalTurnCancel::new(&cancel, &conv_id, &run_id);
     if stop.stopped() {
         return Ok(true);
+    }
+    while cli_updates::updating("claude") {
+        if stop.stopped() {
+            return Ok(true);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
     replies.take(&conv_id);
 
@@ -3936,7 +3893,7 @@ async fn run_claude<R: tauri::Runtime>(
         }
         let mut untrusted = false;
         if !perm.starts_with("review-") && !cwd.is_empty() {
-            let mut trust = tokio::spawn(folder_trusted(app.clone(), cwd.clone()));
+            let mut trust = tokio::spawn(folder_allowed(app.clone(), cwd.clone(), unattended));
             let trusted = loop {
                 tokio::select! {
                     answer = &mut trust => break answer.unwrap_or(false),
@@ -3976,7 +3933,7 @@ async fn run_claude<R: tauri::Runtime>(
         }
         // Resume prior context when respawning (model switch / returning to a chat).
         if let Some(sid) = session_id.as_ref().filter(|s| !s.is_empty()) {
-            cmd.arg("--resume").arg(sid);
+            cmd.args(resume_args(sid));
         }
         if !cwd.is_empty() {
             cmd.current_dir(&cwd);
@@ -5699,7 +5656,8 @@ pub fn run() {
             read_file,
             write_file,
             edit_file,
-            notify,
+            notices::notify,
+            notices::notice_chat,
             local_runs::local_runs,
             local_runs::acknowledge_local_run,
             local_runs::reattach_local_run,
@@ -5710,6 +5668,8 @@ pub fn run() {
             codex_follow_up::message_worker,
             codex_follow_up::stop_worker,
             local_cli::cli_status,
+            cli_updates::cli_version,
+            cli_updates::cli_update,
             local_cli::cli_login,
             local_cli::cli_login_terminal,
             local_cli::cli_install_terminal,
@@ -5723,6 +5683,7 @@ pub fn run() {
             read_claude_skill,
             delete_attachments,
             list_dir,
+            folder_opens,
             reads_inside,
             folder_gone,
             edit_targets,
@@ -5769,8 +5730,12 @@ pub fn run() {
             updater::signed::force_update,
             updater::set_auto_update,
             updater::update_status,
-            load_conversations,
-            save_conversations,
+            chat_store::chat_index,
+            chat_store::load_chats,
+            chat_store::load_conversations,
+            chat_store::save_conversations,
+            session_import::import_sessions,
+            session_import::import_session,
             complete_once,
             previews::chat_previews,
             previews::stop_preview,
@@ -5844,6 +5809,8 @@ pub fn run() {
         ])
         .setup(|app| {
             children::sweep();
+            local_cli::refresh_path();
+            notices::listen(app.handle());
             let _ = std::fs::remove_dir_all(browser::own_profile());
             let _ = std::fs::remove_dir_all(agent_browser::config_dir());
             remove_old_outputs(&command_outputs(), 7);

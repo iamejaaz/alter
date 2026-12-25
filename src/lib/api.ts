@@ -1401,7 +1401,8 @@ export async function claudeCodeChat(
   onServers?: (servers: { name: string; status: string }[]) => void,
   onUntrusted?: () => void,
   wake = false,
-  speed?: string
+  speed?: string,
+  unattended = false
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string }> {
   let streamed = ""; // text of the current segment (reset at each tool boundary)
   let result = ""; // authoritative final answer from the result event
@@ -1455,7 +1456,8 @@ export async function claudeCodeChat(
         onUntrusted?.();
         return;
       }
-      if (ev.session_id && ev.session_id !== sid) {
+      const copyFailed = ev.type === "result" && ev.is_error && sid?.startsWith("fork:");
+      if (ev.session_id && ev.session_id !== sid && !copyFailed) {
         sid = ev.session_id;
         onSession?.(sid!);
       }
@@ -1693,7 +1695,7 @@ export async function claudeCodeChat(
           const details = Array.isArray(ev.errors) ? ev.errors.join("\n") : "";
           failure = String(ev.result || details || ev.error?.message || ev.subtype || "Claude Code failed.");
           turnError = failure.trim();
-          if (sessionId && sid === sessionId && failure.trim() === "No conversation found with session ID: " + sessionId) {
+          if (sessionId && sid === sessionId && failure.trim() === "No conversation found with session ID: " + sessionId.replace(/^fork:/, "")) {
             onSession?.(undefined);
             failure = "Claude Code could not find this saved session. Your chat is still here. Retry to start a new session with the saved conversation.";
           }
@@ -1747,7 +1749,7 @@ export async function claudeCodeChat(
     if (signal.aborted && !wake) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
     if (signal.aborted) onAbort();
-    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, speed: speed ?? null, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey }, channel, reattach, stage => {
+    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, speed: speed ?? null, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey, unattended }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);
     });

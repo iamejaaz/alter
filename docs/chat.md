@@ -4,7 +4,7 @@ At the default text size the 40-pixel navigation rail and 272-pixel chat list us
 
 Open **Settings → Connections** to see whether Claude Code and Codex are installed and signed in. Select a provider to install it, locate a different executable or sign in. The status refreshes when you return to Alter. It reflects the local CLI login, which may differ from a desktop account.
 
-The model name opens connection, model, reasoning and context details. Open it with Enter to focus the first selector, or click and use Tab to reach it. The **+** menu contains attachments and scheduling. Type `/` for commands or `@` for a Claude Code session.
+The model name opens connection, model, reasoning and context details. After a reply from Claude Code or Codex, the percentage beside the model name shows how full the context is. It changes color from 80%. The menu shows the tokens and, for Claude Code, **Cost**: what Claude Code says this chat would cost at API prices. With a Claude plan you do not pay that amount. A chat from an older version of Alter starts to count at its next reply. Subagents are included. Open it with Enter to focus the first selector, or click and use Tab to reach it. The **+** menu contains attachments and scheduling. Type `/` for commands or `@` for a Claude Code session.
 
 Wide tables keep their horizontal position as a reply streams. Tab to a table and use the left and right arrow keys to scroll. Timings and percentages stay together while longer descriptions wrap. **Copy table** copies all rows and columns as tab-separated text for spreadsheets.
 
@@ -25,6 +25,8 @@ When you switch a chat between Claude Code and Codex, open **Review chat text to
 A nearly full Claude Code or Codex session stays the same session. The provider compacts it when it needs room. Earlier attachments, hidden prompts and private peer messages stay out of the excerpt. Reattach any files a new session needs.
 
 The composer grows as you type, up to 200 pixels. You can keep typing after a file path without opening the command menu.
+
+To continue an older conversation from the Claude Code or Codex app or terminal, open the command palette (Cmd K) and choose **Import Claude Code or Codex chats…**. The start screen shows the same choice while you have no chats. Pick one or more of the 200 newest conversations of each agent. Alter shows the last 200 messages of each, without tool activity, and your next message continues from a copy that keeps the whole session. Alter only reads the original, so you can still use it in its own app. A chat that is already in Alter is marked **In Alter**. If the folder of a conversation is gone, or you have no connection for its agent, the chat continues from its text only. Script runs, subagents and conversations that Codex has compressed (`.jsonl.zst`) are not listed.
 
 Unsent text is saved on this device and comes back after a reload or restart, including new chat drafts for each project. **New chat** started from a project chat brings along a draft that has no project yet, unless that project already has its own draft. If you were editing an earlier message, your original draft comes back. Files and quotes stay in memory only. Switch back to restore your text and files. If projects share a name, the project menu and **Move to project** show the folder too. Editing a project's folder updates a new chat started from its **+** button. Existing chats keep their own working folders.
 
@@ -87,7 +89,7 @@ HTTP models (OpenRouter, DeepSeek and the rest) use the same inline cards above 
 
 Cards appear in any mode when the model asks a question. In Chat only mode Alter omits its browser and connector servers for both local agents. Claude Code starts with built-in tools disabled. Codex retains its read-only sandbox.
 
-If you are on another chat when a card appears, that chat is marked unread and Alter sends a notification.
+If you are on another chat when a card appears, that chat is marked unread and Alter sends a notification. Click a notification to open its chat. **Settings, General, Notification sound** adds a sound; it starts off.
 
 ## Reading messages
 
@@ -124,7 +126,7 @@ Claude Code can also start working by itself after its turn ended, for example w
 - The sidebar shows the current step and elapsed time as soon as a chat starts. Opening a chat from anywhere brings its row into view. Press F2 on a chat to rename it. Use arrow keys in the chat menu and Escape to close it.
 - Progress messages stay in the chat when the next command runs. Work groups agents by status. Select **Show steps** during a run or the step count after completion to inspect activity, oldest first. During a run the list opens at the newest step and follows new ones unless you scroll up. The live status at the end of the chat tracks the current action. While you read further up, the button that jumps to the end has a dot, and its label shows the current action. Preparing a tool call or receiving output can update that status without adding a step. The list remains available after completion. Select **Show earlier steps** at the top for another 50 entries.
 - Steps from connectors read as `<connector>: <tool>`. Browser steps read as plain actions: open, click, type, screenshot, read the page.
-- When it finishes and you are not looking at that chat, the chat is marked unread, and if it ran for 20 seconds or more Alter sends a notification with how long it took. Mute a chat from its row menu to stop the notification.
+- When it finishes and you are not looking at that chat, the chat is marked unread, and if it ran for 20 seconds or more Alter sends a notification with how long it took. Click the notification to open the chat. Mute a chat from its row menu to stop the notification.
 
 ## Image attachments
 
@@ -244,7 +246,7 @@ Settings, Customize, Plugins adds skills on demand from a Git repository.
 - A project has a name, a working folder and instructions. Only chats assigned to the project use its instructions. **New chat** started from a chat shown under a project is assigned to that project. Switching to a chat outside the selected filter clears the filter. Matching folders also appear in the filtered list without inheriting instructions.
 - Selecting a project in the sidebar dropdown filters the sidebar to it, sets the working folder and starts new chats inside it. The open chat stays open when it belongs to the project you choose, and always when you choose **All chats**. Select **New chat in this project** in the project’s settings to start its first chat. A new project you leave without a name, folder, instructions or chats is not kept.
 - When a chat’s folder was moved or deleted, the chat pauses. A message you send stays in the box, or is marked as failed with **Retry** when the folder went missing after you opened the chat. Select **Choose folder** above the message field, or put the folder back and select **Check again**. When other chats used the same missing folder, Alter asks whether to use the new one there too. Claude Code, Codex and API chats never start in another folder instead. Queued messages wait too.
-- Handoffs keep the parent chat’s project and folder. Manual routine runs start without inheriting an unrelated chat’s folder or project. Every new chat records the folder it started in. The sidebar groups chats by project, then by folder name, then "Other chats". Clicking a group name folds it, the + on a group starts a chat there.
+- Handoffs keep the parent chat’s project and folder. A routine run uses the project or folder set in the routine, never the one of an unrelated chat. Every new chat records the folder it started in. The sidebar groups chats by project, then by folder name, then "Other chats". Clicking a group name folds it, the + on a group starts a chat there.
 - Old chats were sorted once by the first project folder path mentioned inside them (`alter.folderBackfill`). Use the row menu, Move to project, to correct one.
 
 ## Sidebar row menu
@@ -291,7 +293,7 @@ Closing, detaching or deleting a chat leaves its worktree, unfinished files and 
 
 ## Routines
 
-Settings, Routines. A routine is a name, a prompt, a schedule and the connection it runs on. Choose a connection under **Run on**. **Fill in** uses that connection to turn your description into a schedule, even when a different chat is open. Enter intervals in whole minutes. An unfinished routine, skill or connector is still there when you switch tabs or close and reopen Settings. Alter asks before it discards one.
+Settings, Routines. A routine is a name, a prompt, a schedule and the connection it runs on. Choose a connection under **Run on**. **Fill in** uses that connection to turn your description into a schedule, even when a different chat is open. For a routine on Codex, another connection reads the description. Enter intervals in whole minutes. An unfinished routine, skill or connector is still there when you switch tabs or close and reopen Settings. Alter asks before it discards one.
 
 - Schedule a run every N minutes, daily at a time, or weekly on selected days at a time. Weekly schedules require at least one day.
 - Routines with the same name get numbers in Settings and the sidebar. Settings also shows their instructions so you can check which one to run. The last run time updates after a manual or scheduled run.

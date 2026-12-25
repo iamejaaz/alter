@@ -19,6 +19,9 @@ import { sizeShortcut, subscribeSize } from "./lib/textSize";
 import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "./lib/peerMessages";
 import FindInChat from "./components/FindInChat";
 import { routineState } from "./lib/routineState";
+import { agentName, outdatedAgent, updateAgent } from "./lib/agentUpdate";
+import { notify, onNotificationClick } from "./lib/notify";
+import { checkPlace, placeLabel, placeOf, routineChat, scheduleReader, type Place } from "./lib/routinePlace";
 import { continuation } from "./lib/continuation";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
@@ -28,6 +31,7 @@ import { useApps } from "./lib/apps";
 import SettingsPanel, { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
 import { CopyIconButton, messageAction } from "./components/CopyButton";
 import Markdown from "./components/Markdown";
+import ImportChats from "./components/ImportChats";
 import LinkPreview from "./components/LinkPreview";
 import ChatPopover from "./components/ChatPopover";
 import SelectField from "./components/SelectField";
@@ -45,7 +49,9 @@ import { linkedFile, namedFile, type FileRef } from "./lib/fileRef";
 import { closeProjectShells } from "./lib/projectShell";
 import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
-import { contextWindowFor, fmtTokens } from "./lib/models";
+import { contextWindowFor } from "./lib/models";
+import { addCost, contextUse } from "./lib/context";
+import { ContextPercent, ContextRows } from "./components/ContextUse";
 import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
@@ -90,7 +96,7 @@ const workedFor = (ms: number) => {
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
 };
 
-function ToolSteps({ lines, live, start, end }: { lines: string[]; live: boolean; start?: number; end?: number }) {
+export function ToolSteps({ lines, live, start, end }: { lines: string[]; live: boolean; start?: number; end?: number }) {
   const [expanded, setExpanded] = useState(false);
   const [limit, setLimit] = useState(50);
   const box = useRef<HTMLDivElement>(null);
@@ -195,7 +201,7 @@ const undoRetry = (c: Conversation): Conversation => {
 const historyPageSize = 80;
 const firstPaintChars = 9000;
 
-function groupMessages(messages: Message[], streaming = false): RenderItem[] {
+export function groupMessages(messages: Message[], streaming = false): RenderItem[] {
   const items: RenderItem[] = [];
   let steps: string[] = [];
   let activity: Extract<RenderItem, { kind: "tools" }> | undefined;
@@ -280,7 +286,6 @@ import {
   readLimits,
   ToolAsk,
   answerAsk,
-  cliInstallTerminal,
   localAsk,
   forgetAllowed,
   localQuestion,
@@ -467,6 +472,7 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(() => storage.loadSettings());
   const [pendingSwitch, setPendingSwitch] = useState<{ chat: string; id: string; retry?: Message }>();
   const [showUsage, setShowUsage] = useState<"all" | "chat" | null>(null);
+  const [showImport, setShowImport] = useState(false);
   const [codexUsage, setCodexUsage] = useSavedUsage("codex");
   const [claudeUsage, setClaudeUsage] = useSavedUsage("claude");
   const [alterCodexUsage, setAlterCodexUsage] = useSavedUsage("codex-alter");
@@ -569,6 +575,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setActiveId(id);
     setView("chat");
   };
+  const openNotified = useRef(openChat);
+  openNotified.current = (id) => {
+    if (convsRef.current.some((c) => c.id === id)) openChat(id);
+  };
+  useEffect(() => onNotificationClick((id) => openNotified.current(id)), []);
   const newChatIn = (projectId: string | null, dir?: string) => {
     openChat(null);
     focusComposer();
@@ -628,6 +639,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const [changingTime, setChangingTime] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [updatingAgent, setUpdatingAgent] = useState(false);
   const work = useWorkPanels();
   const [sharing, setSharing] = useState<string>();
   const answered = useRef(new WeakSet<ToolAsk>());
@@ -1328,7 +1340,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     () => {}
   );
   const bridgeRounds = useRef(new Map<string, BridgeRound>());
-  const sendRef = useRef<(opts: { text: string; display?: string; retry?: boolean; quote?: string; historyOverride?: Message[]; targetConvId: string; title?: string; hidden?: boolean; woken?: WokenClaude; attachments?: Attachment[]; mode?: "ask" }) => unknown>(() => {});
+  const sendRef = useRef<(opts: { text: string; display?: string; retry?: boolean; quote?: string; historyOverride?: Message[]; targetConvId?: string; title?: string; hidden?: boolean; woken?: WokenClaude; attachments?: Attachment[]; mode?: "ask"; forceNew?: boolean; chatId?: string; place?: Place; routineId?: string; background?: boolean }) => unknown>(() => {});
   openSeededRef.current = (prompt: string, title?: string, connectionId?: string, model_?: string) => {
     const conns = (settings.connections ?? []).filter(c => !c.alterProfile);
     // Use the connection the extension picked (its support model); fall back to a
@@ -1485,7 +1497,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     for (const [id, draft] of Object.entries(all)) {
       const text = draft.editAt?.original.input ?? draft.input;
       const notes = (draft.editAt?.original ?? draft).attachments.filter(a => a.comment !== undefined);
-      if (!id.startsWith("new:") && !convsRef.current.some(c => c.id === id)) continue;
+      if (!id.startsWith("new:") && !convsRef.current.some(c => c.id === id) && !storage.unreadChats().has(id)) continue;
       if (text.trim()) saved[id] = text;
       if (notes.length) comments[id] = notes;
     }
@@ -1499,7 +1511,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useLayoutEffect(() => {
     try {
       const restored = JSON.parse(localStorage.getItem(draftsKey) ?? "{}");
-      const known = new Set([...conversations.map(c => c.id), "new:", ...projects.map(p => `new:${p.id}`)]);
+      const known = new Set([...conversations.map(c => c.id), ...storage.unreadChats().keys(), "new:", ...projects.map(p => `new:${p.id}`)]);
       const comments = JSON.parse(localStorage.getItem(commentsKey) ?? "{}");
       for (const id of new Set([...Object.keys(restored), ...Object.keys(comments)])) {
         const text = typeof restored[id] === "string" ? restored[id] : "";
@@ -1788,7 +1800,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   };
 
-  const addRoutineFromParsed = (p: Partial<Routine>): Routine => {
+  const addRoutineFromParsed = (p: Partial<Routine>, place: Place): Routine => {
     const conn = (settings.connections ?? []).find((c) => c.id === settings.activeConnectionId);
     const schedule = p.schedule as Schedule;
     const r: Routine = {
@@ -1799,6 +1811,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       schedule,
       connectionId: settings.activeConnectionId,
       model: settings.model || conn?.model,
+      ...place,
       lastRun: null,
       since: Date.now(),
       enabled: true,
@@ -1876,6 +1889,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     historyOverride?: Message[];
     targetConvId?: string; // internal: drain a queued message into this conversation
     routineId?: string;
+    place?: Place;
+    chatId?: string;
     background?: boolean;
     parentId?: string;
     later?: boolean;
@@ -1888,12 +1903,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const current = originalMode ? { ...selected, mode: originalMode } : opts?.onPeerReply ? { ...selected, mode: "chat" as const }
       : routine ? { ...selected, mode: routine.mode ?? "ask" as const }
       : opts?.mode && ["auto", "edits"].includes(selected.mode ?? "auto") ? { ...selected, mode: opts.mode } : selected;
-    const saved = current.connections?.find((c) => c.id === (wokeRun?.connection ?? routine?.connectionId));
+    const saved = current.connections?.find((c) => c.id === (wokeRun?.connection ?? (opts?.targetConvId ? undefined : routine?.connectionId)));
     const woken = opts?.woken;
     const wokenConn = woken && [current.connections?.find(c => c.id === current.activeConnectionId), ...(current.connections ?? [])].find(c =>
       c && isClaudeCodeUrl(c.baseUrl) && !!c.apiKey === woken.apiKey && (!!c.alterProfile && !c.apiKey) === woken.alterProfile);
     if (woken && !wokenConn) return claudeClose(woken.convId);
-    if (routine?.connectionId && !saved) {
+    if (routine?.connectionId && !opts?.targetConvId && !saved) {
       setError("This routine’s connection was removed. Choose another connection in Routines.");
       return;
     }
@@ -2014,16 +2029,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           openSettings("routines");
           return;
         }
-        if (slash && isCodexUrl(settings.baseUrl)) {
+        const reader = slash && isCodexUrl(settings.baseUrl) ? scheduleReader(settings.connections ?? [], settings.activeConnectionId) : undefined;
+        if (slash && isCodexUrl(settings.baseUrl) && !reader) {
           setError("Codex can run a routine but can’t read a schedule from a sentence. Add it in Settings, Routines.");
           return;
         }
         const note = (text: string | null) => activeId ? setConvInfo(activeId, text) : setInfo(text);
         checkingSchedule.current.add(draftKey);
-        note("Checking for a schedule…");
+        note(reader ? `${reader.name} is reading the schedule…` : "Checking for a schedule…");
         let parsed: Partial<Routine> | null = null;
         try {
-          parsed = await parseRoutine(desc);
+          parsed = await parseRoutine(desc, reader?.id);
         } catch (e) {
           if (slash) {
             const message = e instanceof Error ? e.message : String(e);
@@ -2036,9 +2052,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           note(null);
         }
         if (parsed?.schedule) {
-          const label = scheduleLabel({ schedule: parsed.schedule, everyMinutes: 60 } as Routine);
+          const place = placeOf({ ...chatContext(active ?? undefined, draftProjectId, activeProjectId, folder), worktree: active?.worktree }, projects);
+          const label = scheduleLabel({ schedule: parsed.schedule, everyMinutes: 60 } as Routine) + (placeLabel(place, projects) && ` in ${placeLabel(place, projects)}`);
           if (slash || (await confirmDialog(`Create routine “${parsed.name}”, ${label}?\n\n${parsed.prompt}\n\nCancel to send as a normal message.`, { confirmLabel: "Create routine" }))) {
-            addRoutineFromParsed(parsed);
+            addRoutineFromParsed(parsed, place);
             clearDraft();
             setInfo(`Routine created: ${parsed.name}, ${label}.`);
             return;
@@ -2103,17 +2120,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     setError(null);
     setInfo(null);
-    if (targetId === activeIdRef.current && !opts?.hidden) atBottomRef.current = true;
+    if (targetId === activeIdRef.current && !opts?.hidden && !opts?.background) atBottomRef.current = true;
     clearDraft();
 
     let convId = targetId;
     const parent = opts?.parentId ? conversations.find((c) => c.id === opts.parentId) : undefined;
     const useDraft = !targetId && !opts?.parentId && !opts?.routineId;
-    const context = chatContext(useDraft ? undefined : destination ?? parent ?? {}, draftProjectId, activeProjectId, folder);
+    const context = chatContext(useDraft ? undefined : destination ?? parent ?? opts?.place ?? {}, draftProjectId, activeProjectId, folder);
     const speed = useDraft ? draftSpeed : destination?.speed;
     const freshConv = !convId;
     if (!convId) {
-      convId = newId();
+      convId = opts?.chatId ?? newId();
       if (useDraft) work.forget(draftKey, convId);
       const conv: Conversation = {
         id: convId,
@@ -2508,7 +2525,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             updateConversation(convId!, (c) => ({ ...c, unread: true }));
             const conv = convsRef.current.find((c) => c.id === convId);
             if (!conv?.muted)
-              void invoke("notify", { title: conv?.title || "Alter", body: ask.questions ? "Has a question for you." : "Needs your permission to continue." }).catch(() => {});
+              void notify(conv?.title || "Alter", ask.questions ? "Has a question for you." : "Needs your permission to continue.", convId);
         };
         const writeDelta = (partial: string) => {
             partial = restoredText(partial);
@@ -2599,7 +2616,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           priorConv?.bridge?.room,
           recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers,
           () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); },
-          !!userMsg.woke, speed
+          !!userMsg.woke, speed,
+          !!opts?.background && !!opts.routineId
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
           localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
@@ -2607,7 +2625,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           ...c,
           claudeSessionId: userMsg.woke ? c.claudeSessionId : c.folder === context.folder ? sessionId ?? prior ?? undefined : undefined,
           claudeAlterProfile: alterProfile,
-          costUsd: costUsd != null ? (c.costUsd ?? 0) + costUsd : c.costUsd,
+          cost: addCost(c.cost, sessionId ?? prior, costUsd),
           lastTokens: tokens ?? c.lastTokens,
           messages: [
             ...c.messages.slice(0, -1),
@@ -2853,7 +2871,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             if (convId === activeIdRef.current && document.hasFocus()) return;
             updateConversation(convId!, (c) => ({ ...c, unread: true }));
             const conv = convsRef.current.find((c) => c.id === convId);
-            if (!conv?.muted) void invoke("notify", { title: conv?.title || "Alter", body: "Needs your permission to continue." }).catch(() => {});
+            if (!conv?.muted) void notify(conv?.title || "Alter", "Needs your permission to continue.", convId);
           });
         };
         const saveResults = (running?: typeof result.toolCalls[number]) => {
@@ -2893,7 +2911,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               if (convId === activeIdRef.current && document.hasFocus()) return;
               updateConversation(convId!, (c) => ({ ...c, unread: true }));
               const conv = convsRef.current.find((c) => c.id === convId);
-              if (!conv?.muted) void invoke("notify", { title: conv?.title || "Alter", body: "Has a question for you." }).catch(() => {});
+              if (!conv?.muted) void notify(conv?.title || "Alter", "Has a question for you.", convId);
             });
           } else if (tc.function.name === "run_command") {
             if (!args.cwd) args.cwd = chatFolder() || undefined;
@@ -3240,13 +3258,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (recovering.length) return;
     const picked: Scheduled[] = [];
     const turnedOff = (x: Scheduled) => !!x.resume && !mayResume(settings.resumeAfterLimit, !!x.resume.weekly);
-    const stale = scheduled.filter(x => x.resume && (turnedOff(x) || !validResume(x) || now - x.at > 24 * 60 * 60 * 1000));
+    const stale = scheduled.filter(x => x.resume && !storage.unreadChats().has(x.convId) && (turnedOff(x) || !validResume(x) || now - x.at > 24 * 60 * 60 * 1000));
     for (const item of stale) setConvInfo(item.convId, turnedOff(item) ? "Automatic retry cancelled because it is off in Settings." : now - item.at > 86400000
       ? "Automatic retry cancelled. More than a day has passed. Review the request before resending."
       : "Automatic retry cancelled because the chat changed. Review the request before resending.");
     if (stale.length) setScheduled(prev => prev.filter(x => !stale.includes(x)));
     for (const item of scheduled) {
       if (!item.resume && scheduled.some(x => x.convId === item.convId && x.resume && !stale.includes(x))) continue;
+      if (storage.unreadChats().has(item.convId)) continue;
       if (item.editDraft !== undefined || resumePaused(item) || item.at > now || firedRef.current.has(item.id) || stale.includes(item)) continue;
       if (streamingIds.includes(item.convId) || picked.some((x) => x.convId === item.convId)) continue;
       if (heldForConnection(item)) continue;
@@ -3520,7 +3539,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const kept = conversations.some((c) => [...c.messages, ...(c.queue ?? [])].some((m) => has(m.attachments))) ||
       has(editAt?.original.attachments) ||
       Object.values(draftsRef.current).some((d) => has(d.attachments) || has(d.editAt?.original.attachments));
-    if (!kept) void invoke("delete_attachments", { ids: [id] }).catch(() => {});
+    if (!kept && !storage.unreadChats().size) void invoke("delete_attachments", { ids: [id] }).catch(() => {});
   };
 
   const handlePaste = (e: React.ClipboardEvent) => {
@@ -3551,14 +3570,29 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const chatInUse = (id: string) => {
     const draft = draftsRef.current[id];
-    return id === activeId || !!abortsRef.current[id] || scheduled.some((x) => x.convId === id) ||
+    return id === activeId || !!abortsRef.current[id] || routines.some((r) => r.keepChat && r.chatId === id) || scheduled.some((x) => x.convId === id) ||
       !!(draft && (draft.input.trim() || draft.attachments.length || draft.quote || draft.editAt));
   };
   const chatInUseRef = useRef(chatInUse);
   chatInUseRef.current = chatInUse;
-  const runRoutine = (r: Routine, background = false) => {
-    setRoutines((prev) => prev.map((x) => (x.id === r.id ? { ...x, lastRun: Date.now() } : x)));
-    void send({ text: r.prompt, forceNew: true, title: `⏱ ${r.name}`, routineId: r.id, background });
+  const runRoutine = async (r: Routine, background = false) => {
+    const { problem, ...place } = await checkPlace(r, projects);
+    const kept = problem ? undefined : routineChat(r, place, convsRef.current, settings.connections ?? []);
+    if (kept && (abortsRef.current[kept.id] || recovering.includes(kept.id))) {
+      if (background) return;
+      setActiveId(kept.id);
+      setConvInfo(kept.id, "This chat is still working. Run the routine again when it finishes.");
+      return;
+    }
+    const chatId = kept?.id ?? newId();
+    setRoutines((prev) => prev.map((x) => (x.id === r.id ? { ...x, problem: problem || undefined, ...(problem ? {} : { lastRun: Date.now(), chatId: r.keepChat ? chatId : undefined }) } : x)));
+    if (problem) {
+      if (!background) setError(problem);
+      else if (r.problem !== problem) void notify(r.name, problem);
+      return;
+    }
+    if (kept && !background) setActiveId(kept.id);
+    void sendRef.current({ text: r.prompt, ...(kept ? { targetConvId: kept.id } : { forceNew: true, chatId, title: `⏱ ${r.name}`, place }), routineId: r.id, background });
   };
   runDueRoutines.current = async () => {
     if (recovering.length) return;
@@ -3567,7 +3601,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setConversations((prev) => keepRecentRuns(prev, (id) => chatInUseRef.current(id)));
     for (const r of routines) {
       const working = conversations.some((c) => c.routineId === r.id && abortsRef.current[c.id]);
-      if (due.includes(r.id) && r.enabled && !working && !routineProblem(settings.connections ?? [], r.connectionId || settings.activeConnectionId)) runRoutine(r, true);
+      if (due.includes(r.id) && r.enabled && !working && !routineProblem(settings.connections ?? [], r.connectionId || settings.activeConnectionId)) void runRoutine(r, true);
     }
   };
 
@@ -3597,7 +3631,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       for (const file of draft.editAt?.original.attachments ?? []) retained.add(file.id);
     }
     const imageIds = conversations.filter((c) => c.id === id).flatMap(imagesIn).filter((key) => !retained.has(key));
-    if (imageIds.length) void invoke("delete_attachments", { ids: imageIds }).catch(() => {});
+    if (imageIds.length && !storage.unreadChats().size) void invoke("delete_attachments", { ids: imageIds }).catch(() => {});
     setStreamingIds((ids) => ids.filter((x) => x !== id));
     setScheduled((prev) => prev.filter((x) => x.convId !== id));
     setConversations((prev) => prev.filter((c) => c.id !== id));
@@ -3628,7 +3662,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     (codex ? conn.alterProfile ? setAlterCodexUsage : setCodexUsage : conn.alterProfile ? setAlterClaudeUsage : setClaudeUsage)(reading);
   };
   const bannerText = (activeId && convErrors[activeId]) || error || "";
-  const bannerAction = !!activeId && !!offeredReset(bannerText, usageProvider?.reading) && !scheduled.some(x => x.convId === activeId && x.resume) || /claude update|or newer is required|update the claude/i.test(bannerText) ||
+  const bannerAction = !!activeId && !!offeredReset(bannerText, usageProvider?.reading) && !scheduled.some(x => x.convId === activeId && x.resume) || !!outdatedAgent(bannerText) ||
     (/out of credits \(HTTP 402\)/.test(bannerText) && !!topUpUrl(settings.baseUrl)) ||
     (!!usageProvider && !!usageConnection && bannerText === loginError(usageConnection.baseUrl));
   const lastAsked = active?.messages.filter(m => m.role === "user" && !m.hidden).pop();
@@ -3825,6 +3859,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ...(FAMILIES.includes(settings.model) ? [{ id: settings.model, label: `${settings.model[0].toUpperCase()}${settings.model.slice(1)}` }] : []),
   ];
   const claudeCodeActive = isClaudeCodeUrl(settings.baseUrl);
+  const contextNow = active ? contextUse(active, settings.model, claudeCodeActive, tokenEstimate) : null;
+  const contextShown = !!contextNow?.read && contextNow.pct != null;
   const [claudeSkills, setClaudeSkills] = useState<{ name: string; description: string; project?: boolean }[]>([]);
   const ownClaudeSkills = claudeSkills.filter((s) => !s.project);
   const apiSkills = !isLocalAgentUrl(settings.baseUrl) && !/generativelanguage\.googleapis\.com/i.test(settings.baseUrl) && ["auto", "edits", "ask"].includes(chatMode);
@@ -3926,7 +3962,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     try {
       const r = codex
         ? await codexChat("/compact", [], folder, id, runId, session, s.model, s.effort ?? null, codexMode(s.mode), ignore, ignore, controller.signal,
-          undefined, undefined, undefined, undefined, undefined, c.bridge?.room, undefined, undefined, false, alterProfile)
+          tid => updateConversation(id, x => ({ ...x, codexThreadId: tid })), undefined, undefined, undefined, undefined, c.bridge?.room, undefined, undefined, false, alterProfile)
         : await claudeCodeChat("/compact", [], folder, id, session, s.model, s.effort ?? null, claudeModes[s.mode ?? "auto"], ignore, ignore, controller.signal,
           sid => updateConversation(id, x => ({ ...x, claudeSessionId: sid })), undefined, undefined, undefined, conn?.apiKey, undefined, c.bridge?.room, undefined, undefined, runId, false, alterProfile, undefined, undefined, undefined, undefined, undefined, c.speed);
       const stopped = r.interrupted || controller.signal.aborted || interruptsRef.current[id];
@@ -4121,7 +4157,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const body = outcome === "limited" ? "Usage limit reached. Check the chat for resume options."
       : outcome === "failed" ? "The task stopped. Open the chat to see what happened."
       : `Finished${mins >= 1 ? ` after ${mins} min` : ""}. Ready for you.`;
-    void invoke("notify", { title: conv?.title || "Alter", body }).catch(() => {});
+    void notify(conv?.title || "Alter", body, cid);
   };
   useEffect(() => {
     const clear = () => {
@@ -4336,6 +4372,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "settings", label: "Open settings", section: "Actions", run: () => openSettings() },
     { id: "sidebar", label: view === "settings" ? "Back to workspace" : hideSidebar ? "Show sidebar" : "Hide sidebar", hint: IS_MAC ? "⌘\\" : "Ctrl+\\", section: "Actions", run: toggleSidebar },
     { id: "extension", label: "Browser extension", section: "Actions", run: () => openSettings("extension") },
+    { id: "import-chats", label: "Import Claude Code or Codex chats…", section: "Actions", run: () => setShowImport(true) },
     { id: "routines", label: "Open routines", section: "Actions", run: () => openSettings("routines") },
     { id: "skills", label: "Open skills", section: "Actions", run: () => openSettings("skills") },
     { id: "memory", label: "Open memory", section: "Actions", run: () => openSettings("memory") },
@@ -4652,6 +4689,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       {s}
                     </button>
                   ))}
+                  {!conversations.some(c => c.messages.length) && (
+                    <button onClick={() => setShowImport(true)} className="w-full px-3.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)] underline hover:text-[var(--txt)]">
+                      Import your Claude Code or Codex chats
+                    </button>
+                  )}
                 </div>
               ) : !checkingAccount && !available.length && (
                 <button
@@ -5076,12 +5118,25 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     cls="shrink-0 rounded-md border border-[var(--danger-bd)] px-2.5 py-1 text-[var(--danger)] hover:bg-[var(--danger-bg)]"
                   />
                 )}
-                {/claude update|or newer is required|update the claude/i.test((activeId && convErrors[activeId]) || error || "") && (
+                {outdatedAgent(bannerText) && (
                   <button
-                    onClick={() => void cliInstallTerminal("claude", true).then(() => setInfo("Updating Claude Code in Terminal. Send again when it finishes.")).catch((e) => setError(String(e)))}
-                    className="shrink-0 rounded-md border border-[var(--danger-bd)] px-2.5 py-1 text-[var(--danger)] hover:bg-[var(--danger-bg)]"
+                    disabled={updatingAgent}
+                    onClick={() => {
+                      const kind = outdatedAgent(bannerText)!;
+                      const chat = activeId;
+                      setUpdatingAgent(true);
+                      setInfo(`Updating ${agentName(kind)}. This can take a few minutes. Keep Alter open until it is done.`);
+                      void updateAgent(kind).then((done) => {
+                        if (done.ok) {
+                          if (chat) setConvError(chat, null);
+                          setError(null);
+                        }
+                        setInfo(done.ok ? `${done.text} Send your message again.` : done.failed ? `${done.text} You can also update it in Settings, Connections.` : done.text);
+                      }).finally(() => setUpdatingAgent(false));
+                    }}
+                    className="shrink-0 rounded-md border border-[var(--danger-bd)] px-2.5 py-1 text-[var(--danger)] hover:bg-[var(--danger-bg)] disabled:opacity-60"
                   >
-                    Update Claude Code
+                    {updatingAgent ? "Updating…" : `Update ${agentName(outdatedAgent(bannerText)!)}`}
                   </button>
                 )}
                 {/out of credits \(HTTP 402\)/.test((activeId && convErrors[activeId]) || error || "") && topUpUrl(settings.baseUrl) && (
@@ -5567,8 +5622,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     {setupNeeded}
                   </button>
                 ) : null}
-                {available.length > 0 && !checkingAccount && <ChatPopover label="Model and reasoning" text={composerModel} position="right" trigger={<>
+                {available.length > 0 && !checkingAccount && <ChatPopover label="Model and reasoning" text={contextShown ? `${composerModel}, ${contextNow!.pct}% of context used` : composerModel} position="right" trigger={<>
                   <span title={composerModel} className="max-w-[190px] truncate font-medium">{composerModel}</span>{speed && <span className="text-[var(--txt-faint)]">Fast</span>}
+                  {contextShown && <ContextPercent use={contextNow!} />}
                   <Chevron />
                 </>}>
                   {() => <div className="model-options">
@@ -5648,23 +5704,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <SpeedField codex={isCodexUrl(settings.baseUrl)} alterProfile={catalogProfile} model={settings.model} catalog={codexCatalog} value={speed} onChange={setSpeed} />
                 )}
                 </>}
-                {active && active.messages.length > 0 && (() => {
-                  const used = active.lastTokens || tokenEstimate;
-                  const window = contextWindowFor(active.model ?? settings.model, claudeCodeActive);
-                  const pct = window ? Math.min(100, Math.round((used / window) * 100)) : null;
-                  const hot = pct != null && pct >= 80;
-                  return (
-                    <div className="model-option border-t border-[var(--bd-soft)]"><span>Context</span><span
-                      className={`ml-1 min-w-0 pr-2 text-right text-xs tabular-nums ${hot ? "text-[var(--warn)]" : "text-[var(--txt-faint)]"}`}
-                      title={window ? `${used.toLocaleString()} of ${window.toLocaleString()} context tokens` : "Context tokens"}
-                    >
-                      {active.lastTokens ? "" : "~"}
-                      {fmtTokens(used)}
-                      {window && ` / ${fmtTokens(window)}`}
-                      {pct != null && ` (${pct}%)`}
-                    </span></div>
-                  );
-                })()}
+                {active && contextNow && active.messages.length > 0 && <ContextRows use={contextNow} cost={claudeCodeActive ? active.cost?.usd : undefined} />}
                   </div>}
                 </ChatPopover>}
                 <MicButton
@@ -5845,7 +5885,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           onRoutinesChange={setRoutines}
           onRunRoutine={(r) => {
             setView("chat");
-            runRoutine(r);
+            void runRoutine(r);
           }}
           parseRoutine={parseRoutine}
           onClose={closeSettings}
@@ -5899,6 +5939,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       {showUsage && (
         <UsageDialog providers={usageProviders} apiUsage={apiUsage} onClose={() => setShowUsage(null)} />
       )}
+      {showImport && <ImportChats settings={settings} chats={conversations} onClose={() => setShowImport(false)} onImport={(chats) => {
+        setConversations(prev => [...chats, ...prev]);
+        openChat(chats[0].id);
+      }} />}
       <LinkPreview />
       <ConfirmHost />
 

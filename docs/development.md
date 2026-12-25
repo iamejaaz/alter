@@ -18,6 +18,8 @@ A macOS desktop chat app built with Tauri 2: a Rust backend (`src-tauri/`) and a
 | `src-tauri/src/lib.rs` | Tauri commands (everything `invoke(...)` calls), the Claude Code and Codex process handling, chat file storage, tray, global shortcut, `setup` and the exit handler. Every new command must be added to `generate_handler!`. |
 | `src-tauri/src/bridge.rs` | The HTTP bridge on `127.0.0.1:8765` used by the extension, agent runs, `self_update`. Routes are listed in [bridge-and-extension.md](bridge-and-extension.md). |
 | `src-tauri/src/local_cli.rs` | Finds and signs in the `claude` and `codex` CLIs. |
+| `src-tauri/src/notices.rs` | Desktop notifications with their chat and sound, and what happens on a click. |
+| `src-tauri/src/cli_updates.rs` | Reads the installed and newest version of the `claude` and `codex` CLIs and updates them with the tool that installed them. |
 | `src-tauri/src/app_signin.rs` | Signs in to the apps in Settings, Connectors through the `claude` and `codex` CLIs. The page side is `src/lib/apps.ts`. |
 | `src-tauri/src/agent_browser.rs` | The browser agents drive: Playwright's Chromium on a debugging pipe, its own profile, closed after 2 idle minutes and on quit. |
 | `src-tauri/src/browser_link.rs` | Shares the agent browser's one pipe between Alter, the Browser pane and the Playwright connectors, over a local WebSocket that needs a key. |
@@ -52,7 +54,7 @@ The agent browser is started only when a chat's MCP config includes it (`needs_b
 
 | What | Where |
 | --- | --- |
-| Chats | One file per chat in `~/Library/Application Support/com.ejaaz.alter/chats/<id>.json`, plus `_order.json`. Written by `save_conversations` (only the chats that changed). |
+| Chats | One file per chat in `~/Library/Application Support/com.ejaaz.alter/chats/<id>.json`, plus `_order.json`. Read and written by `chat_store.rs`, only the chats that changed. While a turn runs, `<id>.tail.json` holds just the messages and fields that changed since the last full save. |
 | Settings, connections, projects, routines, skills, memories | WebKit local storage, keys starting with `alter.` (`alter.settings`, ...). |
 | Working folder | Each chat's own `folder`. It is the cwd for its tools, Claude Code and Codex, and the header chip shows it. `alter.folder` is only the default for the next new chat, and follows the last chat opened. |
 | Bridge token, update log, installed version, tracked processes | `bridge.token`, `update.log`, `installed-commit`, `children.txt` in the same app data folder. `instance.lock` and `sweep.lock` sit there too. |
@@ -135,6 +137,18 @@ Run `node scripts/ui-harness/reading.cjs` to measure the transcript at normal an
 Run `node scripts/ui-harness/link-preview.cjs` to check the GitHub card on links in WebKit at 720 × 560: placement, one request per link, plain text, Escape, scroll and keyboard focus.
 
 Run `node scripts/ui-harness/tables.cjs` to check scrolling during a streamed reply, keyboard navigation, return to latest and copying a table in WebKit and Chromium.
+
+Run `node scripts/ui-harness/routine-place.cjs` in WebKit to check routines that run in a project or folder, a removed project and a missing folder.
+
+Run `node scripts/ui-harness/agent-updates.cjs` in WebKit to check the versions of Claude Code and Codex in Settings, Connections: an update, a busy agent, a failed update and the offer in a chat.
+
+Run `node scripts/ui-harness/notification-click.cjs` to check that a clicked notification opens its chat, also from Settings, and the sound switch.
+
+Run `node scripts/ui-harness/context-cost.cjs` to check the context percentage beside the model name and the cost of a Claude Code chat over several replies. `total_cost_usd` is a running total for the session, also after a resume, so only the increase is added.
+
+Run `node scripts/ui-harness/start-and-save.cjs` to check the start: the last chat before the others, text typed while chats load, a chat file that cannot be read, a failed load, and what a crash during a turn leaves on disk.
+
+Run `node scripts/ui-harness/import-chats.cjs` to check importing Claude Code and Codex conversations. `session_import.rs` only reads their folders. An imported chat keeps its session as `fork:<id>` until the first reply, and Alter then starts Claude Code with `--fork-session` or Codex with `thread/fork`, so the original file is never written.
 
 Run `node scripts/ui-harness/runs.cjs` to check routine history, the link to the selected routine’s editor and the extension popup’s start time in Chromium.
 
@@ -273,6 +287,10 @@ Each of these comes from a bug that already happened.
 
 **Chats and storage**
 - Never save an empty chat list over real chats (a hot reload once did). Keep the "skip the first empty save" guard and the fallback to the legacy `conversations.json`.
+- `index.html` with `public/boot.js` and `public/boot.css` paints the frame before the app code loads. Keep inline `<style>` out of `index.html`: Tauri then adds a nonce to the style policy, and the browser stops allowing other inline styles.
+- `bootChats` gets the order and the newest open chat first (`chat_index`), shows it in `BootScreen`, then reads the rest in batches of about 4 MB (`load_chats`). `App` mounts only when every chat was read, so nothing can save a partial list. `BootScreen` only writes the typed text to `alter.drafts`.
+- A chat file that cannot be read is listed in a notice. Its file stays as it is and its place in `_order.json` is kept (`withUnread`).
+- A tail is used only when its `rev` and message count match the full file, so a crash between two writes cannot mix two versions. A turn end writes the full file and removes the tail. The first session on the old `conversations.json` writes full files only.
 - Write files atomically (write `.tmp`, then rename), as `save_conversations` does.
 - Don't put large data in local storage; it caps at about 5 MB.
 
