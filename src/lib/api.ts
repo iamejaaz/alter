@@ -403,7 +403,7 @@ const shapeOf = (line: string) => line.trim().replace(/\w+/g, word => /\d/.test(
 const untimed = (line: string) => line.trim().replace(/^\W*(?:\d{4}-\d\d-\d\d(?:T[\d:.,]+Z?)?\s+)?(?:\d{1,2}:\d\d?[\d:.,]*Z?\s+)?/, "");
 
 export function searchChat(messages: Message[], query: string): string {
-  const terms = [...new Set(`${query} ${query.replace(/([a-z\d])([A-Z])/g, "$1 $2")} ${query.replace(/(?<=\p{L})[_-]+(?=\p{L})|[._-]+(?![\p{L}\p{N}])/gu, " ")}`.toLowerCase().match(/[\p{L}\p{M}\p{N}_.-]{2,}/gu)?.flatMap(term => [...term.matchAll(/(?=([\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]{2}))/gu)].map(pair => pair[1]).concat(term)))];
+  const terms = [...new Set(`${query} ${query.replace(/([a-z\d])([A-Z])/g, "$1 $2")} ${query.replace(/(?<=\p{L})[_-]+(?=\p{L})|(?<![\p{L}\p{N}])[._-]+|[._-]+(?![\p{L}\p{N}])/gu, " ")}`.toLowerCase().match(/[\p{L}\p{M}\p{N}_.-]{2,}/gu)?.flatMap(term => [...term.matchAll(/(?=([\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]{2}))/gu)].map(pair => pair[1]).concat(term)))];
   const asked = messages.map(m => m.role).lastIndexOf("user");
   const lines = messages.flatMap((m, step) => {
     if (step === asked || m.summary || m.peer || m.sentTo || m.peerPrompt || m.hidden) return [];
