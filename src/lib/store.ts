@@ -37,6 +37,7 @@ export interface Message {
   undo?: string;
   skillText?: string;
   mode?: "ask";
+  autoFixPr?: string;
   tool_calls?: ToolCall[];
   tool_call_id?: string;
   toolResults?: { id: string; name: string; output: string }[];

@@ -1414,7 +1414,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                       desc={
                         <>
                           Lets chats on this connection use your own Chrome, Brave or Edge through Claude’s browser extension, signed in as you. Claude can then read and act on your sites, such as mail or a bank.
-                          <span className="mt-1 block">In Auto it can do this without asking you. In Ask first and Accept edits it asks before every step. Routines, side questions, Plan and Chat only never use it.</span>
+                          <span className="mt-1 block">In Auto it can do this without asking you. In Ask first and Accept edits it asks before every step. Routines, auto-fix turns, side questions, Plan and Chat only never use it.</span>
                           <button onClick={() => void invoke("open_external", { url: "https://code.claude.com/docs/en/chrome" })} className="mt-1 text-[var(--txt)] underline">Set up Claude’s extension</button>
                         </>
                       }

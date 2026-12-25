@@ -40,6 +40,11 @@ const assert = require("node:assert/strict");
         Object.assign(window.__HARNESS_CHATS__[0], { connectionId: "conn-cc", model: "claude-code", mode: "auto" });
         const last = window.__HARNESS_CHATS__.find(c => c.title === "Weekly report draft");
         Object.assign(last, { connectionId: "conn-cc", model: "claude-code", mode: "auto", routineId: "r1", titled: true });
+        const cut = sessionStorage.getItem("cut");
+        if (cut) Object.assign(window.__HARNESS_CHATS__[0], {
+          messages: [{ role: "user", content: "Fix the review", autoFixPr: cut === "fix" ? "sample/app#17" : undefined }, { role: "assistant", content: "Looking" }],
+          activeRun: { id: "old", start: 0, mode: "auto", retry: false, connection: "conn-cc", model: "claude-code", folder: window.__HARNESS_CHATS__[0].folder },
+        });
         const CHATS =`).replace("log.push(cmd);", `
         log.push(cmd);
         if (cmd === "claude_code") {
@@ -54,6 +59,7 @@ const assert = require("node:assert/strict");
           send({ index: window.askBrowser ? 2 : 1, message: JSON.stringify({ type: "result", subtype: "success", result: "Done.", session_id: "s1" }) });
           return null;
         }
+        if (cmd === "local_runs" && sessionStorage.getItem("cut")) return [{ convId: window.__HARNESS_CHATS__[0].id, runId: "old", provider: "claude", status: "interrupted", canAttach: false, alterProfile: false, startedAt: Date.now() }];
         if (cmd === "agent_reply") { window.answers.push(args); window.answered?.(); return null; }
       `);
       await route.fulfill({ response, body });
@@ -118,6 +124,15 @@ const assert = require("node:assert/strict");
     await button("Deny").click();
     await page.waitForFunction(() => window.answers.length === 1);
     assert.match(JSON.stringify(await page.evaluate(() => window.answers[0])), /deny/);
+
+    for (const [cut, own] of [["own", true], ["fix", false]]) {
+      await page.evaluate(kind => sessionStorage.setItem("cut", kind), cut);
+      await page.reload();
+      await page.waitForFunction(() => window.turns?.length);
+      assert.equal((await turns())[0].ownBrowser, own, `Work of kind ${cut} that goes on after a restart`);
+    }
+    await page.evaluate(() => sessionStorage.removeItem("cut"));
+    await page.reload();
 
     await connection("conn-cc");
     await toggle.click();
