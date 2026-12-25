@@ -3701,9 +3701,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           text += r.content;
           if (r.finishReason !== "length" || !r.content) break;
         }
-      } catch (e) {
-        if (!text && !tooLong.test(String(e)) && isRetryable(String(e))) throw e;
-      }
+      } catch {}
       if (text.trim()) return text.trim();
     }
     const transcript = transcriptOf(withoutTaskState(conv.messages), isCodexUrl(conn.baseUrl) ? 16000 : 60000, true);
