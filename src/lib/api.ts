@@ -308,7 +308,7 @@ export const splitFacts = (summary: string) => {
   const title = summary.match(/^#{1,6}(?=[^#\n].*exact facts)/im);
   const level = (title ?? prose.match(/^#+(?= )/gm)?.slice(-1))?.[0].length ?? 2;
   const parts = rest.map(part => part.split(new RegExp(`^(?=#{1,${title ? level : (part.match(/^\s*(#+) /)?.[1].length ?? level + 1) - 1}} )`, "m")));
-  return { prose: [prose, ...parts.flatMap(([, ...sections]) => sections)].join("").trim(),
+  return { prose: [prose, ...parts.flatMap(([, ...sections]) => sections)].join("").trim() || summary.trim(),
     facts: parts.flatMap(([list]) => list.split("\n")).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(fact => fact && !noFacts.test(fact)) };
 };
 
