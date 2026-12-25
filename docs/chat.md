@@ -246,7 +246,7 @@ If the provider says the context is too long, Alter learns the smaller size for 
 
 ## Sidebar groups
 
-The project filter sits at the top of the sidebar. Pinned chats and routines appear above projects. Routines stay folded to one line and open when a run needs input or has a new result. Click **Routines** to open or fold them yourself. Chats and projects are ordered by your latest message in them. Long chat titles stay on one line and end with an ellipsis, even when selected. Hover over a shortened title to read it in full. Click a folder to collapse or expand its chats. A dot on a collapsed group means a chat is running, and a number shows how many chats have new replies. Search shows matching chats across collapsed groups.
+The project filter sits at the top of the sidebar. Pinned chats and routines appear above projects. Routines stay folded to one line and open when a run needs input or has a new result. Click **Routines** to open or fold them yourself. Chats and projects are ordered by your latest message in them. Drag a pinned chat to put pinned chats in your own order, or press `⌥⇧↑` and `⌥⇧↓` (`Alt+Shift` on Windows and Linux) on it. A chat you pin later goes on top. Long chat titles stay on one line and end with an ellipsis, even when selected. Hover over a shortened title to read it in full. Click a folder to collapse or expand its chats. A dot on a collapsed group means a chat is running, and a number shows how many chats have new replies. Search shows matching chats across collapsed groups.
 
 ## Memory
 
