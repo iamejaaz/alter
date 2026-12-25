@@ -387,7 +387,7 @@ export const estimateTokens = (messages: Message[]) => {
 
 const staleNote = "These lines are in step order, and the oldest ones may be out of date: a later step can change a value in other words. Before you give a value as the current one, search once more with other words for a later change of it (moved, instead, now, new, set to). If you did not find out, say which step the value is from and that it may have changed.";
 
-const shapeOf = (line: string) => line.trim().replace(/\w*\d\w*/g, "0");
+const shapeOf = (line: string) => line.trim().replace(/\w+/g, word => /\d/.test(word) ? "0" : word);
 
 const untimed = (line: string) => line.trim().replace(/^\W*(?:\d{4}-\d\d-\d\d(?:T[\d:.,]+Z?)?\s+)?(?:\d{1,2}:\d\d?[\d:.,]*Z?\s+)?/, "");
 
