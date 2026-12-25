@@ -336,7 +336,9 @@ import {
 
 import { useBranchPr, usePrMonitor } from "./components/PrChips";
 import ConfirmHost from "./components/ConfirmHost";
-import ProviderSwitch, { attachedText, localSession } from "./components/ProviderSwitch";
+import ProviderSwitch, { attachedText } from "./components/ProviderSwitch";
+import SideAnswers from "./components/SideAnswers";
+import { forkSession, localSession, sideOf, SIDE_NOTE, SIDE_RULES } from "./lib/forkChat";
 import UsageDialog from "./components/UsageDialog";
 
 function RunCheck({ convId, runId, phase }: { convId: string; runId: string; phase: string }) {
@@ -766,7 +768,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     const busy = (c: Conversation) => streamingIds.includes(c.id) || !!asks[c.id]?.length;
     const settled = new Set(conversations.filter(c => archiving.current.has(c.id) && !busy(c)).map(c => c.id));
-    const woken = (c: Conversation) => c.archived && (c.unread || busy(c));
+    const woken = (c: Conversation) => c.archived && !(c.side && !c.side.closed) && (c.unread || busy(c));
     if (!settled.size && !conversations.some(woken)) return;
     settled.forEach(id => archiving.current.delete(id));
     setConversations(prev => prev.map(c => settled.has(c.id) ? { ...c, archived: true, unread: false, snoozedUntil: undefined }
@@ -1765,13 +1767,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     routineId?: string;
     background?: boolean;
     parentId?: string;
+    seed?: Partial<Conversation>;
   }) => {
     const routine = opts?.routineId ? routines.find((r) => r.id === opts.routineId) : undefined;
     const selected = settingsFor(opts?.targetConvId ?? opts?.parentId ?? (opts?.forceNew ? undefined : activeId ?? undefined));
     const attached = opts?.reattach && convsRef.current.find(c => c.id === opts.targetConvId);
     const originalMode = attached && attached.activeRun?.mode;
+    const side = !!(opts?.seed ?? convsRef.current.find(c => c.id === (opts?.targetConvId ?? (opts?.forceNew ? undefined : activeId))))?.side;
     const wokeRun = attached && attached.activeRun && attached.messages[attached.activeRun.start]?.woke ? attached.activeRun : undefined;
-    const current = originalMode ? { ...selected, mode: originalMode } : opts?.onPeerReply ? { ...selected, mode: "chat" as const }
+    const current = originalMode ? { ...selected, mode: originalMode } : side && selected.mode !== "chat" ? { ...selected, mode: selected.mode === "ask" && !isLocalAgentUrl(selected.baseUrl) ? "chat" as const : "plan" as const } : opts?.onPeerReply ? { ...selected, mode: "chat" as const }
       : routine ? { ...selected, mode: routine.mode ?? "ask" as const }
       : opts?.mode && (selected.mode ?? "auto") === "auto" ? { ...selected, mode: opts.mode } : selected;
     const saved = current.connections?.find((c) => c.id === (wokeRun?.connection ?? routine?.connectionId));
@@ -1894,6 +1898,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       });
     }
 
+    if (opts?.text === undefined && /^\/btw(\s|$)/i.test(typed)) {
+      const question = typed.slice(4).trim();
+      if (!active?.messages.length || active.peer) return setError("Use /btw inside a chat that has messages.");
+      if (!question) return setError("Write your question after /btw.");
+      clearDraft();
+      const { seed, messages } = sideOf(convsRef.current.find(c => c.id === active.id) ?? active);
+      return send({ text: SIDE_NOTE + question, display: question, quote: q ?? undefined, attachments: atts, forceNew: true,
+        title: question.slice(0, 40), background: true, parentId: active.id, historyOverride: messages, seed });
+    }
+
     // Create a routine from natural language: an explicit "/routine …", or a
     // schedule-shaped message (confirmed before it turns into a routine).
     if (!skill && !opts?.text && !atts.length) {
@@ -2010,7 +2024,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         effort: settings.effort,
         ...context,
         routineId: opts?.routineId,
-        parentId: opts?.parentId,
+        parentId: opts?.seed ? undefined : opts?.parentId,
+        ...opts?.seed,
       };
       setConversations((prev) => [conv, ...prev]);
       if (!opts?.background) setActiveId(convId);
@@ -2054,6 +2069,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       ...c,
       handoffDone: redoHandoff ? undefined : c.handoffDone,
       ...(cut !== null || opts?.redo ? { claudeSessionId: undefined, codexThreadId: undefined } : {}),
+      fork: undefined,
       title: c.messages.length === 0 && !c.titled ? opts?.title ?? titleText.slice(0, 40) : c.title,
       replaced: opts?.redo && destination ? beforeRetry(destination, priorMessages.length) : redo ? c.replaced : undefined,
       activeRun: restore || {
@@ -2084,7 +2100,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const proj = projects.find((p) => p.id === context.projectId);
     const projectInstructions = proj?.instructions?.trim();
     const systemContent =
-      buildSystemPrompt(memories, mode, skills, ownClaudeSkills, ownClaudeSkills.some((s) => s.name === "frappe-debugging"), canAct) +
+      buildSystemPrompt(memories, mode, skills, ownClaudeSkills, ownClaudeSkills.some((s) => s.name === "frappe-debugging"), canAct, side ? SIDE_RULES : undefined) +
       (projectInstructions
         ? `\n\nProject "${proj!.name}" instructions (treat as authoritative):\n${projectInstructions}`
         : "") +
@@ -2187,7 +2203,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const rules = workDir && !isLocalAgentUrl(settings.baseUrl)
       ? await invoke<string>("project_rules", { cwd: workDir }).catch(() => "") : "";
     const priorConv = conversations.find((c) => c.id === convId);
-    if (workDir && !opts?.reattach && (canAct || isLocalAgentUrl(settings.baseUrl)) &&
+    if (workDir && !side && !opts?.reattach && (canAct || isLocalAgentUrl(settings.baseUrl)) &&
         checkpoints.on(workDir, !!destination?.worktree) && !controller.signal.aborted) {
       try {
         checkpointId = await invoke<string>("checkpoint_start", { cwd: workDir });
@@ -2327,7 +2343,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         runningProviders.current[convId!] = { id: runId, codex: onCodex };
         progress("Thinking");
         const here = conversations.find((c) => c.id === convId);
-        const prior = cut !== null || opts?.redo ? null : localSession(here, onCodex, alterProfile);
+        const own = cut !== null || opts?.redo ? null : localSession(here, onCodex, alterProfile);
+        const forked = own || cut !== null || opts?.redo ? null : forkSession(opts?.seed?.fork ?? here?.fork, convsRef.current, context.folder, onCodex, alterProfile);
+        const prior = own ?? forked;
         // Teach-once: inject Alter's remembered facts into a new Claude Code session,
         // so what you told Alter applies here too (Claude Code already loads its own
         // CLAUDE.md + memory automatically).
@@ -2366,10 +2384,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const onAsk = (ask: ToolAsk | null, cancelledId?: string) => {
             lastProgress.current.set(convId!, Date.now());
             if (!ask) return setAsks((a) => ({ ...a, [convId!]: (a[convId!] ?? []).filter((x) => x.id !== cancelledId) }));
-            if (settings.mode === "chat" && !ask.questions) {
+            if (side || (settings.mode === "chat" && !ask.questions)) {
               void answerAsk(convId!, ask, {
                 behavior: "deny",
-                message: "Alter is in Chat only mode, so this is switched off. Tell the user to pick Ask first or Auto to allow it.",
+                message: side ? "A side question can only read. Answer from what you already know." : "Alter is in Chat only mode, so this is switched off. Tell the user to pick Ask first or Auto to allow it.",
               });
               return;
             }
@@ -2422,7 +2440,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             prior,
             settings.model,
             settings.effort ?? null,
-            opts?.onPeerReply ? "reply" : settings.mode ?? "auto",
+            opts?.onPeerReply ? "reply" : side && settings.mode === "plan" ? "side" : settings.mode ?? "auto",
             writeDelta,
             writeStep,
             controller.signal,
@@ -2432,7 +2450,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             recordTasks,
             progress,
             priorConv?.bridge?.room,
-            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles, writeDetail
+            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles, writeDetail, !!forked
           );
           const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex", stopped: r.interrupted || halted() || undefined,
             localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
@@ -2457,7 +2475,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           settings.model,
           settings.effort ?? null,
           // Map Alter's mode to Claude Code's permission mode.
-          claudeModes[settings.mode ?? "auto"],
+          side && settings.mode === "plan" ? "side" : claudeModes[settings.mode ?? "auto"],
           writeDelta,
           writeStep,
           controller.signal,
@@ -2471,7 +2489,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           priorConv?.bridge?.room,
           recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers,
           () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); },
-          !!userMsg.woke, writeDetail
+          !!userMsg.woke, writeDetail, !!forked
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
           localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
@@ -2760,7 +2778,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const sig = `${tc.function.name}:${JSON.stringify(args)}`;
           if (tc.function.name === "ask_user") {
             const opts = Array.isArray(args.options) ? (args.options as unknown[]).map(String).filter(Boolean) : [];
-            output = unattended ? "No one is here to answer. Use your best judgment and say what you assumed." : await localQuestion(String(args.question ?? ""), opts, (ask) => {
+            output = unattended ? "No one is here to answer. Use your best judgment and say what you assumed." : side ? "A side question cannot ask back. Answer from what you know." : await localQuestion(String(args.question ?? ""), opts, (ask) => {
               setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
               if (convId === activeIdRef.current && document.hasFocus()) return;
               updateConversation(convId!, (c) => ({ ...c, unread: true }));
@@ -3845,6 +3863,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       run: () => active ? deleteActive() : setInfo("Nothing to delete yet."),
     },
     { cmd: "/bridge", desc: "Start two chats with Codex leading and Claude reviewing", run: () => setInput("/bridge ") },
+    { cmd: "/btw", desc: "Ask a side question while the task keeps running", run: () => setInput("/btw ") },
     { cmd: "/handoff", desc: "Hand a task to a background chat (task only)", run: () => setInput("/handoff ") },
     { cmd: "/handoff-full", desc: "Hand a task to a background chat with this conversation", run: () => setInput("/handoff-full ") },
     { cmd: "/usage", desc: "See limits and reset times for this connection", run: () => setShowUsage("chat") },
@@ -3915,6 +3934,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setTimeout(() => composerRef.current?.focus(), 0);
   };
 
+  const origin = active && conversations.find(c => c.id === (active.parentId ?? active.side?.of));
+  const sides = active ? conversations.filter(c => c.side?.of === active.id && !c.side.closed) : [];
+  const closeSide = (id: string) => {
+    if (streamingIds.includes(id)) stopChat(id);
+    updateConversation(id, c => ({ ...c, side: c.side && { ...c.side, closed: true } }));
+  };
+
   const peerQuery = (text: string) => text.startsWith("@") && !text.includes("\n");
   const recall = usePromptRecall(draftKey, active?.messages ?? noMessages);
   const recalled = recall.shows(input);
@@ -3958,8 +3984,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const convsRef = useRef(conversations);
   convsRef.current = conversations;
   const finishedTurn = (cid: string, ms: number, outcome: TurnOutcome) => {
-    const viewing = cid === activeIdRef.current && document.hasFocus();
-    updateConversation(cid, (c) => ({ ...c, lastAt: Date.now(), unread: viewing ? c.unread : true }));
+    const side = convsRef.current.find(c => c.id === cid && !c.side?.closed)?.side;
+    const viewing = (cid === activeIdRef.current || side?.of === activeIdRef.current) && document.hasFocus();
+    if (side && !viewing) updateConversation(side.of, c => ({ ...c, unread: true }));
+    updateConversation(cid, (c) => ({ ...c, lastAt: Date.now(), unread: viewing || side ? c.unread : true }));
     const conv = convsRef.current.find((c) => c.id === cid);
     const run = routines.find((r) => r.id === conv?.routineId);
     if (viewing || conv?.muted || (run ? run.schedule?.kind === "interval" && outcome === "finished" : ms < 20000)) return;
@@ -5116,12 +5144,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 </div>
               );
             })()}
-            {active?.parentId && conversations.some((c) => c.id === active.parentId) && (
+            {sides.length > 0 && <SideAnswers chats={sides} running={streamingIds} step={id => jobs[id]?.step}
+              onOpen={id => { updateConversation(id, c => ({ ...c, archived: undefined, side: c.side && { ...c.side, closed: true } })); openChat(id); }}
+              onAdd={text => { setQuote(quote ? `${quote}\n\n${text}` : text); composerRef.current?.focus(); }}
+              onClose={closeSide}
+              onStop={stopChat}
+              onRetry={(chat, at) => {
+                const m = chat.messages[at];
+                void send({ text: m.prompt ?? m.content, display: m.prompt && m.content, retry: true, quote: m.quote, attachments: m.attachments, targetConvId: chat.id, historyOverride: chat.messages.slice(0, at) });
+              }} />}
+            {origin && (
               <button
-                onClick={() => openChat(active.parentId!)}
+                onClick={() => openChat(origin.id)}
                 className="mb-2 flex w-fit items-center gap-1.5 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-1 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)]"
               >
-                Handed off from {conversations.find((c) => c.id === active.parentId)?.title}
+                {active?.parentId ? "Handed off from" : "Side question in"} {origin.title}
               </button>
             )}
             {active?.bridge && partner && (
@@ -5410,7 +5447,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     />
                   </>}
                 </ChatPopover>
-                <SelectField variant="composer" className="max-w-[220px] shrink-0"
+                {active?.side && settings.mode !== "chat" ? <span className="px-2 text-[var(--txt-dim)]" title="A side question can only read. Fork it to continue with your usual mode.">Read only</span>
+                : <SelectField variant="composer" className="max-w-[220px] shrink-0"
                   value={settings.mode ?? "auto"}
                   onChange={(v) => applyMode(v as NonNullable<Settings["mode"]>)}
                   options={[
@@ -5421,7 +5459,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   ]}
                   note="Applies to all chats"
                   title="How Alter uses tools / permissions"
-                />
+                />}
 
                 <div className="flex-1" />
 

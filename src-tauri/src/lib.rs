@@ -2341,11 +2341,12 @@ async fn codex_chat<R: tauri::Runtime>(
     identity: Option<String>,
     mcp: Option<serde_json::Value>,
     alter_profile: Option<bool>,
+    fork: Option<bool>,
     on_chunk: tauri::ipc::Channel<String>,
 ) -> Result<bool, String> {
     let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "codex", alter_profile.unwrap_or(false), on_chunk)?;
     let on_chunk = run.clone();
-    run.execute(run_codex(app, prompt, cwd, conv_id, run_id, session_id, model, effort, permission_mode, images, identity, mcp, alter_profile, on_chunk)).await
+    run.execute(run_codex(app, prompt, cwd, conv_id, run_id, session_id, model, effort, permission_mode, images, identity, mcp, alter_profile, fork.unwrap_or(false), on_chunk)).await
 }
 
 async fn run_codex<R: tauri::Runtime>(
@@ -2362,6 +2363,7 @@ async fn run_codex<R: tauri::Runtime>(
     identity: Option<String>,
     mcp: Option<serde_json::Value>,
     alter_profile: Option<bool>,
+    fork: bool,
     on_chunk: std::sync::Arc<local_runs::Run>,
 ) -> Result<bool, String> {
     let _awake = awake::job();
@@ -2427,7 +2429,7 @@ async fn run_codex<R: tauri::Runtime>(
     let key = format!("{:?}", (&dir, policy, sandbox, &model, effort, &identity, &mcp, alter_profile, &token, setup, signins));
     let slot = procs.slot(&conv_id).await;
     let mut guard = slot.lock().await;
-    let reuse = guard.as_mut().is_some_and(|p| {
+    let reuse = !fork && guard.as_mut().is_some_and(|p| {
         matches!(p.child.try_wait(), Ok(None))
             && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
             && p.codex.as_ref().is_some_and(|codex| codex.key == key && !codex.continued_elsewhere())
@@ -2513,7 +2515,7 @@ async fn run_codex<R: tauri::Runtime>(
             }
             let opened = if let Some(sid) = session_id.as_deref().filter(|s| !s.is_empty()) {
                 thread["threadId"] = serde_json::Value::String(sid.to_string());
-                codex_send(&mut stdin, serde_json::json!({ "id": 2, "method": "thread/resume", "params": thread })).await?;
+                codex_send(&mut stdin, serde_json::json!({ "id": 2, "method": if fork { "thread/fork" } else { "thread/resume" }, "params": thread })).await?;
                 codex_result(&mut lines, 2, &stop).await
                     .map_err(|e| format!("Could not resume this Codex chat. Retry, or use /compact to start from a summary. {e}"))?
             } else {
@@ -2521,7 +2523,7 @@ async fn run_codex<R: tauri::Runtime>(
                 codex_result(&mut lines, 3, &stop).await?
             };
             if auto_reply && opened["activePermissionProfile"]["id"] != CODEX_REPLY_PROFILE {
-                return Err("The installed Codex cannot limit an auto reply to the chat's folder. Update Codex to use auto reply.".into());
+                return Err("The installed Codex cannot limit this reply to the chat's folder. Update Codex and try again.".into());
             }
             codex.history = opened["thread"]["path"].as_str().map(Into::into);
             opened["thread"]["id"].as_str().ok_or("Codex didn't open a session.")?.to_string()
@@ -3699,11 +3701,12 @@ async fn claude_code<R: tauri::Runtime>(
     mcp: Option<serde_json::Value>,
     api_key: Option<String>,
     alter_profile: Option<bool>,
+    fork: Option<bool>,
     on_chunk: tauri::ipc::Channel<String>,
 ) -> Result<bool, String> {
     let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "claude", alter_profile.unwrap_or(false), on_chunk)?;
     let on_chunk = run.clone();
-    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or(false), on_chunk)).await
+    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or(false), fork.unwrap_or(false), on_chunk)).await
 }
 
 const CLAUDE_THINKING: &str = r#"{"type":"control_request","request_id":"alter-thinking","request":{"subtype":"set_max_thinking_tokens","max_thinking_tokens":null,"thinking_display":"summarized"}}"#;
@@ -3723,6 +3726,7 @@ async fn run_claude<R: tauri::Runtime>(
     mcp: Option<serde_json::Value>,
     api_key: Option<String>,
     alter_profile: bool,
+    fork: bool,
     on_chunk: std::sync::Arc<local_runs::Run>,
 ) -> Result<bool, String> {
     let _awake = awake::job();
@@ -3767,7 +3771,7 @@ async fn run_claude<R: tauri::Runtime>(
     let reuse = match guard.as_mut() {
         Some(p) => {
             let alive = matches!(p.child.try_wait(), Ok(None));
-            alive && (prompt != "/compact" || !p.woke()) && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
+            !fork && alive && (prompt != "/compact" || !p.woke()) && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
                 && p.model == model && p.cwd == cwd && p.effort == effort && p.perm == perm && p.mcp == mcp_key && p.api_key == api_key && p.alter_profile == alter_profile
                 && p.signins == signins
                 && !(p.untrusted && trusted_now(&cwd))
@@ -3836,6 +3840,9 @@ async fn run_claude<R: tauri::Runtime>(
         // Resume prior context when respawning (model switch / returning to a chat).
         if let Some(sid) = session_id.as_ref().filter(|s| !s.is_empty()) {
             cmd.arg("--resume").arg(sid);
+            if fork {
+                cmd.arg("--fork-session");
+            }
         }
         if !cwd.is_empty() {
             cmd.current_dir(&cwd);
@@ -3866,7 +3873,7 @@ async fn run_claude<R: tauri::Runtime>(
         *guard = Some(ClaudeProc {
             pid: child.id(),
             _previews: previews::Root::new(&conv_id, child.id(), &cwd),
-            session_id: session_id.clone(),
+            session_id: session_id.clone().filter(|_| !fork),
             model: model.clone(),
             cwd: cwd.clone(),
             effort: effort.clone(),

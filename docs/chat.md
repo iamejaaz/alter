@@ -107,6 +107,19 @@ Questions and replies use the same text size and line spacing. Headings have ext
 
 Select text in an answer to start a side chat. The reply preview fits on one line. Hover over it to read the full quote, or select **×** to remove it. If you remove the quote and leave the side chat empty, it disappears from the sidebar. A draft with a quote, text or files stays available while Alter is open.
 
+## Side questions
+
+Type `/btw` and a question to ask something about this chat without disturbing it. The answer appears in a card above the message box, also while a task runs. The task keeps running and its conversation does not change.
+
+- The answer knows the whole chat. Claude Code and Codex get a copy of the session as it is at that moment. Other connections get the messages.
+- A side question can only read. Claude Code can read and search files in the chat's folder. Codex can read the chat's folder, except on Windows and in the home folder. On an API connection it can also search the web in Auto, and has no tools in Ask first. In Chat only it uses no tools. It never asks for permission.
+- **Add to chat** puts the answer in the message box as a quote. Nothing is sent until you send it.
+- **Open** turns it into its own chat in the sidebar, where you can ask more. It stays read only.
+- **×** closes the card and stops an answer that is still being written. The question and answer stay under **Archived**.
+- If it fails, **Try again** asks once more with the messages of the chat.
+
+Each side question is a separate request and counts towards your usage.
+
 ## Interrupt and queue
 
 - **Enter** or **Send** sends text directly to a running Claude Code or Codex chat without stopping its work. You can send several messages in a row: each one reaches the agent in order during the same task, as soon as it has read the one before. A foreground command may need to finish before the model responds. If delivery is unconfirmed, check the reply before resending. **Edit** moves the text back to the message box. Alter does not repeat it automatically.

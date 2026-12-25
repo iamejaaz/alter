@@ -31,6 +31,10 @@ const chatIdentity = () => {
 };
 async function localContext(mode: string | null, room: string | undefined, role: "codex" | "claude") {
   if (mode === "chat" || mode === "reply") return { identity: ALTER_IDENTITY + " Answer from this conversation only. Do not use tools or inspect the workspace.", mcp: null };
+  if (mode === "side") return {
+    identity: ALTER_IDENTITY + " You are answering a side question. Read only and make no changes.",
+    mcp: null, permissionMode: role === "claude" ? "review-plan" : "reply",
+  };
   if (role === "codex" && mode === "plan") {
     return { identity: ALTER_IDENTITY + " Inspect relevant files read-only if needed. Return a plan and wait for approval. Do not make changes or take external actions.", mcp: null };
   }
@@ -72,7 +76,7 @@ const MEMORY_PROMPT = `
 
 When the user shares a lasting fact, preference, or instruction about themselves or how you should behave, append it at the very end of your reply on its own line wrapped exactly like: <memory>the fact, stated briefly</memory>. Only save genuinely lasting things, never small talk. Do not mention that you saved a memory.`;
 
-export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", skills: Skill[] = [], installed: { name: string; description: string }[] = [], frappeTools = false, tools = true): string {
+export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", skills: Skill[] = [], installed: { name: string; description: string }[] = [], frappeTools = false, tools = true, note = MODE_NOTES[mode]): string {
   let prompt = BASE_PROMPT + (tools ? TOOL_PROMPT : mode === "plan" ? "" : NO_TOOLS_PROMPT) + MEMORY_PROMPT;
   if (memories.length > 0) {
     const facts = memories.map((m) => `- ${m.text}`).join("\n");
@@ -93,7 +97,7 @@ export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", s
       "\n\nUse run_command for git, gh, bench, scripts and builds. Respect any approval decision. When only the user can supply a decision or fact, call ask_user with a short question and wait for the answer." +
       " For a task with three or more real steps, call update_plan first and update it as each step starts, finishes or becomes blocked. Keep going after each update. Work through independent steps sequentially when sub-agents are unavailable. A long task is supported here. Only offer [needs-claude-code] if a required capability is missing and you cannot proceed with the available tools." +
       " Continue the requested work until complete or blocked. After a failure, inspect the cause and try a different viable approach. A status question during an unfinished task calls for a brief, factual update and continued work unless the user asks to pause or changes the goal. If you cannot continue, explain the specific blocker, what you tried, and what would unblock it.";
-  return prompt + MODE_NOTES[mode];
+  return prompt + note;
 }
 
 export function extractMemories(text: string): { clean: string; found: string[] } {
@@ -985,7 +989,8 @@ export async function codexChat(
   onReplay?: ReplayStage,
   onPr?: (text: string) => void,
   onFiles?: (paths: string[]) => void,
-  onDetail?: (stepId: string, text: string, thought?: boolean) => void
+  onDetail?: (stepId: string, text: string, thought?: boolean) => void,
+  fork = false
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number }> {
   let streamed = "";
   let base = "";
@@ -1253,7 +1258,7 @@ export async function codexChat(
     const context = reattach ? {} : await localContext(permissionMode, room, "codex");
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
-    await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, permissionMode, alterProfile, ...context }, channel, reattach, stage => {
+    await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, permissionMode, alterProfile, fork, ...context }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);
     });
@@ -1437,7 +1442,8 @@ export async function claudeCodeChat(
   onServers?: (servers: { name: string; status: string }[]) => void,
   onUntrusted?: () => void,
   wake = false,
-  onDetail?: (stepId: string, text: string, thought?: boolean) => void
+  onDetail?: (stepId: string, text: string, thought?: boolean) => void,
+  fork = false
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string }> {
   let streamed = ""; // text of the current segment (reset at each tool boundary)
   let result = ""; // authoritative final answer from the result event
@@ -1806,7 +1812,7 @@ export async function claudeCodeChat(
     if (signal.aborted && !wake) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
     if (signal.aborted) onAbort();
-    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey }, channel, reattach, stage => {
+    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey, ...(wake ? {} : { fork }) }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);
     });

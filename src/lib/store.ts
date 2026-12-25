@@ -82,6 +82,8 @@ export interface Conversation {
   pinned?: boolean;
   snoozedUntil?: number;
   archived?: boolean;
+  side?: { of: string; closed?: boolean };
+  fork?: import("./forkChat").Fork;
   costUsd?: number; // cumulative Claude Code spend for this chat
   lastTokens?: number; // context tokens reported on the last turn
   httpUsage?: { connectionId: string; model: string; tokens: import("./api").HttpTokens; readAt: number };
@@ -606,11 +608,11 @@ export const slugify = (s: string) =>
     .replace(/^-|-$/g, "");
 
 export const builtInCommands = new Set([
-  "new", "clear", "delete", "bridge", "handoff", "handoff-full", "usage", "compact", "auto",
+  "new", "clear", "delete", "bridge", "btw", "handoff", "handoff-full", "usage", "compact", "auto",
   "ask", "plan", "chat", "folder", "attach", "routine", "routines", "settings",
 ]);
 
-export const taskCommands = new Set(["bridge", "handoff", "handoff-full", "routine"]);
+export const taskCommands = new Set(["bridge", "btw", "handoff", "handoff-full", "routine"]);
 
 export function nearCommand(name: string) {
   return [...builtInCommands].find((c) => {
