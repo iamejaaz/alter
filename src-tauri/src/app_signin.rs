@@ -285,8 +285,13 @@ impl Running {
     async fn states(&mut self, apps: &[String]) -> Result<Vec<State>, String> {
         self.greet().await?;
         if self.agent == Agent::Codex {
-            let status = self.ask("mcpServerStatus/list", json!({ "detail": "toolsAndAuthOnly" })).await?.map_err(|_| UNREACHABLE)?;
-            return Ok(apps.iter().map(|app| codex_state(&status, app)).collect());
+            let mut states = Vec::new();
+            for app in apps {
+                let one = json!({ "detail": "toolsAndAuthOnly", "serverName": crate::agent_browser::codex_key(app) });
+                let status = self.ask("mcpServerStatus/list", one).await?.map_err(|error| codex_refused(&error))?;
+                states.push(codex_state(&status, app));
+            }
+            return Ok(states);
         }
         let started = Instant::now();
         loop {
