@@ -315,7 +315,7 @@ After Archive or Snooze, a message with **Undo** stays for 8 seconds. `⌘Z` or 
 
 **Archive** takes a finished chat out of the list and keeps everything in it. Archived chats sit behind one **Archived** row at the end of the list, and chat search still finds them. Choose **Unarchive** in the same menu to bring one back. A new reply, a scheduled message or a message you send brings it back too. Archiving a chat that is still working asks first and stops it. Routine runs have no Archive.
 
-**Settings → General → Archive finished chats** does this by itself for chats without a new message for 7, 30 or 90 days. It is off until you choose a time. Pinned, unread, snoozed and working chats stay. So do the open chat and chats with a draft, a waiting or scheduled message, a routine or a connected session. Alter does it only while its window is in front, so you see the message with **Undo**. A chat you bring back stays for the same time again.
+**Settings → General → Archive finished chats** does this by itself for chats without a new message for 7, 30 or 90 days. It is off until you choose a time. Pinned, unread, snoozed and working chats stay. So do the open chat and chats with a draft, a waiting or scheduled message, a routine or a connected session. Alter does it only while its window is in front, so you see the message with **Undo**. A chat you bring back, wake or unpin stays for the same time again.
 
 Choose **Work** in a routine chat to open its run history. Closing history returns to the chat’s work.
 

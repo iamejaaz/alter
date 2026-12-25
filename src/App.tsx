@@ -3169,7 +3169,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (until) asks[id]?.forEach(ask => snoozedAsks.current.add(ask));
       if (until && convErrors[id]) snoozedErrors.current.set(id, convErrors[id]);
       else snoozedErrors.current.delete(id);
-      updateConversation(id, c => ({ ...c, snoozedUntil: until }));
+      updateConversation(id, c => ({ ...c, snoozedUntil: until, keptAt: until ? c.keptAt : Date.now() }));
     }
     if (until) undo.show({ text: `Snoozed ${before.length === 1 ? `"${before[0].title}"` : `${before.length} chats`} until ${whenLabel(until)}.`, undo: () => {
       for (const c of before) updateConversation(c.id, x => ({ ...x, snoozedUntil: c.snoozedUntil }));
@@ -4647,7 +4647,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "plugins", label: "Open plugins", section: "Actions", run: () => openSettings("plugins") },
     ...(active && view === "chat"
       ? [
-          { id: "pin", label: active.pinned ? "Unpin chat" : "Pin chat", section: "Actions", run: () => updateConversation(active.id, (c) => ({ ...c, pinned: !c.pinned, pinOrder: undefined })) },
+          { id: "pin", label: active.pinned ? "Unpin chat" : "Pin chat", section: "Actions", run: () => updateConversation(active.id, (c) => ({ ...c, pinned: !c.pinned, pinOrder: undefined, keptAt: Date.now() })) },
           ...(active.routineId ? [] : [
             { id: "rename", label: "Rename chat", section: "Actions", run: () => {
               if (hideSidebar) toggleSidebar();
@@ -4747,7 +4747,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         onRename={(id, title) => updateConversation(id, (c) => ({ ...c, title, titled: true }))}
         onNewTitle={id => void newTitle(id)}
         onSnooze={snoozeChats}
-        onTogglePin={(id) => updateConversation(id, (c) => ({ ...c, pinned: !c.pinned, pinOrder: undefined }))}
+        onTogglePin={(id) => updateConversation(id, (c) => ({ ...c, pinned: !c.pinned, pinOrder: undefined, keptAt: Date.now() }))}
         onOrderPins={ids => setConversations(prev => prev.map(c => ids.includes(c.id) ? { ...c, pinOrder: ids.indexOf(c.id) } : c))}
         onToggleMute={(id) => updateConversation(id, (c) => ({ ...c, muted: !c.muted }))}
         onOpenRuns={(id) => {
