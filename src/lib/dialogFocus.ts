@@ -23,7 +23,7 @@ export function useDialogFocus(box: RefObject<HTMLElement>, open: boolean, onClo
         items[next].focus();
         return;
       }
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || (e.target instanceof HTMLElement && e.target.getAttribute("role") === "combobox" && e.target.ariaExpanded === "true")) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       close.current();
