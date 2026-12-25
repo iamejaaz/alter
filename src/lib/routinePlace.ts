@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { baseName, projectLabel } from "./chatProject";
-import { routineProblem, type Connection, type Conversation, type Project, type Routine } from "./store";
+import { isClaudeCodeUrl, isCodexUrl, routineProblem, type Connection, type Conversation, type Project, type Routine } from "./store";
 
 export type Place = Pick<Routine, "projectId" | "folder">;
 
@@ -38,4 +38,11 @@ export function routineChat(routine: Routine, place: Place, chats: Conversation[
   const chat = routine.keepChat ? chats.find(c => c.id === routine.chatId) : undefined;
   return chat && !chat.peer && !chat.bridge && !routineProblem(connections, chat.connectionId) &&
     chat.folder === place.folder && (chat.projectId ?? undefined) === place.projectId ? chat : undefined;
+}
+
+export function scheduleReader(connections: Connection[], id?: string) {
+  const own = connections.find(c => c.id === id);
+  if (!own || !isCodexUrl(own.baseUrl)) return own;
+  const able = connections.filter(c => !isCodexUrl(c.baseUrl) && !routineProblem(connections, c.id));
+  return able.find(c => isClaudeCodeUrl(c.baseUrl) && !c.apiKey) ?? able[0];
 }

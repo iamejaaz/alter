@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
-import { Routine, Schedule, Connection, Project, newId, routineLabels, routineProblem, scheduleLabel, isCodexUrl } from "../lib/store";
+import { Routine, Schedule, Connection, Project, newId, routineLabels, routineProblem, scheduleLabel } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
-import { placeLabel, routinePlace } from "../lib/routinePlace";
+import { placeLabel, routinePlace, scheduleReader } from "../lib/routinePlace";
 import { baseName, projectLabel } from "../lib/chatProject";
 import { pickFolder } from "../lib/tools";
 import SelectField from "./SelectField";
@@ -122,14 +122,14 @@ export default function RoutinesPage({
   const problem = problemFor(draft.connectionId);
   const selected = connections.find(c => c.id === draft.connectionId);
   const model = draft.model || selected?.model;
-  const canFill = !problem && !!selected && !isCodexUrl(selected.baseUrl);
+  const reader = problem ? undefined : scheduleReader(connections, draft.connectionId);
   const generate = async () => {
-    if (!desc.trim() || generating || !canFill || !selected) return;
+    if (!desc.trim() || generating || !reader) return;
     const request = ++generation.current;
     setGenerating(true);
     setGenError("");
     try {
-      const parsed = await parseRoutine(desc.trim(), selected.id);
+      const parsed = await parseRoutine(desc.trim(), reader.id);
       if (request !== generation.current) return;
       if (!parsed) {
         setGenError("Could not read a routine from that. Try naming the task and a time.");
@@ -259,7 +259,7 @@ export default function RoutinesPage({
         <SettingsBack label="Back to routines" onBack={() => void leave()} />
         <SettingsHeading>{draft.id ? "Edit routine" : "New routine"}</SettingsHeading>
       </div>
-      <Row title={<label htmlFor="routine-description">Describe it</label>} desc={!canFill ? "Choose Claude Code or an API under Run on to fill in the schedule." : `${selected.name} will turn your description into a schedule. You can edit it before saving.`}>
+      <Row title={<label htmlFor="routine-description">Describe it</label>} desc={!reader ? "Choose Claude Code or an API under Run on to fill in the schedule." : `${reader.name} will turn your description into a schedule. You can edit it before saving.`}>
         <div className="flex gap-2">
           <input
             id="routine-description"
@@ -270,7 +270,7 @@ export default function RoutinesPage({
             placeholder="every weekday at 9am, write a short plan for my day"
             className={`${field} min-w-0 flex-1`}
           />
-          <button onClick={generate} disabled={generating || !desc.trim() || !canFill} className={action}>
+          <button onClick={generate} disabled={generating || !desc.trim() || !reader} className={action}>
             {generating ? "Filling in…" : "Fill in"}
           </button>
         </div>

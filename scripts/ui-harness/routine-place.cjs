@@ -29,6 +29,12 @@ const assert = require("node:assert/strict");
         window.scheduled = [];
         const original = window.setInterval.bind(window);
         window.setInterval = (fn, ms, ...args) => original(fn, ms === 5000 ? 150 : ms, ...args);
+        const settings = JSON.parse(localStorage.getItem("alter.settings"));
+        settings.connections.push({ id: "cx", baseUrl: "codex://local", name: "Codex", model: "codex", apiKey: "" });
+        settings.activeConnectionId = "cx";
+        settings.baseUrl = "codex://local";
+        settings.model = "codex";
+        localStorage.setItem("alter.settings", JSON.stringify(settings));
         localStorage.setItem("alter.projects", JSON.stringify([
           { id: "p1", name: "Demo", folder: "/sample/demo", instructions: "Run the tests" },
         ]));
@@ -45,6 +51,10 @@ const assert = require("node:assert/strict");
             send({ index: 0, message: JSON.stringify({ type: "system", subtype: "init", session_id: "session-" + args.convId }) });
             send({ index: 1, message: JSON.stringify({ type: "result", subtype: "success", result: "Done.", session_id: "session-" + args.convId }) });
             return null;
+          }
+          if (cmd === "complete_once" && /scheduler/.test(args.system)) {
+            window.read = args.baseUrl;
+            return JSON.stringify({ name: "Weekly check", prompt: "Run this check", schedule: { kind: "weekly", time: "09:00", days: [1] } });
           }
           if (cmd === "notify") window.notes.push(args);
           if (cmd === "take_due_routines") return JSON.stringify(scheduled.splice(0));
@@ -147,6 +157,14 @@ const assert = require("node:assert/strict");
     last = await again(8);
     assert.notEqual(last.chat, first.chat);
     assert.equal(last.cwd, null);
+    await page.waitForTimeout(800);
+    await page.getByRole("button", { name: /^New chat/ }).first().click();
+    const box = page.getByLabel("Message Alter", { exact: true });
+    await box.fill("/routine every monday at 9am, run this check");
+    await box.press("Enter");
+    await page.getByText("Routine created: Weekly check", { exact: false }).waitFor();
+    const made = await page.evaluate(() => [window.read, JSON.parse(localStorage.getItem("alter.routines")).at(-1).connectionId]);
+    assert.deepEqual(made, ["claude-code://local", "cx"]);
     console.log("Routine folders, removed projects and missing folders passed");
     assert.deepEqual(errors, []);
   } finally {

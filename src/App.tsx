@@ -11,7 +11,7 @@ import { sizeShortcut, subscribeSize } from "./lib/textSize";
 import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "./lib/peerMessages";
 import FindInChat from "./components/FindInChat";
 import { routineState } from "./lib/routineState";
-import { checkPlace, placeLabel, placeOf, routineChat, type Place } from "./lib/routinePlace";
+import { checkPlace, placeLabel, placeOf, routineChat, scheduleReader, type Place } from "./lib/routinePlace";
 import { continuation } from "./lib/continuation";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
@@ -1941,16 +1941,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           openSettings("routines");
           return;
         }
-        if (slash && isCodexUrl(settings.baseUrl)) {
+        const reader = slash && isCodexUrl(settings.baseUrl) ? scheduleReader(settings.connections ?? [], settings.activeConnectionId) : undefined;
+        if (slash && isCodexUrl(settings.baseUrl) && !reader) {
           setError("Codex can run a routine but can’t read a schedule from a sentence. Add it in Settings, Routines.");
           return;
         }
         const note = (text: string | null) => activeId ? setConvInfo(activeId, text) : setInfo(text);
         checkingSchedule.current.add(draftKey);
-        note("Checking for a schedule…");
+        note(reader ? `${reader.name} is reading the schedule…` : "Checking for a schedule…");
         let parsed: Partial<Routine> | null = null;
         try {
-          parsed = await parseRoutine(desc);
+          parsed = await parseRoutine(desc, reader?.id);
         } catch (e) {
           if (slash) {
             const message = e instanceof Error ? e.message : String(e);
