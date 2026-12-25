@@ -23,7 +23,7 @@ function joinSegment(saved: Message[], replay: Message[]) {
         const prev = saved[from + i];
         if (prev.role === "assistant" && prev.content.endsWith(next.content)) return prev;
         if (prev.role === "tool" && prev.content.startsWith("▸ Failed · ")) return prev;
-        return next;
+        return prev.output && !next.output ? { ...next, output: prev.output } : next;
       });
       return [...saved.slice(0, from), ...overlap, ...replay.slice(n)];
     }

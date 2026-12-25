@@ -356,6 +356,20 @@ export function retryAfter(message: string) {
 export const clipText = (text: string, size: number) => text.length <= size ? text :
   `${text.slice(0, Math.floor(size * 0.4))}\n[${text.length - size} characters cut]\n${text.slice(-Math.floor(size * 0.6))}`;
 
+const stepOutput = (text: string) => clipText(clipText(text, 20000).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").replace(/\r\n?/g, "\n").trim(), 6000);
+
+const contentText = (content: unknown): string => typeof content === "string" ? content : Array.isArray(content)
+  ? content.map((c: { type?: string; text?: string }) => c.text ?? (c.type === "image" ? "[Image]" : "")).filter(Boolean).join("\n") : "";
+
+const editText = (name: string, input: Record<string, unknown>): string => {
+  if (name === "Write") return String(input.content ?? "");
+  if (name === "NotebookEdit") return String(input.new_source ?? "");
+  if (name !== "Edit" && name !== "MultiEdit") return "";
+  const marked = (mark: string, text: unknown) => text ? String(text).split("\n").map(line => mark + line) : [];
+  return (Array.isArray(input.edits) ? input.edits as Record<string, unknown>[] : [input])
+    .map(e => [...marked("- ", e.old_string), ...marked("+ ", e.new_string)].join("\n")).join("\n\n");
+};
+
 const clipResults = (m: Message): Message =>
   m.toolResults ? { ...m, toolResults: m.toolResults.map(r => ({ ...r, output: clipText(r.output, 6000) })) } : m;
 
@@ -816,6 +830,13 @@ const codexChanges = (item: Record<string, unknown>): { path: string; kind: stri
     diff: String(c.diff ?? ""),
   }));
 
+const codexOutput = (item: Record<string, unknown>): string => {
+  if (item.type === "commandExecution") return (item.exitCode ? `Exit code ${item.exitCode}\n` : "") + String(item.aggregatedOutput ?? "");
+  if (item.type !== "mcpToolCall") return "";
+  const error = item.error as { message?: string } | null | undefined;
+  return error?.message ?? contentText((item.result as { content?: unknown } | null | undefined)?.content);
+};
+
 const codexLabel = (item: Record<string, unknown>, cwd: string | null): string | null => {
   const clip = (v: unknown, n = 60) => {
     const t = String(v ?? "").replace(/\s+/g, " ").trim();
@@ -957,7 +978,8 @@ export async function codexChat(
   alterProfile = false,
   onReplay?: ReplayStage,
   onPr?: (text: string) => void,
-  onFiles?: (paths: string[]) => void
+  onFiles?: (paths: string[]) => void,
+  onDetail?: (stepId: string, text: string) => void
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number }> {
   let streamed = "";
   let base = "";
@@ -1186,6 +1208,7 @@ export async function codexChat(
           }
           const failed = ev.method === "item/completed" && (item.status === "failed" || (typeof item.exitCode === "number" && item.exitCode !== 0));
           if (failed && item.status !== "declined") failureLabels.get(id)?.();
+          if (ev.method === "item/completed" && item.type !== "fileChange") onDetail?.(id + "/0", stepOutput(codexOutput(item)));
           const atStart = item.type === "commandExecution" || item.type === "mcpToolCall" || item.type === "webSearch";
           if (atStart !== (ev.method === "item/started")) return;
           if (item.status === "declined") return;
@@ -1196,6 +1219,7 @@ export async function codexChat(
           const markFailed = activity(label, id);
           if (failed) markFailed();
           else if (id) failureLabels.set(id, markFailed);
+          if (item.type === "fileChange") codexChanges(item).forEach((change, i) => onDetail?.(id + "/" + i, stepOutput(change.diff)));
           return;
         }
       }
@@ -1378,7 +1402,8 @@ export async function claudeCodeChat(
   onFiles?: (paths: string[]) => void,
   onServers?: (servers: { name: string; status: string }[]) => void,
   onUntrusted?: () => void,
-  wake = false
+  wake = false,
+  onDetail?: (stepId: string, text: string) => void
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string }> {
   let streamed = ""; // text of the current segment (reset at each tool boundary)
   let result = ""; // authoritative final answer from the result event
@@ -1393,6 +1418,7 @@ export async function claudeCodeChat(
   // `gh pr create` counts, so reviewing twenty PRs never fills the bar.
   const prCommands = new Map<string, string>();
   const edits = new Map<string, string>();
+  const changed = new Map<string, string>();
   const trackEdit = (id: string | undefined, name: string, input: Record<string, unknown>) => {
     if (id && ["Write", "Edit", "MultiEdit", "NotebookEdit"].includes(name)) {
       const path = input.file_path ?? input.notebook_path;
@@ -1616,6 +1642,8 @@ export async function claudeCodeChat(
           /* partial/empty input */
         }
         trackEdit(pending.id, pending.name, parsed);
+        const edited = stepOutput(editText(pending.name, parsed));
+        if (pending.id && edited) changed.set(pending.id, edited);
         const label = toolLabel(pending.name, parsed, cwd);
         if (pending.id && /\bgh\b.*\bpr\b/.test(String(parsed.command))) prCommands.set(pending.id, String(parsed.command));
         const markFailed = onActivity(label, pending.id, pending.name === "Bash" && typeof parsed.description === "string" ? parsed.description : undefined);
@@ -1637,18 +1665,15 @@ export async function claudeCodeChat(
           const markFailed = failureLabels.get(item.tool_use_id);
           failureLabels.delete(item.tool_use_id);
           if (item.is_error === true) markFailed?.();
+          const text = contentText(item.content);
+          onDetail?.(item.tool_use_id, (!item.is_error && changed.get(item.tool_use_id)) || stepOutput(text));
+          changed.delete(item.tool_use_id);
           const path = edits.get(item.tool_use_id);
           edits.delete(item.tool_use_id);
           if (path && !item.is_error) onFiles?.([path]);
           const command = prCommands.get(item.tool_use_id);
           prCommands.delete(item.tool_use_id);
           if (!command || item.is_error) continue;
-          const text =
-            typeof item.content === "string"
-              ? item.content
-              : Array.isArray(item.content)
-                ? item.content.map((c: { text?: string }) => c.text ?? "").join("\n")
-                : "";
           onPr?.(command + "\n" + text);
         }
       }

@@ -23,6 +23,7 @@ export interface Message {
   limitMessage?: string;
   followUpId?: string;
   localStepId?: string;
+  output?: string;
   createdAt?: number;
   localReply?: "codex" | "claude";
   localUsage?: { session: string; model: string; used: number; capacity: number };

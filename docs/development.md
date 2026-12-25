@@ -125,6 +125,8 @@ Run `node scripts/ui-harness/link-preview.cjs` to check the GitHub card on links
 
 Run `node scripts/ui-harness/composer.cjs` in WebKit to check the message box: recalling earlier prompts, `@` mentions, skills on Codex, long pastes, starting chats in the background and attaching files and folders. Set `ALTER_COMPOSER_SHOTS` to a folder for screenshots.
 
+Run `node scripts/ui-harness/activity.cjs` in WebKit to check what a chat shows about the agent's work: the output of a step and its size limit. Set `ALTER_ACTIVITY_SHOTS` to a folder for screenshots.
+
 Run `node scripts/ui-harness/tables.cjs` to check scrolling during a streamed reply, keyboard navigation, return to latest and copying a table in WebKit and Chromium.
 
 Run `node scripts/ui-harness/runs.cjs` to check routine history, the link to the selected routine’s editor and the extension popup’s start time in Chromium.

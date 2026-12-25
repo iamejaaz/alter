@@ -3,7 +3,9 @@ import Companion from "./components/Companion";
 import { reconcileReplay } from "./lib/reconcileReplay";
 import { helpUrl } from "./lib/release";
 import { findTerm, hasWords, messageSnippet } from "./lib/chatSearch";
-import { liveLabel, stepSummary } from "./lib/activity";
+import { liveLabel } from "./lib/activity";
+import { lostResult, stepsOf, withOutput, type Step } from "./lib/steps";
+import ToolSteps from "./components/ToolSteps";
 import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeRound } from "./lib/agentBridge";
 import { baseName, chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
 import NavigationRail from "./components/NavigationRail";
@@ -76,64 +78,7 @@ const assistantMessage = (content: string, createdAt = Date.now()): Message => (
 const unreadBridgeNotice = "A bridge message is still unread.";
 
 
-const workedFor = (ms: number) => {
-  const sec = Math.max(1, Math.round(ms / 1000));
-  if (sec < 60) return `${sec} s`;
-  const min = Math.round(sec / 60);
-  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
-};
-
-function ToolSteps({ lines, live, start, end }: { lines: string[]; live: boolean; start?: number; end?: number }) {
-  const [expanded, setExpanded] = useState(false);
-  const [limit, setLimit] = useState(50);
-  const box = useRef<HTMLDivElement>(null);
-  const following = useRef(true);
-  useLayoutEffect(() => {
-    if (expanded && live && following.current && box.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [expanded, live, lines]);
-  const showEarlier = () => {
-    const el = box.current;
-    if (!el) return;
-    const below = el.scrollHeight - el.scrollTop;
-    flushSync(() => setLimit(limit + 50));
-    el.scrollTop = el.scrollHeight - below;
-  };
-  const count = lines.length;
-  const summary = useMemo(() => {
-    if (!live && start && end && end > start) return `Worked for ${workedFor(end - start)}, ${count} ${count === 1 ? "step" : "steps"}`;
-    const completed = live ? lines.slice(0, -1) : lines;
-    return completed.length ? stepSummary(completed) : "Show activity";
-  }, [live, lines, count, start, end]);
-  if (!count) return null;
-  const asked = lines.filter(line => line.startsWith("Asked: "));
-  return (
-    <div className="text-[0.8125rem] leading-[1.5] text-[var(--txt-dim)]">
-      <button
-        aria-expanded={expanded}
-        aria-label={live ? (expanded ? "Hide steps" : "Show steps") : `${count} ${count === 1 ? "step" : "steps"}`}
-        onClick={() => { following.current = true; setExpanded(!expanded); }}
-        className="flex w-full min-w-0 items-center gap-2 rounded-md py-1 text-left hover:text-[var(--txt)]"
-      >
-        <span className="truncate">{summary}</span>
-        <span className={`shrink-0 transition-transform ${expanded ? "rotate-90" : ""}`}><IconChevronRight /></span>
-      </button>
-      {expanded && (
-        <div ref={box} onScroll={e => { const el = e.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 20; }}
-          className="ml-2 mt-1 max-h-56 overflow-y-auto overscroll-contain border-l border-[var(--bd)] pl-4">
-          {lines.length > limit && <button className="mb-2 hover:underline" onClick={showEarlier}>Show earlier steps</button>}
-          <ol className="list-inside list-decimal space-y-1 marker:text-[var(--txt-faint)]">
-            {lines.slice(-limit).map((line, i, shown) => (
-              <li key={count - shown.length + i + 1} value={count - shown.length + i + 1} className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{line}</li>
-            ))}
-          </ol>
-        </div>
-      )}
-      {!expanded && asked.map((line, i) => <p key={i} className="whitespace-pre-wrap break-words py-0.5 [overflow-wrap:anywhere]">{line}</p>)}
-    </div>
-  );
-}
-
-type RenderItem = { kind: "tools"; lines: string[]; key: string; live: boolean; start?: number; end?: number } | { kind: "msg"; m: Message; i: number } | { kind: "stopped"; key: string; index: number; partial?: boolean; begun?: boolean };
+type RenderItem = { kind: "tools"; steps: Step[]; key: string; live: boolean; start?: number; end?: number } | { kind: "msg"; m: Message; i: number } | { kind: "stopped"; key: string; index: number; partial?: boolean; begun?: boolean };
 
 const savedUsage = (name: string): UsageReading | undefined => {
   try {
@@ -190,7 +135,7 @@ const firstPaintChars = 9000;
 
 function groupMessages(messages: Message[], streaming = false): RenderItem[] {
   const items: RenderItem[] = [];
-  let steps: string[] = [];
+  let steps: Step[] = [];
   let activity: Extract<RenderItem, { kind: "tools" }> | undefined;
   let waiting: number | null = null;
   let begun: number | null = null;
@@ -231,14 +176,13 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
     else if (m.createdAt) turnEnd = m.createdAt;
     if (m.hidden) return;
     if (m.role === "tool" && !m.handoff) {
-      const lines = m.content.split("\n").filter(Boolean).map(l => l.replace(/^▸\s*/, ""))
-        .filter(line => !/^(?:Failed · )?(?:Agent|Task)(?:[: ]|$)/.test(line));
-      if (!lines.length) return;
+      const found = stepsOf(m, streaming);
+      if (!found.length) return;
       if (!activity) {
-        activity = { kind: "tools", lines: steps, key: `t${i}`, live: false };
+        activity = { kind: "tools", steps, key: `t${i}`, live: false };
         items.push(activity);
       }
-      steps.push(...lines);
+      steps.push(...found);
       return;
     }
     if (m.role === "assistant" && !m.content && !m.peer && !m.handoff) return;
@@ -2461,6 +2405,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               messages: c.messages.map(m => m === step ? { ...m, content: `▸ Failed · ${label}` } : m),
             }));
           };
+        const writeDetail = (id: string, text: string) => updateTranscript(c => ({ ...c, messages: withOutput(c.messages, id, text) }));
         if (onCodex) {
           const r = await codexChat(
             ccPrompt,
@@ -2481,7 +2426,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             recordTasks,
             progress,
             priorConv?.bridge?.room,
-            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles
+            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles, writeDetail
           );
           const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex", stopped: r.interrupted || halted() || undefined,
             localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
@@ -2520,7 +2465,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           priorConv?.bridge?.room,
           recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers,
           () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); },
-          !!userMsg.woke
+          !!userMsg.woke, writeDetail
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
           localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
@@ -2778,7 +2723,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         };
         const saveResults = (running?: typeof result.toolCalls[number]) => {
           const results = [...toolResults, ...(running ? [{ id: running.id, name: running.function.name,
-            output: "No result was saved because the app closed. This may have run fully or partly. Check before running it again." }] : [])];
+            output: lostResult }] : [])];
           updateConversation(convId!, c => {
             const at = c.messages.map(m => m.role).lastIndexOf("tool");
             return { ...c, messages: c.messages.map((m, i) => i === at ? { ...m, tool_calls: result.toolCalls.filter(tc => results.some(r => r.id === tc.id)), toolResults: results } : m) };
@@ -4600,7 +4545,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               )}
               {renderItems.slice(historyStart).map((item) =>
                 item.kind === "tools" ? (
-                  <ToolSteps key={item.key} lines={item.lines} live={item.live} start={item.start} end={item.end} />
+                  <ToolSteps key={item.key} steps={item.steps} live={item.live} start={item.start} end={item.end} />
                 ) : item.kind === "stopped" ? (
                   <p key={item.key} className="flex items-center gap-2 text-[0.8125rem] text-[var(--txt-dim)]">
                     {item.partial ? "You stopped this answer." : item.begun ? "Stopped before the answer was finished." : "Stopped before an answer arrived."}
