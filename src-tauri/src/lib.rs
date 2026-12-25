@@ -293,6 +293,7 @@ mod browser_link;
 mod tab_control;
 mod task_state;
 mod mentions;
+mod attached_files;
 mod browser_pane;
 mod pane_link;
 mod html_preview;
@@ -4551,6 +4552,7 @@ fn delete_attachments(app: tauri::AppHandle, ids: Vec<String>) -> Result<(), Str
         if let Ok(p) = attachment_path(&app, &id) {
             let _ = std::fs::remove_file(p);
         }
+        attached_files::delete(&app, &id);
     }
     Ok(())
 }
@@ -5568,6 +5570,7 @@ pub fn run() {
             local_cli::codex_check,
             save_attachment,
             load_attachment,
+            attached_files::save_attached_file,
             list_claude_skills,
             trust_folder,
             claude_models,

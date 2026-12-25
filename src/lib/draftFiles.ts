@@ -14,7 +14,7 @@ export function pastedText(text: string, attached: Attachment[]): Attachment | u
   };
 }
 
-const kept = (files: Attachment[]) => files.filter(a => a.pasted);
+const kept = (files: Attachment[]) => files.filter(a => a.pasted || a.kind === "file");
 let saved = "";
 
 export function saveDraftFiles(drafts: [string, Attachment[]][]) {

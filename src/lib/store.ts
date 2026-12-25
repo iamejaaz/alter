@@ -7,12 +7,14 @@ export interface ToolCall {
 
 export interface Attachment {
   id: string;
-  kind: "image" | "text";
+  kind: "image" | "text" | "file";
   name: string;
   dataUrl?: string;
   text?: string;
   stored?: boolean;
   pasted?: boolean;
+  path?: string;
+  folder?: boolean;
   excerpt?: string;
 }
 

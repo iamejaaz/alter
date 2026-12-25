@@ -340,8 +340,10 @@ export const withoutTaskState = (messages: Message[]) =>
   messages.map(m => m.summary ? { ...m, summary: m.summary.split("\n\n" + stateHeading)[0], facts: undefined } : m);
 
 export function attachedText(files: Attachment[]) {
-  return files.filter(a => a.kind === "text")
-    .map(a => `\n\n--- Attached file: ${a.name}${a.excerpt ? ` (${a.excerpt})` : ""} ---\n${a.text}`).join("");
+  return files.filter(a => a.kind !== "image").map(a => a.folder
+    ? `\n\n--- Attached folder: ${a.name} ---\nPath: ${a.path}`
+    : `\n\n--- Attached file: ${a.name}${a.excerpt ? ` (${a.excerpt})` : ""} ---\n${a.kind === "file"
+      ? `Path: ${a.path}\nThis is a copy for you to read. Open it with your tools and save any result somewhere else.` : a.text}`).join("");
 }
 
 export const tooLong = /context.?(?:length|window|size)|maximum context|(?:prompt|input|request) (?:is )?too long|input token count|exceeds? the (?:maximum|available|model)[^.]*(?:tokens|context)/i;
@@ -410,7 +412,7 @@ export function searchChat(messages: Message[], query: string): string {
   const asked = messages.map(m => m.role).lastIndexOf("user");
   const lines = messages.flatMap((m, step) => {
     if (step === asked || m.summary || m.peer || m.sentTo || m.peerPrompt || m.hidden) return [];
-    const parts = m.role !== "tool" ? [[m.role, withQuote(m.quote, m.content)], ...(m.attachments ?? []).map(a => [`${m.role}, attached file ${a.name}`, a.text ?? ""])] : (m.toolResults ?? []).filter(r => !["search_chat", "use_skill", "update_plan"].includes(r.name))
+    const parts = m.role !== "tool" ? [[m.role, withQuote(m.quote, m.content)], ...(m.attachments ?? []).map(a => [`${m.role}, attached file ${a.name}`, a.text ?? a.path ?? ""])] : (m.toolResults ?? []).filter(r => !["search_chat", "use_skill", "update_plan"].includes(r.name))
       .map(r => [`${r.name} ${clipText(m.tool_calls?.find(t => t.id === r.id)?.function.arguments ?? "", 300)}`, r.output]);
     return parts.flatMap(([from, text]) => {
       const source = from.toLowerCase();

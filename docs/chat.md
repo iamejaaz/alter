@@ -30,7 +30,7 @@ Press the up arrow in an empty message box to bring back your last message in th
 
 In a new chat, press `⌘Enter` on Mac or `Ctrl+Enter` on Windows and Linux to start the task in the background. You stay on an empty new chat with the same project, folder and model, so you can start the next task at once. The started chats show in the chat list. In a chat that already has messages, these keys send as usual.
 
-Unsent text is saved on this device and comes back after a reload or restart, including new chat drafts for each project. **New chat** started from a project chat brings along a draft that has no project yet, unless that project already has its own draft. If you were editing an earlier message, your original draft comes back. A long paste that became a file comes back too. Other files and quotes stay in memory only. Switch back to restore your text and files. If projects share a name, the project menu and **Move to project** show the folder too. Editing a project's folder updates a new chat started from its **+** button. Existing chats keep their own working folders.
+Unsent text is saved on this device and comes back after a reload or restart, including new chat drafts for each project. **New chat** started from a project chat brings along a draft that has no project yet, unless that project already has its own draft. If you were editing an earlier message, your original draft comes back. Long pastes, copied files and attached folders come back too. Images, text files and quotes stay in memory only. Switch back to restore your text and files. If projects share a name, the project menu and **Move to project** show the folder too. Editing a project's folder updates a new chat started from its **+** button. Existing chats keep their own working folders.
 
 When you send a follow-up during a Claude or Codex run, Alter starts saving it immediately. If the window reloads before the agent confirms receipt, Alter checks the original run for confirmation and avoids sending the same instruction twice.
 
@@ -366,7 +366,13 @@ Choose **+** and **Attach images or files**, paste, or drag files from Finder or
 
 A paste of 32,000 to 200,000 characters becomes a text file above the message box, so the box stays readable. Choose **Put in message** on it to have the text in the message instead. A longer paste goes into the message. So does any paste while you answer a question, write to a Claude Code session or use `/bridge` or `/routine`.
 
-Images can be PNG, JPEG, WebP or GIF, and an SVG is attached as text. Images are saved to disk under the app data folder, PDFs and text files are read in. HTML and SVG the model produces open in the artifact side panel.
+Images can be PNG, JPEG, WebP or GIF, and an SVG is attached as text. Alter turns other photos, such as HEIC, and images over 8 MB into a JPEG of at most 2560 pixels on the long side. HEIC needs a system that can show it, which macOS can. Images are saved to disk under the app data folder, PDFs and text files are read in.
+
+Any other file works too, up to 2 GB: ZIP, Excel, Word, video, a PDF over 50 MB or without readable text, or a photo that cannot be turned into a JPEG. Alter copies it to `attached-files` in the app data folder and gives the agent the path of the copy. Your own file stays as it is. Deleting the chat deletes the copy, unless the copy was changed or other files were saved next to it.
+
+Choose **+** and **Attach a folder** to give the agent the path of another folder. Nothing is copied and the chat keeps its own working folder. A folder you drop or paste cannot be attached, because the window does not get its path.
+
+The agent opens these files and folders with its tools, under the same approval rules as any other path. They cannot be sent in **Chat only**. HTML and SVG the model produces open in the artifact side panel.
 
 ## Media in replies
 

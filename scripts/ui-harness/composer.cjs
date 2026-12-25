@@ -49,6 +49,12 @@ const assert = require("node:assert/strict");
         ];
         const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
+          if (cmd === "plugin:dialog|open") return "/Users/example/Old site";
+          if (cmd === "delete_attachments") (window.deleted ??= []).push(...args.ids);
+          if (cmd === "save_attached_file") {
+            (window.copied ??= []).push(args);
+            if (args.name === "full.zip" && args.offset) throw "No space left on device";
+          }
           if (cmd === "codex_chat") codexPrompts.push(args.prompt);
           if (cmd === "stream_chat") requests.push(JSON.parse(args.body).messages.at(-1).content);
         `);
@@ -204,8 +210,59 @@ const assert = require("node:assert/strict");
     await page.locator('[data-chat-message="user"]').getByText("Follow up here", { exact: true }).waitFor();
     await idle();
 
+    const attach = (...files) => page.locator("input[type=file]").first().setInputFiles(files.map(([name, mimeType, buffer]) => ({ name, mimeType, buffer })));
+    const zip = Buffer.alloc(3 * 1024 * 1024 + 5, 7);
+    zip.write("PK\0\0");
+    const bmp = Buffer.from("Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AA==", "base64");
+    await attach(["site backup.zip", "application/zip", zip], ["dot.bmp", "image/bmp", bmp], ["odd.heic", "image/heic", Buffer.from("not a photo")]);
+    await button("Remove site backup.zip").waitFor();
+    await button("Remove dot.jpg").waitFor();
+    await button("Remove odd.heic").waitFor();
+    const copied = await page.evaluate(() => window.copied.filter(c => c.name === "site backup.zip"));
+    assert.deepEqual(copied.map(c => [c.offset, c.last]), [[0, false], [3 * 1024 * 1024, true]]);
+    assert.ok(Buffer.concat(copied.map(c => Buffer.from(c.data, "base64"))).equals(zip));
+    await button("Remove odd.heic").click();
+    await button("Remove dot.jpg").click();
+    await button("Attach or schedule").click();
+    await shot("attach-menu");
+    await button("Attach a folder").click();
+    await button("Remove Old site").waitFor();
+    await box.fill("Compare these");
+    await shot("attached-files");
+    await page.reload();
+    await open("Fix the login redirect");
+    await attach(["plan.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Buffer.from("PK\0\0data")]);
+    await button("Remove plan.xlsx").waitFor();
+    await box.fill("Compare these");
+    await page.waitForTimeout(600);
+    await page.reload();
+    await open("Fix the login redirect");
+    await button("Remove plan.xlsx").waitFor();
+    await button("Attach or schedule").click();
+    await button("Attach a folder").click();
+    await button("Remove Old site").waitFor();
+    const mode = async name => {
+      await page.getByRole("combobox", { name: "How Alter uses tools / permissions" }).click();
+      await page.getByRole("option", { name }).click();
+    };
+    await mode(/^Chat only/);
+    await box.press("Enter");
+    await page.getByText("Chat only cannot open an attached file or folder.").waitFor();
+    await shot("attached-chat-only");
+    assert.equal(await box.inputValue(), "Compare these");
+    await mode(/^Auto/);
+    await box.press("Enter");
+    await idle();
+    const sentFiles = await lastRequest();
+    assert.match(sentFiles, /^Compare these\n\n--- Attached file: plan\.xlsx \(1 KB\) ---\nPath: \/Users\/example\/attached-files\/[\w-]+\/plan\.xlsx\n/);
+    assert.ok(sentFiles.endsWith("--- Attached folder: Old site ---\nPath: /Users/example/Old site"));
+    await attach(["full.zip", "application/zip", zip]);
+    await page.getByText("Could not copy full.zip. No space left on device").waitFor();
+    assert.equal(await page.evaluate(() => window.deleted.length), 1);
+    assert.equal(await button("Remove full.zip").count(), 0);
+
     assert.deepEqual(errors, []);
-    console.log("Passed recalling prompts, mentions, Codex skills, long pastes and background starts.");
+    console.log("Passed recalling prompts, mentions, Codex skills, long pastes, background starts and attached files.");
   } finally {
     await browser?.close();
     await server.close();

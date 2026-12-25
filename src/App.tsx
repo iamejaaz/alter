@@ -36,6 +36,7 @@ import AttachmentImage from "./components/AttachmentImage";
 import { usePromptRecall } from "./lib/promptRecall";
 import { chatAttachment, mentionAt, quoted, useMentions, type Mention, type Peer } from "./lib/mentions";
 import MentionMenu from "./components/MentionMenu";
+import { copyFile, dataUrlOf, folderAttachment, isPhoto, smallerImage, splitFolders } from "./lib/attachFiles";
 import { loadDraftFiles, pastedText, saveDraftFiles } from "./lib/draftFiles";
 import { contextWindowFor, fmtTokens } from "./lib/models";
 import Logo from "./components/Logo";
@@ -1900,6 +1901,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return sendToPeer(activeId, paired, text, atts);
     }
 
+    if (opts?.text === undefined && atts.some(a => a.kind === "file") &&
+        (settings.mode === "chat" || /generativelanguage\.googleapis\.com/i.test(settings.baseUrl))) {
+      const problem = settings.mode === "chat"
+        ? "Chat only cannot open an attached file or folder. Choose Auto or Ask first, or remove it."
+        : "This model cannot open an attached file or folder. Choose another model, or remove it.";
+      return activeId ? setConvError(activeId, problem) : setError(problem);
+    }
+
     const waitingAsk = opts?.text === undefined && activeId && asks[activeId]?.length === 1 ? asks[activeId][0] : undefined;
     if (activeId && waitingAsk?.questions?.length === 1 && !atts.length && !q && !editAt && !typed.startsWith("/")) {
       clearDraft();
@@ -3322,7 +3331,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     localStorage.removeItem("alter.folder");
   };
 
-  const onFiles = async (files: FileList | null) => {
+  const onFiles = async (files: FileList | File[] | null, folders: string[] = []) => {
     if (!files) return;
     const destination = draftKey;
     const report = (message: string) => {
@@ -3331,7 +3340,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     };
     setFileReads(counts => ({ ...counts, [destination]: (counts[destination] ?? 0) + 1 }));
     try {
-      const next = await readFiles(Array.from(files), report);
+      const next = await readFiles(Array.from(files), folders, report);
       if (draftKeyRef.current === destination) setAttachments((prev) => [...prev, ...next]);
       else {
         const draft = draftsRef.current[destination] ?? { input: "", attachments: [], quote: null };
@@ -3348,41 +3357,35 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   };
 
-  const readFiles = async (files: File[], report: (message: string) => void) => {
+  const readFiles = async (files: File[], folders: string[], report: (message: string) => void) => {
     const next: Attachment[] = [];
-    const problems: string[] = [];
+    const problems = folders.map(name => `${name} is a folder. Choose + and Attach a folder to add it.`);
+    const copy = (f: File) => copyFile(f).then(a => next.push(a), e => problems.push(e.message));
     for (const f of files) {
-      if (f.type.startsWith("image/") && f.type !== "image/svg+xml") {
-        if (!["image/png", "image/jpeg", "image/gif", "image/webp"].includes(f.type)) {
-          problems.push(`${f.name} can’t be sent as an image. Attach a PNG, JPEG, WebP or GIF.`);
+      if (isPhoto(f)) {
+        const ready = ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(f.type) && f.size <= 8_000_000;
+        const image = ready ? f : await smallerImage(f);
+        if (!image) {
+          await copy(f);
           continue;
         }
-        if (f.size > 8_000_000) {
-          problems.push(`${f.name} is too large (max 8 MB).`);
-          continue;
-        }
-        const dataUrl = await new Promise<string>((res, rej) => {
-          const r = new FileReader();
-          r.onload = () => res(r.result as string);
-          r.onerror = rej;
-          r.readAsDataURL(f);
-        });
+        const dataUrl = await dataUrlOf(image);
         const id = newId();
         const stored = await invoke("save_attachment", { id, dataUrl })
           .then(() => true)
           .catch(() => false);
-        next.push({ id, kind: "image", name: f.name, dataUrl, stored });
+        next.push({ id, kind: "image", name: image.name, dataUrl, stored });
       } else {
         try {
           const pdf = f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
           const head = new Uint8Array(await f.slice(0, 8192).arrayBuffer());
           const utf16 = head[0] === 0xff && head[1] === 0xfe ? "utf-16le" : head[0] === 0xfe && head[1] === 0xff ? "utf-16be" : "";
           if (!pdf && !utf16 && head.includes(0)) {
-            problems.push(`${f.name} isn’t a text file. Attach text, a PDF or an image instead.`);
+            await copy(f);
             continue;
           }
           if (pdf && f.size > 50_000_000) {
-            problems.push(`${f.name} is too large (max 50 MB for a PDF).`);
+            await copy(f);
             continue;
           }
           const limit = 200_000;
@@ -3400,7 +3403,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           };
           const { text, excerpt } = pdf ? await extractPdfText(f) : decode(await part.arrayBuffer());
           if (pdf && !text.trim()) {
-            problems.push(`No readable text in ${f.name}. Attach screenshots of the pages instead.`);
+            await copy(f);
             continue;
           }
           next.push({
@@ -3416,10 +3419,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return next;
   };
 
+  const attachFolder = async () => {
+    const destination = draftKey;
+    const path = await pickFolder().catch(() => null);
+    if (path && draftKeyRef.current === destination) setAttachments((prev) => prev.some((a) => a.folder && a.path === path) ? prev : [...prev, folderAttachment(path)]);
+    focusComposer();
+  };
+
   const removeAttachment = (id: string) => {
     const removed = attachments.find((a) => a.id === id);
     setAttachments((prev) => prev.filter((a) => a.id !== id));
-    if (removed?.kind !== "image" || !removed.stored) return;
+    if (!removed?.stored) return;
     const has = (list?: Attachment[]) => !!list?.some((a) => a.id === id);
     const kept = conversations.some((c) => [...c.messages, ...(c.queue ?? [])].some((m) => has(m.attachments))) ||
       has(editAt?.original.attachments) ||
@@ -3430,28 +3440,20 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const handlePaste = (e: React.ClipboardEvent) => {
     const items = e.clipboardData?.items;
     if (!items) return;
-    const files: File[] = [];
-    for (const it of Array.from(items)) {
-      if (it.kind === "file") {
-        const f = it.getAsFile();
-        if (f) files.push(f);
-      }
-    }
+    const { files, folders } = splitFolders(items);
     const text = e.clipboardData.getData("text/plain");
     const answering = !!activeId && asks[activeId]?.length === 1 && asks[activeId][0].questions?.length === 1;
-    const pasted = files.length || active?.peer || answering || /^\/(?:bridge|routine)\b/i.test(inputRef.current) ? undefined : pastedText(text, attachments);
+    const pasted = files.length || folders.length || active?.peer || answering || /^\/(?:bridge|routine)\b/i.test(inputRef.current) ? undefined : pastedText(text, attachments);
     if (pasted) {
       e.preventDefault();
       setAttachments((prev) => [...prev, pasted]);
       return;
     }
     const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-    if (lines.some((line) => !files.some((f) => f.name === line) && !/^\S+:\/\/\S+$/.test(line))) return;
-    if (files.length) {
+    if (lines.some((line) => !files.some((f) => f.name === line) && !folders.includes(line) && !/^\S+:\/\/\S+$/.test(line))) return;
+    if (files.length || folders.length) {
       e.preventDefault();
-      const dt = new DataTransfer();
-      files.forEach((f) => dt.items.add(f));
-      void onFiles(dt.files);
+      void onFiles(files, folders);
     }
   };
 
@@ -3499,17 +3501,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     abortsRef.current[id]?.abort();
     delete abortsRef.current[id];
     claudeClose(id);
-    const imagesIn = (c: Conversation) => [...c.messages, ...(c.queue ?? [])]
+    const filesIn = (c: Conversation) => [...c.messages, ...(c.queue ?? [])]
       .flatMap((m) => m.attachments ?? [])
-      .filter((a) => a.kind === "image" && a.stored)
+      .filter((a) => a.stored)
       .map((a) => a.id);
-    const retained = new Set(conversations.filter((c) => c.id !== id).flatMap(imagesIn));
-    for (const draft of [...Object.values(draftsRef.current), liveDraftRef.current]) {
-      for (const file of draft.attachments) retained.add(file.id);
-      for (const file of draft.editAt?.original.attachments ?? []) retained.add(file.id);
-    }
-    const imageIds = conversations.filter((c) => c.id === id).flatMap(imagesIn).filter((key) => !retained.has(key));
-    if (imageIds.length) void invoke("delete_attachments", { ids: imageIds }).catch(() => {});
+    const retained = new Set(conversations.filter((c) => c.id !== id).flatMap(filesIn));
+    const drafts = Object.entries({ ...draftsRef.current, [draftKeyRef.current]: liveDraftRef.current })
+      .map(([key, draft]) => ({ own: key === id, files: [...draft.attachments, ...draft.editAt?.original.attachments ?? []] }));
+    for (const file of drafts.flatMap(d => d.own ? [] : d.files)) retained.add(file.id);
+    const unused = [...conversations.filter((c) => c.id === id).flatMap(filesIn), ...drafts.flatMap(d => d.own ? d.files : []).filter(a => a.stored).map(a => a.id)]
+      .filter((key) => !retained.has(key));
+    if (unused.length) void invoke("delete_attachments", { ids: [...new Set(unused)] }).catch(() => {});
     setStreamingIds((ids) => ids.filter((x) => x !== id));
     setScheduled((prev) => prev.filter((x) => x.convId !== id));
     setConversations((prev) => prev.filter((c) => c.id !== id));
@@ -4397,11 +4399,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (!dragDepth.current) setDropping(false);
         }}
         onDrop={(e) => {
-          if (!e.dataTransfer.files.length) return;
+          const { files, folders } = splitFolders(e.dataTransfer.items);
+          if (!files.length && !folders.length) return;
           e.preventDefault();
           dragDepth.current = 0;
           setDropping(false);
-          void onFiles(e.dataTransfer.files);
+          void onFiles(files, folders);
           composerRef.current?.focus();
         }}
       >
@@ -4636,9 +4639,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                                 key={a.id}
                                 className="flex items-center gap-1.5 rounded-lg bg-[var(--user-bubble)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--txt)]"
                               >
-                                <span aria-hidden="true" className="shrink-0 text-[var(--txt-dim)]"><IconPaperclip /></span>
+                                <span aria-hidden="true" className="shrink-0 text-[var(--txt-dim)]">{a.folder ? <IconFolder /> : <IconPaperclip />}</span>
                                 <span className="min-w-0">
-                                  <span title={a.name} className="block font-mono truncate max-w-[140px]">{a.name}</span>
+                                  <span title={a.folder ? a.path : a.name} className="block font-mono truncate max-w-[140px]">{a.name}</span>
                                   {a.excerpt && <span className="block text-xs text-[var(--txt-dim)]">{a.excerpt}</span>}
                                 </span>
                               </div>
@@ -5225,9 +5228,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         />
                       ) : (
                         <div className="flex h-14 items-center gap-1.5 rounded-lg bg-[var(--panel)] border border-[var(--bd)] px-2.5 text-[0.8125rem] text-[var(--txt)]">
-                          <span aria-hidden="true" className="shrink-0 text-[var(--txt-dim)]"><IconPaperclip /></span>
+                          <span aria-hidden="true" className="shrink-0 text-[var(--txt-dim)]">{a.folder ? <IconFolder /> : <IconPaperclip />}</span>
                           <span className="min-w-0">
-                            <span title={a.name} className="block font-mono truncate max-w-[140px]">{a.name}</span>
+                            <span title={a.folder ? a.path : a.name} className="block font-mono truncate max-w-[140px]">{a.name}</span>
                             {a.excerpt && <span role="status" className="flex gap-2 text-xs text-[var(--txt-dim)]">{a.excerpt}
                               {a.pasted && <button className="text-[var(--txt)] hover:underline"
                                 onClick={() => {
@@ -5254,7 +5257,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 ref={fileInputRef}
                 type="file"
                 multiple
-                accept="image/*,.pdf,.txt,.md,.json,.ts,.tsx,.js,.jsx,.py,.rs,.go,.java,.c,.cpp,.h,.css,.html,.yaml,.yml,.toml,.csv,.log"
                 className="hidden"
                 onChange={(e) => {
                   void onFiles(e.target.files);
@@ -5444,6 +5446,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     <button onClick={() => { close(); fileInputRef.current?.click(); }}
                       className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--panel)]">
                       <IconPaperclip /> Attach images or files
+                    </button>
+                    <button onClick={() => { close(); void attachFolder(); }} title="The agent gets the path of the folder"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--panel)]">
+                      <IconFolder /> Attach a folder
                     </button>
                     <SendLater
                       disabled={!!editAt || !input.trim() || attachments.length > 0 || !!readingFiles}
