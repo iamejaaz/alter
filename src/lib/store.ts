@@ -84,6 +84,7 @@ export interface Conversation {
   archived?: boolean;
   side?: { of: string; closed?: boolean };
   fork?: import("./forkChat").Fork;
+  forkedFrom?: string;
   costUsd?: number; // cumulative Claude Code spend for this chat
   lastTokens?: number; // context tokens reported on the last turn
   httpUsage?: { connectionId: string; model: string; tokens: import("./api").HttpTokens; readAt: number };

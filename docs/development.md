@@ -127,7 +127,7 @@ Run `node scripts/ui-harness/composer.cjs` in WebKit to check the message box: r
 
 Run `node scripts/ui-harness/activity.cjs` in WebKit to check what a chat shows about the agent's work: the output of a step, its size limit, the model's thinking, the work of agents and the activity setting. Set `ALTER_ACTIVITY_SHOTS` to a folder for screenshots.
 
-Run `node scripts/ui-harness/side-question.cjs` in WebKit to check side questions with `/btw` during a task, their read only modes, retry and reopening on Claude Code, Codex and API connections. Set `ALTER_SIDE_SHOTS` to a folder for screenshots.
+Run `node scripts/ui-harness/side-question.cjs` in WebKit to check side questions with `/btw` during a task, their read only modes, retry and reopening, and forks of a chat on Claude Code, Codex and API connections. Set `ALTER_SIDE_SHOTS` to a folder for screenshots.
 
 Run `node scripts/ui-harness/tables.cjs` to check scrolling during a streamed reply, keyboard navigation, return to latest and copying a table in WebKit and Chromium.
 

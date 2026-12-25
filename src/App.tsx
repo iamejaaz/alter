@@ -44,7 +44,7 @@ import { contextWindowFor, fmtTokens } from "./lib/models";
 import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
-import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconEye, IconFolder, IconGlobe, IconWork, IconPaperclip, IconPencil, IconPlus, IconReload } from "./components/Icons";
+import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconEye, IconFolder, IconGlobe, IconWork, IconPaperclip, IconPencil, IconPlus, IconReload, IconFork } from "./components/Icons";
 
 const compactAction = "grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
 
@@ -338,7 +338,7 @@ import { useBranchPr, usePrMonitor } from "./components/PrChips";
 import ConfirmHost from "./components/ConfirmHost";
 import ProviderSwitch, { attachedText } from "./components/ProviderSwitch";
 import SideAnswers from "./components/SideAnswers";
-import { forkSession, localSession, sideOf, SIDE_NOTE, SIDE_RULES } from "./lib/forkChat";
+import { forkAt, forkSession, localSession, sideOf, SIDE_NOTE, SIDE_RULES } from "./lib/forkChat";
 import UsageDialog from "./components/UsageDialog";
 
 function RunCheck({ convId, runId, phase }: { convId: string; runId: string; phase: string }) {
@@ -3934,7 +3934,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setTimeout(() => composerRef.current?.focus(), 0);
   };
 
-  const origin = active && conversations.find(c => c.id === (active.parentId ?? active.side?.of));
+  const forkChat = (index: number) => {
+    if (!active) return;
+    const chat = forkAt(active, index, newId());
+    setConversations(prev => [chat, ...prev]);
+    openChat(chat.id);
+    setTimeout(() => composerRef.current?.focus(), 0);
+  };
+  const origin = active && conversations.find(c => c.id === (active.parentId ?? active.side?.of ?? active.forkedFrom));
   const sides = active ? conversations.filter(c => c.side?.of === active.id && !c.side.closed) : [];
   const closeSide = (id: string) => {
     if (streamingIds.includes(id)) stopChat(id);
@@ -4740,6 +4747,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                               <IconReload />
                             </button>
                           )}
+                          {!active.peer && !active.bridge && plainReply(m) && (active.messages[i + 1] ? active.messages[i + 1].role === "user" : !activeStreaming) && (
+                            <button type="button" onClick={() => forkChat(i)} className={`${messageAction} [&>svg]:h-3.5 [&>svg]:w-3.5`}
+                              aria-label="Fork from here" title="Fork from here into a new chat">
+                              <IconFork />
+                            </button>
+                          )}
                           <MessageTime at={m.createdAt} />
                           {extractArtifacts(m.content).map((a, k, blocks) => (
                             <button
@@ -5158,7 +5171,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 onClick={() => openChat(origin.id)}
                 className="mb-2 flex w-fit items-center gap-1.5 rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] px-2.5 py-1 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)]"
               >
-                {active?.parentId ? "Handed off from" : "Side question in"} {origin.title}
+                {active?.parentId ? "Handed off from" : active?.side ? "Side question in" : "Forked from"} {origin.title}
               </button>
             )}
             {active?.bridge && partner && (

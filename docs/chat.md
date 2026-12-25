@@ -120,6 +120,12 @@ Type `/btw` and a question to ask something about this chat without disturbing i
 
 Each side question is a separate request and counts towards your usage.
 
+## Fork a chat
+
+Hover over an answer and select **Fork from here** to continue from that point in a new chat. It has the same folder, connection and model, and the original chat stays as it is. Both chats work on the same files, so a fork does not undo changes.
+
+A fork from the last answer keeps the full Claude Code or Codex session, as long as you send its first message before the original chat goes on. A fork from an earlier answer gets the text of the messages up to there, shortened when they are long.
+
 ## Interrupt and queue
 
 - **Enter** or **Send** sends text directly to a running Claude Code or Codex chat without stopping its work. You can send several messages in a row: each one reaches the agent in order during the same task, as soon as it has read the one before. A foreground command may need to finish before the model responds. If delivery is unconfirmed, check the reply before resending. **Edit** moves the text back to the message box. Alter does not repeat it automatically.

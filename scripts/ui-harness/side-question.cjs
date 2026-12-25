@@ -153,6 +153,43 @@ const codex = (id, text) => [
     await settle();
     assert.equal((await saved(again.convId)).messages.at(-1).content, "It works now.");
 
+    await button("Fork from here").last().click();
+    await text("Forked from Weekly report draft").waitFor();
+    await shot("fork");
+    assert.equal((await saved("chat-2")).messages.at(-1).content, "Added a fourth bullet.");
+    await ask("claude_code", "Try a shorter version", claude("fork-1", "Here is a shorter one."));
+    await text("Here is a shorter one.").waitFor();
+    const forked = await last("claude_code");
+    assert.deepEqual([forked.sessionId, forked.fork, forked.permissionMode], ["main-1", true, "bypassPermissions"]);
+    await ask("claude_code", "Even shorter", claude("fork-1", "One line."));
+    await text("One line.").waitFor();
+    const kept = await last("claude_code");
+    assert.deepEqual([kept.sessionId, kept.fork], ["fork-1", false]);
+    await open("Weekly report draft");
+    assert.equal(await text("Here is a shorter one.").count(), 0);
+    await button("Fork from here").first().click();
+    await text("Forked from Weekly report draft").waitFor();
+    assert.equal(await text("The draft is tighter.").count(), 0);
+    await ask("claude_code", "Start over", claude("fork-2", "Starting over."));
+    await text("Starting over.").waitFor();
+    const early = await last("claude_code");
+    assert.deepEqual([early.sessionId, early.fork], [null, false]);
+    assert.match(early.prompt, /Shipped the export button/);
+    assert.doesNotMatch(early.prompt, /tighter/);
+    await open("Weekly report draft");
+    await button("Fork from here").last().click();
+    await text("Forked from Weekly report draft").waitFor();
+    await open("Weekly report draft");
+    await ask("claude_code", "One more thing", claude("main-1", "The original went on."));
+    await text("The original went on.").waitFor();
+    await sidebar.getByText("Weekly report draft (fork)", { exact: true }).last().click();
+    await text("Added a fourth bullet.").waitFor();
+    await ask("claude_code", "Continue here", claude("fork-3", "Continuing."));
+    await text("Continuing.").waitFor();
+    const late = await last("claude_code");
+    assert.deepEqual([late.sessionId, late.fork], [null, false]);
+    assert.doesNotMatch(late.prompt, /original went on/);
+
     await open("Codex notes");
     await ask("codex_chat", "Read the notes", codex("thread-1", "Read them."));
     await text("Read them.").waitFor();
@@ -185,7 +222,7 @@ const codex = (id, text) => [
     await page.getByText("Write your question after /btw.").waitFor();
 
     assert.deepEqual(errors, []);
-    console.log("Passed side questions, retry, and reopening on Claude Code, Codex and API chats.");
+    console.log("Passed side questions, retry, reopening and forks on Claude Code, Codex and API chats.");
   } finally {
     await browser?.close();
     await server.close();

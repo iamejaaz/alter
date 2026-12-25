@@ -27,6 +27,16 @@ export function sideOf(chat: Conversation) {
   };
 }
 
+export function forkAt(chat: Conversation, index: number, id: string): Conversation {
+  const whole = index === chat.messages.length - 1;
+  return {
+    id, title: `${chat.title} (fork)`, titled: true, createdAt: Date.now(), messages: chat.messages.slice(0, index + 1),
+    connectionId: chat.connectionId, model: chat.model, effort: chat.effort,
+    projectId: chat.projectId, folder: chat.folder, worktree: chat.worktree,
+    forkedFrom: chat.id, fork: whole ? { ...session(chat), from: chat.id, count: chat.messages.length } : undefined,
+  };
+}
+
 export function forkSession(fork: Fork | undefined, chats: Conversation[], folder: string | undefined, codex: boolean, profile: boolean) {
   const from = fork && chats.find(c => c.id === fork.from);
   if (!from || from.folder !== folder || (fork.count !== undefined && from.messages.length !== fork.count)) return null;
