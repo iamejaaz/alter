@@ -21,21 +21,29 @@ const has = (text: string, query: string) => text.toLowerCase().includes(query.t
 
 export function useMentions(query: string | undefined, folder: string | null, chats: Conversation[], projects: Project[], activeId: string | null): Mention[] {
   const [files, setFiles] = useState<string[]>([]);
+  const [answers, setAnswers] = useState(0);
   const listed = useRef<string | null>(null);
+  const searching = useRef(false);
+  const wanted = useRef({ query, folder });
+  wanted.current = { query, folder };
   useEffect(() => {
     if (query === undefined || !folder) {
       listed.current = null;
       setFiles(prev => prev.length ? [] : prev);
       return;
     }
-    let current = true;
+    if (searching.current) return;
+    searching.current = true;
     const fresh = listed.current !== folder;
     listed.current = folder;
-    void invoke<string[]>("mention_files", { folder, query, fresh })
-      .then(found => { if (current) setFiles(found); })
-      .catch(() => { if (current) setFiles([]); });
-    return () => { current = false; };
-  }, [query, folder]);
+    const show = (found: string[]) => {
+      searching.current = false;
+      const now = wanted.current;
+      if (now.query !== undefined && now.folder === folder) setFiles(found);
+      if (now.query !== query || now.folder !== folder) setAnswers(n => n + 1);
+    };
+    void invoke<string[]>("mention_files", { folder, query, fresh }).then(show, () => show([]));
+  }, [query, folder, answers]);
   if (query === undefined) return [];
   return [
     ...files.filter(path => has(path, query.replace(/^\.\//, ""))).slice(0, 12).map((path): Mention => ({ kind: "file", path })),

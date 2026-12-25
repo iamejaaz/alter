@@ -49,6 +49,13 @@ const assert = require("node:assert/strict");
         ];
         const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
+          if (cmd === "mention_files" && window.slowFiles) {
+            const count = window.fileSearches;
+            count.all++;
+            count.most = Math.max(count.most, ++count.now);
+            await new Promise(resolve => setTimeout(resolve, window.slowFiles));
+            count.now--;
+          }
           if (cmd === "plugin:dialog|open") return "/Users/example/Old site";
           if (cmd === "delete_attachments") (window.deleted ??= []).push(...args.ids);
           if (cmd === "save_attached_file") {
@@ -135,6 +142,11 @@ const assert = require("node:assert/strict");
     const mentioned = await lastRequest();
     assert.ok(mentioned.startsWith('Look at src/lib/redirect.ts and "docs/My notes.md" (/Users/example/projects/demo then "Weekly report draft" @nobody'));
     assert.match(mentioned, /Attached file: Weekly report draft \(Text of this chat\) ---\nUser: Draft this week's report\./);
+    await page.evaluate(() => { window.slowFiles = 400; window.fileSearches = { now: 0, most: 0, all: 0 }; });
+    await box.pressSequentially("@redirect.t");
+    await option("redirect.ts src/lib").waitFor();
+    assert.deepEqual(await page.evaluate(() => [window.fileSearches.most, window.fileSearches.all < 5]), [1, true]);
+    await page.evaluate(() => { window.slowFiles = 0; });
     await box.fill("@zzz");
     await page.getByText("Nothing matches that name.").waitFor();
     await box.press("Escape");
