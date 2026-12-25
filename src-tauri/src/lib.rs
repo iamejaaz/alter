@@ -2370,7 +2370,7 @@ async fn run_codex<R: tauri::Runtime>(
     let alter_profile = alter_profile.unwrap_or(false);
     let mut cmd = agent_cmd(&bin);
     local_cli::apply_cli_profile(&mut cmd, "codex", alter_profile)?;
-    let token = app.try_state::<bridge::BridgeState>().map(|state| state.token.lock().unwrap_or_else(|e| e.into_inner()).clone());
+    let token = app.try_state::<bridge::BridgeState>().filter(|_| !auto_reply).map(|state| state.token.lock().unwrap_or_else(|e| e.into_inner()).clone());
     if let Some(token) = &token {
         cmd.env(agent_browser::BRIDGE_TOKEN_ENV, token);
     }
@@ -2681,6 +2681,7 @@ fn codex_reply_config(servers: &serde_json::Value, dir: &str) -> serde_json::Val
         "features.memories": false,
         "features.shell_tool": !cfg!(windows),
         "features.view_image": !cfg!(windows),
+        "shell_environment_policy.inherit": "core",
         "shell_environment_policy.set.GIT_CONFIG_GLOBAL": if cfg!(windows) { "NUL" } else { "/dev/null" },
     })
 }
