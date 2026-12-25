@@ -11,6 +11,7 @@ export interface ProjectShell {
   shown: boolean;
   message: string;
   ended: boolean;
+  ranAt?: number;
   changed?: () => void;
   id?: string;
   terminal?: Terminal;
@@ -185,7 +186,7 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
   let number = old?.number ?? 1;
   while (!old && open.some(s => s.number === number)) number++;
   const shell: ProjectShell = { number, cwd, root, shown: true, message: "", ended: false, close,
-    run: command => { pending += (IS_WINDOWS ? "" : "\x05\x15") + command + "\r"; send(); } };
+    run: command => { shell.ranAt = Date.now(); pending += (IS_WINDOWS ? "" : "\x05\x15") + command + "\r"; send(); } };
   shells.set(chat, old ? open.map(s => s === old ? shell : s) : [...open, shell]);
   old?.close();
   window.addEventListener("pagehide", close);
@@ -200,7 +201,8 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
 export async function runInProjectShell(chat: string, cwd: string, command: string) {
   const open = projectShells(chat).filter(s => !s.ended && s.cwd === cwd).sort((a, b) => Number(b.shown) - Number(a.shown));
   let idle: ProjectShell | undefined;
-  for (const item of open) if (!idle && !await busyProjectShells([item])) idle = item;
+  const starting = (item: ProjectShell) => !!item.ranAt && (!item.id || Date.now() - item.ranAt < 1000);
+  for (const item of open) if (!idle && !starting(item) && !await busyProjectShells([item])) idle = item;
   const shell = idle ?? openProjectShell(chat, cwd);
   showProjectShell(chat, shell);
   shell.run(command);
