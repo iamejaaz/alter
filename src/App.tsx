@@ -3199,7 +3199,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const retryFailed = (idx: number) => {
     if (!active || activeStreaming) return;
     const m = active.messages[idx];
-    if (active.messages.slice(idx + 1).some((step) => step.role === "tool" || step.content)) {
+    if (active.messages.slice(idx + 1).some((step) => !step.thought && (step.role === "tool" || step.content))) {
       const historyOverride = active.messages.map((step, i) => i === idx ? { ...step, failed: undefined } : step);
       void send({
         text: "Resume the interrupted task from the latest results. Check the current state before retrying any action. Do not repeat completed work.",
@@ -4667,7 +4667,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           )}
                           {!activeStreaming && i === active.messages.map((x) => x.role === "user" && !x.hidden).lastIndexOf(true) && (
                             <button onClick={() => retryFailed(i)} className="shrink-0 underline hover:opacity-80">
-                              {active.messages.length > i + 1 ? "Resume" : "Retry"}
+                              {active.messages.slice(i + 1).some(x => !x.thought) ? "Resume" : "Retry"}
                             </button>
                           )}
                         </p>
