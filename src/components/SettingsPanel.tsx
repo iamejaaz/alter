@@ -1771,6 +1771,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
               persist={(connectors) => !!applySettings((s) => ({ ...s, connectors }))}
               moveKeys={moveKeys}
               problems={connectorProblems}
+              projects={projects}
               apps={apps}
               connections={conns}
               onConnections={() => setTab("connections")}

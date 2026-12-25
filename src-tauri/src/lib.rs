@@ -1303,21 +1303,39 @@ fn claude_mcp_servers() -> Vec<serde_json::Value> {
     let Ok(home) = std::env::var("HOME") else { return Vec::new() };
     let Ok(raw) = std::fs::read_to_string(std::path::Path::new(&home).join(".claude.json")) else { return Vec::new() };
     let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else { return Vec::new() };
-    v["mcpServers"]
+    claude_servers(&v)
+}
+
+fn claude_servers(config: &serde_json::Value) -> Vec<serde_json::Value> {
+    let keys = |values: &serde_json::Value| values.as_object().map(|v| v.keys().cloned().collect::<Vec<_>>());
+    config["mcpServers"]
         .as_object()
-        .map(|m| {
-            m.iter()
-                .map(|(name, s)| {
-                    let what = s["url"]
-                        .as_str()
-                        .map(|u| u.to_string())
-                        .or_else(|| s["command"].as_str().map(|c| c.rsplit('/').next().unwrap_or(c).to_string()))
-                        .unwrap_or_default();
-                    serde_json::json!({ "name": name, "what": what })
-                })
-                .collect()
+        .into_iter()
+        .flatten()
+        .map(|(name, s)| match (s["url"].as_str(), s["command"].as_str()) {
+            (Some(url), _) if s["type"] == "sse" => serde_json::json!({ "name": name, "what": url }),
+            (Some(url), _) => serde_json::json!({ "name": name, "what": url, "url": url, "keys": keys(&s["headers"]) }),
+            (_, command) => {
+                let command = command.unwrap_or_default();
+                serde_json::json!({ "name": name, "what": command.rsplit('/').next().unwrap_or(command), "command": command, "args": s["args"], "keys": keys(&s["env"]) })
+            }
         })
-        .unwrap_or_default()
+        .collect()
+}
+
+#[test]
+fn claude_servers_are_listed_without_their_secret_values() {
+    let config = serde_json::json!({ "mcpServers": {
+        "local": { "command": "/usr/bin/npx", "args": ["-y", "a b"], "env": { "TOKEN": "hidden-value" } },
+        "remote": { "type": "http", "url": "https://example.com/mcp", "headers": { "Authorization": "hidden-value" } },
+        "old": { "type": "sse", "url": "https://example.com/sse", "headers": { "Authorization": "hidden-value" } },
+    } });
+    let listed = claude_servers(&config);
+    assert!(!serde_json::to_string(&listed).unwrap().contains("hidden-value"));
+    let by = |name: &str| listed.iter().find(|s| s["name"] == name).unwrap();
+    assert_eq!((&by("local")["what"], &by("local")["args"][1], &by("local")["keys"][0]), (&"npx".into(), &"a b".into(), &"TOKEN".into()));
+    assert_eq!(by("remote")["keys"][0], "Authorization");
+    assert!(by("old")["url"].is_null());
 }
 
 #[cfg(target_os = "macos")]

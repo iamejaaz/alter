@@ -16,6 +16,7 @@ import RunningSend from "./components/RunningSend";
 import CompactHint from "./components/CompactHint";
 import FolderGone from "./components/FolderGone";
 import { baseName, chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
+import { setChatProject, setConnectorLimits } from "./lib/connectorScope";
 import NavigationRail from "./components/NavigationRail";
 import { sizeShortcut, subscribeSize } from "./lib/textSize";
 import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "./lib/peerMessages";
@@ -1198,6 +1199,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     const on = settings.agentBrowser !== false;
     let extra = connectorServers(settings.connectors);
+    setConnectorLimits(settings.connectors);
     setSharedBrowser(on);
     setChatMcp(extra);
     let cancelled = false;
@@ -2174,6 +2176,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!opts?.background) setActiveId(convId);
       else if (opts.text === undefined) setInfo(`Started “${conv.title}” in the background.`);
     }
+    setChatProject(convId, context.projectId);
     const workDir = context.folder ?? null;
     const recordFiles = (paths: string[]) => {
       if (!workDir) return;
@@ -4059,6 +4062,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setJobs(j => ({ ...j, [id]: { since: Date.now(), step: "Compacting context" } }));
     const ignore = () => {};
     const folder = c.folder ?? null;
+    setChatProject(id, c.projectId);
     try {
       const r = codex
         ? await codexChat("/compact", [], folder, id, runId, session, s.model, s.effort ?? null, codexMode(s.mode), ignore, ignore, controller.signal,

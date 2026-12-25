@@ -437,6 +437,8 @@ Settings, Connectors. MCP servers that give Claude Code and Codex chats extra to
 - Each connector has an on/off switch. The change applies to the next message in any chat, because a changed connector list restarts that chat's Claude Code process (the session resumes).
 - How they are passed: Claude Code gets a `--mcp-config` file in `mcp` in the app data folder, which only your user can open and which is removed when that chat's process ends or Alter starts again, Codex gets `-c mcp_servers.<name>...` overrides. Header values and the `KEY=value` lines are handed over in the request that opens the chat, not on the command line. API connections do not use connectors.
 - **Already in Claude Code** lists the servers in `~/.claude.json`. Claude Code loads those on its own, so they are shown, not edited. Use `claude mcp` in Terminal for them.
+  - **Use in Codex too** opens the connector form with the same address or command. Header and environment values are not copied, so type them again. The copy starts as **Codex only**, because Claude Code already loads its own. The button is not there when Codex or Alter has a server with that name, or for older SSE servers, which Codex cannot use.
+- **Projects** in the form of a connector limits it to chats in the projects you pick. Other chats, and chats without a project, run without it. When you delete the last of its projects, it stays off until you choose again. The apps at the top and connectors from Claude Code itself are not limited this way.
 - Stored in `alter.settings` under `connectors`, with a reference in place of each value that is in the credential store. The last known state of each app is in `alter.appSignins`, without any key.
 
 ## Attachments and artifacts

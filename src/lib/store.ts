@@ -250,6 +250,8 @@ export interface Connector {
   url?: string;
   headers?: string;
   enabled: boolean;
+  projectIds?: string[];
+  codexOnly?: boolean;
 }
 
 export interface Login {

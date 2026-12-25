@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { APPS, App, appConnector, Apps, hasHeaders, localLogins, loginKey, NamedLogin } from "../lib/apps";
 import { cliStatus } from "../lib/api";
-import { Connection, Connector, connectorKey, connectorServers, newId } from "../lib/store";
+import { Connection, Connector, connectorKey, connectorServers, newId, Project } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
 import Row, { action, cancelAction, field, segment, SettingsBack, SettingsHeading } from "./SettingsRow";
 import Switch from "./Switch";
 import MoveKeys from "./MoveKeys";
+import ConnectorPlaces from "./ConnectorPlaces";
+import { ClaudeServer, codexCopy, scopeText } from "../lib/connectorScope";
 import { connectorForm, ConnectorForm, dropUnused, hasSystemValues, protectConnector, secretField, typedValues, valuesProblem } from "../lib/systemKeys";
 import { focusNear } from "../lib/focusNear";
 import { useEscapeHold } from "../lib/escape";
@@ -19,6 +21,7 @@ interface Props {
   persist: (c: Connector[]) => boolean;
   moveKeys: Omit<React.ComponentProps<typeof MoveKeys>, "kind">;
   problems: Record<string, string>;
+  projects: Project[];
   browserOn: boolean;
   onBrowser: (on: boolean) => void;
   apps: Apps;
@@ -174,7 +177,7 @@ function AppList({ apps, connectors, connections, problems, onChange, onEdit, on
   );
 }
 
-export default function ConnectorsPage({ active, connectors, onChange, persist, moveKeys, problems, browserOn, onBrowser, apps, connections, onConnections }: Props) {
+export default function ConnectorsPage({ active, connectors, onChange, persist, moveKeys, problems, projects, browserOn, onBrowser, apps, connections, onConnections }: Props) {
   const [kept] = useState(() => heldForm<{ editing: ConnectorForm; start: ConnectorForm }>("connector"));
   const [editing, setEditing] = useState<ConnectorForm | null>(kept?.editing ?? null);
   const [start, setStart] = useState<ConnectorForm | null>(kept?.start ?? null);
@@ -193,10 +196,10 @@ export default function ConnectorsPage({ active, connectors, onChange, persist, 
     if (!dirty || await confirmDiscard("connector")) setEditing(null);
   };
   useEscapeHold(active && editing !== null);
-  const [claude, setClaude] = useState<{ name: string; what: string }[]>([]);
+  const [claude, setClaude] = useState<ClaudeServer[]>([]);
   useEffect(() => {
     if (!active) return;
-    void invoke<{ name: string; what: string }[]>("claude_mcp_servers").then(setClaude).catch(() => {});
+    void invoke<ClaudeServer[]>("claude_mcp_servers").then(setClaude).catch(() => {});
   }, [active]);
   if (!active) return null;
 
@@ -221,7 +224,7 @@ export default function ConnectorsPage({ active, connectors, onChange, persist, 
     }
     const typed = typedValues(e, saved);
     const badValues = valuesProblem(typed, !!e.system, saved);
-    const ready = !saving && !badValues && !!e.name.trim() && !clash && (e.kind === "url" ? validUrl : !!e.command?.trim());
+    const ready = !saving && !badValues && !!e.name.trim() && !clash && (!e.projectIds || projects.some((p) => e.projectIds?.includes(p.id))) && (e.kind === "url" ? validUrl : !!e.command?.trim());
     const save = async () => {
       if (!ready) return;
       setSaving(true);
@@ -317,6 +320,7 @@ export default function ConnectorsPage({ active, connectors, onChange, persist, 
           </>
         )}
         {valuesRow}
+        <ConnectorPlaces value={e} projects={projects} onChange={set} />
         {saved && (
           <Row
             title="Delete connector"
@@ -373,6 +377,7 @@ export default function ConnectorsPage({ active, connectors, onChange, persist, 
           <button data-item={c.id} onClick={() => openForm(c)} className="min-w-0 flex-1 text-left">
             <span className={`block truncate text-sm ${c.enabled ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}>{c.name}</span>
             <span className="mt-0.5 block truncate font-mono text-xs text-[var(--txt-dim)]" title={what(c)}>{what(c)}</span>
+            {scopeText(c, projects) && <span className="mt-0.5 block truncate text-xs text-[var(--txt-dim)]">{scopeText(c, projects)}</span>}
             {c.enabled && <Problem status={problems[connectorKey(c.name)]} />}
           </button>
           <Switch title={c.name} on={c.enabled} onChange={() => onChange(connectors.map((x) => (x.id === c.id ? { ...x, enabled: !x.enabled } : x)))} />
@@ -394,12 +399,13 @@ export default function ConnectorsPage({ active, connectors, onChange, persist, 
           <p className="pb-1 text-[0.8125rem] text-[var(--txt-dim)]">
             Claude Code chats load these on their own. Manage them with <code className="rounded bg-[var(--input)] px-1 text-xs">claude mcp</code> in Terminal.
           </p>
-          {claude.map((c) => (
+          {claude.map((c) => ({ ...c, copy: apps.codexNames.includes(connectorKey(c.name)) || taken(c.name, "") ? null : codexCopy(c) })).map((c) => (
             <div key={c.name} className="flex items-center gap-4 border-b border-[var(--bd-soft)] py-3 last:border-b-0">
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm text-[var(--txt-dim)]">{c.name}</span>
                 <span className="mt-0.5 block truncate font-mono text-xs text-[var(--txt-dim)]">{c.what}</span>
               </span>
+              {c.copy && <button aria-label={`Use ${c.name} in Codex too`} onClick={() => openForm({ ...c.copy!, id: newId(), enabled: true })} className={action}>Use in Codex too</button>}
             </div>
           ))}
         </>

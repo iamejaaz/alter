@@ -168,5 +168,5 @@ export function useApps(connectors: Connector[], change: (edit: (list: Connector
       setLeaving((all) => all.filter((x) => x !== name));
     }
   };
-  return { signin, check, checked: JSON.stringify(checked), signIn, checkAgain, cancel, held, disconnect, leaving: (app: App) => leaving.includes(keyOf(app)) };
+  return { codexNames: codexServers.map((s) => connectorKey(s.name)), signin, check, checked: JSON.stringify(checked), signIn, checkAgain, cancel, held, disconnect, leaving: (app: App) => leaving.includes(keyOf(app)) };
 }

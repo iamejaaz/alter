@@ -1,3 +1,4 @@
+import { allowedServers } from "./connectorScope";
 import type { CodexModel } from "../components/SpeedField";
 import { invoke, Channel } from "@tauri-apps/api/core";
 import type { Goal, GoalCommand } from "./goal";
@@ -32,7 +33,7 @@ const chatIdentity = () => {
   const media = mediaDir();
   return ALTER_IDENTITY + BROWSER_NOTE + (media ? ` Save screenshots, images, videos and downloads with absolute paths inside ${media}, and mention each saved file's full path in your reply so Alter can show it.` : "");
 };
-async function localContext(mode: string | null, room: string | undefined, role: "codex" | "claude") {
+async function localContext(convId: string, mode: string | null, room: string | undefined, role: "codex" | "claude") {
   if (mode === "chat" || mode === "reply") return { identity: ALTER_IDENTITY + " Answer from this conversation only. Do not use tools or inspect the workspace.", mcp: null };
   if (mode === "side") return {
     identity: ALTER_IDENTITY + " You are answering a side question. Read only and make no changes.",
@@ -42,7 +43,7 @@ async function localContext(mode: string | null, room: string | undefined, role:
     return { identity: ALTER_IDENTITY + " Inspect relevant files read-only if needed. Return a plan and wait for approval. Do not make changes or take external actions.", mcp: null };
   }
   const reviewer = role === "claude" && room !== undefined;
-  const servers: Record<string, unknown> = reviewer ? {} : { ...chatMcp };
+  const servers: Record<string, unknown> = reviewer ? {} : allowedServers(chatMcp, convId, role);
   if (room && mode !== "plan") {
     const { command, script } = await invoke<{ command: string; script: string }>("bridge_connector");
     servers["alter-bridge"] = { command, args: [script, role, room] };
@@ -1311,7 +1312,7 @@ export async function codexChat(
   const onAbort = () => void invoke("cancel_chat", { id: convId, runId }).catch(() => {});
   if (signal.aborted) throw new DOMException("Stopped", "AbortError");
   try {
-    const context = reattach ? {} : await localContext(permissionMode, room, "codex");
+    const context = reattach ? {} : await localContext(convId, permissionMode, room, "codex");
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
     await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, speed: speed ?? null, permissionMode, alterProfile, fork, rewind, goal: goal?.action === "set" ? goal : goal && { action: goal.action }, ...context }, channel, reattach, stage => {
@@ -1911,7 +1912,7 @@ export async function claudeCodeChat(
   const onAbort = () => void invoke("cancel_chat", { id: convId, runId }).catch(() => {});
   if (signal.aborted && !wake) throw new DOMException("Stopped", "AbortError");
   try {
-    const context = reattach || wake ? {} : await localContext(permissionMode, room, "claude");
+    const context = reattach || wake ? {} : await localContext(convId, permissionMode, room, "claude");
     if (signal.aborted && !wake) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
     if (signal.aborted) onAbort();

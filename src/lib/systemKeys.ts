@@ -40,6 +40,7 @@ const origin = (url?: string) => { try { return new URL(url?.trim() ?? "").origi
 export function valuesProblem(c: Connector, system: boolean, saved?: Connector) {
   for (const { text, pair } of lines(c)) {
     if (text.includes("•") || (!system && pair && isSystemKey(pair[2].trim()))) return pair ? `Enter the value of ${pair[1]} again.` : "Enter the hidden value again.";
+    if (c.codexOnly && pair && !pair[2].trim()) return `Enter the value of ${pair[1]}.`;
     if (text.trim() && !pair && !text.trim().startsWith("#")) return c.kind === "url" ? "Write each line as Name: value." : "Write each line as KEY=value.";
   }
   if (c.kind === "url" && hasSystemValues(c) && origin(c.url) !== origin(saved?.url)) return "The address changed. Enter the values again.";
