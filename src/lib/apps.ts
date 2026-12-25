@@ -144,7 +144,9 @@ export function useApps(connectors: Connector[], change: (edit: (list: Connector
     ];
     const codex = used.some((login) => login.agent === "codex")
       ? `\n\nCodex only removes the sign in from this computer. To end its access fully, also remove Codex in the settings of ${app.name}.` : "";
-    if (!(await confirmDialog(`Disconnect ${app.name}? Chats can no longer use it.${codex}`, { confirmLabel: "Disconnect", destructive: true }))) return false;
+    const agents = [...new Set(used.filter((login) => !login.alterProfile).map((login) => (login.agent === "codex" ? "Codex" : "Claude Code")))].join(" and ");
+    const terminal = agents && `\n\nIf you use the same ${app.name} sign in with ${agents} in Terminal, it ends there too.`;
+    if (!(await confirmDialog(`Disconnect ${app.name}? Chats can no longer use it.${terminal}${codex}`, { confirmLabel: "Disconnect", destructive: true }))) return false;
     setLeaving((all) => [...all, name]);
     try {
       for (const { agent, alterProfile } of used) {
