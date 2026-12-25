@@ -24,6 +24,7 @@ export interface Message {
   followUpId?: string;
   localStepId?: string;
   output?: string;
+  thought?: boolean;
   createdAt?: number;
   localReply?: "codex" | "claude";
   localUsage?: { session: string; model: string; used: number; capacity: number };

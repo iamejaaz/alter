@@ -14,6 +14,12 @@ const workedFor = (ms: number) => {
 
 function StepLine({ step, open, onToggle }: { step: Step; open: boolean; onToggle: () => void }) {
   if (!step.output) return <>{step.text}</>;
+  if (step.thought) return (
+    <button type="button" aria-expanded={open} aria-label="Thought" onClick={onToggle}
+      className={`block w-full rounded text-left hover:text-[var(--txt)] ${open ? "whitespace-pre-wrap" : "truncate"}`}>
+      {open ? step.output : `Thought: ${step.output.replace(/\s+/g, " ").slice(0, 200)}`}
+    </button>
+  );
   return (
     <>
       <button type="button" aria-expanded={open} onClick={onToggle} title={open ? "Hide output" : "Show output"}
@@ -47,20 +53,23 @@ export default function ToolSteps({ steps, live, start, end }: { steps: Step[]; 
     flushSync(() => setLimit(limit + 50));
     el.scrollTop = el.scrollHeight - below;
   };
-  const count = steps.length;
+  const work = useMemo(() => steps.filter(step => !step.thought), [steps]);
+  const count = work.length;
   const summary = useMemo(() => {
+    if (!count) return "Thinking";
     if (!live && start && end && end > start) return `Worked for ${workedFor(end - start)}, ${count} ${count === 1 ? "step" : "steps"}`;
-    const completed = (live ? steps.slice(0, -1) : steps).map(step => step.text);
+    const completed = (live ? work.slice(0, -1) : work).map(step => step.text);
     return completed.length ? stepSummary(completed) : "Show activity";
-  }, [live, steps, count, start, end]);
-  if (!count) return null;
-  const asked = steps.filter(step => step.text.startsWith("Asked: "));
-  const first = Math.max(0, count - limit);
+  }, [live, work, count, start, end]);
+  if (!steps.length) return null;
+  const asked = work.filter(step => step.text.startsWith("Asked: "));
+  const first = Math.max(0, steps.length - limit);
+  let number = steps.slice(0, first).filter(step => !step.thought).length;
   return (
     <div className="text-[0.8125rem] leading-[1.5] text-[var(--txt-dim)]">
       <button
         aria-expanded={expanded}
-        aria-label={live ? (expanded ? "Hide steps" : "Show steps") : `${count} ${count === 1 ? "step" : "steps"}`}
+        aria-label={!count ? (expanded ? "Hide thinking" : "Show thinking") : live ? (expanded ? "Hide steps" : "Show steps") : `${count} ${count === 1 ? "step" : "steps"}`}
         onClick={() => { following.current = true; setExpanded(!expanded); }}
         className="flex w-full min-w-0 items-center gap-2 rounded-md py-1 text-left hover:text-[var(--txt)]"
       >
@@ -71,11 +80,11 @@ export default function ToolSteps({ steps, live, start, end }: { steps: Step[]; 
         <div ref={box} onScroll={e => { const el = e.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 20; }}
           className={`ml-2 mt-1 overflow-y-auto overscroll-contain border-l border-[var(--bd)] pl-4 ${open.length ? "max-h-[60vh]" : "max-h-56"}`}>
           {first > 0 && <button className="mb-2 hover:underline" onClick={showEarlier}>Show earlier steps</button>}
-          <ol className="list-inside list-decimal space-y-1 marker:text-[var(--txt-faint)]">
+          {!count ? <div className="space-y-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{steps.map((step, i) => <p key={i}>{step.output}</p>)}</div> : <ol className="list-inside list-decimal space-y-1 marker:text-[var(--txt-faint)]">
             {steps.slice(first).map((step, i) => {
               const at = first + i;
               return (
-                <li key={at} value={at + 1} className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                <li key={at} value={step.thought ? undefined : ++number} className={`break-words [overflow-wrap:anywhere] ${step.thought ? "list-none" : "whitespace-pre-wrap"}`}>
                   <StepLine step={step} open={open.includes(at)} onToggle={() => {
                     following.current = false;
                     setOpen(list => list.includes(at) ? list.filter(n => n !== at) : [...list, at]);
@@ -83,7 +92,7 @@ export default function ToolSteps({ steps, live, start, end }: { steps: Step[]; 
                 </li>
               );
             })}
-          </ol>
+          </ol>}
         </div>
       )}
       {!expanded && asked.map((step, i) => <p key={i} className="whitespace-pre-wrap break-words py-0.5 [overflow-wrap:anywhere]">{step.text}</p>)}

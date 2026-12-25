@@ -8,6 +8,12 @@ const use = (id, name, input) => [
   stream("content_block_stop"),
 ];
 const returned = (id, content, is_error = false) => ({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content, is_error }] } });
+const think = (id, text) => [
+  stream("message_start", { message: { id } }),
+  stream("content_block_start", { index: 0, content_block: { type: "thinking", thinking: "" } }),
+  ...text.split(" ").map(word => stream("content_block_delta", { index: 0, delta: { type: "thinking_delta", thinking: word + " " } })),
+  stream("content_block_stop", { index: 0 }),
+];
 const say = text => stream("content_block_delta", { delta: { type: "text_delta", text } });
 const done = text => ({ type: "result", result: text });
 
@@ -32,7 +38,7 @@ const done = text => ({ type: "result", result: text });
     await page.route("**/@harness/boot.js", async route => {
       const response = await route.fetch();
       const body = (await response.text()).replace("const CHATS =", `
-        window.__HARNESS_REPLAY__ = { claude_code: [], codex_chat: [] };
+        window.__HARNESS_REPLAY__ = { claude_code: [], codex_chat: [], stream_chat: [] };
         const stored = JSON.parse(localStorage.getItem("alter.settings"));
         if (!stored.connections.some(c => c.id === "conn-codex")) {
           stored.connections.push({ id: "conn-codex", name: "Codex", baseUrl: "codex://local", apiKey: "", model: "codex" });
@@ -116,8 +122,31 @@ const done = text => ({ type: "result", result: text });
     assert.ok(kept.reduce((n, m) => n + m.output.length, 0) <= 120000);
     assert.ok(kept.length >= 15 && kept.at(-1).output.startsWith("39 y"));
 
+    await ask("claude_code", "What is next?", [...think("m1", "The report is short. I should name the next step."), say("Write the summary."), done("Write the summary.")]);
+    await page.getByText("Write the summary.", { exact: true }).waitFor();
+    await button("Show thinking").click();
+    await page.getByText("The report is short. I should name the next step.", { exact: true }).waitFor();
+    await button("Hide thinking").click();
+    await ask("claude_code", "Then do it", [
+      ...think("m2", "**First** the notes."), say("Reading the notes."),
+      ...use("n1", "Read", { file_path: "/tmp/notes.md" }), returned("n1", "Shipped the export button"),
+      ...think("m3", "The notes are enough. " + "The export button matters most. ".repeat(20)),
+      ...use("n2", "Write", { file_path: "/tmp/summary.md", content: "Done" }), returned("n2", "Saved"),
+      say("Saved the summary."), done("Saved the summary."),
+    ]);
+    await page.getByText("Saved the summary.", { exact: true }).waitFor();
+    assert.equal(await button("Show thinking").count(), 2);
+    await button("2 steps").click();
+    await button("Thought").click();
+    await shot("thinking");
+    assert.match(await button("Thought").textContent(), /^The notes are enough\. The export/);
+    assert.deepEqual(await page.locator("ol:has(button[aria-label='Thought']) > li[value]").evaluateAll(list => list.map(li => li.value)), [1, 2]);
+    await button("Show thinking").last().click();
+    await page.getByText("First the notes.", { exact: true }).waitFor();
+
     await open("Codex notes");
     await ask("codex_chat", "Check the build", [
+      { method: "item/completed", params: { item: { id: "t1", type: "reasoning", summary: ["**Checking the build**\n\nIt may fail on types."], content: [] } } },
       { method: "item/started", params: { item: { id: "c1", type: "commandExecution", command: "/bin/zsh -lc 'npm run build'" } } },
       { method: "item/completed", params: { item: { id: "c1", type: "commandExecution", command: "/bin/zsh -lc 'npm run build'", status: "failed", exitCode: 2, aggregatedOutput: "error TS2304\n" } } },
       { method: "item/completed", params: { item: { id: "f1", type: "fileChange", status: "completed", changes: [{ path: "src/a.ts", kind: { type: "update" }, diff: "-one\n+two" }, { path: "src/b.ts", kind: { type: "add" }, diff: "three" }] } } },
@@ -130,6 +159,7 @@ const done = text => ({ type: "result", result: text });
     assert.equal(await output.textContent(), "Exit code 2\nerror TS2304");
     await button("Write src/b.ts").click();
     assert.equal(await output.nth(1).textContent(), "three");
+    assert.equal(await button("Thought").textContent(), "Thought: Checking the build It may fail on types.");
 
     await open("Fix the login redirect");
     await box.fill("demo tools");
@@ -138,9 +168,18 @@ const done = text => ({ type: "result", result: text });
     await button("4 steps").last().click();
     await button("Running npm test").click();
     assert.equal(await output.textContent(), "$ npm test\nok (harness)");
+    const thinkingShown = await button("Show thinking").count();
+    await ask("stream_chat", "And now?", [
+      { choices: [{ delta: { reasoning_content: "All tests pass, " } }] }, { choices: [{ delta: { reasoning_content: "so it can ship." } }] },
+      { choices: [{ delta: { content: "Ship it." } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] },
+    ]);
+    await page.getByText("Ship it.", { exact: true }).waitFor();
+    assert.equal(await button("Show thinking").count(), thinkingShown + 1);
+    await button("Show thinking").last().click();
+    await page.getByText("All tests pass, so it can ship.", { exact: true }).waitFor();
 
     assert.deepEqual(errors, []);
-    console.log("Passed step output for Claude Code, Codex and API chats, and its size limit.");
+    console.log("Passed step output, its size limit and thinking for Claude Code, Codex and API chats.");
   } finally {
     await browser?.close();
     await server.close();

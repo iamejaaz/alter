@@ -4,7 +4,7 @@ import { reconcileReplay } from "./lib/reconcileReplay";
 import { helpUrl } from "./lib/release";
 import { findTerm, hasWords, messageSnippet } from "./lib/chatSearch";
 import { liveLabel } from "./lib/activity";
-import { lostResult, stepsOf, withOutput, type Step } from "./lib/steps";
+import { lostResult, stepsOf, withOutput, withThought, type Step } from "./lib/steps";
 import ToolSteps from "./components/ToolSteps";
 import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeRound } from "./lib/agentBridge";
 import { baseName, chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
@@ -140,6 +140,7 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
   let waiting: number | null = null;
   let begun: number | null = null;
   let worked = false;
+  let turnSteps: Step[] | undefined;
   let turnAt: number | undefined;
   let turnEnd: number | undefined;
   const finishTurn = () => {
@@ -170,7 +171,7 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
     }
     if (m.role === "user" && !m.peer) {
       finishTurn();
-      steps = []; activity = undefined;
+      steps = []; activity = undefined; turnSteps = undefined;
       turnAt = m.createdAt; turnEnd = m.createdAt;
     } else if (m.role === "user") { steps = []; activity = undefined; }
     else if (m.createdAt) turnEnd = m.createdAt;
@@ -178,9 +179,14 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
     if (m.role === "tool" && !m.handoff) {
       const found = stepsOf(m, streaming);
       if (!found.length) return;
+      if (m.thought && !activity && turnSteps) {
+        turnSteps.push(...found);
+        return;
+      }
       if (!activity) {
         activity = { kind: "tools", steps, key: `t${i}`, live: false };
         items.push(activity);
+        turnSteps = steps;
       }
       steps.push(...found);
       return;
@@ -188,9 +194,9 @@ function groupMessages(messages: Message[], streaming = false): RenderItem[] {
     if (m.role === "assistant" && !m.content && !m.peer && !m.handoff) return;
     if (activity && plainReply(m)) {
       finishTurn();
+      if (steps.some(step => !step.thought)) turnAt = m.createdAt;
       activity = undefined;
       steps = [];
-      turnAt = m.createdAt;
     }
     const last = items[items.length - 1];
     if (plainReply(m) && last && last.kind === "msg" && plainReply(last.m)) {
@@ -2405,7 +2411,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               messages: c.messages.map(m => m === step ? { ...m, content: `▸ Failed · ${label}` } : m),
             }));
           };
-        const writeDetail = (id: string, text: string) => updateTranscript(c => ({ ...c, messages: withOutput(c.messages, id, text) }));
+        const writeDetail = (id: string, text: string, thought?: boolean) => updateTranscript(c => ({ ...c, messages: (thought ? withThought : withOutput)(c.messages, id, text) }));
         if (onCodex) {
           const r = await codexChat(
             ccPrompt,
@@ -2629,6 +2635,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             ? { connectionId: activeSettings.activeConnectionId, model: activeSettings.model, tokens: result.httpTokens, readAt: Date.now() }
             : undefined;
           updateConversation(convId, c => c.httpUsage || httpUsage ? { ...c, httpUsage } : c);
+          if (result.thought) updateConversation(convId, c => ({ ...c, messages: withThought(c.messages, newId(), result.thought!) }));
         } catch (e) {
           if (interruptsRef.current[convId] && !controller.signal.aborted) {
             interrupted = true;

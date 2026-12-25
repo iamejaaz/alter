@@ -242,7 +242,7 @@ export function transcriptOf(messages: Message[], limit = 60000, includeTools = 
   let room = includeTools ? Math.floor(limit / 3) - heading.length : 0;
   for (let i = visible.length - 1; i >= 0 && room > 0; i--) {
     const m = visible[i];
-    if (m.role !== "tool") continue;
+    if (m.role !== "tool" || m.thought) continue;
     const results = (m.toolResults ?? []).map((r) => {
       if (r.name === "use_skill") return "";
       if (r.name === "update_plan") return m.tool_calls?.find((t) => t.id === r.id)?.function.arguments.slice(0, 1200);
@@ -357,6 +357,8 @@ export const clipText = (text: string, size: number) => text.length <= size ? te
   `${text.slice(0, Math.floor(size * 0.4))}\n[${text.length - size} characters cut]\n${text.slice(-Math.floor(size * 0.6))}`;
 
 const stepOutput = (text: string) => clipText(clipText(text, 20000).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").replace(/\r\n?/g, "\n").trim(), 6000);
+
+const thoughtText = (text: string) => clipText(text.replace(/\*\*/g, "").trim(), 4000);
 
 const contentText = (content: unknown): string => typeof content === "string" ? content : Array.isArray(content)
   ? content.map((c: { type?: string; text?: string }) => c.text ?? (c.type === "image" ? "[Image]" : "")).filter(Boolean).join("\n") : "";
@@ -509,6 +511,7 @@ function readHttpTokens(usage: unknown): HttpTokens | undefined {
 export interface ChatResult {
   httpTokens?: HttpTokens;
   content: string;
+  thought?: string;
   streamed?: boolean;
   toolCalls: ToolCall[];
   finishReason?: string;
@@ -539,6 +542,7 @@ export async function streamChat(
     });
 
   let full = "";
+  let thought = "";
   let streamed = false;
   let httpTokens: HttpTokens | undefined;
   let finishReason: string | undefined;
@@ -575,6 +579,8 @@ export async function streamChat(
         full += piece;
         onDelta(full);
       }
+      const reasoning = delta.reasoning_content ?? delta.reasoning;
+      if (typeof reasoning === "string" && thought.length < 100_000) thought += reasoning;
       for (const [position, tc] of (delta.tool_calls ?? []).entries()) {
         const idx = tc.index ?? position;
         if (!Number.isSafeInteger(idx) || idx < 0 || idx > toolCalls.length) {
@@ -595,7 +601,7 @@ export async function streamChat(
 
   let effortRejected = false;
   const run = async (effort: string | undefined, usage: boolean) => {
-    failure = rawTail = "";
+    failure = rawTail = thought = "";
     httpTokens = undefined;
     complete = false;
     finishReason = undefined;
@@ -649,7 +655,7 @@ export async function streamChat(
     signal.removeEventListener("abort", onAbort);
   }
 
-  return { content: full, streamed, httpTokens, toolCalls: toolCalls.filter(Boolean), finishReason, rawTail, effortRejected };
+  return { content: full, thought: thoughtText(thought), streamed, httpTokens, toolCalls: toolCalls.filter(Boolean), finishReason, rawTail, effortRejected };
 }
 
 export interface CliStatus {
@@ -979,7 +985,7 @@ export async function codexChat(
   onReplay?: ReplayStage,
   onPr?: (text: string) => void,
   onFiles?: (paths: string[]) => void,
-  onDetail?: (stepId: string, text: string) => void
+  onDetail?: (stepId: string, text: string, thought?: boolean) => void
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number }> {
   let streamed = "";
   let base = "";
@@ -1194,6 +1200,11 @@ export async function codexChat(
             onProgress?.(ev.method === "item/started" ? "Compacting context" : "Thinking");
             return;
           }
+          if (item.type === "reasoning") {
+            const text = [item.summary, item.content].map(part => Array.isArray(part) ? part.filter(t => typeof t === "string").join("\n\n") : "").find(Boolean);
+            if (ev.method === "item/completed" && text) onDetail?.(id, thoughtText(text), true);
+            return;
+          }
           if (item.type === "collabAgentToolCall") return collaboration(item);
           if (id) items.set(id, item);
           if (item.type === "agentMessage") {
@@ -1403,7 +1414,7 @@ export async function claudeCodeChat(
   onServers?: (servers: { name: string; status: string }[]) => void,
   onUntrusted?: () => void,
   wake = false,
-  onDetail?: (stepId: string, text: string) => void
+  onDetail?: (stepId: string, text: string, thought?: boolean) => void
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string }> {
   let streamed = ""; // text of the current segment (reset at each tool boundary)
   let result = ""; // authoritative final answer from the result event
@@ -1419,6 +1430,8 @@ export async function claudeCodeChat(
   const prCommands = new Map<string, string>();
   const edits = new Map<string, string>();
   const changed = new Map<string, string>();
+  let messageId = "";
+  let thinking = "";
   const trackEdit = (id: string | undefined, name: string, input: Record<string, unknown>) => {
     if (id && ["Write", "Edit", "MultiEdit", "NotebookEdit"].includes(name)) {
       const path = input.file_path ?? input.notebook_path;
@@ -1606,7 +1619,9 @@ export async function claudeCodeChat(
         return;
       }
 
+      if (ev.type === "stream_event" && ev.event?.type === "message_start") messageId = String(ev.event.message?.id ?? "");
       if (ev.type === "stream_event" && ev.event?.type === "content_block_start") {
+        thinking = "";
         const cb = ev.event.content_block;
         if (cb?.type === "tool_use" && cb.name) {
           // A tool call is starting — collect its streamed input, emit the step at stop.
@@ -1627,8 +1642,15 @@ export async function claudeCodeChat(
           pending.input += d.partial_json ?? "";
           if (d.partial_json) onProgress?.(pending.name === "Bash" ? "Preparing command" : `Preparing ${pending.name}`);
         } else if (d?.type === "thinking_delta" && d.thinking) {
+          thinking += d.thinking;
           onProgress?.("Thinking");
         }
+        return;
+      }
+
+      if (ev.type === "stream_event" && ev.event?.type === "content_block_stop" && thinking) {
+        onDetail?.(`${messageId}/${ev.event.index}`, thoughtText(thinking), true);
+        thinking = "";
         return;
       }
 

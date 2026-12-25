@@ -30,7 +30,15 @@ export function withOutput(messages: Message[], id: string, output: string): Mes
   return dropOldest(next);
 }
 
+export function withThought(messages: Message[], id: string, text: string): Message[] {
+  if (!text || messages.some(m => m.localStepId === id)) return messages;
+  const next = messages.slice();
+  next.splice(next.length - (next[next.length - 1]?.role === "assistant" ? 1 : 0), 0, { role: "tool", content: "▸ Thought", localStepId: id, output: text, thought: true });
+  return dropOldest(next);
+}
+
 export function stepsOf(m: Message, live: boolean): Step[] {
+  if (m.thought) return m.output ? [{ text: "Thought", output: m.output, thought: true }] : [];
   return m.content.split("\n").filter(Boolean).map((line, i) => {
     const result = m.toolResults?.[i]?.output;
     return { text: line.replace(/^▸\s*/, ""), output: m.output ?? (live && result === lostResult ? undefined : result) };

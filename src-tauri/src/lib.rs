@@ -639,6 +639,7 @@ fn only_a_turn_claude_starts_wakes_an_idle_chat() {
         (r#"{"type":"command_lifecycle","state":"completed"}"#, false),
         (r#"{"type":"command_lifecycle","state":"started","wakeup_source":"schedule_wakeup"}"#, false),
         (r#"{"type":"control_response","response":{"request_id":"alter-status"}}"#, false),
+        (r#"{"type":"control_response","response":{"request_id":"alter-thinking"}}"#, false),
         (r#"{"type":"control_request","request":{"subtype":"hook_callback"}}"#, false),
         (r#"{"type":"system","subtype":"hook_started"}"#, false),
         (r#"{"type":"system","subtype":"task_notification","task_id":"a"}"#, false),
@@ -3705,6 +3706,8 @@ async fn claude_code<R: tauri::Runtime>(
     run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or(false), on_chunk)).await
 }
 
+const CLAUDE_THINKING: &str = r#"{"type":"control_request","request_id":"alter-thinking","request":{"subtype":"set_max_thinking_tokens","max_thinking_tokens":null,"thinking_display":"summarized"}}"#;
+
 async fn run_claude<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     prompt: String,
@@ -3905,7 +3908,7 @@ async fn run_claude<R: tauri::Runtime>(
         .to_string();
         msg.push('\n');
         if !reuse && !perm.starts_with("review-") {
-            msg.insert_str(0, &format!("{}\n", task_state::claude_hooks()));
+            msg.insert_str(0, &format!("{}\n{CLAUDE_THINKING}\n", task_state::claude_hooks()));
         }
         if stop.stopped() {
             close_claude(&mut guard).await;
