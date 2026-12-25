@@ -3146,7 +3146,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (open) startChat();
     if (chats.length) undo.show({ text: chats.length === 1 ? `Archived "${chats[0].title}".` : `Archived ${chats.length} chats.`, undo: () => {
       undoArchive(chats);
-      if (open && !activeIdRef.current) openChat(open);
+      if (open && !activeIdRef.current && convsRef.current.some(c => c.id === open)) openChat(open);
     } });
     if (chats.length === 1 && idle.size) offerCleanup(chats[0].id, false);
     return true;
