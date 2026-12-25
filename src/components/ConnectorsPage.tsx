@@ -58,7 +58,7 @@ function AppRow({ app, connector, logins, apps, problem, onToggle, onEdit }: {
     const row = apps.signin(app, login);
     const state = row?.state ?? "checking";
     if (state === "waiting") return { state, text: "Waiting for your browser", button: "Cancel" };
-    if (state === "error") return { state, text: row?.message, button: "Try again" };
+    if (state === "error") return { state, text: row?.message, button: "Try again", again: !!connector && !!row?.before };
     if (state === "notInstalled") return { state, text: "Not installed" };
     if (connector && state === "connected") return { state, text: connector.enabled ? "Connected" : "Connected, turned off" };
     if (connector && state === "checking") return { state, text: "Checking…" };
@@ -75,14 +75,14 @@ function AppRow({ app, connector, logins, apps, problem, onToggle, onEdit }: {
     );
   };
   const button = (login: NamedLogin) => {
-    const { state, button } = status(login);
+    const { state, button, again } = status(login);
     if (!button) return null;
     return (
       <button
         key="sign-in"
         disabled={leaving}
         aria-label={`${button}, ${app.name}${only ? "" : `, ${login.label}`}`}
-        onClick={() => void (state === "waiting" ? apps.cancel(app, login) : apps.signIn(app, login))}
+        onClick={() => void (state === "waiting" ? apps.cancel : again ? apps.checkAgain : apps.signIn)(app, login)}
         className={action}
       >
         {button}

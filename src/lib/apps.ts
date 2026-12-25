@@ -48,7 +48,9 @@ export function localLogins(connections: Connection[]) {
 
 export function useApps(connectors: Connector[], change: (edit: (list: Connector[]) => Connector[]) => void) {
   const [signins, setSignins] = useState(() =>
-    Object.fromEntries(Object.entries(storage.loadAppSignins()).filter(([, row]) => row.state !== "error")));
+    Object.fromEntries(Object.entries(storage.loadAppSignins())
+      .filter(([, row]) => row.state !== "error" || row.before)
+      .map(([key, row]) => [key, row.state === "error" ? { ...row, state: "checking" as const, message: "" } : row])));
   const [codexServers, setCodexServers] = useState<CodexServer[]>([]);
   const [leaving, setLeaving] = useState<string[]>([]);
   const heard = useRef(new Set<string>());
@@ -105,6 +107,14 @@ export function useApps(connectors: Connector[], change: (edit: (list: Connector
       }
     }).catch(() => {});
   };
+  const checkAgain = async (app: App, { agent, alterProfile }: Login) => {
+    const connector = connectorFor(app, connectors, codexServers);
+    const login = { agent, alterProfile };
+    const row = { app: connectorKey(connector.name), ...login };
+    put({ ...row, state: "checking", message: "" });
+    await invoke("app_signin_states", { mcp: connectorServers([connector]), logins: [login] })
+      .catch((e) => put({ ...row, state: "error", message: String(e) }));
+  };
   const signIn = async (app: App, { label, ...login }: NamedLogin) => {
     const connector = connectorFor(app, connectors, await loadCodexServers());
     const row = { app: connectorKey(connector.name), ...login };
@@ -151,5 +161,5 @@ export function useApps(connectors: Connector[], change: (edit: (list: Connector
       setLeaving((all) => all.filter((x) => x !== name));
     }
   };
-  return { signin, check, checked: JSON.stringify(checked), signIn, cancel, disconnect, leaving: (app: App) => leaving.includes(keyOf(app)) };
+  return { signin, check, checked: JSON.stringify(checked), signIn, checkAgain, cancel, disconnect, leaving: (app: App) => leaving.includes(keyOf(app)) };
 }
