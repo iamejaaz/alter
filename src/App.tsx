@@ -3836,7 +3836,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     try {
       const r = codex
         ? await codexChat("/compact", [], folder, id, runId, session, s.model, s.effort ?? null, s.mode ?? "auto", ignore, ignore, controller.signal,
-          undefined, undefined, undefined, undefined, undefined, c.bridge?.room, undefined, undefined, false, alterProfile)
+          tid => updateConversation(id, x => ({ ...x, codexThreadId: tid })), undefined, undefined, undefined, undefined, c.bridge?.room, undefined, undefined, false, alterProfile)
         : await claudeCodeChat("/compact", [], folder, id, session, s.model, s.effort ?? null, claudeModes[s.mode ?? "auto"], ignore, ignore, controller.signal,
           sid => updateConversation(id, x => ({ ...x, claudeSessionId: sid })), undefined, undefined, undefined, conn?.apiKey, undefined, c.bridge?.room, undefined, undefined, runId, false, alterProfile);
       const stopped = r.interrupted || controller.signal.aborted || interruptsRef.current[id];

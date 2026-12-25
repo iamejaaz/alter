@@ -24,6 +24,9 @@ const assert = require("node:assert/strict");
       const body = (await response.text()).replace("const CHATS =", `
         localStorage.setItem("alter.folderBackfill", "1");
         window.requests = [];
+        const stored = JSON.parse(localStorage.getItem("alter.settings"));
+        stored.connections.push({ id: "cx", baseUrl: "codex://local", name: "Codex", model: "codex", apiKey: "" });
+        localStorage.setItem("alter.settings", JSON.stringify(stored));
         window.saved = {};
         const id = n => "00000000-0000-4000-8000-00000000000" + n;
         const session = (agent, n, title, folder, folderExists) => ({ agent, id: id(n), title, folder, folderExists, at: Date.now() - n * 86400000 });
@@ -36,7 +39,7 @@ const assert = require("node:assert/strict");
         ];
         window.__HARNESS_CHATS__[1].claudeSessionId = id(5);
         const said = (role, content) => ({ role, content, createdAt: Date.now() - 86400000 });
-        const texts = { [id(1)]: [said("user", "The rate rounds wrong."), said("assistant", "Fixed in the shop app.")], [id(3)]: [said("user", "Tidy the print."), said("assistant", "The print is tidy.")] };
+        const texts = { [id(2)]: [said("user", "Is the export right?"), said("assistant", "The export is right.")],  [id(1)]: [said("user", "The rate rounds wrong."), said("assistant", "Fixed in the shop app.")], [id(3)]: [said("user", "Tidy the print."), said("assistant", "The print is tidy.")] };
         window.__HARNESS_REPLAY__ = { claude_code: [
           [[10, JSON.stringify({ type: "result", subtype: "error_during_execution", session_id: "other", is_error: true, errors: ["No conversation found with session ID: " + id(1)] })]],
           [[10, JSON.stringify({ type: "system", subtype: "init", session_id: "copy-1" })], [20, JSON.stringify({ type: "result", result: "Continued.", session_id: "copy-1" })]],
@@ -45,7 +48,15 @@ const assert = require("node:assert/strict");
         const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
           if (cmd === "import_sessions") return { sessions, compressed: true };
+          if (cmd === "codex_chat") {
+            window.requests.push({ codex: args.sessionId, prompt: args.prompt });
+            const send = callbacks.get(args.onChunk.id);
+            [{ type: "alter_thread", thread_id: "copy-3" }, { method: "turn/completed", params: { threadId: "copy-3", turn: { id: "turn", status: "completed" } } }]
+              .forEach((event, index) => send({ index, message: JSON.stringify(event) }));
+            return true;
+          }
           if (cmd === "import_session") {
+            await window.importing;
             if (!texts[args.id]) throw "This conversation has no messages to import.";
             return texts[args.id];
           }
@@ -106,6 +117,23 @@ const assert = require("node:assert/strict");
     await page.waitForFunction(() => Object.values(window.saved).some(c => c.claudeSessionId === "copy-1"));
     await open();
     assert.ok(await dialog.getByRole("checkbox", { name: /order rate/ }).isDisabled());
+
+    await page.evaluate(() => { window.importing = new Promise(done => window.importNow = done); });
+    await dialog.getByRole("checkbox", { name: /export/ }).check();
+    await dialog.getByRole("button", { name: "Import chat", exact: true }).click();
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.evaluate(() => { window.importNow(); window.importing = undefined; });
+    await page.waitForTimeout(1200);
+    assert.equal(await page.evaluate(() => Object.values(window.saved).filter(c => c.title === "Check the export").length), 0);
+    await open();
+    await dialog.getByRole("checkbox", { name: /export/ }).check();
+    await dialog.getByRole("button", { name: "Import chat", exact: true }).click();
+    await page.getByText("The export is right.").waitFor();
+    assert.equal((await saved("Check the export")).codexThreadId, "fork:00000000-0000-4000-8000-000000000002");
+    await send("/compact");
+    await page.waitForFunction(() => window.requests.at(-1).codex);
+    assert.deepEqual(await page.evaluate(() => window.requests.at(-1)), { codex: "fork:00000000-0000-4000-8000-000000000002", prompt: "/compact" });
+    await page.waitForFunction(() => Object.values(window.saved).some(c => c.codexThreadId === "copy-3"));
     assert.deepEqual(errors, []);
     console.log("ok");
   } finally {
