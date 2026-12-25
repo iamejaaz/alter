@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps, useLayoutEffect } from "react";
+import { Fragment, useEffect, useRef, useState, type ComponentProps, useLayoutEffect } from "react";
 import { useSideWidth } from "../lib/useSideWidth";
 import { invoke } from "@tauri-apps/api/core";
 import { IconChevronRight } from "./Icons";
@@ -8,6 +8,7 @@ import WorkSection, { WorkChat } from "./WorkSection";
 import PrChips from "./PrChips";
 import TasksPanel from "./TasksPanel";
 import ProjectPane from "./ProjectPane";
+import { groupByRepo } from "../lib/repoGroups";
 import { closeProjectShell, moveProjectShell, projectShell } from "../lib/projectShell";
 
 const storageKey = "alter.workPanels";
@@ -69,12 +70,15 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
     showProject(next);
   };
   const [files, setFiles] = useState<string[]>([]);
+  const [repos, setRepos] = useState<string[]>([]);
   useEffect(() => {
     if (!cwd || !edits?.length || project) return;
     let live = true;
     const refresh = () => {
-      void invoke<{ files: string[] }>("project_diff", { cwd, scope: edits }).then(result => {
-        if (live) setFiles((result?.files ?? []).filter(file => edits.includes(file)));
+      void invoke<{ files: string[]; repos?: { name: string }[] }>("project_diff", { cwd, scope: edits }).then(result => {
+        if (!live) return;
+        setRepos(result?.repos?.map(repo => repo.name) ?? []);
+        setFiles((result?.files ?? []).filter(file => edits.includes(file)));
       }).catch(() => { if (live) setFiles([]); });
     };
     refresh();
@@ -126,7 +130,10 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
             {(prs.keys.length > 0 || prs.hiddenCount > 0) && <PrChips {...prs} />}
             {prs.monitor.chatId && <Previews convId={prs.monitor.chatId} />}
             {files.length > 0 && <WorkSection label="Changed files" count={files.length}>
-              {files.map(file => <button key={file} data-project={file} className={entry + " [overflow-wrap:anywhere]"} onClick={() => setProject({ file })}>{file}</button>)}
+              {groupByRepo(files, file => file, repos).map(({ name, items }) => <Fragment key={name}>
+                {name && <p className="px-2 pt-1.5 text-xs text-[var(--txt-dim)] [overflow-wrap:anywhere]">{name}</p>}
+                {items.map(file => <button key={file} data-project={file} title={file} className={entry + " [overflow-wrap:anywhere]"} onClick={() => setProject({ file })}>{name ? file.slice(name.length + 1) : file}</button>)}
+              </Fragment>)}
             </WorkSection>}
             {checkpoints && <Checkpoints {...checkpoints} />}
             {cwd && (

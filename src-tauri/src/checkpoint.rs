@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use crate::repos::{each, joined, Repo};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     ffi::OsString,
@@ -53,6 +54,9 @@ struct Change {
 struct Point {
     id: String,
     chat: String,
+    turn: String,
+    root: PathBuf,
+    name: String,
     folder: PathBuf,
     title: String,
     at: u64,
@@ -63,18 +67,29 @@ struct Point {
     unsaved: BTreeSet<String>,
     files: Vec<Change>,
     skipped: usize,
+    lost: bool,
+}
+
+impl Point {
+    fn shown(&self, file: &str) -> String {
+        joined(&self.name, file)
+    }
+
+    fn change(&self, shown: &str) -> Option<&Change> {
+        self.files.iter().find(|f| self.shown(&f.path) == shown)
+    }
 }
 
 #[derive(Serialize)]
 pub struct Listed {
     path: String,
+    repo: String,
     kind: &'static str,
 }
 
 #[derive(Serialize)]
 pub struct Turn {
     id: String,
-    folder: PathBuf,
     title: String,
     at: u64,
     late: bool,
@@ -82,6 +97,7 @@ pub struct Turn {
     count: usize,
     files: Vec<Listed>,
     skipped: usize,
+    lost: Vec<String>,
 }
 
 #[derive(Default, Serialize)]
@@ -352,14 +368,18 @@ fn write(dir: &Path, point: &Point) -> Result<(), String> {
 }
 
 fn read(dir: &Path) -> Option<Point> {
-    let point: Point = serde_json::from_slice(&fs::read(dir.join("point.json")).ok()?).ok()?;
+    let mut point: Point = serde_json::from_slice(&fs::read(dir.join("point.json")).ok()?).ok()?;
+    if point.turn.is_empty() {
+        point.turn = point.id.clone();
+        point.root = point.folder.clone();
+    }
     (dir.file_name()?.to_str()? == point.id).then_some(point)
 }
 
 fn points(base: &Path, chat: &str) -> Vec<Point> {
     let Ok(dir) = chat_dir(base, chat) else { return Vec::new() };
     let mut list: Vec<_> = fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| read(&e.path())).collect();
-    list.sort_by_key(|p| p.at);
+    list.sort_by(|a, b| (a.at, &a.turn, &a.name).cmp(&(b.at, &b.turn, &b.name)));
     list
 }
 
@@ -372,18 +392,61 @@ fn others(base: &Path, chat: &str) -> Vec<Point> {
         .collect()
 }
 
-fn start(base: &Path, chat: &str, cwd: &Path, title: &str, seconds: u64, restore: bool) -> Result<Point, String> {
-    if !cwd.is_absolute() {
-        return Err("Choose an absolute working folder.".into());
-    }
+fn begin(base: &Path, chat: &str, cwd: &Path, title: &str, seconds: u64) -> Result<Vec<Point>, String> {
+    chat_dir(base, chat)?;
+    let found = crate::repos::find(cwd)?;
+    let root = cwd.canonicalize().map_err(|e| e.to_string())?;
+    open_turn(base, chat, &root, &found.repos, title, seconds, false)
+}
+
+fn open_turn(base: &Path, chat: &str, root: &Path, repos: &[Repo], title: &str, seconds: u64, restore: bool) -> Result<Vec<Point>, String> {
     let chat_dir = chat_dir(base, chat)?;
-    let folder = cwd.canonicalize().map_err(|e| e.to_string())?;
     for old in points(base, chat).iter().filter(|p| p.until.is_none()) {
         let _ = fs::remove_dir_all(chat_dir.join(&old.id));
     }
-    let id = uuid::Uuid::new_v4().to_string();
-    let dir = chat_dir.join(&id);
+    let turn = uuid::Uuid::new_v4().to_string();
+    let seats: Vec<(usize, &Repo)> = repos.iter().enumerate().collect();
+    let until = Instant::now() + Duration::from_secs(seconds);
+    let at = now();
+    let started = each(&seats, |(index, repo)| {
+        let point = Point {
+            id: if *index == 0 { turn.clone() } else { uuid::Uuid::new_v4().to_string() },
+            chat: chat.into(),
+            turn: turn.clone(),
+            root: root.to_owned(),
+            name: repo.name.clone(),
+            folder: repo.folder.clone(),
+            title: title.chars().take(120).collect(),
+            at,
+            app: this_app().into(),
+            restore,
+            ..Point::default()
+        };
+        start(&chat_dir, point, until, seconds)
+    });
+    let mut open = Vec::new();
+    let mut failed: Vec<String> = Vec::new();
+    for result in started {
+        match result {
+            Ok(point) => open.push(point),
+            Err(why) => failed.push(why),
+        }
+    }
+    let serious = failed.iter().find(|why| restore || ![NOT_GIT, IGNORED].contains(&why.as_str()));
+    if let Some(why) = serious.or(failed.first().filter(|_| open.is_empty())) {
+        for point in &open {
+            let _ = fs::remove_dir_all(chat_dir.join(&point.id));
+        }
+        return Err(why.clone());
+    }
+    if open.is_empty() { Err(NOT_GIT.into()) } else { Ok(open) }
+}
+
+fn start(chat_dir: &Path, mut point: Point, until: Instant, seconds: u64) -> Result<Point, String> {
+    let folder = point.folder.clone();
+    let dir = chat_dir.join(&point.id);
     let mut git = Git::open(&folder, &dir, seconds);
+    git.until = until;
     let found = git.connect()?;
     fs::create_dir_all(dir.join("objects")).map_err(|e| e.to_string())?;
     let result = (|| {
@@ -398,16 +461,6 @@ fn start(base: &Path, chat: &str, cwd: &Path, title: &str, seconds: u64, restore
         if folder != found[0].canonicalize().map_err(|e| e.to_string())? && git.run(&["check-ignore", "-q", "."], Vec::new()).is_ok() {
             return Err(IGNORED.to_string());
         }
-        let mut point = Point {
-            id: id.clone(),
-            chat: chat.into(),
-            folder: folder.clone(),
-            title: title.chars().take(120).collect(),
-            at: now(),
-            app: this_app().into(),
-            restore,
-            ..Point::default()
-        };
         let (tracked, new) = git.changed()?;
         let mut new: Vec<_> = new.into_iter().map(|p| (folder.join(&p).symlink_metadata().and_then(|m| m.modified()).ok(), p)).collect();
         new.sort_by(|a, b| b.0.cmp(&a.0));
@@ -454,12 +507,44 @@ fn older(path: &Path, at: u64, strict: bool) -> bool {
     strict && before(meta.created()).unwrap_or(true)
 }
 
-fn finish(base: &Path, chat: &str, id: &str, seconds: u64) -> Result<Point, String> {
-    let dir = chat_dir(base, chat)?.join(id);
-    let mut point = read(&dir).filter(|p| p.until.is_none()).ok_or(GONE)?;
+fn end(base: &Path, chat: &str, turn: &str, seconds: u64) -> Result<Vec<Point>, String> {
+    let chat_dir = chat_dir(base, chat)?;
+    let open: Vec<_> = points(base, chat).into_iter().filter(|p| p.turn == turn && p.until.is_none()).collect();
+    if open.is_empty() {
+        return Err(GONE.into());
+    }
+    let ended = each(&open, |point| finish(&chat_dir.join(&point.id), point.clone(), seconds));
+    if ended.iter().all(Result::is_err) {
+        return Err(ended.into_iter().find_map(Result::err).unwrap());
+    }
+    let mut done = Vec::new();
+    for (mut point, result) in open.into_iter().zip(ended) {
+        match result {
+            Ok(point) => done.push(point),
+            Err(_) => {
+                point.until = Some(now());
+                point.unsaved.clear();
+                point.lost = true;
+                let dir = chat_dir.join(&point.id);
+                fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                write(&dir, &point)?;
+                done.push(point);
+            }
+        }
+    }
+    done.sort_by_key(|p| p.files.is_empty() && !p.lost);
+    for empty in done.iter().skip(1).filter(|p| p.files.is_empty() && !p.lost) {
+        let _ = fs::remove_dir_all(chat_dir.join(&empty.id));
+    }
+    let kept = done.iter().filter(|p| !p.files.is_empty() || p.lost).count().max(1);
+    done.truncate(kept);
+    Ok(done)
+}
+
+fn finish(dir: &Path, mut point: Point, seconds: u64) -> Result<Point, String> {
     let folder = point.folder.clone();
     let result = (|| {
-        let mut git = Git::open(&folder, &dir, seconds);
+        let mut git = Git::open(&folder, dir, seconds);
         let found = git.connect()?;
         let (tracked, new) = git.changed()?;
         let mut skipped: BTreeSet<String> = point.unsaved.iter().filter(|p| !older(&folder.join(p), point.at, false)).cloned().collect();
@@ -490,7 +575,7 @@ fn finish(base: &Path, chat: &str, id: &str, seconds: u64) -> Result<Point, Stri
     let (files, skipped) = match result {
         Ok(found) => found,
         Err(error) => {
-            let _ = fs::remove_dir_all(&dir);
+            let _ = fs::remove_dir_all(dir);
             return Err(error);
         }
     };
@@ -503,7 +588,7 @@ fn finish(base: &Path, chat: &str, id: &str, seconds: u64) -> Result<Point, Stri
     point.unsaved.clear();
     point.files = files;
     point.skipped = skipped;
-    write(&dir, &point)?;
+    write(dir, &point)?;
     Ok(point)
 }
 
@@ -545,12 +630,36 @@ fn plan(points: &[Point], others: &[Point], folder: &Path) -> (Vec<Change>, Vec<
     (wanted, left.into_iter().map(|(path, why)| (path.to_owned(), why.to_owned())).collect())
 }
 
+struct Part {
+    name: String,
+    folder: PathBuf,
+    wanted: Vec<Change>,
+    left: Vec<(String, String)>,
+}
+
+fn parts(points: &[Point], others: &[Point]) -> Vec<Part> {
+    let mut parts: Vec<Part> = Vec::new();
+    for point in points.iter().filter(|p| p.root == points[0].root) {
+        if !parts.iter().any(|p| p.folder == point.folder) {
+            let (wanted, left) = plan(points, others, &point.folder);
+            let left = left.into_iter().map(|(path, why)| (point.shown(&path), why)).collect();
+            parts.push(Part { name: point.name.clone(), folder: point.folder.clone(), wanted, left });
+        }
+    }
+    parts
+}
+
 fn since(points: Vec<Point>, from: &[String]) -> Result<Vec<Point>, String> {
-    if from.is_empty() || from.iter().any(|id| !points.iter().any(|p| p.id == *id && p.until.is_some())) {
+    if from.is_empty() || from.iter().any(|turn| !points.iter().any(|p| p.turn == *turn && p.until.is_some())) {
         return Err(GONE.into());
     }
-    let first = points.iter().position(|p| from.contains(&p.id)).unwrap();
+    let first = points.iter().position(|p| from.contains(&p.turn)).unwrap();
     Ok(points.into_iter().skip(first).collect())
+}
+
+fn turn(base: &Path, chat: &str, id: &str) -> Result<Vec<Point>, String> {
+    let list: Vec<_> = points(base, chat).into_iter().filter(|p| p.turn == id && p.until.is_some()).collect();
+    if list.is_empty() { Err(GONE.into()) } else { Ok(list) }
 }
 
 fn path_name(path: &Path) -> String {
@@ -641,61 +750,78 @@ fn put_back(git: &Git, change: &Change, seen: &Stamp) -> Result<(), String> {
 
 fn restore(base: &Path, chat: &str, sources: Vec<Point>, file: Option<&str>) -> Result<Restored, String> {
     let _one = RESTORING.lock().unwrap_or_else(|e| e.into_inner());
-    let folder = sources.first().ok_or(GONE)?.folder.clone();
+    let first = sources.first().ok_or(GONE)?;
     if points(base, chat).iter().any(|p| p.until.is_none() && p.app == this_app()) {
         return Err(RUNNING.into());
     }
-    let others = others(base, chat);
-    let (mut wanted, left) = match file {
-        Some(name) => {
-            let change = sources[0].files.iter().find(|f| f.path == name).ok_or(GONE)?;
-            (vec![change.clone()], Vec::new())
+    let mut parts = match file {
+        Some(shown) => {
+            let (point, change) = sources.iter().find_map(|p| Some((p, p.change(shown)?))).ok_or(GONE)?;
+            vec![Part { name: point.name.clone(), folder: point.folder.clone(), wanted: vec![change.clone()], left: Vec::new() }]
         }
-        None if busy(&sources[0], &others) => return Err(BUSY.into()),
-        None => plan(&sources, &others, &folder),
+        None => {
+            let others = others(base, chat);
+            if sources.iter().any(|p| busy(p, &others)) {
+                return Err(BUSY.into());
+            }
+            parts(&sources, &others)
+        }
     };
-    let mut done = Restored { left, ..Restored::default() };
-    if wanted.is_empty() {
+    let mut done = Restored { left: parts.iter_mut().flat_map(|p| std::mem::take(&mut p.left)).collect(), ..Restored::default() };
+    parts.retain(|p| !p.wanted.is_empty());
+    if parts.is_empty() {
         return Ok(done);
     }
-    wanted.sort_by_key(|c| c.before.is_some());
-    let seen: Vec<Stamp> = wanted.iter().map(|c| c.after.as_ref().and_then(|_| stamp(&folder.join(&c.path)))).collect();
-    let title = sources[0].title.clone();
-    let point = start(base, chat, &folder, &title, PATIENT_SECS, true).map_err(|e| match e.as_str() {
+    let mut seen: Vec<Vec<Stamp>> = Vec::new();
+    for part in &mut parts {
+        part.wanted.sort_by_key(|c| c.before.is_some());
+        seen.push(part.wanted.iter().map(|c| c.after.as_ref().and_then(|_| stamp(&part.folder.join(&c.path)))).collect());
+    }
+    let repos: Vec<_> = parts.iter().map(|p| Repo { name: p.name.clone(), folder: p.folder.clone() }).collect();
+    let opened = open_turn(base, chat, &first.root, &repos, &first.title, PATIENT_SECS, true).map_err(|e| match e.as_str() {
         NOT_GIT => "This folder is no longer in a Git checkout.".into(),
         IGNORED => "Git ignores this folder now.".into(),
         SLOW => "Reading this folder took too long. Nothing was changed.".into(),
         _ => e,
     })?;
     let chat_dir = chat_dir(base, chat)?;
-    let mut git = Git::open(&folder, &chat_dir.join(&point.id), 120);
-    let current = git.connect().and_then(|_| git.entries(wanted.iter().map(|c| &c.path)));
-    let current = match current {
-        Ok(current) => current,
+    let ready: Result<Vec<_>, String> = parts.iter().zip(&opened).map(|(part, point)| {
+        let mut git = Git::open(&part.folder, &chat_dir.join(&point.id), 120);
+        git.connect()?;
+        let current = git.entries(part.wanted.iter().map(|c| &c.path))?;
+        Ok((git, current))
+    }).collect();
+    let ready = match ready {
+        Ok(ready) => ready,
         Err(error) => {
-            let _ = fs::remove_dir_all(chat_dir.join(&point.id));
+            for point in &opened {
+                let _ = fs::remove_dir_all(chat_dir.join(&point.id));
+            }
             return Err(error);
         }
     };
-    let stores: Vec<_> = sources.iter().map(|p| chat_dir.join(&p.id)).collect();
-    for (change, seen) in wanted.iter().zip(&seen) {
-        let is = current.get(&change.path);
-        let unsaved = point.unsaved.contains(&change.path);
-        if !unsaved && is == change.before.as_ref() {
-            continue;
-        }
-        if unsaved || is != change.after.as_ref() {
-            done.left.push((change.path.clone(), CHANGED.into()));
-            continue;
-        }
-        let owner = sources.iter().position(|p| p.files.iter().any(|f| f.path == change.path)).unwrap_or(0);
-        git.dir = stores[owner].clone();
-        match put_back(&git, change, seen) {
-            Ok(()) => done.files.push(change.path.clone()),
-            Err(why) => done.left.push((change.path.clone(), why)),
+    for (((part, point), (mut git, current)), seen) in parts.iter().zip(&opened).zip(ready).zip(&seen) {
+        for (change, seen) in part.wanted.iter().zip(seen) {
+            let shown = point.shown(&change.path);
+            let is = current.get(&change.path);
+            let unsaved = point.unsaved.contains(&change.path);
+            if !unsaved && is == change.before.as_ref() {
+                continue;
+            }
+            if unsaved || is != change.after.as_ref() {
+                done.left.push((shown, CHANGED.into()));
+                continue;
+            }
+            let owner = sources.iter().find(|p| p.folder == part.folder && p.files.iter().any(|f| f.path == change.path)).unwrap_or(first);
+            git.dir = chat_dir.join(&owner.id);
+            git.until = Instant::now() + Duration::from_secs(120);
+            match put_back(&git, change, seen) {
+                Ok(()) => done.files.push(shown),
+                Err(why) => done.left.push((shown, why)),
+            }
         }
     }
-    let _ = finish(base, chat, &point.id, PATIENT_SECS);
+    let _ = end(base, chat, &opened[0].turn, PATIENT_SECS);
     Ok(done)
 }
 
@@ -721,11 +847,13 @@ fn clean(base: &Path, chats: &Path, limit: u64) {
             let _ = fs::remove_dir_all(entry.path());
             continue;
         }
-        let mut turns = 0;
+        let mut turns = BTreeSet::new();
         for point in list.into_iter().rev() {
-            turns += usize::from(!point.files.is_empty());
+            if !point.files.is_empty() {
+                turns.insert(point.turn.clone());
+            }
             let dir = entry.path().join(&point.id);
-            if !open(&point) && (turns > KEEP_TURNS || point.at + KEEP_MS < time) {
+            if !open(&point) && (turns.len() > KEEP_TURNS || point.at + KEEP_MS < time) {
                 let _ = fs::remove_dir_all(dir);
             } else if !open(&point) {
                 kept.push((point.at, size(&dir), dir));
@@ -744,30 +872,33 @@ fn clean(base: &Path, chats: &Path, limit: u64) {
     }
 }
 
-fn listed(point: Point) -> Turn {
+fn listed(points: &[Point]) -> Turn {
+    let first = &points[0];
+    let files = points.iter().flat_map(|point| point.files.iter().map(move |f| Listed {
+        path: point.shown(&f.path),
+        repo: point.name.clone(),
+        kind: match (&f.before, &f.after) {
+            (None, _) => "new",
+            (_, None) => "deleted",
+            _ => "changed",
+        },
+    }));
     Turn {
-        count: point.files.len(),
-        files: point
-            .files
-            .iter()
-            .take(LISTED)
-            .map(|f| Listed {
-                path: f.path.clone(),
-                kind: match (&f.before, &f.after) {
-                    (None, _) => "new",
-                    (_, None) => "deleted",
-                    _ => "changed",
-                },
-            })
-            .collect(),
-        id: point.id,
-        folder: point.folder,
-        title: point.title,
-        at: point.at,
-        late: point.late,
-        restore: point.restore,
-        skipped: point.skipped,
+        count: points.iter().map(|p| p.files.len()).sum(),
+        files: files.take(LISTED).collect(),
+        id: first.turn.clone(),
+        title: first.title.clone(),
+        at: first.at,
+        late: points.iter().any(|p| p.late),
+        restore: first.restore,
+        skipped: points.iter().map(|p| p.skipped).sum(),
+        lost: points.iter().filter(|p| p.lost).map(|p| p.name.clone()).collect(),
     }
+}
+
+fn turns(base: &Path, chat: &str) -> Vec<Turn> {
+    let done: Vec<_> = points(base, chat).into_iter().filter(|p| p.until.is_some()).collect();
+    done.chunk_by(|a, b| a.turn == b.turn).rev().filter(|t| t.iter().any(|p| !p.files.is_empty())).map(listed).collect()
 }
 
 fn base() -> PathBuf {
@@ -782,8 +913,8 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
 pub async fn checkpoint_start(chat: String, cwd: String, title: String, patient: bool) -> Result<Started, String> {
     blocking(move || {
         crate::storage_dir(base())?;
-        match start(&base(), &chat, Path::new(&cwd), &title, if patient { PATIENT_SECS } else { QUICK_SECS }, false) {
-            Ok(point) => Ok(Started { id: Some(point.id), why: None }),
+        match begin(&base(), &chat, Path::new(&cwd), &title, if patient { PATIENT_SECS } else { QUICK_SECS }) {
+            Ok(points) => Ok(Started { id: Some(points[0].turn.clone()), why: None }),
             Err(e) => match [NOT_GIT, IGNORED, SLOW].into_iter().find(|why| *why == e) {
                 Some(why) => Ok(Started { id: None, why: Some(why) }),
                 None => Err(e),
@@ -796,7 +927,7 @@ pub async fn checkpoint_start(chat: String, cwd: String, title: String, patient:
 #[tauri::command]
 pub async fn checkpoint_finish(chat: String, id: String) -> Result<(), String> {
     blocking(move || {
-        let result = finish(&base(), &chat, &id, PATIENT_SECS);
+        let result = end(&base(), &chat, &id, PATIENT_SECS);
         std::thread::spawn(|| clean(&base(), &crate::data_dir().join("chats"), STORE_LIMIT));
         result.map(|_| ()).map_err(|e| if e == SLOW { "Reading this folder took too long.".into() } else { e })
     })
@@ -805,14 +936,13 @@ pub async fn checkpoint_finish(chat: String, id: String) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn checkpoint_list(chat: String) -> Result<Vec<Turn>, String> {
-    blocking(move || Ok(points(&base(), &chat).into_iter().rev().filter(|p| p.until.is_some() && !p.files.is_empty()).map(listed).collect())).await
+    blocking(move || Ok(turns(&base(), &chat))).await
 }
 
 fn contents(base: &Path, chat: &str, id: &str, file: &str) -> Result<Option<(String, String)>, String> {
-    let dir = chat_dir(base, chat)?.join(id);
-    let point = read(&dir).ok_or(GONE)?;
-    let change = point.files.iter().find(|f| f.path == file).ok_or(GONE)?;
-    let git = Git::open(&point.folder, &dir, 20);
+    let points = turn(base, chat, id)?;
+    let (point, change) = points.iter().find_map(|p| Some((p, p.change(file)?))).ok_or(GONE)?;
+    let git = Git::open(&point.folder, &chat_dir(base, chat)?.join(&point.id), 20);
     let text = |blob: &Option<Blob>| -> Result<Option<String>, String> {
         let Some(blob) = blob else { return Ok(Some(String::new())) };
         let bytes = git.run(&["cat-file", "blob", &blob.sha], Vec::new())?;
@@ -820,6 +950,36 @@ fn contents(base: &Path, chat: &str, id: &str, file: &str) -> Result<Option<(Str
         Ok(String::from_utf8(bytes).ok().filter(|t| fits && t.lines().take(5001).count() <= 5000))
     };
     Ok(text(&change.before)?.zip(text(&change.after)?))
+}
+
+pub(super) fn turn_files(chat: &str, id: &str) -> Result<(Vec<String>, Vec<(String, usize)>), String> {
+    let points = turn(&base(), chat, id)?;
+    let files = points.iter().flat_map(|p| p.files.iter().map(|f| p.shown(&f.path))).collect();
+    Ok((files, points.iter().map(|p| (p.name.clone(), p.files.len())).collect()))
+}
+
+pub(super) fn turn_patch(chat: &str, id: &str, file: &str) -> Result<String, String> {
+    patch(&base(), chat, id, file)
+}
+
+fn patch(base: &Path, chat: &str, id: &str, file: &str) -> Result<String, String> {
+    let points = turn(base, chat, id)?;
+    let (point, change) = points.iter().find_map(|p| Some((p, p.change(file)?))).ok_or(GONE)?;
+    let git = Git::open(&point.folder, &chat_dir(base, chat)?.join(&point.id), 20);
+    let side = |blob: &Option<Blob>| match blob {
+        Some(blob) => Ok(blob.sha.clone()),
+        None => git.run(&["hash-object", "-w", "--stdin"], Vec::new()).map(|out| String::from_utf8_lossy(&out).trim().to_owned()),
+    };
+    let (before, after) = (side(&change.before)?, side(&change.after)?);
+    if before == after {
+        return Ok(if change.before.is_none() { "New empty file" } else if change.after.is_none() { "Deleted empty file" } else { "Only the file mode changed" }.into());
+    }
+    let out = git.run(&["diff", "--no-ext-diff", "--no-textconv", "--no-color", &before, &after], Vec::new())?;
+    if out.len() > PREVIEW_LIMIT {
+        return Err("This change is too large for a preview (512 KB).".into());
+    }
+    let text = String::from_utf8_lossy(&out);
+    Ok(text.find("\n@@ ").map_or("This file is binary.", |start| &text[start + 1..]).to_owned())
 }
 
 #[tauri::command]
@@ -832,11 +992,11 @@ pub async fn checkpoint_plan(chat: String, from: Vec<String>) -> Result<Plan, St
     blocking(move || {
         let Ok(list) = since(points(&base(), &chat), &from) else { return Ok(Plan::default()) };
         let others = others(&base(), &chat);
-        let (files, left) = plan(&list, &others, &list[0].folder);
+        let parts = parts(&list, &others);
         Ok(Plan {
-            files: files.into_iter().map(|f| f.path).collect(),
-            left: left.into_iter().map(|f| f.0).collect(),
-            busy: busy(&list[0], &others),
+            files: parts.iter().flat_map(|p| p.wanted.iter().map(|f| joined(&p.name, &f.path))).collect(),
+            left: parts.iter().flat_map(|p| p.left.iter().map(|f| f.0.clone())).collect(),
+            busy: list.iter().any(|p| busy(p, &others)),
         })
     })
     .await
@@ -845,8 +1005,7 @@ pub async fn checkpoint_plan(chat: String, from: Vec<String>) -> Result<Plan, St
 #[tauri::command]
 pub async fn checkpoint_restore(chat: String, id: String, file: Option<String>) -> Result<Restored, String> {
     blocking(move || {
-        let point = points(&base(), &chat).into_iter().find(|p| p.id == id && p.until.is_some()).ok_or(GONE)?;
-        restore(&base(), &chat, vec![point], file.as_deref())
+        restore(&base(), &chat, turn(&base(), &chat, &id)?, file.as_deref())
     })
     .await
 }
@@ -904,11 +1063,11 @@ mod tests {
         }
 
         fn start(&self, chat: &str) -> String {
-            start(&self.base, chat, &self.repo, "a request", 60, false).unwrap().id
+            begin(&self.base, chat, &self.repo, "a request", 60).unwrap().remove(0).id
         }
 
         fn finish(&self, chat: &str, id: &str) -> Point {
-            finish(&self.base, chat, id, 60).unwrap()
+            end(&self.base, chat, id, 60).unwrap().remove(0)
         }
 
         fn undo(&self, chat: &str, id: &str) -> Restored {
@@ -1105,7 +1264,7 @@ mod tests {
         sh(repo, &["config", "filter.lock.smudge", "touch ran; cat"]);
         let sub = repo.join("sub");
         std::thread::sleep(Duration::from_millis(1200));
-        let id = start(&lab.base, "chat", &sub, "", 60, false).unwrap().id;
+        let id = begin(&lab.base, "chat", &sub, "", 60).unwrap().remove(0).id;
         put(sub.join("key.locked"), "1");
         put(sub.join("note.txt"), "three\r\n");
         put(sub.join("large"), "small now");
@@ -1124,13 +1283,13 @@ mod tests {
         let lab = Lab::new();
         let plain = lab.dir.path().join("plain");
         fs::create_dir(&plain).unwrap();
-        let why = |cwd: &Path| start(&lab.base, "chat", cwd, "", 60, false).map(|p| p.id).unwrap_err();
+        let why = |cwd: &Path| begin(&lab.base, "chat", cwd, "", 60).map(|p| p.len()).unwrap_err();
         assert_eq!(why(&plain), NOT_GIT);
         put(lab.repo.join(".gitignore"), "build\n");
         put(lab.repo.join("build/x"), "x");
         assert_eq!(why(&lab.repo.join("build")), IGNORED);
-        assert!(start(&lab.base, "../chat", &lab.repo, "", 60, false).is_err());
-        assert_eq!(start(&lab.base, "chat", &lab.repo, "", 0, false).map(|p| p.id).unwrap_err(), SLOW);
+        assert!(begin(&lab.base, "../chat", &lab.repo, "", 60).is_err());
+        assert_eq!(begin(&lab.base, "chat", &lab.repo, "", 0).map(|p| p.len()).unwrap_err(), SLOW);
         assert!(points(&lab.base, "chat").is_empty());
         let id = lab.start("chat");
         put(lab.repo.join("first"), "in a repository without commits");
@@ -1162,6 +1321,7 @@ mod tests {
         for turn in 0..KEEP_TURNS + 3 {
             let mut point = read(&dir).unwrap();
             point.id = format!("turn-{turn}");
+            point.turn = point.id.clone();
             point.at += 10 + turn as u64;
             let next = lab.base.join("chat").join(&point.id);
             put(next.join("objects/data"), vec![b'x'; 5000]);
@@ -1181,19 +1341,95 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_in_several_repositories_goes_back_in_one_step() {
+        let lab = Lab::new();
+        let bench = lab.dir.path().canonicalize().unwrap().join("bench");
+        let app = |name: &str| bench.join("apps").join(name);
+        for name in ["one", "two", "three"] {
+            put(app(name).join("file"), "0");
+            put(app(name).join("gone"), "old");
+            sh(&app(name), &["init", "-q"]);
+            commit(&app(name));
+        }
+        put(bench.join("sites/config"), "0");
+        let run = |chat: &str, cwd: &Path, work: &dyn Fn()| {
+            let id = begin(&lab.base, chat, cwd, "a request", 60).unwrap()[0].turn.clone();
+            work();
+            end(&lab.base, chat, &id, 60).unwrap();
+            id
+        };
+        let first = run("chat", &bench, &|| {
+            put(app("one").join("file"), "1");
+            put(app("two").join("file"), "1");
+            fs::remove_file(app("two").join("gone")).unwrap();
+            put(bench.join("sites/config"), "1");
+        });
+        let list = turns(&lab.base, "chat");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].files.iter().map(|f| (f.path.as_str(), f.repo.as_str(), f.kind)).collect::<Vec<_>>(), [
+            ("apps/one/file", "apps/one", "changed"), ("apps/two/file", "apps/two", "changed"), ("apps/two/gone", "apps/two", "deleted"),
+        ]);
+        assert_eq!(points(&lab.base, "chat").len(), 2);
+        assert_eq!(patch(&lab.base, "chat", &first, "apps/one/file").unwrap(), "@@ -1 +1 @@\n-0\n\\ No newline at end of file\n+1\n\\ No newline at end of file\n");
+        assert!(patch(&lab.base, "chat", &first, "apps/two/gone").unwrap().starts_with("@@ -1 +0,0 @@\n-old"));
+        assert_eq!(contents(&lab.base, "chat", &first, "apps/two/file").unwrap(), Some(("0".into(), "1".into())));
+        let second = run("chat", &bench, &|| put(app("three").join("file"), "2"));
+        let empty = run("chat", &bench, &|| {});
+        assert_eq!((turns(&lab.base, "chat").len(), points(&lab.base, "chat").len()), (2, 4));
+        put(app("two").join("file"), "mine");
+        let back = |ids: &[&String]| restore(&lab.base, "chat", since(points(&lab.base, "chat"), &ids.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap(), None);
+        let other = begin(&lab.base, "other", &app("three"), "", 60).unwrap()[0].turn.clone();
+        assert_eq!(back(&[&first, &second, &empty]).unwrap_err(), BUSY);
+        assert_eq!(fs::read_to_string(app("one").join("file")).unwrap(), "1");
+        end(&lab.base, "other", &other, 60).unwrap();
+        let done = back(&[&first, &second, &empty]).unwrap();
+        assert_eq!(done.files, ["apps/one/file", "apps/two/gone", "apps/three/file"]);
+        assert_eq!(done.left, [("apps/two/file".to_string(), CHANGED.to_string())]);
+        let step = turns(&lab.base, "chat").remove(0);
+        assert!(step.restore && step.count == 3);
+        assert_eq!(restore(&lab.base, "chat", turn(&lab.base, "chat", &step.id).unwrap(), Some("apps/three/file")).unwrap().files, ["apps/three/file"]);
+        assert_eq!(fs::read_to_string(app("three").join("file")).unwrap(), "2");
+        assert_eq!(restore(&lab.base, "chat", turn(&lab.base, "chat", &step.id).unwrap(), None).unwrap().files.len(), 2);
+        assert_eq!(fs::read_to_string(app("one").join("file")).unwrap(), "1");
+        assert!(!app("two").join("gone").exists());
+        fs::remove_dir_all(app("three").join(".git")).unwrap();
+        put(app("one").join("file"), "0");
+        assert!(restore(&lab.base, "chat", turn(&lab.base, "chat", &second).unwrap(), None).is_err());
+        assert_eq!(fs::read_to_string(app("three").join("file")).unwrap(), "2");
+    }
+
+    #[test]
+    fn a_repository_that_cannot_be_read_after_a_turn_is_named() {
+        let lab = Lab::new();
+        let bench = lab.dir.path().canonicalize().unwrap().join("bench");
+        for name in ["one", "two"] {
+            put(bench.join(name).join("file"), "0");
+            sh(&bench.join(name), &["init", "-q"]);
+            commit(&bench.join(name));
+        }
+        let id = begin(&lab.base, "chat", &bench, "", 60).unwrap()[0].turn.clone();
+        put(bench.join("one/file"), "1");
+        fs::remove_dir_all(bench.join("two")).unwrap();
+        end(&lab.base, "chat", &id, 60).unwrap();
+        let list = turns(&lab.base, "chat");
+        assert_eq!((list[0].count, list[0].lost.as_slice()), (1, &["two".to_string()][..]));
+        assert_eq!(restore(&lab.base, "chat", turn(&lab.base, "chat", &id).unwrap(), None).unwrap().files, ["one/file"]);
+    }
+
+    #[test]
     #[ignore]
     fn measure() {
         let repo = PathBuf::from(std::env::var("ALTER_MEASURE").unwrap()).canonicalize().unwrap();
         let base = tempfile::tempdir().unwrap();
         for _ in 0..5 {
             let clock = Instant::now();
-            let id = start(base.path(), "chat", &repo, "", QUICK_SECS, false).unwrap().id;
+            let id = begin(base.path(), "chat", &repo, "", QUICK_SECS).unwrap().remove(0).turn;
             let first = clock.elapsed();
-            fs::write(repo.join("alter-measure"), "x").unwrap();
+            fs::write(crate::repos::find(&repo).unwrap().repos[0].folder.join("alter-measure"), "x").unwrap();
             let clock = Instant::now();
-            let point = finish(base.path(), "chat", &id, 60).unwrap();
-            eprintln!("start {first:?} finish {:?} files {} disk {} KB", clock.elapsed(), point.files.len(), size(base.path()) / 1024);
-            fs::remove_file(repo.join("alter-measure")).unwrap();
+            let points = end(base.path(), "chat", &id, 60).unwrap();
+            eprintln!("start {first:?} finish {:?} files {} disk {} KB", clock.elapsed(), points.iter().map(|p| p.files.len()).sum::<usize>(), size(base.path()) / 1024);
+            fs::remove_file(crate::repos::find(&repo).unwrap().repos[0].folder.join("alter-measure")).unwrap();
         }
     }
 }

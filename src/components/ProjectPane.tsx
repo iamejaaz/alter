@@ -6,12 +6,16 @@ import PanelClose, { panelAction } from "./PanelClose";
 import { IconReload } from "./Icons";
 import { closeProjectShell, openProjectShell, projectShell, projectShellBusy, type ProjectShell } from "../lib/projectShell";
 import { confirmDialog } from "../lib/confirm";
+import { repoOf, type RepoGroup } from "../lib/repoGroups";
+import { RepoField } from "./ChangeSource";
 import "@xterm/xterm/css/xterm.css";
 
 interface Changes {
   files: string[];
   file: string | null;
   patch: string;
+  repos?: RepoGroup[];
+  cut?: boolean;
 }
 
 function lines(patch: string) {
@@ -42,7 +46,9 @@ interface DiffProps {
 }
 
 function DiffView({ cwd, onComment, file, scope }: DiffProps) {
-  const [request, setRequest] = useState<{ file?: string }>({ file });
+  const [request, setRequest] = useState<{ file?: string; fresh?: boolean }>({ file });
+  const [repo, setRepo] = useState<string>();
+  const [groups, setGroups] = useState<RepoGroup[]>([]);
   const [data, setData] = useState<Changes>();
   const [error, setError] = useState("");
   const rows = useMemo(() => lines(data?.patch ?? ""), [data]);
@@ -52,9 +58,10 @@ function DiffView({ cwd, onComment, file, scope }: DiffProps) {
     setData(undefined);
     queueMicrotask(() => {
       if (closed) return;
-      void invoke<Changes>("project_diff", { cwd, file: request.file, scope }).then(
+      void invoke<Changes>("project_diff", { cwd, file: request.file, scope, fresh: request.fresh }).then(
         result => {
           if (closed) return;
+          setGroups(result.repos ?? []);
           if (!scope && (!request.file || result.file === request.file)) return setData(result);
           const files = scope ? result.files.filter(f => scope.includes(f)) : result.files;
           setData(result.file === request.file && files.includes(request.file ?? "")
@@ -65,24 +72,35 @@ function DiffView({ cwd, onComment, file, scope }: DiffProps) {
     });
     return () => { closed = true; };
   }, [cwd, request, scope]);
+  const names = groups.map(group => group.name);
+  const inRepo = (file: string) => repo === undefined || repoOf(file, names) === repo;
+  const listed = data?.files.filter(inRepo) ?? [];
+  const failed = groups.filter(group => group.error && inRepo(group.name + "/"));
   const open = data?.file ?? (data?.files.length ? request.file : undefined);
   const gone = open && !data!.file ? [open] : [];
   return (
     <>
+              {(groups.length > 1 || repo !== undefined) && <div className="flex px-3 pt-2"><RepoField repos={groups} value={repo} onChange={next => {
+          setRepo(next);
+          const first = data?.files.find(file => next === undefined || repoOf(file, names) === next);
+          if (first && !(data?.file && (next === undefined || repoOf(data.file, names) === next))) setRequest({ ...request, file: first, fresh: undefined });
+        }} /></div>}
       <div className="flex items-center gap-2 border-b border-[var(--bd-soft)] px-3 py-2">
-        {data && open ? (
+        {data && open && (listed.length || gone.length) ? (
           <SelectField className="flex-1" variant="compact" title="Changed file" value={open}
-            options={[...gone, ...data.files].map(file => ({ value: file, label: file.slice(file.lastIndexOf("/") + 1), description: folder(file), disabled: gone.includes(file) }))}
+            options={[...gone, ...listed].map(file => ({ value: file, label: file.slice(file.lastIndexOf("/") + 1), description: folder(file), disabled: gone.includes(file) }))}
             detail={folder(open)} tooltip={open}
-            onChange={file => setRequest({ file })} />
+            onChange={file => setRequest({ ...request, file, fresh: undefined })} />
         ) : <p className="flex-1 text-sm text-[var(--txt-dim)]">{error || (data ? "No local changes" : "Reading changes…")}</p>}
-        {data?.file && data.files.length > 1 && <span className="shrink-0 text-xs text-[var(--txt-dim)]">{data.files.indexOf(data.file) + 1} of {data.files.length}</span>}
-        <button className={panelAction} title="Refresh changes" aria-label="Refresh changes" onClick={() => setRequest({ file: data?.file ?? request.file })}>
+        {data?.file && listed.length > 1 && <span className="shrink-0 text-xs text-[var(--txt-dim)]">{listed.indexOf(data.file) + 1} of {listed.length}</span>}
+        <button className={panelAction} title="Refresh changes" aria-label="Refresh changes" onClick={() => setRequest({ ...request, file: data?.file ?? request.file, fresh: true })}>
           <IconReload />
         </button>
       </div>
       {gone.length > 0 && <p className="px-3 py-2 text-sm text-[var(--txt-dim)]">No changes left in this file</p>}
-      {data?.file && <>
+      {failed.length > 0 && groups.length > 1 && <p className="px-3 pt-2 text-sm text-[var(--txt-dim)] [overflow-wrap:anywhere]">Could not read {failed.map(group => group.name || "this folder").join(", ")}. {failed.length === 1 ? failed[0].error : ""}</p>}
+      {data?.cut && <p className="px-3 pt-2 text-sm text-[var(--txt-dim)]">This folder has many repositories, so some may be missing here. Attach one of them to see it.</p>}
+      {data?.file && listed.includes(data.file) && <>
         <p className="px-3 py-2 text-xs text-[var(--txt-faint)]">Click a line to draft feedback in the chat.</p>
         <div key={data.file} className="min-h-0 flex-1 overflow-auto bg-[var(--code-bg)] font-mono text-xs leading-5">
           {rows.slice(0, 5000).map(({ text, before, after }, index) => {

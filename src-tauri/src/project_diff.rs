@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Component, Path};
 use std::process::Stdio;
@@ -62,77 +63,200 @@ fn git(cwd: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-#[derive(serde::Serialize)]
+#[derive(Default, serde::Serialize)]
 pub struct Changes {
     files: Vec<String>,
     file: Option<String>,
     patch: String,
+    repos: Vec<Group>,
+    cut: bool,
 }
 
-fn changes(cwd: &Path, selected: Option<&str>, scope: Option<&[String]>) -> Result<Changes, String> {
-    if !cwd.is_absolute() || !cwd.is_dir() {
-        return Err("Choose an existing project folder.".into());
-    }
-    let mut args = vec![
-        "diff",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--no-color",
-        "--no-renames",
-        "--ignore-submodules=dirty",
-        "--submodule=short",
-        "--relative",
-    ];
+#[derive(serde::Serialize)]
+pub struct Group {
+    name: String,
+    count: usize,
+    base: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Clone, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Source {
+    Branch,
+    Turn { chat: String, id: String },
+}
+
+struct List {
+    files: Vec<String>,
+    new: HashSet<String>,
+    since: Option<Base>,
+}
+
+const DIFF: [&str; 8] = [
+    "diff",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--no-renames",
+    "--ignore-submodules=dirty",
+    "--submodule=short",
+    "--relative",
+];
+
+fn names(data: Vec<u8>) -> Vec<String> {
+    data.split(|&b| b == 0)
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| std::str::from_utf8(s).ok().map(str::to_owned))
+        .collect()
+}
+
+fn compared<'a>(since: &'a Option<Base>, rest: &[&'a str]) -> Vec<&'a str> {
+    let base = since.as_ref().map(|b| b.sha.as_str());
+    DIFF.iter().copied().chain(base).chain(rest.iter().copied()).collect()
+}
+
+fn list(cwd: &Path, branch: bool) -> Result<List, String> {
     let committed = git(cwd, &["rev-parse", "--verify", "HEAD"]).is_ok();
-    if committed {
-        args.push("HEAD");
-    }
-    let names = |data: Vec<u8>| -> Vec<String> {
-        data.split(|&b| b == 0)
-            .filter(|s| !s.is_empty())
-            .filter_map(|s| std::str::from_utf8(s).ok().map(str::to_owned))
-            .collect()
+    let since = match (branch, committed) {
+        (true, true) => Some(base(cwd)?),
+        (true, false) => return Err("There are no commits yet.".into()),
+        (false, true) => Some(Base { name: "HEAD".into(), sha: "HEAD".into() }),
+        (false, false) => None,
     };
-    let mut files = names(git(
-        cwd,
-        &[args.as_slice(), &["--name-only", "-z", "--", "."]].concat(),
-    )?);
-    let mut new = names(git(
-        cwd,
-        &[
-            "ls-files",
-            "--others",
-            "--exclude-standard",
-            "-z",
-            "--",
-            ".",
-        ],
-    )?);
+    let mut files = names(git(cwd, &compared(&since, &["--name-only", "-z", "--", "."]))?);
+    let mut new = names(git(cwd, &["ls-files", "--others", "--exclude-standard", "-z", "--", "."])?);
     if !committed {
         new.extend(names(git(cwd, &["ls-files", "--cached", "-z", "--", "."])?));
     }
     files.extend(new.iter().cloned());
     files.sort();
     files.dedup();
-    if let Some(paths) = scope {
-        let allowed: std::collections::HashSet<_> = paths.iter().collect();
-        files.retain(|file| allowed.contains(file));
+    Ok(List { files, new: new.into_iter().collect(), since })
+}
+
+fn patch(cwd: &Path, list: &List, name: &str) -> String {
+    if list.new.contains(name) {
+        return preview_new(cwd, name).unwrap_or_else(|| "New file unavailable, binary or larger than 512 KB.".into());
     }
-    let file = selected.and_then(|name| files.iter().find(|f| *f == name))
-        .or_else(|| if scope.is_none() { files.first() } else { None }).cloned();
-    let patch = match file.as_deref() {
-        None => String::new(),
-        Some(name) if new.iter().any(|f| f == name) => preview_new(cwd, name)
-            .unwrap_or_else(|| "New file unavailable, binary or larger than 512 KB.".into()),
-        Some(name) => {
-            args.extend(["--", name]);
-            match git(cwd, &args) {
-                Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-                Err(error) => error,
-            }
+    match git(cwd, &compared(&list.since, &["--", name])) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(error) => error,
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) struct Base {
+    pub name: String,
+    pub sha: String,
+}
+
+fn line(cwd: &Path, args: &[&str]) -> Option<String> {
+    let text = String::from_utf8(git(cwd, args).ok()?).ok()?.trim().to_owned();
+    (!text.is_empty()).then_some(text)
+}
+
+pub(super) fn default_branches(cwd: &Path) -> Vec<String> {
+    let patterns: Vec<String> = ["refs/remotes/*/", "refs/heads/"]
+        .iter()
+        .flat_map(|root| ["HEAD", "main", "master", "develop"].map(|name| format!("{root}{name}")))
+        .collect();
+    let mut args = vec!["for-each-ref", "--format=%(refname)|%(symref)|"];
+    args.extend(patterns.iter().map(String::as_str));
+    let text = line(cwd, &args).unwrap_or_default();
+    let refs: Vec<(&str, &str)> = text.lines().filter_map(|l| l.strip_suffix('|')?.split_once('|')).collect();
+    let mut found = Vec::new();
+    let mut remotes: Vec<&str> = refs.iter().filter_map(|(name, _)| name.strip_prefix("refs/remotes/")?.rsplit_once('/').map(|r| r.0)).collect();
+    remotes.dedup();
+    for remote in remotes {
+        let of = |name: &str| format!("refs/remotes/{remote}/{name}");
+        match refs.iter().find(|(name, _)| *name == of("HEAD")) {
+            Some((_, target)) if target.starts_with("refs/remotes/") => found.push((*target).to_owned()),
+            _ => found.extend(["main", "master", "develop"].map(of).into_iter().filter(|name| refs.iter().any(|r| r.0 == name))),
         }
+    }
+    if found.is_empty() {
+        found.extend(refs.iter().map(|r| r.0.to_owned()).filter(|name| name.starts_with("refs/heads/") && name != "refs/heads/HEAD"));
+    }
+    found.dedup();
+    found
+}
+
+fn short(name: &str) -> String {
+    name.trim_start_matches("refs/heads/").trim_start_matches("refs/remotes/").to_owned()
+}
+
+fn base(cwd: &Path) -> Result<Base, String> {
+    let current = line(cwd, &["symbolic-ref", "-q", "HEAD"]);
+    let own = current.as_deref().map(short);
+    let since = |name: &str| line(cwd, &["merge-base", "HEAD", name]).map(|sha| Base { name: short(name), sha });
+    let mut candidates = default_branches(cwd);
+    let upstream = line(cwd, &["rev-parse", "--symbolic-full-name", "@{upstream}"]);
+    candidates.extend(upstream.filter(|name| own.as_ref().is_some_and(|own| !name.ends_with(&format!("/{own}")))));
+    candidates
+        .iter()
+        .filter(|name| Some(*name) != current.as_ref())
+        .filter_map(|name| {
+            let found = since(name)?;
+            let count: usize = line(cwd, &["rev-list", "--count", &format!("{}..HEAD", found.sha)])?.parse().ok()?;
+            Some((count, found))
+        })
+        .min_by_key(|(count, _)| *count)
+        .map(|(_, found)| found)
+        .ok_or_else(|| "Alter found no main branch to compare with.".into())
+}
+
+fn review(cwd: &Path, selected: Option<&str>, scope: Option<&[String]>, source: Option<&Source>) -> Result<Changes, String> {
+    let wanted = |file: &str| scope.is_none_or(|paths| paths.iter().any(|p| p == file));
+    let pick = |files: &[String]| {
+        let first = || if scope.is_none() { files.first() } else { None };
+        selected.and_then(|name| files.iter().find(|f| *f == name)).or_else(first).cloned()
     };
-    Ok(Changes { files, file, patch })
+    if let Some(Source::Turn { chat, id }) = source {
+        let (found, repos) = crate::checkpoint::turn_files(chat, id)?;
+        let files: Vec<String> = found.into_iter().filter(|f| wanted(f)).collect();
+        let file = pick(&files);
+        let patch = file.as_deref().map(|name| crate::checkpoint::turn_patch(chat, id, name)).transpose()?.unwrap_or_default();
+        let repos = repos.into_iter().map(|(name, count)| Group { name, count, base: None, error: None }).collect();
+        return Ok(Changes { files, file, patch, repos, cut: false });
+    }
+    let found = crate::repos::find(cwd)?;
+    if found.repos.is_empty() {
+        return Err(UNREADABLE.into());
+    }
+    let inner: HashSet<String> = found.repos.iter().map(|r| format!("{}/", r.name)).collect();
+    let owner = |file: &str| {
+        let holds = |r: &&crate::repos::Repo| r.name.is_empty() || file.strip_prefix(&r.name).is_some_and(|rest| rest.starts_with('/'));
+        found.repos.iter().filter(holds).max_by_key(|r| r.name.len())
+    };
+    let used: Vec<_> = found.repos.iter().filter(|r| scope.is_none_or(|paths| paths.iter().any(|p| owner(p) == Some(*r)))).collect();
+    let branch = matches!(source, Some(Source::Branch));
+    let mut lists = crate::repos::each(&used, |repo| list(&repo.folder, branch));
+    if let [Err(_)] = lists.as_slice() {
+        return Err(lists.remove(0).err().unwrap());
+    }
+    let mut changes = Changes { cut: found.cut, ..Changes::default() };
+    for (repo, list) in used.iter().zip(&lists) {
+        let mut files: Vec<String> = list.iter().flat_map(|l| &l.files).map(|f| crate::repos::joined(&repo.name, f)).collect();
+        files.retain(|f| wanted(f) && !inner.contains(f));
+        changes.repos.push(Group {
+            name: repo.name.clone(),
+            count: files.len(),
+            base: list.as_ref().ok().filter(|_| branch).and_then(|l| Some(l.since.as_ref()?.name.clone())),
+            error: list.as_ref().err().cloned(),
+        });
+        changes.files.append(&mut files);
+    }
+    changes.file = pick(&changes.files);
+    if let Some(name) = &changes.file {
+        let shown = used.iter().zip(&lists).filter_map(|(repo, list)| {
+            let own = if repo.name.is_empty() { name } else { name.strip_prefix(&repo.name)?.strip_prefix('/')? };
+            let list = list.as_ref().ok()?;
+            list.files.iter().any(|f| f == own).then(|| patch(&repo.folder, list, own))
+        });
+        changes.patch = shown.last().unwrap_or_default();
+    }
+    Ok(changes)
 }
 
 fn preview_new(cwd: &Path, name: &str) -> Option<String> {
@@ -176,10 +300,21 @@ fn preview_new(cwd: &Path, name: &str) -> Option<String> {
 }
 
 #[tauri::command]
-pub async fn project_diff(cwd: String, file: Option<String>, scope: Option<Vec<String>>) -> Result<Changes, String> {
-    tauri::async_runtime::spawn_blocking(move || changes(Path::new(&cwd), file.as_deref(), scope.as_deref()))
+pub async fn project_diff(cwd: String, file: Option<String>, scope: Option<Vec<String>>, source: Option<Source>, fresh: Option<bool>) -> Result<Changes, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let cwd = Path::new(&cwd);
+        if fresh == Some(true) {
+            crate::repos::forget(cwd);
+        }
+        review(cwd, file.as_deref(), scope.as_deref(), source.as_ref())
+    })
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+fn changes(cwd: &Path, selected: Option<&str>, scope: Option<&[String]>) -> Result<Changes, String> {
+    review(cwd, selected, scope, None)
 }
 
 #[test]
@@ -282,7 +417,70 @@ fn review_does_not_run_hooks_or_nested_repository_programs() {
     std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     touch(dir.join("file"));
     let review = changes(&dir, None, None).unwrap();
-    assert_eq!(review.files, ["nested"]);
+    assert_eq!(review.files, ["nested", "nested/file"]);
+    assert_eq!(review.repos.iter().map(|r| r.count).collect::<Vec<_>>(), [1, 1]);
     assert!(review.patch.contains("+Subproject commit"));
     assert!(!ran.exists());
+}
+
+#[test]
+fn a_folder_with_several_repositories_is_reviewed_by_repository() {
+    let root = tempfile::tempdir().unwrap();
+    let bench = root.path();
+    let commit = ["-c", "user.name=Test", "-c", "user.email=t@example.org", "commit", "--no-gpg-sign", "-qam", "saved"];
+    for name in ["apps/one", "apps/two", "apps/three"] {
+        let repo = bench.join(name);
+        std::fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]).unwrap();
+        std::fs::write(repo.join("file"), "old\n").unwrap();
+        git(&repo, &["add", "."]).unwrap();
+        git(&repo, &commit).unwrap();
+    }
+    std::fs::write(bench.join("apps/one/file"), "one\n").unwrap();
+    std::fs::write(bench.join("apps/two/new"), "two\n").unwrap();
+    let all = changes(bench, None, None).unwrap();
+    assert_eq!(all.files, ["apps/one/file", "apps/two/new"]);
+    assert_eq!(all.repos.iter().map(|r| (r.name.as_str(), r.count)).collect::<Vec<_>>(), [("apps/one", 1), ("apps/three", 0), ("apps/two", 1)]);
+    assert!(all.patch.contains("-old\n+one"));
+    let scope = ["apps/two/new".to_string()];
+    let one = changes(bench, Some("apps/two/new"), Some(&scope)).unwrap();
+    assert_eq!((one.repos.len(), one.patch.as_str()), (1, "@@ -0,0 +1,1 @@\n+two\n"));
+    std::fs::write(bench.join("apps/three/.git/HEAD"), "broken").unwrap();
+    let some = changes(bench, None, None).unwrap();
+    assert_eq!(some.files.len(), 2);
+    assert!(some.repos[1].error.is_some());
+    assert!(changes(&bench.join("apps"), Some("one/file"), None).unwrap().patch.contains("+one"));
+    let plain = root.path().join("sites");
+    std::fs::create_dir(&plain).unwrap();
+    assert!(changes(&plain, None, None).is_err());
+}
+
+#[test]
+fn a_branch_is_compared_with_the_closest_main_branch() {
+    let root = tempfile::tempdir().unwrap();
+    let (remote, repo) = (root.path().join("remote"), root.path().join("repo"));
+    std::fs::create_dir(&remote).unwrap();
+    let save = |cwd: &Path, file: &str, text: &str| {
+        std::fs::write(cwd.join(file), text).unwrap();
+        git(cwd, &["add", "."]).unwrap();
+        git(cwd, &["-c", "user.name=Test", "-c", "user.email=t@example.org", "commit", "--no-gpg-sign", "-qm", file]).unwrap();
+    };
+    git(&remote, &["init", "-q", "-b", "develop"]).unwrap();
+    assert!(review(&remote, None, None, Some(&Source::Branch)).is_err());
+    save(&remote, "a", "a\n");
+    assert!(review(&remote, None, None, Some(&Source::Branch)).is_err());
+    git(root.path(), &["clone", "-q", "remote", "repo"]).unwrap();
+    git(&repo, &["remote", "add", "fork", "../fork"]).unwrap();
+    git(&repo, &["update-ref", "refs/remotes/fork/develop", "HEAD"]).unwrap();
+    save(&remote, "b", "b\n");
+    git(&repo, &["fetch", "-q", "origin"]).unwrap();
+    git(&repo, &["switch", "-q", "--no-track", "-c", "fix/one", "origin/develop"]).unwrap();
+    save(&repo, "c", "c\n");
+    std::fs::write(repo.join("a"), "changed\n").unwrap();
+    std::fs::write(repo.join("d"), "d\n").unwrap();
+    let whole = review(&repo, Some("c"), None, Some(&Source::Branch)).unwrap();
+    assert_eq!(whole.files, ["a", "c", "d"]);
+    assert_eq!(whole.repos[0].base.as_deref(), Some("origin/develop"));
+    assert!(whole.patch.contains("+c"));
+    assert_eq!(changes(&repo, None, None).unwrap().files, ["a", "d"]);
 }

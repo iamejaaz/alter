@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmDialog } from "../lib/confirm";
 import type { Message } from "../lib/store";
@@ -6,27 +6,28 @@ import { Diff, diffLines } from "./AskCard";
 import { IconChevronRight } from "./Icons";
 import WorkSection from "./WorkSection";
 
-type Turn = {
+export type Turn = {
   id: string;
   title: string;
   at: number;
   late: boolean;
   restore: boolean;
   count: number;
-  files: { path: string; kind: "new" | "deleted" | "changed" }[];
+  files: { path: string; repo?: string; kind: "new" | "deleted" | "changed" }[];
   skipped: number;
+  lost?: string[];
 };
 type Restored = { files: string[]; left: [string, string][] };
 export type PutBackPlan = { from: string[]; files: string[]; left: string[]; busy: boolean };
 
 const storageKey = "alter.undoFolders";
-const files = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
+export const fileCount = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
 
 export function restoredNote({ files: done, left }: Restored) {
   const names = left.slice(0, 5).map(([file, why]) => `${file} (${why})`).join(", ");
   const more = left.length > 5 ? ` and ${left.length - 5} more` : "";
   return [
-    done.length ? `Put back ${files(done.length)}.` : left.length ? "" : "These files were already back.",
+    done.length ? `Put back ${fileCount(done.length)}.` : left.length ? "" : "These files were already back.",
     left.length ? `Left as ${left.length === 1 ? "it is" : "they are"}: ${names}${more}.` : "",
   ].filter(Boolean).join(" ");
 }
@@ -88,7 +89,11 @@ export function UndoSwitch({ folder, on, onChange }: { folder: string; on: boole
   useEffect(() => {
     let live = true;
     setGit(true);
-    invoke("worktree_branch", { cwd: folder }).catch(e => { if (live && /not a git repository/i.test(String(e))) setGit(false); });
+    invoke("worktree_branch", { cwd: folder }).catch(async e => {
+      if (!/not a git repository/i.test(String(e))) return;
+      const repos = await invoke<unknown[] | null>("project_repos", { cwd: folder }).catch(() => null);
+      if (live) setGit(!!repos?.length);
+    });
     return () => { live = false; };
   }, [folder]);
   return (
@@ -106,7 +111,7 @@ export function PutBack({ plan, on, onChange }: { plan: PutBackPlan; on: boolean
     <div className="mt-1.5">
       <label className="flex w-fit items-center gap-2 text-[var(--txt)]">
         <input type="checkbox" checked={on} onChange={event => onChange(event.target.checked)} />
-        Also put back {files(plan.files.length)} changed since then
+        Also put back {fileCount(plan.files.length)} changed since then
       </label>
       {on && <ul className="mt-1 max-h-28 overflow-y-auto pl-6 font-mono text-xs [overflow-wrap:anywhere]">
         {plan.files.slice(0, 100).map(file => <li key={file}>{file}</li>)}
@@ -132,7 +137,7 @@ function FileReview({ chat, turn, file, disabled, undo }: { chat: string; turn: 
   return (
     <details className="group/file" onToggle={event => { if (event.currentTarget.open) void review(); }}>
       <summary className="flex cursor-pointer list-none items-start gap-2 rounded-md py-1 hover:bg-[var(--panel)]">
-        <span className="min-w-0 flex-1 font-mono text-xs leading-5 [overflow-wrap:anywhere]">{file.path}</span>
+        <span className="min-w-0 flex-1 font-mono text-xs leading-5 [overflow-wrap:anywhere]" title={file.path}>{file.repo ? file.path.slice(file.repo.length + 1) : file.path}</span>
         {file.kind !== "changed" && <span className="shrink-0 text-xs leading-5 text-[var(--txt-faint)]">{file.kind === "new" ? "New" : "Deleted"}</span>}
       </summary>
       {preview === "none" ? <p className="py-1 text-[var(--txt-dim)]">This file is binary or too large to show.</p>
@@ -143,7 +148,7 @@ function FileReview({ chat, turn, file, disabled, undo }: { chat: string; turn: 
   );
 }
 
-const when = (at: number) => {
+export const when = (at: number) => {
   const date = new Date(at);
   const today = date.toDateString() === new Date().toDateString();
   return date.toLocaleString([], { ...(today ? {} : { day: "numeric", month: "short" }), hour: "numeric", minute: "2-digit" });
@@ -159,7 +164,7 @@ function TurnReview({ chat, turn, busy, changed }: { chat: string; turn: Turn; b
     const one = !!file || turn.count === 1;
     const late = turn.late ? " Alter was closed during this turn, so this can include edits you made before it opened again." : "";
     if (!await confirmDialog([
-      `Put ${file ?? files(turn.count)} back to how ${one ? "it was" : "they were"} before this turn?`,
+      `Put ${file ?? fileCount(turn.count)} back to how ${one ? "it was" : "they were"} before this turn?`,
       `Edits you made during the turn go back too. ${one ? "If the file changed after the turn, it stays" : "Files that changed after the turn stay"} as ${one ? "it is" : "they are"}. Commits stay.${late}`,
       "You can undo this step as well.",
     ].join("\n\n"), { confirmLabel: one ? "Put file back" : "Put files back", destructive: false })) return;
@@ -177,15 +182,19 @@ function TurnReview({ chat, turn, busy, changed }: { chat: string; turn: Turn; b
       <summary className="flex cursor-pointer list-none items-start gap-2 rounded-lg p-2 text-[length:var(--type-ui)] leading-5 hover:bg-[var(--panel)]">
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <span className="line-clamp-2 text-[var(--txt)]">{turn.restore ? "Files put back" : turn.title || "A turn"}</span>
-          <span className="block text-xs text-[var(--txt-faint)]">{when(turn.at)} · {files(turn.count)}</span>
+          <span className="block text-xs text-[var(--txt-faint)]">{when(turn.at)} · {fileCount(turn.count)}</span>
         </span>
         <span aria-hidden className="grid h-5 shrink-0 place-items-center text-[var(--txt-faint)] group-open:rotate-90"><IconChevronRight /></span>
       </summary>
       <div className="px-2 pb-2">
-        {turn.files.slice(0, shown).map(file => <FileReview key={file.path} chat={chat} turn={turn} file={file} disabled={busy || working} undo={() => void undo(file.path)} />)}
+        {turn.files.slice(0, shown).map((file, index, all) => <Fragment key={file.path}>
+          {file.repo && all[index - 1]?.repo !== file.repo && <p className="pb-0.5 pt-1.5 text-xs text-[var(--txt-dim)] [overflow-wrap:anywhere]">{file.repo}</p>}
+          <FileReview chat={chat} turn={turn} file={file} disabled={busy || working} undo={() => void undo(file.path)} />
+        </Fragment>)}
         {turn.files.length > shown && <button className="py-1 text-[var(--txt-dim)] hover:text-[var(--txt)]" onClick={() => setShown(turn.files.length)}>Show {turn.files.length - shown} more</button>}
         {turn.count > turn.files.length && shown >= turn.files.length && <p className="py-1 text-[var(--txt-dim)]">And {turn.count - turn.files.length} more</p>}
-        {turn.skipped > 0 && <p className="py-1 text-[var(--txt-dim)]">{files(turn.skipped)} could not be saved and cannot be undone here.</p>}
+        {turn.skipped > 0 && <p className="py-1 text-[var(--txt-dim)]">{fileCount(turn.skipped)} could not be saved and cannot be undone here.</p>}
+        {!!turn.lost?.length && <p className="py-1 text-[var(--txt-dim)] [overflow-wrap:anywhere]">Alter could not read {turn.lost.join(", ")} after this turn, so changes there cannot be undone here.</p>}
         {note && <p role="status" className="py-1 text-[var(--txt-dim)] [overflow-wrap:anywhere]">{note}</p>}
         {error && <p role="alert" className="py-1 text-[var(--danger)]">{error}</p>}
         <button className={small + " mt-1.5"} disabled={busy || working} title={busy ? "Wait for this chat to finish" : undefined} onClick={() => void undo()}>

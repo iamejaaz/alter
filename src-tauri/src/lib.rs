@@ -306,6 +306,7 @@ mod peers;
 mod peers;
 mod updater;
 mod worktree;
+mod repos;
 mod checkpoint;
 mod rewind;
 mod previews;
@@ -5692,6 +5693,7 @@ pub fn run() {
             agent_browser::media_size,
             agent_browser::media_clear,
             project_diff::project_diff,
+            repos::project_repos,
             project_terminal::terminal_start,
             project_terminal::terminal_io,
             project_terminal::terminal_busy,
