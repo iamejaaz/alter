@@ -614,15 +614,39 @@ pub fn config_dir() -> PathBuf {
     crate::data_dir().join("mcp")
 }
 
+pub struct PrivateConfig(PathBuf);
+
+impl Drop for PrivateConfig {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+impl AsRef<std::ffi::OsStr> for PrivateConfig {
+    fn as_ref(&self) -> &std::ffi::OsStr {
+        self.0.as_ref()
+    }
+}
+
+pub fn private_claude_config(mcp: &Option<serde_json::Value>) -> Option<PrivateConfig> {
+    write_config(mcp, |_| uuid::Uuid::new_v4().simple().to_string()).map(PrivateConfig)
+}
+
 pub fn claude_config(mcp: &Option<serde_json::Value>) -> Option<PathBuf> {
+    write_config(mcp, |body| {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        body.hash(&mut h);
+        format!("{:x}", h.finish())
+    })
+}
+
+fn write_config(mcp: &Option<serde_json::Value>, id: impl FnOnce(&str) -> String) -> Option<PathBuf> {
     let servers = mcp.as_ref().filter(|m| m.as_object().map(|o| !o.is_empty()).unwrap_or(false))?;
     let body = serde_json::json!({ "mcpServers": servers }).to_string();
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    body.hash(&mut h);
     let dir = config_dir();
     std::fs::create_dir_all(&dir).ok()?;
-    let path = dir.join(format!("alter-mcp-{:x}.json", h.finish()));
+    let path = dir.join(format!("alter-mcp-{}.json", id(&body)));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]

@@ -271,6 +271,11 @@ export function connectorKey(name: string): string {
   return `${key}-${hash.toString(36)}`;
 }
 
+export const connectorLine = {
+  headers: /^\s*([!#$%&'*+.^_`|~\w-]+)\s*:\s*(.+)$/,
+  env: /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/,
+};
+
 export function connectorServers(list: Connector[] | undefined): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const c of list ?? []) {
@@ -280,7 +285,7 @@ export function connectorServers(list: Connector[] | undefined): Record<string, 
     if (c.kind === "url") {
       const headers: Record<string, string> = {};
       for (const line of (c.headers ?? "").split("\n")) {
-        const m = line.match(/^\s*([!#$%&'*+.^_`|~\w-]+)\s*:\s*(.+)$/);
+        const m = line.match(connectorLine.headers);
         if (m) headers[m[1]] = m[2].trim();
       }
       if (c.url?.trim()) out[key] = { type: "http", url: c.url.trim(), ...(Object.keys(headers).length ? { headers } : {}) };
@@ -290,7 +295,7 @@ export function connectorServers(list: Connector[] | undefined): Record<string, 
     const args = (c.args ?? "").match(/"[^"]*"|'[^']*'|\S+/g)?.map((a) => a.replace(/^["']|["']$/g, "")) ?? [];
     const env: Record<string, string> = {};
     for (const line of (c.env ?? "").split("\n")) {
-      const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+      const m = line.match(connectorLine.env);
       if (m) env[m[1]] = m[2].trim();
     }
     out[key] = { command: c.command.trim(), args, ...(Object.keys(env).length ? { env } : {}) };

@@ -16,13 +16,19 @@ To refresh the same login, open the saved connection and select **Account option
 
 ## API key storage
 
-In **Settings → Connections**, each connection with an API key shows **Alter settings** or **System credential store**. By default the key stays in Alter settings on this device.
+A new API key is saved in the credential store of your computer: macOS Keychain, Windows Credential Manager or the Linux Secret Service. Alter settings only hold a reference to it. **Settings → Connections** shows **System credential store** or **Alter settings** beside each connection with a key. Tokens of connectors work the same way, see [chat.md](chat.md#connectors).
 
-To move a key, open its connection, turn on **Use system credential store** and click **Save**. Alter verifies the new entry in macOS Keychain, Windows Credential Manager or the Linux Secret Service before replacing the saved key with a reference. If the store is locked or unavailable, unlock it and try again. This choice applies to one connection. If you entered the same key separately elsewhere, move each copy.
+Keys from older versions stay in Alter settings until you move them. Click **Move** below the connections to move all of them, or open one connection, turn on **Use system credential store** and click **Save**. Alter writes the entry, reads it back and replaces the saved key only when both are the same and the settings could be saved. If the store is locked, refuses or is missing, nothing changes and you can try again. After a move, an old copy can stay for a while in unused parts of the settings file on disk. Make a new key at your provider if that matters to you.
 
-Protected keys stay in the system account that saved them. An unattended routine may fail if that account’s store is locked. After changing system accounts, re-enter the key if Alter cannot find it. Use the provider’s direct URL because protected requests do not follow redirects. Changing the server, port or protocol requires a fresh key.
+Alter asks the store once for each key and keeps it in memory until you quit. On macOS you may be asked to allow Alter, also after an update, because the free build has no paid Apple signature. Choose **Always Allow** to be asked once per version. If nobody answers, or the store of that account is locked, the message or routine stops with an error after two minutes. For routines that must run while you are away, you can turn the switch off for that connection and enter the key again.
+
+Protected keys stay in the system account that saved them. After changing system accounts, re-enter the key if Alter cannot find it. Use the provider’s direct URL because protected requests do not follow redirects. Changing the server, port or protocol requires a fresh key.
 
 To replace a protected key, enter the new value and save. To return to local settings, turn the switch off and re-enter the key. Duplicates share a reference until you replace a key. Alter removes the old entry when the last connection using it changes or is deleted.
+
+**Going back to an older version of Alter:** versions from 0.2.47 use moved API keys as before. Moved connector values are not known to 0.2.84 and older. Those versions send the reference instead of the token, so the server refuses it. Open the connector there and enter the value again, or turn off **Use system credential store** and enter the values before you go back. The entries stay in the store, so a newer version finds them again as long as you did not change the connector.
+
+The Frappe API key and secret and the MariaDB password for support work stay in Alter settings, because runs hand them to other programs without asking.
 
 ## Separate sign-ins for Alter
 
@@ -42,7 +48,7 @@ Under **Custom API**, for **Ollama** (`http://localhost:11434/v1`) or **LM Studi
 
 If you close Settings while editing a connection, return to **Connections** to resume your draft. Unsaved changes stay in memory until you save, cancel or quit Alter. **Cancel**, **All connections** and Escape all ask before they discard your edits.
 
-- Keys are stored only on this device, in the app's web storage.
+- Keys are stored only on this device, see [API key storage](#api-key-storage).
 - Under **Diagnostics**, **Test** sends a short request without streaming. If the server denies access (HTTP 403), check your API key or use **Find models** to choose another ID. Test the new model before saving, since the server may list models your account can't use.
 - **Test stream** sends only `ping` and waits up to 30 seconds for streamed text and a complete response. It sends no chat history, attachments, tools or reasoning effort. A regular reply can pass **Test** while failing **Test stream**. Both tests may use API credits.
 - Gemini models run without tools, because the OpenAI format cannot carry the thought signature Gemini needs for tool round trips.

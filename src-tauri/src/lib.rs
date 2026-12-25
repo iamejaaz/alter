@@ -628,9 +628,15 @@ async fn prepare_browser<R: tauri::Runtime>(
         }
     };
     tokio::select! {
-        started = agent_browser::prepare(app, mcp) => if let Err(error) = started {
-            run.send(serde_json::json!({ "type": "alter_browser_error", "message": error }).to_string());
-        },
+        _ = async {
+            let failed = credentials::fill_connectors(mcp).await;
+            for error in failed {
+                run.send(serde_json::json!({ "type": "alter_connector_error", "message": error }).to_string());
+            }
+            if let Err(error) = agent_browser::prepare(app, mcp).await {
+                run.send(serde_json::json!({ "type": "alter_browser_error", "message": error }).to_string());
+            }
+        } => {}
         _ = stopped => {}
     }
 }
@@ -647,6 +653,7 @@ struct ImageAttachment {
 }
 
 struct ClaudeProc {
+    _config: Option<agent_browser::PrivateConfig>,
     _previews: previews::Root,
     session_id: Option<String>,
     model: String,
@@ -2530,6 +2537,7 @@ async fn run_codex<R: tauri::Runtime>(
         let stderr = child.stderr.take().ok_or("Codex gave no error stream")?;
         *guard = Some(ClaudeProc {
             _previews: previews::Root::new(&conv_id, child.id(), &dir),
+            _config: None,
             session_id: None,
             model: model.clone().unwrap_or_default(),
             cwd: dir.clone(),
@@ -3935,6 +3943,7 @@ async fn run_claude<R: tauri::Runtime>(
             cmd.arg("--permission-mode").arg(&perm);
         }
         let mut untrusted = false;
+        let mut config = None;
         if !perm.starts_with("review-") && !cwd.is_empty() {
             let mut trust = tokio::spawn(folder_allowed(app.clone(), cwd.clone(), unattended));
             let trusted = loop {
@@ -3959,8 +3968,11 @@ async fn run_claude<R: tauri::Runtime>(
             if let Some(servers) = &mcp {
                 cmd.arg("--mcp-config").arg(serde_json::json!({ "mcpServers": servers }).to_string());
             }
-        } else if let Some(path) = agent_browser::claude_config(&mcp) {
-            cmd.arg("--mcp-config").arg(path);
+        } else {
+            config = agent_browser::private_claude_config(&mcp);
+            if let Some(path) = &config {
+                cmd.arg("--mcp-config").arg(path);
+            }
         }
         cmd.env("CLAUDE_CODE_FORWARD_SUBAGENT_TEXT", "1");
         if !api_key.is_empty() {
@@ -4014,6 +4026,7 @@ async fn run_claude<R: tauri::Runtime>(
         *guard = Some(ClaudeProc {
             pid: child.id(),
             _previews: previews::Root::new(&conv_id, child.id(), &cwd),
+            _config: config,
             session_id: session_id.clone().filter(|_| !fork && back_to.is_none()),
             model: model.clone(),
             cwd: cwd.clone(),
@@ -5184,6 +5197,7 @@ mod command_tests {
         let slot = state.slot("helper").await;
         *slot.lock().await = Some(ClaudeProc {
             _previews: previews::Root::new("helper", None, ""),
+            _config: None,
             session_id: None,
             pid: child.id(),
             stdin: child.stdin.take().unwrap(),
@@ -5223,6 +5237,7 @@ mod command_tests {
         assert!(child.id().is_none());
         let mut slot = Some(ClaudeProc {
             _previews: previews::Root::new("left", None, ""),
+            _config: None,
             session_id: None,
             pid,
             stdin,
@@ -5772,6 +5787,7 @@ pub fn run() {
             app_signin::app_signin_out,
             credentials::store_api_key,
             credentials::delete_api_key,
+            credentials::store_connector_values,
             dictation_start,
             dictation::transcribe_dictation,
             dictation_feed,

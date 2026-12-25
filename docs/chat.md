@@ -417,13 +417,14 @@ Settings, Connectors. MCP servers that give Claude Code and Codex chats extra to
   - A connector you added earlier with the same address counts as that app and keeps its name. Click its name to edit it. A new name or address ends the old sign in, after a confirmation, so you sign in again. One with headers keeps using them and has no sign in button.
 - **Browser** is built in, on the same switch as the agent browser above.
 - **Add a connector** with one of: a command Alter starts (command, arguments separated by spaces with quotes around one that has a space, and `KEY=value` lines for environment), or a remote URL with optional `Name: value` headers.
+- Header and environment values go into the credential store of your computer, one entry for each connector. After saving, the form shows the names and hides the values. Write a new value over a hidden one to replace it. A new server address needs the values again. Turn off **Use system credential store** to keep the values of a connector in Alter settings, where you can read them. Connectors from older versions keep their values in Alter settings until you click **Move** below the list. If the store is locked or refuses, the message runs without that connector and says so as a step. More in [API key storage](connections.md#api-key-storage).
 - Names must be unique and `browser` is reserved. The tools show up to the model under the name.
 - When deleting a connector, the confirmation shows its saved name, even if you have typed a new name without saving it.
 - If Claude Code reports that a connector failed or needs a sign-in, Alter says so once and marks it in the list. Codex does not report this.
 - Each connector has an on/off switch. The change applies to the next message in any chat, because a changed connector list restarts that chat's Claude Code process (the session resumes).
-- How they are passed: Claude Code gets a `--mcp-config` file in `mcp` in the app data folder, which only your user can open and which Alter empties each time it starts, Codex gets `-c mcp_servers.<name>...` overrides. Header values and the `KEY=value` lines are handed over in the request that opens the chat, not on the command line. API connections do not use connectors.
+- How they are passed: Claude Code gets a `--mcp-config` file in `mcp` in the app data folder, which only your user can open and which is removed when that chat's process ends or Alter starts again, Codex gets `-c mcp_servers.<name>...` overrides. Header values and the `KEY=value` lines are handed over in the request that opens the chat, not on the command line. API connections do not use connectors.
 - **Already in Claude Code** lists the servers in `~/.claude.json`. Claude Code loads those on its own, so they are shown, not edited. Use `claude mcp` in Terminal for them.
-- Stored in `alter.settings` under `connectors`, environment values included. The last known state of each app is in `alter.appSignins`, without any key.
+- Stored in `alter.settings` under `connectors`, with a reference in place of each value that is in the credential store. The last known state of each app is in `alter.appSignins`, without any key.
 
 ## Attachments and artifacts
 

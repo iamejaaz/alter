@@ -111,7 +111,7 @@ npm run ui-harness         # example chats and settings from scripts/ui-harness/
 npm run ui-harness:mine    # your own chats and settings, API keys replaced and other saved secrets removed (exported to scripts/ui-harness/data, git ignored)
 ```
 
-Run `node scripts/ui-harness/credentials.cjs` for simulated system key migration, failed writes, account switches, routine snapshots, duplicate connections and replacement. Run `cargo test --manifest-path src-tauri/Cargo.toml --lib credentials::tests` for mock credential origin checks. The `apiKey` field holds an opaque `alter-keyring:` reference for protected keys. Resolve it only in Rust at the point of use.
+Run `node scripts/ui-harness/credentials.cjs` for simulated system key migration, failed writes, account switches, routine snapshots, duplicate connections and replacement. Run `cargo test --manifest-path src-tauri/Cargo.toml --lib credentials::tests` for mock credential origin checks. The `apiKey` field holds an opaque `alter-keyring:` reference for protected keys. Resolve it only in Rust at the point of use. Header and environment values of a connector share one entry, and `fill_connectors` puts them in just before the agent starts. Unit tests use the stand in store in `credentials::stand_in`, never the real one. `node scripts/ui-harness/system-keys.cjs` checks moving, hiding, replacing and removing them in WebKit. Set `ALTER_SHOTS` to a folder for screenshots.
 
 Run `node scripts/ui-harness/provider-switch.cjs` to compare the switch preview with the prompt sent to a simulated provider and check profile limits, attachments and cancellation.
 

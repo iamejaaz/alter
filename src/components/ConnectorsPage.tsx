@@ -6,6 +6,8 @@ import { Connection, Connector, connectorKey, connectorServers, newId } from "..
 import { confirmDialog } from "../lib/confirm";
 import Row, { action, cancelAction, field, segment, SettingsBack, SettingsHeading } from "./SettingsRow";
 import Switch from "./Switch";
+import MoveKeys from "./MoveKeys";
+import { connectorForm, ConnectorForm, dropUnused, hasSystemValues, protectConnector, secretField, typedValues, valuesProblem } from "../lib/systemKeys";
 import { focusNear } from "../lib/focusNear";
 import { useEscapeHold } from "../lib/escape";
 import { confirmDiscard, heldForm, useHeldForm, useReturnFocus } from "../lib/settingsForm";
@@ -14,6 +16,8 @@ interface Props {
   active: boolean;
   connectors: Connector[];
   onChange: (c: Connector[]) => void;
+  persist: (c: Connector[]) => boolean;
+  moveKeys: Omit<React.ComponentProps<typeof MoveKeys>, "kind">;
   problems: Record<string, string>;
   browserOn: boolean;
   onBrowser: (on: boolean) => void;
@@ -170,16 +174,20 @@ function AppList({ apps, connectors, connections, problems, onChange, onEdit, on
   );
 }
 
-export default function ConnectorsPage({ active, connectors, onChange, problems, browserOn, onBrowser, apps, connections, onConnections }: Props) {
-  const [kept] = useState(() => heldForm<{ editing: Connector; start: Connector }>("connector"));
-  const [editing, setEditing] = useState<Connector | null>(kept?.editing ?? null);
-  const [start, setStart] = useState<Connector | null>(kept?.start ?? null);
+export default function ConnectorsPage({ active, connectors, onChange, persist, moveKeys, problems, browserOn, onBrowser, apps, connections, onConnections }: Props) {
+  const [kept] = useState(() => heldForm<{ editing: ConnectorForm; start: ConnectorForm }>("connector"));
+  const [editing, setEditing] = useState<ConnectorForm | null>(kept?.editing ?? null);
+  const [start, setStart] = useState<ConnectorForm | null>(kept?.start ?? null);
   const dirty = !!editing && JSON.stringify(editing) !== JSON.stringify(start);
   useReturnFocus(editing?.id ?? null);
   useHeldForm("connector", dirty && { editing, start });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   const openForm = (c: Connector) => {
-    setEditing(c);
-    setStart(c);
+    const form = connectorForm(c);
+    setError("");
+    setEditing(form);
+    setStart(form);
   };
   const leave = async () => {
     if (!dirty || await confirmDiscard("connector")) setEditing(null);
@@ -199,7 +207,10 @@ export default function ConnectorsPage({ active, connectors, onChange, problems,
 
   if (editing) {
     const e = editing;
-    const set = (patch: Partial<Connector>) => setEditing({ ...e, ...patch });
+    const set = (patch: Partial<ConnectorForm>) => {
+      setError("");
+      setEditing({ ...e, ...patch });
+    };
     const saved = connectors.find((x) => x.id === e.id);
     const clash = !!e.name.trim() && taken(e.name, e.id);
     let validUrl = false;
@@ -208,19 +219,48 @@ export default function ConnectorsPage({ active, connectors, onChange, problems,
         validUrl = ["http:", "https:"].includes(new URL(e.url.trim()).protocol);
       } catch {}
     }
-    const ready = !!e.name.trim() && !clash && (e.kind === "url" ? validUrl : !!e.command?.trim());
+    const typed = typedValues(e, saved);
+    const badValues = valuesProblem(typed, !!e.system, saved);
+    const ready = !saving && !badValues && !!e.name.trim() && !clash && (e.kind === "url" ? validUrl : !!e.command?.trim());
     const save = async () => {
       if (!ready) return;
-      const app = saved && !hasHeaders(saved) && APPS.find((a) => appConnector(a, connectors) === saved);
-      const passed = (c: Connector) => JSON.stringify(connectorServers([{ ...c, enabled: true }]));
-      const logins = localLogins(connections);
-      if (app && passed(saved) !== passed(e) && apps.held(app, logins).length) {
-        if (await apps.disconnect(app, logins, e)) setEditing(null);
-        return;
+      setSaving(true);
+      setError("");
+      let next = typed;
+      try {
+        if (e.system) next = await protectConnector(typed);
+        const app = saved && !hasHeaders(saved) && APPS.find((a) => appConnector(a, connectors) === saved);
+        const passed = (c: Connector) => JSON.stringify(connectorServers([{ ...c, enabled: true }]));
+        const logins = localLogins(connections);
+        if (app && passed(saved) !== passed(typed) && apps.held(app, logins).length) {
+          if (await apps.disconnect(app, logins, next)) setEditing(null);
+          else await dropUnused([next], connectors);
+          return;
+        }
+        const list = saved ? connectors.map((x) => (x.id === e.id ? next : x)) : [...connectors, next];
+        if (persist(list)) {
+          setEditing(null);
+          await dropUnused(connectors, list);
+        } else {
+          await dropUnused([next], connectors);
+          setError("Could not save settings. Nothing was changed.");
+        }
+      } catch (err) {
+        setError(`${err instanceof Error ? err.message : err} Or turn off the system credential store for this connector.`);
+      } finally {
+        setSaving(false);
       }
-      onChange(saved ? connectors.map((x) => (x.id === e.id ? e : x)) : [...connectors, e]);
-      setEditing(null);
     };
+    const values = e[secretField(e)] ?? "";
+    const valuesRow = !!values.trim() && (
+      <Row
+        title="Use system credential store"
+        desc={hasSystemValues(typed) ? "The values are saved there and hidden here. Write a new value over a hidden one to replace it."
+          : e.system ? "The values are saved there and hidden after you save." : "The values stay in Alter settings on this device."}
+        control={<Switch title="Use system credential store" on={!!e.system} onChange={() => set({ system: !e.system })} />}
+      />
+    );
+    const valuesNote = badValues && <span role="status" className="block text-[var(--danger)]">{badValues}</span>;
     return (
       <div>
         <div className="mb-1 flex items-center gap-2">
@@ -257,7 +297,7 @@ export default function ConnectorsPage({ active, connectors, onChange, problems,
             desc={!validUrl ? "Enter a complete HTTP or HTTPS address." : undefined}
             control={<input id="connector-url" value={e.url ?? ""} onChange={(ev) => set({ url: ev.target.value })} placeholder="https://example.com/mcp" className={`${field} font-mono`} />}
           />
-            <Row title={<label htmlFor="connector-headers">Headers</label>} desc="One Name: value per line, for servers that need a token. Stored on this device.">
+            <Row title={<label htmlFor="connector-headers">Headers</label>} desc={<>One Name: value per line, for servers that need a token.{valuesNote}</>}>
               <textarea id="connector-headers" value={e.headers ?? ""} onChange={(ev) => set({ headers: ev.target.value })} rows={2} placeholder="Authorization: Bearer ..." className={`${field} resize-none font-mono`} />
             </Row>
             </>
@@ -271,11 +311,12 @@ export default function ConnectorsPage({ active, connectors, onChange, problems,
             <Row title={<label htmlFor="connector-args">Arguments</label>} desc="Separated by spaces. Quote one that contains a space.">
               <input id="connector-args" value={e.args ?? ""} onChange={(ev) => set({ args: ev.target.value })} placeholder="-y @scope/server-name" className={`${field} font-mono`} />
             </Row>
-            <Row title={<label htmlFor="connector-env">Environment</label>} desc="One KEY=value per line, for tokens the server needs. Stored on this device.">
+            <Row title={<label htmlFor="connector-env">Environment</label>} desc={<>One KEY=value per line, for tokens the server needs.{valuesNote}</>}>
               <textarea id="connector-env" value={e.env ?? ""} onChange={(ev) => set({ env: ev.target.value })} rows={3} placeholder="API_TOKEN=..." className={`${field} resize-none font-mono`} />
             </Row>
           </>
         )}
+        {valuesRow}
         {saved && (
           <Row
             title="Delete connector"
@@ -288,8 +329,10 @@ export default function ConnectorsPage({ active, connectors, onChange, problems,
                     return;
                   }
                   if (!(await confirmDialog(`Delete the connector "${saved.name}"?`))) return;
-                  onChange(connectors.filter((x) => x.id !== saved.id));
+                  const list = connectors.filter((x) => x.id !== saved.id);
+                  if (!persist(list)) return setError("Could not save settings. Nothing was changed.");
                   setEditing(null);
+                  await dropUnused(connectors, list);
                 }}
                 className={`${action} text-[var(--danger)]`}
               >
@@ -298,12 +341,13 @@ export default function ConnectorsPage({ active, connectors, onChange, problems,
             }
           />
         )}
+        {error && <p role="alert" className="pt-3 text-sm text-[var(--danger)]">{error}</p>}
         <div className="flex items-center justify-end gap-2 pt-4">
           <button onClick={() => void leave()} className={cancelAction}>
             Cancel
           </button>
           <button onClick={() => void save()} disabled={!ready} className={`${action} bg-[var(--panel-2)]`}>
-            {saved ? "Save changes" : "Add connector"}
+            {saving ? "Saving…" : saved ? "Save changes" : "Add connector"}
           </button>
         </div>
       </div>
@@ -334,6 +378,7 @@ export default function ConnectorsPage({ active, connectors, onChange, problems,
           <Switch title={c.name} on={c.enabled} onChange={() => onChange(connectors.map((x) => (x.id === c.id ? { ...x, enabled: !x.enabled } : x)))} />
         </div>
       ))}
+      <MoveKeys kind="connectors" {...moveKeys} />
       <Row title="Add a connector" desc="Start from one of these, then fill in the details.">
         <div className="flex flex-wrap gap-2">
           {PRESETS.map((p, i) => (

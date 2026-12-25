@@ -16,6 +16,8 @@ import SkillsPage from "./SkillsPage";
 import SelectField from "./SelectField";
 import RoutinesPage from "./RoutinesPage";
 import ConnectorsPage from "./ConnectorsPage";
+import MoveKeys from "./MoveKeys";
+import { dropKey, isSystemKey } from "../lib/systemKeys";
 import PluginsPage from "./PluginsPage";
 import MemoryImport from "./MemoryImport";
 import ChatSettings from "./ChatSettings";
@@ -346,7 +348,6 @@ const NAV: { heading: string; items: { id: SettingsTab; label: string; icon: Rea
 ];
 
 
-const isSystemKey = (value: string) => value.startsWith("alter-keyring:");
 const keyLocation = (value: string) => isSystemKey(value) ? "System credential store" : "Alter settings";
 function serverOrigin(value: string) {
   try { return new URL(value).origin; } catch { return ""; }
@@ -736,7 +737,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
   }, [tab]);
   const editConnection = (next: typeof form, remember = true) => {
     setKeyError(null);
-    if (form && next && next.id === form.id && next.systemKey && serverOrigin(next.baseUrl) !== serverOrigin(form.baseUrl)) {
+    if (form && next && next.id === form.id && isSystemKey(next.apiKey) && serverOrigin(next.baseUrl) !== serverOrigin(form.baseUrl)) {
       next = { ...next, apiKey: "" };
     }
     if (next?.id !== form?.id || next?.baseUrl !== form?.baseUrl || next?.apiKey !== form?.apiKey) setFoundModels(null);
@@ -858,12 +859,12 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
     setTestResult(null);
   };
   const openForm = (f: Connection & { systemKey?: boolean }, isNew: boolean) => {
-    editConnection({ ...f, isNew, systemKey: isSystemKey(f.apiKey) || f.systemKey, local: isLocalAgentUrl(f.baseUrl), claudeApi: !f.alterProfile && isClaudeCodeUrl(f.baseUrl) && (!!f.apiKey || f.name === "Claude Code (API)") }, false);
+    editConnection({ ...f, isNew, systemKey: isSystemKey(f.apiKey) || (f.systemKey ?? isNew), local: isLocalAgentUrl(f.baseUrl), claudeApi: !f.alterProfile && isClaudeCodeUrl(f.baseUrl) && (!!f.apiKey || f.name === "Claude Code (API)") }, false);
   };
   const addConnection = () => openForm({ id: newId(), name: "", baseUrl: "", apiKey: "", model: "" }, true);
   const discardKey = async (reference: string) => {
     try {
-      await invoke("delete_api_key", { reference });
+      await dropKey(reference);
     } catch {
       setKeyError("An unused key could not be removed from the system credential store.");
     }
@@ -920,7 +921,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
         }
         created = conn.apiKey = reference;
       } catch (error) {
-        if (testVersion.current === version) setKeyError(String(error));
+        if (testVersion.current === version) setKeyError(`${error instanceof Error ? error.message : error} Or turn off Use system credential store.`);
         return;
       } finally {
         setSavingKey(false);
@@ -939,6 +940,16 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
     if (!saved && created) void discardKey(created);
     if (saved && firstSetup) setJustConnected(true);
   };
+  const whole = { ...draft, connections: syncedConnections() };
+  const latest = useRef(whole);
+  latest.current = whole;
+  const applySettings = (edit: (s: Settings) => Settings) => {
+    const next = edit(latest.current);
+    if (!storage.saveSettings(next)) return null;
+    setDraft(next);
+    return next;
+  };
+  const moveKeys = { settings: whole, apply: applySettings };
   const replaceConnection = (id: string, replacement?: Connection) => {
     const synced = syncedConnections();
     const reuse = replacement && id !== replacement.id && synced.some(c => c.id === replacement.id);
@@ -1264,6 +1275,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                       <button onClick={onClose} className="mt-3 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500">Start chat</button>
                     )}
                     <ConnectionPicker connections={firstSetup ? [] : conns} applyPreset={applyPreset} addConnection={addConnection} />
+                    {!firstSetup && <MoveKeys kind="connections" {...moveKeys} />}
                     <AgentVersions kinds={[
                       ...(conns.some((c) => isClaudeCodeUrl(c.baseUrl)) ? ["claude" as const] : []),
                       ...(conns.some((c) => isCodexUrl(c.baseUrl)) ? ["codex" as const] : []),
@@ -1408,7 +1420,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                       title="Use system credential store"
                       desc={savingKey ? "Saving and verifying key…" : isSystemKey(editing.apiKey)
                         ? "Saved in the system credential store. Changing servers or turning this off requires re-entering the key."
-                        : editing.systemKey ? "Save to move the key to this account’s credential store."
+                        : editing.systemKey ? editing.isNew ? "The key is saved in the credential store of this computer." : "Save to move the key to this account’s credential store."
                         : "Keys are saved in Alter settings on this device."}
                       control={<Switch title="Use system credential store" on={!!editing.systemKey}
                         onChange={() => editConnection({ ...editing, systemKey: !editing.systemKey, apiKey: isSystemKey(editing.apiKey) ? "" : editing.apiKey })} />}
@@ -1755,6 +1767,8 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
               active={tab === "connectors"}
               connectors={settings.connectors ?? []}
               onChange={(connectors) => setDraft({ ...draft, connectors })}
+              persist={(connectors) => !!applySettings((s) => ({ ...s, connectors }))}
+              moveKeys={moveKeys}
               problems={connectorProblems}
               apps={apps}
               connections={conns}

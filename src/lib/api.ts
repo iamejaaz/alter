@@ -1148,6 +1148,10 @@ export async function codexChat(
         onProgress?.(ev.phase === "output" ? "Receiving tool output" : "Thinking");
         return;
       }
+      if (ev.type === "alter_connector_error") {
+        activity(ev.message);
+        return;
+      }
       if (ev.type === "alter_browser_error") {
         activity(`Agent browser is off for this message. ${ev.message}`);
         return;
@@ -1527,6 +1531,10 @@ export async function claudeCodeChat(
         rejectedWindow = undefined;
         failure = "Claude Code stopped before finishing the turn.";
         onFollowUp?.(ev.followUpId);
+        return;
+      }
+      if (ev.type === "alter_connector_error") {
+        onActivity(ev.message);
         return;
       }
       if (ev.type === "alter_browser_error") {
