@@ -69,7 +69,7 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
 
   const load = async (name: string, change: boolean) => {
     wanted.current = name;
-    const current = () => wanted.current === name && !latest.current.saving;
+    const current = () => wanted.current === name && !(latest.current.saving && latest.current.data);
     try {
       const next = await invoke<Opened>("project_file_open", { cwd, file: name });
       if (!current()) return;
@@ -119,6 +119,7 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
     else {
       setData(undefined);
       setEditing(false);
+      topLine.current = target.line ?? 1;
       void load(path, true);
     }
   }, [cwd, target]);
@@ -179,17 +180,21 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
     if (!mine || saving || conflict) return;
     setSaving(true);
     onError("");
+    const open = () => latest.current.data?.file === data.file;
     try {
       const next = await invoke<Opened>("project_file_save", { cwd, file: data.file, text: mine.text, version: mine.version });
       const now = fileEdit(cwd, data.file);
       const more = !!now && now.text !== mine.text;
       setFileEdit(cwd, data.file, more ? { text: now.text, version: next.version } : undefined);
+      if (!open()) return;
       setEdited(more);
       if (!more && next.text !== mine.text) setStamp(n => n + 1);
       setData(next);
     } catch (e) {
-      if (String(e) === "changed") setConflict(true);
-      else onError(`Not saved. ${String(e)}`);
+      if (String(e) === "changed") {
+        if (open()) setConflict(true);
+        else onError(`${baseName(data.file)} was not saved because it changed on disk. Your edits are kept.`);
+      } else onError(`Not saved. ${String(e)}`);
     } finally {
       setSaving(false);
     }
