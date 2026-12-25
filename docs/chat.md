@@ -68,7 +68,7 @@ The mode menu sits beside the attachment button below the message field. Each ch
 | Plan | Reads files, searches and web pages, and may ask you a question. No commands, no changes. A model without tool support plans from the conversation | `--permission-mode plan` | read only |
 | Chat only | No tools | No tools | read only |
 
-Accept edits still shows a card for commands, web and app tools, files outside the chat folder, deleted files on Codex, and files that can run or grant something by themselves, such as `.git`, `.claude`, `.codex`, `.vscode`, `.husky`, `.mcp.json`, `.envrc` and shell startup files. A link that leads out of the folder shows a card. A chat without a folder asks for every edit.
+Accept edits still shows a card for commands, web and app tools, files outside the chat folder, deleted files on Codex, and files that can run or grant something by themselves, such as `.git`, `.claude`, `.codex`, `.vscode`, `.husky`, `.mcp.json`, `.envrc` and shell startup files. A link that leads out of the folder shows a card. A chat without a folder asks for every edit. So does a chat whose folder is your home folder, or a folder inside `.claude`, `.codex` or another one from this list, except worktrees there.
 
 The composer offers Auto, Accept edits, Ask first and Chat only. Choose Plan from the command palette or type `/plan` for a planning session. Plan stays visible while selected. Codex uses a read-only sandbox for both modes. Plan asks it to inspect relevant files and suggest steps. Chat only asks it to answer from the conversation. Both omit Alter’s browser and connector servers for Codex.
 

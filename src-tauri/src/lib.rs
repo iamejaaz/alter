@@ -268,17 +268,30 @@ fn edit_target(root: &std::path::Path, path: &str) -> Option<String> {
         return None;
     }
     let target = if rest.as_os_str().is_empty() { real } else { real.join(rest) };
-    let guarded = target.strip_prefix(root).ok()?.components().any(|part| {
-        let name = part.as_os_str().to_string_lossy().to_lowercase();
-        matches!(name.as_str(), ".git" | ".claude" | ".codex" | ".vscode" | ".idea" | ".husky" | ".mcp.json" | ".claude.json" | ".envrc" | ".gitmodules")
-    });
-    (!guarded).then(|| target.to_string_lossy().into_owned())
+    let inside = target.strip_prefix(root).ok()?;
+    let names = |path: &std::path::Path| path.components().map(|part| part.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>();
+    let guarded = |name: &str| matches!(name, ".git" | ".claude" | ".codex" | ".vscode" | ".idea" | ".husky" | ".mcp.json" | ".claude.json" | ".envrc" | ".gitmodules");
+    let folder = names(root);
+    if folder.iter().enumerate().any(|(i, name)| guarded(name) && folder.get(i + 1).is_none_or(|next| next != "worktrees")) {
+        return None;
+    }
+    if names(inside).iter().any(|name| guarded(name) || name.ends_with(['.', ' ']) || (cfg!(windows) && name.contains(':'))) {
+        return None;
+    }
+    Some(target.to_string_lossy().into_owned())
+}
+
+fn holds_home(root: &std::path::Path, home: &str) -> bool {
+    !home.is_empty() && std::fs::canonicalize(home).is_ok_and(|home| home.starts_with(root))
 }
 
 #[tauri::command]
 async fn edit_targets(folder: String, paths: Vec<String>) -> Option<Vec<String>> {
     tauri::async_runtime::spawn_blocking(move || {
         let root = std::fs::canonicalize(folder).ok()?;
+        if holds_home(&root, &std::env::var("HOME").unwrap_or_default()) {
+            return None;
+        }
         paths.iter().map(|path| edit_target(&root, path).filter(|_| !path.starts_with('~'))).collect()
     }).await.ok().flatten()
 }
@@ -304,6 +317,14 @@ fn accepted_edits_stay_inside_the_folder() {
         assert!(target(path).is_none(), "{path}");
     }
     assert!(target(base.join("project-two/x").to_str().unwrap()).is_none());
+    assert!(target("new./a.txt").is_none());
+    for (folder, path, accepted) in [(".codex", "config.toml", false), (".claude/skills", "a/SKILL.md", false), (".claude/worktrees/task", "src/a.txt", true), (".claude/worktrees/task", ".vscode/tasks.json", false)] {
+        let root = base.join(folder);
+        std::fs::create_dir_all(&root).unwrap();
+        assert_eq!(edit_target(&root, path).is_some(), accepted, "{folder} {path}");
+    }
+    assert!(holds_home(&base, root.to_str().unwrap()) && holds_home(&root, root.to_str().unwrap()));
+    assert!(!holds_home(&root.join("src"), root.to_str().unwrap()));
 }
 
 fn missing_folder(path: &str) -> bool {

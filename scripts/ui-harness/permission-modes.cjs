@@ -88,9 +88,12 @@ const folder = "/Users/example/projects/demo";
           request("Edit", { file_path: folder + "/src/a.txt", old_string: "a", new_string: "b" }),
           request("Write", { file_path: folder + "/.git/hooks/pre-commit", content: "x" }),
           request("Write", { file_path: "/Users/example/other/b.txt", content: "x" }),
+          request("Write", { file_path: " /Users/example/other/c.txt", content: "x" }),
+          request("NotebookEdit", { file_path: folder + "/a.ipynb", notebook_path: "/Users/example/other/a.ipynb", new_source: "x" }),
+          request("Edit", { file_path: "/Users/example/other/d.txt", changes: [{ path: folder + "/src/a.txt", kind: "update" }] }),
           request("Bash", { command: "npm test" }),
         ],
-        mode: "default", accepted: [{ behavior: "allow", updatedInput: { file_path: folder + "/src/a.txt", old_string: "a", new_string: "b" } }], asked: 3,
+        mode: "default", accepted: [{ behavior: "allow", updatedInput: { file_path: folder + "/src/a.txt", old_string: "a", new_string: "b" } }], asked: 6,
       },
       "conn-codex": {
         lines: [
@@ -122,7 +125,7 @@ const folder = "/Users/example/projects/demo";
           window.__HARNESS_REPLAY__ = { claude_code: [turn], codex_chat: [turn] };
           const CHATS =`)
           .replace("load_conversations: () => CHATS,", `load_conversations: () => CHATS,
-            edit_targets: a => a.paths.every(p => p.startsWith(a.folder + "/") && !p.includes("/.git/")) ? a.paths : null,
+            edit_targets: a => a.paths.every(p => (p.startsWith("/") ? p : a.folder + "/" + p).startsWith(a.folder + "/") && !p.includes("/.git/")) ? a.paths : null,
             edit_file: a => { if (a.apply) window.answered.push("edit_file"); return 1; },
             agent_reply: a => { window.answered.push(a.message.result ?? a.message.response.response); return null; },`)
           .replace("const SCENARIOS = {", `const SCENARIOS = {
