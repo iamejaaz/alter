@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Terminal } from "@xterm/xterm";
+import { confirmDialog } from "./confirm";
+import { nextChunk, PASTE_LIMIT, pasteLines, pasteText } from "./terminalPaste";
 
 export interface ProjectShell {
   cwd: string;
@@ -90,8 +92,9 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
       if (closed || busy) return;
       busy = true;
       clearTimeout(timer);
-      const request = { id, input: pending || undefined, resize };
-      pending = "";
+      const [input, rest] = nextChunk(pending);
+      const request = { id, input: input || undefined, resize };
+      pending = rest;
       resize = undefined;
       try {
         const bytes = await invoke<number[] | null>("terminal_io", request);
@@ -129,17 +132,22 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
       return query === 5 ? reply("\x1b[0n") : true;
     });
     terminal.parser.registerCsiHandler({ final: "c" }, ([query]) => query ? true : reply("\x1b[?1;2c"));
-    const paste = (event: ClipboardEvent) => {
+    const paste = async (event: ClipboardEvent) => {
       event.preventDefault();
       event.stopImmediatePropagation();
-      const text = (event.clipboardData?.getData("text/plain") ?? "").replace(/[\r\n]+$/, "");
-      if (closed || !event.isTrusted || !root.contains(document.activeElement)) return;
-      if (/[\x00-\x1f\x7f]/.test(text) || text.length > 8192) {
-        setMessage("Paste one line at a time, up to 8,192 characters.");
+      const text = pasteText(event.clipboardData?.getData("text/plain") ?? "");
+      if (closed || !text || !event.isTrusted || !root.contains(document.activeElement)) return;
+      if (text.length > PASTE_LIMIT) {
+        setMessage("This text is too long to paste. Paste up to 500,000 characters at a time.");
         return;
       }
+      const lines = pasteLines(text);
+      if (lines > 1 && !terminal.modes.bracketedPasteMode) {
+        const go = await confirmDialog(`Paste ${lines} lines? Each line runs as soon as it is pasted.`, { confirmLabel: "Paste" });
+        if (closed || !go) return;
+      }
       if (shell.message) setMessage("");
-      pending += text;
+      pending += terminal.modes.bracketedPasteMode ? `\x1b[200~${text}\x1b[201~` : text;
       void poll();
     };
     root.addEventListener("paste", paste, true);
