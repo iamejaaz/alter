@@ -36,7 +36,7 @@ pub fn live(target: &str) -> bool {
         .is_some_and(|link| link.streams(target))
 }
 
-pub fn start(port: u16, target: &str, frame: impl Fn(String) + Send + 'static) -> Result<u64, String> {
+pub fn start(page: &str, target: &str, frame: impl Fn(String) + Send + 'static) -> Result<u64, String> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     if let Some(link) = LINK.lock().unwrap_or_else(|e| e.into_inner()).as_mut().filter(|link| link.streams(target)) {
@@ -45,7 +45,7 @@ pub fn start(port: u16, target: &str, frame: impl Fn(String) + Send + 'static) -
         return Ok(id);
     }
     stop(None);
-    let (mut socket, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}/devtools/page/{target}")).map_err(|e| e.to_string())?;
+    let (mut socket, _) = tungstenite::connect(page).map_err(|e| e.to_string())?;
     if let MaybeTlsStream::Plain(stream) = socket.get_mut() {
         stream.set_read_timeout(Some(Duration::from_millis(4))).map_err(|e| e.to_string())?;
         stream.set_nodelay(true).map_err(|e| e.to_string())?;

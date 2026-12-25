@@ -76,9 +76,10 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | Message | Cause | Fix |
 | --- | --- | --- |
 | `No Chromium based browser found` | No Brave, Chrome, Edge, Chromium, Vivaldi, Opera or Arc in Applications | Install one. Safari and Firefox cannot be driven |
-| `The agent browser started but did not open its control port 9333` | Another program holds port 9333, or the browser refused the flag | `lsof -iTCP:9333` to find the holder. Quit it and try Open browser again |
+| `The agent browser started but did not answer` | The browser refused to be controlled or was too slow to start | Try Open browser again. If it stays, update that browser |
+| `An earlier agent browser is still open and did not close` | A browser with the agent profile from an earlier run did not quit | Close its window and try again |
 | `Node is not installed, so the browser connector can't start` | No `npx` in PATH, Homebrew, or `~/.nvm` | Install Node 18 or newer |
-| Tool result `connect ECONNREFUSED 127.0.0.1:9333` | The agent browser was closed while the chat was running | Send the message again. Each message starts the browser when it is not running |
+| Tool result `WebSocket error: read ECONNRESET` | The agent browser was closed while the chat was running | Send the message again. Each message starts the browser when it is not running |
 | The agent says it cannot use the browser | The chat's Claude Code process started before the setting was turned on | Send the message again. A changed connector list restarts the process |
 | Browser pane says `Could not attach to the agent browser's tab.` | The browser was just started | Wait a second, it retries every refresh. If it stays, press **Try again** |
 | Browser pane says `No page is open` | The last tab was closed by you, a page or an agent | Press **New tab** |

@@ -18,7 +18,8 @@ A macOS desktop chat app built with Tauri 2: a Rust backend (`src-tauri/`) and a
 | `src-tauri/src/lib.rs` | Tauri commands (everything `invoke(...)` calls), the Claude Code and Codex process handling, chat file storage, tray, global shortcut, `setup` and the exit handler. Every new command must be added to `generate_handler!`. |
 | `src-tauri/src/bridge.rs` | The HTTP bridge on `127.0.0.1:8765` used by the extension, agent runs, `self_update`. Routes are listed in [bridge-and-extension.md](bridge-and-extension.md). |
 | `src-tauri/src/local_cli.rs` | Finds and signs in the `claude` and `codex` CLIs. |
-| `src-tauri/src/agent_browser.rs` | The browser agents drive: Playwright's Chromium on CDP port 9333, its own profile, closed after 2 idle minutes and on quit. |
+| `src-tauri/src/agent_browser.rs` | The browser agents drive: Playwright's Chromium on a debugging pipe, its own profile, closed after 2 idle minutes and on quit. |
+| `src-tauri/src/browser_link.rs` | Shares the agent browser's one pipe between Alter, the Browser pane and the Playwright connectors, over a local WebSocket that needs a key. |
 | `src-tauri/src/browser.rs`, `browser_pane.rs` | Browser tools for API models and the in app Browser pane, both attached to the agent browser. |
 | `src-tauri/src/peers.rs` | Registers Alter as a peer of Claude Code sessions so they can message each other. |
 | `src-tauri/src/updater.rs` | Auto update of the installed app (see Shipping). |
@@ -285,7 +286,7 @@ Each of these comes from a bug that already happened.
 
 1. Search [troubleshooting.md](troubleshooting.md) for the exact error text.
 2. Update problems: read `update.log` in the app data folder.
-3. Processes left behind: `ps -axo pid,ppid,command | grep -E "remote-debugging-port=9333|claude -p|codex app-server"`, and `children.txt`.
+3. Processes left behind: `ps -axo pid,ppid,command | grep -E "remote-debugging-pipe|claude -p|codex app-server"`, and `children.txt`.
 4. A chat lost: the files in `chats/`, then the legacy `conversations.json` in the same folder.
 5. Settings look reset in the installed app: you are looking at the other WebKit store (see Where state lives).
 

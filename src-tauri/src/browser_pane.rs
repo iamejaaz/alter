@@ -225,8 +225,7 @@ pub async fn pane_snapshot(
     blocking(state.inner(), move |state| {
         let r = (|| {
             let (t, tabs) = with_browser(state, |browser| {
-                let list = crate::agent_browser::cdp_get("/json/list").ok_or("Could not list browser tabs.")?;
-                let tabs = pages(&serde_json::from_str(&list).map_err(|e| e.to_string())?);
+                let tabs = pages(&crate::agent_browser::pages().ok_or("Could not list browser tabs.")?.into());
                 let target = FOLLOW.lock().map_err(|e| e.to_string())?.target(&tabs, selected.as_deref())
                     .ok_or("no_open_tab")?;
                 Ok((hold(browser, &target)?, tabs))
@@ -263,14 +262,14 @@ pub async fn pane_stream(
     frames: tauri::ipc::Channel<String>,
 ) -> Result<(u64, Vec<f64>), String> {
     blocking(state.inner(), move |state| {
-        let r = tab(state, &target).and_then(|t| stream(&t, crate::agent_browser::CDP_PORT, width, height, scale, move |frame| {
+        let r = tab(state, &target).and_then(|t| stream(&t, &crate::browser_link::page_url(&target)?, width, height, scale, move |frame| {
             let _ = frames.send(frame);
         }));
         drop_on_error(state, r)
     }).await
 }
 
-fn stream(tab: &Tab, port: u16, width: f64, height: f64, scale: Option<f64>, frame: impl Fn(String) + Send + 'static) -> Result<(u64, Vec<f64>), String> {
+fn stream(tab: &Tab, page: &str, width: f64, height: f64, scale: Option<f64>, frame: impl Fn(String) + Send + 'static) -> Result<(u64, Vec<f64>), String> {
     let target = tab.get_target_id();
     tab.bring_to_front().map_err(|e| e.to_string())?;
     let id = {
@@ -278,7 +277,7 @@ fn stream(tab: &Tab, port: u16, width: f64, height: f64, scale: Option<f64>, fra
         if !crate::pane_link::live(target) {
             tab.call_method(Emulation::ClearDeviceMetricsOverride(None)).map_err(|e| e.to_string())?;
         }
-        let id = crate::pane_link::start(port, target, frame)?;
+        let id = crate::pane_link::start(page, target, frame)?;
         if width >= 200.0 && height >= 200.0 {
             let _ = set_size(tab, width.round(), height.round(), scale);
         }
@@ -663,14 +662,14 @@ mod tests {
         tab.evaluate(r#"document.body.innerHTML = '<p style="margin:0;font:20px/30px monospace">Alter browser pane</p><a href="/x" style="position:absolute;top:100px;left:0">Link</a>'; scrollTo(0, 0)"#, false).unwrap();
         let frames = Arc::new(Mutex::new(0));
         let seen = frames.clone();
-        let port = browser.get_ws_url().split(':').nth(2).and_then(|rest| rest.split('/').next()).unwrap().parse().unwrap();
+        let page = browser.get_ws_url().split("browser/").next().unwrap().to_owned() + "page/" + tab.get_target_id();
         let earlier = Browser::connect(browser.get_ws_url()).unwrap();
         fit_page(&find_tab(&earlier, tab.get_target_id()).unwrap(), Some(400.), Some(600.), None).unwrap();
-        let (first, _) = stream(&find_tab(&earlier, tab.get_target_id()).unwrap(), port, 420., 700., None, |_| {}).unwrap();
+        let (first, _) = stream(&find_tab(&earlier, tab.get_target_id()).unwrap(), &page, 420., 700., None, |_| {}).unwrap();
         drop(earlier);
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(page_size(&tab), vec![420., 700.]);
-        let (id, size) = stream(&tab, port, 500., 700., Some(2.), move |frame| {
+        let (id, size) = stream(&tab, &page, 500., 700., Some(2.), move |frame| {
             assert!(!frame.is_empty());
             *seen.lock().unwrap() += 1;
         }).unwrap();

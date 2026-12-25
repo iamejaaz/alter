@@ -288,6 +288,7 @@ mod credentials;
 mod local_runs;
 mod browser;
 mod agent_browser;
+mod browser_link;
 mod tab_control;
 mod task_state;
 mod browser_pane;
