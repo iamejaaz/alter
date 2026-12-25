@@ -5726,6 +5726,7 @@ pub fn run() {
         ])
         .setup(|app| {
             children::sweep();
+            local_cli::refresh_path();
             notices::listen(app.handle());
             let _ = std::fs::remove_dir_all(browser::own_profile());
             let _ = std::fs::remove_dir_all(agent_browser::config_dir());
