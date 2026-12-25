@@ -3,7 +3,7 @@ use tauri::{Emitter, Manager};
 
 static CLICKED: Mutex<Option<String>> = Mutex::new(None);
 
-fn opened(app: &tauri::AppHandle, chat: String) {
+pub(crate) fn opened(app: &tauri::AppHandle, chat: String) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();

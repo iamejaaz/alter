@@ -54,6 +54,7 @@ import AttachmentLabel from "./components/AttachmentLabel";
 import WorkPane, { openProjectFile, runInProject, useWorkPanels } from "./components/WorkPane";
 import { linkedFile, namedFile, type FileRef } from "./lib/fileRef";
 import { closeProjectShells } from "./lib/projectShell";
+import LinkDraftDialog from "./components/LinkDraftDialog";
 import NewRepoDialog from "./components/NewRepoDialog";
 import WorktreeDialog, { type NewWorktree } from "./components/WorktreeDialog";
 import { inFolder, offerWorktreeRemoval } from "./lib/worktrees";
@@ -1508,6 +1509,20 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (list.length === 1) return bringBack(list[0].id);
     showCommands();
     setPickAside(true);
+  };
+  const takeLinkDraft = (text: string) => {
+    const draft = draftKeyRef.current === "new:" ? { ...liveDraftRef.current, input: inputRef.current } : draftsRef.current["new:"];
+    if (draftKeyRef.current === "new:" ? readingFiles : fileReads["new:"]) return "Wait until the attachments of your new chat are read.";
+    if (draft && (draft.input.trim() || draft.attachments.length || draft.quote)) {
+      const kept = putAside({ input: draft.input, attachments: draft.attachments, quote: draft.quote });
+      if ("problem" in kept) return kept.problem;
+      undo.show({ text: "Your unsent message for a new chat is set aside now." });
+    }
+    const next = { input: text, attachments: [], quote: null };
+    if (draftKeyRef.current === "new:") restoreDraft(next);
+    else draftsRef.current["new:"] = next;
+    selectProject(null);
+    openChat(null);
   };
   const paletteWasOpen = useRef(false);
   useLayoutEffect(() => {
@@ -6209,6 +6224,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         openChat(chats[0].id);
       }} />}
       <LinkPreview />
+      <LinkDraftDialog mode={modeLabels[settings.mode ?? "auto"]} onUse={takeLinkDraft} onOpen={() => setShowPalette(false)} />
       {repoDialog && <NewRepoDialog clone={repoDialog === "clone"} near={cwd ?? undefined} onReady={openRepo} onClose={() => setRepoDialog(null)} />}
       {worktreeFor && <WorktreeDialog key={worktreeFor} cwd={worktreeFor} setup={worktreeProject?.setup?.trim()} onCreate={newWorktreeChat} onClose={() => setWorktreeFor(null)} />}
       <ConfirmHost />

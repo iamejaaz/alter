@@ -424,6 +424,7 @@ mod updater;
 mod worktree;
 mod repos;
 mod new_repo;
+mod link_draft;
 mod worktree_cleanup;
 mod checkpoint;
 mod rewind;
@@ -5846,6 +5847,7 @@ pub fn run() {
             new_repo::clone_repo,
             new_repo::stop_clone,
             new_repo::create_repo,
+            link_draft::take_link_draft,
             project_terminal::terminal_start,
             project_terminal::terminal_io,
             project_terminal::terminal_busy,
@@ -6016,6 +6018,10 @@ pub fn run() {
                     let _ = w.show();
                     let _ = w.set_focus();
                 }
+            }
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { ref urls } = event {
+                link_draft::opened(app, urls);
             }
             if let tauri::RunEvent::ExitRequested { ref api, .. } = event {
                 if updater::signed::before_exit(app) {

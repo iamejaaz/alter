@@ -42,6 +42,13 @@ const assert = require("node:assert/strict");
               if (window.noTitle) throw "HTTP 500";
               return '"Export Fix For Reports"';
             }
+            if (cmd === "test_link") return emit("alter://link-draft", null);
+            if (cmd === "take_link_draft") {
+              const waiting = window.waitingLink ?? JSON.parse(sessionStorage.waitingLink ?? "null");
+              window.waitingLink = null;
+              delete sessionStorage.waitingLink;
+              return waiting;
+            }
             if (cmd === "plugin:dialog|open") return "/Users/example/code";
             if (cmd === "clone_repo" || cmd === "create_repo") {
               (window.repos ??= []).push({ cmd, ...args, onProgress: undefined });
@@ -530,6 +537,55 @@ const assert = require("node:assert/strict");
       await shot("create-repo");
       await create.getByRole("button", { name: "Create", exact: true }).click();
       await page.getByRole("heading", { name: "Work in fresh" }).waitFor();
+      await context.close();
+    };
+    scenarios.link = async () => {
+      const { context, page, side, row, box, shot } = await start(`localStorage.setItem("alter.folder", "/Users/example/projects/demo");
+        localStorage.setItem("alter.activeProject", "proj-1");
+        for (const c of window.__HARNESS_CHATS__) { c.folder = "/Users/example/projects/demo"; c.projectId = "proj-1"; }
+        const stored = JSON.parse(localStorage.getItem("alter.settings")); stored.mode = "plan"; localStorage.setItem("alter.settings", JSON.stringify(stored));`);
+      const dialog = page.getByRole("dialog", { name: "Message from a link" });
+      const open = link => page.evaluate(link => { window.waitingLink = link; return window.__TAURI_INTERNALS__.invoke("test_link"); }, link);
+      const sent = () => page.evaluate(() => JSON.parse(localStorage.getItem("alter.stash") ?? "[]").map(s => s.input));
+      await row("t1").click();
+      await box.fill("Draft of the open chat");
+      await open({ text: "Review the <b>last</b> commit\nand list the risks", source: "example.com" });
+      await dialog.getByText('It says it is from "example.com", which Alter cannot check.').waitFor();
+      await dialog.getByText("It opens as a draft in a new chat with no folder, in Plan mode.").waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement.textContent), "Cancel");
+      await shot("link-draft");
+      await open({ text: "Second link" });
+      await page.waitForTimeout(200);
+      assert.equal(await dialog.getByText("Second link").count(), 0);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      assert.equal(await box.inputValue(), "Draft of the open chat");
+      const before = await page.evaluate(() => document.querySelectorAll('[data-chat-message]').length);
+
+      await open({ text: "/bridge do things" });
+      await dialog.getByRole("button", { name: "Use as draft" }).click();
+      await dialog.waitFor({ state: "detached" });
+      await page.getByRole("heading", { name: "What would you like to work on?" }).waitFor();
+      assert.equal(await box.inputValue(), "/bridge do things");
+      assert.equal(await page.locator('[data-chat][aria-current="page"]').count(), 0);
+      assert.equal(await page.evaluate(() => localStorage.getItem("alter.folder")), null);
+
+      await open({ text: "Replaces it" });
+      await dialog.getByRole("button", { name: "Use as draft" }).click();
+      await dialog.waitFor({ state: "detached" });
+      assert.equal(await box.inputValue(), "Replaces it");
+      assert.deepEqual(await sent(), ["/bridge do things"]);
+      await row("t1").click();
+      assert.equal(await box.inputValue(), "Draft of the open chat");
+      assert.equal(await page.evaluate(() => document.querySelectorAll('[data-chat-message]').length), before);
+
+      await open({ text: "", problem: "The text in this link is too long." });
+      await dialog.getByRole("alert").waitFor();
+      assert.equal(await dialog.getByRole("button", { name: "Use as draft" }).count(), 0);
+      await dialog.getByRole("button", { name: "Close" }).click();
+      await page.evaluate(() => { sessionStorage.waitingLink = JSON.stringify({ text: "Opened by the link" }); });
+      await page.reload();
+      await dialog.getByText("Opened by the link").waitFor();
       await context.close();
     };
     const only = process.argv[2];

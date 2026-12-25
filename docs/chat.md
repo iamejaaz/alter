@@ -40,6 +40,10 @@ When you send a follow-up during a Claude or Codex run, Alter starts saving it i
 
 Press `⌘S` (`Ctrl+S` on Windows and Linux) in the message field to put away what you were writing, with its attachments and quote, and ask something else first. Press it again in an empty field to bring the message back, in any chat. When more than one is set aside, a list opens. The command palette has the same two actions. A message set aside stays after a restart, and Alter keeps up to 50. When a message cannot be saved, it stays in the field. Bringing one back while you are writing sets the current text aside first. While you edit an earlier message, send or cancel the edit first.
 
+## Start from a link
+
+On Mac, a link like `alter://new?prompt=Review%20my%20last%20commit` opens Alter with a ready message, for example from a note or a web page. Alter first shows the whole text and says that it came from a link. **Use as draft** puts it in a new chat with no folder, in your usual mode, and you send it yourself. A link can never send, and it cannot choose a folder, a mode or a model. An optional `source` in the link is shown as a claim, because Alter cannot check it. Hidden characters are removed, and text over 20,000 characters is refused. A message you had started in a new chat is set aside first. Windows and Linux do not open these links yet.
+
 ## Mentions
 
 Type `@` at the start of a message or after a space, then part of a name. Use the arrow keys and Enter or Tab to pick, and Escape to close the list.
