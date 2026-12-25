@@ -870,8 +870,13 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
       setKeyError("An unused key could not be removed from the system credential store.");
     }
   };
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => { closed.current = true; };
+  }, []);
   const persistConnections = (next: Settings, openChat = false) => {
-    if (!storage.saveSettings(next)) {
+    if (closed.current || !storage.saveSettings(next)) {
       setKeyError("Could not save settings. Your previous connections are unchanged.");
       return false;
     }
@@ -962,7 +967,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
   latest.current = whole;
   const applySettings = (edit: (s: Settings) => Settings) => {
     const next = edit(latest.current);
-    if (!storage.saveSettings(next)) return null;
+    if (closed.current || !storage.saveSettings(next)) return null;
     setDraft(next);
     return next;
   };

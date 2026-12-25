@@ -110,6 +110,28 @@ const assert = require("node:assert/strict");
     assert.deepEqual((await keys()).stored[changed[0]].values, { Authorization: first, "X-Team": "two" });
     await page.waitForFunction(k => window.__HARNESS_KEYS__.deleted.includes(k), first);
 
+    const slow = () => page.evaluate(() => { window.__HARNESS_KEYS__.answered = new Promise(done => { window.answer = done; }); });
+    const closeAndAnswer = async () => {
+      await button("Close settings").click();
+      await page.evaluate(() => window.answer());
+      await page.waitForTimeout(300);
+    };
+    await openConnector("docs");
+    await headers.fill("Authorization: ••••••••\nX-Team: three");
+    await slow();
+    await button("Save changes").click();
+    await button("Saving…").waitFor();
+    await closeAndAnswer();
+    await tab("Connectors");
+    assert.equal(await headers.inputValue(), "Authorization: ••••••••\nX-Team: three");
+    await button("Cancel").click();
+    await page.getByRole("alertdialog").getByRole("button").last().click();
+    await page.getByRole("switch", { name: "plain" }).click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem("alter.settings")).connectors.find(c => c.name === "plain").enabled);
+    const still = (await connector("docs")).headers.split("\n").map(line => line.split(": ")[1]);
+    assert.deepEqual((await keys()).stored[still[0]]?.values, { Authorization: first, "X-Team": "two" });
+    assert.equal(still[0], changed[0]);
+
     await openConnector("local");
     await toggle.click();
     await env.fill("# note\nTOKEN=kept here");
