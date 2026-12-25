@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { IconCheck, IconChevronRight, IconMic } from "./Icons";
 import { IS_MAC, IS_WINDOWS } from "../lib/store";
-import { DictationAudio, speechRate } from "../lib/dictation";
+import { DictationAudio, dictationKeys, dictationWords, speechRate } from "../lib/dictation";
 import PanelClose from "./PanelClose";
 
 type State = "starting" | "idle" | "recording" | "working";
@@ -12,10 +12,12 @@ interface Props {
   onInterim: (text: string) => void;
   onText: (text: string) => void;
   stopRef: MutableRefObject<(() => void) | null>;
+  toggleRef: MutableRefObject<(() => void) | null>;
+  words?: string;
   onStart?: () => void;
 }
 
-export default function MicButton({ onInterim, onText, stopRef, onStart }: Props) {
+export default function MicButton({ onInterim, onText, stopRef, toggleRef, words, onStart }: Props) {
   const [state, setState] = useState<State>("idle");
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [deviceId, setDeviceId] = useState<string>(() => {
@@ -134,7 +136,7 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
     setProblem(null);
     setState("starting");
     try {
-      if (!IS_MAC) await invoke("dictation_start", { sampleRate: speechRate });
+      if (!IS_MAC) await invoke("dictation_start", { sampleRate: speechRate, words: dictationWords(words) });
       if (session.current !== id) return;
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone capture is unavailable in this webview. Check system microphone permissions.");
       const stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true });
@@ -154,7 +156,7 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
       if (ctx.state === "suspended") await ctx.resume();
       if (session.current !== id) return abandon();
       if (IS_MAC) {
-        await invoke("dictation_start", { sampleRate: ctx.sampleRate });
+        await invoke("dictation_start", { sampleRate: ctx.sampleRate, words: dictationWords(words) });
         if (session.current !== id) {
           abandon();
           void invoke("dictation_stop", { cancel: true });
@@ -217,6 +219,7 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
   useEffect(
     () => () => {
       session.current++;
+      toggleRef.current = null;
       if (settle.current) window.clearTimeout(settle.current);
       release();
       if (IS_MAC) {
@@ -236,6 +239,7 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
       setState("idle");
     }
   };
+  toggleRef.current = toggle;
 
   const choose = (id: string) => {
     setDeviceId(id);
@@ -259,7 +263,7 @@ export default function MicButton({ onInterim, onText, stopRef, onStart }: Props
               ? "text-[var(--txt-faint)] opacity-60"
               : "text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
         }`}
-        title={label}
+        title={state === "idle" || state === "recording" ? `${label} (${dictationKeys})` : label}
         aria-label={label}
         aria-pressed={state === "recording"}
       >

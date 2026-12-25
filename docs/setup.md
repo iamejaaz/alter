@@ -6,7 +6,9 @@ Download the [latest release](https://github.com/iamejaaz/alter/releases/latest)
 
 ## Dictation
 
-Click **Dictate** in the composer. Allow microphone access when prompted. Click **Stop dictation** or press Enter to append the words to your draft. Review the message before sending. On macOS, allow Speech Recognition too. The Mac shows a live preview as you speak.
+Click **Dictate** in the composer, or press `⇧⌘D` (`Ctrl+Shift+D` on Windows and Linux) to start and stop. Allow microphone access when prompted. Click **Stop dictation** or press Enter to append the words to your draft. Review the message before sending. On macOS, allow Speech Recognition too. The Mac shows a live preview as you speak.
+
+If Alter mishears a name or a term, add it in **Settings → General → Words for dictation**. Separate up to 100 of them with commas. They help recognition and are never added to the text by themselves.
 
 On Windows and Linux, set up offline transcription once.
 

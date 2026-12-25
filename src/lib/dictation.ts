@@ -1,4 +1,9 @@
+import { IS_MAC } from "./store";
+
 export const speechRate = 16000;
+export const dictationKeys = IS_MAC ? "⇧⌘D" : "Ctrl+Shift+D";
+export const dictationWords = (text = "") =>
+  [...new Set(text.split(/[,\n]/).map((word) => word.trim()).filter(Boolean))].slice(0, 100);
 
 export class DictationAudio {
   private bytes = new Uint8Array(44 + 120 * speechRate * 2);

@@ -52,6 +52,7 @@ import { closeProjectShells } from "./lib/projectShell";
 import WorktreeDialog, { type NewWorktree } from "./components/WorktreeDialog";
 import { inFolder, offerWorktreeRemoval } from "./lib/worktrees";
 import MicButton from "./components/MicButton";
+import { dictationKeys } from "./lib/dictation";
 import AttachmentImage from "./components/AttachmentImage";
 import { contextWindowFor } from "./lib/models";
 import { addCost, contextUse } from "./lib/context";
@@ -870,6 +871,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const micStopRef = useRef<(() => void) | null>(null);
+  const micToggleRef = useRef<(() => void) | null>(null);
   const [dictating, setDictating] = useState("");
   const [farFromBottom, setFarFromBottom] = useState(false);
   const atBottomRef = useRef(true);
@@ -1395,6 +1397,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         e.preventDefault();
         setFinding(true);
         scrollRef.current?.parentElement?.querySelector<HTMLInputElement>('input[aria-label="Find in chat"]')?.select();
+      }
+      if (mod && e.shiftKey && e.key.toLowerCase() === "d" && view === "chat" && !document.querySelector('[aria-modal="true"]')) {
+        e.preventDefault();
+        if (!e.repeat) micToggleRef.current?.();
       }
       if (mod && e.key === "n") {
         e.preventDefault();
@@ -4469,6 +4475,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ...(active && view === "chat" ? [{ id: "find", label: "Find in chat", hint: IS_MAC ? "⌘F" : "Ctrl+F", section: "Actions", run: () => setFinding(true) }] : []),
     ...(cwd && view === "chat" ? [{ id: "file", label: "Find a file", hint: IS_MAC ? "⇧⌘P" : "Ctrl+Shift+P", section: "Actions", run: () => findFile.current() }] : []),
     { id: "new", label: "New chat", hint: IS_MAC ? "⌘N" : "Ctrl+N", section: "Actions", run: startChat },
+    ...(view === "chat" ? [{ id: "dictate", label: "Dictate", hint: dictationKeys, section: "Actions", run: () => micToggleRef.current?.() }] : []),
     { id: "settings", label: "Open settings", section: "Actions", run: () => openSettings() },
     { id: "sidebar", label: view === "settings" ? "Back to workspace" : hideSidebar ? "Show sidebar" : "Hide sidebar", hint: IS_MAC ? "⌘\\" : "Ctrl+\\", section: "Actions", run: toggleSidebar },
     { id: "extension", label: "Browser extension", section: "Actions", run: () => openSettings("extension") },
@@ -5825,6 +5832,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 <MicButton
                   key={draftKey}
                   stopRef={micStopRef}
+                  toggleRef={micToggleRef}
+                  words={settings.dictationWords}
                   onStart={() => composerRef.current?.focus()}
                   onInterim={setDictating}
                   onText={(t) => {

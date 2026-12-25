@@ -1380,7 +1380,7 @@ fn speech_authorized() -> bool {
 }
 
 #[tauri::command]
-async fn dictation_start(app: tauri::AppHandle, sample_rate: f64) -> Result<(), String> {
+async fn dictation_start(app: tauri::AppHandle, sample_rate: f64, words: Vec<String>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         if !tokio::task::spawn_blocking(speech_authorized).await.map_err(|e| e.to_string())? {
@@ -1411,6 +1411,7 @@ async fn dictation_start(app: tauri::AppHandle, sample_rate: f64) -> Result<(), 
             }
             let request: *mut AnyObject = msg_send![class!(SFSpeechAudioBufferRecognitionRequest), new];
             let _: () = msg_send![request, setShouldReportPartialResults: Bool::YES];
+            dictation::expect_words(request, &words);
             let fmt_alloc: *mut AnyObject = msg_send![class!(AVAudioFormat), alloc];
             let format: *mut AnyObject = msg_send![fmt_alloc, initStandardFormatWithSampleRate: sample_rate, channels: 1u32];
             let handler = RcBlock::new(move |result: *mut AnyObject, error: *mut AnyObject| {
@@ -1435,6 +1436,7 @@ async fn dictation_start(app: tauri::AppHandle, sample_rate: f64) -> Result<(), 
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (app, sample_rate);
+        dictation::set_words(words);
         dictation::recognizer().map(|_| ())
     }
 }

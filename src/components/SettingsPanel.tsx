@@ -1127,6 +1127,11 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                   control={<Switch title="Notification sound" on={!!draft.notificationSound} onChange={() => setDraft({ ...draft, notificationSound: !draft.notificationSound })} />}
                 />
                 <Row
+                  title={<label htmlFor="dictation-words">Words for dictation</label>}
+                  desc="Names and terms Alter should recognise when you speak. Separate them with commas."
+                  control={<input id="dictation-words" value={draft.dictationWords ?? ""} placeholder="Alter, Codex, Postgres" onChange={(e) => setDraft({ ...draft, dictationWords: e.target.value || undefined })} className={field} />}
+                />
+                <Row
                   title="Your browser"
                   desc={
                     <>
