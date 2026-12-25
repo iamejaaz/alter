@@ -26,6 +26,7 @@ const chat = (id, title, list, at) => ({ id, title, messages: list, createdAt: a
 const CHATS = [
   chat("empty", "Empty chat", messages(2, 300, "empty"), 1790000900000),
   chat("long", "Long chat", messages(1000, 700, "long"), 1790000800000),
+  { ...chat("api", "API chat", messages(40, 700, "api"), 1790000850000), connectionId: "conn-api", model: "example-model" },
   ...Array.from({ length: 60 }, (_, i) => chat(`c${i}`, `Chat number ${i}`, messages(40, 1500, `chat${i}`), 1790000700000 - i * 1000)),
   ...Array.from({ length: 240 }, (_, i) => chat(`s${i}`, `Small chat ${i}`, messages(4, 300, `small${i}`), 1790000100000 - i * 1000)),
 ];
@@ -58,26 +59,29 @@ ${fs.readFileSync(path.join(__dirname, "mock.js"), "utf8")}
   window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
     if (cmd === "chat_index") { const all = JSON.parse(saved); return { order: all.map(row => row[1].id), first: all[0] }; }
     if (cmd === "load_chats") { const all = JSON.parse(saved).filter(row => args.ids.includes(row[1].id)); return { read: all.length, chats: all, failed: [] }; }
-    if (cmd !== "claude_code") return invoke(cmd, args);
+    const api = cmd === "stream_chat";
+    if (cmd !== "claude_code" && !api) return invoke(cmd, args);
     const channel = window["_" + args.onChunk.id];
     let index = 0;
-    const send = message => channel({ message: JSON.stringify(message), index: index++ });
-    const kind = args.prompt.includes("fast") ? "fast" : "steady";
+    const send = message => channel({ message: (api ? "data: " : "") + JSON.stringify(message), index: index++ });
+    const kind = api || args.prompt.includes("fast") ? "fast" : "steady";
     const { updates, every } = plans[kind];
     const text = texts[kind];
     const size = Math.ceil(text.length / updates);
-    send({ type: "system", subtype: "init", session_id: "bench" });
+    if (!api) send({ type: "system", subtype: "init", session_id: "bench" });
     const start = performance.now();
     bench.streaming = true;
     for (let i = 0; i < updates; i++) {
       const wait = start + i * every - performance.now();
       if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
-      send({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: text.slice(i * size, (i + 1) * size) } } });
+      const piece = text.slice(i * size, (i + 1) * size);
+      send(api ? { choices: [{ index: 0, delta: { content: piece } }] } : { type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: piece } } });
       bench.sent = Math.min(text.length, (i + 1) * size);
     }
     bench.sentAt = performance.now();
     bench.streaming = false;
     await new Promise(resolve => bench.finish = resolve);
+    if (api) return void send({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
     send({ type: "assistant", message: { content: [{ type: "text", text }] } });
     send({ type: "result", subtype: "success", result: text, session_id: "bench" });
     return null;
@@ -254,7 +258,8 @@ async function measure(engine, site) {
       await page.evaluate(() => bench.open("long", ""));
     }
 
-    if (want("fast")) {
+    if (want("fast")) for (const from of ["", ", API"]) {
+      if (from) await page.evaluate(() => bench.open("api", "End of api 39"));
       const [late, cpu] = await busy(async () => {
         await send("fast");
         const seen = await page.evaluate(async () => {
@@ -275,8 +280,8 @@ async function measure(engine, site) {
         });
         return seen;
       });
-      put("50,000 characters in 2.5 s: text is late by, ms", late);
-      if (cdp) put("50,000 characters in 2.5 s: main thread, ms", cpu);
+      put(`50,000 characters in 2.5 s${from}: text is late by, ms`, late);
+      if (cdp) put(`50,000 characters in 2.5 s${from}: main thread, ms`, cpu);
       await finish();
     }
 
