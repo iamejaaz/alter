@@ -23,6 +23,21 @@ const assert = require("node:assert/strict");
       const response = await route.fetch();
       const body = (await response.text()).replace("const CHATS =", `
         window.requests = [];
+        window.codexPrompts = [];
+        window.__HARNESS_REPLAY__ = { codex_chat: [[
+          [0, JSON.stringify({ method: "item/completed", params: { item: { type: "agentMessage", text: "Notes reviewed." } } })],
+          [0, JSON.stringify({ method: "turn/completed", params: { turn: { status: "completed" } } })],
+        ]] };
+        window.__HARNESS_SKILLS__ = [
+          { name: "review-notes", description: "Review the notes", project: false, file: "/Users/example/.claude/skills/review-notes/SKILL.md" },
+          { name: "team-only", description: "Project skill", project: true, file: "/Users/example/projects/demo/.claude/skills/team-only/SKILL.md" },
+        ];
+        const stored = JSON.parse(localStorage.getItem("alter.settings"));
+        if (!stored.connections.some(c => c.id === "conn-codex")) {
+          stored.connections.push({ id: "conn-codex", name: "Codex", baseUrl: "codex://local", apiKey: "", model: "codex" });
+          localStorage.setItem("alter.settings", JSON.stringify(stored));
+        }
+        window.__HARNESS_CHATS__.push({ ...window.__HARNESS_CHATS__[1], id: "chat-codex", title: "Codex notes", connectionId: "conn-codex", model: "codex", folder: "/Users/example/projects/demo", messages: [] });
         window.__HARNESS_CHATS__[0].messages = [
           { role: "user", content: "Check the redirect" },
           { role: "assistant", content: "It is broken." },
@@ -34,6 +49,7 @@ const assert = require("node:assert/strict");
         ];
         const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
+          if (cmd === "codex_chat") codexPrompts.push(args.prompt);
           if (cmd === "stream_chat") requests.push(JSON.parse(args.body).messages.at(-1).content);
         `);
       await route.fulfill({ response, body });
@@ -119,8 +135,24 @@ const assert = require("node:assert/strict");
     assert.equal(await page.getByRole("listbox").count(), 0);
     await box.fill("");
 
+    await open("Codex notes");
+    await box.fill("");
+    await box.pressSequentially("today /");
+    await option("/review-notes Review the notes").waitFor();
+    assert.equal(await option("/team-only Project skill").count(), 0);
+    await box.pressSequentially("rev");
+    await box.press("Enter");
+    assert.equal(await box.inputValue(), "/review-notes today ");
+    await box.press("Enter");
+    await page.waitForFunction(() => window.codexPrompts.length === 1);
+    const codexPrompt = await page.evaluate(() => window.codexPrompts[0]);
+    assert.match(codexPrompt, /First read all of \/Users\/example\/\.claude\/skills\/review-notes\/SKILL\.md/);
+    assert.match(codexPrompt, /Request: today$/);
+    assert.match(await page.locator('[data-chat-message="user"]').last().innerText(), /^You\n\/review-notes today\n/);
+    await idle();
+
     assert.deepEqual(errors, []);
-    console.log("Passed recalling prompts and mentions.");
+    console.log("Passed recalling prompts, mentions and Codex skills.");
   } finally {
     await browser?.close();
     await server.close();

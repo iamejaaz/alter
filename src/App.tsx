@@ -321,6 +321,7 @@ const readsInside = (tool: string, input: Record<string, unknown>, folder: strin
 };
 
 const noMessages: Message[] = [];
+const codexSkills = (s: Settings) => isCodexUrl(s.baseUrl) && ["auto", "ask"].includes(s.mode ?? "auto");
 
 const canSteer = (q: NonNullable<Conversation["queue"]>[number]) =>
   !q.autoFixPr && !q.expand && !q.display && !q.mode && !q.attachments?.some(a => a.kind === "image");
@@ -1744,13 +1745,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     };
   };
 
-  const composeText = (raw: string, q: string | null | undefined, expand: boolean) => {
+  const composeText = (raw: string, q: string | null | undefined, expand: boolean, agent = settings) => {
     const command = expand
       ? raw.match(/^\/([\p{L}\p{N}\p{M}_-]+)(?:\s+([\s\S]*))?$/u) : null;
     const skill = command && skills[commands.indexOf(command[1].toLowerCase().normalize())];
     const typed = skill
       ? `Use the "${skill.name}" skill. Follow these instructions exactly:\n\n${skill.instructions}\n\nRequest: ${command[2]?.trim() || "(no details given — ask if you need them)"}`
       : raw;
+    const onDisk = command && !skill && codexSkills(agent)
+      ? ownClaudeSkills.find((s) => s.name.toLowerCase() === command[1].toLowerCase() && !builtInCommands.has(s.name.toLowerCase())) : undefined;
+    if (onDisk?.file) {
+      const typed = `Use the "${onDisk.name}" skill. First read all of ${quoted(onDisk.file)} and follow its instructions exactly. Paths in it are relative to its folder.\n\nRequest: ${command![2]?.trim() || "(no details given, ask if you need them)"}`;
+      return { skill: onDisk, typed, text: withQuote(q, typed) };
+    }
     return { skill, typed, text: withQuote(q, typed) };
   };
 
@@ -1826,7 +1833,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (opts?.text === undefined && (readingFiles || checkingSchedule.current.has(draftKey))) return;
     const raw = (opts?.text ?? inputRef.current).trim();
     const q = opts?.text === undefined ? quote : opts.quote;
-    const { skill, typed, text } = composeText(raw, q, (opts?.text === undefined && !active?.peer) || !!opts?.retry || !!opts?.expand);
+    const { skill, typed, text } = composeText(raw, q, (opts?.text === undefined && !active?.peer) || !!opts?.retry || !!opts?.expand, settings);
     if (opts?.text === undefined && typed.toLowerCase() === "/usage") {
       setInput("");
       showCommandError(null);
@@ -3701,7 +3708,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ...(FAMILIES.includes(settings.model) ? [{ id: settings.model, label: `${settings.model[0].toUpperCase()}${settings.model.slice(1)}` }] : []),
   ];
   const claudeCodeActive = isClaudeCodeUrl(settings.baseUrl);
-  const [claudeSkills, setClaudeSkills] = useState<{ name: string; description: string; project?: boolean }[]>([]);
+  const [claudeSkills, setClaudeSkills] = useState<{ name: string; description: string; project?: boolean; file?: string }[]>([]);
   const ownClaudeSkills = claudeSkills.filter((s) => !s.project);
   const apiSkills = !isLocalAgentUrl(settings.baseUrl) && !/generativelanguage\.googleapis\.com/i.test(settings.baseUrl) && ["auto", "ask"].includes(settings.mode ?? "auto");
   const [skillsRev, setSkillsRev] = useState(0);
@@ -3885,12 +3892,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       desc: (s.description || "Skill").slice(0, 90),
       skill: true,
     })),
-    ...(claudeCodeActive || apiSkills
+    ...(claudeCodeActive || apiSkills || codexSkills(settings)
       ? (claudeCodeActive ? claudeSkills : ownClaudeSkills)
           .filter((cs) => !builtInCommands.has(cs.name.toLowerCase()) && !commands.includes(cs.name.toLowerCase()))
           .map((cs) => ({
             cmd: "/" + cs.name,
-            desc: (cs.project && cwd && untrustedFolders.includes(cwd) ? "Off until you trust this folder" : cs.description || "Claude Code skill").slice(0, 90),
+            desc: (cs.project && cwd && untrustedFolders.includes(cwd) ? "Off until you trust this folder" : cs.description || "Skill").slice(0, 90),
             skill: true,
           }))
       : []),
@@ -5744,7 +5751,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         <ProviderSwitch
           chat={active} target={switchTarget} reading={providerReading(switchTarget)?.reading}
           history={retryHistory(pendingSwitch.retry) ?? (editAt && !pendingSwitch.retry ? active.messages.slice(0, editAt.idx) : active.messages)}
-          text={pendingSwitch.retry ? composeText((pendingSwitch.retry.prompt ?? pendingSwitch.retry.content).trim(), pendingSwitch.retry.quote, true).text : composeText(input.trim(), quote, !active.peer).text}
+          text={pendingSwitch.retry ? composeText((pendingSwitch.retry.prompt ?? pendingSwitch.retry.content).trim(), pendingSwitch.retry.quote, true, { ...settings, baseUrl: switchTarget.baseUrl }).text : composeText(input.trim(), quote, !active.peer, { ...settings, baseUrl: switchTarget.baseUrl }).text}
           files={pendingSwitch.retry ? pendingSwitch.retry.attachments ?? [] : attachments}
           retry={!!pendingSwitch.retry} scheduled={scheduled.some(x => x.convId === active.id && !!x.resume)}
           cancel={() => {

@@ -4388,6 +4388,7 @@ struct SkillEntry {
     name: String,
     description: String,
     project: bool,
+    file: String,
 }
 
 fn read_frontmatter(path: &std::path::Path) -> (Option<String>, String) {
@@ -4515,9 +4516,9 @@ fn list_claude_skills(cwd: Option<String>) -> Vec<SkillEntry> {
     }
     let mut out: Vec<SkillEntry> = Vec::new();
     for (root, project) in roots {
-        for (name, description, _) in claude_skill_files(&root) {
+        for (name, description, file) in claude_skill_files(&root) {
             if !out.iter().any(|s| s.name == name) {
-                out.push(SkillEntry { name, description, project });
+                out.push(SkillEntry { name, description, project, file: file.display().to_string() });
             }
         }
     }
