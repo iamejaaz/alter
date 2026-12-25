@@ -1,7 +1,7 @@
 import type { Conversation } from "../lib/store";
 import { CopyIconButton } from "./CopyButton";
 import { IconClose } from "./Icons";
-import Markdown from "./Markdown";
+import LiveAnswer from "./LiveAnswer";
 
 const action = "rounded-md px-2 py-1 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
 
@@ -32,7 +32,7 @@ export default function SideAnswers({ chats, running, step, onOpen, onAdd, onClo
                 className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] [&>svg]:h-3.5 [&>svg]:w-3.5"
                 onClick={() => onClose(chat.id)}><IconClose /></button>
             </div>
-            {answer && <div className="mt-1 max-h-[28vh] overflow-y-auto overscroll-contain text-sm"><Markdown text={answer} live={live} /></div>}
+            {answer && <div className="mt-1 max-h-[28vh] overflow-y-auto overscroll-contain text-sm"><LiveAnswer id={chat.id} text={answer} saved={answer} live={live} /></div>}
             {live && !answer && <p className="mt-1 text-sm text-[var(--txt-dim)]">{step(chat.id) ?? "Thinking"}</p>}
             {problem && <p className="mt-1 text-sm text-[var(--txt-dim)]">{problem}</p>}
             <div className="-ml-2 mt-1 flex items-center gap-1">

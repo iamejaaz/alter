@@ -23,11 +23,13 @@ const assert = require("node:assert/strict");
         const body = (await response.text()).replace("claude_code: (a) => replay(\"claude_code\", a),", `claude_code: (a) => {
           const ch = callbacks.get(a.onChunk.id);
           let index = 0;
-          window.say = event => ch({ message: JSON.stringify(event), index: index++ });
-          window.text = text => say({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text } } });
-          return new Promise(resolve => window.end = resolve);
+          const say = window.say = event => ch({ message: JSON.stringify(event), index: index++ });
+          const own = text => say({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text } } });
+          window.mainText ??= own;
+          window.text = own;
+          return new Promise(resolve => (window.ends ??= {})[a.convId] = resolve);
         },
-        save_conversations: async (a) => { window.saved = a; await sleep(5); return null; },`).replace("save_conversations: () => null,", "").replace("cancelled.add(a.id);", "window.end?.(null);");
+        save_conversations: async (a) => { window.saved = a; await sleep(5); return null; },`).replace("save_conversations: () => null,", "").replace("cancelled.add(a.id);", "window.ends?.[a.id]?.(null);");
         await route.fulfill({ response, body });
       });
       await page.addInitScript(() => {
@@ -100,13 +102,34 @@ const assert = require("node:assert/strict");
       });
       assert.ok(pieces.frames > 20 && pieces.renders > 0 && pieces.renders <= 16, JSON.stringify(pieces));
 
-      await page.evaluate(() => text(" The very end."));
+      await page.evaluate(() => { window.text = undefined; });
+      await start("/btw What is left?");
+      const card = page.getByRole("region", { name: "Side question" });
+      await page.evaluate(() => text("Side words"));
+      await card.getByText("Side words").waitFor();
+      const side = await page.evaluate(async () => {
+        const shown = new Set();
+        const before = window.renders;
+        const answer = document.querySelector('[aria-label="Side question"] .prose-alter');
+        for (const until = performance.now() + 1500; performance.now() < until;) {
+          text(" more");
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          shown.add(answer.textContent);
+        }
+        return { shown: shown.size, renders: window.renders - before };
+      });
+      assert.ok(side.shown > 16 && side.renders < side.shown / 2, "a side answer grows smoothly " + JSON.stringify(side));
+      await page.waitForFunction(() => window.saved);
+      await card.getByRole("button", { name: "Stop" }).click();
+      await card.getByRole("button", { name: "Stop" }).waitFor({ state: "detached" });
+
+      await page.evaluate(() => mainText(" The very end."));
       await answer.getByText("The very end.").waitFor();
       await page.getByRole("button", { name: "Stop generating" }).click();
       await page.locator(".live-dots").waitFor({ state: "detached" });
       await answer.getByText("The very end.").waitFor();
       assert.deepEqual(errors, []);
-      console.log(engine.name(), "live text", pieces);
+      console.log(engine.name(), "live text", pieces, side);
       await browser.close();
     }
   } finally {
