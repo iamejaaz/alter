@@ -13,7 +13,7 @@ export function SourceField({ chat, turns, value, base, onChange }: {
   const picked = value?.kind === "turn" ? value.id : value ? BRANCH : "";
   const gone = picked && picked !== BRANCH && !turns.some(turn => turn.id === picked);
   return (
-    <SelectField className="flex-1" variant="compact" title="Show changes from" value={picked}
+    <SelectField className="w-44 min-w-[8rem]" variant="compact" title="Show changes from" value={picked}
       options={[
         { value: "", label: "Not committed", description: "Since the last commit" },
         { value: BRANCH, label: "Whole branch", description: base ? `Since ${base}` : "Since it left the main branch" },
@@ -30,7 +30,7 @@ export function RepoField({ repos, value, onChange }: { repos: RepoGroup[]; valu
   const total = repos.reduce((sum, repo) => sum + repo.count, 0);
   const rows = [...repos].sort((a, b) => Number(!a.count) - Number(!b.count));
   return (
-    <SelectField className="flex-1" variant="compact" title="Repository" value={value === undefined ? "" : value || SELF}
+    <SelectField variant="compact" title="Repository" value={value === undefined ? "" : value || SELF}
       options={[
         { value: "", label: "All repositories", description: total ? fileCount(total) : "No changes" },
         ...rows.map(repo => ({ value: repo.name || SELF, label: repo.name || "This folder", description: repo.error || (repo.count ? fileCount(repo.count) : "No changes") })),

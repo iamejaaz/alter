@@ -50,6 +50,8 @@ export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, 
   const [error, setError] = useState("");
   const comment = useCommentDraft(chatKey, cwd);
   const files = !!view.files && !shell;
+  const tabs = useRef<HTMLDivElement>(null);
+  useEffect(() => { tabs.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [shell, files]);
   const [filesUsed, useFiles] = useState(files);
   if (files && !filesUsed) useFiles(true);
   useEffect(() => { setShell(projectShells(chatKey).find(s => s.shown)); }, [view]);
@@ -81,7 +83,7 @@ export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, 
         {shells.length > 0 && <button className={panelAction} aria-label="Back to Work" title={`Back to Work. ${shells.length > 1 ? "Terminals keep" : "The terminal keeps"} running.`} onClick={onClose}>
           <span className="rotate-180"><IconChevronRight /></span>
         </button>}
-        <div role="group" aria-label="Project views" className="flex min-w-0 items-center gap-1 overflow-x-auto">
+        <div ref={tabs} role="group" aria-label="Project views" className="flex min-w-0 items-center gap-1 overflow-x-auto">
           <button autoFocus={focus} className={action} aria-pressed={!shell && !files} onClick={() => { show(); onView({ ...view, files: false }); }}>Changes</button>
           <button className={action} aria-pressed={files} onClick={() => { show(); onView({ ...view, files: true }); }}>Files</button>
           {!shells.length && <button className={action} aria-pressed={false} onClick={() => open()}>Terminal</button>}

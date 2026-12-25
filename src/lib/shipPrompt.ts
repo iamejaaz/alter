@@ -6,8 +6,13 @@ export const shipLabel = (action: Ship, clean: boolean) => ({
   pr: clean ? "Open a pull request" : "Commit and open a pull request",
 })[action];
 
-export function shipPrompt(action: Ship, clean: boolean) {
+export interface ShipPlace { repo?: string; repos: string[] }
+
+export function shipPrompt(action: Ship, clean: boolean, where?: ShipPlace) {
   const steps = [];
+  const named = (name: string) => name || "the chat folder itself";
+  if (where?.repo !== undefined) steps.push(where.repo ? `Work only in the repository ${where.repo}, which is below the chat folder.` : "Work only in the repository of the chat folder itself, not in the ones below it.");
+  else if (where) steps.push(`This folder holds several Git repositories. Do the steps below separately in ${where.repos.length ? `each repository with changes: ${where.repos.map(named).join(", ")}` : "each repository that needs them"}.`);
   if (!clean) steps.push(
     "Look at the current changes with git status and git diff. Leave out files that do not belong to this work, build output and anything that looks like a secret, and tell me what you left out.",
     ...(action === "pr" ? ["If the current branch is the default branch, create a new branch with a short fitting name first."] : []),
