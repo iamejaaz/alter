@@ -387,6 +387,7 @@ mod awake;
 mod bridge;
 mod agent_inbox;
 mod codex_follow_up;
+mod codex_goal;
 mod companion;
 mod claude_follow_up;
 #[cfg(all(test, not(windows)))]
@@ -2415,11 +2416,12 @@ async fn codex_chat<R: tauri::Runtime>(
     alter_profile: Option<bool>,
     fork: Option<bool>,
     rewind: Option<rewind::Rewind>,
+    goal: Option<codex_goal::Goal>,
     on_chunk: tauri::ipc::Channel<String>,
 ) -> Result<bool, String> {
     let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "codex", alter_profile.unwrap_or(false), on_chunk)?;
     let on_chunk = run.clone();
-    run.execute(run_codex(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, alter_profile, fork.unwrap_or(false), rewind, on_chunk)).await
+    run.execute(run_codex(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, alter_profile, fork.unwrap_or(false), rewind, goal, on_chunk)).await
 }
 
 async fn run_codex<R: tauri::Runtime>(
@@ -2439,6 +2441,7 @@ async fn run_codex<R: tauri::Runtime>(
     alter_profile: Option<bool>,
     fork: bool,
     rewind: Option<rewind::Rewind>,
+    goal: Option<codex_goal::Goal>,
     on_chunk: std::sync::Arc<local_runs::Run>,
 ) -> Result<bool, String> {
     let _awake = awake::job();
@@ -2567,6 +2570,7 @@ async fn run_codex<R: tauri::Runtime>(
     let codex = p.codex.as_mut().unwrap();
     let mut started = false;
     let mut kept = None;
+    let mut goal_thread = None;
 
     let outcome: Result<bool, String> = async {
         let thread_id = if let Some(id) = session_id.as_ref().filter(|_| reuse) {
@@ -2632,6 +2636,18 @@ async fn run_codex<R: tauri::Runtime>(
         };
         on_chunk.send(serde_json::json!({ "type": "alter_thread", "thread_id": thread_id }).to_string());
 
+        if let Some(goal) = &goal {
+            codex_send(&mut stdin, goal.before_turn(&thread_id)).await?;
+            let answer = codex_result(&mut lines, codex_goal::BEFORE_TURN, &stop).await;
+            if stop.stopped() {
+                return Ok(false);
+            }
+            if goal.check(answer)? {
+                on_chunk.send(serde_json::json!({ "type": "alter_goal_cleared" }).to_string());
+                return Ok(true);
+            }
+        }
+
         let mut turn = serde_json::json!({ "threadId": thread_id, "input": input });
         if let Some(e) = effort {
             turn["effort"] = serde_json::Value::String(e.to_string());
@@ -2656,15 +2672,20 @@ async fn run_codex<R: tauri::Runtime>(
         let mut last_signal: Option<(&str, std::time::Instant)> = None;
         let mut compaction = task_state::CodexCompaction::default();
         let mut interrupt_sent: Option<std::time::Instant> = None;
-        let requested_at = std::time::Instant::now();
+        let mut requested_at = std::time::Instant::now();
+        let mut goal_sent = goal.is_none();
+        let mut goal_next = false;
         loop {
-            if stop.stopped() {
+            if stop.stopped() || (goal_next && turn_id.is_none() && on_chunk.interrupt_requested()) {
                 return Ok(false);
             }
             if interrupt_sent.is_some_and(|t| t.elapsed().as_secs() >= 10) {
                 return Ok(false);
             }
             if turn_id.is_none() && requested_at.elapsed().as_secs() >= 60 {
+                if goal_next {
+                    return Ok(true);
+                }
                 return Err("Codex did not acknowledge the turn within a minute.".into());
             }
             if interrupt_sent.is_none() && on_chunk.interrupt_requested() {
@@ -2676,6 +2697,12 @@ async fn run_codex<R: tauri::Runtime>(
                     .await?;
                     interrupt_sent = Some(std::time::Instant::now());
                 }
+            }
+            if !goal_sent && turn_id.is_some() {
+                goal_sent = true;
+                goal_thread = Some(thread_id.clone());
+                follow_ups.start_goal();
+                codex_send(&mut stdin, codex_goal::status(&thread_id, "active")).await?;
             }
             for reply in replies.take(&conv_id) {
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(&reply) {
@@ -2713,9 +2740,18 @@ async fn run_codex<R: tauri::Runtime>(
                     turn_id = Some(id.to_string());
                     started = true;
                 }
+                if std::mem::take(&mut goal_next) {
+                    on_chunk.send(serde_json::json!({ "type": "alter_goal_next" }).to_string());
+                }
                 continue;
             }
             if method.is_empty() {
+                if v["id"] == codex_goal::STATUS {
+                    if let Some(e) = v["error"]["message"].as_str() {
+                        return Err(format!("Codex could not start the goal. {e}"));
+                    }
+                    continue;
+                }
                 if v["id"] == "alter-status" {
                     on_chunk.probe_reply();
                     continue;
@@ -2758,7 +2794,9 @@ async fn run_codex<R: tauri::Runtime>(
                 on_chunk.send(serde_json::json!({ "type": "alter_declined", "server": v["params"]["serverName"] }).to_string());
                 continue;
             }
-            if method == "turn/completed" {
+            let carry_on = method == "turn/completed" && goal.is_some() && follow_ups.goal_active()
+                && interrupt_sent.is_none() && v["params"]["turn"]["status"] == "completed";
+            if method == "turn/completed" && !carry_on {
                 codex.history_len = codex.history.as_ref().and_then(|path| path.metadata().ok()).map_or(0, |file| file.len());
                 let quiet = follow_ups.finish(&mut lines, |event| { on_chunk.send(event); }).await;
                 if quiet && !auto_reply && interrupt_sent.is_none() && v["params"]["turn"]["status"] == "completed" {
@@ -2768,7 +2806,7 @@ async fn run_codex<R: tauri::Runtime>(
             if compaction.note_due(&v, &thread_id) && !on_chunk.interrupt_requested() && !stop.stopped() {
                 if let Some(note) = states.codex_note(&conv_id, &thread_id) {
                     codex_send(&mut stdin, note).await?;
-                    if method == "turn/completed" {
+                    if method == "turn/completed" && !carry_on {
                         let saved = tokio::time::timeout(std::time::Duration::from_secs(5), codex_result(&mut lines, 0, &stop)).await;
                         if !matches!(saved, Ok(Ok(_))) {
                             kept = None;
@@ -2777,6 +2815,12 @@ async fn run_codex<R: tauri::Runtime>(
                 }
             }
             on_chunk.send(line);
+            if carry_on {
+                turn_id = None;
+                goal_next = true;
+                requested_at = std::time::Instant::now();
+                continue;
+            }
             if method == "turn/completed" {
                 let turn = &v["params"]["turn"];
                 return match turn["status"].as_str() {
@@ -2789,6 +2833,9 @@ async fn run_codex<R: tauri::Runtime>(
     .await;
 
     drop(temp_images);
+    if let Some(thread) = goal_thread.filter(|_| follow_ups.goal_active()) {
+        codex_goal::pause(&mut p.stdin, &mut p.rx, &thread).await;
+    }
     let mut errors = None;
     if kept.is_some() {
         p.session_id = kept;
@@ -3823,11 +3870,12 @@ async fn claude_code<R: tauri::Runtime>(
     unattended: Option<bool>,
     fork: Option<bool>,
     rewind: Option<rewind::Rewind>,
+    background: Option<String>,
     on_chunk: tauri::ipc::Channel<String>,
 ) -> Result<bool, String> {
     let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "claude", alter_profile.unwrap_or(false), on_chunk)?;
     let on_chunk = run.clone();
-    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or(false), unattended.unwrap_or(false), fork.unwrap_or(false), rewind, on_chunk)).await
+    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or(false), unattended.unwrap_or(false), fork.unwrap_or(false), rewind, background, on_chunk)).await
 }
 
 const CLAUDE_THINKING: &str = r#"{"type":"control_request","request_id":"alter-thinking","request":{"subtype":"set_max_thinking_tokens","max_thinking_tokens":null,"thinking_display":"summarized"}}"#;
@@ -3851,6 +3899,7 @@ async fn run_claude<R: tauri::Runtime>(
     unattended: bool,
     fork: bool,
     rewind: Option<rewind::Rewind>,
+    background: Option<String>,
     on_chunk: std::sync::Arc<local_runs::Run>,
 ) -> Result<bool, String> {
     let _awake = awake::job();
@@ -4056,7 +4105,8 @@ async fn run_claude<R: tauri::Runtime>(
     let earlier;
     {
         let p = guard.as_mut().unwrap();
-        let mut content = vec![serde_json::json!({ "type": "text", "text": prompt })];
+        let mut content: Vec<_> = background.iter().filter(|text| !text.is_empty()).chain([&prompt])
+            .map(|text| serde_json::json!({ "type": "text", "text": text })).collect();
         for img in images.unwrap_or_default() {
             content.push(serde_json::json!({
                 "type": "image",

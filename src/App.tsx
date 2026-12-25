@@ -55,6 +55,7 @@ import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
 import { contextWindowFor } from "./lib/models";
 import { addCost, contextUse } from "./lib/context";
+import { GOAL_RESUME, goalLine, goalOf, goalProblem, goalPrompt, goalRunning, parseGoal, type Goal } from "./lib/goal";
 import { ContextPercent, ContextRows } from "./components/ContextUse";
 import { usePromptRecall } from "./lib/promptRecall";
 import { chatAttachment, mentionAt, quoted, useMentions, type Mention, type Peer } from "./lib/mentions";
@@ -1823,6 +1824,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const commandProblem = (typed: string) => {
     const [, word, rest] = typed.match(/^\/([\p{L}\p{N}\p{M}_:-]+)(?:\s+([\s\S]*))?$/u) ?? [];
     const name = word?.toLowerCase();
+    if (name === "goal" && !isLocalAgentUrl(settings.baseUrl)) return "Goals work in Claude Code and Codex chats. Send again to send it as a message.";
     if (!name || taskCommands.has(name)) return;
     if (builtInCommands.has(name)) {
       return rest && !(claudeCodeActive && name === "compact")
@@ -1907,12 +1909,41 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       commandWarned.current = "";
       showCommandError(null);
     }
+    const goalChat = opts?.forceNew ? undefined : convsRef.current.find(c => c.id === (opts?.targetConvId ?? activeId));
+    const openGoal = goalOf(goalChat, isCodexUrl(settings.baseUrl));
+    let goalAsk = skill || opts?.reattach || opts?.onPeerReply || opts?.hidden || goalChat?.peer || !isLocalAgentUrl(settings.baseUrl) ? undefined : parseGoal(typed);
+    if (goalAsk) {
+      const say = (text: string) => goalChat ? setConvInfo(goalChat.id, text) : setInfo(text);
+      const done = (text: string) => {
+        if (opts?.text === undefined) setInput("");
+        say(text);
+      };
+      const running = !!goalChat && !!abortsRef.current[goalChat.id];
+      const problem = goalProblem(goalAsk, settings.mode, side);
+      if (problem) return goalChat ? setConvError(goalChat.id, problem) : setError(problem);
+      if (goalAsk.action === "show") return done(goalLine(openGoal, running && goalRunning(goalChat!)));
+      if (goalAsk.action !== "set" && !openGoal) return done(goalLine(undefined, false));
+      if (goalAsk.action === "pause") {
+        if (running) interrupt(goalChat!.id);
+        return done(running ? "Goal paused. Send /goal resume to go on." : goalLine(openGoal, false));
+      }
+      if (goalAsk.action === "resume" && running && goalRunning(goalChat!)) return done(goalLine(openGoal, true));
+      if (goalAsk.action === "clear" && openGoal!.status === "met") {
+        updateConversation(goalChat!.id, c => ({ ...c, goal: undefined }));
+        return done("Goal cleared.");
+      }
+      if (goalAsk.action === "clear" && running) {
+        updateConversation(goalChat!.id, c => ({ ...c, queue: [{ text: "/goal clear" }, ...(c.queue ?? [])] }));
+        interrupt(goalChat!.id);
+        return done("Stopping the agent, then clearing the goal.");
+      }
+    } else if (openGoal?.status === "open" && isCodexUrl(settings.baseUrl) && (opts?.resumed || opts?.text === RESUME_TEXT)) goalAsk = { action: "resume" };
     const display = skill ? raw : opts?.display;
     const shown = display ?? typed;
     const queued = { text: skill ? raw : typed, quote: q ?? undefined, expand: !!skill || undefined, display: opts?.display };
     const atts = opts?.attachments ?? (opts?.text !== undefined ? [] : attachments);
     if (!typed && atts.length === 0) return;
-    const titleText = shown || atts[0]?.name || "";
+    const titleText = (goalAsk?.action === "set" ? goalAsk.text : shown) || atts[0]?.name || "";
     const clearDraft = () => {
       if (opts?.text !== undefined) return;
       if (draftKeyRef.current !== draftKey) delete draftsRef.current[draftKey];
@@ -2066,7 +2097,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const targetId = opts?.targetConvId ?? (opts?.forceNew ? null : activeId);
     if (!opts?.reattach && targetId && (recovering.includes(targetId) || streamingIds.includes(targetId) || abortsRef.current[targetId])) {
       if (opts?.onPeerReply || woken) return;
-      const later = opts?.text === undefined && (opts?.later ?? settings.whileRunning === "queue");
+      const later = opts?.text === undefined && (!!goalAsk || (opts?.later ?? settings.whileRunning === "queue"));
       if (opts?.text === undefined && editAt) return setConvError(targetId, "Wait for this turn to finish or stop it, then send the edit.");
       if (opts?.text === undefined && targetId === activeId && canFollowUp && liveRun && !later &&
           liveRuns.current[targetId] === liveRun && !interruptsRef.current[targetId]) {
@@ -2186,7 +2217,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       replaced: (opts?.redo || putBack) && destination ? beforeRetry(destination, priorMessages.length) : redo ? c.replaced : undefined,
       activeRun: restore || {
         id: runId, start: priorMessages.length, mode: settings.mode ?? "auto",
-        retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, folder: context.folder,
+        retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, folder: context.folder, goal: !!goalAsk || undefined,
       },
       taskSnapshot: restore ? c.taskSnapshot : undefined,
       plan: opts?.hidden ? c.plan : undefined,
@@ -2221,7 +2252,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         : "");
 
     const images = atts.filter((a) => a.kind === "image");
-    const apiText = text + attachedText(atts);
+    const asGoal = goalAsk?.action === "set" ? goalAsk.text : undefined;
+    const apiText = (asGoal ? withQuote(q, goalPrompt(asGoal)) : goalAsk?.action === "resume" ? opts?.resumed ? text : GOAL_RESUME : text) + attachedText(atts);
     // One AbortController per conversation so multiple chats can generate at once.
     const controller = new AbortController();
     abortsRef.current[convId] = controller;
@@ -2477,7 +2509,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         runningProviders.current[convId!] = { id: runId, codex: onCodex };
         progress("Thinking");
         const here = conversations.find((c) => c.id === convId);
-        const last = cut !== null || opts?.redo ? priorMessages[priorMessages.length - 1] : undefined;
+        const last = asGoal && !onCodex ? undefined : cut !== null || opts?.redo ? priorMessages[priorMessages.length - 1] : undefined;
         const point = last?.localReply === (onCodex ? "codex" : "claude") && last.sessionPoint?.folder === workDir &&
           last.sessionPoint.profile === alterProfile ? last.sessionPoint : undefined;
         const own = cut !== null || opts?.redo ? null : localSession(here, onCodex, alterProfile);
@@ -2489,6 +2521,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const historyForAgent = opts?.resumed ? priorMessages.map(m =>
           m.role === "user" && m.failed && m.createdAt === opts.resumed?.userAt ? { ...m, failed: undefined } : m
         ) : priorMessages;
+        const recordGoal = (goal: Goal | undefined, note?: string) => {
+          updateConversation(convId!, c => ({ ...c, goal }));
+          if (goal?.status === "met") setConvInfo(convId!, "Goal met.");
+          else if (goal?.status === "blocked") setConvInfo(convId!, "Codex reports that the goal is blocked. Read its last answer, then send /goal resume.");
+          else if (note) setConvInfo(convId!, note);
+        };
         const promptFor = (session: string | null) => {
           const blocks: string[] = [];
           const earlier = localTurnContext(historyForAgent, onCodex ? "codex" : "claude",
@@ -2599,7 +2637,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             recordTasks,
             progress,
             priorConv?.bridge?.room,
-            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles, speed, writeDetail, !!forked, rewind
+            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles, speed, writeDetail, !!forked, rewind, goalAsk, recordGoal
           );
           const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex", stopped: r.interrupted || halted() || undefined,
             sessionPoint: pointAt(r.threadId, r.at), localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
@@ -2615,8 +2653,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (!r.interrupted && !controller.signal.aborted && !interruptsRef.current[convId] && reply.content.trim()) opts?.onPeerReply?.(reply);
           return;
         }
+        const claudeGoal = goalAsk?.action === "clear" ? "/goal clear" : asGoal && `/goal ${asGoal}`;
         const { content, sessionId, costUsd, tokens, capacity, interrupted, limitMessage, at } = await claudeCodeChat(
-          ccPrompt,
+          claudeGoal ?? ccPrompt,
           ccImages,
           workDir,
           convId,
@@ -2639,7 +2678,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers,
           () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); },
           !!userMsg.woke, speed,
-          !!opts?.background && !!opts.routineId, writeDetail, !!forked, rewind
+          !!opts?.background && !!opts.routineId, writeDetail, !!forked, rewind,
+          asGoal ?? (side ? convsRef.current.find(c => c.id === (opts?.seed ?? here)?.side?.of)?.goal : openGoal)?.text, asGoal && ccPrompt !== goalPrompt(asGoal) ? ccPrompt : undefined, recordGoal
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
           sessionPoint: pointAt(sessionId, at), localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
@@ -4089,6 +4129,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     },
     { cmd: "/bridge", desc: "Start two chats with Codex leading and Claude reviewing", run: () => setInput("/bridge ") },
     { cmd: "/btw", desc: "Ask a side question while the task keeps running", run: () => setInput("/btw ") },
+    ...(isLocalAgentUrl(settings.baseUrl) ? [{ cmd: "/goal", desc: "Keep working until a goal is met", run: () => setInput("/goal ") }] : []),
     { cmd: "/handoff", desc: "Hand a task to a background chat (task only)", run: () => setInput("/handoff ") },
     { cmd: "/handoff-full", desc: "Hand a task to a background chat with this conversation", run: () => setInput("/handoff-full ") },
     { cmd: "/usage", desc: "See limits and reset times for this connection", run: () => setShowUsage("chat") },
@@ -4451,6 +4492,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     : undefined;
   const [renaming, setRenaming] = useState<{ id: string }>();
   const waitingChats = conversations.filter(c => c.id !== activeId && !c.snoozedUntil && asks[c.id]?.length).length;
+  const shownGoal = goalOf(active ?? undefined, isCodexUrl(settings.baseUrl));
+  const sendGoal = (action: string) => void send({ text: `/goal ${action}`, targetConvId: active!.id });
+  const goalActions = { onPause: () => sendGoal("pause"), onResume: () => sendGoal("resume"), onClear: () => sendGoal("clear") };
   const paletteCommands: Command[] = !showPalette ? [] : quickSwitch ? conversations.map((c) => {
     const recent = recentChats.current.indexOf(c.id);
     const section = c.archived ? "Archived" : c.snoozedUntil ? "Snoozed" : asks[c.id]?.length ? "Needs input" : jobs[c.id] ? "Running" : c.unread ? "Unread" : c.pinned ? "Pinned" : "Chats";
@@ -4485,6 +4529,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "plugins", label: "Open plugins", section: "Actions", run: () => openSettings("plugins") },
     ...(active && view === "chat"
       ? [
+          ...(shownGoal && shownGoal.status !== "met" ? [
+            activeStreaming && goalRunning(active) ? { id: "goal-pause", label: "Pause goal", section: "Actions", run: goalActions.onPause } : { id: "goal-resume", label: "Resume goal", section: "Actions", run: goalActions.onResume },
+            { id: "goal-clear", label: "Clear goal", section: "Actions", run: goalActions.onClear },
+          ] : []),
           { id: "pin", label: active.pinned ? "Unpin chat" : "Pin chat", section: "Actions", run: () => updateConversation(active.id, (c) => ({ ...c, pinned: !c.pinned })) },
           ...(active.routineId ? [] : [
             { id: "rename", label: "Rename chat", section: "Actions", run: () => {
@@ -5878,7 +5926,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         />
       )}
       {workMounted && (
-        <WorkPane closeProject={closeProject} hidden={!workOpen} chatKey={draftKey} key={JSON.stringify([draftKey, cwd])} cwd={cwd} tasks={tasks} onClear={clearTasks}
+        <WorkPane goal={active && shownGoal ? { goal: shownGoal, running: activeStreaming && goalRunning(active), ...goalActions } : undefined} closeProject={closeProject} hidden={!workOpen} chatKey={draftKey} key={JSON.stringify([draftKey, cwd])} cwd={cwd} tasks={tasks} onClear={clearTasks}
           edits={active?.edits?.folder === cwd ? active.edits.files : undefined}
           checkpoints={active ? { chat: active.id, turns: checkpoints.turns, busy: activeStreaming, changed: () => checkpoints.load(active.id) } : undefined}
           commands={worktreeProject?.commands}

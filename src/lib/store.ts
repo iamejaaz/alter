@@ -63,7 +63,8 @@ export interface PlanItem {
 
 export interface Conversation {
   worktree?: { source: string; branch: string };
-  activeRun?: { id: string; start: number; mode: Mode; retry: boolean; connection?: string; model: string; folder?: string; checkpointId?: string; waiting?: boolean };
+  activeRun?: { id: string; start: number; mode: Mode; retry: boolean; connection?: string; model: string; folder?: string; checkpointId?: string; waiting?: boolean; goal?: boolean };
+  goal?: import("./goal").Goal;
   checkpoint?: { id: string; folder: string };
   replaced?: { start: number } & Pick<Conversation, "messages" | "folder" | "handoffDone" | "taskSnapshot" | "plan" | "lastTokens" | "httpUsage" |
     "claudeSessionId" | "claudeAlterProfile" | "codexThreadId" | "codexAlterProfile">;
@@ -704,10 +705,10 @@ export const slugify = (s: string) =>
 
 export const builtInCommands = new Set([
   "new", "clear", "delete", "bridge", "btw", "handoff", "handoff-full", "usage", "compact", "auto", "edits",
-  "ask", "plan", "chat", "folder", "attach", "routine", "routines", "settings",
+  "ask", "plan", "chat", "folder", "attach", "routine", "routines", "settings", "goal",
 ]);
 
-export const taskCommands = new Set(["bridge", "btw", "handoff", "handoff-full", "routine"]);
+export const taskCommands = new Set(["bridge", "btw", "goal", "handoff", "handoff-full", "routine"]);
 
 export function nearCommand(name: string) {
   return [...builtInCommands].find((c) => {

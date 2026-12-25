@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { IconChevronRight } from "./Icons";
 import { Checkpoints } from "./Checkpoints";
 import Previews from "./Previews";
+import GoalSection from "./GoalSection";
 import WorkSection, { WorkChat } from "./WorkSection";
 import PrChips from "./PrChips";
 import TasksPanel from "./TasksPanel";
@@ -59,6 +60,7 @@ export function useWorkPanels() {
 }
 
 interface Props extends ComponentProps<typeof TasksPanel> {
+  goal?: ComponentProps<typeof GoalSection>;
   chatKey: string;
   prs: ComponentProps<typeof PrChips>;
   cwd: string | null;
@@ -78,7 +80,7 @@ interface Props extends ComponentProps<typeof TasksPanel> {
 
 const entry = "w-full rounded-lg p-2 text-left text-[length:var(--type-ui)] leading-5 hover:bg-[var(--panel)]";
 
-export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onPreview, onShip, busy, onClose, closeProject, routine, onRuns, hidden, commands, ...tasks }: Props) {
+export default function WorkPane({ goal, chatKey, prs, cwd, edits, checkpoints, onComment, onPreview, onShip, busy, onClose, closeProject, routine, onRuns, hidden, commands, ...tasks }: Props) {
   const [project, showProject] = useState<ProjectView | undefined>(() => {
     const saved = openProjects.get(chatKey);
     return saved?.cwd === cwd ? saved : undefined;
@@ -159,6 +161,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
       <div className="min-h-0 overflow-y-auto p-2">
         <WorkChat.Provider value={chatKey}>
           <div className="work-card">
+            {goal && <GoalSection {...goal} />}
             <TasksPanel {...tasks} />
             {routine && <button className={entry} onClick={onRuns}>Runs · {routine}</button>}
             {(prs.keys.length > 0 || prs.hiddenCount > 0) && <PrChips {...prs} />}

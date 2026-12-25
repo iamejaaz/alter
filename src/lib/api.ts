@@ -1,5 +1,6 @@
 import type { CodexModel } from "../components/SpeedField";
 import { invoke, Channel } from "@tauri-apps/api/core";
+import type { Goal, GoalCommand } from "./goal";
 import { Attachment, Conversation, isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Message, Mode, Settings, Skill, ToolCall } from "./store";
 import { riskyCommand, runsLater, TOOL_DEFINITIONS, toolsFor } from "./tools";
 
@@ -1026,7 +1027,9 @@ export async function codexChat(
   speed?: string,
   onDetail?: (stepId: string, text: string, thought?: boolean) => void,
   fork = false,
-  rewind: Rewind | null = null
+  rewind: Rewind | null = null,
+  goal?: GoalCommand,
+  onGoal?: (goal: Goal | undefined) => void
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number; at?: string }> {
   let at: string | undefined;
   let streamed = "";
@@ -1160,6 +1163,16 @@ export async function codexChat(
         activity(`Declined a question from ${ev.server} that Alter can't show`);
         return;
       }
+      if (ev.type === "alter_goal_next") {
+        activity("Goal not met yet, working on it again");
+        return;
+      }
+      if (ev.type === "alter_goal_cleared") {
+        failure = "";
+        streamed = "Goal cleared.";
+        onGoal?.(undefined);
+        return;
+      }
       if (ev.type === "alter_thread" && ev.thread_id) {
         thread = String(ev.thread_id);
         onThread?.(thread);
@@ -1186,6 +1199,14 @@ export async function codexChat(
         return;
       }
       switch (ev.method) {
+        case "thread/goal/updated": {
+          const goal = p.goal as { objective?: string; status?: string } | undefined;
+          if (goal?.objective) onGoal?.({ text: goal.objective, status: goal.status === "complete" ? "met" : goal.status === "blocked" ? "blocked" : "open", session: thread ?? undefined, codex: true });
+          return;
+        }
+        case "thread/goal/cleared":
+          onGoal?.(undefined);
+          return;
         case "error":
           if (p.willRetry === true) onProgress?.("Codex is reconnecting");
           return;
@@ -1293,7 +1314,7 @@ export async function codexChat(
     const context = reattach ? {} : await localContext(permissionMode, room, "codex");
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
-    await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, speed: speed ?? null, permissionMode, alterProfile, fork, rewind, ...context }, channel, reattach, stage => {
+    await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, speed: speed ?? null, permissionMode, alterProfile, fork, rewind, goal: goal?.action === "set" ? goal : goal && { action: goal.action }, ...context }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);
     });
@@ -1482,7 +1503,10 @@ export async function claudeCodeChat(
   unattended = false,
   onDetail?: (stepId: string, text: string, thought?: boolean) => void,
   fork = false,
-  rewind: Rewind | null = null
+  rewind: Rewind | null = null,
+  goalText?: string,
+  background?: string,
+  onGoal?: (goal: Goal | undefined, note?: string) => void
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string; at?: string }> {
   let at: string | undefined;
   let streamed = ""; // text of the current segment (reset at each tool boundary)
@@ -1518,9 +1542,13 @@ export async function claudeCodeChat(
   const foreground = new Map<string, { parent: string; step: string }>();
   const agents = new Map<string, AgentRun>();
   const agentCalls = new Map<string, string>();
+  let goalNow = goalText;
+  let goalCapped = false;
+  let sideDone = false;
 
   const channel = new Channel<string>();
   channel.onmessage = (line: string) => {
+    if (sideDone) return;
     try {
       const ev = JSON.parse(line);
       if (ev.type === "alter_follow_up" && ev.followUpId) {
@@ -1687,6 +1715,34 @@ export async function claudeCodeChat(
         failure = "Claude Code stopped before finishing the turn.";
         return;
       }
+      if (ev.type === "assistant" && ev.message?.model === "<synthetic>") {
+        const said = contentText(ev.message.content);
+        const set = said.match(/^Goal set: ([\s\S]+)$/);
+        if (set) return onGoal?.({ text: goalNow = set[1], status: "open", session: sid ?? undefined });
+        if (/^(Goal cleared|No goal set)/.test(said)) {
+          goalNow = undefined;
+          onGoal?.(undefined);
+        }
+      }
+      if (ev.type === "system" && ev.subtype === "notification" && ev.key === "stop-hook-block-cap") goalCapped = true;
+      if (ev.type === "user" && ev.isSynthetic && goalNow) {
+        const said = contentText(ev.message?.content);
+        const mark = `Stop hook feedback:\n[${goalNow}]: `;
+        if (said.startsWith(mark)) {
+          if (permissionMode === "side") {
+            sideDone = true;
+            failure = "";
+            result = streamed;
+            void claudeInterrupt(convId, runId).catch(() => {});
+            return;
+          }
+          if (streamed) onDelta(streamed);
+          onActivity(`Goal not met yet: ${said.slice(mark.length).replace(/\s+/g, " ").trim().slice(0, 200)}`);
+          streamed = "";
+          smoother.reset();
+          return;
+        }
+      }
       if (ev.type === "assistant" && typeof ev.uuid === "string") at = ev.uuid;
       if (ev.type === "assistant" && ev.message?.usage) {
         const u = ev.message.usage;
@@ -1837,6 +1893,7 @@ export async function claudeCodeChat(
           /^(?:you['’]ve hit your (?:usage|5-hour|session) limit|usage limit reached)\.?$/i.test(result.trim());
         limitMessage = shortLimit || limitNotice.test(result.trim()) ? result.trim() : undefined;
         turnError = limitMessage ?? "";
+        if (goalNow && ev.num_turns > 0 && !limitMessage) onGoal?.({ text: goalNow, status: goalCapped ? "open" : "met", session: sid ?? undefined }, goalCapped ? "Claude Code checked the goal many times in a row and stopped. It is not met yet. Send /goal resume to go on." : undefined);
         if (limitMessage && streamed && streamed.trim() !== result.trim()) {
           const partial = streamed.trimEnd();
           streamed = result.startsWith(partial) ? result : partial + "\n\n" + result;
@@ -1858,7 +1915,7 @@ export async function claudeCodeChat(
     if (signal.aborted && !wake) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
     if (signal.aborted) onAbort();
-    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, speed: speed ?? null, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey, ...(wake ? {} : { unattended, fork, rewind }) }, channel, reattach, stage => {
+    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, speed: speed ?? null, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey, ...(wake ? {} : { unattended, fork, rewind, background: background || null }) }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);
     });

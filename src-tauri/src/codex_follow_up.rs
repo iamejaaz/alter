@@ -126,6 +126,14 @@ impl Drop for Turn<'_> {
 }
 
 impl Turn<'_> {
+    pub fn goal_active(&self) -> bool {
+        self.goal_active
+    }
+
+    pub fn start_goal(&mut self) {
+        self.goal_active = true;
+    }
+
     pub fn observe(&mut self, thread: &str, event: &Value) {
         let params = &event["params"];
         if let (Some("commandExecution"), Some(id)) = (params["item"]["type"].as_str(), params["item"]["id"].as_str()) {
