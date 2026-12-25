@@ -112,7 +112,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
     if (document.activeElement === document.body) (rows.find(row => row.dataset.project === opened.current) ?? rows[rows.length - 1])?.focus();
     opened.current = undefined;
   }, [projectOpen]);
-  if (project && cwd) return <ProjectPane focus={opened.current !== undefined} chatKey={chatKey} hidden={hidden} cwd={cwd} file={project.file} scope={project.file ? edits : undefined} commands={commands} onClose={() => setProject(undefined)} onComment={onComment} />;
+  if (project && cwd) return <ProjectPane focus={opened.current !== undefined} chatKey={chatKey} hidden={hidden} cwd={cwd} file={project.file} scope={project.file ? edits : undefined} chat={checkpoints?.chat} turns={checkpoints?.turns} commands={commands} onClose={() => setProject(undefined)} onComment={onComment} />;
   return (
     <aside
       ref={pane}
