@@ -320,7 +320,14 @@ export function runsLater(path: string): boolean {
 
 const WRITES = /^(?:tee|mv|touch|truncate|dd|Set-Content|Add-Content|Out-File|New-Item|Move-Item)$/i;
 const COPIES = /^(?:cp|ln|install|rsync|scp|Copy-Item)$/i;
+const INTO = /^(?:-[a-zA-Z]*t|--target-directory|-[dD]est\w*)$/;
 const SAVES_TO = /^(?:-[oO]|--output(?:-document)?)$/;
+
+function copyTargets(words: string[]): string[] {
+  const into = /^(?:rsync|scp)$/.test(words[0]) ? [] : words.flatMap((word, i) =>
+    INTO.test(words[i - 1] ?? "") ? word : word.match(/^(?:--target-directory=|-[dD]est\w*:|-t)(.+)$/)?.[1] ?? []);
+  return into.length ? into : words.filter((word) => !word.startsWith("-")).slice(-1);
+}
 
 function writesRunLater(cmd: string): boolean {
   let inside = false;
@@ -332,7 +339,7 @@ function writesRunLater(cmd: string): boolean {
     if (inside && (verb >= 0 || targets.some((to) => !/^(?:\d|\/dev\/.*|\$null)$/.test(to)))) return true;
     const folder = words.indexOf("cd") + 1;
     if (folder) inside = runsLater(words[folder] ?? "");
-    if (verb >= 0 && (COPIES.test(words[verb]) ? words.slice(-1) : words.slice(verb + 1)).some(runsLater)) return true;
+    if (verb >= 0 && (COPIES.test(words[verb]) ? copyTargets(words.slice(verb)) : words.slice(verb + 1)).some(runsLater)) return true;
     return /\b(?:curl|wget)\b/.test(part) && words.some((word, i) => runsLater(word) && (SAVES_TO.test(words[i - 1] ?? "") || word.startsWith("--output")));
   });
 }
