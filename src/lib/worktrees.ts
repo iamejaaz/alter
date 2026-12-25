@@ -42,7 +42,7 @@ export async function offerWorktreeRemoval(folder: string, deleted: boolean, fre
   }
   if (!deleted && state.commits) return;
   const chat = deleted ? "" : " The chat stays in Archived, but it cannot work in this folder again.";
-  if (!await confirmDialog(`Remove the worktree of this chat too?${chat}\n\n${lossText([state])}`, { confirmLabel: "Remove worktree", destructive: true })) return;
+  if (!await confirmDialog(`Remove the worktree of this chat too?${chat}\n\n${lossText([state])}`, { confirmLabel: "Remove worktree", keepLabel: "Keep worktree", destructive: true })) return;
   if (!free(state.path)) return "The worktree was kept because another chat uses it.";
   before();
   try { return await removeWorktree(state.path); }

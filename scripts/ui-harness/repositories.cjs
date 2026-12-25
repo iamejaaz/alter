@@ -73,6 +73,7 @@ const path = require("node:path");
           }
           if (cmd === "worktree_list") return Object.entries(window.trees).map(([path, t]) => ({ path, branch: t.branch, repo: t.repo }));
           if (cmd === "worktree_state") {
+            if (window.slowState) await new Promise(resolve => setTimeout(resolve, window.slowState));
             const top = Object.keys(window.trees).find(p => args.path === p || args.path.startsWith(p + "/"));
             if (!top) throw "This worktree is already gone.";
             return { path: top, ...window.trees[top] };
@@ -217,9 +218,24 @@ const path = require("node:path");
       await alert.getByText("Remove the worktree of this chat too?", { exact: false }).waitFor();
       await alert.getByText("These files that Git ignores are deleted: .env.", { exact: false }).waitFor();
       await shot(page, "worktree-archive-dark");
-      await alert.getByRole("button", { name: "Cancel" }).click();
+      await page.keyboard.press("Enter");
+      await alert.waitFor({ state: "hidden" });
       assert.deepEqual(await calls("worktree_remove"), []);
       await context.close();
+
+      const two = await open("dark", true);
+      await two.page.evaluate(() => { window.slowState = 1500; });
+      await two.page.getByLabel("Chat sidebar").getByText("Weekly report draft", { exact: true }).click({ button: "right" });
+      await two.page.getByRole("menuitem", { name: "Archive", exact: true }).or(two.button("Archive")).first().click();
+      await two.page.getByLabel("Chat sidebar").getByText("Fix the login redirect", { exact: true }).click({ button: "right" });
+      await two.page.getByRole("menuitem", { name: "Delete", exact: true }).or(two.button("Delete")).first().click();
+      await two.page.getByRole("alertdialog").getByText("Delete \"Fix the login redirect\"?", { exact: false }).waitFor();
+      await two.page.waitForTimeout(2500);
+      await two.page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+      await two.button("Keep worktree").click();
+      assert.equal(await two.page.getByText("Fix the login redirect", { exact: true }).count(), 0);
+      assert.deepEqual(await two.calls("worktree_remove"), []);
+      await two.context.close();
 
       const kept = await open("dark", true);
       await kept.page.evaluate(() => { Object.values(window.trees)[0].changes = 2; });
