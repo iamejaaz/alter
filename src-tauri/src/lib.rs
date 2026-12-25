@@ -2463,7 +2463,9 @@ async fn run_codex<R: tauri::Runtime>(
             if auto_reply {
                 codex_send(&mut stdin, serde_json::json!({ "id": 6, "method": "config/read", "params": { "cwd": dir } })).await?;
                 let setup = codex_result(&mut lines, 6, &stop).await?;
-                thread["config"] = codex_reply_config(&setup["config"]["mcp_servers"], &dir);
+                codex_send(&mut stdin, serde_json::json!({ "id": 7, "method": "skills/list", "params": { "cwds": [dir], "forceReload": true } })).await?;
+                let skills = codex_result(&mut lines, 7, &stop).await?;
+                thread["config"] = codex_reply_config(&setup["config"]["mcp_servers"], &skills["data"], &dir);
             } else {
                 thread["sandbox"] = sandbox.into();
                 thread["config"] = agent_browser::codex_config(&mcp);
@@ -2617,7 +2619,7 @@ async fn run_codex<R: tauri::Runtime>(
             if method == "turn/completed" {
                 codex.history_len = codex.history.as_ref().and_then(|path| path.metadata().ok()).map_or(0, |file| file.len());
                 let quiet = follow_ups.finish(&mut lines, |event| { on_chunk.send(event); }).await;
-                if quiet && interrupt_sent.is_none() && v["params"]["turn"]["status"] == "completed" {
+                if quiet && !auto_reply && interrupt_sent.is_none() && v["params"]["turn"]["status"] == "completed" {
                     kept = Some(thread_id.clone());
                 }
             }
@@ -2677,7 +2679,7 @@ async fn run_codex<R: tauri::Runtime>(
 
 const CODEX_REPLY_PROFILE: &str = "alter_reply";
 
-fn codex_reply_config(servers: &serde_json::Value, dir: &str) -> serde_json::Value {
+fn codex_reply_config(servers: &serde_json::Value, skills: &serde_json::Value, dir: &str) -> serde_json::Value {
     let real = |path: &str| std::fs::canonicalize(path).unwrap_or_else(|_| path.into());
     let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
     let mut files = serde_json::json!({ ":minimal": "read", ":slash_tmp": "deny", ":tmpdir": "deny" });
@@ -2687,10 +2689,15 @@ fn codex_reply_config(servers: &serde_json::Value, dir: &str) -> serde_json::Val
     let off: serde_json::Map<String, serde_json::Value> = servers.as_object().into_iter().flatten()
         .map(|(name, _)| (name.clone(), serde_json::json!({ "enabled": false })))
         .collect();
+    let skills_off: Vec<_> = skills.as_array().into_iter().flatten()
+        .flat_map(|found| found["skills"].as_array().into_iter().flatten())
+        .map(|skill| serde_json::json!({ "path": skill["path"], "enabled": false }))
+        .collect();
     serde_json::json!({
         "default_permissions": CODEX_REPLY_PROFILE,
         format!("permissions.{CODEX_REPLY_PROFILE}"): { "filesystem": files, "network": { "enabled": false } },
         "mcp_servers": off,
+        "skills.config": skills_off,
         "features.apps": false,
         "features.plugins": false,
         "features.memories": false,
