@@ -3687,7 +3687,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!conn) throw new Error("No connection can write the summary.");
     if (!isLocalAgentUrl(conn.baseUrl)) {
       let tools = conv.messages.some(m => m.tool_calls?.length);
-      const chat = settingsFor(conv.id);
+      const chat: Settings = { ...settingsFor(conv.id), mode: "auto" };
       const request: Message[] = [...shorten(buildHistory(conv.messages, tools), 2.8 * (contextWindowFor(chat.model, false) ?? 128_000)),
         { role: "user", content: SUMMARY_PROMPT + " Do not call tools." }];
       let text = "";
