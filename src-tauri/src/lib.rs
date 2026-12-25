@@ -287,6 +287,7 @@ mod local_cli;
 mod cli_updates;
 mod dictation;
 mod notices;
+mod chat_store;
 mod credentials;
 mod local_runs;
 mod browser;
@@ -1741,12 +1742,6 @@ fn chat_file(dir: &std::path::Path, id: &str) -> Result<std::path::PathBuf, Stri
     storage_file(dir.join(format!("{id}.json")))
 }
 
-#[tauri::command]
-fn load_conversations(app: tauri::AppHandle) -> Result<Option<String>, String> {
-    let dir = chats_dir(&app)?;
-    read_chats(&dir)
-}
-
 fn pair_surrogates(json: &str) -> String {
     let unit = |at: usize| {
         json.get(at..at + 6).filter(|e| e.starts_with("\\u")).and_then(|e| u16::from_str_radix(&e[2..], 16).ok())
@@ -1777,73 +1772,6 @@ fn pair_surrogates(json: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| json.to_string())
 }
 
-fn read_chats(dir: &std::path::Path) -> Result<Option<String>, String> {
-    let order = match std::fs::read_to_string(storage_file(dir.join("_order.json"))?) {
-        Ok(data) => data,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let legacy = dir.parent().ok_or("Missing app data directory")?.join("conversations.json");
-            return match std::fs::read_to_string(storage_file(legacy)?) {
-                Ok(data) => Ok(Some(data)),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                Err(e) => Err(format!("Cannot read conversations.json: {e}")),
-            };
-        }
-        Err(e) => return Err(format!("Cannot read the chat index: {e}")),
-    };
-    let ids: Vec<String> = serde_json::from_str(&order).map_err(|e| format!("Invalid chat index: {e}"))?;
-    let mut out = Vec::with_capacity(ids.len());
-    for id in ids {
-        let path = chat_file(dir, &id)?;
-        let data = std::fs::read_to_string(path).map_err(|e| format!("Cannot read {id}.json: {e}"))?;
-        let chat: serde_json::Value = serde_json::from_str(&data)
-            .or_else(|_| serde_json::from_str(&pair_surrogates(&data)))
-            .map_err(|e| format!("Invalid {id}.json: {e}"))?;
-        if chat["id"].as_str() != Some(&id) || !chat["messages"].is_array() {
-            return Err(format!("Invalid chat data in {id}.json"));
-        }
-        out.push(chat);
-    }
-    Ok(Some(serde_json::Value::Array(out).to_string()))
-}
-
-#[tauri::command]
-async fn save_conversations(
-    app: tauri::AppHandle,
-    order: Vec<String>,
-    changed: Vec<(String, String)>,
-    removed: Option<Vec<String>>,
-) -> Result<(), String> {
-    let dir = chats_dir(&app)?;
-    write_chats(&dir, order, changed, removed.unwrap_or_default())
-}
-
-fn write_chats(
-    dir: &std::path::Path,
-    order: Vec<String>,
-    changed: Vec<(String, String)>,
-    removed: Vec<String>,
-) -> Result<(), String> {
-    if order.iter().any(|id| id.eq_ignore_ascii_case("_order") || !storage_id(id)) {
-        return Err("bad chat id".into());
-    }
-    for (id, json) in changed {
-        let p = chat_file(dir, &id)?;
-        replace_storage_file(&p, json.as_bytes())?;
-    }
-    replace_storage_file(&dir.join("_order.json"), &serde_json::to_vec(&order).map_err(|e| e.to_string())?)?;
-    for id in removed {
-        if !order.contains(&id) {
-            let path = chat_file(dir, &id)?;
-            if let Err(e) = std::fs::remove_file(path) {
-                if e.kind() != std::io::ErrorKind::NotFound {
-                    return Err(format!("Cannot delete {id}.json: {e}"));
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod local_boundary_tests {
     use super::*;
@@ -1864,7 +1792,7 @@ mod local_boundary_tests {
         fs::write(dir.path().join("_order.json"), "[]").unwrap();
         for id in ["_ORDER", "../chat", "..\\chat", "/tmp/chat", "NUL", "com1", "x:y", ""] {
             assert!(chat_file(dir.path(), id).is_err());
-            assert!(write_chats(dir.path(), vec![id.into()], vec![], vec![]).is_err());
+            assert!(chat_store::write_chats(dir.path(), vec![id.into()], vec![], vec![], vec![]).is_err());
         }
         assert_eq!(fs::read_to_string(dir.path().join("_order.json")).unwrap(), "[]");
         assert!(storage_id("chat-12_A"));
@@ -1982,7 +1910,7 @@ mod local_boundary_tests {
         assert!(search_files(base.path().display().to_string(), "absent".into()).unwrap().ends_with("[files over 2 MB not searched: 1]"));
         fs::write(base.path().join("image.bin"), [0xff, 0xfe, 0x00]).unwrap();
         assert!(search_files(base.path().join("image.bin").display().to_string(), "marker".into()).is_err());
-        write_chats(&inside, vec![], vec![], vec![]).unwrap();
+        chat_store::write_chats(&inside, vec![], vec![], vec![], vec![]).unwrap();
         assert_eq!(fs::read_to_string(outside).unwrap(), "marker");
     }
 
@@ -2034,41 +1962,6 @@ mod local_boundary_tests {
             fs::create_dir(dir.path().join(format!("a_data/{i}"))).unwrap();
         }
         assert!(list_tree(dir.path().display().to_string(), None).unwrap().ends_with("[more entries not shown, list a subfolder]"));
-    }
-}
-
-#[cfg(test)]
-mod chat_storage_tests {
-    use super::{read_chats, write_chats};
-    use std::fs;
-
-    #[test]
-    fn history_survives_failed_reads_and_explicit_deletions() {
-        let base = std::env::temp_dir().join(format!("alter-chats-{}", std::process::id()));
-        fs::create_dir(&base).unwrap();
-        let dir = base.join("chats");
-        fs::create_dir(&dir).unwrap();
-        let legacy = r#"[{"id":"old","messages":[]}]"#;
-        fs::write(base.join("conversations.json"), legacy).unwrap();
-        assert_eq!(read_chats(&dir).unwrap().as_deref(), Some(legacy));
-        let save = || write_chats(&dir, vec!["new".into()], vec![("new".into(), r#"{"id":"new","messages":[]}"#.into())], vec![]);
-        save().unwrap();
-        fs::write(dir.join("unlisted.json"), "preserved").unwrap();
-        fs::write(dir.join("_order.json"), "[").unwrap();
-        assert!(read_chats(&dir).is_err());
-        save().unwrap();
-        fs::write(dir.join("new.json"), "{").unwrap();
-        assert!(read_chats(&dir).is_err());
-        save().unwrap();
-        assert!(read_chats(&dir).unwrap().unwrap().contains("new"));
-        fs::write(dir.join("new.json"), r#"{"id":"new","title":"a\\\ud83d \ud83d\ude00 \ude00","messages":[]}"#).unwrap();
-        let read = read_chats(&dir).unwrap().unwrap();
-        assert!(read.contains("a\\\\\u{fffd} \u{1f600} \u{fffd}"), "{read}");
-        write_chats(&dir, vec![], vec![], vec!["new".into()]).unwrap();
-        assert_eq!(read_chats(&dir).unwrap().as_deref(), Some("[]"));
-        assert!(!dir.join("new.json").exists());
-        assert_eq!(fs::read_to_string(dir.join("unlisted.json")).unwrap(), "preserved");
-        fs::remove_dir_all(base).unwrap();
     }
 }
 
@@ -5658,8 +5551,10 @@ pub fn run() {
             updater::signed::force_update,
             updater::set_auto_update,
             updater::update_status,
-            load_conversations,
-            save_conversations,
+            chat_store::chat_index,
+            chat_store::load_chats,
+            chat_store::load_conversations,
+            chat_store::save_conversations,
             complete_once,
             previews::chat_previews,
             previews::stop_preview,

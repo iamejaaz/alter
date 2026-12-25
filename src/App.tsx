@@ -83,7 +83,7 @@ const workedFor = (ms: number) => {
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
 };
 
-function ToolSteps({ lines, live, start, end }: { lines: string[]; live: boolean; start?: number; end?: number }) {
+export function ToolSteps({ lines, live, start, end }: { lines: string[]; live: boolean; start?: number; end?: number }) {
   const [expanded, setExpanded] = useState(false);
   const [limit, setLimit] = useState(50);
   const box = useRef<HTMLDivElement>(null);
@@ -188,7 +188,7 @@ const undoRetry = (c: Conversation): Conversation => {
 const historyPageSize = 80;
 const firstPaintChars = 9000;
 
-function groupMessages(messages: Message[], streaming = false): RenderItem[] {
+export function groupMessages(messages: Message[], streaming = false): RenderItem[] {
   const items: RenderItem[] = [];
   let steps: string[] = [];
   let activity: Extract<RenderItem, { kind: "tools" }> | undefined;
@@ -1440,7 +1440,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const all = { ...draftsRef.current, [draftKeyRef.current]: liveDraftRef.current };
     for (const [id, draft] of Object.entries(all)) {
       const text = draft.editAt?.original.input ?? draft.input;
-      if (text.trim() && (id.startsWith("new:") || convsRef.current.some(c => c.id === id))) saved[id] = text;
+      if (text.trim() && (id.startsWith("new:") || convsRef.current.some(c => c.id === id) || storage.unreadChats().has(id))) saved[id] = text;
     }
     try { localStorage.setItem(draftsKey, JSON.stringify(saved)); } catch {}
   };
@@ -1451,7 +1451,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useLayoutEffect(() => {
     try {
       const restored = JSON.parse(localStorage.getItem(draftsKey) ?? "{}");
-      const known = new Set([...conversations.map(c => c.id), "new:", ...projects.map(p => `new:${p.id}`)]);
+      const known = new Set([...conversations.map(c => c.id), ...storage.unreadChats().keys(), "new:", ...projects.map(p => `new:${p.id}`)]);
       for (const [id, text] of Object.entries(restored)) {
         if (typeof text !== "string" || !text || !known.has(id)) continue;
         if (id === draftKey) setInput(text);
@@ -3160,6 +3160,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (stale.length) setScheduled(prev => prev.filter(x => !stale.includes(x)));
     for (const item of scheduled) {
       if (!item.resume && scheduled.some(x => x.convId === item.convId && x.resume && !stale.includes(x))) continue;
+      if (storage.unreadChats().has(item.convId)) continue;
       if (item.editDraft !== undefined || resumePaused(item) || item.at > now || firedRef.current.has(item.id) || stale.includes(item)) continue;
       if (streamingIds.includes(item.convId) || picked.some((x) => x.convId === item.convId)) continue;
       if (heldForConnection(item)) continue;

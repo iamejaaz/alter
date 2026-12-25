@@ -1,0 +1,7 @@
+:root { background: #191919; }
+:root[data-theme="light"] { background: #fff; }
+.boot-shell { display: flex; height: 100vh; }
+.boot-shell > div { box-sizing: border-box; border-right: 1px solid #303030; background: #25262a; }
+:root[data-theme="light"] .boot-shell > div { border-color: rgba(0, 0, 0, 0.08); background: #f5f5f6; }
+.boot-shell > div:first-child { width: var(--rail-width, 2.75rem); }
+.boot-shell > div:last-child { width: var(--boot-list, 272px); }

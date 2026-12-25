@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { tailOf, withTail, withUnread, type Tail } from "./chatTail";
 export interface ToolCall {
   id: string;
   type: "function";
@@ -423,14 +424,48 @@ function load<T>(key: string, fallback: T): T {
   }
 }
 
+type SavedChat = [size: number, chat: Conversation & { rev?: string }, tail: Tail | null];
+interface ChatBase { rev: string; size: number; conv: Conversation }
+
 let fileChats: Conversation[] = [];
-export async function bootChats() {
-  const raw = await invoke<string | null>("load_conversations");
-  const data = JSON.parse(raw ?? localStorage.getItem("alter.conversations") ?? "[]");
-  if (!Array.isArray(data) || !data.every((c) => typeof c?.id === "string" && Array.isArray(c.messages))) {
-    throw new Error("The saved chat list is invalid.");
+let diskOrder: string[] = [];
+let unreadChats = new Map<string, string>();
+let chatBases: Map<string, ChatBase> | undefined;
+
+const validChat = (c: Conversation) => typeof c?.id === "string" && Array.isArray(c.messages);
+
+function openSaved([size, { rev, ...chat }, tail]: SavedChat, bases?: Map<string, ChatBase>): Conversation {
+  if (rev && tail?.rev === rev) return withTail(chat, tail);
+  if (rev) bases?.set(chat.id, { rev, size, conv: chat });
+  return chat;
+}
+
+export async function bootChats(showFirst: (chat?: Conversation) => void) {
+  const index = await invoke<{ order: string[]; first: SavedChat | null } | null>("chat_index");
+  if (!index) {
+    const raw = await invoke<string | null>("load_conversations");
+    const data = JSON.parse(raw ?? localStorage.getItem("alter.conversations") ?? "[]");
+    if (!Array.isArray(data) || !data.every(validChat)) throw new Error("The saved chat list is invalid.");
+    fileChats = data;
+    return;
   }
-  fileChats = data;
+  showFirst(index.first ? openSaved(index.first) : undefined);
+  const order = [...new Set(index.order)];
+  const chats: Conversation[] = [];
+  const bases = new Map<string, ChatBase>();
+  const unread = new Map<string, string>();
+  for (let at = 0; at < order.length;) {
+    const part = await invoke<{ read: number; chats: SavedChat[]; failed: [string, string][] }>("load_chats", { ids: order.slice(at) });
+    if (!(part?.read > 0) || part.chats.length + part.failed.length !== part.read) throw new Error("The saved chats could not be read.");
+    for (const saved of part.chats) chats.push(openSaved(saved, bases));
+    for (const [id, reason] of part.failed) unread.set(id, reason);
+    at += part.read;
+  }
+  fileChats = chats;
+  diskOrder = order;
+  unreadChats = unread;
+  chatBases = bases;
+  chatSaved = new Map(chats.map((c) => [c.id, c]));
 }
 
 let chatTimer: number | undefined;
@@ -439,15 +474,24 @@ let chatWriting = false;
 let chatSaved = new Map<string, Conversation>();
 let reportSave: (error: string | null) => void = () => {};
 
-function encodeChat(conv: Conversation) {
-  const stored = (a: Attachment) => a.kind === "image" && a.stored ? { ...a, dataUrl: undefined } : a;
-  const messages = (list: Message[]) => list.map((m) => m.attachments ? { ...m, attachments: m.attachments.map(stored) } : m);
-  return JSON.stringify({
-    ...conv,
-    queue: conv.queue?.map((q) => ({ ...q, attachments: q.attachments?.map(stored) })),
-    messages: messages(conv.messages),
-    replaced: conv.replaced && { ...conv.replaced, messages: messages(conv.replaced.messages) },
-  });
+const storedAttachment = (a: Attachment) => a.kind === "image" && a.stored ? { ...a, dataUrl: undefined } : a;
+const storedMessages = (list: Message[]) => list.map((m) => m.attachments ? { ...m, attachments: m.attachments.map(storedAttachment) } : m);
+const storedParts = (conv: Partial<Conversation>) => ({
+  ...conv,
+  ...(conv.queue && { queue: conv.queue.map((q) => ({ ...q, attachments: q.attachments?.map(storedAttachment) })) }),
+  ...(conv.replaced && { replaced: { ...conv.replaced, messages: storedMessages(conv.replaced.messages) } }),
+});
+
+function encodeChat(conv: Conversation): { id: string; text: string; base?: ChatBase } {
+  const base = conv.activeRun && chatBases?.get(conv.id);
+  if (base) {
+    const tail = tailOf(base.conv, conv);
+    const text = JSON.stringify({ rev: base.rev, ...tail, set: storedParts(tail.set), messages: storedMessages(tail.messages) });
+    if (text.length < Math.max(64_000, base.size / 4)) return { id: conv.id, text };
+  }
+  const rev = newId();
+  const text = JSON.stringify({ ...storedParts(conv), ...(chatBases && { rev }), messages: storedMessages(conv.messages) });
+  return { id: conv.id, text, base: { rev, size: text.length, conv } };
 }
 
 async function flushChats() {
@@ -457,12 +501,24 @@ async function flushChats() {
   const current = chatPending;
   chatPending = undefined;
   if (!current.length && !chatSaved.size) return;
+  const snapshot = new Map(current.map((c) => [c.id, c]));
+  const removed = [...chatSaved.keys()].filter((id) => !snapshot.has(id));
+  const changed = current.filter((c) => chatSaved.get(c.id) !== c);
+  const ids = [...snapshot.keys()];
+  const saved = [...chatSaved.keys()];
+  if (!changed.length && ids.length === saved.length && ids.every((id, i) => id === saved[i])) return reportSave(null);
   chatWriting = true;
   try {
-    const snapshot = new Map(current.map((c) => [c.id, c]));
-    const removed = [...chatSaved.keys()].filter((id) => !snapshot.has(id));
-    const changed = current.filter((c) => chatSaved.get(c.id) !== c).map((c) => [c.id, encodeChat(c)]);
-    await invoke("save_conversations", { order: [...snapshot.keys()], changed, removed });
+    const writes = changed.map(encodeChat);
+    for (const id of removed) chatBases?.delete(id);
+    for (const w of writes) if (w.base) chatBases?.delete(w.id);
+    await invoke("save_conversations", {
+      order: withUnread(ids, diskOrder, new Set(unreadChats.keys())),
+      changed: writes.filter((w) => w.base).map((w) => [w.id, w.text]),
+      tails: writes.filter((w) => !w.base).map((w) => [w.id, w.text]),
+      removed,
+    });
+    for (const w of writes) if (w.base) chatBases?.set(w.id, w.base);
     chatSaved = snapshot;
     reportSave(null);
     try {
@@ -484,7 +540,8 @@ function saveChatsFile(chats: Conversation[], report: typeof reportSave) {
   chatPending = chats;
   if (chatWriting) return;
   if (previous.length !== chats.length || chats.some((c, i) =>
-    c.queue !== previous[i]?.queue || c.followUps !== previous[i]?.followUps || c.messages.length !== previous[i]?.messages.length
+    c.queue !== previous[i]?.queue || c.followUps !== previous[i]?.followUps || !c.activeRun !== !previous[i]?.activeRun ||
+    (c.messages.length !== previous[i]?.messages.length && !c.activeRun)
   )) {
     void flushChats();
   } else if (chatTimer === undefined) {
@@ -541,6 +598,7 @@ export const storage = {
   loadAppSignins: () => load<Record<string, AppSignin>>("alter.appSignins", {}),
   saveAppSignins: (s: Record<string, AppSignin>) => save("alter.appSignins", s),
   loadConversations: () => fileChats,
+  unreadChats: () => unreadChats as ReadonlyMap<string, string>,
   saveConversations: saveChatsFile,
   retryChatSave: flushChats,
   async saveBeforeRestart() {

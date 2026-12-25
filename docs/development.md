@@ -54,7 +54,7 @@ The agent browser is started only when a chat's MCP config includes it (`needs_b
 
 | What | Where |
 | --- | --- |
-| Chats | One file per chat in `~/Library/Application Support/com.ejaaz.alter/chats/<id>.json`, plus `_order.json`. Written by `save_conversations` (only the chats that changed). |
+| Chats | One file per chat in `~/Library/Application Support/com.ejaaz.alter/chats/<id>.json`, plus `_order.json`. Read and written by `chat_store.rs`, only the chats that changed. While a turn runs, `<id>.tail.json` holds just the messages and fields that changed since the last full save. |
 | Settings, connections, projects, routines, skills, memories | WebKit local storage, keys starting with `alter.` (`alter.settings`, ...). |
 | Working folder | Each chat's own `folder`. It is the cwd for its tools, Claude Code and Codex, and the header chip shows it. `alter.folder` is only the default for the next new chat, and follows the last chat opened. |
 | Bridge token, update log, installed version, tracked processes | `bridge.token`, `update.log`, `installed-commit`, `children.txt` in the same app data folder. `instance.lock` and `sweep.lock` sit there too. |
@@ -133,6 +133,8 @@ Run `node scripts/ui-harness/agent-updates.cjs` in WebKit to check the versions 
 Run `node scripts/ui-harness/notification-click.cjs` to check that a clicked notification opens its chat, also from Settings, and the sound switch.
 
 Run `node scripts/ui-harness/context-cost.cjs` to check the context percentage beside the model name and the cost of a Claude Code chat over several replies. `total_cost_usd` is a running total for the session, also after a resume, so only the increase is added.
+
+Run `node scripts/ui-harness/start-and-save.cjs` to check the start: the last chat before the others, text typed while chats load, a chat file that cannot be read, a failed load, and what a crash during a turn leaves on disk.
 
 Run `node scripts/ui-harness/runs.cjs` to check routine history, the link to the selected routine’s editor and the extension popup’s start time in Chromium.
 
@@ -271,6 +273,10 @@ Each of these comes from a bug that already happened.
 
 **Chats and storage**
 - Never save an empty chat list over real chats (a hot reload once did). Keep the "skip the first empty save" guard and the fallback to the legacy `conversations.json`.
+- `index.html` with `public/boot.js` and `public/boot.css` paints the frame before the app code loads. Keep inline `<style>` out of `index.html`: Tauri then adds a nonce to the style policy, and the browser stops allowing other inline styles.
+- `bootChats` gets the order and the newest open chat first (`chat_index`), shows it in `BootScreen`, then reads the rest in batches of about 4 MB (`load_chats`). `App` mounts only when every chat was read, so nothing can save a partial list. `BootScreen` only writes the typed text to `alter.drafts`.
+- A chat file that cannot be read is listed in a notice. Its file stays as it is and its place in `_order.json` is kept (`withUnread`).
+- A tail is used only when its `rev` and message count match the full file, so a crash between two writes cannot mix two versions. A turn end writes the full file and removes the tail. The first session on the old `conversations.json` writes full files only.
 - Write files atomically (write `.tmp`, then rename), as `save_conversations` does.
 - Don't put large data in local storage; it caps at about 5 MB.
 
