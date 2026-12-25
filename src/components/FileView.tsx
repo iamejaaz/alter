@@ -59,17 +59,18 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
   const scroller = useRef<HTMLDivElement>(null);
   const shownFor = useRef<FileRef>();
   const wanted = useRef("");
+  const savingFile = useRef<string>();
   const topLine = useRef(1);
   const [stamp, setStamp] = useState(0);
 
   const path = target?.path;
-  const latest = useRef({ data, saving, path });
-  latest.current = { data, saving, path };
+  const latest = useRef({ data, path });
+  latest.current = { data, path };
   const readList = () => invoke<string[]>("project_files", { cwd }).then(found => { setFiles(found ?? []); return found ?? []; });
 
   const load = async (name: string, change: boolean) => {
     wanted.current = name;
-    const current = () => wanted.current === name && !(latest.current.saving && latest.current.data);
+    const current = () => wanted.current === name && (change || savingFile.current !== name);
     try {
       const next = await invoke<Opened>("project_file_open", { cwd, file: name });
       if (!current()) return;
@@ -180,6 +181,7 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
     const mine = data && fileEdit(cwd, data.file);
     if (!mine || saving || conflict) return;
     setSaving(true);
+    savingFile.current = data.file;
     onError("");
     const open = () => latest.current.data?.file === data.file;
     try {
@@ -197,6 +199,7 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
         else onError(`${baseName(data.file)} was not saved because it changed on disk. Your edits are kept.`);
       } else onError(`Not saved. ${String(e)}`);
     } finally {
+      savingFile.current = undefined;
       setSaving(false);
     }
   };
