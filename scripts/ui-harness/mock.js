@@ -252,7 +252,10 @@
       }
       if (cmd.startsWith("plugin:")) return null;
       const fixed = (window.__HARNESS_REPLAY__ || {}).static;
-      if (fixed && cmd in fixed) return fixed[cmd];
+      if (fixed && cmd in fixed) {
+        if (fixed[cmd]?.throws) throw fixed[cmd].throws;
+        return fixed[cmd];
+      }
       const f = answers[cmd];
       if (!f) return null;
       return f(args || {});

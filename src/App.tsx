@@ -269,6 +269,7 @@ import {
   AgentRun,
   listLocalRuns, acknowledgeLocalRun, type LocalRun, listWokenClaude, type WokenClaude,
   type UsageReading,
+  readLimits,
   ToolAsk,
   answerAsk,
   cliInstallTerminal,
@@ -3546,6 +3547,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     : isCodexUrl(conn.baseUrl) ? { name: "Codex", reading: conn.alterProfile ? alterCodexUsage : codexUsage }
     : undefined;
   const usageProvider = providerReading(usageConnection);
+  const refreshLimits = async (conn: Connection) => {
+    const codex = isCodexUrl(conn.baseUrl);
+    const reading = await readLimits(codex ? "codex" : "claude", !!conn.alterProfile);
+    if (!reading) return;
+    (codex ? conn.alterProfile ? setAlterCodexUsage : setCodexUsage : conn.alterProfile ? setAlterClaudeUsage : setClaudeUsage)(reading);
+  };
   const bannerText = (activeId && convErrors[activeId]) || error || "";
   const bannerAction = !!activeId && !!offeredReset(bannerText, usageProvider?.reading) && !scheduled.some(x => x.convId === activeId && x.resume) || /claude update|or newer is required|update the claude/i.test(bannerText) ||
     (/out of credits \(HTTP 402\)/.test(bannerText) && !!topUpUrl(settings.baseUrl)) ||
@@ -3574,8 +3581,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const provider = providerReading(conn);
     if (!provider) return [];
     const profile = conn.alterProfile ? "Alter profile" : "Terminal";
-    return [{ ...provider, name: provider.name + " · " + profile }];
-  }) : usageProvider ? [usageProvider] : [];
+    return [{ ...provider, name: provider.name + " · " + profile, refresh: () => refreshLimits(conn) }];
+  }) : usageProvider ? [{ ...usageProvider, refresh: () => refreshLimits(usageConnection!) }] : [];
   const checkingAccount = usageConnection && isLocalAgentUrl(usageConnection.baseUrl) &&
     !usageConnection.apiKey && logins[usageConnection.id] === undefined;
   const setupNeeded = !missingConnection ? null

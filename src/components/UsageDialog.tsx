@@ -7,10 +7,20 @@ const timestamp = (time: number) => new Date(time).toLocaleString(undefined, {
   month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
 });
 
-type Provider = { name: string; reading?: UsageReading };
+type Provider = { name: string; reading?: UsageReading; refresh?: () => Promise<void> };
 
-export function ProviderLimits({ name, reading }: Provider) {
+export function ProviderLimits({ name, reading, refresh }: Provider) {
   const [now, setNow] = useState(Date.now);
+  const [check, setCheck] = useState<"checking" | "failed" | null>(null);
+  const latest = useRef(refresh);
+  latest.current = refresh;
+  useEffect(() => {
+    if (!latest.current || (reading && Date.now() - reading.readAt < 60_000)) return;
+    let current = true;
+    setCheck("checking");
+    void latest.current().then(() => null, () => "failed" as const).then(next => { if (current) setCheck(next); });
+    return () => { current = false; };
+  }, []);
   useEffect(() => {
     const resets = [reading?.session?.resetsAt, reading?.weekly?.resetsAt]
       .filter((time): time is number => time !== undefined && time > now);
@@ -22,7 +32,7 @@ export function ProviderLimits({ name, reading }: Provider) {
     <section className="pt-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h3 className="text-sm font-medium">{name}</h3>
-        <span className="text-xs text-[var(--txt-dim)]">{reading ? `Read ${timestamp(reading.readAt)}` : "No reading yet"}</span>
+        <span role="status" className="text-xs text-[var(--txt-dim)]">{check === "checking" ? "Checking…" : reading ? `${check ? "Could not check now. " : ""}Read ${timestamp(reading.readAt)}` : check ? "Could not check now" : "No reading yet"}</span>
       </div>
       {reading && (
         <dl className="mt-2 space-y-2 text-[0.8125rem]">
@@ -86,7 +96,7 @@ export default function UsageDialog({ providers, apiUsage, onClose }: { provider
         {apiUsage && <ApiTokens {...apiUsage} />}
         {providers.map(provider => <ProviderLimits key={provider.name} {...provider} />)}
         {providers.length > 0 && (
-          <p className="mt-3 text-xs leading-5 text-[var(--txt-dim)]">Limits update when a provider reports usage during a chat.</p>
+          <p className="mt-3 text-xs leading-5 text-[var(--txt-dim)]">Alter checks the limits when you open this window and during chats. Checking uses none of your limit.</p>
         )}
         {!providers.length && !apiUsage && (
           <p className="mt-3 text-sm text-[var(--txt-dim)]">Usage limits are unavailable for this connection.</p>

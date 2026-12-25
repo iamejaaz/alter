@@ -354,6 +354,7 @@ fn list_dir(path: String) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
+mod account_info;
 mod app_signin;
 mod awake;
 mod bridge;
@@ -5680,6 +5681,7 @@ pub fn run() {
             task_state::set_task_state,
             import_frappe_credentials,
             open_external,
+            account_info::account_limits,
             app_signin::codex_config_servers,
             app_signin::app_signin_states,
             app_signin::app_signin_start,

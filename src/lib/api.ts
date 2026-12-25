@@ -932,6 +932,30 @@ function usageWindow(percent: unknown, reset: unknown): UsageWindow | undefined 
   return { percent: Math.round(percent * 10) / 10, resetsAt };
 }
 
+type CodexWindow = { usedPercent?: number; windowDurationMins?: number; resetsAt?: number } | null;
+function codexReading(limits?: { limitId?: string | null; primary?: CodexWindow; secondary?: CodexWindow } | null): UsageReading | undefined {
+  if (!limits || (limits.limitId && limits.limitId !== "codex")) return;
+  const reading: UsageReading = { readAt: Date.now() };
+  for (const window of [limits.primary, limits.secondary]) {
+    const minutes = window?.windowDurationMins;
+    if (minutes !== 300 && minutes !== 10080) continue;
+    const value = usageWindow(window!.usedPercent, window!.resetsAt);
+    if (value) reading[minutes === 300 ? "session" : "weekly"] = value;
+  }
+  return reading.session || reading.weekly ? reading : undefined;
+}
+
+export async function readLimits(agent: "claude" | "codex", alterProfile: boolean): Promise<UsageReading | undefined> {
+  const limits = await invoke<Record<string, unknown> | null>("account_limits", { login: { agent, alterProfile } });
+  if (agent === "codex") return codexReading(limits);
+  const window = (value: unknown) => {
+    const w = value as { utilization?: number; resets_at?: string } | null | undefined;
+    return usageWindow(w?.utilization, Date.parse(w?.resets_at ?? "") / 1000);
+  };
+  const [session, weekly] = [window(limits?.five_hour), window(limits?.seven_day)];
+  return session || weekly ? { readAt: Date.now(), session, weekly } : undefined;
+}
+
 export async function codexChat(
   prompt: string,
   images: { mediaType: string; data: string }[],
@@ -1131,16 +1155,8 @@ export async function codexChat(
           onAsk?.(null, String(p.requestId));
           return;
         case "account/rateLimits/updated": {
-          const limits = ev.params?.rateLimits;
-          if (!limits || (limits.limitId && limits.limitId !== "codex")) return;
-          const reading: UsageReading = { readAt: Date.now() };
-          for (const window of [limits.primary, limits.secondary]) {
-            const minutes = window?.windowDurationMins;
-            if (minutes !== 300 && minutes !== 10080) continue;
-            const value = usageWindow(window.usedPercent, window.resetsAt);
-            if (value) reading[minutes === 300 ? "session" : "weekly"] = value;
-          }
-          if (reading.session || reading.weekly) onUsage?.(reading);
+          const reading = codexReading(ev.params?.rateLimits);
+          if (reading) onUsage?.(reading);
           return;
         }
         case "thread/tokenUsage/updated": {

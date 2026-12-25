@@ -49,8 +49,8 @@ impl Agent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Login {
-    agent: Agent,
-    alter_profile: bool,
+    pub(crate) agent: Agent,
+    pub(crate) alter_profile: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
@@ -215,10 +215,12 @@ impl Running {
         let cmd = tauri::async_runtime::spawn_blocking(move || {
             let mut cmd = program(login)?;
             if login.agent == Agent::Claude {
-                let config = crate::agent_browser::claude_config(&Some(servers)).ok_or("Could not prepare the sign in.")?;
                 cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
-                    .args(["--setting-sources", "user", "--settings", r#"{"disableAllHooks":true}"#, "--strict-mcp-config", "--mcp-config"])
-                    .arg(config);
+                    .args(["--setting-sources", "user", "--settings", r#"{"disableAllHooks":true}"#, "--strict-mcp-config"]);
+                if servers.as_object().is_some_and(|servers| !servers.is_empty()) {
+                    let config = crate::agent_browser::claude_config(&Some(servers)).ok_or("Could not prepare the sign in.")?;
+                    cmd.arg("--mcp-config").arg(config);
+                }
             } else {
                 cmd.args(["app-server", "-c", "features.plugins=false", "-c", "features.apps=false"]).args(codex_servers(&servers));
             }
@@ -345,6 +347,16 @@ impl Running {
             }
         }
     }
+}
+
+pub(crate) async fn ask_once(login: Login, method: &str, params: Value) -> Result<Value, String> {
+    let mut running = Running::start(login, &json!({})).await?;
+    let answer = async {
+        running.greet().await?;
+        running.ask(method, params).await?
+    }.await;
+    crate::stop_group(&mut running.child).await;
+    answer
 }
 
 async fn check<R: Runtime>(app: &AppHandle<R>, login: Login, mcp: &Value, seen: Vec<(String, u64)>) {
