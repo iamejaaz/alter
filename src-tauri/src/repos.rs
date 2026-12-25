@@ -80,8 +80,9 @@ pub fn below(root: &Path, limits: &Limits) -> Found {
     found
 }
 
-fn search(root: &Path) -> Found {
-    let mut found = below(root, &USUAL);
+fn search(root: &Path, home: Option<&Path>) -> Found {
+    let wide = home.is_some_and(|home| home.starts_with(root));
+    let mut found = if wide { Found::default() } else { below(root, &USUAL) };
     found.repos.sort_by(|a, b| a.name.cmp(&b.name));
     if root.ancestors().any(|dir| dir.join(".git").exists()) {
         found.repos.insert(0, Repo { name: String::new(), folder: root.to_owned() });
@@ -102,7 +103,8 @@ pub fn find(folder: &Path) -> Result<Found, String> {
             return Ok(found.clone());
         }
     }
-    let found = search(&root);
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).and_then(|home| Path::new(&home).canonicalize().ok());
+    let found = search(&root, home.as_deref());
     seen.retain(|_, (at, _)| at.elapsed() < FRESH);
     seen.insert(root, (Instant::now(), found.clone()));
     Ok(found)
@@ -163,4 +165,18 @@ fn repositories_are_found_within_limits_and_remembered() {
     let many = below(&root.join("many"), &USUAL);
     assert!(many.cut && many.repos.len() == MOST_REPOS);
     assert_eq!(each(&[1, 2, 3, 4, 5, 6, 7, 8], |n| n * 2), [2, 4, 6, 8, 10, 12, 14, 16]);
+}
+
+#[test]
+fn a_home_folder_is_not_searched() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("users/me");
+    for path in ["Documents/site/.git", "Library/App/data/.git"] {
+        std::fs::create_dir_all(home.join(path)).unwrap();
+    }
+    assert!(search(&home, Some(&home)).repos.is_empty());
+    assert!(search(dir.path(), Some(&home)).repos.is_empty());
+    assert_eq!(search(&home.join("Documents"), Some(&home)).repos.len(), 1);
+    std::fs::create_dir(home.join(".git")).unwrap();
+    assert_eq!(search(&home, Some(&home)).repos.len(), 1);
 }
