@@ -50,7 +50,8 @@ import WorkPane, { openProjectFile, runInProject, useWorkPanels } from "./compon
 import { linkedFile, namedFile, type FileRef } from "./lib/fileRef";
 import { closeProjectShells } from "./lib/projectShell";
 import WorktreeDialog, { type NewWorktree } from "./components/WorktreeDialog";
-import { inFolder, offerWorktreeRemoval } from "./lib/worktrees";
+import SeveralModels, { canEditFiles, hasTools, type SeveralStart } from "./components/SeveralModels";
+import { inFolder, offerWorktreeRemoval, removeWorktree, type WorktreeState } from "./lib/worktrees";
 import MicButton from "./components/MicButton";
 import { dictationKeys } from "./lib/dictation";
 import AttachmentImage from "./components/AttachmentImage";
@@ -881,6 +882,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const [creatingWorktree, setCreatingWorktree] = useState(false);
   const [worktreeFor, setWorktreeFor] = useState<string | null>(null);
+  const [showSeveral, setShowSeveral] = useState(false);
   const worktreeDialog = useRef<string | null>(null);
   worktreeDialog.current = worktreeFor;
   const [taskBranch, setTaskBranch] = useState<{ folder: string; name: string } | null>(null);
@@ -3455,6 +3457,58 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   };
 
+  const severalBlocked = editAt ? "Finish or cancel your edit first" : active?.peer ? "Not in a chat with another session"
+    : readingFiles ? "Wait for the files to load" : folderGone.gone ? "This folder is missing" : !input.trim() ? "Type a message first" : "";
+  const openSeveral = () => {
+    const command = input.trim().match(/^\/(\S+)/)?.[1].toLowerCase();
+    if (command && builtInCommands.has(command)) return showCommandError(`/${command} cannot go to several models.`);
+    setShowSeveral(true);
+  };
+  const startSeveral = async ({ picks, repo, setup }: SeveralStart) => {
+    const raw = input.trim();
+    const files = attachments;
+    const targets = picks.map(pick => ({ ...pick, connection: connections.find(c => c.id === pick.id)! }));
+    const cannotOpen = files.some(a => a.kind === "file") && (chatMode === "chat" ? targets[0] : targets.find(t => !hasTools(t.connection)));
+    if (cannotOpen) return chatMode === "chat" ? "Chat only cannot open an attached file or folder. Choose another mode, or remove it." : `${cannotOpen.name} cannot open an attached file or folder. Choose another model, or remove it.`;
+    const projectId = active ? sidebarProject(active, projects)?.id ?? active.projectId : draftProjectId ?? activeProjectId ?? undefined;
+    const trees: [string, string][] = [];
+    const chats: Conversation[] = [];
+    try {
+      for (const { id: connectionId, model, name, connection } of targets) {
+        const edits = canEditFiles(chatMode) && hasTools(connection);
+        const tree = edits && repo ? await invoke<[string, string]>("new_worktree", { cwd: repo }) : undefined;
+        if (tree) trees.push(tree);
+        chats.push({
+          id: newId(), title: `${name} · ${(raw || files[0]?.name || "").slice(0, 55)}`, titled: true, createdAt: Date.now(), messages: [], projectId,
+          connectionId, model, effort: connectionId === settings.activeConnectionId ? settings.effort : undefined, mode: edits && !tree ? "plan" : chatMode,
+          folder: tree?.[0] ?? cwd ?? undefined, worktree: tree && { source: active?.worktree?.source ?? repo!, branch: tree[1] },
+          queue: [{ text: raw, quote: quote ?? undefined, expand: true, attachments: files }],
+        });
+      }
+    } catch (error) {
+      for (const [path] of trees) {
+        const state = await invoke<WorktreeState | null>("worktree_state", { path }).catch(() => null);
+        if (state && !state.changes && !state.commits && !state.problem) await removeWorktree(state.path).catch(() => {});
+      }
+      return `Nothing was sent. Could not create a Git worktree. ${String(error)}`;
+    }
+    setConversations(all => [...chats, ...all]);
+    if (setup) for (const chat of chats) if (chat.worktree) {
+      runInProject(chat.id, chat.folder!, setup);
+      work.set(chat.id, true);
+    }
+    if (draftKeyRef.current !== draftKey) delete draftsRef.current[draftKey];
+    else {
+      if (inputRef.current.trim() === raw) {
+        setInput("");
+        setAttachments([]);
+        setQuote(null);
+      }
+      openChat(chats[0].id);
+    }
+    setShowSeveral(false);
+  };
+
   const chooseFolder = async () => {
     try {
       const dir = await pickFolder();
@@ -4476,6 +4530,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ...(cwd && view === "chat" ? [{ id: "file", label: "Find a file", hint: IS_MAC ? "⇧⌘P" : "Ctrl+Shift+P", section: "Actions", run: () => findFile.current() }] : []),
     { id: "new", label: "New chat", hint: IS_MAC ? "⌘N" : "Ctrl+N", section: "Actions", run: startChat },
     ...(view === "chat" ? [{ id: "dictate", label: "Dictate", hint: dictationKeys, section: "Actions", run: () => micToggleRef.current?.() }] : []),
+    ...(view === "chat" && !severalBlocked && available.length ? [{ id: "several", label: "Send to several models…", section: "Actions", run: openSeveral }] : []),
     { id: "settings", label: "Open settings", section: "Actions", run: () => openSettings() },
     { id: "sidebar", label: view === "settings" ? "Back to workspace" : hideSidebar ? "Show sidebar" : "Hide sidebar", hint: IS_MAC ? "⌘\\" : "Ctrl+\\", section: "Actions", run: toggleSidebar },
     { id: "extension", label: "Browser extension", section: "Actions", run: () => openSettings("extension") },
@@ -5720,6 +5775,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       title={editAt ? "Edits cannot be scheduled" : attachments.length || readingFiles ? "Attachments cannot be scheduled" : !input.trim() ? "Type a message first" : "Send later"}
                       onPick={(at) => { close(); scheduleSend(at); }}
                     />
+                    {available.length > 0 && <button disabled={!!severalBlocked} title={severalBlocked || "One new chat for each model"} onClick={() => { close(); openSeveral(); }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--panel)] disabled:opacity-50 disabled:hover:bg-transparent">
+                      <IconFork /> Send to several models…
+                    </button>}
                   </>}
                 </ChatPopover>
                 {active?.side && chatMode !== "chat" ? <span className="px-2 text-[var(--txt-dim)]" title="A side question can only read. Fork it to continue with your usual mode.">Read only</span>
@@ -6071,6 +6130,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         openChat(chats[0].id);
       }} />}
       <LinkPreview />
+      {showSeveral && <SeveralModels message={input.trim()} connections={available} labels={labels} claudeModels={CLAUDE_MODELS} mode={chatMode} cwd={cwd} setup={worktreeProject?.setup?.trim()}
+        current={missingConnection || !settings.activeConnectionId ? undefined : { id: settings.activeConnectionId, model: settings.model }} onStart={startSeveral} onClose={() => setShowSeveral(false)} />}
       {worktreeFor && <WorktreeDialog key={worktreeFor} cwd={worktreeFor} setup={worktreeProject?.setup?.trim()} onCreate={newWorktreeChat} onClose={() => setWorktreeFor(null)} />}
       <ConfirmHost />
 

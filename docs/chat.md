@@ -336,6 +336,12 @@ To switch it off for a folder, open the chat title menu and choose **Undo file c
 
 Alter keeps this on disk in its own data folder, so it is still there after a restart. It writes nothing into your repository. It keeps the last 30 turns of each chat for up to 30 days, and 1 GB in total. Deleting a chat deletes them. These copies can include uncommitted files from the folder.
 
+## Send one message to several models
+
+Write a message, open the **+** menu and choose **Send to several models…**, or use the command palette. Pick two to four models, from the same or different connections, then send. Each model answers in its own new chat, named after the model. They get this message with its quote and attachments, but not the earlier messages of the open chat. Alter remembers the models for next time. Each chat uses its own limits or credit.
+
+In Auto, Accept edits and Ask first, each chat gets its own [Git worktree](#separate-git-worktrees) and branch from the current commit, so the models never change the same files. Your uncommitted changes are not in them. If one worktree cannot be made, nothing is sent and your message stays. In a folder without Git the chats start in Plan mode, where they only read. In Chat only and Plan mode no worktree is made. A project’s setup command can run in each worktree.
+
 ## Separate Git worktrees
 
 Attach a folder in a Git checkout, open the chat title menu and choose **New chat in worktree…**. Choose how it starts, then **Create worktree**. Alter opens a new chat in the matching tracked folder on its own branch. Repeat the action for each parallel task. The header shows the branch. Hover over it for the path.
