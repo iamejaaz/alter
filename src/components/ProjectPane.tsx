@@ -44,7 +44,7 @@ export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, 
   const [shells, setShells] = useState(() => projectShells(chatKey));
   const [shell, setShell] = useState(() => shells.find(s => s.shown));
   const [error, setError] = useState("");
-  const comment = useCommentDraft(cwd);
+  const comment = useCommentDraft(chatKey, cwd);
   const files = !!view.files && !shell;
   const [filesUsed, useFiles] = useState(files);
   if (files && !filesUsed) useFiles(true);

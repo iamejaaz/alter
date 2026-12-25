@@ -8,6 +8,7 @@ import WorkSection, { WorkChat } from "./WorkSection";
 import PrChips from "./PrChips";
 import TasksPanel from "./TasksPanel";
 import ProjectPane, { type ProjectView } from "./ProjectPane";
+import { moveCommentDrafts } from "./CommentBar";
 import { editedFiles } from "../lib/fileEdits";
 import type { FileRef } from "../lib/fileRef";
 import { closeProjectShells, moveProjectShells, projectShells, showProjectShell } from "../lib/projectShell";
@@ -38,6 +39,7 @@ export function useWorkPanels() {
     const project = openProjects.get(key);
     openProjects.delete(key);
     if (to && project) openProjects.set(to, project);
+    moveCommentDrafts(key, to);
     if (to) moveProjectShells(key, to);
     else closeProjectShells(key);
     setPanels(prev => {

@@ -12,12 +12,21 @@ interface Draft { picked?: PickedCode; text: string }
 
 const drafts = new Map<string, Draft>();
 
-export function useCommentDraft(cwd: string) {
-  const [draft, setDraft] = useState<Draft>(() => drafts.get(cwd) ?? { text: "" });
+export function moveCommentDrafts(from: string, to?: string) {
+  for (const [key, draft] of [...drafts]) {
+    if (!key.startsWith(from + "\n")) continue;
+    drafts.delete(key);
+    if (to) drafts.set(to + key.slice(from.length), draft);
+  }
+}
+
+export function useCommentDraft(chat: string, cwd: string) {
+  const key = chat + "\n" + cwd;
+  const [draft, setDraft] = useState<Draft>(() => drafts.get(key) ?? { text: "" });
   const [focus, setFocus] = useState(0);
   const change = (next: Draft) => {
-    if (next.picked) drafts.set(cwd, next);
-    else drafts.delete(cwd);
+    if (next.picked) drafts.set(key, next);
+    else drafts.delete(key);
     setDraft(next);
   };
   return {
