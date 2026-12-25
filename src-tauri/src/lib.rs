@@ -2740,10 +2740,14 @@ fn codex_reply_config(servers: &serde_json::Value, skills: &serde_json::Value, d
     })
 }
 
-fn codex_setup_changes(cmd: &std::process::Command, bin: &std::path::Path, dir: &str) -> Vec<Option<std::time::SystemTime>> {
-    let home = cmd.get_envs().find(|(name, _)| *name == "CODEX_HOME").and_then(|(_, value)| value.map(std::path::PathBuf::from))
+fn codex_home(cmd: &std::process::Command) -> std::path::PathBuf {
+    cmd.get_envs().find(|(name, _)| *name == "CODEX_HOME").and_then(|(_, value)| value.map(std::path::PathBuf::from))
         .or_else(|| std::env::var_os("CODEX_HOME").map(Into::into))
-        .unwrap_or_else(|| std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".codex"));
+        .unwrap_or_else(|| std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".codex"))
+}
+
+fn codex_setup_changes(cmd: &std::process::Command, bin: &std::path::Path, dir: &str) -> Vec<Option<std::time::SystemTime>> {
+    let home = codex_home(cmd);
     let dir = std::path::Path::new(dir);
     [bin.to_path_buf(), home.join("auth.json"), home.join("config.toml"), home.join("AGENTS.md"), dir.join("AGENTS.md"), dir.join(".codex/config.toml")]
         .iter()
@@ -5591,6 +5595,7 @@ pub fn run() {
             task_state::set_task_state,
             import_frappe_credentials,
             open_external,
+            app_signin::codex_config_servers,
             app_signin::app_signin_states,
             app_signin::app_signin_start,
             app_signin::app_signin_cancel,

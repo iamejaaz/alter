@@ -30,6 +30,7 @@
   SIGNIN.end = endSignin;
   SIGNIN.set = (app, login, state) => signins.set(signinKey(app, login), { state, message: "" });
   const answers = {
+    codex_config_servers: () => SIGNIN.codex ?? [],
     app_signin_states: ({ mcp, logins }) => logins.flatMap((login) => Object.keys(mcp).map((app) => {
       const row = signins.get(signinKey(app, login)) ?? { state: "checking", message: "" };
       if (row.state !== "waiting") setTimeout(() => {

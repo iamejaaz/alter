@@ -178,6 +178,16 @@ fn codex_state(status: &Value, app: &str) -> State {
     }
 }
 
+fn codex_refused(error: &str) -> String {
+    if let Some(name) = error.split_once("not supported for stdio").and_then(|(_, rest)| rest.split('`').find_map(|part| part.strip_prefix("mcp_servers."))) {
+        return format!("Codex already has its own server named {name}, so Codex chats cannot start. Click Disconnect for the app with that name, then connect it again.");
+    }
+    if error.contains("failed to load configuration") {
+        return "Codex could not read its settings. Fix config.toml in the Codex folder, then try again.".into();
+    }
+    UNREACHABLE.into()
+}
+
 fn program(login: Login) -> Result<std::process::Command, String> {
     let kind = if login.agent == Agent::Codex { "codex" } else { "claude" };
     let bin = crate::local_cli::profile_binary(kind, true).ok_or_else(|| format!("{} is not installed.", login.agent.name()))?;
@@ -296,7 +306,7 @@ impl Running {
         if self.agent == Agent::Codex {
             let app = crate::agent_browser::codex_key(app);
             let login = json!({ "name": app, "timeoutSecs": LIMIT.as_secs() });
-            let login = self.ask("mcpServer/oauth/login", login).await?.map_err(|_| UNREACHABLE)?;
+            let login = self.ask("mcpServer/oauth/login", login).await?.map_err(|error| codex_refused(&error))?;
             open(login["authorizationUrl"].as_str().ok_or(UNREACHABLE)?.to_string())?;
             loop {
                 let line = self.next().await?;
@@ -475,6 +485,21 @@ async fn sign_out<R: Runtime>(app: &AppHandle<R>, mcp: Value, login: Login) -> R
 }
 
 #[tauri::command]
+pub fn codex_config_servers() -> Vec<Value> {
+    let homes = [crate::codex_home(&std::process::Command::new("codex")), crate::data_dir().join("codex-profile")];
+    let configs = homes.iter().filter_map(|home| std::fs::read_to_string(home.join("config.toml")).ok()?.parse::<toml::Table>().ok());
+    configs.flat_map(|config| named_servers(&config)).collect()
+}
+
+fn named_servers(config: &toml::Table) -> Vec<Value> {
+    let servers = config.get("mcp_servers").and_then(|servers| servers.as_table());
+    servers.into_iter().flatten().map(|(name, server)| {
+        let on = server.get("enabled").and_then(|on| on.as_bool()) != Some(false);
+        json!({ "name": name, "url": server.get("url").and_then(|url| url.as_str()).filter(|_| on) })
+    }).collect()
+}
+
+#[tauri::command]
 pub fn app_signin_states(app: AppHandle, mcp: Value, logins: Vec<Login>) -> Result<Vec<AppSignin>, String> {
     states(&app, mcp, logins)
 }
@@ -527,6 +552,19 @@ mod tests {
         ] {
             assert_eq!(codex_state(&json!({ "data": [{ "name": "notion", "authStatus": auth, "toolsError": error }] }), "notion"), state);
         }
+    }
+
+    #[test]
+    fn a_name_that_codex_already_uses_is_found_and_explained() {
+        let config = "[mcp_servers.linear]\ncommand = \"npx\"\n[mcp_servers.notion]\nurl = \"https://example.com/mcp\"\n[mcp_servers.off]\nurl = \"https://example.com/off\"\nenabled = false\n";
+        assert_eq!(named_servers(&config.parse().unwrap()), [
+            json!({ "name": "linear", "url": null }),
+            json!({ "name": "notion", "url": "https://example.com/mcp" }),
+            json!({ "name": "off", "url": null }),
+        ]);
+        assert!(codex_refused("failed to load configuration: url is not supported for stdio\nin `mcp_servers.linear`\n").contains("server named linear,"));
+        assert!(codex_refused("failed to load configuration: expected a table").contains("config.toml"));
+        assert_eq!(codex_refused("HTTP 500"), UNREACHABLE);
     }
 
     #[test]

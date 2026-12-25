@@ -13,18 +13,21 @@ export const APPS = [
 export type App = (typeof APPS)[number];
 export type NamedLogin = Login & { label: string };
 export type Apps = ReturnType<typeof useApps>;
+type CodexServer = { name: string; url: string | null };
 
 export const hasHeaders = (c?: Connector) => !!c?.headers?.trim();
 
+const isUrlOf = (app: App, url?: string | null) => url?.trim().replace(/\/+$/, "") === app.url;
+
 export function appConnector(app: App, connectors: Connector[]) {
-  const same = connectors.filter((c) => c.kind === "url" && c.url?.trim().replace(/\/+$/, "") === app.url);
+  const same = connectors.filter((c) => c.kind === "url" && isUrlOf(app, c.url));
   return same.find((c) => !hasHeaders(c)) ?? same[0];
 }
 
-function connectorFor(app: App, connectors: Connector[]): Connector {
+function connectorFor(app: App, connectors: Connector[], codex: CodexServer[]): Connector {
   const saved = appConnector(app, connectors);
   if (saved) return { ...saved, enabled: true };
-  const taken = new Set(connectors.map((c) => connectorKey(c.name)));
+  const taken = new Set([...connectors.map((c) => connectorKey(c.name)), ...codex.filter((s) => !isUrlOf(app, s.url)).map((s) => s.name)]);
   let name = app.name;
   for (let n = 2; taken.has(connectorKey(name)); n++) name = `${app.name} ${n}`;
   return { id: newId(), name, kind: "url", url: app.url, enabled: true };
@@ -46,6 +49,7 @@ export function localLogins(connections: Connection[]) {
 export function useApps(connectors: Connector[], change: (edit: (list: Connector[]) => Connector[]) => void) {
   const [signins, setSignins] = useState(() =>
     Object.fromEntries(Object.entries(storage.loadAppSignins()).filter(([, row]) => row.state !== "error")));
+  const [codexServers, setCodexServers] = useState<CodexServer[]>([]);
   const [leaving, setLeaving] = useState<string[]>([]);
   const heard = useRef(new Set<string>());
   const latest = useRef(signins);
@@ -60,6 +64,12 @@ export function useApps(connectors: Connector[], change: (edit: (list: Connector
     heard.current.add(key);
     setSignins((all) => ({ ...all, [key]: { app, agent, alterProfile, state, message, before: state === "connected" || !!all[key]?.before } }));
   }, []);
+  const loadCodexServers = useCallback(async () => {
+    const servers = (await invoke<CodexServer[]>("codex_config_servers").catch(() => null)) ?? [];
+    setCodexServers((last) => (JSON.stringify(last) === JSON.stringify(servers) ? last : servers));
+    return servers;
+  }, []);
+  useEffect(() => void loadCodexServers(), [loadCodexServers]);
   useEffect(() => {
     let stop: (() => void) | undefined;
     let gone = false;
@@ -67,24 +77,25 @@ export function useApps(connectors: Connector[], change: (edit: (list: Connector
       if (gone) return;
       put(payload);
       if (!payload.signedIn) return;
-      changeRef.current((list) => {
-        const added = APPS.map((app) => connectorFor(app, list)).find((c) => connectorKey(c.name) === payload.app);
+      void loadCodexServers().then((codex) => changeRef.current((list) => {
+        const added = APPS.map((app) => connectorFor(app, list, codex)).find((c) => connectorKey(c.name) === payload.app);
         if (!added) return list;
         return list.some((c) => c.id === added.id) ? list.map((c) => (c.id === added.id ? added : c)) : [...list, added];
-      });
+      }));
     }).then((un) => (gone ? un() : (stop = un))).catch(() => {});
     return () => { gone = true; stop?.(); };
-  }, [put]);
+  }, [put, loadCodexServers]);
 
-  const keyOf = (app: App) => connectorKey(connectorFor(app, connectors).name);
+  const keyOf = (app: App) => connectorKey(connectorFor(app, connectors, codexServers).name);
   const signin = (app: App, login: Login): AppSignin | undefined => signins[rowKey(keyOf(app), login)];
   const checked = connectorServers(APPS.filter((app) => {
     const saved = appConnector(app, connectors);
     if (saved) return !hasHeaders(saved);
     return Object.values(signins).some((row) => row.app === keyOf(app) && row.state === "waiting");
-  }).map((app) => connectorFor(app, connectors)));
+  }).map((app) => connectorFor(app, connectors, codexServers)));
 
   const check = (logins: Login[]) => {
+    void loadCodexServers();
     if (!logins.length || !Object.keys(checked).length) return;
     void invoke<AppSignin[]>("app_signin_states", { mcp: checked, logins }).then((rows) => {
       for (const row of rows ?? []) {
@@ -95,7 +106,7 @@ export function useApps(connectors: Connector[], change: (edit: (list: Connector
     }).catch(() => {});
   };
   const signIn = async (app: App, { label, ...login }: NamedLogin) => {
-    const connector = connectorFor(app, connectors);
+    const connector = connectorFor(app, connectors, await loadCodexServers());
     const row = { app: connectorKey(connector.name), ...login };
     if (!(appConnector(app, connectors) && signin(app, login)?.before) && !(await confirmDialog(
       `Connect ${app.name} to ${label}?\n\nChats can then read and change data in ${app.name}. In Auto mode this happens without asking you first.`,
