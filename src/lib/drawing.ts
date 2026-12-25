@@ -2,11 +2,47 @@ const LONGEST = 200_000;
 const INK = { dark: "#efefef", light: "#18181b" };
 const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif";
 
+const MOST_PARTS = 20_000;
+const COSTLY = "feTurbulence, feConvolveMatrix, feMorphology, feDisplacementMap, feDiffuseLighting, feSpecularLighting, feImage";
+
+function drawnParts(svg: Element) {
+  const named = new Map([...svg.querySelectorAll("[id]")].map(el => [el.id, el]));
+  const targets = (value: string) => [...value.matchAll(/url\(\s*["']?#([^"')]+)/g)].map(match => match[1].trim());
+  const styled = [...svg.querySelectorAll("style")].flatMap(el => targets(el.textContent ?? ""));
+  const seen = new Map<Element, number>();
+  const count = (root: Element): number => {
+    const known = seen.get(root);
+    if (known !== undefined) return known;
+    seen.set(root, 0);
+    let parts = 0;
+    for (const el of [root, ...root.querySelectorAll("*")]) {
+      const refs = [...el.attributes].flatMap(({ localName, value }) => localName === "href" && value.startsWith("#") ? [value.slice(1)] : targets(value));
+      parts += 1 + (refs.some(id => named.get(id)?.localName === "filter") ? 200 : 0);
+      for (const id of refs) if (named.has(id) && el.localName !== "a") parts += count(named.get(id)!);
+    }
+    seen.set(root, parts);
+    return parts;
+  };
+  const holders = styled.length ? [...svg.querySelectorAll("pattern, mask, clipPath, marker, symbol")] : [];
+  return Math.max(count(svg), holders.reduce((all, el) => all * (1 + el.querySelectorAll("*").length), 1));
+}
+
+function tidy(svg: Element) {
+  const comments = document.createTreeWalker(svg, NodeFilter.SHOW_COMMENT);
+  const found: Node[] = [];
+  while (comments.nextNode()) found.push(comments.currentNode);
+  found.forEach(node => (node as Comment).remove());
+  for (const el of [svg, ...svg.querySelectorAll("*")])
+    for (const attr of [...el.attributes])
+      if (!attr.namespaceURI && !/^([a-z_][\w.-]*|xmlns:[a-z_][\w.-]*)$/i.test(attr.name)) el.removeAttributeNode(attr);
+}
+
 export function readDrawing(code: string) {
   const text = code.trim();
   if (text.length > LONGEST || !/<\/svg>$/i.test(text)) return null;
   const svg = new DOMParser().parseFromString(text, "text/html").querySelector("svg");
-  if (!svg || svg.querySelector("[id] use, use use, use[id]")) return null;
+  if (!svg || svg.querySelector(COSTLY) || /data:image\/svg/i.test(text) || drawnParts(svg) > MOST_PARTS) return null;
+  tidy(svg);
   const size = (name: string) => {
     const value = svg.getAttribute(name) ?? "";
     return /^\s*[\d.]+(px)?\s*$/.test(value) ? parseFloat(value) : 0;
@@ -22,12 +58,14 @@ export function readDrawing(code: string) {
     const copy = svg.cloneNode(true) as SVGSVGElement;
     copy.style.color ||= INK[theme];
     copy.style.fontFamily ||= copy.getAttribute("font-family") || FONT;
-    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(copy));
+    return new XMLSerializer().serializeToString(copy).replace(/[\p{Cs}\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/gu, "");
   };
+  const pictures = (themed ? ["dark", "light"] as const : ["light"] as const).map(picture);
+  if (new DOMParser().parseFromString(pictures[0], "image/svg+xml").querySelector("parsererror")) return null;
   return {
     title: svg.querySelector(":scope > title")?.textContent?.trim() || "Drawing",
     width: Math.round(width), height: Math.round(height),
-    pictures: themed ? [picture("dark"), picture("light")] : [picture("light")],
+    pictures: pictures.map(source => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(source)),
   };
 }
 

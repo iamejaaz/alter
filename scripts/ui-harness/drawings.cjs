@@ -9,7 +9,9 @@ const chart = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 300" fon
 </svg>`;
 const plain = `<svg width="260" height="80"><rect x="5" y="5" width="110" height="60" fill="none" stroke="black"/><text x="20" y="40">Browser</text><path d="M115 35h40" stroke="black"/><rect x="155" y="5" width="100" height="60" fill="none" stroke="black"/><text x="175" y="40">Server</text></svg>`;
 const active = `<svg viewBox="0 0 100 50"><script>window.top.hacked = 1; fetch("https://example.com/steal")</script><image href="https://example.com/track.png" width="10" height="10"/><rect width="100" height="50" fill="#5b8def" onload="window.top.hacked = 2"/></svg>`;
-const bomb = `<svg viewBox="0 0 9 9"><defs><g id="a"><rect width="1" height="1"/></g><g id="b"><use href="#a"/><use href="#a"/></g></defs><use href="#b"/></svg>`;
+const bomb = `<svg viewBox="0 0 9 9"><defs><g id="u0"><rect width="1" height="1"/></g>${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<g id="u${n}">${`<use href="#u${n - 1}"/>`.repeat(10)}</g>`).join("")}</defs><use href="#u8"/></svg>`;
+const nested = `<svg viewBox="0 0 99 99"><defs><marker id="m0"><path d="M0 0L9 9"/></marker>${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<marker id="m${n}">${`<path d="M0 0L5 5 9 9" marker-end="url(#m${n - 1})"/>`.repeat(10)}</marker>`).join("")}</defs><path d="M0 0L9 9" marker-end="url(#m8)"/></svg>`;
+const rough = `<svg id="map" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"><title>Rough\ud83d</title><!-- -- parts -- --><defs><g id="dot"><circle cx="20" cy="20" r="9" inkscape:label="dot"/></g></defs><use href="#dot"/><text x="40" y="25">A\u0001B\ud83d</text></svg>`;
 const fence = code => "```svg\n" + code + "\n```";
 
 (async () => {
@@ -33,9 +35,9 @@ const fence = code => "```svg\n" + code + "\n```";
       page.on("request", r => { if (/example\.com/.test(r.url()) && !r.url().startsWith("data:")) asked.push(r.url()); });
       const messages = [
         { role: "user", content: "Show the orders" },
-        { role: "assistant", content: `Orders grew.\n\n${fence(chart)}\n\nAnd the parts:\n\n${fence(plain)}` },
+        { role: "assistant", content: `Orders grew.\n\n${fence(chart)}\n\nAnd the parts:\n\n${fence(plain)}\n\n${fence(rough)}` },
         { role: "user", content: "More" },
-        { role: "assistant", content: `${fence(active)}\n\n${fence(bomb)}\n\n${fence('<svg viewBox="0 0 10 10"><rect width="4"')}\n\n\`\`\`mermaid\ngraph TD\n\`\`\`` },
+        { role: "assistant", content: `${fence(active)}\n\n${fence(bomb)}\n\n${fence(nested)}\n\n${fence('<svg viewBox="0 0 10 10"><rect width="4"')}\n\n\`\`\`mermaid\ngraph TD\n\`\`\`` },
       ];
       await page.route("**/@harness/boot.js", async route => {
         const response = await route.fetch();
@@ -52,8 +54,8 @@ const fence = code => "```svg\n" + code + "\n```";
       await page.waitForFunction(() => [...document.querySelectorAll(".drawing img")].every(img => img.complete && img.naturalWidth));
       const box = await picture.boundingBox();
       assert.ok(Math.abs(box.width / box.height - 7 / 3) < 0.05 && box.width > 500, JSON.stringify(box));
-      assert.equal(await page.locator(".drawing").count(), 3);
-      assert.deepEqual(await page.locator(".code-box:visible").evaluateAll(all => all.map(el => el.innerText.split("\n")[0])), ["svg", "svg", "mermaid"]);
+      assert.equal(await page.locator(".drawing").count(), 4);
+      assert.deepEqual(await page.locator(".code-box:visible").evaluateAll(all => all.map(el => el.innerText.split("\n")[0])), ["svg", "svg", "svg", "mermaid"]);
       const ink = () => picture.evaluate(img => {
         const c = document.createElement("canvas");
         c.width = 700; c.height = 300;
