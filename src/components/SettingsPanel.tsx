@@ -1227,6 +1227,10 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                   </Row>
                 )}
                 <Row
+                  title="Privacy"
+                  desc="No telemetry, analytics or crash reports. Alter contacts your model providers, GitHub, npm or Homebrew for agent updates, and the sites, tools and connectors that you or an agent use. The help lists them all."
+                />
+                <Row
                   title="Help"
                   desc="Setup, common errors and how each part works. Opens in your browser."
                   control={

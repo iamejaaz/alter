@@ -69,6 +69,23 @@ For Mac builds installed from source, **Settings → General → Update** checks
 
 The dev build and the installed app keep web storage apart (`~/Library/WebKit/alter` and `~/Library/WebKit/com.ejaaz.alter`), so settings changed in one don't show in the other. Chats are files and are shared.
 
+## Privacy
+
+Alter has no telemetry, analytics or crash reports. There is no Alter server. Alter contacts your model providers, GitHub, npm or Homebrew for agent updates, and the sites, tools and connectors that you or an agent use. This is the whole list:
+
+| What | When | What it gets |
+| --- | --- | --- |
+| Your model providers | When you or a routine send a message. Also for titles, suggestions, summaries and memory | The messages, files and tool results of that chat |
+| Claude Code and Codex | They run on your computer and contact their own services. The Usage window asks them for your limits | What they send, including usage data of their own, follows their settings, not Alter's |
+| GitHub | For a newer Alter: when it starts and then regularly. For pull requests, link cards and notifications: while you use them, through your `gh` sign-in | The usual request, no chat text |
+| npm or Homebrew | When you open Connections in Settings, for the newest version, at most once a day for each | The usual request |
+| Your git remotes | When a worktree or a plugin is made or updated | What git sends |
+| Playwright on npm | When the agent browser is used and has no Chromium yet | The download request |
+| Apple | Only while you dictate on a Mac. macOS decides whether it recognizes speech on the Mac or on Apple's servers | Your voice |
+| Sites, search, tools and connectors | When you or an agent open or call them. Agents search the web through DuckDuckGo or their own provider | What the page, search or tool needs |
+
+Chats, memories and settings stay in the places above. New API keys and connector tokens go into the credential store of your computer. Your Frappe credentials, the MariaDB root password and older keys that you have not moved stay in Alter's settings in plain text.
+
 ## Background service
 
 Closing the window leaves Alter in the tray. Open it again from the tray icon or by starting Alter again. See [routine scheduling](routines.md) for wake and pause behavior.
