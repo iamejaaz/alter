@@ -3947,6 +3947,7 @@ async fn claude_turn<R: tauri::Runtime>(
                 let _ = p.stdin.flush().await;
             }).await;
             interrupted_at = Some(std::time::Instant::now());
+            turn.initial_uuid = None;
             turn.pending = None;
             turn.backlog.clear();
             inbox.rx.close();
