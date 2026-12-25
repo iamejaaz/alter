@@ -239,7 +239,7 @@ pub fn start(app: AppHandle) {
                     eprintln!("[update] {error}");
                     finished(
                         &app,
-                        "error",
+                        "retry",
                         "Couldn’t check or verify the update. Try again later.",
                     );
                 }

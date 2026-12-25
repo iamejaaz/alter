@@ -5,7 +5,7 @@ import { checkRelease } from "../lib/release";
 
 type Status = { phase?: string; text: string; version?: string };
 
-const labels: Record<string, string> = { checking: "Checking…", building: "Building…", downloading: "Downloading…", installing: "Installing…", ready: "Update waiting", error: "Update failed" };
+const labels: Record<string, string> = { checking: "Checking…", building: "Building…", downloading: "Downloading…", installing: "Installing…", ready: "Update waiting", error: "Update failed", retry: "Retry update" };
 
 export default function UpdateButton({ onSettings }: { onSettings: () => void }) {
   const [status, setStatus] = useState<Status>({ text: "" });
