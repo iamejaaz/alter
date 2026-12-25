@@ -350,7 +350,13 @@ fn server() -> Result<&'static Server, String> {
 
 fn accept(stream: TcpStream) -> Option<()> {
     let server = server().ok()?;
-    let link = crate::agent_browser::link()?;
+    let link = (0..100).find_map(|_| {
+        let link = crate::agent_browser::link();
+        if link.is_none() {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        link
+    })?;
     stream.set_nodelay(true).ok()?;
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
     let mut target = None;
