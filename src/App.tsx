@@ -1942,16 +1942,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (opts?.text === undefined) setInput("");
         say(text);
       };
-      const running = !!goalChat && !!abortsRef.current[goalChat.id];
+      const running = !!goalChat && !!abortsRef.current[goalChat.id] && goalRunning(goalChat);
       const problem = goalProblem(goalAsk, settings.mode, side);
       if (problem) return goalChat ? setConvError(goalChat.id, problem) : setError(problem);
-      if (goalAsk.action === "show") return done(goalLine(openGoal, running && goalRunning(goalChat!)));
+      if (goalAsk.action === "show") return done(goalLine(openGoal, running));
       if (goalAsk.action !== "set" && !openGoal) return done(goalLine(undefined, false));
       if (goalAsk.action === "pause") {
         if (running) interrupt(goalChat!.id);
         return done(running ? "Goal paused. Send /goal resume to go on." : goalLine(openGoal, false));
       }
-      if (goalAsk.action === "resume" && running && goalRunning(goalChat!)) return done(goalLine(openGoal, true));
+      if (goalAsk.action === "resume" && running) return done(goalLine(openGoal, true));
       if (goalAsk.action === "clear" && openGoal!.status === "met") {
         updateConversation(goalChat!.id, c => ({ ...c, goal: undefined }));
         return done("Goal cleared.");

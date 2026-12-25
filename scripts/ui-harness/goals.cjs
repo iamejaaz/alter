@@ -44,6 +44,8 @@ const assert = require("node:assert/strict");
             [line({ type: "alter_thread", thread_id: "t1" }), goal("active"), say("c", "Every test passes now."), goal("complete"), done],
             [line({ type: "alter_thread", thread_id: "t1" }), goal("active", "ship it"), say("d", "Started."), [window.hold, "{}"], done],
             [line({ type: "alter_thread", thread_id: "t1" }), line({ type: "alter_goal_cleared" })],
+            [line({ type: "alter_thread", thread_id: "t1" }), goal("active"), say("e", "Half done."), goal("paused"), done],
+            [line({ type: "alter_thread", thread_id: "t1" }), say("f", "A plain answer."), [new Promise(done => { window.plain = done; }), "{}"], done],
           ],
           claude_code: [
             [synthetic("Goal set: the report is short"), said("First draft."), checked("it still has five pages"), said("Now it is one page."), result("Now it is one page.", 3)],
@@ -117,13 +119,24 @@ const assert = require("node:assert/strict");
     assert.deepEqual((await calls())[5].goal, { action: "clear" });
     await goalBox.waitFor({ state: "hidden" });
 
+    await say("/goal all tests pass");
+    await page.getByText("Half done.", { exact: true }).waitFor();
+    await idle();
+    await say("What is left?");
+    await page.getByText("A plain answer.", { exact: true }).waitFor();
+    await say("/goal pause");
+    await page.getByText("Goal, paused: all tests pass").waitFor();
+    assert.equal((await calls()).length, 8);
+    await page.evaluate(() => window.plain());
+    await idle();
+
     await connect("Claude Code");
     await say("/goal the report is short");
     await page.getByText("Now it is one page.").waitFor();
     await page.getByText(/^Worked for/).first().click();
     await page.getByText("Goal not met yet: it still has five pages").first().waitFor();
     await page.getByText("Goal met.", { exact: true }).waitFor();
-    const claude = (await calls())[6];
+    const claude = (await calls())[8];
     assert.equal(claude.prompt, "/goal the report is short");
     assert.ok(!claude.background || /```context/.test(claude.background));
     assert.equal(await page.getByText("Goal set:").count(), 0);
@@ -136,7 +149,7 @@ const assert = require("node:assert/strict");
     await side.getByRole("button", { name: "Add to chat" }).waitFor();
     await side.getByText("Two pages are left.").waitFor();
     assert.equal(await side.getByText("Still on it.").count(), 0);
-    assert.equal((await calls())[9].cmd, "claude_interrupt");
+    assert.equal((await calls())[11].cmd, "claude_interrupt");
     await side.getByRole("button", { name: "Close side question" }).click();
     await goalBox.getByRole("button", { name: "Resume" }).click();
     await page.getByText("Claude Code could not check the goal", { exact: false }).waitFor();
@@ -144,13 +157,13 @@ const assert = require("node:assert/strict");
     await goalBox.getByRole("button", { name: "Clear" }).click();
     await page.getByText("Goal cleared: the report is short").waitFor();
     await goalBox.waitFor({ state: "hidden" });
-    assert.equal((await calls())[11].prompt, "/goal clear");
+    assert.equal((await calls())[13].prompt, "/goal clear");
 
     await say("/plan");
     await say("/goal write a plan");
     await page.getByText("A goal needs a mode that can work.", { exact: false }).waitFor();
     assert.equal(await box.inputValue(), "/goal write a plan");
-    assert.equal((await calls()).length, 12);
+    assert.equal((await calls()).length, 14);
 
     await page.getByText("Fix the login redirect", { exact: true }).first().click();
     await say("/goal anything");
