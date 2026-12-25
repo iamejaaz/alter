@@ -573,6 +573,21 @@ impl ClaudeProc {
         self.held.iter().any(|line| starts_turn(line))
     }
 
+    fn unread_turns(&mut self) -> usize {
+        self.woke();
+        let mut ended = 0;
+        let mut open = false;
+        for line in &self.held {
+            if serde_json::from_str::<serde_json::Value>(line).is_ok_and(|v| v["type"] == "result") {
+                ended += 1;
+                open = false;
+            } else {
+                open |= starts_turn(line);
+            }
+        }
+        ended + usize::from(open)
+    }
+
     async fn next_line(&mut self) -> Option<String> {
         match self.held.pop_front() {
             Some(line) => Some(line),
@@ -2784,6 +2799,7 @@ struct ClaudeTurn {
     foreground: claude_follow_up::Foreground,
     session_id: Option<String>,
     initial_uuid: Option<String>,
+    earlier: usize,
     delivered: HashSet<String>,
     backlog: std::collections::VecDeque<ClaudeFollowUp>,
     pending: Option<ClaudeDelivery>,
@@ -2942,6 +2958,11 @@ impl ClaudeTurn {
             }
             ("result", _) => {
                 self.awaiting.clear();
+                if self.initial_uuid.is_some() && self.earlier > 0 {
+                    self.earlier -= 1;
+                    self.rejected = false;
+                    return false;
+                }
                 let limit = v["result"].as_str().is_some_and(|message| {
                     Self::limit_notice(message) || (self.rejected && matches!(
                         message.trim().trim_end_matches('.').to_ascii_lowercase().replace('’', "'").as_str(),
@@ -3343,6 +3364,30 @@ mod local_turn_tests {
         assert!(!turn.event(r#"{"type":"result","result":"The notice says You've hit your 5-hour limit · resets 3pm"}"#));
         assert!(turn.event(r#"{"type":"result","result":"You've hit your 5-hour limit · resets 3:20pm (Asia/Calcutta)"}"#));
         assert!(!turn.can_reuse(false));
+    }
+
+    #[test]
+    fn an_error_from_an_earlier_turn_does_not_end_the_new_message() {
+        const REPLAY: &str = r#"{"type":"user","uuid":"prompt","isReplay":true}"#;
+        for error in [
+            r#"{"type":"result","subtype":"success","is_error":true,"result":"API Error: 400"}"#,
+            r#"{"type":"result","result":"You've hit your 5-hour limit · resets 3pm"}"#,
+        ] {
+            let new = || ClaudeTurn { initial_uuid: Some("prompt".into()), earlier: 1, ..ClaudeTurn::default() };
+            let mut turn = new();
+            assert!(!turn.event(error));
+            assert!(!turn.event(REPLAY));
+            assert!(turn.event(RESULT));
+            for between in [None, Some(REPLAY)] {
+                let mut turn = new();
+                assert!(!turn.event(error));
+                assert!(between.is_none_or(|line| !turn.event(line)));
+                assert!(turn.event(error));
+            }
+            let mut turn = new();
+            assert!(!turn.event(REPLAY));
+            assert!(turn.event(error));
+        }
     }
 
     #[test]
@@ -3796,6 +3841,7 @@ async fn run_claude<R: tauri::Runtime>(
     }
 
     let initial_uuid = uuid::Uuid::new_v4().to_string();
+    let earlier;
     {
         let p = guard.as_mut().unwrap();
         let mut content = vec![serde_json::json!({ "type": "text", "text": prompt })];
@@ -3819,6 +3865,7 @@ async fn run_claude<R: tauri::Runtime>(
             close_claude(&mut guard).await;
             return Ok(true);
         }
+        earlier = p.unread_turns();
         let sent = {
             let write = async {
                 p.stdin.write_all(msg.as_bytes()).await?;
@@ -3849,7 +3896,7 @@ async fn run_claude<R: tauri::Runtime>(
         }
     }
 
-    let turn = ClaudeTurn { initial_uuid: (prompt != "/compact").then_some(initial_uuid), ..ClaudeTurn::default() };
+    let turn = ClaudeTurn { initial_uuid: (prompt != "/compact").then_some(initial_uuid), earlier, ..ClaudeTurn::default() };
     claude_turn(&app, &mut guard, turn, &conv_id, &run_id, &stop, &on_chunk).await
 }
 

@@ -1399,6 +1399,7 @@ export async function claudeCodeChat(
   };
   let compacting = false;
   let answered = false;
+  let turnError = "";
   let interrupted = false;
   let failure = "Claude Code stopped before finishing the turn.";
   let limitMessage: string | undefined;
@@ -1547,6 +1548,18 @@ export async function claudeCodeChat(
         return;
       }
       if (ev.parent_tool_use_id) return;
+      if (ev.type === "user" && ev.isReplay && turnError) {
+        if (streamed.trim().endsWith(turnError)) {
+          streamed = streamed.trim().slice(0, -turnError.length).trim();
+          smoother.reset();
+          onDelta(streamed);
+        }
+        answered = true;
+        result = turnError = "";
+        limitMessage = rejectedWindow = undefined;
+        failure = "Claude Code stopped before finishing the turn.";
+        return;
+      }
       if (ev.type === "assistant" && ev.message?.usage) {
         const u = ev.message.usage;
         tokens = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.output_tokens ?? 0);
@@ -1654,6 +1667,7 @@ export async function claudeCodeChat(
         if (ev.is_error || String(ev.subtype ?? "").startsWith("error")) {
           const details = Array.isArray(ev.errors) ? ev.errors.join("\n") : "";
           failure = String(ev.result || details || ev.error?.message || ev.subtype || "Claude Code failed.");
+          turnError = failure.trim();
           if (sessionId && sid === sessionId && failure.trim() === "No conversation found with session ID: " + sessionId) {
             onSession?.(undefined);
             failure = "Claude Code could not find this saved session. Your chat is still here. Retry to start a new session with the saved conversation.";
@@ -1686,6 +1700,7 @@ export async function claudeCodeChat(
         const shortLimit = rejectedWindow === "5-hour" &&
           /^(?:you['’]ve hit your (?:usage|5-hour|session) limit|usage limit reached)\.?$/i.test(result.trim());
         limitMessage = shortLimit || limitNotice.test(result.trim()) ? result.trim() : undefined;
+        turnError = limitMessage ?? "";
         if (limitMessage && streamed && streamed.trim() !== result.trim()) {
           const partial = streamed.trimEnd();
           streamed = result.startsWith(partial) ? result : partial + "\n\n" + result;

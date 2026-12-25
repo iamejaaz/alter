@@ -185,6 +185,30 @@ const bash = (id, command) => [
     assert.equal((await calls("claude_wake")).length, 1);
     console.log("a message sent at the same moment passed");
 
+    const old = text => ({ type: "assistant", message: { model: "<synthetic>", content: [{ type: "text", text }] } });
+    const limit = "You've hit your 5-hour limit · resets 3pm";
+    for (const [events, answer] of [
+      [[old("API Error: 400"), { type: "result", is_error: true, result: "API Error: 400" }], "The sum is 7."],
+      [[old(limit), { type: "result", result: limit }], "The sum is 8."],
+      [[say("Checking."), { type: "result", is_error: true, result: "API Error: 400" }], "The sum is 9."],
+    ]) {
+      const turns = (await calls("claude_code")).length;
+      await box.fill("What is the sum?");
+      await box.press("Enter");
+      await called("claude_code", turns + 1);
+      await emit(...events);
+      await page.waitForTimeout(100);
+      await emit({ type: "user", isReplay: true, message: { role: "user", content: [{ type: "text", text: "What is the sum?" }] } });
+      await emit(...bash("s2", "echo sum"), say(answer), { type: "result", result: answer });
+      await finish();
+      await idle();
+      const shown = (await saved()).messages;
+      assert.deepEqual(shown.slice(shown.findLastIndex(m => m.role === "user") + 1).map(m => m.content),
+        [...(events[0].event ? ["Checking."] : []), "▸ Bash: echo sum", answer]);
+      assert(!shown.at(-1).limitMessage);
+    }
+    console.log("a message sent after a failed turn that was not read yet passed");
+
     await page.evaluate(() => window.wake());
     await called("claude_wake", 2);
     await emit({ type: "result", is_error: true, result: "Provider unavailable." });
