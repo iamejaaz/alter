@@ -147,6 +147,31 @@ body,
   font-weight: 600;
 }
 
+.drawing {
+  margin: 0.5rem 0;
+}
+.drawing > img {
+  max-width: 100%;
+  height: auto;
+  max-height: 36rem;
+  width: auto;
+}
+.drawing > .on-paper {
+  border-radius: 0.5rem;
+  background: #fff;
+}
+:root[data-theme="light"] .drawing > .on-dark,
+:root:not([data-theme="light"]) .drawing > .on-light {
+  display: none;
+}
+.drawing > button {
+  margin: 0.25rem 0;
+  font-size: var(--type-label);
+  color: var(--txt-faint);
+}
+.drawing > button:hover {
+  color: var(--txt);
+}
 .code-lines {
   font: 0.75rem/1.25rem ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   tab-size: 4;

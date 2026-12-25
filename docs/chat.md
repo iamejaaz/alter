@@ -45,6 +45,10 @@ Type `@` at the start of a message or after a space, then part of a name. Use th
 - **Projects** adds the path of the project folder.
 - **Claude Code sessions** show only when `@` is the first character. See [Handoff and sessions](#handoff-and-sessions).
 
+## Charts and diagrams
+
+Ask for a chart, a diagram or a sketch and the answer shows it as a picture in the reply. It follows the light and dark theme. **Show code** opens its source, and **Preview svg** below the answer opens it large beside the chat. The model writes the picture as SVG in a code block. Alter draws it as an image, so nothing in it can run, open a link or load from the web. A drawing that is not finished, is longer than 200,000 characters or repeats parts inside repeated parts stays as code. Mermaid blocks stay as code too.
+
 ## Text size and navigation
 
 In a confirmation dialog, Tab and Shift+Tab switch between the two buttons. Enter activates the focused button and Escape cancels.

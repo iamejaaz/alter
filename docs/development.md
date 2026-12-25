@@ -145,6 +145,8 @@ Run `node scripts/ui-harness/reading.cjs` to measure the transcript at normal an
 
 Run `node scripts/ui-harness/browser-tools.cjs` in WebKit to check phone size and find in page in the Browser pane. Set `ALTER_SHOTS` to a folder for screenshots, and `ALTER_LIGHT=1` for the light theme.
 
+Run `node scripts/ui-harness/drawings.cjs` in WebKit and Chromium to check SVG drawings in a reply: both themes, their code, and drawings that must not run anything or must stay code. `lib/drawing.ts` shows them only as `<img>`, never as live SVG in the page. Set `ALTER_SHOTS` to a folder for screenshots.
+
 Run `node scripts/ui-harness/link-preview.cjs` to check the GitHub card on links in WebKit at 720 × 560: placement, one request per link, plain text, Escape, scroll and keyboard focus.
 
 Run `node scripts/ui-harness/composer.cjs` in WebKit to check the message box: recalling earlier prompts, `@` mentions, skills on Codex, long pastes, starting chats in the background and attaching files and folders. Set `ALTER_COMPOSER_SHOTS` to a folder for screenshots.
