@@ -143,19 +143,26 @@ export function usePrMonitor(
   return { metas, watch, setFlag, chatId, owners };
 }
 
-export function useBranchPr(cwd: string | null, chat: string | null) {
+export function useBranchPr(cwd: string | null, chat: string | null, working: boolean) {
   const [branch, setBranch] = useState<{ cwd: string; chat: string; key: string }>();
+  const checked = useRef({ at: 0, place: "" });
   useEffect(() => {
-    setBranch(undefined);
-    if (!cwd || !chat) return;
+    const place = JSON.stringify([cwd, chat]);
+    if (!cwd || !chat || (working && checked.current.place === place)) return;
     let live = true;
-    void invoke<string>("git_pr", { cwd }).then(raw => {
-      if (!live || !raw) return;
-      const match = String(JSON.parse(raw).url).match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\b/);
-      if (match) setBranch({ cwd, chat, key: match[1] + "#" + match[2] });
-    }).catch(() => {});
-    return () => { live = false; };
-  }, [cwd, chat]);
+    const check = () => {
+      checked.current = { at: Date.now(), place };
+      void invoke<string>("git_pr", { cwd }).then(raw => {
+        if (!live || !raw) return;
+        const match = String(JSON.parse(raw).url).match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\b/);
+        if (match) setBranch({ cwd, chat, key: match[1] + "#" + match[2] });
+      }).catch(() => {});
+    };
+    check();
+    const onFocus = () => { if (Date.now() - checked.current.at > 30_000) check(); };
+    window.addEventListener("focus", onFocus);
+    return () => { live = false; window.removeEventListener("focus", onFocus); };
+  }, [cwd, chat, working]);
   return branch && branch.cwd === cwd && branch.chat === chat ? branch.key : undefined;
 }
 

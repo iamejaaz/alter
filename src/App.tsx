@@ -755,7 +755,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const cwd = active ? active.folder || null : folder;
   useEffect(() => closeProjectShell(draftKey, cwd), [draftKey, cwd]);
   const sharedFolder = cwd && conversations.some(c => c.id !== activeId && c.folder === cwd);
-  const branchKey = useBranchPr(sharedFolder ? null : cwd, activeId);
+  const branchKey = useBranchPr(sharedFolder && !active?.worktree ? null : cwd, activeId, !!activeId && streamingIds.includes(activeId));
   const prKeys = (active?.prs ?? []).filter(key => !active?.prsHidden?.includes(key));
   if (branchKey && !active?.prsHidden?.includes(branchKey) && !conversations.some(c => c.prs?.includes(branchKey))) {
     prKeys.push(branchKey);

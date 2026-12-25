@@ -388,7 +388,7 @@ When a reply mentions the path of an image (`png jpg jpeg gif webp svg`) or a vi
 
 ## Pull requests
 
-Open the right panel from the chat header to see linked pull requests, agents and tasks. PR links come from this chat’s GitHub CLI commands and their output. For a folder used by one chat, **This branch** also identifies the open branch PR. Sharing a folder does not share the list. A dot on the closed Work button means a task is running. Closing the panel leaves monitoring active.
+Open the right panel from the chat header to see linked pull requests, agents and tasks. PR links come from this chat’s GitHub CLI commands and their output. For a folder used by one chat, **This branch** also identifies the open branch PR. Alter looks for it when a turn ends and when you come back to the window. In a worktree this also works with several chats. Sharing a folder does not share the list. A dot on the closed Work button means a task is running. Closing the panel leaves monitoring active.
 
 Each row shows the repository, PR number and title. Click the title to open GitHub. Expand the check status to see the full branch name, check counts and automation settings.
 
