@@ -423,6 +423,7 @@ mod peers;
 mod updater;
 mod worktree;
 mod repos;
+mod new_repo;
 mod worktree_cleanup;
 mod checkpoint;
 mod rewind;
@@ -5842,6 +5843,9 @@ pub fn run() {
             open_in::installed_editors,
             open_in::open_in,
             repos::project_repos,
+            new_repo::clone_repo,
+            new_repo::stop_clone,
+            new_repo::create_repo,
             project_terminal::terminal_start,
             project_terminal::terminal_io,
             project_terminal::terminal_busy,

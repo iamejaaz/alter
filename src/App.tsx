@@ -54,6 +54,7 @@ import AttachmentLabel from "./components/AttachmentLabel";
 import WorkPane, { openProjectFile, runInProject, useWorkPanels } from "./components/WorkPane";
 import { linkedFile, namedFile, type FileRef } from "./lib/fileRef";
 import { closeProjectShells } from "./lib/projectShell";
+import NewRepoDialog from "./components/NewRepoDialog";
 import WorktreeDialog, { type NewWorktree } from "./components/WorktreeDialog";
 import { inFolder, offerWorktreeRemoval } from "./lib/worktrees";
 import MicButton from "./components/MicButton";
@@ -3529,6 +3530,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   };
 
+  const [repoDialog, setRepoDialog] = useState<"clone" | "create" | null>(null);
+  const openRepo = (folder: string, name: string) => {
+    const project: Project = { id: newId(), name, folder };
+    setProjects(prev => [...prev, project]);
+    setRepoDialog(null);
+    if (activeProjectId) selectProject(null);
+    newChatIn(project.id, folder);
+  };
   const chooseFolder = async () => {
     try {
       const dir = await pickFolder();
@@ -4613,6 +4622,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "usage", label: "Usage", section: "Actions", run: () => setShowUsage("all") },
     { id: "projects", label: "Manage projects", section: "Actions", run: () => openProjectSettings() },
     { id: "new-project", label: "New project", section: "Actions", run: () => newProject() },
+    { id: "clone-repo", label: "Clone a repository…", section: "Actions", run: () => setRepoDialog("clone") },
+    { id: "create-repo", label: "Create a repository…", section: "Actions", run: () => setRepoDialog("create") },
     { id: "folder", label: "Attach a working folder", section: "Actions", run: () => void chooseFolder() },
     { id: "connections", label: "Open connections", section: "Actions", run: () => openSettings("connections") },
     { id: "shortcuts", label: "Keyboard shortcuts", section: "Actions", run: () => openSettings("shortcuts") },
@@ -6198,6 +6209,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         openChat(chats[0].id);
       }} />}
       <LinkPreview />
+      {repoDialog && <NewRepoDialog clone={repoDialog === "clone"} near={cwd ?? undefined} onReady={openRepo} onClose={() => setRepoDialog(null)} />}
       {worktreeFor && <WorktreeDialog key={worktreeFor} cwd={worktreeFor} setup={worktreeProject?.setup?.trim()} onCreate={newWorktreeChat} onClose={() => setWorktreeFor(null)} />}
       <ConfirmHost />
 

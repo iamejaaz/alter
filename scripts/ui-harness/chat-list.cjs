@@ -42,6 +42,17 @@ const assert = require("node:assert/strict");
               if (window.noTitle) throw "HTTP 500";
               return '"Export Fix For Reports"';
             }
+            if (cmd === "plugin:dialog|open") return "/Users/example/code";
+            if (cmd === "clone_repo" || cmd === "create_repo") {
+              (window.repos ??= []).push({ cmd, ...args, onProgress: undefined });
+              if (args.name === "taken") throw "/Users/example/code/taken already exists. Choose another folder name.";
+              if (cmd === "clone_repo") {
+                args.onProgress.onmessage?.("Receiving objects:  45% (450/1000), 1.20 MiB | 2.00 MiB/s");
+                await new Promise((resolve, reject) => { window.cloned = resolve; window.stopClone = () => reject("Stopped."); });
+              }
+              return args.parent + "/" + args.name;
+            }
+            if (cmd === "stop_clone") { setTimeout(() => window.stopClone(), 100); return; }
             if (cmd === "delete_attachments") (window.deleted ??= []).push(...args.ids);
           `);
         await route.fulfill({ response, body });
@@ -467,6 +478,58 @@ const assert = require("node:assert/strict");
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => document.querySelector('[data-chat-message="user"]').closest(".overflow-y-auto").scrollTop > 0);
       assert.deepEqual([(await top()).hit, await box.inputValue()], ["Prompt 2", "typed"]);
+      await context.close();
+    };
+    scenarios.repo = async () => {
+      const { context, page, side, row, box, shot } = await start();
+      const open = async name => {
+        await page.keyboard.press("Meta+k");
+        await page.getByRole("combobox", { name: "Command palette" }).fill(name);
+        await page.keyboard.press("Enter");
+      };
+      const calls = () => page.evaluate(() => window.repos ?? []);
+      await open("Clone a repo");
+      const dialog = page.getByRole("dialog", { name: "Clone a repository" });
+      const link = dialog.getByRole("textbox", { name: "Repository link" });
+      const name = dialog.getByRole("textbox", { name: "Folder name" });
+      const go = dialog.getByRole("button", { name: "Clone", exact: true });
+      for (const [typed, folder] of [["example/tools", "tools"], ["git clone git@example.com:team/app.git", "app"], ["https://github.com/example/site/tree/main/src?tab=x", "site"], ["https://example.com/a/b/", "b"]]) {
+        await link.fill(typed);
+        assert.equal(await name.inputValue(), folder);
+      }
+      assert.ok(await go.isDisabled());
+      await dialog.getByRole("button", { name: "Choose folder" }).click();
+      await dialog.getByText("/Users/example/code", { exact: true }).waitFor();
+      await name.fill("taken");
+      await go.click();
+      await dialog.getByRole("alert").getByText("already exists").waitFor();
+      await shot("clone-error");
+      await link.fill("example/tools");
+      await name.fill("tools");
+      await go.click();
+      await dialog.getByText(/Receiving objects/).waitFor();
+      await shot("clone");
+      await page.keyboard.press("Escape");
+      await dialog.getByRole("button", { name: "Stop" }).click();
+      await go.waitFor();
+      assert.equal(await dialog.getByRole("alert").count(), 0);
+      await go.click();
+      await dialog.getByText(/Receiving objects/).waitFor();
+      await page.evaluate(() => window.cloned());
+      await dialog.waitFor({ state: "detached" });
+      const last = (await calls()).pop();
+      assert.deepEqual([last.url, last.parent, last.name], ["https://github.com/example/tools.git", "/Users/example/code", "tools"]);
+      await page.getByRole("heading", { name: "Work in tools" }).waitFor();
+      assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("alter.projects")).pop().folder), "/Users/example/code/tools");
+      await box.fill("Look around");
+      await box.press("Enter");
+      await side.getByText("tools", { exact: true }).first().waitFor();
+      await open("Create a repo");
+      const create = page.getByRole("dialog", { name: "Create a repository" });
+      await create.getByRole("textbox", { name: "Folder name" }).fill("fresh");
+      await shot("create-repo");
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      await page.getByRole("heading", { name: "Work in fresh" }).waitFor();
       await context.close();
     };
     const only = process.argv[2];
