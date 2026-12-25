@@ -424,6 +424,51 @@ const assert = require("node:assert/strict");
       assert.equal((await list()).length, 1);
       await context.close();
     };
+    scenarios.jump = async () => {
+      const { context, page, row, box, shot } = await start(`
+        window.__HARNESS_CHATS__[0].messages = Array.from({ length: 130 }, (_, i) => i % 2
+          ? { role: "assistant", content: Array(40).fill("Line of answer " + i).join("\\n\\n") }
+          : { role: "user", content: "Prompt " + i, createdAt: now - 1000 });`);
+      const top = () => page.evaluate(() => {
+        const el = document.querySelector('[data-chat-message="user"]').closest(".overflow-y-auto");
+        const line = el.getBoundingClientRect().top;
+        const hit = [...el.querySelectorAll('[data-chat-message="user"]')].find(row => Math.abs(row.getBoundingClientRect().top - line - 16) < 3);
+        return { hit: hit?.textContent.match(/Prompt \d+/)?.[0], end: el.scrollHeight - el.clientHeight - el.scrollTop < 5, top: el.scrollTop };
+      });
+      const at = text => page.waitForFunction(text => {
+        const el = document.querySelector('[data-chat-message="user"]').closest(".overflow-y-auto");
+        return [...el.querySelectorAll('[data-chat-message="user"]')].some(row => Math.abs(row.getBoundingClientRect().top - el.getBoundingClientRect().top - 16) < 3 && row.textContent.includes(text));
+      }, text);
+      await row("t1").click();
+      await page.getByText("Prompt 128", { exact: true }).waitFor();
+      await page.waitForTimeout(400);
+      await box.click();
+      await box.press("Alt+ArrowUp");
+      await at("Prompt 128");
+      await box.press("Alt+ArrowUp");
+      await at("Prompt 126");
+      await box.press("Alt+ArrowDown");
+      await at("Prompt 128");
+      await shot("jump");
+      await box.press("Alt+ArrowDown");
+      assert.ok((await top()).end);
+      for (let i = 128; i >= 0; i -= 2) {
+        await box.press("Alt+ArrowUp");
+        await at(`Prompt ${i}`);
+      }
+      await box.press("Alt+ArrowUp");
+      assert.equal((await top()).top, 0);
+      await box.fill("typed");
+      const before = await top();
+      await box.press("Alt+ArrowDown");
+      assert.deepEqual(await top(), before);
+      await page.keyboard.press("Meta+k");
+      await page.getByRole("combobox", { name: "Command palette" }).fill("your next message");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.querySelector('[data-chat-message="user"]').closest(".overflow-y-auto").scrollTop > 0);
+      assert.deepEqual([(await top()).hit, await box.inputValue()], ["Prompt 2", "typed"]);
+      await context.close();
+    };
     const only = process.argv[2];
     for (const [name, run] of Object.entries(scenarios)) {
       if (only && name !== only) continue;

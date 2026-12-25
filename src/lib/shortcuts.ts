@@ -15,6 +15,8 @@ export const shortcutGroups = [
   { name: "In a chat", items: [
     { id: "model", label: "Model and reasoning", keys: "mod+shift+m" },
     { id: "aside", label: "Set the message aside, or bring it back", keys: "mod+s" },
+    { id: "earlier", label: "Go to your previous message", keys: "alt+arrowup" },
+    { id: "later", label: "Go to your next message", keys: "alt+arrowdown" },
     { id: "find", label: "Find in chat", keys: "mod+f" },
     { id: "file", label: "Find a file", keys: "mod+shift+p" },
     { id: "allow", label: "Allow once", keys: "mod+shift+enter" },

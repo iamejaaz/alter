@@ -81,6 +81,8 @@ Use **Cmd P** to switch chats. Chats waiting for your input appear first. Type t
 
 Press `Ctrl+Tab` and `Ctrl+Shift+Tab` for the next and previous chat in the sidebar, and `⌘1` to `⌘9` (`Ctrl+1` to `Ctrl+9`) for the first nine. They follow the list as you see it, also when it is hidden, and leave out folded groups.
 
+Press `⌥↑` and `⌥↓` (`Alt+↑` and `Alt+↓`) to go to your previous and next message in a long chat, when the message field is empty or not in use. Older messages load as you go, and after your last message it goes to the end.
+
 Use **Cmd F** to find text in the current chat. Enter moves forward, Shift Enter moves back and Escape closes search. **Cmd K** opens commands, including Export. On Windows and Linux, use Ctrl in place of Cmd.
 
 ## Modes

@@ -23,6 +23,7 @@ import FindInChat from "./components/FindInChat";
 import UndoNotice, { useUndo } from "./components/UndoNotice";
 import { shortcutHint, shortcutOf, useShortcuts, type ShortcutId } from "./lib/shortcuts";
 import { dropStashed, putAside, stashed, stashedFiles, stashLabel } from "./lib/stash";
+import { jumpToPrompt } from "./lib/promptJump";
 import { finishedChats } from "./lib/tidyChats";
 import { routineState } from "./lib/routineState";
 import { agentName, outdatedAgent, updateAgent } from "./lib/agentUpdate";
@@ -936,6 +937,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (anchor?.isConnected && top !== undefined && !atBottomRef.current) {
       el.scrollTop += anchor.getBoundingClientRect().top - top;
     }
+  };
+  const jumpPrompt = (step: 1 | -1) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    atBottomRef.current = false;
+    jumpToPrompt(el, step, () => {
+      let at = historyStart - 1;
+      for (let item = renderItems[at]; at >= 0 && !(item.kind === "msg" && item.m.role === "user"); item = renderItems[at]) at--;
+      if (at < 0) return false;
+      loadEarlier(Math.max(0, Math.min(at, historyStart - historyPageSize)));
+      return true;
+    });
   };
   useEffect(() => {
     if (active && activeProjectId && sidebarProject(active, projects)?.id !== activeProjectId) {
@@ -4539,6 +4552,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return true;
     }
     if (id === "allow" || id === "deny" || (["find", "file", "model", "archive", "aside"].includes(id) && !inChat) || (id === "find" && (!activeId || showPalette))) return false;
+    if (id === "earlier" || id === "later") {
+      const field = document.activeElement?.closest<HTMLElement>("input, textarea, [contenteditable=true]");
+      if (!inChat || showPalette || !active || (field && (field !== composerRef.current || inputRef.current))) return false;
+      jumpPrompt(id === "earlier" ? -1 : 1);
+      return true;
+    }
     setShowPalette(false);
     if (id === "new") startChat();
     else if (id === "settings") openSettings();
@@ -4577,6 +4596,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "switch", label: "Search chats", hint: shortcutHint("search"), section: "Actions", run: () => showCommands(true) },
     ...(active && view === "chat" ? [{ id: "find", label: "Find in chat", hint: shortcutHint("find"), section: "Actions", run: () => setFinding(true) }] : []),
     ...(cwd && view === "chat" ? [{ id: "file", label: "Find a file", hint: shortcutHint("file"), section: "Actions", run: () => findFile.current() }] : []),
+    ...(view === "chat" && active?.messages.some(m => m.role === "user" && !m.hidden) ? [
+      { id: "earlier", label: "Go to your previous message", hint: shortcutHint("earlier"), section: "Actions", run: () => jumpPrompt(-1) },
+      { id: "later", label: "Go to your next message", hint: shortcutHint("later"), section: "Actions", run: () => jumpPrompt(1) },
+    ] : []),
     ...(view === "chat" && hasDraft() && !editAt ? [{ id: "aside", label: "Set this message aside", hint: shortcutHint("aside"), section: "Actions", run: asideKey }] : []),
     ...(view === "chat" && stashed().length ? [{ id: "aside-list", label: "Bring back a message you set aside", hint: `${stashed().length}`, section: "Actions", run: () => { showCommands(); setPickAside(true); } }] : []),
     { id: "new", label: "New chat", hint: shortcutHint("new"), section: "Actions", run: startChat },
