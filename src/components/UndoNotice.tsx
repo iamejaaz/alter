@@ -6,13 +6,14 @@ export interface Notice {
   text: string;
   undo?: () => void;
   wait?: boolean;
+  late?: boolean;
 }
 
 export function useUndo() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const typed = useRef(false);
   const show = useCallback((next: Notice) => {
-    typed.current = false;
+    typed.current = !!next.late;
     setNotice(next);
   }, []);
   const clear = useCallback(() => setNotice(null), []);

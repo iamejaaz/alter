@@ -1709,7 +1709,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (convsRef.current.find(c => c.id === id)?.title !== old.title) return undo.clear();
     if (!title) return undo.show({ text: `Could not make a new title${old.connectionId ? " on the connection of this chat" : ""}. Use Rename instead.` });
     updateConversation(id, c => ({ ...c, title, titled: true }));
-    undo.show({ text: `New title: "${title}".`, undo: () => updateConversation(id, c => ({ ...c, title: old.title, titled: old.titled })) });
+    undo.show({ text: `New title: "${title}".`, late: true, undo: () => updateConversation(id, c => ({ ...c, title: old.title, titled: old.titled })) });
   };
 
   const isRetryable = (msg: string) =>
@@ -3161,7 +3161,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!chats.length) return;
     const ids = new Set(chats.map(c => c.id));
     setConversations(prev => prev.map(c => ids.has(c.id) ? { ...c, archived: true } : c));
-    undo.show({ text: `Archived ${chats.length === 1 ? `"${chats[0].title}"` : `${chats.length} chats`}, not used for ${days} days.`, undo: () => undoArchive(chats) });
+    undo.show({ text: `Archived ${chats.length === 1 ? `"${chats[0].title}"` : `${chats.length} chats`}, not used for ${days} days.`, late: true, undo: () => undoArchive(chats) });
   };
   const snoozeChats = (ids: string[], until?: number) => {
     const before = conversations.filter(c => ids.includes(c.id));
