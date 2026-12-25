@@ -772,6 +772,10 @@ async fn claude_wake<R: tauri::Runtime>(
         let cancel = app.state::<ChatCancel>();
         let stop = LocalTurnCancel::new(&cancel, &conv_id, &run_id);
         app.state::<AskReplies>().take(&conv_id);
+        let mut mcp = guard.as_ref().and_then(|p| serde_json::from_str(&p.mcp).ok());
+        if let Err(error) = agent_browser::prepare(&app, &mut mcp).await {
+            on_chunk.send(serde_json::json!({ "type": "alter_browser_error", "message": error }).to_string());
+        }
         claude_turn(&app, &mut guard, ClaudeTurn::default(), &conv_id, &run_id, &stop, &on_chunk).await
     }).await
 }
