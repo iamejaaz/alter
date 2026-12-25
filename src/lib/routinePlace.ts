@@ -27,7 +27,7 @@ export async function checkPlace(place: Place, projects: Project[]) {
   const found = routinePlace(place, projects);
   if (!found.folder) return found;
   try {
-    await invoke("list_dir", { path: found.folder });
+    await invoke("folder_opens", { path: found.folder });
     return found;
   } catch {
     return { ...found, problem: `The folder ${found.folder} could not be opened. Open this routine and choose where it runs.` };

@@ -1294,7 +1294,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     () => {}
   );
   const bridgeRounds = useRef(new Map<string, BridgeRound>());
-  const sendRef = useRef<(opts: { text: string; display?: string; retry?: boolean; quote?: string; historyOverride?: Message[]; targetConvId: string; title?: string; hidden?: boolean; woken?: WokenClaude; attachments?: Attachment[]; mode?: "ask" }) => unknown>(() => {});
+  const sendRef = useRef<(opts: { text: string; display?: string; retry?: boolean; quote?: string; historyOverride?: Message[]; targetConvId?: string; title?: string; hidden?: boolean; woken?: WokenClaude; attachments?: Attachment[]; mode?: "ask"; forceNew?: boolean; chatId?: string; place?: Place; routineId?: string; background?: boolean }) => unknown>(() => {});
   openSeededRef.current = (prompt: string, title?: string, connectionId?: string, model_?: string) => {
     const conns = (settings.connections ?? []).filter(c => !c.alterProfile);
     // Use the connection the extension picked (its support model); fall back to a
@@ -3483,7 +3483,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return;
     }
     if (kept && !background) setActiveId(kept.id);
-    void send({ text: r.prompt, ...(kept ? { targetConvId: kept.id } : { forceNew: true, chatId, title: `⏱ ${r.name}`, place }), routineId: r.id, background });
+    void sendRef.current({ text: r.prompt, ...(kept ? { targetConvId: kept.id } : { forceNew: true, chatId, title: `⏱ ${r.name}`, place }), routineId: r.id, background });
   };
   runDueRoutines.current = async () => {
     if (recovering.length) return;

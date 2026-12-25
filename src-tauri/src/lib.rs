@@ -274,6 +274,11 @@ fn list_dir(path: String) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
+#[tauri::command(async)]
+fn folder_opens(path: String) -> Result<(), String> {
+    std::fs::read_dir(path).map(drop).map_err(|e| e.to_string())
+}
+
 mod app_signin;
 mod awake;
 mod bridge;
@@ -5527,6 +5532,7 @@ pub fn run() {
             read_claude_skill,
             delete_attachments,
             list_dir,
+            folder_opens,
             reads_inside,
             list_tree,
             search_files,
