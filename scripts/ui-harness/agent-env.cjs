@@ -22,6 +22,11 @@ const assert = require("node:assert/strict");
       const response = await route.fetch();
       const body = (await response.text()).replace("const CHATS =", `
         window.setups = [];
+        const settings = JSON.parse(localStorage.getItem("alter.settings"));
+        if (!settings.connections.some(c => c.id === "k1")) {
+          for (const id of ["k1", "k2"]) settings.connections.push({ id, baseUrl: "claude-code://local", name: id, model: "", apiKey: "sk-" + id });
+          localStorage.setItem("alter.settings", JSON.stringify(settings));
+        }
         const CHATS =`).replace("log.push(cmd);", `log.push(cmd);
           if (cmd === "set_agent_env") window.setups.push(args.setups);
           if (cmd === "cli_status") return { installed: true, version: "demo", signedIn: !args.alterProfile || !!setups.at(-1)?.some(s => s.alterProfile), account: "person@example.test" };`);
@@ -35,6 +40,13 @@ const assert = require("node:assert/strict");
     const openPage = async () => { await button("Settings").first().click(); await button("Connections").click(); };
     await page.goto(server.resolvedUrls.local[0], { timeout: 60000 });
     await openPage();
+    await page.locator('[data-connection="k2"]').click();
+    await page.getByText("Environment settings", { exact: true }).click();
+    await env.fill("HTTPS_PROXY=http://proxy.example.com:8080");
+    await page.getByText('"k1" uses the same sign in', { exact: false }).waitFor();
+    assert.equal(await button("Save").isDisabled(), true);
+    await env.fill("");
+    await button("Cancel").click();
     await page.locator('[data-connection="conn-cc"]').click();
     await page.getByText("Environment settings", { exact: true }).click();
     await env.fill("ANTHROPIC_BASE_URL=https://router.example.com");

@@ -25,12 +25,16 @@ export const hasOwnKey = (env?: string) => {
   return !!(values.ANTHROPIC_AUTH_TOKEN || values.ANTHROPIC_API_KEY);
 };
 
-export function envProblem(form: EnvForm, c: Connection) {
+const account = (c: Connection) => JSON.stringify([c.baseUrl, profileOf(c), !!c.apiKey]);
+
+export function envProblem(form: EnvForm, c: Connection, all: Connection[] = []) {
   const values = envMap(form.env);
   const reserved = Object.keys(values).find((name) => /^(PATH|HOME|USERPROFILE|CLAUDE_CONFIG_DIR|CODEX_HOME|(GIT|DYLD|LD)_.*)$/i.test(name));
   if (reserved) return `Alter sets ${reserved} itself. Remove that line.`;
   if (!isCodexUrl(c.baseUrl) && values.ANTHROPIC_BASE_URL && !c.apiKey && !hasOwnKey(form.env))
     return "Add ANTHROPIC_AUTH_TOKEN for this address too. Without it your Claude sign in would be sent there.";
+  const same = form.env.trim() && all.find((other) => other.id !== c.id && account(other) === account(c));
+  if (same) return `"${same.name}" uses the same sign in and would get these settings too. Keep only one of the two connections first.`;
   return valuesProblem(typed(form, c.env), form.system, wrap(c.env));
 }
 

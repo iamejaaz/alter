@@ -47,6 +47,7 @@ Open a Claude Code or Codex connection and expand **Environment settings** to gi
 - The values go into the credential store of your computer unless you turn that off for the connection. If the store is locked, the message stops with an explanation. It never runs without your settings, because that could use another account or server.
 - `ANTHROPIC_BASE_URL` needs a token of its own on a connection with a Claude sign-in. Otherwise Claude Code would send your sign-in to that address.
 - Alter sets `PATH`, `HOME`, `USERPROFILE`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and names that start with `GIT_`, `DYLD_` or `LD_` itself, so it refuses them.
+- If two saved connections use the same sign in, or both use a Claude API key, Alter refuses the settings, because both would get them. Keep only one of the two.
 - The browser extension does not use these settings. Versions 0.2.84 and older ignore them.
 - **Switch account** keeps them. Remove a token there if you want the new account to be used.
 

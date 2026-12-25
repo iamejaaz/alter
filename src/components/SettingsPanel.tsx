@@ -890,7 +890,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
   };
   const envChanged = (f: ConnectionForm) => JSON.stringify(f.envForm) !== JSON.stringify(envForm(f.env));
   const saveForm = async () => {
-    if (!form || savingKey || checkingKey || connectionError(form) || (form.local && envProblem(form.envForm, form))) return;
+    if (!form || savingKey || checkingKey || connectionError(form) || (form.local && envProblem(form.envForm, form, syncedConnections()))) return;
     setKeyError(null);
     const conn = { id: form.id, alterProfile: form.alterProfile, name: form.name.trim() || form.model || "Connection", baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: form.model.trim(), env: form.env };
     const version = testVersion.current;
@@ -1318,7 +1318,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                 };
                 if (replaceConnection(editing.id, next)) onAccountSwitch(editing, next);
               };
-              const envIssue = editing.local ? envProblem(editing.envForm, editing) : "";
+              const envIssue = editing.local ? envProblem(editing.envForm, editing, syncedConnections()) : "";
               const needsLogin = editing.isNew && agent && !agentReady && !(isClaudeCodeUrl(editing.baseUrl) && hasOwnKey(editing.envForm.env));
               const needsCli = editing.isNew && editing.claudeApi && !agentReady;
               const saved = syncedConnections().find((c) => c.id === editing.id);
