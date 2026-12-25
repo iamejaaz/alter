@@ -26,6 +26,8 @@ A nearly full Claude Code or Codex session stays the same session. The provider 
 
 The composer grows as you type, up to 200 pixels. You can keep typing after a file path without opening the command menu.
 
+Press the up arrow in an empty message box to bring back your last message in this chat, and again for older ones. The down arrow goes back towards the empty box. Once you change the text or move the cursor, the arrows move the cursor as usual.
+
 Unsent text is saved on this device and comes back after a reload or restart, including new chat drafts for each project. **New chat** started from a project chat brings along a draft that has no project yet, unless that project already has its own draft. If you were editing an earlier message, your original draft comes back. Files and quotes stay in memory only. Switch back to restore your text and files. If projects share a name, the project menu and **Move to project** show the folder too. Editing a project's folder updates a new chat started from its **+** button. Existing chats keep their own working folders.
 
 When you send a follow-up during a Claude or Codex run, Alter starts saving it immediately. If the window reloads before the agent confirms receipt, Alter checks the original run for confirmation and avoids sending the same instruction twice.

@@ -33,6 +33,7 @@ import WorkPane, { useWorkPanels } from "./components/WorkPane";
 import { closeProjectShell } from "./lib/projectShell";
 import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
+import { usePromptRecall } from "./lib/promptRecall";
 import { contextWindowFor, fmtTokens } from "./lib/models";
 import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
@@ -316,6 +317,8 @@ const readsInside = (tool: string, input: Record<string, unknown>, folder: strin
   const [path, root] = [String(input.path ?? ""), folder].map(p => p.replaceAll("\\", "/").replace(/\/$/, ""));
   return (path + "/").startsWith(root + "/") && !path.split("/").includes("..");
 };
+
+const noMessages: Message[] = [];
 
 const canSteer = (q: NonNullable<Conversation["queue"]>[number]) =>
   !q.autoFixPr && !q.expand && !q.display && !q.mode && !q.attachments?.some(a => a.kind === "image");
@@ -3941,7 +3944,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const peerQuery = (text: string) => text.startsWith("@") && !text.includes("\n");
-  const showPeers = !pickerDismissed && peerQuery(input);
+  const recall = usePromptRecall(draftKey, active?.messages ?? noMessages);
+  const recalled = recall.shows(input);
+  const showPeers = !pickerDismissed && !recalled && peerQuery(input);
   useEffect(() => {
     if (!showPeers) return;
     void invoke<Peer[]>("peers_list").then(setPeers).catch(() => setPeers([]));
@@ -4134,7 +4139,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const caret = Math.min(slashCaret ?? input.length, input.length);
   const slash = slashAt(input, caret);
   const slashStart = caret - (slash?.length ?? 0);
-  const slashMatches = !pickerDismissed && slash
+  const slashMatches = !pickerDismissed && !recalled && slash
     ? slashCommands.filter(c => ((!slashStart && caret === input.length) || c.skill) && c.cmd.toLowerCase().normalize().startsWith(slash.toLowerCase().normalize()))
     : [];
   const pickerRef = useRef<HTMLDivElement>(null);
@@ -5366,6 +5371,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       if (e.key === "Escape") {
                         e.preventDefault();
                         setPickerDismissed(true);
+                        return;
+                      }
+                    }
+                    if (!attachments.length && !editAt && !dictating && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+                      const prompt = recall.step(e.key, e.currentTarget);
+                      if (prompt !== undefined) {
+                        e.preventDefault();
+                        if (prompt !== input) {
+                          setInput(prompt);
+                          pendingCaret.current = prompt.length;
+                        }
                         return;
                       }
                     }
