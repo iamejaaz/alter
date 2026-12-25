@@ -49,6 +49,7 @@ const assert = require("node:assert/strict");
             [synthetic("Goal set: the report is short"), said("First draft."), checked("it still has five pages"), said("Now it is one page."), result("Now it is one page.", 3)],
             [synthetic("Goal set: the report is short"), said("Working."), checked("no"), claude({ type: "system", subtype: "notification", key: "stop-hook-block-cap" }), result("", 10)],
             [said("Two pages are left."), checked("no"), said("Still on it."), result("Still on it.", 2)],
+            [said("Reading it again."), claude({ type: "system", subtype: "notification", key: "stop-hook-error" }), result("Reading it again.", 1)],
             [synthetic("Goal cleared: the report is short"), result("Goal cleared: the report is short", 0)],
           ],
         };
@@ -137,16 +138,19 @@ const assert = require("node:assert/strict");
     assert.equal(await side.getByText("Still on it.").count(), 0);
     assert.equal((await calls())[9].cmd, "claude_interrupt");
     await side.getByRole("button", { name: "Close side question" }).click();
+    await goalBox.getByRole("button", { name: "Resume" }).click();
+    await page.getByText("Claude Code could not check the goal", { exact: false }).waitFor();
+    await goalBox.getByText("· Paused").waitFor();
     await goalBox.getByRole("button", { name: "Clear" }).click();
     await page.getByText("Goal cleared: the report is short").waitFor();
     await goalBox.waitFor({ state: "hidden" });
-    assert.equal((await calls())[10].prompt, "/goal clear");
+    assert.equal((await calls())[11].prompt, "/goal clear");
 
     await say("/plan");
     await say("/goal write a plan");
     await page.getByText("A goal needs a mode that can work.", { exact: false }).waitFor();
     assert.equal(await box.inputValue(), "/goal write a plan");
-    assert.equal((await calls()).length, 11);
+    assert.equal((await calls()).length, 12);
 
     await page.getByText("Fix the login redirect", { exact: true }).first().click();
     await say("/goal anything");

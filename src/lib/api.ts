@@ -1544,7 +1544,7 @@ export async function claudeCodeChat(
   const agents = new Map<string, AgentRun>();
   const agentCalls = new Map<string, string>();
   let goalNow = goalText;
-  let goalCapped = false;
+  let goalOpen = "";
   let sideDone = false;
 
   const channel = new Channel<string>();
@@ -1725,7 +1725,8 @@ export async function claudeCodeChat(
           onGoal?.(undefined);
         }
       }
-      if (ev.type === "system" && ev.subtype === "notification" && ev.key === "stop-hook-block-cap") goalCapped = true;
+      if (ev.type === "system" && ev.subtype === "notification" && ev.key === "stop-hook-block-cap") goalOpen = "Claude Code checked the goal many times in a row and stopped. It is not met yet. Send /goal resume to go on.";
+      if (ev.type === "system" && ev.subtype === "notification" && ev.key === "stop-hook-error") goalOpen ||= "Claude Code could not check the goal, so it stopped. Send /goal resume to go on.";
       if (ev.type === "user" && ev.isSynthetic && goalNow) {
         const said = contentText(ev.message?.content);
         const mark = `Stop hook feedback:\n[${goalNow}]: `;
@@ -1894,7 +1895,7 @@ export async function claudeCodeChat(
           /^(?:you['’]ve hit your (?:usage|5-hour|session) limit|usage limit reached)\.?$/i.test(result.trim());
         limitMessage = shortLimit || limitNotice.test(result.trim()) ? result.trim() : undefined;
         turnError = limitMessage ?? "";
-        if (goalNow && ev.num_turns > 0 && !limitMessage) onGoal?.({ text: goalNow, status: goalCapped ? "open" : "met", session: sid ?? undefined }, goalCapped ? "Claude Code checked the goal many times in a row and stopped. It is not met yet. Send /goal resume to go on." : undefined);
+        if (goalNow && ev.num_turns > 0 && !limitMessage) onGoal?.({ text: goalNow, status: goalOpen ? "open" : "met", session: sid ?? undefined }, goalOpen);
         if (limitMessage && streamed && streamed.trim() !== result.trim()) {
           const partial = streamed.trimEnd();
           streamed = result.startsWith(partial) ? result : partial + "\n\n" + result;

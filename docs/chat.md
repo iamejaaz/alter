@@ -144,7 +144,7 @@ In a Claude Code or Codex chat, type `/goal` and what must be true when the work
 - A goal needs **Auto**, **Accept edits** or **Ask first**. It never changes the mode, so permission questions still wait for you.
 - A goal can use a lot of your plan, because the agent works without waiting for you between turns.
 - Codex: pausing, stopping or an error pauses the goal. Other messages are normal messages, and only **Resume** continues the goal.
-- Claude Code: Claude checks the goal after each answer. It has no pause of its own, so Pause stops the turn, and your next message works toward the goal again until you clear it. After several failed checks in a row Claude Code stops by itself. Use **Resume** to go on.
+- Claude Code: Claude checks the goal after each answer. It has no pause of its own, so Pause stops the turn, and your next message works toward the goal again until you clear it. After several failed checks in a row, or when the check itself fails, Claude Code stops by itself and the goal stays open. Use **Resume** to go on.
 - A goal sent while the agent works waits for the running turn. Goals have up to 4,000 characters.
 
 ## Fork a chat
