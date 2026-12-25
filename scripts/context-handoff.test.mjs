@@ -8,6 +8,10 @@ const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
 });
 const load = new Function("exports", "require", "requestAnimationFrame", outputText);
+const scope = {};
+new Function("exports", "require", ts.transpileModule(readFileSync(new URL("../src/lib/connectorScope.ts", import.meta.url), "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
+}).outputText)(scope, () => ({ connectorKey: name => name.toLowerCase() }));
 
 function provider(events = []) {
   const api = {};
@@ -18,7 +22,7 @@ function provider(events = []) {
       return false;
     },
   };
-  load(api, name => name === "@tauri-apps/api/core" ? core : {}, () => 1);
+  load(api, name => name === "@tauri-apps/api/core" ? core : name === "./connectorScope" ? scope : {}, () => 1);
   return api;
 }
 
