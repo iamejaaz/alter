@@ -47,11 +47,17 @@ struct Routes {
     targets: Vec<String>,
 }
 
+struct Icon {
+    url: String,
+    title: String,
+    found: Option<String>,
+}
+
 pub struct Link {
     pub key: String,
     out: Sender<String>,
     routes: Mutex<Routes>,
-    icons: Mutex<HashMap<String, (String, String)>>,
+    icons: Mutex<HashMap<String, Icon>>,
 }
 
 const PIPE_LIMIT: usize = 100 * 1024 * 1024;
@@ -158,11 +164,13 @@ impl Link {
         icons.retain(|id, _| pages.iter().any(|t| t["targetId"] == id.as_str()));
         Some(pages.iter().map(|page| {
             let (id, url) = (page["targetId"].as_str().unwrap_or_default(), page["url"].as_str().unwrap_or_default());
-            if url.starts_with("http") && icons.get(id).is_none_or(|(at, _)| at != url) {
-                icons.insert(id.into(), (url.into(), String::new()));
+            let title = page["title"].as_str().unwrap_or_default();
+            let settled = |icon: &Icon| icon.url == url && (icon.title == title || icon.found.as_deref() != Some(""));
+            if url.starts_with("http") && !icons.get(id).is_some_and(settled) {
+                icons.insert(id.into(), Icon { url: url.into(), title: title.into(), found: None });
                 self.clone().find_icon(id.into(), url.into());
             }
-            let icon = icons.get(id).filter(|(at, _)| at == url).map(|(_, icon)| icon.as_str()).unwrap_or_default();
+            let icon = icons.get(id).filter(|icon| icon.url == url).and_then(|icon| icon.found.as_deref()).unwrap_or_default();
             json!({ "id": id, "type": "page", "url": url, "title": page["title"], "faviconUrl": icon })
         }).collect())
     }
@@ -171,8 +179,8 @@ impl Link {
         std::thread::spawn(move || {
             let icon = (0..2).find_map(|_| self.evaluate(&id, ICON, Duration::from_secs(10)).ok()?.as_str().map(String::from));
             let mut icons = self.icons.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(found) = icons.get_mut(&id).filter(|(at, _)| *at == url) {
-                found.1 = icon.unwrap_or_default();
+            if let Some(entry) = icons.get_mut(&id).filter(|entry| entry.url == url) {
+                entry.found = Some(icon.unwrap_or_default());
             }
         });
     }
