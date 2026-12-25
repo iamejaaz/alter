@@ -400,6 +400,8 @@ mod pane_link;
 mod html_preview;
 mod project_terminal;
 mod project_diff;
+mod project_files;
+mod open_in;
 #[cfg(any(windows, test))]
 mod peer_registry;
 #[cfg(unix)]
@@ -1469,21 +1471,25 @@ fn external_url(raw: &str) -> Result<reqwest::Url, String> {
 
 #[tauri::command]
 fn open_external(url: String) -> Result<(), String> {
-    let url = external_url(&url)?;
+    open_default(external_url(&url)?.as_str().as_ref())
+}
+
+fn open_default(target: &std::ffi::OsStr) -> Result<(), String> {
     #[cfg(unix)]
     std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" })
-        .arg(url.as_str())
+        .arg(target)
         .spawn()
         .map(reap)
         .map_err(|e| e.to_string())?;
     #[cfg(windows)]
     {
+        use std::os::windows::ffi::OsStrExt;
         use std::ptr::{null, null_mut};
         use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-        let wide: Vec<u16> = url.as_str().encode_utf16().chain([0]).collect();
+        let wide: Vec<u16> = target.encode_wide().chain([0]).collect();
         let result = unsafe { ShellExecuteW(null_mut(), null(), wide.as_ptr(), null(), null(), SW_SHOWNORMAL) };
         if result as isize <= 32 {
-            return Err("Could not open the link in your default browser.".into());
+            return Err("Could not open this with the default app.".into());
         }
     }
     Ok(())
@@ -1530,6 +1536,20 @@ fn check_events(v: &serde_json::Value) -> (usize, usize, usize, Vec<String>) {
         }
     }
     (pass, fail, pend, events)
+}
+
+fn conflict_event(pr: &serde_json::Value, head: &serde_json::Value) -> Option<String> {
+    (pr["mergeable"] == "CONFLICTING" && head.is_string()).then(|| serde_json::json!(["conflict", head]).to_string())
+}
+
+#[test]
+fn a_conflict_is_one_event_for_each_head_commit() {
+    let event = |state: &str, head: &str| conflict_event(&serde_json::json!({ "mergeable": state }), &serde_json::json!(head));
+    assert!(event("CONFLICTING", "a").is_some());
+    assert_eq!(event("CONFLICTING", "a"), event("CONFLICTING", "a"));
+    assert_ne!(event("CONFLICTING", "a"), event("CONFLICTING", "b"));
+    assert!(event("UNKNOWN", "a").is_none() && event("MERGEABLE", "a").is_none());
+    assert!(conflict_event(&serde_json::Value::Null, &serde_json::json!("a")).is_none());
 }
 
 fn check_word(pass: usize, fail: usize, pend: usize) -> &'static str {
@@ -1605,6 +1625,7 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
             let (pass, fail, pend, mut events) = check_events(&v);
             let mut threads = 0;
             let mut feedback_ok = false;
+            let mut conflicts = false;
             let (owner, name) = repo.split_once('/').unwrap_or(("", ""));
             if v["state"] == "OPEN" {
                 if let Ok(t) = run_within(Command::new("gh")
@@ -1612,6 +1633,7 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
                         "api", "graphql", "-f", &format!("o={owner}"), "-f", &format!("r={name}"),
                         "-F", &format!("n={num}"), "-f",
                         "query=query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ pullRequest(number:$n){
+                          mergeable
                           comments(last:100){nodes{id updatedAt viewerDidAuthor authorAssociation}}
                           reviews(last:100){nodes{id updatedAt viewerDidAuthor authorAssociation state bodyText}}
                           reviewThreads(last:100){nodes{isResolved isOutdated comments(last:1){nodes{id updatedAt viewerDidAuthor authorAssociation}}}}
@@ -1622,6 +1644,9 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
                         if let Ok(result) = serde_json::from_slice::<serde_json::Value>(&t.stdout) {
                             let pr = &result["data"]["repository"]["pullRequest"];
                             feedback_ok = pr.is_object() && result["errors"].is_null();
+                            let conflict = conflict_event(pr, &v["headRefOid"]);
+                            conflicts = conflict.is_some();
+                            events.extend(conflict);
                             let mut record = |c: &serde_json::Value| {
                                 let trusted = matches!(c["authorAssociation"].as_str(), Some("OWNER" | "MEMBER" | "COLLABORATOR"));
                                 if trusted && c["viewerDidAuthor"] == false && c["id"].is_string() {
@@ -1666,6 +1691,7 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
                 "threads": threads,
                 "events": events,
                 "feedbackOk": feedback_ok,
+                "conflicts": conflicts,
             }))
         })
         .collect()
@@ -5782,9 +5808,15 @@ pub fn run() {
             agent_browser::media_size,
             agent_browser::media_clear,
             project_diff::project_diff,
+            project_files::project_files,
+            project_files::project_file_open,
+            project_files::project_file_save,
+            open_in::installed_editors,
+            open_in::open_in,
             project_terminal::terminal_start,
             project_terminal::terminal_io,
             project_terminal::terminal_busy,
+            project_terminal::terminal_chat,
             project_terminal::terminal_close,
             browser_pane::pane_snapshot,
             browser_pane::pane_new_tab,
@@ -5798,6 +5830,7 @@ pub fn run() {
             browser_pane::pane_stream_stop,
             browser_pane::pane_mouse,
             browser_pane::pane_cursor,
+            browser_pane::pane_pick,
             browser_pane::pane_selection,
             browser_pane::pane_type,
             browser_pane::pane_key,

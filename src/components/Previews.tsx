@@ -1,6 +1,8 @@
 import WorkSection from "./WorkSection";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { IconExternal } from "./Icons";
+import { panelAction } from "./PanelClose";
 
 interface Server {
   pid: number;
@@ -10,7 +12,7 @@ interface Server {
   cwd: string;
 }
 
-function Preview({ server, convId, refresh }: { server: Server; convId: string; refresh: () => void }) {
+function Preview({ server, convId, refresh, onOpen }: { server: Server; convId: string; refresh: () => void; onOpen?: (url: string) => void }) {
   const { pid, port, started, cwd, host } = server;
   const [branch, setBranch] = useState("");
   const [error, setError] = useState("");
@@ -23,6 +25,7 @@ function Preview({ server, convId, refresh }: { server: Server; convId: string; 
     return () => { live = false; };
   }, [cwd]);
   const url = `http://${host === "::1" || host === "[::1]" ? "[::1]" : "127.0.0.1"}:${port}`;
+  const external = () => void invoke("open_external", { url }).catch(() => setError("Couldn’t open the preview."));
   const stop = async () => {
     setBusy(true);
     setError("");
@@ -40,9 +43,9 @@ function Preview({ server, convId, refresh }: { server: Server; convId: string; 
       <div className="flex items-center gap-2">
         <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
         <span title={cwd} className="min-w-0 flex-1 truncate text-[length:var(--type-ui)] leading-5 font-medium">{cwd.split(/[\\/]/).filter(Boolean).pop() || "Local server"}</span>
-        <button className="rounded-md px-1.5 py-1 hover:bg-[var(--panel-2)]" onClick={() =>
-          void invoke("open_external", { url }).catch(() => setError("Couldn’t open the preview."))}>Open</button>
+        <button className="rounded-md px-1.5 py-1 hover:bg-[var(--panel-2)]" title={onOpen && "Open beside the chat"} onClick={() => onOpen ? onOpen(url) : external()}>Open</button>
         <button className="rounded-md px-1.5 py-1 hover:bg-[var(--panel-2)] disabled:opacity-50" disabled={busy} onClick={stop}>Stop</button>
+        {onOpen && <button className={panelAction} title="Open in your default browser" aria-label="Open in your default browser" onClick={external}><IconExternal /></button>}
       </div>
       <div className="pl-4 text-[var(--txt-dim)] [overflow-wrap:anywhere]">{url}{branch && ` · ${branch}`}</div>
       {error && <p role="alert">{error}</p>}
@@ -50,7 +53,7 @@ function Preview({ server, convId, refresh }: { server: Server; convId: string; 
   );
 }
 
-export default function Previews({ convId }: { convId: string }) {
+export default function Previews({ convId, onOpen }: { convId: string; onOpen?: (url: string) => void }) {
   const [servers, setServers] = useState<Server[]>([]);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -75,6 +78,6 @@ export default function Previews({ convId }: { convId: string }) {
   if (!servers.length) return null;
   return <WorkSection label="Previews" count={servers.length}>
     <ul>{servers.map(server => <Preview key={`${server.pid}:${server.started}:${server.port}`}
-      server={server} convId={convId} refresh={() => setRevision(v => v + 1)} />)}</ul>
+      server={server} convId={convId} onOpen={onOpen} refresh={() => setRevision(v => v + 1)} />)}</ul>
   </WorkSection>;
 }

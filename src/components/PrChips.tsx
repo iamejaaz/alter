@@ -24,6 +24,7 @@ export interface PrMeta {
   threads: number;
   events: string[];
   feedbackOk: boolean;
+  conflicts?: boolean;
 }
 
 interface Watch {
@@ -34,6 +35,7 @@ interface Watch {
   handled?: string[];
   passes?: number;
   stopped?: boolean;
+  waiting?: boolean;
 }
 
 const MAX_PASSES = 3;
@@ -73,6 +75,7 @@ export function usePrMonitor(
   chats: { id: string; prs?: string[]; prsHidden?: string[] }[],
   enqueue: (id: string, pr: PrMeta) => void,
   dismiss: (key: string) => void,
+  passed: (id: string, pr: PrMeta) => void,
 ) {
   const [metas, setMetas] = useState<PrMeta[]>([]);
   const [watch, setWatch] = useState<Record<string, Watch>>(loadWatch);
@@ -95,8 +98,9 @@ export function usePrMonitor(
     if (matches.length === 1) owners.set(key, matches[0].id);
     else if (!w.chatId && matches.length === 0 && chatId && keys.includes(key)) owners.set(key, chatId);
   }
-  const callbacks = useRef({ enqueue, dismiss, owners, keys });
-  callbacks.current = { enqueue, dismiss, owners, keys };
+  const callbacks = useRef({ enqueue, dismiss, passed, owners, keys });
+  callbacks.current = { enqueue, dismiss, passed, owners, keys };
+  const green = useRef(new Map<string, string>());
   const refs = [...new Set([...owners.keys(), ...keys])];
   useEffect(() => {
     let live = true;
@@ -121,6 +125,12 @@ export function usePrMonitor(
           }
           const owner = current.owners.get(p.key);
           if (!owner || !w.autoFix) continue;
+          const checks = p.ci === "passing" ? `${p.headSha} ${p.ciTotal}` : "";
+          if (checks && w.waiting && green.current.get(p.key) === checks) {
+            setFlag(p.key, { waiting: false });
+            current.passed(owner, p);
+          } else if (!checks && p.ci !== "none" && !w.waiting) setFlag(p.key, { waiting: true });
+          green.current.set(p.key, checks);
           const seen = new Set(w.handled);
           if (!p.events?.some(event => !seen.has(event))) continue;
           const handled = [...new Set([...seen, ...p.events])].slice(-600);
@@ -167,7 +177,7 @@ export default function PrChips({
   branchKey?: string;
   onDismiss: (key: string) => void;
   onRestore: () => void;
-  onFixComments: (pr: PrMeta) => void;
+  onFixComments: (pr: PrMeta, display: string) => void;
   monitor: ReturnType<typeof usePrMonitor>;
 }) {
   const { metas, watch, setFlag, chatId } = monitor;
@@ -268,6 +278,7 @@ export default function PrChips({
                     <span aria-hidden="true" className={open === p.key ? "-rotate-90" : "rotate-90"}><IconChevronRight /></span>
                   </button>
                   {p.isDraft && <span className="text-[var(--txt-faint)]">Draft</span>}
+                  {p.conflicts && <span className="text-[var(--warn)]" title="This branch conflicts with the base branch">Conflicts</span>}
                   <span className="flex items-center gap-1.5 tabular-nums">
                     <span className="text-[var(--ok)]">+{p.additions}</span>
                     <span className="text-[var(--danger)]">−{p.deletions}</span>
@@ -303,23 +314,27 @@ export default function PrChips({
                 )}
                 {stopped && <p className="px-2 text-xs text-[var(--warn)]">Auto-fix stopped after {MAX_PASSES} passes. Turn it on again to continue.</p>}
                 {p.feedbackOk === false && <p className="px-2 text-xs text-[var(--warn)]">Couldn’t load comments. Retrying automatically.</p>}
-                {chatId && p.threads > 0 && (
+                {chatId && ([
+                  [p.threads > 0, "Review comments", p.threads, `Fix the review comments on ${p.key}`],
+                  [p.conflicts, "Resolve conflicts", "", `Resolve the merge conflicts on ${p.key}`],
+                ] as const).map(([show, label, count, display]) => show && (
                   <button
+                    key={label}
                     onClick={() => {
                       setOpen(null);
-                      onFixComments(p);
+                      onFixComments(p, display);
                     }}
                     className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-[var(--panel-2)]"
                   >
                     <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
-                    <span className="flex-1 text-[var(--txt)]">Review comments</span>
-                    <span className="tabular-nums text-[var(--txt-faint)]">{p.threads}</span>
+                    <span className="flex-1 text-[var(--txt)]">{label}</span>
+                    <span className="tabular-nums text-[var(--txt-faint)]">{count}</span>
                   </button>
-                )}
+                ))}
                 <div className="my-1.5 border-t border-[var(--bd-soft)]" />
                 {(
                   [
-                    ["autoFix", "Auto-fix CI & address comments"],
+                    ["autoFix", "Auto-fix CI, comments and conflicts"],
                     ["autoMerge", "Auto-merge when ready"],
                     ["autoArchive", "Hide here after merge or close"],
                   ] as [keyof Watch, string][]
@@ -335,7 +350,7 @@ export default function PrChips({
                       onChange={(e) => {
                         if (flag === "autoMerge") return void setAutoMerge(p, e.target.checked);
                         setFlag(p.key, flag === "autoFix"
-                          ? { autoFix: e.target.checked, chatId: chatId ?? undefined, passes: 0, stopped: false }
+                          ? { autoFix: e.target.checked, chatId: chatId ?? undefined, passes: 0, stopped: false, waiting: false }
                           : { [flag]: e.target.checked });
                       }}
                       className="h-3.5 w-3.5 shrink-0 accent-indigo-500"

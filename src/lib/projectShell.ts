@@ -1,7 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Terminal } from "@xterm/xterm";
+import { confirmDialog } from "./confirm";
+import { nextChunk, PASTE_LIMIT, pasteLines, pasteText } from "./terminalPaste";
 
 export interface ProjectShell {
+  number: number;
   cwd: string;
   root: HTMLDivElement;
   shown: boolean;
@@ -13,37 +16,53 @@ export interface ProjectShell {
   close: () => void;
 }
 
-const shells = new Map<string, ProjectShell>();
+const shells = new Map<string, ProjectShell[]>();
 
-export const projectShell = (chat: string) => shells.get(chat);
+export const projectShells = (chat: string) => shells.get(chat) ?? [];
 
-export function closeProjectShell(chat: string, keep?: string | null) {
-  const shell = shells.get(chat);
-  if (!shell || shell.cwd === keep) return;
-  shells.delete(chat);
+function setShells(chat: string, list: ProjectShell[]) {
+  if (list.length) shells.set(chat, list);
+  else shells.delete(chat);
+}
+
+export function closeProjectShell(chat: string, shell: ProjectShell) {
+  setShells(chat, projectShells(chat).filter(s => s !== shell));
   shell.close();
 }
 
-export function moveProjectShell(from: string, to: string) {
-  const shell = shells.get(from);
-  if (!shell) return;
+export function closeProjectShells(chat: string, keep?: string | null) {
+  for (const shell of projectShells(chat)) if (shell.cwd !== keep) closeProjectShell(chat, shell);
+}
+
+const listServers = (chat: string, id?: string) => {
+  if (id && !chat.startsWith("new:")) void invoke("terminal_chat", { id, chat }).catch(() => {});
+};
+
+export function moveProjectShells(from: string, to: string) {
+  const open = projectShells(from);
+  if (!open.length) return;
   shells.delete(from);
-  shells.set(to, shell);
+  shells.set(to, open);
+  for (const shell of open) listServers(to, shell.id);
 }
 
-export async function projectShellBusy(chat: string) {
-  const id = shells.get(chat)?.id;
-  return !!id && await invoke<boolean>("terminal_busy", { id }).catch(() => false);
+export function showProjectShell(chat: string, shown?: ProjectShell) {
+  for (const shell of projectShells(chat)) shell.shown = shell === shown;
 }
 
-export function openProjectShell(chat: string, cwd: string): ProjectShell {
-  closeProjectShell(chat);
+export async function busyProjectShells(open: ProjectShell[]) {
+  const busy = await Promise.all(open.map(({ id }) => !!id && invoke<boolean>("terminal_busy", { id }).catch(() => false)));
+  return busy.filter(Boolean).length;
+}
+
+export function openProjectShell(chat: string, cwd: string, old?: ProjectShell): ProjectShell {
   const root = document.createElement("div");
   root.className = "h-full";
   let closed = false;
   let id: string | undefined;
   let dispose: (() => void) | undefined;
   let timer: number | undefined;
+  let quiet = 0;
   const setMessage = (message: string) => {
     shell.message = message;
     shell.changed?.();
@@ -83,6 +102,7 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
     id = await invoke<string>("terminal_start", { cwd, cols: terminal.cols, rows: terminal.rows });
     if (closed) return close();
     shell.id = id;
+    for (const [key, open] of shells) if (open.includes(shell)) listServers(key, id);
     let pending = "";
     let resize: [number,number] | undefined = [terminal.cols,terminal.rows];
     let busy = false;
@@ -90,8 +110,9 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
       if (closed || busy) return;
       busy = true;
       clearTimeout(timer);
-      const request = { id, input: pending || undefined, resize };
-      pending = "";
+      const [input, rest] = nextChunk(pending);
+      const request = { id, input: input || undefined, resize };
+      pending = rest;
       resize = undefined;
       try {
         const bytes = await invoke<number[] | null>("terminal_io", request);
@@ -103,7 +124,8 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
           return;
         }
         if (bytes.length) await new Promise<void>(resolve => terminal.write(Uint8Array.from(bytes), resolve));
-        if (!closed) timer = window.setTimeout(poll, pending || resize || bytes.length ? 0 : document.hidden || !root.clientWidth ? 1000 : 50);
+        quiet = bytes.length ? 0 : Math.min(quiet + 1, 4);
+        if (!closed) timer = window.setTimeout(poll, pending || resize || bytes.length ? 0 : document.hidden || !root.clientWidth ? 500 * 2 ** quiet : 50);
       } catch (e) {
         const failed = !closed;
         close();
@@ -129,17 +151,22 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
       return query === 5 ? reply("\x1b[0n") : true;
     });
     terminal.parser.registerCsiHandler({ final: "c" }, ([query]) => query ? true : reply("\x1b[?1;2c"));
-    const paste = (event: ClipboardEvent) => {
+    const paste = async (event: ClipboardEvent) => {
       event.preventDefault();
       event.stopImmediatePropagation();
-      const text = (event.clipboardData?.getData("text/plain") ?? "").replace(/[\r\n]+$/, "");
-      if (closed || !event.isTrusted || !root.contains(document.activeElement)) return;
-      if (/[\x00-\x1f\x7f]/.test(text) || text.length > 8192) {
-        setMessage("Paste one line at a time, up to 8,192 characters.");
+      const text = pasteText(event.clipboardData?.getData("text/plain") ?? "");
+      if (closed || !text || !event.isTrusted || !root.contains(document.activeElement)) return;
+      if (text.length > PASTE_LIMIT) {
+        setMessage("This text is too long to paste. Paste up to 500,000 characters at a time.");
         return;
       }
+      const lines = pasteLines(text);
+      if (lines > 1 && !terminal.modes.bracketedPasteMode) {
+        const go = await confirmDialog(`Paste ${lines} lines? Each line runs as soon as it is pasted.`, { confirmLabel: "Paste" });
+        if (closed || !go) return;
+      }
       if (shell.message) setMessage("");
-      pending += text;
+      pending += terminal.modes.bracketedPasteMode ? `\x1b[200~${text}\x1b[201~` : text;
       void poll();
     };
     root.addEventListener("paste", paste, true);
@@ -150,8 +177,12 @@ export function openProjectShell(chat: string, cwd: string): ProjectShell {
     if (root.clientWidth) terminal.focus();
     void poll();
   }
-  const shell: ProjectShell = { cwd, root, shown: true, message: "", ended: false, close };
-  shells.set(chat, shell);
+  const open = projectShells(chat);
+  let number = old?.number ?? 1;
+  while (!old && open.some(s => s.number === number)) number++;
+  const shell: ProjectShell = { number, cwd, root, shown: true, message: "", ended: false, close };
+  shells.set(chat, old ? open.map(s => s === old ? shell : s) : [...open, shell]);
+  old?.close();
   window.addEventListener("pagehide", close);
   void start().catch(e => {
     const failed = !closed;

@@ -1,8 +1,10 @@
 import ResizablePane from "./ResizablePane";
-import { IconPlus, IconReload } from "./Icons";
+import { IconExternal, IconPick, IconPlus, IconReload } from "./Icons";
 import PanelClose from "./PanelClose";
 import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { useEscapeHold } from "../lib/escape";
+import { usePickElement } from "../lib/pickElement";
 
 interface Shot {
   target: string;
@@ -26,12 +28,6 @@ const IconX = () => (
     <path d="M6 6l12 12M18 6 6 18" />
   </svg>
 );
-const IconExternal = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M14 4h6v6m0-6-9 9m-3-7H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" />
-  </svg>
-);
-
 const KEYS = new Set(["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Delete", "PageUp", "PageDown", "Home", "End"]);
 
 const LOAD_ERRORS: [RegExp, string][] = [
@@ -45,7 +41,22 @@ const LOAD_ERRORS: [RegExp, string][] = [
 const loadError = (raw: string) => LOAD_ERRORS.find(([code]) => code.test(raw))?.[1]
   ?? (raw.includes("net::") ? "This page could not be opened" : raw);
 
-export default function BrowserPane({ onClose }: { onClose: () => void }) {
+const Frame = ({ box, page: [width, height] }: { box: { name: string; x: number; y: number; width: number; height: number }; page: number[] }) => {
+  const [left, top] = [Math.max(0, box.x), Math.max(0, box.y)];
+  const share = (part: number, whole: number) => `${(part / whole) * 100}%`;
+  return (
+    <div aria-hidden className="pointer-events-none absolute border-2 border-[var(--link)] bg-[color-mix(in_srgb,var(--link)_18%,transparent)]"
+      style={{ left: share(left, width), top: share(top, height), width: share(Math.min(width, box.x + box.width) - left, width), height: share(Math.min(height, box.y + box.height) - top, height) }}>
+      <span className={`absolute -left-0.5 max-w-60 truncate rounded bg-[var(--modal)] px-1.5 py-0.5 font-mono text-xs text-[var(--txt)] shadow ${top > 24 ? "bottom-full mb-1" : "top-0"}`}>{box.name}</span>
+    </div>
+  );
+};
+
+const originOf = (url: string) => {
+  try { return new URL(url).origin; } catch { return ""; }
+};
+
+export default function BrowserPane({ onClose, onAttach, first }: { onClose: () => void; onAttach: (files: File[]) => void; first: { current?: string } }) {
   const [shot, setShot] = useState<Shot | null>(null);
   const [icons, setIcons] = useState<Record<string, string>>({});
   const asked = useRef(new Set<string>());
@@ -289,9 +300,9 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     });
   };
 
-  const openAddress = async (url: string) => {
-    if (!shot) return;
-    const next = { target: shot.target, url };
+  const openAddress = async (url: string, target = shot?.target) => {
+    if (!target) return;
+    const next = { target, url };
     showLoading(next);
     setActError(null);
     await actions.current;
@@ -303,6 +314,27 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     loaded.current = next;
     afterInput.current?.();
   };
+
+  const startingNow = useRef(false);
+  const start = async () => {
+    if (startingNow.current) return;
+    startingNow.current = true;
+    setStarting(true);
+    await act("agent_browser_open", { embedded: true });
+    const url = first.current;
+    if (url) try {
+      const { tabs } = await invoke<Shot>("pane_snapshot", { selected: null, image: false });
+      const open = tabs.find(tab => originOf(tab.url) === originOf(url));
+      const blank = tabs.length === 1 && tabs[0].url === "about:blank" ? tabs[0].id : undefined;
+      const id = open?.id ?? blank ?? await invoke<string>("pane_new_tab");
+      first.current = undefined;
+      selectTab(id);
+      if (!open) void openAddress(url, id);
+    } catch {}
+    startingNow.current = false;
+    setStarting(false);
+  };
+  useEffect(() => { if (first.current) void start(); }, []);
 
   const stopLoading = () => {
     if (!loadingHere) return;
@@ -316,6 +348,12 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
     if (!r?.width || !r.height || !width || !height) return null;
     return { x: ((e.clientX - r.left) / r.width) * width, y: ((e.clientY - r.top) / r.height) * height };
   };
+
+  const picker = usePickElement(shot?.target, onAttach, message => setActError(message ? { message } : null));
+  const picking = picker.active && state === "live";
+  useEscapeHold(picking, () => picker.set(false));
+  useEffect(() => { picker.clear(); }, [shot?.url]);
+  useEffect(() => { picker.set(false); }, [shot?.target]);
 
   const mouseQueue = useRef<{ target: string; kind: "move" | "down" | "up"; x: number; y: number; buttons: number; clicks: number }[]>([]);
   const mouseBusy = useRef(false);
@@ -492,6 +530,10 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         <button className={nav} disabled={state !== "live"} onClick={() => loadingHere ? stopLoading() : void act("pane_navigate", { action: "reload" })} title={loadingHere ? "Stop loading" : "Reload"} aria-label={loadingHere ? "Stop loading" : "Reload"}>
           {loadingHere ? <IconX /> : <IconReload />}
         </button>
+        <button className={`${nav} aria-pressed:bg-[var(--panel-2)] aria-pressed:text-[var(--txt)]`} disabled={state !== "live" || !!loadingHere || !shot || shot.url === "about:blank"} aria-pressed={picking}
+          onClick={() => { setActError(null); picker.set(!picking); }} title="Point at a part of the page and add it to your message" aria-label="Point at an element">
+          <IconPick />
+        </button>
         <div className="relative ml-1 min-w-0 flex-1">
           <input
             ref={addressRef}
@@ -544,9 +586,10 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
             onKeyDown={(e) => void onKey(e)}
             onWheel={(e) => {
               const p = point(e);
+              picker.clear();
               if (p) void scroll(p.x, p.y, e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? shot.height : 1));
             }}
-            className={`outline-none ${focused ? "ring-1 ring-inset ring-[var(--txt-faint)]" : ""}`}
+            className={`relative outline-none ${focused ? "ring-1 ring-inset ring-[var(--txt-faint)]" : ""}`}
           >
             <img
               ref={imgRef}
@@ -554,17 +597,25 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
               aria-label={shot.title || "Agent browser"}
               draggable={false}
               onPointerDown={(e) => {
+                if (picking) return e.preventDefault();
                 e.currentTarget.parentElement?.focus({ preventScroll: true });
                 e.currentTarget.setPointerCapture(e.pointerId);
                 press("down", e);
               }}
               onPointerMove={(e) => {
                 const p = point(e);
+                if (picking) return void (p && picker.point(p));
                 if (p) void mouse("move", p.x, p.y);
               }}
-              onPointerUp={(e) => press("up", e)}
-              className="block w-full cursor-default select-none"
+              onPointerUp={(e) => { if (!picking) press("up", e); }}
+              onClick={(e) => {
+                const p = picking && point(e);
+                if (p) void picker.take(p);
+              }}
+              onPointerLeave={() => { if (picking) picker.clear(); }}
+              className={`block w-full cursor-default select-none ${picking ? "!cursor-crosshair" : ""}`}
             />
+            {picking && picker.found && <Frame box={picker.found} page={size.current ?? [shot.width, shot.height]} />}
           </div>
         )}
         {state === "live" && actError?.address && (
@@ -590,11 +641,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
             <p className="max-w-xs text-sm text-[var(--txt-faint)]">Start browsing here, or ask Alter to open a site in chat.</p>
             <button
               disabled={starting}
-              onClick={async () => {
-                setStarting(true);
-                await act("agent_browser_open", { embedded: true });
-                setStarting(false);
-              }}
+              onClick={() => void start()}
               className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40"
             >
               {starting ? "Starting…" : "Start browser"}
@@ -616,11 +663,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
             <p className="max-w-xs break-words text-[0.8125rem] text-[var(--txt-faint)]">{actError?.message ?? error}</p>
             <button
               disabled={starting}
-              onClick={async () => {
-                setStarting(true);
-                await act("agent_browser_open", { embedded: true });
-                setStarting(false);
-              }}
+              onClick={() => void start()}
               className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40"
             >
               {starting ? "Starting…" : "Try again"}
@@ -629,7 +672,7 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
         )}
       </div>
       <p className={`shrink-0 border-t border-[var(--bd-soft)] px-3 py-1.5 text-xs ${lineError ? "text-[var(--danger)]" : "text-[var(--txt-faint)]"}`}>
-        {lineError || (state === "live" ? "Click the page to type, select or scroll. Shift + Tab returns to the toolbar." : "Live view of the agent browser.")}
+        {lineError || (picking ? "Click a part of the page to add it to your message. Escape stops." : state === "live" ? "Click the page to type, select or scroll. Shift + Tab returns to the toolbar." : "Live view of the agent browser.")}
       </p>
     </ResizablePane>
   );

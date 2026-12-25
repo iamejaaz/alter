@@ -13,6 +13,7 @@ export interface Attachment {
   text?: string;
   stored?: boolean;
   excerpt?: string;
+  comment?: string;
 }
 
 export interface Message {

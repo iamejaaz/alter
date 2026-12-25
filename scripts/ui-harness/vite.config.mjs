@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,6 +12,8 @@ const replay = () => (fs.existsSync(path.join(source, "replay.json")) ? read("re
 
 export default defineConfig({
   root: path.resolve(here, "../.."),
+  cacheDir: path.join(os.tmpdir(), "alter-ui-harness", path.resolve(here, "../..").replace(/[^\w-]+/g, "_").slice(-80)),
+  optimizeDeps: { include: ["@xterm/xterm", "@xterm/addon-fit"] },
   plugins: [
     react(),
     {

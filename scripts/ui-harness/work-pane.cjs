@@ -56,6 +56,26 @@ const assert = require("node:assert/strict");
           if (cmd === "chat_previews") return args.convId === b.id && window.preview ? [window.preview] : [];
           if (cmd === "worktree_branch") return "report/channels";
           if (cmd === "open_external") return window.opened = args.url;
+          if (cmd === "agent_browser_open") {
+            if (window.browserFails) throw "The browser could not start.";
+            window.tabs ??= [{ id: "blank", title: "", url: "about:blank", icon: "" }];
+            return null;
+          }
+          if (cmd === "agent_browser_close") return null;
+          if (cmd === "pane_snapshot") {
+            if (!window.tabs) throw "not_running";
+            const tab = window.tabs.find(t => t.id === args.selected) ?? window.tabs[0];
+            return { ...tab, target: tab.id, tabs: window.tabs.map(t => ({ ...t })), width: 400, height: 400, image: "" };
+          }
+          if (cmd === "pane_new_tab") {
+            window.tabs.push({ id: "tab" + window.tabs.length, title: "", url: "about:blank", icon: "" });
+            return window.tabs[window.tabs.length - 1].id;
+          }
+          if (cmd === "pane_navigate") {
+            (window.visited ??= []).push(args.target + " " + args.url);
+            window.tabs.find(t => t.id === args.target).url = args.url + "/";
+            return null;
+          }
           if (cmd === "stop_preview") {
             if (args.convId !== b.id || args.pid !== 18 || args.port !== 5173 || args.started !== "today") throw Error("Wrong server");
             return window.preview = null;
@@ -117,7 +137,7 @@ const assert = require("node:assert/strict");
     assert.equal((await pane.locator("[data-tauri-drag-region]").first().boundingBox()).height, bar.height);
     const size = el => el.evaluate(node => getComputedStyle(node).fontSize);
     assert.equal(await size(pane.getByText("Check redirects")), "14px");
-    assert.equal(await size(pane.getByText("Project changes and terminal")), "13px");
+    assert.equal(await size(pane.getByText("Project changes, files and terminal")), "13px");
     const completed = pane.getByRole("button", { name: /^Completed/ });
     await completed.click();
     await pane.getByText("Check redirects").waitFor({ state: "hidden" });
@@ -145,21 +165,47 @@ const assert = require("node:assert/strict");
     await pane.getByText("Reviewer · 3 tool calls").waitFor();
     await page.getByText(/totals match the original report\./).waitFor();
     await button("CI passing").click();
-    await pane.getByText("Auto-fix CI & address comments").waitFor();
+    await pane.getByText("Auto-fix CI, comments and conflicts").waitFor();
     if (process.env.ALTER_WORK_SHOT) {
       await page.evaluate(() => document.fonts.ready);
       await page.screenshot({ path: process.env.ALTER_WORK_SHOT, animations: "disabled" });
     }
     await button("CI passing").click();
-    await previews.getByRole("button", { name: "Open" }).click();
+    await previews.getByRole("button", { name: "Open in your default browser" }).click();
     assert.equal(await page.evaluate(() => window.opened), "http://127.0.0.1:5173");
+    const openHere = () => previews.getByRole("button", { name: "Open", exact: true }).click();
+    const visited = () => page.evaluate(() => window.visited);
+    await page.evaluate(() => { window.browserFails = true; });
+    await openHere();
+    await page.getByRole("alert").getByText("The browser could not start.").waitFor();
+    await page.evaluate(() => { window.browserFails = false; });
+    await button("Start browser").click();
+    const address = page.getByLabel("Browser address");
+    await page.waitForFunction(() => document.querySelector('[aria-label="Browser address"]')?.value === "http://127.0.0.1:5173/");
+    assert.deepEqual(await visited(), ["blank http://127.0.0.1:5173"]);
+    await button("Close browser pane").click();
+    await openHere();
+    await address.waitFor();
+    await page.waitForTimeout(300);
+    assert.deepEqual(await visited(), ["blank http://127.0.0.1:5173"]);
+    await page.evaluate(() => { window.tabs[0].url = "https://example.com/"; });
+    await button("Close browser pane").click();
+    await openHere();
+    await page.waitForFunction(() => window.visited.length === 2);
+    assert.deepEqual((await visited())[1], "tab1 http://127.0.0.1:5173");
+    await button("Close browser pane").click();
+    await button("Browser").click();
+    await address.waitFor();
+    await page.waitForTimeout(300);
+    assert.equal((await visited()).length, 2);
+    await button("Close browser pane").click();
     await previews.getByRole("button", { name: "Stop" }).click();
     await previews.waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => window.preview), null);
     await button("Stop Review the signup breakdown").click();
     await pane.getByText("Review stopped").waitFor();
     await pane.getByText("src/report.ts").click();
-    await page.getByText("+changed src/report.ts", { exact: false }).waitFor();
+    await page.getByText("changed src/report.ts").waitFor();
     await page.evaluate(() => { window.stale = true; });
     await button("Refresh changes").click();
     await page.getByText("No local changes").waitFor();
@@ -174,7 +220,7 @@ const assert = require("node:assert/strict");
     await pane.getByText("Group signups by referral source").waitFor();
     assert(await pane.evaluate(p => p.scrollWidth === p.clientWidth && p.getBoundingClientRect().right <= innerWidth));
     assert.deepEqual(errors, []);
-    console.log("Passed shared-folder isolation, task and preview controls, CI, scoped diff, reload and narrow layout");
+    console.log("Passed shared-folder isolation, task and preview controls, a preview in the Browser pane, CI, scoped diff, reload and narrow layout");
   } finally {
     await browser?.close();
     await server.close();
