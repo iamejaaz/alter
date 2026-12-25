@@ -578,7 +578,6 @@ fn diff_lines(repo: &str, num: &str) -> Option<std::collections::HashMap<String,
 }
 
 pub fn base64_decode(input: &str) -> Option<Vec<u8>> {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = Vec::with_capacity(input.len() * 3 / 4);
     let mut buf = 0u32;
     let mut bits = 0u32;
@@ -586,7 +585,14 @@ pub fn base64_decode(input: &str) -> Option<Vec<u8>> {
         if c == b'=' || c == b'\n' || c == b'\r' {
             continue;
         }
-        let v = TABLE.iter().position(|&t| t == c)? as u32;
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        } as u32;
         buf = (buf << 6) | v;
         bits += 6;
         if bits >= 8 {

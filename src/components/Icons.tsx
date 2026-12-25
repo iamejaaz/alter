@@ -199,3 +199,10 @@ export const IconPencil = () => (
     <path d="m15 5 4 4M3 21l1-5L17 3a2.83 2.83 0 0 1 4 4L8 20Z" />
   </svg>
 );
+
+export const IconFork = () => (
+  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5" {...s}>
+    <circle cx="6" cy="5" r="2" /><circle cx="18" cy="5" r="2" /><circle cx="12" cy="19" r="2" />
+    <path d="M6 7v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7M12 12v5" />
+  </svg>
+);

@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { groupMessages, ToolSteps } from "../App";
-import { IS_MAC, type Conversation } from "../lib/store";
+import { groupMessages } from "../App";
+import { IS_MAC, storage, type Conversation } from "../lib/store";
 import FoldedText from "./FoldedText";
 import { IconArrowUp } from "./Icons";
 import Markdown from "./Markdown";
 import NavigationRail from "./NavigationRail";
+import ToolSteps from "./ToolSteps";
 
 const nothing = () => {};
 const draftsKey = "alter.drafts";
@@ -28,6 +29,7 @@ function lastItems(chat: Conversation) {
 export default function BootScreen({ chat }: { chat?: Conversation }) {
   const draftKey = chat?.id ?? `new:${localStorage.getItem("alter.activeProject") ?? ""}`;
   const [text, setText] = useState(() => loadDrafts()[draftKey] ?? "");
+  const [activity] = useState(() => storage.loadSettings().activity);
   const [waiting, setWaiting] = useState(false);
   const [items] = useState(() => chat ? lastItems(chat) : []);
   const scroll = useRef<HTMLDivElement>(null);
@@ -61,7 +63,7 @@ export default function BootScreen({ chat }: { chat?: Conversation }) {
         <div ref={scroll} className="flex-1 overflow-y-auto overflow-x-hidden">
           <div className="chat-flow mx-auto">
             {items.map((item) => item.kind === "tools"
-              ? <ToolSteps key={item.key} lines={item.lines} live={false} start={item.start} end={item.end} />
+              ? <ToolSteps key={item.key} steps={item.steps} live={false} view={activity} start={item.start} end={item.end} />
               : item.kind === "msg" && item.m.content && (item.m.role === "user" ? (
                 <div key={item.i} data-chat-message="user" className="flex justify-end pb-[1.375rem]">
                   <div className="chat-bubble max-w-[80%] whitespace-pre-wrap [overflow-wrap:anywhere]"><FoldedText text={item.m.content} /></div>

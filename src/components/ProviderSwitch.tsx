@@ -1,12 +1,8 @@
 import { useLayoutEffect, useRef } from "react";
 import { attachedText, localTurnContext, type UsageReading } from "../lib/api";
+import { localSession } from "../lib/forkChat";
 import { connectionLabel, isCodexUrl, isLocalAgentUrl, type Attachment, type Connection, type Conversation, type Message } from "../lib/store";
 import { ProviderLimits } from "./UsageDialog";
-
-export function localSession(chat: Conversation | undefined, codex: boolean, profile: boolean) {
-  if (!!(codex ? chat?.codexAlterProfile : chat?.claudeAlterProfile) !== profile) return null;
-  return (codex ? chat?.codexThreadId : chat?.claudeSessionId) ?? null;
-}
 
 export { attachedText };
 

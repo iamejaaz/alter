@@ -120,6 +120,8 @@
     },
     run_command: (a) => `$ ${a.command}\nok (harness)`,
     read_file: (a) => `contents of ${a.path} (harness)`,
+    save_attached_file: ({ id, name, last }) => last ? `/Users/example/attached-files/${id}/${name}` : null,
+    mention_files: ({ query }) => ["src/", "README.md", "src/api/", "src/api/login.ts", "src/lib/redirect.ts", "docs/My notes.md"].filter((path) => path.toLowerCase().includes(query.toLowerCase())),
     list_dir: () => ["README.md", "src", "package.json"],
     list_tree: () => "src/\n  App.tsx\n  main.tsx",
     search_files: () => "src/App.tsx:12: example match",

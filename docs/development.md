@@ -58,6 +58,7 @@ The agent browser is started only when a chat's MCP config includes it (`needs_b
 | Settings, connections, projects, routines, skills, memories | WebKit local storage, keys starting with `alter.` (`alter.settings`, ...). |
 | Working folder | Each chat's own `folder`. It is the cwd for its tools, Claude Code and Codex, and the header chip shows it. `alter.folder` is only the default for the next new chat, and follows the last chat opened. |
 | Bridge token, update log, installed version, tracked processes | `bridge.token`, `update.log`, `installed-commit`, `children.txt` in the same app data folder. `instance.lock` and `sweep.lock` sit there too. |
+| Files attached by path | `attached-files/<id>/` in the app data folder, one copy each. `delete_attachments` keeps a copy that was changed or has new files next to it. |
 | Agent browser profile and media | `browser-profile/` and `media/` in the app data folder. |
 
 The app data folder is shared by the dev build and the installed app. **WebKit local storage is not**: the dev build stores it under `~/Library/WebKit/alter`, the installed app under `~/Library/WebKit/com.ejaaz.alter`. Settings changed in one do not show in the other. Never change the bundle identifier `com.ejaaz.alter`; it would orphan every user's data.
@@ -135,6 +136,12 @@ Run `node scripts/ui-harness/bridge.cjs` with Playwright Chromium to replay a de
 Run `node scripts/ui-harness/reading.cjs` to measure the transcript at normal and enlarged text sizes. Check both Chromium and WebKit when changing sidebar or message sizing. The sidebar measures the border box so that adjusting its own padding does not trigger another resize notification.
 
 Run `node scripts/ui-harness/link-preview.cjs` to check the GitHub card on links in WebKit at 720 × 560: placement, one request per link, plain text, Escape, scroll and keyboard focus.
+
+Run `node scripts/ui-harness/composer.cjs` in WebKit to check the message box: recalling earlier prompts, `@` mentions, skills on Codex, long pastes, starting chats in the background and attaching files and folders. Set `ALTER_COMPOSER_SHOTS` to a folder for screenshots.
+
+Run `node scripts/ui-harness/activity.cjs` in WebKit to check what a chat shows about the agent's work: the output of a step, its size limit, the model's thinking, the work of agents and the activity setting. Set `ALTER_ACTIVITY_SHOTS` to a folder for screenshots.
+
+Run `node scripts/ui-harness/side-question.cjs` in WebKit to check side questions with `/btw` during a task, their read only modes, retry and reopening, and forks of a chat on Claude Code, Codex and API connections. Set `ALTER_SIDE_SHOTS` to a folder for screenshots.
 
 Run `node scripts/ui-harness/tables.cjs` to check scrolling during a streamed reply, keyboard navigation, return to latest and copying a table in WebKit and Chromium.
 

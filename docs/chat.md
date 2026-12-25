@@ -4,7 +4,7 @@ At the default text size the 40-pixel navigation rail and 272-pixel chat list us
 
 Open **Settings → Connections** to see whether Claude Code and Codex are installed and signed in. Select a provider to install it, locate a different executable or sign in. The status refreshes when you return to Alter. It reflects the local CLI login, which may differ from a desktop account.
 
-The model name opens connection, model, reasoning and context details. After a reply from Claude Code or Codex, the percentage beside the model name shows how full the context is. It changes color from 80%. The menu shows the tokens and, for Claude Code, **Cost**: what Claude Code says this chat would cost at API prices. With a Claude plan you do not pay that amount. A chat from an older version of Alter starts to count at its next reply. Subagents are included. Open it with Enter to focus the first selector, or click and use Tab to reach it. The **+** menu contains attachments and scheduling. Type `/` for commands or `@` for a Claude Code session.
+The model name opens connection, model, reasoning and context details. After a reply from Claude Code or Codex, the percentage beside the model name shows how full the context is. It changes color from 80%. The menu shows the tokens and, for Claude Code, **Cost**: what Claude Code says this chat would cost at API prices. With a Claude plan you do not pay that amount. A chat from an older version of Alter starts to count at its next reply. Subagents are included. Open it with Enter to focus the first selector, or click and use Tab to reach it. The **+** menu contains attachments and scheduling. Type `/` for commands or `@` for files, chats, projects and Claude Code sessions.
 
 Wide tables keep their horizontal position as a reply streams. Tab to a table and use the left and right arrow keys to scroll. Timings and percentages stay together while longer descriptions wrap. **Copy table** copies all rows and columns as tab-separated text for spreadsheets.
 
@@ -28,9 +28,22 @@ The composer grows as you type, up to 200 pixels. You can keep typing after a fi
 
 To continue an older conversation from the Claude Code or Codex app or terminal, open the command palette (Cmd K) and choose **Import Claude Code or Codex chats…**. The start screen shows the same choice while you have no chats. Pick one or more of the 200 newest conversations of each agent. Alter shows the last 200 messages of each, without tool activity, and your next message continues from a copy that keeps the whole session. Alter only reads the original, so you can still use it in its own app. A chat that is already in Alter is marked **In Alter**. If the folder of a conversation is gone, or you have no connection for its agent, the chat continues from its text only. Script runs, subagents and conversations that Codex has compressed (`.jsonl.zst`) are not listed.
 
-Unsent text is saved on this device and comes back after a reload or restart, including new chat drafts for each project. **New chat** started from a project chat brings along a draft that has no project yet, unless that project already has its own draft. If you were editing an earlier message, your original draft comes back. Files and quotes stay in memory only. Switch back to restore your text and files. If projects share a name, the project menu and **Move to project** show the folder too. Editing a project's folder updates a new chat started from its **+** button. Existing chats keep their own working folders.
+Press the up arrow in an empty message box to bring back your last message in this chat, and again for older ones. The down arrow goes back towards the empty box. Once you change the text or move the cursor, the arrows move the cursor as usual.
+
+In a new chat, press `⌘Enter` on Mac or `Ctrl+Enter` on Windows and Linux to start the task in the background. You stay on an empty new chat with the same project, folder and model, so you can start the next task at once. The started chats show in the chat list. In a chat that already has messages, these keys send as usual.
+
+Unsent text is saved on this device and comes back after a reload or restart, including new chat drafts for each project. **New chat** started from a project chat brings along a draft that has no project yet, unless that project already has its own draft. If you were editing an earlier message, your original draft comes back. Long pastes, copied files and attached folders come back too. Images, text files and quotes stay in memory only. Switch back to restore your text and files. If projects share a name, the project menu and **Move to project** show the folder too. Editing a project's folder updates a new chat started from its **+** button. Existing chats keep their own working folders.
 
 When you send a follow-up during a Claude or Codex run, Alter starts saving it immediately. If the window reloads before the agent confirms receipt, Alter checks the original run for confirmation and avoids sending the same instruction twice.
+
+## Mentions
+
+Type `@` at the start of a message or after a space, then part of a name. Use the arrow keys and Enter or Tab to pick, and Escape to close the list.
+
+- **Files** and folders come from the chat's folder. Alter puts the path in your message. In a Git project the list leaves out ignored files. In other folders it leaves out hidden files, `node_modules` and `target`. The list stops at 100,000 files.
+- **Chats** adds the title to your message and attaches the text of that chat, so any model can read it. A long chat is shortened to about 60,000 bytes and the attachment says **Part of this chat**. Tool output, hidden prompts and messages with Claude Code sessions stay out. Remove the attachment to send only the title.
+- **Projects** adds the path of the project folder.
+- **Claude Code sessions** show only when `@` is the first character. See [Handoff and sessions](#handoff-and-sessions).
 
 ## Text size and navigation
 
@@ -105,6 +118,25 @@ A new chat gets a short title from its first message. Claude Code chats use Haik
 
 After a reply that asks or offers something, Alter can suggest your next message in the empty message field. Press **Tab** to accept it. **Settings → General → Suggest the next message** has **Off**, **All except Codex** (the default) and **All chats**. Each suggestion is one short request on the chat's own connection.
 
+## Side questions
+
+Type `/btw` and a question to ask something about this chat without disturbing it. The answer appears in a card above the message box, also while a task runs. The task keeps running and its conversation does not change.
+
+- The answer knows the whole chat. Claude Code and Codex get a copy of the session as it is at that moment. Other connections get the messages.
+- A side question can only read. Claude Code can read and search files in the chat's folder. Codex can read the chat's folder, except on Windows and in the home folder. On an API connection it can also search the web in Auto, and has no tools in Ask first. In Chat only it uses no tools. It never asks for permission. It cannot open an attached file or folder that the agent reads by its path.
+- **Add to chat** puts the answer in the message box as a quote. Nothing is sent until you send it.
+- **Open** turns it into its own chat in the sidebar, where you can ask more. It stays read only.
+- **×** closes the card and stops an answer that is still being written. The question and answer stay under **Archived**. Deleting the main chat does the same.
+- If it fails, **Try again** asks once more with the messages of the chat.
+
+Each side question is a separate request and counts towards your usage.
+
+## Fork a chat
+
+Hover over an answer and select **Fork from here** to continue from that point in a new chat. It has the same folder, connection and model, and the original chat stays as it is. Both chats work on the same files, so a fork does not undo changes.
+
+A fork from the last answer keeps the full Claude Code or Codex session, as long as you send its first message before the original chat goes on. A fork from an earlier answer gets the text of the messages up to there, shortened when they are long.
+
 ## Interrupt and queue
 
 - **Send or Queue:** while a task runs, the message field shows both. **Send** gives the message to the agent now. **Queue** keeps it for after the task. **Enter** sends and **⌘ Enter** (Ctrl+Enter on Windows and Linux) queues. To swap them, choose **Settings → General → Messages during a task**. When the agent cannot take the message now, only **Queue** is shown. You can still send messages now while others are queued.
@@ -122,9 +154,12 @@ Claude Code can also start working by itself after its turn ended, for example w
 
 - The composer shows the current action, step count and elapsed time. It flags a minute without a visible update and distinguishes questions and approvals from active work.
 - Reloading the window reconnects to the same Claude Code or Codex run while Alter is open. When a long run has more events than Alter can replay, Alter keeps the saved steps and follow-ups and merges them with the recent events. Steps that happened while disconnected may still be missing if they were never saved and are too old to replay. Quitting the app ends the process. On restart, Alter can ask the provider to continue once if it recorded an interruption and the connection, model, folder and mode still match. It skips automatic recovery after Stop or a pending approval. If you see an unconfirmed reply, check the last steps before retrying.
-- The panel icon at the top right toggles **Work**. Sending or scheduling the first message keeps Work closed unless you opened it in the draft. Select a section heading to collapse or expand it. Alter remembers each section for this chat. Each chat remembers whether you closed it. Until you choose, Work opens by itself only on a wide window and only for a chat with tasks, pull requests, changed files or checkpoints. Select a command or agent for its latest step or result. Stop targets just that running task. Drag the left edge to resize. Use **×** beside a finished task to remove it, or **Clear** beside Completed, Failed or Stopped to clear that group. Running tasks and chat messages stay intact. Each chat keeps its latest task list across restarts until the next turn. Cleared results stay hidden. An interrupted job is marked stopped unless Alter reconnects to it.
+- The panel icon at the top right toggles **Work**. Sending or scheduling the first message keeps Work closed unless you opened it in the draft. Select a section heading to collapse or expand it. Alter remembers each section for this chat. Each chat remembers whether you closed it. Until you choose, Work opens by itself only on a wide window and only for a chat with tasks, pull requests, changed files or checkpoints. Select a command or agent for its latest step or result. An opened agent also lists what it did and said, newest last, up to 150 entries. Stop targets just that running task. Drag the left edge to resize. Use **×** beside a finished task to remove it, or **Clear** beside Completed, Failed or Stopped to clear that group. Running tasks and chat messages stay intact. Each chat keeps its latest task list across restarts until the next turn. Cleared results stay hidden. An interrupted job is marked stopped unless Alter reconnects to it.
 - The sidebar shows the current step and elapsed time as soon as a chat starts. Opening a chat from anywhere brings its row into view. Press F2 on a chat to rename it. Use arrow keys in the chat menu and Escape to close it.
 - Progress messages stay in the chat when the next command runs. Work groups agents by status. Select **Show steps** during a run or the step count after completion to inspect activity, oldest first. During a run the list opens at the newest step and follows new ones unless you scroll up. The live status at the end of the chat tracks the current action. While you read further up, the button that jumps to the end has a dot, and its label shows the current action. Preparing a tool call or receiving output can update that status without adding a step. The list remains available after completion. Select **Show earlier steps** at the top for another 50 entries.
+- A step with an arrow opens to show what the command or tool returned, or the changed lines of an edit. Alter keeps the start and end of a long output, up to about 6,000 characters. It saves the output with the chat, on this computer only, and drops the oldest once a chat holds about 120,000 characters. Output of Claude Code and Codex steps is not sent to another provider when you switch.
+- **Settings → General → Agent activity** sets how steps and thinking look in every chat: **Folded** (the default), **Always open** or **Answers only**. The live status and approval cards show in every setting.
+- **Thinking** above an answer opens the thinking text the model shares. In a longer task the thoughts sit between the steps and are not counted as steps. Alter asks Claude Code for readable summaries. Codex shares them when its own settings allow it, and API models when they send reasoning text. Some models share nothing. Thoughts stay in this chat. Alter never sends them to another model.
 - Steps from connectors read as `<connector>: <tool>`. Browser steps read as plain actions: open, click, type, screenshot, read the page.
 - When it finishes and you are not looking at that chat, the chat is marked unread, and if it ran for 20 seconds or more Alter sends a notification with how long it took. Click the notification to open the chat. Mute a chat from its row menu to stop the notification.
 
@@ -224,7 +259,7 @@ Skills live in Settings, under Customize. The command palette (Cmd K, Open skill
 - Type `/` after a space or newline to find a skill inside a draft. Selecting it puts the command first and keeps the draft as its arguments. Escape or a click outside closes the menu without changing your text. Shift+Enter or Option+Enter (Alt+Enter on Windows and Linux) adds a line break even while the menu is open.
 - A command with a typo or extra text stays in the box with a message. Send it again to send it as a normal message. On Claude Code, other commands go straight to the CLI.
 - Built-in commands keep their names. A saved or imported skill called Usage gets `/usage-skill`, leaving `/usage` available for the usage window. Settings shows the command beside the skill if it differs from the name. If two imported skills share a name, the second includes its folder name.
-- Claude Code's own skills in `~/.claude/skills` and `~/.claude/commands` also appear in the slash menu and pass through to the CLI unchanged. In Auto and Ask first, API chats offer the same skills in the slash menu and load them with `use_skill`. Skills and commands in the chat folder's own `.claude` appear in the slash menu for Claude Code only, and HTTP models are not told about them.
+- Claude Code's own skills in `~/.claude/skills` and `~/.claude/commands` also appear in the slash menu and pass through to the CLI unchanged. In Auto and Ask first, API and Codex chats offer the same skills in the slash menu. API models load them with `use_skill`. For Codex, Alter sends the path of the skill file with your request, and Codex reads it first. Skills and commands in the chat folder's own `.claude` appear in the slash menu for Claude Code only, and HTTP models are not told about them.
 - **Import skills** in Settings, Skills: from `~/.claude/skills` (copies, originals untouched) or from a SKILL.md file. A skill with the same name is not imported twice. An imported skill starts with a line naming its original folder, so its scripts still resolve. Keep that folder.
 - Alter ships nine skills and installs them into `~/.claude/skills` on start:
   - Kept up to date (refreshed whenever the bundled copy changes, so local edits are overwritten): `frappe-debugging`, `frappe-pr-review`, `frappe-support-diagnosis`, `plain-writing`.
@@ -315,7 +350,7 @@ The built-in [Alter Bridge](https://github.com/iamejaaz/alter-bridge) gives each
 ## Handoff and sessions
 
 - `/handoff <task>` starts a background chat that does the task and reports back into the current chat with a card. `/handoff-full` includes the recent conversation. If the task fails, select **Handoff failed** in the original chat to review the error and retry. The card updates when the retry or an automatic retry after a usage limit finishes.
-- `@` lists running Claude Code sessions on this computer. Picking one pairs the chat with it: what you type goes to that session and its replies land here. A pairing belongs to that one session. When it closes, pick a running session with `@` again. **Auto reply** lets this chat's model answer the session on its own, capped at 20 turns. Auto reply uses the chat’s selected connection in Chat only mode. Claude Code replies without tools. Codex can read only the chat's own folder, and its connectors, plugins, skills and memories are off for that reply. Its commands get only basic environment variables, such as `PATH` and `HOME`. A chat without a folder, or on the home folder, gives Codex no files. On Windows Codex replies without reading files. A Codex version that cannot apply this limit sends nothing and asks for an update. Local agents keep their existing session context, so enable it only for a session you trust. Unpairing stops pending replies from going to that session. Direct exchanges stay out of ordinary HTTP model requests and summaries.
+- `@` at the start of a message lists running Claude Code sessions on this computer. Picking one pairs the chat with it: what you type goes to that session and its replies land here. A pairing belongs to that one session. When it closes, pick a running session with `@` again. **Auto reply** lets this chat's model answer the session on its own, capped at 20 turns. Auto reply uses the chat’s selected connection in Chat only mode. Claude Code replies without tools. Codex can read only the chat's own folder, and its connectors, plugins, skills and memories are off for that reply. Its commands get only basic environment variables, such as `PATH` and `HOME`. A chat without a folder, or on the home folder, gives Codex no files. On Windows Codex replies without reading files. A Codex version that cannot apply this limit sends nothing and asks for an update. Local agents keep their existing session context, so enable it only for a session you trust. Unpairing stops pending replies from going to that session. Direct exchanges stay out of ordinary HTTP model requests and summaries.
 - On Windows, choose a session by its name, folder and process ID. Only native sessions with an available messaging pipe and authentication key appear. Messages support text only. **Sent** means Alter wrote to the pipe. **Delivered** or **Read** appears when the selected session confirms it. If that session closes or changes, choose it again with `@`.
 
 ## Agent browser
@@ -370,7 +405,15 @@ Alter reads up to 200,000 characters per text file and up to the first 50 pages 
 
 Choose **+** and **Attach images or files**, paste, or drag files from Finder or another app onto the chat. A dashed "Drop to attach" frame shows while you drag. The window setting `dragDropEnabled: false` in `src-tauri/tauri.conf.json` is what lets the page receive those drops; turning it back on breaks drag and drop.
 
-Images can be PNG, JPEG, WebP or GIF, and an SVG is attached as text. Images are saved to disk under the app data folder, PDFs and text files are read in. HTML and SVG the model produces open in the artifact side panel.
+A paste of 32,000 to 200,000 characters becomes a text file above the message box, so the box stays readable. Choose **Put in message** on it to have the text in the message instead. A longer paste goes into the message. So does any paste while you answer a question, write to a Claude Code session or use `/bridge` or `/routine`.
+
+Images can be PNG, JPEG, WebP or GIF, and an SVG is attached as text. Alter turns other photos, such as HEIC, and images over 8 MB into a JPEG of at most 2560 pixels on the long side. HEIC needs a system that can show it, which macOS can. Images are saved to disk under the app data folder, PDFs and text files are read in.
+
+Any other file works too, up to 2 GB: ZIP, Excel, Word, video, a PDF over 50 MB or without readable text, or a photo that cannot be turned into a JPEG. Alter copies it to `attached-files` in the app data folder and gives the agent the path of the copy. Your own file stays as it is. Deleting the chat deletes the copy, unless the copy was changed or other files were saved next to it.
+
+Choose **+** and **Attach a folder** to give the agent the path of another folder. Nothing is copied and the chat keeps its own working folder. A folder you drop or paste cannot be attached, because the window does not get its path.
+
+The agent opens these files and folders with its tools, under the same approval rules as any other path. They cannot be sent in **Chat only**. HTML and SVG the model produces open in the artifact side panel.
 
 ## Media in replies
 

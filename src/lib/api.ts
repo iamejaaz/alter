@@ -33,6 +33,10 @@ const chatIdentity = () => {
 };
 async function localContext(mode: string | null, room: string | undefined, role: "codex" | "claude") {
   if (mode === "chat" || mode === "reply") return { identity: ALTER_IDENTITY + " Answer from this conversation only. Do not use tools or inspect the workspace.", mcp: null };
+  if (mode === "side") return {
+    identity: ALTER_IDENTITY + " You are answering a side question. Read only and make no changes.",
+    mcp: null, permissionMode: role === "claude" ? "review-plan" : "reply",
+  };
   if (role === "codex" && mode === "plan") {
     return { identity: ALTER_IDENTITY + " Inspect relevant files read-only if needed. Return a plan and wait for approval. Do not make changes or take external actions.", mcp: null };
   }
@@ -74,7 +78,7 @@ const MEMORY_PROMPT = `
 
 When the user shares a lasting fact, preference, or instruction about themselves or how you should behave, append it at the very end of your reply on its own line wrapped exactly like: <memory>the fact, stated briefly</memory>. Only save genuinely lasting things, never small talk. Do not mention that you saved a memory.`;
 
-export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", skills: Skill[] = [], installed: { name: string; description: string }[] = [], frappeTools = false, tools = true): string {
+export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", skills: Skill[] = [], installed: { name: string; description: string }[] = [], frappeTools = false, tools = true, note = MODE_NOTES[mode]): string {
   let prompt = BASE_PROMPT + (tools ? TOOL_PROMPT : mode === "plan" ? "" : NO_TOOLS_PROMPT) + MEMORY_PROMPT;
   if (memories.length > 0) {
     const facts = memories.map((m) => `- ${m.text}`).join("\n");
@@ -95,7 +99,7 @@ export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", s
       "\n\nUse run_command for git, gh, bench, scripts and builds. Respect any approval decision. When only the user can supply a decision or fact, call ask_user with a short question and wait for the answer." +
       " For a task with three or more real steps, call update_plan first and update it as each step starts, finishes or becomes blocked. Keep going after each update. Work through independent steps sequentially when sub-agents are unavailable. A long task is supported here. Only offer [needs-claude-code] if a required capability is missing and you cannot proceed with the available tools." +
       " Continue the requested work until complete or blocked. After a failure, inspect the cause and try a different viable approach. A status question during an unfinished task calls for a brief, factual update and continued work unless the user asks to pause or changes the goal. If you cannot continue, explain the specific blocker, what you tried, and what would unblock it.";
-  return prompt + MODE_NOTES[mode];
+  return prompt + note;
 }
 
 export function extractMemories(text: string): { clean: string; found: string[] } {
@@ -244,7 +248,7 @@ export function transcriptOf(messages: Message[], limit = 60000, includeTools = 
   let room = includeTools ? Math.floor(limit / 3) - heading.length : 0;
   for (let i = visible.length - 1; i >= 0 && room > 0; i--) {
     const m = visible[i];
-    if (m.role !== "tool") continue;
+    if (m.role !== "tool" || m.thought) continue;
     const results = (m.toolResults ?? []).map((r) => {
       if (r.name === "use_skill") return "";
       if (r.name === "update_plan") return m.tool_calls?.find((t) => t.id === r.id)?.function.arguments.slice(0, 1200);
@@ -344,8 +348,10 @@ export const withoutTaskState = (messages: Message[]) =>
 const spoken = (m: Message) => (m.content ?? "") + attachedText((m.attachments ?? []).filter(a => a.comment !== undefined));
 
 export function attachedText(files: Attachment[]) {
-  return files.filter(a => a.kind === "text")
-    .map(a => `\n\n--- ${a.comment === undefined ? "Attached file:" : "Comment on"} ${a.name}${a.excerpt ? ` (${a.excerpt})` : ""} ---\n${a.text}`).join("");
+  return files.filter(a => a.kind !== "image").map(a => a.folder
+    ? `\n\n--- Attached folder: ${a.name} ---\nPath: ${a.path}`
+    : `\n\n--- ${a.comment === undefined ? "Attached file:" : "Comment on"} ${a.name}${a.excerpt ? ` (${a.excerpt})` : ""} ---\n${a.kind === "file"
+      ? `Path: ${a.path}\nThis is a copy for you to read. Open it with your tools and save any result somewhere else.` : a.text}`).join("");
 }
 
 export const tooLong = /context.?(?:length|window|size)|maximum context|(?:prompt|input|request) (?:is )?too long|input token count|exceeds? the (?:maximum|available|model)[^.]*(?:tokens|context)/i;
@@ -357,6 +363,22 @@ export function retryAfter(message: string) {
 
 export const clipText = (text: string, size: number) => text.length <= size ? text :
   `${text.slice(0, Math.floor(size * 0.4))}\n[${text.length - size} characters cut]\n${text.slice(-Math.floor(size * 0.6))}`;
+
+const stepOutput = (text: string) => clipText(clipText(text, 20000).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").replace(/\r\n?/g, "\n").trim(), 6000);
+
+const thoughtText = (text: string) => clipText(text.replace(/\*\*/g, "").trim(), 4000);
+
+const contentText = (content: unknown): string => typeof content === "string" ? content : Array.isArray(content)
+  ? content.map((c: { type?: string; text?: string }) => c.text ?? (c.type === "image" ? "[Image]" : "")).filter(Boolean).join("\n") : "";
+
+const editText = (name: string, input: Record<string, unknown>): string => {
+  if (name === "Write") return String(input.content ?? "");
+  if (name === "NotebookEdit") return String(input.new_source ?? "");
+  if (name !== "Edit" && name !== "MultiEdit") return "";
+  const marked = (mark: string, text: unknown) => text ? String(text).split("\n").map(line => mark + line) : [];
+  return (Array.isArray(input.edits) ? input.edits as Record<string, unknown>[] : [input])
+    .map(e => [...marked("- ", e.old_string), ...marked("+ ", e.new_string)].join("\n")).join("\n\n");
+};
 
 const clipResults = (m: Message): Message =>
   m.toolResults ? { ...m, toolResults: m.toolResults.map(r => ({ ...r, output: clipText(r.output, 6000) })) } : m;
@@ -414,7 +436,7 @@ export function searchChat(messages: Message[], query: string): string {
   const asked = messages.map(m => m.role).lastIndexOf("user");
   const lines = messages.flatMap((m, step) => {
     if (step === asked || m.summary || m.peer || m.sentTo || m.peerPrompt || m.hidden) return [];
-    const parts = m.role !== "tool" ? [[m.role, withQuote(m.quote, m.content)], ...(m.attachments ?? []).map(a => [`${m.role}, attached file ${a.name}`, a.text ?? ""])] : (m.toolResults ?? []).filter(r => !["search_chat", "use_skill", "update_plan"].includes(r.name))
+    const parts = m.role !== "tool" ? [[m.role, withQuote(m.quote, m.content)], ...(m.attachments ?? []).map(a => [`${m.role}, attached file ${a.name}`, a.text ?? a.path ?? ""])] : (m.toolResults ?? []).filter(r => !["search_chat", "use_skill", "update_plan"].includes(r.name))
       .map(r => [`${r.name} ${clipText(m.tool_calls?.find(t => t.id === r.id)?.function.arguments ?? "", 300)}`, r.output]);
     return parts.flatMap(([from, text]) => {
       const source = from.toLowerCase();
@@ -497,6 +519,7 @@ function readHttpTokens(usage: unknown): HttpTokens | undefined {
 export interface ChatResult {
   httpTokens?: HttpTokens;
   content: string;
+  thought?: string;
   streamed?: boolean;
   toolCalls: ToolCall[];
   finishReason?: string;
@@ -527,6 +550,7 @@ export async function streamChat(
     });
 
   let full = "";
+  let thought = "";
   let streamed = false;
   let httpTokens: HttpTokens | undefined;
   let finishReason: string | undefined;
@@ -563,6 +587,8 @@ export async function streamChat(
         full += piece;
         onDelta(full);
       }
+      const reasoning = delta.reasoning_content ?? delta.reasoning;
+      if (typeof reasoning === "string" && thought.length < 100_000) thought += reasoning;
       for (const [position, tc] of (delta.tool_calls ?? []).entries()) {
         const idx = tc.index ?? position;
         if (!Number.isSafeInteger(idx) || idx < 0 || idx > toolCalls.length) {
@@ -583,7 +609,7 @@ export async function streamChat(
 
   let effortRejected = false;
   const run = async (effort: string | undefined, usage: boolean) => {
-    failure = rawTail = "";
+    failure = rawTail = thought = "";
     httpTokens = undefined;
     complete = false;
     finishReason = undefined;
@@ -637,7 +663,7 @@ export async function streamChat(
     signal.removeEventListener("abort", onAbort);
   }
 
-  return { content: full, streamed, httpTokens, toolCalls: toolCalls.filter(Boolean), finishReason, rawTail, effortRejected };
+  return { content: full, thought: thoughtText(thought), streamed, httpTokens, toolCalls: toolCalls.filter(Boolean), finishReason, rawTail, effortRejected };
 }
 
 export interface CliStatus {
@@ -819,6 +845,13 @@ const codexChanges = (item: Record<string, unknown>): { path: string; kind: stri
     to: typeof c.kind === "string" ? undefined : c.kind?.move_path ?? undefined,
   }));
 
+const codexOutput = (item: Record<string, unknown>): string => {
+  if (item.type === "commandExecution") return (item.exitCode ? `Exit code ${item.exitCode}\n` : "") + String(item.aggregatedOutput ?? "");
+  if (item.type !== "mcpToolCall") return "";
+  const error = item.error as { message?: string } | null | undefined;
+  return error?.message ?? contentText((item.result as { content?: unknown } | null | undefined)?.content);
+};
+
 const codexLabel = (item: Record<string, unknown>, cwd: string | null): string | null => {
   const clip = (v: unknown, n = 60) => {
     const t = String(v ?? "").replace(/\s+/g, " ").trim();
@@ -985,7 +1018,9 @@ export async function codexChat(
   onReplay?: ReplayStage,
   onPr?: (text: string) => void,
   onFiles?: (paths: string[]) => void,
-  speed?: string
+  speed?: string,
+  onDetail?: (stepId: string, text: string, thought?: boolean) => void,
+  fork = false
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number }> {
   let streamed = "";
   let base = "";
@@ -1041,7 +1076,7 @@ export async function codexChat(
       const desc = prev?.desc ?? `Agent ${agents.size + 1}`;
       const prompt = typeof item.prompt === "string" ? item.prompt.replace(/\s+/g, " ").trim().slice(0, 120) : "";
       const step = (spawn || item.tool === "followupTask" ? prompt : "") || prev?.step || "Working";
-      agents.set(id, { id, desc, type: "Codex", status, step, summary: state?.message || (step !== "Working" ? step : undefined) });
+      agents.set(id, { ...prev, id, desc, type: "Codex", status, step, summary: state?.message || (step !== "Working" ? step : undefined) });
       if (status !== prev?.status) activity(`${desc} ${status === "running" ? "started" : status}`);
     }
     if (agents.size) onAgents?.([...agents.values()]);
@@ -1130,7 +1165,15 @@ export async function codexChat(
         else reply({ id: ev.id, error: { code: -32601, message: "No one is available to approve this." } });
         return;
       }
-      if (thread && p.threadId && p.threadId !== thread && ev.method !== "serverRequest/resolved") return;
+      if (thread && p.threadId && p.threadId !== thread && ev.method !== "serverRequest/resolved") {
+        const worker = agents.get(String(p.threadId));
+        const item = p.item as Record<string, unknown> | undefined;
+        if (!worker || !item || ev.method !== "item/completed") return;
+        if (item.type === "agentMessage") addToLog(worker, String(item.text ?? ""), true);
+        else (codexLabel(item, cwd) ?? "").split("\n").forEach(label => addToLog(worker, label && (item.status === "failed" || item.exitCode ? "Failed · " : "") + label));
+        onAgents?.([...agents.values()].map(x => ({ ...x })));
+        return;
+      }
       switch (ev.method) {
         case "error":
           if (p.willRetry === true) onProgress?.("Codex is reconnecting");
@@ -1193,6 +1236,11 @@ export async function codexChat(
             onProgress?.(ev.method === "item/started" ? "Compacting context" : "Thinking");
             return;
           }
+          if (item.type === "reasoning") {
+            const text = [item.summary, item.content].map(part => Array.isArray(part) ? part.filter(t => typeof t === "string").join("\n\n") : "").find(Boolean);
+            if (ev.method === "item/completed" && text) onDetail?.(id, thoughtText(text), true);
+            return;
+          }
           if (item.type === "collabAgentToolCall") return collaboration(item);
           if (id) items.set(id, item);
           if (item.type === "agentMessage") {
@@ -1207,6 +1255,7 @@ export async function codexChat(
           }
           const failed = ev.method === "item/completed" && (item.status === "failed" || (typeof item.exitCode === "number" && item.exitCode !== 0));
           if (failed && item.status !== "declined") failureLabels.get(id)?.();
+          if (ev.method === "item/completed" && item.type !== "fileChange") onDetail?.(id + "/0", stepOutput(codexOutput(item)));
           const atStart = item.type === "commandExecution" || item.type === "mcpToolCall" || item.type === "webSearch";
           if (atStart !== (ev.method === "item/started")) return;
           if (item.status === "declined") return;
@@ -1217,6 +1266,7 @@ export async function codexChat(
           const markFailed = activity(label, id);
           if (failed) markFailed();
           else if (id) failureLabels.set(id, markFailed);
+          if (item.type === "fileChange") codexChanges(item).forEach((change, i) => onDetail?.(id + "/" + i, stepOutput(change.diff)));
           return;
         }
       }
@@ -1231,7 +1281,7 @@ export async function codexChat(
     const context = reattach ? {} : await localContext(permissionMode, room, "codex");
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
-    await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, speed: speed ?? null, permissionMode, alterProfile, ...context }, channel, reattach, stage => {
+    await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, speed: speed ?? null, permissionMode, alterProfile, fork, ...context }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);
     });
@@ -1246,7 +1296,13 @@ export async function codexChat(
   return { content: streamed, threadId: thread, tokens, capacity, interrupted };
 }
 
+export interface AgentStep {
+  text: string;
+  said?: boolean;
+}
+
 export interface AgentRun {
+  log?: AgentStep[];
   instructions?: string[];
   backgroundTask?: boolean;
   id: string;
@@ -1256,6 +1312,15 @@ export interface AgentRun {
   step?: string;
   tools?: number;
   summary?: string;
+}
+
+function addToLog(run: AgentRun, text: string, said = false) {
+  const clean = said ? text.trim() : text.replace(/\s+/g, " ").trim();
+  if (!clean) return;
+  const log = [...(run.log ?? []), { text: clipText(clean, said ? 1500 : 200), ...(said ? { said } : {}) }].slice(-150);
+  let size = log.reduce((n, step) => n + step.text.length, 0);
+  while (size > 16_000) size -= log.shift()!.text.length;
+  run.log = log;
 }
 
 export const limitNotice = /^You['’]ve hit your (?:5-hour|weekly|session|usage) limit[ \t]*[·•-][ \t]*resets?[ \t]+[^\r\n]+$/i;
@@ -1402,7 +1467,9 @@ export async function claudeCodeChat(
   onUntrusted?: () => void,
   wake = false,
   speed?: string,
-  unattended = false
+  unattended = false,
+  onDetail?: (stepId: string, text: string, thought?: boolean) => void,
+  fork = false
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string }> {
   let streamed = ""; // text of the current segment (reset at each tool boundary)
   let result = ""; // authoritative final answer from the result event
@@ -1417,6 +1484,9 @@ export async function claudeCodeChat(
   // `gh pr create` counts, so reviewing twenty PRs never fills the bar.
   const prCommands = new Map<string, string>();
   const edits = new Map<string, string>();
+  const changed = new Map<string, string>();
+  let messageId = "";
+  let thinking = "";
   const trackEdit = (id: string | undefined, name: string, input: Record<string, unknown>) => {
     if (id && ["Write", "Edit", "MultiEdit", "NotebookEdit"].includes(name)) {
       const path = input.file_path ?? input.notebook_path;
@@ -1433,6 +1503,7 @@ export async function claudeCodeChat(
   const smoother = makeSmoother(onDelta);
   const foreground = new Map<string, { parent: string; step: string }>();
   const agents = new Map<string, AgentRun>();
+  const agentCalls = new Map<string, string>();
 
   const channel = new Channel<string>();
   channel.onmessage = (line: string) => {
@@ -1545,6 +1616,7 @@ export async function claudeCodeChat(
         const a: AgentRun = agents.get(ev.task_id) ?? { id: String(ev.task_id), desc: "", type: "", status: "running" };
         if (ev.subtype === "task_started") {
           a.status = "running";
+          if (ev.tool_use_id) agentCalls.set(ev.tool_use_id, String(ev.task_id));
           a.desc = String(ev.description ?? a.desc);
           a.type = String(ev.subagent_type ?? "");
           a.backgroundTask = !a.type && ev.task_type !== "local_agent";
@@ -1574,7 +1646,17 @@ export async function claudeCodeChat(
         }
         return;
       }
-      if (ev.parent_tool_use_id) return;
+      if (ev.parent_tool_use_id) {
+        const agent = agents.get(agentCalls.get(ev.parent_tool_use_id) ?? "");
+        if (!agent || ev.type !== "assistant" || !Array.isArray(ev.message?.content)) return;
+        const before = agent.log;
+        for (const part of ev.message.content) {
+          if (part?.type === "text") addToLog(agent, String(part.text ?? ""), true);
+          if (part?.type === "tool_use") addToLog(agent, toolLabel(String(part.name), part.input ?? {}, cwd));
+        }
+        if (agent.log !== before) onAgents?.([...agents.values()].map(x => ({ ...x })));
+        return;
+      }
       if (ev.type === "user" && ev.isReplay && turnError) {
         if (streamed.trim().endsWith(turnError)) {
           streamed = streamed.trim().slice(0, -turnError.length).trim();
@@ -1605,7 +1687,9 @@ export async function claudeCodeChat(
         return;
       }
 
+      if (ev.type === "stream_event" && ev.event?.type === "message_start") messageId = String(ev.event.message?.id ?? "");
       if (ev.type === "stream_event" && ev.event?.type === "content_block_start") {
+        thinking = "";
         const cb = ev.event.content_block;
         if (cb?.type === "tool_use" && cb.name) {
           // A tool call is starting — collect its streamed input, emit the step at stop.
@@ -1626,8 +1710,15 @@ export async function claudeCodeChat(
           pending.input += d.partial_json ?? "";
           if (d.partial_json) onProgress?.(pending.name === "Bash" ? "Preparing command" : `Preparing ${pending.name}`);
         } else if (d?.type === "thinking_delta" && d.thinking) {
+          thinking += d.thinking;
           onProgress?.("Thinking");
         }
+        return;
+      }
+
+      if (ev.type === "stream_event" && ev.event?.type === "content_block_stop" && thinking) {
+        onDetail?.(`${messageId}/${ev.event.index}`, thoughtText(thinking), true);
+        thinking = "";
         return;
       }
 
@@ -1641,6 +1732,8 @@ export async function claudeCodeChat(
           /* partial/empty input */
         }
         trackEdit(pending.id, pending.name, parsed);
+        const edited = stepOutput(editText(pending.name, parsed));
+        if (pending.id && edited) changed.set(pending.id, edited);
         const label = toolLabel(pending.name, parsed, cwd);
         if (pending.id && /\bgh\b.*\bpr\b/.test(String(parsed.command))) prCommands.set(pending.id, String(parsed.command));
         const markFailed = onActivity(label, pending.id, pending.name === "Bash" && typeof parsed.description === "string" ? parsed.description : undefined);
@@ -1662,18 +1755,15 @@ export async function claudeCodeChat(
           const markFailed = failureLabels.get(item.tool_use_id);
           failureLabels.delete(item.tool_use_id);
           if (item.is_error === true) markFailed?.();
+          const text = contentText(item.content);
+          onDetail?.(item.tool_use_id, (!item.is_error && changed.get(item.tool_use_id)) || stepOutput(text));
+          changed.delete(item.tool_use_id);
           const path = edits.get(item.tool_use_id);
           edits.delete(item.tool_use_id);
           if (path && !item.is_error) onFiles?.([path]);
           const command = prCommands.get(item.tool_use_id);
           prCommands.delete(item.tool_use_id);
           if (!command || item.is_error) continue;
-          const text =
-            typeof item.content === "string"
-              ? item.content
-              : Array.isArray(item.content)
-                ? item.content.map((c: { text?: string }) => c.text ?? "").join("\n")
-                : "";
           onPr?.(command + "\n" + text);
         }
       }
@@ -1749,7 +1839,7 @@ export async function claudeCodeChat(
     if (signal.aborted && !wake) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
     if (signal.aborted) onAbort();
-    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, speed: speed ?? null, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey, unattended }, channel, reattach, stage => {
+    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, speed: speed ?? null, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey, ...(wake ? {} : { unattended, fork }) }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);
     });

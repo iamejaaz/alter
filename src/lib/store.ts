@@ -8,11 +8,14 @@ export interface ToolCall {
 
 export interface Attachment {
   id: string;
-  kind: "image" | "text";
+  kind: "image" | "text" | "file";
   name: string;
   dataUrl?: string;
   text?: string;
   stored?: boolean;
+  pasted?: boolean;
+  path?: string;
+  folder?: boolean;
   excerpt?: string;
   comment?: string;
 }
@@ -22,6 +25,8 @@ export interface Message {
   limitMessage?: string;
   followUpId?: string;
   localStepId?: string;
+  output?: string;
+  thought?: boolean;
   createdAt?: number;
   localReply?: "codex" | "claude";
   localUsage?: { session: string; model: string; used: number; capacity: number };
@@ -82,6 +87,9 @@ export interface Conversation {
   snoozedUntil?: number;
   archived?: boolean;
   cost?: import("./context").ChatCost;
+  side?: { of: string; closed?: boolean };
+  fork?: import("./forkChat").Fork;
+  forkedFrom?: string;
   lastTokens?: number; // context tokens reported on the last turn
   httpUsage?: { connectionId: string; model: string; tokens: import("./api").HttpTokens; readAt: number };
   projectId?: string | null;
@@ -212,6 +220,7 @@ export interface Settings {
   frappeApiSecret?: string;
   agentWorkdir?: string; // where browser-triggered agents run (e.g. your bench folder)
   agentBrowser?: boolean;
+  activity?: "open" | "hidden";
   userBrowser?: boolean;
   notificationSound?: boolean;
   connectors?: Connector[];
@@ -674,11 +683,11 @@ export const slugify = (s: string) =>
     .replace(/^-|-$/g, "");
 
 export const builtInCommands = new Set([
-  "new", "clear", "delete", "bridge", "handoff", "handoff-full", "usage", "compact", "auto", "edits",
+  "new", "clear", "delete", "bridge", "btw", "handoff", "handoff-full", "usage", "compact", "auto", "edits",
   "ask", "plan", "chat", "folder", "attach", "routine", "routines", "settings",
 ]);
 
-export const taskCommands = new Set(["bridge", "handoff", "handoff-full", "routine"]);
+export const taskCommands = new Set(["bridge", "btw", "handoff", "handoff-full", "routine"]);
 
 export function nearCommand(name: string) {
   return [...builtInCommands].find((c) => {

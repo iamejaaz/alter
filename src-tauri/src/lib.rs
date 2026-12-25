@@ -404,6 +404,8 @@ mod agent_browser;
 mod browser_link;
 mod tab_control;
 mod task_state;
+mod mentions;
+mod attached_files;
 mod browser_pane;
 mod pane_link;
 mod html_preview;
@@ -752,6 +754,7 @@ fn only_a_turn_claude_starts_wakes_an_idle_chat() {
         (r#"{"type":"command_lifecycle","state":"completed"}"#, false),
         (r#"{"type":"command_lifecycle","state":"started","wakeup_source":"schedule_wakeup"}"#, false),
         (r#"{"type":"control_response","response":{"request_id":"alter-status"}}"#, false),
+        (r#"{"type":"control_response","response":{"request_id":"alter-thinking"}}"#, false),
         (r#"{"type":"control_request","request":{"subtype":"hook_callback"}}"#, false),
         (r#"{"type":"system","subtype":"hook_started"}"#, false),
         (r#"{"type":"system","subtype":"task_notification","task_id":"a"}"#, false),
@@ -2400,11 +2403,12 @@ async fn codex_chat<R: tauri::Runtime>(
     identity: Option<String>,
     mcp: Option<serde_json::Value>,
     alter_profile: Option<bool>,
+    fork: Option<bool>,
     on_chunk: tauri::ipc::Channel<String>,
 ) -> Result<bool, String> {
     let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "codex", alter_profile.unwrap_or(false), on_chunk)?;
     let on_chunk = run.clone();
-    run.execute(run_codex(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, alter_profile, on_chunk)).await
+    run.execute(run_codex(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, alter_profile, fork.unwrap_or(false), on_chunk)).await
 }
 
 async fn run_codex<R: tauri::Runtime>(
@@ -2422,6 +2426,7 @@ async fn run_codex<R: tauri::Runtime>(
     identity: Option<String>,
     mcp: Option<serde_json::Value>,
     alter_profile: Option<bool>,
+    fork: bool,
     on_chunk: std::sync::Arc<local_runs::Run>,
 ) -> Result<bool, String> {
     let _awake = awake::job();
@@ -2494,7 +2499,7 @@ async fn run_codex<R: tauri::Runtime>(
     let key = format!("{:?}", (&dir, policy, sandbox, &model, effort, &identity, &mcp, alter_profile, &token, setup, signins));
     let slot = procs.slot(&conv_id).await;
     let mut guard = slot.lock().await;
-    let reuse = guard.as_mut().is_some_and(|p| {
+    let reuse = !fork && guard.as_mut().is_some_and(|p| {
         matches!(p.child.try_wait(), Ok(None))
             && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
             && p.codex.as_ref().is_some_and(|codex| codex.key == key && !codex.continued_elsewhere())
@@ -2582,7 +2587,7 @@ async fn run_codex<R: tauri::Runtime>(
             let opened = if let Some(sid) = session_id.as_deref().filter(|s| !s.is_empty()) {
                 let copy = sid.strip_prefix(COPY_SESSION);
                 thread["threadId"] = serde_json::Value::String(copy.unwrap_or(sid).to_string());
-                let method = if copy.is_some() { "thread/fork" } else { "thread/resume" };
+                let method = if fork || copy.is_some() { "thread/fork" } else { "thread/resume" };
                 codex_send(&mut stdin, serde_json::json!({ "id": 2, "method": method, "params": thread })).await?;
                 codex_result(&mut lines, 2, &stop).await
                     .map_err(|e| format!("Could not resume this Codex chat. Retry, or use /compact to start from a summary. {e}"))?
@@ -2591,7 +2596,7 @@ async fn run_codex<R: tauri::Runtime>(
                 codex_result(&mut lines, 3, &stop).await?
             };
             if auto_reply && opened["activePermissionProfile"]["id"] != CODEX_REPLY_PROFILE {
-                return Err("The installed Codex cannot limit an auto reply to the chat's folder. Update Codex to use auto reply.".into());
+                return Err("The installed Codex cannot limit this reply to the chat's folder. Update Codex and try again.".into());
             }
             codex.history = opened["thread"]["path"].as_str().map(Into::into);
             opened["thread"]["id"].as_str().ok_or("Codex didn't open a session.")?.to_string()
@@ -3787,12 +3792,15 @@ async fn claude_code<R: tauri::Runtime>(
     api_key: Option<String>,
     alter_profile: Option<bool>,
     unattended: Option<bool>,
+    fork: Option<bool>,
     on_chunk: tauri::ipc::Channel<String>,
 ) -> Result<bool, String> {
     let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "claude", alter_profile.unwrap_or(false), on_chunk)?;
     let on_chunk = run.clone();
-    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or(false), unattended.unwrap_or(false), on_chunk)).await
+    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or(false), unattended.unwrap_or(false), fork.unwrap_or(false), on_chunk)).await
 }
+
+const CLAUDE_THINKING: &str = r#"{"type":"control_request","request_id":"alter-thinking","request":{"subtype":"set_max_thinking_tokens","max_thinking_tokens":null,"thinking_display":"summarized"}}"#;
 
 async fn run_claude<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -3811,6 +3819,7 @@ async fn run_claude<R: tauri::Runtime>(
     api_key: Option<String>,
     alter_profile: bool,
     unattended: bool,
+    fork: bool,
     on_chunk: std::sync::Arc<local_runs::Run>,
 ) -> Result<bool, String> {
     let _awake = awake::job();
@@ -3863,7 +3872,7 @@ async fn run_claude<R: tauri::Runtime>(
     let reuse = match guard.as_mut() {
         Some(p) => {
             let alive = matches!(p.child.try_wait(), Ok(None));
-            alive && (prompt != "/compact" || !p.woke()) && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
+            !fork && alive && (prompt != "/compact" || !p.woke()) && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
                 && p.model == model && p.cwd == cwd && p.effort == effort && p.fast == fast && p.perm == perm && p.mcp == mcp_key && p.api_key == api_key && p.alter_profile == alter_profile
                 && p.signins == signins
                 && !(p.untrusted && trusted_now(&cwd))
@@ -3919,6 +3928,7 @@ async fn run_claude<R: tauri::Runtime>(
         } else if let Some(path) = agent_browser::claude_config(&mcp) {
             cmd.arg("--mcp-config").arg(path);
         }
+        cmd.env("CLAUDE_CODE_FORWARD_SUBAGENT_TEXT", "1");
         if !api_key.is_empty() {
             cmd.env("ANTHROPIC_API_KEY", &api_key);
         }
@@ -3934,6 +3944,9 @@ async fn run_claude<R: tauri::Runtime>(
         // Resume prior context when respawning (model switch / returning to a chat).
         if let Some(sid) = session_id.as_ref().filter(|s| !s.is_empty()) {
             cmd.args(resume_args(sid));
+            if fork && !sid.starts_with(COPY_SESSION) {
+                cmd.arg("--fork-session");
+            }
         }
         if !cwd.is_empty() {
             cmd.current_dir(&cwd);
@@ -3964,7 +3977,7 @@ async fn run_claude<R: tauri::Runtime>(
         *guard = Some(ClaudeProc {
             pid: child.id(),
             _previews: previews::Root::new(&conv_id, child.id(), &cwd),
-            session_id: session_id.clone(),
+            session_id: session_id.clone().filter(|_| !fork),
             model: model.clone(),
             cwd: cwd.clone(),
             effort: effort.clone(),
@@ -4008,7 +4021,7 @@ async fn run_claude<R: tauri::Runtime>(
         .to_string();
         msg.push('\n');
         if !reuse && !perm.starts_with("review-") {
-            msg.insert_str(0, &format!("{}\n", task_state::claude_hooks()));
+            msg.insert_str(0, &format!("{}\n{CLAUDE_THINKING}\n", task_state::claude_hooks()));
         }
         if stop.stopped() {
             close_claude(&mut guard).await;
@@ -4492,6 +4505,7 @@ struct SkillEntry {
     name: String,
     description: String,
     project: bool,
+    file: String,
 }
 
 fn read_frontmatter(path: &std::path::Path) -> (Option<String>, String) {
@@ -4619,9 +4633,9 @@ fn list_claude_skills(cwd: Option<String>) -> Vec<SkillEntry> {
     }
     let mut out: Vec<SkillEntry> = Vec::new();
     for (root, project) in roots {
-        for (name, description, _) in claude_skill_files(&root) {
+        for (name, description, file) in claude_skill_files(&root) {
             if !out.iter().any(|s| s.name == name) {
-                out.push(SkillEntry { name, description, project });
+                out.push(SkillEntry { name, description, project, file: file.display().to_string() });
             }
         }
     }
@@ -4654,6 +4668,7 @@ fn delete_attachments(app: tauri::AppHandle, ids: Vec<String>) -> Result<(), Str
         if let Ok(p) = attachment_path(&app, &id) {
             let _ = std::fs::remove_file(p);
         }
+        attached_files::delete(&app, &id);
     }
     Ok(())
 }
@@ -5677,6 +5692,7 @@ pub fn run() {
             local_cli::codex_check,
             save_attachment,
             load_attachment,
+            attached_files::save_attached_file,
             list_claude_skills,
             trust_folder,
             claude_models,
@@ -5689,6 +5705,7 @@ pub fn run() {
             edit_targets,
             list_tree,
             search_files,
+            mentions::mention_files,
             which_command,
             run_command,
             fetch_url,

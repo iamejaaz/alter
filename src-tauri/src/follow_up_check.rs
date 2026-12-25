@@ -77,9 +77,9 @@ impl Chat {
         note(&self.log, json!({ "turn": run }));
         let effort = Some("low".to_string());
         let result = if self.codex {
-            codex_chat(app, prompt, folder, chat, run_id, session, model, effort, None, Some("auto".into()), None, None, None, None, channel).await
+            codex_chat(app, prompt, folder, chat, run_id, session, model, effort, None, Some("auto".into()), None, None, None, None, None, channel).await
         } else {
-            claude_code(app, prompt, folder, chat, run_id, session, model, effort, None, Some("bypassPermissions".into()), None, None, None, None, None, None, channel).await
+            claude_code(app, prompt, folder, chat, run_id, session, model, effort, None, Some("bypassPermissions".into()), None, None, None, None, None, None, None, channel).await
         };
         let error = result.err().or(failure.lock().unwrap().take());
         note(&self.log, json!({ "ended": run, "error": error, "session": *self.session.lock().unwrap() }));
