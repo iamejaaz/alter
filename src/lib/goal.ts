@@ -23,7 +23,7 @@ export function parseGoal(typed: string): GoalCommand | undefined {
 
 export function goalOf(chat: Conversation | undefined, codex: boolean) {
   const goal = chat?.goal;
-  return goal && (!goal.session || goal.session === (codex ? chat.codexThreadId : chat.claudeSessionId)) ? goal : undefined;
+  return goal && !!goal.codex === codex && (!goal.session || goal.session === (codex ? chat.codexThreadId : chat.claudeSessionId)) ? goal : undefined;
 }
 
 export const goalRunning = (chat: Conversation) => !!chat.activeRun && (!!chat.activeRun.goal || !chat.goal?.codex);

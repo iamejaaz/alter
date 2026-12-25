@@ -33,7 +33,7 @@ export function forkAt(chat: Conversation, index: number, id: string): Conversat
     id, title: `${chat.title} (fork)`, titled: true, createdAt: Date.now(), messages: chat.messages.slice(0, index + 1).map(m => m.undo ? { ...m, undo: undefined } : m),
     connectionId: chat.connectionId, model: chat.model, effort: chat.effort, speed: chat.speed, mode: chat.mode,
     projectId: chat.projectId, folder: chat.folder, worktree: chat.worktree,
-    goal: whole && chat.claudeSessionId && chat.goal?.status === "open" ? { ...chat.goal, session: undefined } : undefined,
+    goal: whole && chat.claudeSessionId && chat.goal?.status === "open" && !chat.goal.codex ? { ...chat.goal, session: undefined } : undefined,
     forkedFrom: chat.id, fork: whole ? { ...session(chat), from: chat.id, count: chat.messages.length } : undefined,
   };
 }
