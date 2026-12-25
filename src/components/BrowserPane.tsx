@@ -134,7 +134,11 @@ export default function BrowserPane({ onClose }: { onClose: () => void }) {
       } catch (e) {
         if (closed || pending) return;
         const msg = String(e);
-        if (msg.includes("not_running")) setState("off");
+        if (msg.includes("not_running")) {
+          setShot(null);
+          setAddress("");
+          setState("off");
+        }
         else if (msg.includes("no_open_tab")) {
           selected.current = null;
           setShot(null);
