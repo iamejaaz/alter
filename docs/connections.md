@@ -40,6 +40,16 @@ You can add as many accounts as you need. When the first Alter profile is in use
 
 Switching profiles in a chat starts a new provider session and sends earlier chat context to the selected account. Start a new chat if you want to keep those conversations separate. Each profile has its own usage readings. Terminal sign-in fallback and the browser extension are available only for the shared profiles.
 
+## Environment settings for one connection
+
+Open a Claude Code or Codex connection and expand **Environment settings** to give it its own variables, one `KEY=value` per line. Examples are a proxy, a longer timeout, or a router for Claude Code with `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`. They apply to every run Alter starts for that connection, also routines, titles and the sign-in check. The next message in an open chat uses the new values.
+
+- The values go into the credential store of your computer unless you turn that off for the connection. If the store is locked, the message stops with an explanation. It never runs without your settings, because that could use another account or server.
+- `ANTHROPIC_BASE_URL` needs a token of its own on a connection with a Claude sign-in. Otherwise Claude Code would send your sign-in to that address.
+- Alter sets `PATH`, `HOME`, `USERPROFILE`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and names that start with `GIT_`, `DYLD_` or `LD_` itself, so it refuses them.
+- The browser extension does not use these settings. Versions 0.2.84 and older ignore them.
+- **Switch account** keeps them. Remove a token there if you want the new account to be used.
+
 ## 1. OpenAI compatible endpoint
 
 **Custom API → Other** uses OpenAI Chat Completions. For example, entering `https://api.example.com/v1` previews `https://api.example.com/v1/chat/completions`. If you paste the full request URL, select the suggested base URL to remove the suffix. The preview and suggestion omit embedded credentials, query parameters and fragments. Put the key in **API key**. OpenAI Responses and Anthropic Messages require different protocols. Ask your provider for a Chat Completions endpoint if it offers one.

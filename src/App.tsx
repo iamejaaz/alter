@@ -16,6 +16,7 @@ import RunningSend from "./components/RunningSend";
 import CompactHint from "./components/CompactHint";
 import FolderGone from "./components/FolderGone";
 import { baseName, chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
+import { agentEnvs } from "./lib/agentEnv";
 import { setChatProject, setConnectorLimits } from "./lib/connectorScope";
 import NavigationRail from "./components/NavigationRail";
 import { sizeShortcut, subscribeSize } from "./lib/textSize";
@@ -1281,6 +1282,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     void invoke("bridge_set_skills", { skills: skills.filter(s => !s.off) }).catch(() => {});
   }, [skills]);
+  useEffect(() => {
+    void invoke("set_agent_env", { setups: agentEnvs(settings.connections) }).catch(() => {});
+  }, [settings.connections]);
   useEffect(() => {
     void invoke("set_skills_off", { names: settings.skillsOff ?? [] }).catch(() => {});
   }, [settings.skillsOff]);

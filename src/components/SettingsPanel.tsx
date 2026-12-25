@@ -17,7 +17,9 @@ import SelectField from "./SelectField";
 import RoutinesPage from "./RoutinesPage";
 import ConnectorsPage from "./ConnectorsPage";
 import MoveKeys from "./MoveKeys";
-import { dropKey, isSystemKey } from "../lib/systemKeys";
+import AgentEnv from "./AgentEnv";
+import { agentEnvs, EnvForm, envForm, envHolders, envProblem, hasOwnKey, savedEnv } from "../lib/agentEnv";
+import { dropKey, dropUnused, isSystemKey } from "../lib/systemKeys";
 import PluginsPage from "./PluginsPage";
 import MemoryImport from "./MemoryImport";
 import ChatSettings from "./ChatSettings";
@@ -353,7 +355,7 @@ function serverOrigin(value: string) {
   try { return new URL(value).origin; } catch { return ""; }
 }
 
-export type ConnectionForm = Connection & { systemKey?: boolean; isNew: boolean; claudeApi: boolean; local: boolean };
+export type ConnectionForm = Connection & { envForm: EnvForm; systemKey?: boolean; isNew: boolean; claudeApi: boolean; local: boolean };
 
 interface Props {
   installedSkills?: { name: string }[];
@@ -858,7 +860,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
     setTestResult(null);
   };
   const openForm = (f: Connection & { systemKey?: boolean }, isNew: boolean) => {
-    editConnection({ ...f, isNew, systemKey: isSystemKey(f.apiKey) || (f.systemKey ?? isNew), local: isLocalAgentUrl(f.baseUrl), claudeApi: !f.alterProfile && isClaudeCodeUrl(f.baseUrl) && (!!f.apiKey || f.name === "Claude Code (API)") }, false);
+    editConnection({ ...f, envForm: envForm(f.env), isNew, systemKey: isSystemKey(f.apiKey) || (f.systemKey ?? isNew), local: isLocalAgentUrl(f.baseUrl), claudeApi: !f.alterProfile && isClaudeCodeUrl(f.baseUrl) && (!!f.apiKey || f.name === "Claude Code (API)") }, false);
   };
   const addConnection = () => openForm({ id: newId(), name: "", baseUrl: "", apiKey: "", model: "" }, true);
   const discardKey = async (reference: string) => {
@@ -873,6 +875,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
       setKeyError("Could not save settings. Your previous connections are unchanged.");
       return false;
     }
+    void invoke("set_agent_env", { setups: agentEnvs(next.connections) }).catch(() => {});
     setDraft(next);
     editConnection(null);
     if (openChat) {
@@ -882,12 +885,14 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
     for (const key of new Set(conns.map(c => c.apiKey))) {
       if (isSystemKey(key) && !next.connections?.some(c => c.apiKey === key)) void discardKey(key);
     }
+    void dropUnused(envHolders(conns), envHolders(next.connections));
     return true;
   };
+  const envChanged = (f: ConnectionForm) => JSON.stringify(f.envForm) !== JSON.stringify(envForm(f.env));
   const saveForm = async () => {
-    if (!form || savingKey || checkingKey || connectionError(form)) return;
+    if (!form || savingKey || checkingKey || connectionError(form) || (form.local && envProblem(form.envForm, form))) return;
     setKeyError(null);
-    const conn = { id: form.id, alterProfile: form.alterProfile, name: form.name.trim() || form.model || "Connection", baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: form.model.trim() };
+    const conn = { id: form.id, alterProfile: form.alterProfile, name: form.name.trim() || form.model || "Connection", baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: form.model.trim(), env: form.env };
     const version = testVersion.current;
     const old = syncedConnections().find((c) => c.id === form.id);
     const changed = form.isNew || old?.apiKey !== conn.apiKey || old?.baseUrl !== conn.baseUrl;
@@ -926,6 +931,18 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
         setSavingKey(false);
       }
     }
+    if (form.local && envChanged(form)) {
+      setSavingKey(true);
+      try {
+        conn.env = await savedEnv(form.envForm, form.env);
+      } catch (error) {
+        setKeyError(`${error instanceof Error ? error.message : error} Or turn off Use system credential store.`);
+        if (created) void discardKey(created);
+        return;
+      } finally {
+        setSavingKey(false);
+      }
+    }
     const synced = syncedConnections();
     const next = firstSetup ? [conn] : form.isNew ? [...synced, conn] : synced.map((c) => (c.id === conn.id ? { ...c, ...conn } : c));
     const top = firstSetup || conn.id === currentId ? conn : null;
@@ -937,6 +954,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
       ...(firstSetup ? { defaultConnectionId: conn.id } : {}),
     }, firstSetup && (!form.local || !!form.claudeApi));
     if (!saved && created) void discardKey(created);
+    if (!saved) void dropUnused(envHolders([conn]), envHolders(conns));
     if (saved && firstSetup) setJustConnected(true);
   };
   const whole = { ...draft, connections: syncedConnections() };
@@ -1292,20 +1310,21 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                 const provider = isCodexUrl(editing.baseUrl) ? "Codex" : "Claude Code";
                 const name = editing.name === provider ? provider + " (Alter profile)" : editing.name;
                 const next = !editing.alterProfile && profile ? profile : {
-                  id: editing.id, name, baseUrl: editing.baseUrl, apiKey: "", model: editing.model, alterProfile: editing.alterProfile || true,
+                  id: editing.id, name, baseUrl: editing.baseUrl, apiKey: "", model: editing.model, alterProfile: editing.alterProfile || true, env: editing.env,
                 };
                 if (replaceConnection(editing.id, next)) onAccountSwitch(editing, next);
               };
-              const needsLogin = editing.isNew && agent && !agentReady;
+              const envIssue = editing.local ? envProblem(editing.envForm, editing) : "";
+              const needsLogin = editing.isNew && agent && !agentReady && !(isClaudeCodeUrl(editing.baseUrl) && hasOwnKey(editing.envForm.env));
               const needsCli = editing.isNew && editing.claudeApi && !agentReady;
               const saved = syncedConnections().find((c) => c.id === editing.id);
               const dirty =
-                editing.isNew || !saved || saved.name !== editing.name || saved.baseUrl !== editing.baseUrl || saved.apiKey !== editing.apiKey || isSystemKey(saved.apiKey) !== !!editing.systemKey || saved.model !== editing.model;
+                editing.isNew || !saved || saved.name !== editing.name || saved.baseUrl !== editing.baseUrl || saved.apiKey !== editing.apiKey || isSystemKey(saved.apiKey) !== !!editing.systemKey || saved.model !== editing.model || envChanged(editing);
               leaveForm.current = async () => {
                 if (connectionDraft.current && dirty && !(await confirmDialog("Discard your changes to this connection?", { confirmLabel: "Discard", destructive: true }))) return;
                 editConnection(null);
               };
-              const canSave = !savingKey && !checkingKey && !testing && !needsLogin && !needsCli && dirty && !problem;
+              const canSave = !savingKey && !checkingKey && !testing && !needsLogin && !needsCli && dirty && !problem && !envIssue;
               return (
                 <div onKeyDown={(e) => {
                   if (e.key !== "Enter" || e.nativeEvent.isComposing || !canSave || !(e.target instanceof HTMLInputElement) || !["connection-name", "connection-url", "connection-key"].includes(e.target.id)) return;
@@ -1353,6 +1372,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                           }
                         />
                       )}
+                      <AgentEnv value={editing.envForm} problem={envIssue} codex={isCodexUrl(editing.baseUrl)} onChange={(env) => editConnection({ ...editing, envForm: env })} />
                     </>
                   ) : (
                     <>

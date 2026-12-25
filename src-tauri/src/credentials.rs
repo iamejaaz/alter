@@ -147,6 +147,15 @@ pub async fn store_connector_values(url: Option<String>, values: BTreeMap<String
     in_time(move || store_values(url.as_deref(), values)).await
 }
 
+pub fn fill_env(mut env: BTreeMap<String, String>) -> Result<BTreeMap<String, String>, String> {
+    for (name, value) in env.iter_mut().filter(|(_, value)| value.starts_with(PREFIX)) {
+        *value = connector_values(value, COMMAND)
+            .and_then(|mut values| values.remove(name).ok_or_else(|| MISSING_VALUES.into()))
+            .map_err(|err| format!("The environment settings of this connection could not be read. {}", err.replace("Settings, Connectors", "Settings, Connections")))?;
+    }
+    Ok(env)
+}
+
 fn fill(server: &mut serde_json::Value) -> Result<(), String> {
     let place = connector_place(server["url"].as_str());
     for field in ["headers", "env"] {
@@ -187,7 +196,7 @@ pub async fn fill_connectors(mcp: &mut Option<serde_json::Value>) -> Vec<String>
     failed
 }
 
-async fn in_time<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+pub(crate) async fn in_time<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     let work = tokio::task::spawn_blocking(work);
     tokio::time::timeout(std::time::Duration::from_secs(120), work).await.map_err(|_| SLOW)?.map_err(|_| STORE_ERROR)?
 }
@@ -284,6 +293,11 @@ pub(crate) mod stand_in {
         fn as_any(&self) -> &dyn std::any::Any {
             self
         }
+    }
+
+    pub fn forget_and_lock() {
+        super::known(|all| all.clear());
+        store(|s| s.locked = true);
     }
 
     pub fn use_it() -> MutexGuard<'static, ()> {

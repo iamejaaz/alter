@@ -188,6 +188,7 @@ export function freeProfile(connections: Connection[], baseUrl: string): Profile
 
 export interface Connection {
   alterProfile?: Profile;
+  env?: string;
   id: string;
   name: string;
   baseUrl: string;

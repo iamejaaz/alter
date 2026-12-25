@@ -356,8 +356,9 @@ fn configure_profile(cmd: &mut Command, dir: &std::path::Path) {
 }
 
 pub fn apply_profile(cmd: &mut Command, alter_profile: crate::profiles::Profile, api_key: &str) -> Result<(), String> {
+    let env = |cmd: &mut Command| crate::agent_env::apply(cmd, false, alter_profile, !api_key.is_empty());
     if !alter_profile.own() {
-        return Ok(());
+        return env(cmd);
     }
     if !api_key.is_empty() {
         return Err("Choose either a Claude sign-in or an API key.".into());
@@ -371,7 +372,7 @@ pub fn apply_profile(cmd: &mut Command, alter_profile: crate::profiles::Profile,
         share_setup(&PathBuf::from(home).join(".claude"), &dir);
     }
     configure_profile(cmd, &dir);
-    Ok(())
+    env(cmd)
 }
 
 fn remove_dangling(path: &std::path::Path) {
@@ -539,7 +540,7 @@ pub fn apply_cli_profile(cmd: &mut Command, name: &str, alter_profile: crate::pr
         }
         configure_codex_profile(cmd, &crate::storage_dir(dir)?);
     }
-    Ok(())
+    crate::agent_env::apply(cmd, true, alter_profile, false)
 }
 
 #[test]
@@ -917,6 +918,7 @@ pub fn signin_hint(msg: &str) -> Option<String> {
 #[tauri::command]
 pub async fn codex_check(alter_profile: Option<crate::profiles::Profile>) -> Result<String, String> {
     let bin = find("codex").ok_or("Codex isn't installed. Install the Codex app or the codex CLI first.")?;
+    crate::agent_env::ready(true, alter_profile.unwrap_or_default(), false).await?;
     let mut cmd = Command::new(&bin);
     apply_cli_profile(&mut cmd, "codex", alter_profile.unwrap_or_default())?;
     let child = tokio::process::Command::from(crate::own_group(cmd)).kill_on_drop(true)

@@ -401,6 +401,7 @@ mod session_import;
 mod credentials;
 mod skills_off;
 mod profiles;
+mod agent_env;
 mod local_runs;
 mod browser;
 mod agent_browser;
@@ -2212,6 +2213,7 @@ async fn claude_once(
     text: String,
     seconds: u64,
 ) -> Result<Option<std::process::Output>, String> {
+    agent_env::ready(false, alter_profile, !api_key.is_empty()).await?;
     let mut command = agent_cmd(crate::local_cli::claude_bin());
     local_cli::apply_profile(&mut command, alter_profile, api_key)?;
     let mut cmd = tokio::process::Command::from(own_group(command));
@@ -2523,6 +2525,7 @@ async fn run_codex<R: tauri::Runtime>(
         overrides.push(o);
     }
     let alter_profile = alter_profile.unwrap_or_default();
+    agent_env::ready(true, alter_profile, false).await?;
     let mut cmd = agent_cmd(&bin);
     local_cli::apply_cli_profile(&mut cmd, "codex", alter_profile)?;
     let token = app.try_state::<bridge::BridgeState>().filter(|_| !auto_reply).map(|state| state.token.lock().unwrap_or_else(|e| e.into_inner()).clone());
@@ -2531,7 +2534,7 @@ async fn run_codex<R: tauri::Runtime>(
     }
     let setup = codex_setup_changes(&cmd, &bin, &dir);
     let signins = procs.signins(true, alter_profile);
-    let key = format!("{:?}", (&dir, policy, sandbox, &model, effort, &identity, &mcp, alter_profile, &token, setup, signins, skills_off::key()));
+    let key = format!("{:?}", (&dir, policy, sandbox, &model, effort, &identity, &mcp, alter_profile, &token, setup, signins, skills_off::key() + &agent_env::key(true, alter_profile, false)));
     let slot = procs.slot(&conv_id).await;
     let mut guard = slot.lock().await;
     let reuse = !fork && rewind.is_none() && guard.as_mut().is_some_and(|p| {
@@ -2966,6 +2969,7 @@ async fn last_errors(stderr: tokio::process::ChildStderr) -> String {
 #[tauri::command]
 async fn codex_models(alter_profile: Option<profiles::Profile>) -> Result<Vec<serde_json::Value>, String> {
     let bin = local_cli::find("codex").ok_or("Codex isn't installed.")?;
+    agent_env::ready(true, alter_profile.unwrap_or_default(), false).await?;
     let mut cmd = agent_cmd(&bin);
     local_cli::apply_cli_profile(&mut cmd, "codex", alter_profile.unwrap_or_default())?;
     let mut child = tokio::process::Command::from(own_group(cmd))
@@ -3964,6 +3968,8 @@ async fn run_claude<R: tauri::Runtime>(
     let mcp_key = mcp.as_ref().map(|m| m.to_string()).unwrap_or_default() + &skills_off::key();
     let api_key = api_key.map(|k| k.trim().to_string()).unwrap_or_default();
     let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
+    agent_env::ready(false, alter_profile, !api_key.is_empty()).await?;
+    let mcp_key = mcp_key + &agent_env::key(false, alter_profile, !api_key.is_empty());
     let (mut prompt, mut session_id, mut back_to) = (prompt, session_id, None);
     if let Some(back) = rewind {
         let mut command = agent_cmd(crate::local_cli::claude_bin());
@@ -5818,6 +5824,7 @@ pub fn run() {
             load_attachment,
             attached_files::save_attached_file,
             list_claude_skills,
+            agent_env::set_agent_env,
             skills_off::set_skills_off,
             skills_off::installed_skills,
             trust_folder,
