@@ -158,6 +158,36 @@ const assert = require("node:assert/strict");
         await context.close();
       },
     };
+    scenarios.tidy = async () => {
+      const { context, page, side, rows, row, menu, item, shot } = await start(`
+        const day = 86400000;
+        const old = (name, more) => talk(name.replace(/\\W/g, ""), name, { createdAt: now - 40 * day, lastAt: now - 40 * day, messages: [
+          { role: "user", content: "Old question", createdAt: now - 40 * day }, { role: "assistant", content: "Answer." }], ...more });
+        window.__HARNESS_CHATS__ = [window.__HARNESS_CHATS__[0], old("Finished A"), old("Finished B"), old("Pinned old", { pinned: true }),
+          old("Unread old", { unread: true }), old("Draft old"), old("Snoozed old", { snoozedUntil: now + day }), old("Imported old", { keptAt: now }),
+          old("Queued old", { queue: [{ text: "Later" }], queueHeld: "stopped" }), old("Paired old", { peer: { pid: 1, name: "Session" } }), old("Recent", { lastAt: now - 20 * day })];
+        localStorage.setItem("alter.drafts", JSON.stringify({ Draftold: "Not sent" }));
+        localStorage.setItem("alter.scheduled", "[]");`);
+      const all = await rows();
+      await page.waitForTimeout(6000);
+      assert.deepEqual(await rows(), all);
+      await page.keyboard.press("Meta+,");
+      const settings = page.getByRole("region", { name: "Settings" });
+      await settings.getByRole("combobox", { name: "Archive finished chats" }).click();
+      await page.getByRole("option", { name: "After 30 days" }).click();
+      await settings.getByText("Archive finished chats", { exact: true }).scrollIntoViewIfNeeded();
+      await shot("archive-setting");
+      await page.keyboard.press("Escape");
+      await side.getByText("Archived 2 chats, not used for 30 days.").waitFor({ timeout: 15000 });
+      await shot("archive-tidy");
+      assert.deepEqual(all.filter(id => ![].concat("FinishedA", "FinishedB").includes(id)), await rows());
+      await side.getByRole("button", { name: "Archived", exact: true }).click();
+      await menu("FinishedA");
+      await item("Unarchive").click();
+      await page.waitForFunction(() => document.querySelectorAll("[data-chat]").length === 11);
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("alter.settings")).archiveAfter), 30);
+      await context.close();
+    };
     const only = process.argv[2];
     for (const [name, run] of Object.entries(scenarios)) {
       if (only && name !== only) continue;

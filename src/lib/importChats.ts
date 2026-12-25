@@ -34,6 +34,7 @@ export async function importSession(session: SavedSession, settings: Settings): 
     titled: true,
     createdAt: messages[0].createdAt ?? session.at,
     lastAt: session.at,
+    keptAt: Date.now(),
     importedFrom: sessionKey(session),
     connectionId: fallback?.id,
     model: fallback?.model,

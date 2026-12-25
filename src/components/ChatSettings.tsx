@@ -52,5 +52,22 @@ export default function ChatSettings({ value, onChange }: { value: Settings; onC
         />
       }
     />
+    <Row
+      title="Archive finished chats"
+      desc="Moves chats you have not used for a while to Archived. Pinned, unread, snoozed and working chats stay, and so do chats with a draft."
+      control={
+        <SelectField
+          title="Archive finished chats"
+          value={String(value.archiveAfter ?? "off")}
+          onChange={next => onChange({ ...value, archiveAfter: next === "off" ? undefined : Number(next) as Settings["archiveAfter"] })}
+          options={[
+            { value: "off", label: "Off" },
+            { value: "7", label: "After 7 days" },
+            { value: "30", label: "After 30 days" },
+            { value: "90", label: "After 90 days" },
+          ]}
+        />
+      }
+    />
   </>);
 }

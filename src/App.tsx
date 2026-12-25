@@ -21,6 +21,7 @@ import { sizeShortcut, subscribeSize } from "./lib/textSize";
 import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "./lib/peerMessages";
 import FindInChat from "./components/FindInChat";
 import UndoNotice, { useUndo } from "./components/UndoNotice";
+import { finishedChats } from "./lib/tidyChats";
 import { routineState } from "./lib/routineState";
 import { agentName, outdatedAgent, updateAgent } from "./lib/agentUpdate";
 import { notify, onNotificationClick } from "./lib/notify";
@@ -3073,7 +3074,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     before.forEach((_, id) => archiving.current.delete(id));
     setConversations(prev => prev.map(c => {
       const old = before.get(c.id);
-      return old ? { ...c, archived: undefined, unread: old.unread || c.unread, snoozedUntil: old.snoozedUntil && old.snoozedUntil > Date.now() ? old.snoozedUntil : undefined } : c;
+      return old ? { ...c, archived: undefined, keptAt: Date.now(), unread: old.unread || c.unread, snoozedUntil: old.snoozedUntil && old.snoozedUntil > Date.now() ? old.snoozedUntil : undefined } : c;
     }));
   };
   const archiveChats = async (ids: string[], on: boolean) => {
@@ -3089,7 +3090,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       }
     }
     const idle = new Set(chats.filter(c => !working.includes(c)).map(c => c.id));
-    setConversations(prev => prev.map(c => idle.has(c.id) ? { ...c, archived: on || undefined, unread: false, snoozedUntil: undefined } : c));
+    setConversations(prev => prev.map(c => idle.has(c.id) ? { ...c, archived: on || undefined, keptAt: on ? c.keptAt : Date.now(), unread: false, snoozedUntil: undefined } : c));
     if (!on) return true;
     const open = chats.find(c => c.id === activeId)?.id;
     if (open) startChat();
@@ -3099,6 +3100,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     } });
     if (chats.length === 1 && idle.size) offerCleanup(chats[0].id, false);
     return true;
+  };
+  const tidiedAt = useRef(0);
+  const tidyChats = useRef(() => {});
+  tidyChats.current = () => {
+    const days = settings.archiveAfter;
+    if (!days || view !== "chat" || recovering.length || !document.hasFocus() || Date.now() - tidiedAt.current < 600_000) return;
+    tidiedAt.current = Date.now();
+    const chats = finishedChats(conversations, days, c => chatInUse(c.id) || archiving.current.has(c.id) || !!asks[c.id]?.length || !!fileReads[c.id]);
+    if (!chats.length) return;
+    const ids = new Set(chats.map(c => c.id));
+    setConversations(prev => prev.map(c => ids.has(c.id) ? { ...c, archived: true } : c));
+    undo.show({ text: `Archived ${chats.length === 1 ? `"${chats[0].title}"` : `${chats.length} chats`}, not used for ${days} days.`, undo: () => undoArchive(chats) });
   };
   const snoozeChats = (ids: string[], until?: number) => {
     const before = conversations.filter(c => ids.includes(c.id));
@@ -3345,6 +3358,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     const tick = () => {
       fireDueRef.current();
+      tidyChats.current();
       void runDueRoutines.current();
     };
     const timer = setInterval(tick, 5000);
