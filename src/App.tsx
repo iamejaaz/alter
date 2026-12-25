@@ -111,10 +111,25 @@ const savedUsage = (name: string): UsageReading | undefined => {
   }
 };
 
-function useSavedUsage(name: string) {
-  const [usage, setUsage] = useState(() => savedUsage(name));
-  useEffect(() => { if (usage) localStorage.setItem(`alter.usage.${name}`, JSON.stringify(usage)); }, [usage, name]);
-  return [usage, setUsage] as const;
+function useSavedUsage() {
+  const readings = useRef<Record<string, UsageReading | undefined>>({});
+  const [, redraw] = useState(0);
+  const key = (codex: boolean, profile: Profile) => (codex ? "codex" : "claude") + (profile ? "-alter" : "") + (typeof profile === "number" ? `-${profile}` : "");
+  const get = (codex: boolean, profile: Profile) => {
+    const name = key(codex, profile);
+    if (!(name in readings.current)) readings.current[name] = savedUsage(name);
+    return readings.current[name];
+  };
+  const set = (codex: boolean, profile: Profile, usage?: UsageReading) => {
+    const name = key(codex, profile);
+    readings.current[name] = usage;
+    try {
+      if (usage) localStorage.setItem(`alter.usage.${name}`, JSON.stringify(usage));
+      else localStorage.removeItem(`alter.usage.${name}`);
+    } catch {}
+    redraw((n) => n + 1);
+  };
+  return [get, set] as const;
 }
 
 type TurnOutcome = "finished" | "stopped" | "limited" | "failed";
@@ -354,6 +369,9 @@ import {
   routineProblem,
   taskCommands,
   skillCommands,
+  Profile,
+  profileName,
+  profileOf,
 } from "./lib/store";
 
 import { useBranchPr, usePrMonitor } from "./components/PrChips";
@@ -429,10 +447,7 @@ export default function App() {
   const [pendingSwitch, setPendingSwitch] = useState<{ chat: string; id: string; retry?: Message }>();
   const [showUsage, setShowUsage] = useState<"all" | "chat" | null>(null);
   const [showImport, setShowImport] = useState(false);
-  const [codexUsage, setCodexUsage] = useSavedUsage("codex");
-  const [claudeUsage, setClaudeUsage] = useSavedUsage("claude");
-  const [alterCodexUsage, setAlterCodexUsage] = useSavedUsage("codex-alter");
-  const [alterClaudeUsage, setAlterClaudeUsage] = useSavedUsage("claude-alter");
+  const [accountUsage, setAccountUsage] = useSavedUsage();
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>(() => storage.loadConversations().map(c => {
     const snapshot = c.taskSnapshot;
@@ -1106,7 +1121,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           saved.connection === conn.id && (woke || saved.model === selected.model) && saved.folder === c.folder &&
           (run?.canAttach || mode === saved.mode || (http && [mode, saved.mode].every(m => ["auto", "edits", "ask"].includes(m)))) &&
           (!run || (!http && run.runId === saved.id && run.provider === (isCodexUrl(conn.baseUrl) ? "codex" : "claude") &&
-            !!run.alterProfile === !!conn.alterProfile));
+            (run.alterProfile || false) === (conn.alterProfile || false)));
         if (run?.canAttach && compatible && original && saved) {
           void send({ text: original.content || "(attachment)", targetConvId: id, reattach: run,
             historyOverride: c.messages.slice(0, saved.start), hidden: original.hidden });
@@ -1596,10 +1611,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     try {
       const system = "You decide whether to suggest the user's next message in a chat with an AI assistant. Most of the time the answer is NONE. Suggest only when the assistant's reply asks the user a question, offers a choice or a follow-up it can do (for example 'Should I build it?'), or leaves one obvious next action. Then reply with ONLY that message: one short line, under 12 words, written as the user would type it, in the same language and tone. Otherwise reply exactly NONE.";
       const prompt = `User said:\n${(lastUser?.content ?? "").slice(-1500)}\n\nAssistant replied:\n${last.content.slice(-2500)}`;
-      const out = codex ? await askSmallCodex(conn.baseUrl, !!conn.alterProfile, system, prompt) : await invoke<string>("complete_once", {
+      const out = codex ? await askSmallCodex(conn.baseUrl, conn.alterProfile || false, system, prompt) : await invoke<string>("complete_once", {
         baseUrl: conn.baseUrl,
         apiKey: conn.apiKey,
-        alterProfile: !!conn.alterProfile && !conn.apiKey,
+        alterProfile: profileOf(conn),
         model: claude ? "haiku" : conv.model ?? conn.model,
         system,
         prompt,
@@ -1641,9 +1656,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       let title = "";
       if (!conn || (isClaudeCodeUrl(baseUrl) && apiKey)) return;
       if (isClaudeCodeUrl(baseUrl)) {
-        title = await invoke<string>("claude_title", { text: firstMessage, alterProfile: !!conn.alterProfile });
+        title = await invoke<string>("claude_title", { text: firstMessage, alterProfile: conn.alterProfile || false });
       } else if (isCodexUrl(baseUrl)) {
-        title = await askSmallCodex(baseUrl, !!conn.alterProfile, "", titlePrompt);
+        title = await askSmallCodex(baseUrl, conn.alterProfile || false, "", titlePrompt);
       } else if (apiKey) {
         title = await invoke<string>("quick_complete", {
           url: baseUrl.replace(/\/$/, ""),
@@ -1741,7 +1756,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ].join("\n");
     let raw: string;
     try {
-      raw = await invoke<string>("complete_once", { baseUrl, apiKey, model, system, prompt: description, alterProfile: !!conn?.alterProfile && !apiKey });
+      raw = await invoke<string>("complete_once", { baseUrl, apiKey, model, system, prompt: description, alterProfile: (!apiKey && conn?.alterProfile) || false });
     } catch (e) {
       const target = conn ? { ...settings, activeConnectionId: conn.id, baseUrl, apiKey, model: model ?? "" } : settings;
       throw new Error(humanizeError(e instanceof Error ? e.message : String(e), target));
@@ -1880,7 +1895,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const saved = current.connections?.find((c) => c.id === (wokeRun?.connection ?? (opts?.targetConvId ? undefined : routine?.connectionId)));
     const woken = opts?.woken;
     const wokenConn = woken && [current.connections?.find(c => c.id === current.activeConnectionId), ...(current.connections ?? [])].find(c =>
-      c && isClaudeCodeUrl(c.baseUrl) && !!c.apiKey === woken.apiKey && (!!c.alterProfile && !c.apiKey) === woken.alterProfile);
+      c && isClaudeCodeUrl(c.baseUrl) && !!c.apiKey === woken.apiKey && profileOf(c) === woken.alterProfile);
     if (woken && !wokenConn) return claudeClose(woken.convId);
     if (routine?.connectionId && !opts?.targetConvId && !saved) {
       setError("This routine’s connection was removed. Choose another connection in Routines.");
@@ -2431,13 +2446,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       let reading: UsageReading | undefined;
       const onCodex = isCodexUrl(settings.baseUrl);
       const localConn = settings.connections?.find(c => c.id === settings.activeConnectionId);
-      const alterProfile = !!localConn?.alterProfile && !localConn.apiKey;
-      const saveUsage = onCodex
-        ? (alterProfile ? setAlterCodexUsage : setCodexUsage)
-        : (alterProfile ? setAlterClaudeUsage : setClaudeUsage);
+      const alterProfile = profileOf(localConn);
       const recordUsage = (value: UsageReading) => {
         reading = value;
-        if (!localConn?.apiKey) saveUsage(value);
+        if (!localConn?.apiKey) setAccountUsage(onCodex, alterProfile, value);
       };
       let lastRequest = userMsg.createdAt!;
       const scheduleRecovery = (notice: string, providerError: boolean) => {
@@ -3285,10 +3297,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const connection = settings.connections?.find(c => c.id === info.connection);
     if (!connection || connection.apiKey || !isLocalAgentUrl(connection.baseUrl) || !conv) return false;
     const codex = isCodexUrl(connection.baseUrl);
-    const profile = info.alterProfile ?? !!(codex ? conv.codexAlterProfile : conv.claudeAlterProfile);
+    const profile = info.alterProfile ?? (codex ? conv.codexAlterProfile : conv.claudeAlterProfile) ?? false;
     const pending = codex ? [] : info.pendingIds ?? [];
     return (!info.provider || info.provider === (codex ? "codex" : "claude")) &&
-      profile === !!connection.alterProfile && !conv.peer && !conv.bridge &&
+      profile === (connection.alterProfile || false) && !conv.peer && !conv.bridge &&
       (!conv.queue?.length || conv.queueHeld === "limit") &&
       (conv.followUps?.length ?? 0) === pending.length && !conv.followUps?.some((m, i) => m.id !== pending[i]) &&
       conv.folder === info.folder && conv.projectId === info.projectId &&
@@ -3753,15 +3765,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ? active.httpUsage : undefined;
   const switchTarget = pendingSwitch?.chat === activeId ? connections.find(c => c.id === pendingSwitch?.id) : undefined;
   const providerReading = (conn: typeof usageConnection) => !conn || conn.apiKey ? undefined
-    : isClaudeCodeUrl(conn.baseUrl) ? { name: "Claude Code", reading: conn.alterProfile ? alterClaudeUsage : claudeUsage }
-    : isCodexUrl(conn.baseUrl) ? { name: "Codex", reading: conn.alterProfile ? alterCodexUsage : codexUsage }
+    : isClaudeCodeUrl(conn.baseUrl) ? { name: "Claude Code", reading: accountUsage(false, profileOf(conn)) }
+    : isCodexUrl(conn.baseUrl) ? { name: "Codex", reading: accountUsage(true, profileOf(conn)) }
     : undefined;
   const usageProvider = providerReading(usageConnection);
   const refreshLimits = async (conn: Connection) => {
     const codex = isCodexUrl(conn.baseUrl);
-    const reading = await readLimits(codex ? "codex" : "claude", !!conn.alterProfile);
-    if (!reading) return;
-    (codex ? conn.alterProfile ? setAlterCodexUsage : setCodexUsage : conn.alterProfile ? setAlterClaudeUsage : setClaudeUsage)(reading);
+    const reading = await readLimits(codex ? "codex" : "claude", conn.alterProfile || false);
+    if (reading) setAccountUsage(codex, conn.alterProfile || false, reading);
   };
   const bannerText = (activeId && convErrors[activeId]) || error || "";
   const bannerAction = !!activeId && !!offeredReset(bannerText, usageProvider?.reading) && !scheduled.some(x => x.convId === activeId && x.resume) || !!outdatedAgent(bannerText) ||
@@ -3790,8 +3801,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const usageProviders = showUsage === "all" ? available.flatMap(conn => {
     const provider = providerReading(conn);
     if (!provider) return [];
-    const profile = conn.alterProfile ? "Alter profile" : "Terminal";
-    return [{ ...provider, name: provider.name + " · " + profile, refresh: () => refreshLimits(conn) }];
+    return [{ ...provider, name: provider.name + " · " + profileName(conn.alterProfile), refresh: () => refreshLimits(conn) }];
   }) : usageProvider ? [{ ...usageProvider, refresh: () => refreshLimits(usageConnection!) }] : [];
   const checkingAccount = usageConnection && isLocalAgentUrl(usageConnection.baseUrl) &&
     !usageConnection.apiKey && logins[usageConnection.id] === undefined;
@@ -3817,7 +3827,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const merged = previous.id !== next.id;
     setConversations(chats => chats.map(chat => {
       const linked = chat.connectionId === previous.id;
-      const stale = previous.alterProfile && (codex ? chat.codexAlterProfile : chat.claudeAlterProfile);
+      const stale = previous.alterProfile && (codex ? chat.codexAlterProfile : chat.claudeAlterProfile) === previous.alterProfile;
       if (!linked && !stale) return chat;
       return {
         ...chat,
@@ -3829,12 +3839,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (merged) {
       setRoutines(items => items.map(r => r.connectionId === previous.id ? { ...r, connectionId: next.id } : r));
     } else {
-      const key = (codex ? "codex" : "claude") + (next.alterProfile ? "-alter" : "");
-      try { localStorage.removeItem("alter.usage." + key); } catch {}
-      const clearUsage = next.alterProfile
-        ? (codex ? setAlterCodexUsage : setAlterClaudeUsage)
-        : (codex ? setCodexUsage : setClaudeUsage);
-      clearUsage(undefined);
+      setAccountUsage(codex, next.alterProfile || false);
     }
     setScheduled(items => items.filter(item => item.resume?.connection !== previous.id));
   };
@@ -3869,9 +3874,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setScheduled(prev => prev.filter(x => x.convId !== activeId || !x.resume || x.resume.connection === id));
       updateConversation(activeId, (c) => ({
         ...c, connectionId: id, model: conn.model, speed: c.speed && "",
-        ...(isClaudeCodeUrl(conn.baseUrl) && !!c.claudeAlterProfile !== !!conn.alterProfile
+        ...(isClaudeCodeUrl(conn.baseUrl) && (c.claudeAlterProfile || false) !== (conn.alterProfile || false)
           ? { claudeSessionId: undefined, claudeAlterProfile: undefined } : {}),
-        ...(isCodexUrl(conn.baseUrl) && !!c.codexAlterProfile !== !!conn.alterProfile
+        ...(isCodexUrl(conn.baseUrl) && (c.codexAlterProfile || false) !== (conn.alterProfile || false)
           ? { codexThreadId: undefined, codexAlterProfile: undefined } : {}),
       }));
     }
@@ -3907,7 +3912,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [streamingIds.length > 0]);
-  const catalogProfile = !!connections.find(c => c.id === settings.activeConnectionId)?.alterProfile;
+  const catalogProfile = connections.find(c => c.id === settings.activeConnectionId)?.alterProfile || false;
   useEffect(() => {
     if (!isCodexUrl(settings.baseUrl)) {
       setCodexCatalog([]);
@@ -4029,7 +4034,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const out = await invoke<string>("complete_once", {
       baseUrl: conn.baseUrl,
       apiKey: conn.apiKey,
-      alterProfile: !!conn.alterProfile && !conn.apiKey,
+      alterProfile: profileOf(conn),
       model: isClaudeCodeUrl(conn.baseUrl) ? "sonnet" : conv.model ?? conn.model,
       system: SUMMARY_PROMPT,
       prompt: transcript,
@@ -4049,7 +4054,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const s = settingsFor(id);
     const codex = isCodexUrl(s.baseUrl);
     const conn = s.connections?.find(k => k.id === s.activeConnectionId);
-    const alterProfile = !!conn?.alterProfile && !conn.apiKey;
+    const alterProfile = profileOf(conn);
     const session = isLocalAgentUrl(s.baseUrl) ? localSession(c, codex, alterProfile) : null;
     if (!session) return false;
     const controller = new AbortController();
@@ -5315,7 +5320,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       const kind = isCodexUrl(usageConnection.baseUrl) ? "codex" : "claude";
                       setSigningIn(true);
                       try {
-                        await cliLogin(kind, !!usageConnection.alterProfile);
+                        await cliLogin(kind, usageConnection.alterProfile || false);
                         const status = await checkLogin(usageConnection);
                         if (!status?.installed || status.signedIn !== true) return;
                         if (activeId) setConvError(activeId, null);
@@ -5372,7 +5377,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               </div>
             )}
             {active && !activeStreaming && !recovering.includes(active.id) && !active.peer && !active.queue?.length && !sides.length && !folderGone.gone && !showBanner && !editAt &&
-              usageConnection && isClaudeCodeUrl(usageConnection.baseUrl) && localSession(active, false, !!usageConnection.alterProfile && !usageConnection.apiKey) && (
+              usageConnection && isClaudeCodeUrl(usageConnection.baseUrl) && localSession(active, false, profileOf(usageConnection)) && (
               <CompactHint key={active.id} chatId={active.id} tokens={active.lastTokens} lastAt={active.lastAt} onCompact={() => { void compactChat(); focusComposer(); }} />
             )}
             {active && fileReminders[active.id] && !attachments.length && !readingFiles && !editAt && (

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { confirmDialog } from "./confirm";
-import { AppSignin, Connection, connectionLabel, Connector, connectorKey, connectorServers, isCodexUrl, isLocalAgentUrl, Login, newId, storage } from "./store";
+import { AppSignin, Connection, connectionLabel, Connector, connectorKey, connectorServers, isCodexUrl, isLocalAgentUrl, Login, newId, profileOf, storage } from "./store";
 
 export const APPS = [
   { name: "Notion", url: "https://mcp.notion.com/mcp" },
@@ -40,7 +40,7 @@ export function localLogins(connections: Connection[]) {
   const logins = new Map<string, NamedLogin>();
   for (const c of connections) {
     if (!isLocalAgentUrl(c.baseUrl)) continue;
-    const login: Login = { agent: isCodexUrl(c.baseUrl) ? "codex" : "claude", alterProfile: !!c.alterProfile && !c.apiKey };
+    const login: Login = { agent: isCodexUrl(c.baseUrl) ? "codex" : "claude", alterProfile: profileOf(c) };
     logins.set(loginKey(login), { ...login, label: connectionLabel({ ...c, name: "", apiKey: "" }) });
   }
   return [...logins.values()];

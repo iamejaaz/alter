@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
   const { createServer } = await import("vite");
   const server = await createServer({
     configFile: "scripts/ui-harness/vite.config.mjs",
-    server: { port: 54412, host: "127.0.0.1", hmr: false }, logLevel: "error",
+    server: { port: 54743, host: "127.0.0.1", hmr: false }, logLevel: "error",
   });
   let browser;
   try {

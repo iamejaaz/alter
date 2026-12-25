@@ -8,7 +8,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
-import { storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId, sameMemory } from "../lib/store";
+import { CLAUDE_CODE_URL, CODEX_URL, freeProfile, Profile, profileName, storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId, sameMemory } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
 import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, streamChat, testConnection } from "../lib/api";
 import { IconGlobe, IconBlocks, IconChevronRight, IconClose, IconBookmark, IconClock, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
@@ -37,8 +37,8 @@ function accountLabel(account = "", prefix = "Connected") {
 
 const loginChecks = new Map<string, Promise<CliStatus | null>>();
 
-function checkLogin(kind: "claude" | "codex", profile: boolean, fresh = false) {
-  const key = kind + (profile ? "-profile" : "-terminal");
+function checkLogin(kind: "claude" | "codex", profile: Profile, fresh = false) {
+  const key = `${kind}-${profile}`;
   const pending = loginChecks.get(key);
   if (pending && !fresh) return pending;
   const check = cliStatus(kind, profile, true).catch(() => null);
@@ -50,7 +50,7 @@ function checkLogin(kind: "claude" | "codex", profile: boolean, fresh = false) {
 }
 
 function LoginStatus({ kind, alterProfile = false, context = "saved" }: {
-  alterProfile?: boolean;
+  alterProfile?: Profile;
   kind: "claude" | "codex";
   context?: "saved" | "choice";
 }) {
@@ -92,7 +92,7 @@ function LocalAgentCard({
 }: {
   kind: "claude" | "codex";
   claudeApi: boolean;
-  alterProfile?: boolean;
+  alterProfile?: Profile;
   isNew: boolean;
   busy: boolean;
   existingProfile: boolean;
@@ -130,8 +130,8 @@ function LocalAgentCard({
     window.addEventListener("focus", onFocus);
     let un: (() => void) | undefined;
     let gone = false;
-    void listen<{ kind: string; url: string; alterProfile?: boolean }>("alter://cli-login-url", (e) => {
-      if (e.payload.kind === kind && !!e.payload.alterProfile === (switching.current || alterProfile)) setLoginUrl(e.payload.url);
+    void listen<{ kind: string; url: string; alterProfile?: Profile }>("alter://cli-login-url", (e) => {
+      if (e.payload.kind === kind && (e.payload.alterProfile || false) === (alterProfile || switching.current)) setLoginUrl(e.payload.url);
     }).then((u) => (gone ? u() : (un = u)));
     return () => {
       gone = true;
@@ -160,9 +160,9 @@ function LocalAgentCard({
     setLoginUrl(null);
     try {
       const before = request.current;
-      if (!reuse) await cliLogin(kind, change || alterProfile);
+      if (!reuse) await cliLogin(kind, alterProfile || change);
       if (change) {
-        const next = await checkLogin(kind, true, true);
+        const next = await checkLogin(kind, alterProfile || true, true);
         if (request.current !== before) return;
         if (!next?.installed || next.signedIn !== true) throw new Error(reuse ? "Sign in to the saved Alter profile first." : "Couldn’t verify the new account. Try again.");
         onSwitched();
@@ -207,7 +207,7 @@ function LocalAgentCard({
   return (
     <div className="space-y-1 border-b border-[var(--bd-soft)] py-4">
       <div className="flex items-center gap-6">
-        <p className="flex-1 text-sm text-[var(--txt)]">{claudeApi ? name : alterProfile ? "Alter profile" : "Terminal account"}</p>
+        <p className="flex-1 text-sm text-[var(--txt)]">{claudeApi ? name : alterProfile ? profileName(alterProfile) : "Terminal account"}</p>
         {status && !status.installed && (
           <>
             <button
@@ -398,7 +398,7 @@ const connectionProviders = [
 
 function ConnectionPicker({ connections, applyPreset, addConnection }: {
   connections: Connection[];
-  applyPreset: (name: string) => void;
+  applyPreset: (name: string, profile?: Profile) => void;
   addConnection: () => void;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -421,9 +421,8 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
             const open = expanded === name;
             const saved = "kind" in provider ? connections.filter(c => provider.matches(c.baseUrl)) : [];
             const terminal = saved.some(c => !c.alterProfile && (name === "Codex" || !c.apiKey));
-            const profile = saved.some(c => c.alterProfile);
             const api = saved.some(c => c.apiKey);
-            if (terminal && profile && (name === "Codex" || api)) return null;
+            const free = "kind" in provider ? freeProfile(connections, provider.kind === "codex" ? CODEX_URL : CLAUDE_CODE_URL) : false;
             return (
               <div key={name}>
                 <button className={row + " py-3"} aria-label={name} aria-describedby={"kind" in provider ? provider.kind + "-detail" : "api-detail"} aria-expanded={open} onClick={() => setExpanded(open ? null : name)}>
@@ -441,22 +440,22 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
                       <>
                         <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))]">
                           {[false, true].map(isProfile => {
-                            const added = isProfile ? profile : terminal;
-                            const label = isProfile ? "Alter profile" : "Terminal account";
+                            const added = !isProfile && terminal;
+                            const label = isProfile ? profileName(free) : "Terminal account";
                             const id = isProfile ? "alter-profile" : "terminal-account";
                             return (
                               <button key={label} aria-labelledby={id} aria-describedby={id + "-info"} disabled={added}
                                 className="min-w-0 rounded-lg border border-[var(--bd)] p-3 text-left enabled:hover:bg-[var(--panel-2)] disabled:text-[var(--txt-dim)]"
-                                onClick={() => applyPreset(name + (isProfile ? " (Alter profile)" : " (local)"))}>
+                                onClick={() => applyPreset(name + (isProfile ? " (Alter profile)" : " (local)"), isProfile && free)}>
                                 <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
                                   <span id={id}>{label}</span>
                                   {!isProfile && !added && <span className="rounded-md bg-[var(--panel-2)] px-1.5 py-px text-xs font-normal text-[var(--txt-dim)]">Recommended</span>}
                                 </span>
                                 <span id={id + "-info"} className="block">
                                   <span className="my-1 block text-xs text-[var(--txt-dim)]">
-                                    {isProfile ? "Sign in separately for Alter." : "Use your terminal sign-in."}
+                                    {isProfile ? free === true ? "Sign in separately for Alter." : "Sign in with one more account." : "Use your terminal sign-in."}
                                   </span>
-                                  {added ? <span className="block text-xs">Already added</span> : <LoginStatus kind={provider.kind} alterProfile={isProfile} context="choice" />}
+                                  {added ? <span className="block text-xs">Already added</span> : <LoginStatus kind={provider.kind} alterProfile={isProfile && free} context="choice" />}
                                 </span>
                               </button>
                             );
@@ -977,12 +976,12 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
   };
   // A preset spins up its own connection (or fills the current empty one) so it
   // never overwrites a configured connection like a gateway or Claude Code.
-  const applyPreset = (name: string) => {
+  const applyPreset = (name: string, profile?: Profile) => {
     const preset = PROVIDER_PRESETS[name];
     if (!preset) return;
     const [baseUrl, model] = [preset.baseUrl, preset.models[0] ?? ""];
-    name = name.replace(/ \(local\)$/, "");
-    openForm({ id: newId(), name, baseUrl, apiKey: "", model, alterProfile: preset.alterProfile }, true);
+    name = profile ? name.replace("Alter profile", profileName(profile)) : name.replace(/ \(local\)$/, "");
+    openForm({ id: newId(), name, baseUrl, apiKey: "", model, alterProfile: profile || preset.alterProfile }, true);
   };
   // Every change lands as it is made: there is no Save to forget and nothing
   // is lost to Esc or a tab switch.
@@ -1288,12 +1287,12 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
               const discovering = !editing.local && !editing.model.trim();
               const testProblem = connectionError(editing, false);
               const agent = editing.local && !editing.claudeApi;
-              const profile = syncedConnections().find(c => c.alterProfile && c.baseUrl === editing.baseUrl);
+              const profile = syncedConnections().find(c => c.alterProfile === true && c.baseUrl === editing.baseUrl);
               const switchAccount = () => {
                 const provider = isCodexUrl(editing.baseUrl) ? "Codex" : "Claude Code";
                 const name = editing.name === provider ? provider + " (Alter profile)" : editing.name;
                 const next = !editing.alterProfile && profile ? profile : {
-                  id: editing.id, name, baseUrl: editing.baseUrl, apiKey: "", model: editing.model, alterProfile: true,
+                  id: editing.id, name, baseUrl: editing.baseUrl, apiKey: "", model: editing.model, alterProfile: editing.alterProfile || true,
                 };
                 if (replaceConnection(editing.id, next)) onAccountSwitch(editing, next);
               };

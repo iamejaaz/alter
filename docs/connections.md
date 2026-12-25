@@ -34,6 +34,10 @@ The Frappe API key and secret and the MariaDB password for support work stay in 
 
 Choose **Claude Code** or **Codex**. **Terminal account** shares your command-line sign-in. To keep a separate account just for Alter, choose **Alter profile**, select **Sign in** if needed. An Alter profile keeps its own sign-in but uses your skills, plugins, commands, agents and `CLAUDE.md` from `~/.claude`. Where Windows does not allow links, Alter keeps a copy of `CLAUDE.md` in the profile up to date and leaves a copy you edited alone. You can keep both connections and switch from the model menu. Check the account shown on the connection before you send a message.
 
+You can add as many accounts as you need. When the first Alter profile is in use, **Add connection** offers **Alter profile 2**, then 3 and so on, each with its own sign-in. Rename a connection to tell them apart, for example "Client". When you disconnect an account, its sign-in stays on this computer, and the next account you add with that number finds it again. Use **Switch account** to change it.
+
+**Going back to an older version of Alter:** 0.2.84 and older know one Alter profile for each agent. Remove connections with Alter profile 2 or higher before you go back, because those versions would run them on the first Alter profile or fail to start them.
+
 Switching profiles in a chat starts a new provider session and sends earlier chat context to the selected account. Start a new chat if you want to keep those conversations separate. Each profile has its own usage readings. Terminal sign-in fallback and the browser extension are available only for the shared profiles.
 
 ## 1. OpenAI compatible endpoint

@@ -2,7 +2,7 @@ import { allowedServers } from "./connectorScope";
 import type { CodexModel } from "../components/SpeedField";
 import { invoke, Channel } from "@tauri-apps/api/core";
 import type { Goal, GoalCommand } from "./goal";
-import { Attachment, Conversation, isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Message, Mode, Settings, Skill, ToolCall } from "./store";
+import { Attachment, Conversation, isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Profile, Message, Mode, Settings, Skill, ToolCall } from "./store";
 import { riskyCommand, runsLater, TOOL_DEFINITIONS, toolsFor } from "./tools";
 
 const MODE_NOTES: Record<Mode, string> = {
@@ -678,18 +678,18 @@ export interface CliStatus {
   loginCommand: string;
 }
 
-export const cliStatus = (kind: "claude" | "codex", alterProfile = false, skipVersion = false) => invoke<CliStatus>("cli_status", { kind, alterProfile, skipVersion });
+export const cliStatus = (kind: "claude" | "codex", alterProfile: Profile = false, skipVersion = false) => invoke<CliStatus>("cli_status", { kind, alterProfile, skipVersion });
 export const cliInstallTerminal = (kind: "claude" | "codex", update = false) => invoke<string>("cli_install_terminal", { kind, update });
 export const cliSetPath = (kind: "claude" | "codex", path: string | null) => invoke<string>("cli_set_path", { kind, path });
-export const cliLogin = (kind: "claude" | "codex", alterProfile = false) => invoke<string>("cli_login", { kind, alterProfile });
+export const cliLogin = (kind: "claude" | "codex", alterProfile: Profile = false) => invoke<string>("cli_login", { kind, alterProfile });
 export const cliLoginTerminal = (kind: "claude" | "codex") => invoke<void>("cli_login_terminal", { kind });
-export const codexCheck = (alterProfile = false) => invoke<string>("codex_check", { alterProfile });
-export const codexModels = (alterProfile = false) => invoke<CodexModel[]>("codex_models", { alterProfile });
+export const codexCheck = (alterProfile: Profile = false) => invoke<string>("codex_check", { alterProfile });
+export const codexModels = (alterProfile: Profile = false) => invoke<CodexModel[]>("codex_models", { alterProfile });
 export const codexInterrupt = (convId: string, runId: string) => invoke("codex_interrupt", { convId, runId });
 
-export async function testConnection(settings: Settings, alterProfile = false): Promise<string | string[]> {
+export async function testConnection(settings: Settings, alterProfile: Profile = false): Promise<string | string[]> {
   if (isClaudeCodeUrl(settings.baseUrl)) {
-    const s = await cliStatus("claude", alterProfile && !settings.apiKey);
+    const s = await cliStatus("claude", !settings.apiKey && alterProfile);
     if (!s.installed) throw new Error("Claude Code isn't installed. Settings, Connections, Claude Code has an Install button.");
     if (settings.apiKey?.trim()) {
       await invoke<string>("test_connection", { url: "claude-code://local", apiKey: settings.apiKey.trim(), model: settings.model && "claude-haiku-5-5" });
@@ -881,7 +881,7 @@ const codexLabel = (item: Record<string, unknown>, cwd: string | null): string |
 
 export interface LocalRun {
   probe?: "checking" | "responsive" | "unanswered";
-  alterProfile: boolean;
+  alterProfile: Profile;
   convId: string;
   runId: string;
   provider: "claude" | "codex";
@@ -895,7 +895,7 @@ export interface WokenClaude {
   model: string;
   effort: string;
   permissionMode: string;
-  alterProfile: boolean;
+  alterProfile: Profile;
   apiKey: boolean;
 }
 
@@ -983,7 +983,7 @@ function codexReading(limits?: { limitId?: string | null; primary?: CodexWindow;
   return reading.session || reading.weekly ? reading : undefined;
 }
 
-export async function readLimits(agent: "claude" | "codex", alterProfile: boolean): Promise<UsageReading | undefined> {
+export async function readLimits(agent: "claude" | "codex", alterProfile: Profile): Promise<UsageReading | undefined> {
   const limits = await invoke<Record<string, unknown> | null>("account_limits", { login: { agent, alterProfile } });
   if (agent === "codex") return codexReading(limits);
   const window = (value: unknown) => {
@@ -1021,7 +1021,7 @@ export async function codexChat(
   onUsage?: (reading: UsageReading) => void,
   onFollowUp?: (id: string) => void,
   reattach = false,
-  alterProfile = false,
+  alterProfile: Profile = false,
   onReplay?: ReplayStage,
   onPr?: (text: string) => void,
   onFiles?: (paths: string[]) => void,
@@ -1494,7 +1494,7 @@ export async function claudeCodeChat(
   onFollowUp?: (id: string) => void,
   runId: string = crypto.randomUUID(),
   reattach = false,
-  alterProfile = false,
+  alterProfile: Profile = false,
   onReplay?: ReplayStage,
   onFiles?: (paths: string[]) => void,
   onServers?: (servers: { name: string; status: string }[]) => void,
@@ -1916,7 +1916,7 @@ export async function claudeCodeChat(
     if (signal.aborted && !wake) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
     if (signal.aborted) onAbort();
-    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, speed: speed ?? null, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey, ...(wake ? {} : { unattended, fork, rewind, background: background || null }) }, channel, reattach, stage => {
+    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, speed: speed ?? null, permissionMode, ...context, apiKey: apiKey || null, alterProfile: !apiKey && alterProfile, ...(wake ? {} : { unattended, fork, rewind, background: background || null }) }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);
     });

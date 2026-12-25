@@ -23,7 +23,7 @@ fn own_provider(config: &str) -> bool {
     ["model_provider", "base_url", "oss_provider"].iter().any(|key| config.contains(key))
 }
 
-pub(crate) async fn answer(alter_profile: bool, model: &str, text: String) -> Result<String, String> {
+pub(crate) async fn answer(alter_profile: crate::profiles::Profile, model: &str, text: String) -> Result<String, String> {
     if model.is_empty() || model == "codex" {
         return Err("No small Codex model was chosen.".into());
     }

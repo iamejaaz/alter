@@ -29,7 +29,7 @@ export interface Message {
   thought?: boolean;
   createdAt?: number;
   localReply?: "codex" | "claude";
-  sessionPoint?: { session: string; at: string; folder: string | null; profile: boolean };
+  sessionPoint?: { session: string; at: string; folder: string | null; profile: Profile };
   localUsage?: { session: string; model: string; used: number; capacity: number };
   role: "user" | "assistant" | "system" | "tool";
   content: string;
@@ -79,8 +79,8 @@ export interface Conversation {
   createdAt: number;
   claudeSessionId?: string; // Claude Code (local) session, for conversation continuity
   codexThreadId?: string;
-  claudeAlterProfile?: boolean;
-  codexAlterProfile?: boolean;
+  claudeAlterProfile?: Profile;
+  codexAlterProfile?: Profile;
   connectionId?: string; // which connection this chat uses (per-chat, not global)
   model?: string; // resolved model for this chat (e.g. Claude Code sub-model)
   effort?: Effort;
@@ -116,7 +116,7 @@ export interface Conversation {
 export interface Scheduled {
   editDraft?: string;
   createdChat?: boolean;
-  resume?: { weekly?: boolean; pendingIds?: string[]; corrected?: boolean; provider?: "claude" | "codex"; alterProfile?: boolean; folder?: string; projectId?: string | null; connection: string; model: string; userAt: number; mode: Settings["mode"] };
+  resume?: { weekly?: boolean; pendingIds?: string[]; corrected?: boolean; provider?: "claude" | "codex"; alterProfile?: Profile; folder?: string; projectId?: string | null; connection: string; model: string; userAt: number; mode: Settings["mode"] };
   id: string;
   convId: string;
   text: string;
@@ -175,8 +175,19 @@ export const isLocalAgentUrl = (u: string) => isClaudeCodeUrl(u) || isCodexUrl(u
 
 export type Mode = "auto" | "edits" | "ask" | "plan" | "chat";
 
+export type Profile = boolean | number;
+export const profileOf = (c?: { alterProfile?: Profile; apiKey?: string }): Profile => (!c?.apiKey && c?.alterProfile) || false;
+export const profileName = (profile?: Profile) => !profile ? "Terminal" : profile === true ? "Alter profile" : `Alter profile ${profile}`;
+export function freeProfile(connections: Connection[], baseUrl: string): Profile {
+  const used = connections.filter((c) => c.baseUrl === baseUrl).map(profileOf);
+  if (!used.includes(true)) return true;
+  let number = 2;
+  while (used.includes(number)) number++;
+  return number;
+}
+
 export interface Connection {
-  alterProfile?: boolean;
+  alterProfile?: Profile;
   id: string;
   name: string;
   baseUrl: string;
@@ -185,7 +196,7 @@ export interface Connection {
 }
 
 function localProviderName(c: Connection) {
-  if (c.alterProfile && !c.apiKey) return isCodexUrl(c.baseUrl) ? "Codex (Alter profile)" : "Claude Code (Alter profile)";
+  if (profileOf(c)) return `${isCodexUrl(c.baseUrl) ? "Codex" : "Claude Code"} (${profileName(c.alterProfile)})`;
   if (isCodexUrl(c.baseUrl)) return "Codex";
   return c.apiKey ? "Claude Code (API)" : "Claude Code";
 }
@@ -256,7 +267,7 @@ export interface Connector {
 
 export interface Login {
   agent: "claude" | "codex";
-  alterProfile: boolean;
+  alterProfile: Profile;
 }
 
 export interface AppSignin extends Login {

@@ -400,6 +400,7 @@ mod chat_store;
 mod session_import;
 mod credentials;
 mod skills_off;
+mod profiles;
 mod local_runs;
 mod browser;
 mod agent_browser;
@@ -665,7 +666,7 @@ struct ClaudeProc {
     perm: String,
     mcp: String,
     api_key: String,
-    alter_profile: bool,
+    alter_profile: profiles::Profile,
     untrusted: bool,
     signins: u64,
     last_used: std::time::Instant,
@@ -830,7 +831,7 @@ async fn close_claude(slot: &mut Option<ClaudeProc>) {
 type ClaudeSlot = std::sync::Arc<tokio::sync::Mutex<Option<ClaudeProc>>>;
 #[derive(Default)]
 pub struct ClaudeState {
-    signins: Mutex<std::collections::HashMap<(bool, bool), u64>>,
+    signins: Mutex<std::collections::HashMap<(bool, profiles::Profile), u64>>,
     slots: tokio::sync::Mutex<std::collections::HashMap<String, ClaudeSlot>>,
     follow_ups: Mutex<std::collections::HashMap<(String, String), tokio::sync::mpsc::Sender<ClaudeFollowUp>>>,
 }
@@ -894,7 +895,7 @@ struct WokenClaude {
     model: String,
     effort: String,
     permission_mode: String,
-    alter_profile: bool,
+    alter_profile: profiles::Profile,
     api_key: bool,
 }
 
@@ -927,7 +928,7 @@ async fn claude_wake<R: tauri::Runtime>(
     if !guard.as_mut().is_some_and(ClaudeProc::woke) {
         return Err("Claude is not working in this chat.".into());
     }
-    let alter_profile = guard.as_ref().is_some_and(|p| p.alter_profile);
+    let alter_profile = guard.as_ref().map(|p| p.alter_profile).unwrap_or_default();
     let started = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "claude", alter_profile, on_chunk);
     if !started.as_ref().is_ok_and(|run| !run.interrupt_requested()) {
         close_claude(&mut guard).await;
@@ -965,11 +966,11 @@ const MAX_WARM_PROCS: usize = 4;
 const WARM_IDLE: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 impl ClaudeState {
-    fn signins(&self, codex: bool, alter_profile: bool) -> u64 {
+    fn signins(&self, codex: bool, alter_profile: profiles::Profile) -> u64 {
         self.signins.lock().unwrap_or_else(|e| e.into_inner()).get(&(codex, alter_profile)).copied().unwrap_or(0)
     }
 
-    pub(crate) fn app_signins_changed(&self, codex: bool, alter_profile: bool) {
+    pub(crate) fn app_signins_changed(&self, codex: bool, alter_profile: profiles::Profile) {
         *self.signins.lock().unwrap_or_else(|e| e.into_inner()).entry((codex, alter_profile)).or_default() += 1;
     }
 
@@ -2166,12 +2167,12 @@ fn feed_prompt(child: &mut tokio::process::Child, prompt: String) {
 
 // Generate a short chat title via a cheap Claude Code (haiku) call.
 #[tauri::command]
-async fn claude_title(text: String, alter_profile: Option<bool>) -> Result<String, String> {
+async fn claude_title(text: String, alter_profile: Option<profiles::Profile>) -> Result<String, String> {
     let snippet: String = text.chars().take(500).collect();
     let prompt = format!(
         "Generate a 3-6 word title in Title Case (no quotes, no trailing punctuation) for a chat that starts with this message. Reply with ONLY the title.\n\nMessage: {snippet}"
     );
-    let out = claude_once(alter_profile.unwrap_or(false), "", "haiku", prompt, 120)
+    let out = claude_once(alter_profile.unwrap_or_default(), "", "haiku", prompt, 120)
         .await?
         .ok_or("Claude Code took too long to name the chat.")?;
     if out.status.success() {
@@ -2186,7 +2187,7 @@ async fn claude_title(text: String, alter_profile: Option<bool>) -> Result<Strin
 // `claude -p`; everything else is an OpenAI-compatible call.
 #[tauri::command]
 async fn complete_once(
-    alter_profile: Option<bool>,
+    alter_profile: Option<profiles::Profile>,
     base_url: String,
     api_key: String,
     model: String,
@@ -2205,7 +2206,7 @@ fn claude_once_args(model: &str) -> Vec<&str> {
 }
 
 async fn claude_once(
-    alter_profile: bool,
+    alter_profile: profiles::Profile,
     api_key: &str,
     model: &str,
     text: String,
@@ -2229,7 +2230,7 @@ async fn claude_once(
 }
 
 async fn complete(
-    alter_profile: Option<bool>,
+    alter_profile: Option<profiles::Profile>,
     base_url: String,
     api_key: String,
     model: String,
@@ -2240,7 +2241,7 @@ async fn complete(
     if base_url.starts_with("claude-code") {
         let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
         let full = if system.is_empty() { prompt } else { format!("{system}\n\n{prompt}") };
-        let out = claude_once(alter_profile.unwrap_or(false), &api_key, &model, full, 300)
+        let out = claude_once(alter_profile.unwrap_or_default(), &api_key, &model, full, 300)
             .await?
             .ok_or("Claude Code timed out after five minutes.")?;
         if out.status.success() {
@@ -2251,7 +2252,7 @@ async fn complete(
         }
     } else if base_url.starts_with("codex") {
         let full = if system.is_empty() { prompt } else { format!("{system}\n\n{prompt}") };
-        codex_once::answer(alter_profile.unwrap_or(false), &model, full).await
+        codex_once::answer(alter_profile.unwrap_or_default(), &model, full).await
     } else {
         let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
         let (client, api_key) = credentials::provider(api_key, &url).await?;
@@ -2432,13 +2433,13 @@ async fn codex_chat<R: tauri::Runtime>(
     images: Option<Vec<ImageAttachment>>,
     identity: Option<String>,
     mcp: Option<serde_json::Value>,
-    alter_profile: Option<bool>,
+    alter_profile: Option<profiles::Profile>,
     fork: Option<bool>,
     rewind: Option<rewind::Rewind>,
     goal: Option<codex_goal::Goal>,
     on_chunk: tauri::ipc::Channel<String>,
 ) -> Result<bool, String> {
-    let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "codex", alter_profile.unwrap_or(false), on_chunk)?;
+    let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "codex", alter_profile.unwrap_or_default(), on_chunk)?;
     let on_chunk = run.clone();
     run.execute(run_codex(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, alter_profile, fork.unwrap_or(false), rewind, goal, on_chunk)).await
 }
@@ -2457,7 +2458,7 @@ async fn run_codex<R: tauri::Runtime>(
     images: Option<Vec<ImageAttachment>>,
     identity: Option<String>,
     mcp: Option<serde_json::Value>,
-    alter_profile: Option<bool>,
+    alter_profile: Option<profiles::Profile>,
     fork: bool,
     rewind: Option<rewind::Rewind>,
     goal: Option<codex_goal::Goal>,
@@ -2521,7 +2522,7 @@ async fn run_codex<R: tauri::Runtime>(
         overrides.push("-c".into());
         overrides.push(o);
     }
-    let alter_profile = alter_profile.unwrap_or(false);
+    let alter_profile = alter_profile.unwrap_or_default();
     let mut cmd = agent_cmd(&bin);
     local_cli::apply_cli_profile(&mut cmd, "codex", alter_profile)?;
     let token = app.try_state::<bridge::BridgeState>().filter(|_| !auto_reply).map(|state| state.token.lock().unwrap_or_else(|e| e.into_inner()).clone());
@@ -2963,10 +2964,10 @@ async fn last_errors(stderr: tokio::process::ChildStderr) -> String {
 
 
 #[tauri::command]
-async fn codex_models(alter_profile: Option<bool>) -> Result<Vec<serde_json::Value>, String> {
+async fn codex_models(alter_profile: Option<profiles::Profile>) -> Result<Vec<serde_json::Value>, String> {
     let bin = local_cli::find("codex").ok_or("Codex isn't installed.")?;
     let mut cmd = agent_cmd(&bin);
-    local_cli::apply_cli_profile(&mut cmd, "codex", alter_profile.unwrap_or(false))?;
+    local_cli::apply_cli_profile(&mut cmd, "codex", alter_profile.unwrap_or_default())?;
     let mut child = tokio::process::Command::from(own_group(cmd))
         .args(["app-server"])
         .stdin(std::process::Stdio::piped())
@@ -3886,16 +3887,16 @@ async fn claude_code<R: tauri::Runtime>(
     identity: Option<String>,
     mcp: Option<serde_json::Value>,
     api_key: Option<String>,
-    alter_profile: Option<bool>,
+    alter_profile: Option<profiles::Profile>,
     unattended: Option<bool>,
     fork: Option<bool>,
     rewind: Option<rewind::Rewind>,
     background: Option<String>,
     on_chunk: tauri::ipc::Channel<String>,
 ) -> Result<bool, String> {
-    let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "claude", alter_profile.unwrap_or(false), on_chunk)?;
+    let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "claude", alter_profile.unwrap_or_default(), on_chunk)?;
     let on_chunk = run.clone();
-    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or(false), unattended.unwrap_or(false), fork.unwrap_or(false), rewind, background, on_chunk)).await
+    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or_default(), unattended.unwrap_or(false), fork.unwrap_or(false), rewind, background, on_chunk)).await
 }
 
 const CLAUDE_THINKING: &str = r#"{"type":"control_request","request_id":"alter-thinking","request":{"subtype":"set_max_thinking_tokens","max_thinking_tokens":null,"thinking_display":"summarized"}}"#;
@@ -3915,7 +3916,7 @@ async fn run_claude<R: tauri::Runtime>(
     identity: Option<String>,
     mcp: Option<serde_json::Value>,
     api_key: Option<String>,
-    alter_profile: bool,
+    alter_profile: profiles::Profile,
     unattended: bool,
     fork: bool,
     rewind: Option<rewind::Rewind>,
@@ -4708,7 +4709,7 @@ fn listed_skills_and_commands_load_by_their_listed_name() {
 }
 
 #[tauri::command]
-fn claude_models(alter_profile: Option<bool>) -> Vec<String> {
+fn claude_models(alter_profile: Option<profiles::Profile>) -> Vec<String> {
     fn walk(v: &serde_json::Value, out: &mut std::collections::BTreeSet<String>) {
         match v {
             serde_json::Value::Object(m) => {
@@ -4728,8 +4729,9 @@ fn claude_models(alter_profile: Option<bool>) -> Vec<String> {
     let home = std::env::var("HOME").unwrap_or_default();
     let mut out = std::collections::BTreeSet::new();
     let root = std::path::Path::new(&home);
-    let paths = if alter_profile.unwrap_or(false) {
-        let dir = data_dir().join("claude-profile");
+    let profile = alter_profile.unwrap_or_default();
+    let paths = if profile.own() {
+        let dir = profile.folder("claude");
         [dir.join(".claude.json"), dir.join("settings.json")]
     } else {
         [root.join(".claude.json"), root.join(".claude/settings.json")]
@@ -5281,7 +5283,7 @@ mod command_tests {
             perm: String::new(),
             mcp: String::new(),
             api_key: String::new(),
-            alter_profile: false,
+            alter_profile: Default::default(),
             untrusted: false,
             signins: 0,
             held: Default::default(),
@@ -5321,7 +5323,7 @@ mod command_tests {
             perm: String::new(),
             mcp: String::new(),
             api_key: String::new(),
-            alter_profile: false,
+            alter_profile: Default::default(),
             untrusted: false,
             signins: 0,
             held: Default::default(),
