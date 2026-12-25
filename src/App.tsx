@@ -1103,7 +1103,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const mode = selected.mode ?? "auto";
         const compatible = saved && conn && original?.role === "user" &&
           saved.connection === conn.id && (woke || saved.model === selected.model) && saved.folder === c.folder &&
-          (run?.canAttach || mode === saved.mode || (http && [mode, saved.mode].every(m => m === "auto" || m === "ask"))) &&
+          (run?.canAttach || mode === saved.mode || (http && [mode, saved.mode].every(m => ["auto", "edits", "ask"].includes(m)))) &&
           (!run || (!http && run.runId === saved.id && run.provider === (isCodexUrl(conn.baseUrl) ? "codex" : "claude") &&
             !!run.alterProfile === !!conn.alterProfile));
         if (run?.canAttach && compatible && original && saved) {
@@ -1136,7 +1136,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const kept = resume ? chat : undoRetry(chat);
           return { ...kept, activeRun: undefined, checkpoint: undefined, messages: settled(kept.messages),
             queueHeld: chat.queue?.length ? (limited ? "limit" : "stopped") : undefined,
-            queue: resume ? [{ text: RESUME_TEXT, attachments: request.attachments?.filter(a => a.kind === "image"), mode: http && saved?.mode === "ask" ? "ask" : undefined }] : chat.queue };
+            queue: resume ? [{ text: RESUME_TEXT, attachments: request.attachments?.filter(a => a.kind === "image"), mode: http && (saved?.mode === "ask" || (saved?.mode === "edits" && mode === "auto")) ? "ask" : undefined }] : chat.queue };
         });
       }
       setRecovering([]);

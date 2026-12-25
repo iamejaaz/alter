@@ -212,6 +212,20 @@ const scenarios = {
       assert.equal(await evaluate(() => bodies.length), 0);
     },
   },
+  "restart-accept-edits": {
+    model: n => n ? { text: "Continued." } : { tools: [["run_command", { command: "npm test" }]] },
+    async test({ send, until, page, evaluate, open }) {
+      await evaluate(() => { window.delay = 60000; });
+      await send("Build it");
+      await until(() => calls.length === 1);
+      await send("/edits");
+      await page.waitForTimeout(1200);
+      await open();
+      await page.getByRole("button", { name: /Allow once/ }).click();
+      await page.getByText("Continued.", { exact: true }).waitFor();
+      assert.equal(await evaluate(() => calls.length), 1);
+    },
+  },
   "restart-after-stop": {
     model: () => ({ tools: [["run_command", { command: "npm test" }]] }),
     async test({ send, until, page, evaluate, open }) {
