@@ -23,6 +23,12 @@ function lastDays(count: number) {
 function History({ used }: { used: Used[] }) {
   const [count, setCount] = useState(7);
   const [picked, setPicked] = useState<string | null>(null);
+  const pointer = useRef("");
+  const pick = (e: React.PointerEvent, day: string) => {
+    const at = `${e.clientX},${e.clientY}`;
+    if (pointer.current && pointer.current !== at) setPicked(day);
+    pointer.current = at;
+  };
   const days = lastDays(count);
   const shown = used.filter((u) => days.includes(u.day));
   const perDay = days.map((day) => ({ day, list: shown.filter((u) => u.day === day) }));
@@ -49,7 +55,7 @@ function History({ used }: { used: Used[] }) {
       {!shown.length ? <p className="py-6 text-center text-[0.8125rem] text-[var(--txt-dim)]">Nothing in the last {count} days.</p> : <>
         <div aria-hidden className="mt-3 flex h-28 items-stretch gap-[2px] border-b border-[var(--bd)]" onPointerLeave={() => setPicked(null)}>
           {perDay.map(({ day, list }) => (
-            <div key={day} data-day={day} onPointerEnter={() => setPicked(day)} className="flex min-w-0 flex-1 items-end justify-center">
+            <div key={day} data-day={day} onPointerMove={(e) => pick(e, day)} className="flex min-w-0 flex-1 items-end justify-center">
               <span className={`block w-full max-w-6 rounded-t-[4px] ${picked === day ? "bg-[var(--txt)]" : "bg-[var(--txt-dim)]"}`}
                 style={{ height: fresh(list) ? `max(2px, ${(fresh(list) / most) * 100}%)` : 0 }} />
             </div>

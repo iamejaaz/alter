@@ -55,6 +55,7 @@ const assert = require("node:assert/strict");
     assert.ok(all[1] > all[0] + 1);
     await page.evaluate(() => window.runs[1].done());
     const label = dialog.locator("p[aria-live]");
+    await page.waitForTimeout(600);
     assert.equal(await label.textContent(), "Last 7 days: 37K tokens");
     const table = dialog.getByRole("table", { name: "Tokens by model" });
     assert.deepEqual(await table.getByRole("row").allInnerTexts().then(r => r.map(t => t.replace(/\s+/g, " ").trim())),
@@ -64,7 +65,8 @@ const assert = require("node:assert/strict");
     await dialog.getByRole("button", { name: "30 days" }).click();
     assert.equal(await dialog.locator("[data-day]").count(), 30);
     assert.equal(await table.getByRole("row").last().innerText().then(t => t.replace(/\s+/g, " ").trim()), "Other models 3 3 0");
-    await dialog.locator("[data-day]").last().hover();
+    await dialog.locator("[data-day]").last().hover({ position: { x: 2, y: 20 } });
+    await dialog.locator("[data-day]").last().hover({ position: { x: 3, y: 30 } });
     assert.match(await label.textContent(), /: 4\.5K tokens$/);
     if (process.env.ALTER_SHOTS) await page.screenshot({ path: `${process.env.ALTER_SHOTS}/tokens-month-${theme}.png` });
     await toggle.click();
