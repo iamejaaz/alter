@@ -850,6 +850,17 @@ export interface LocalRun {
   canAttach: boolean;
 }
 
+export interface WokenClaude {
+  convId: string;
+  model: string;
+  effort: string;
+  permissionMode: string;
+  alterProfile: boolean;
+  apiKey: boolean;
+}
+
+export const listWokenClaude = () => invoke<WokenClaude[]>("claude_woken").then(chats => chats ?? []);
+
 export const listLocalRuns = () => invoke<LocalRun[]>("local_runs").then(runs => runs ?? []);
 export const acknowledgeLocalRun = (convId: string, runId: string) =>
   invoke<void>("acknowledge_local_run", { convId, runId });
@@ -1364,7 +1375,8 @@ export async function claudeCodeChat(
   onReplay?: ReplayStage,
   onFiles?: (paths: string[]) => void,
   onServers?: (servers: { name: string; status: string }[]) => void,
-  onUntrusted?: () => void
+  onUntrusted?: () => void,
+  wake = false
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string }> {
   let streamed = ""; // text of the current segment (reset at each tool boundary)
   let result = ""; // authoritative final answer from the result event
@@ -1386,6 +1398,7 @@ export async function claudeCodeChat(
     }
   };
   let compacting = false;
+  let answered = false;
   let interrupted = false;
   let failure = "Claude Code stopped before finishing the turn.";
   let limitMessage: string | undefined;
@@ -1565,6 +1578,8 @@ export async function claudeCodeChat(
       if (ev.type === "stream_event" && ev.event?.type === "content_block_delta") {
         const d = ev.event.delta;
         if (d?.type === "text_delta" && typeof d.text === "string") {
+          if (answered && streamed) streamed += "\n\n";
+          answered = false;
           streamed += d.text;
           smoother.push(streamed);
         } else if (d?.type === "input_json_delta" && pending) {
@@ -1649,6 +1664,7 @@ export async function claudeCodeChat(
           return;
         }
         failure = "";
+        answered = true;
         result = typeof ev.result === "string" ? ev.result : "";
         if (typeof ev.total_cost_usd === "number") costUsd = ev.total_cost_usd;
         const u = ev.usage as { input_tokens?: number; output_tokens?: number } | undefined;
@@ -1690,7 +1706,7 @@ export async function claudeCodeChat(
     const context = reattach ? {} : await localContext(permissionMode, room, "claude");
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
-    await runLocalStream("claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey }, channel, reattach, stage => {
+    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);
     });
@@ -1699,7 +1715,7 @@ export async function claudeCodeChat(
     smoother.finish();
   }
   if (failure && !signal.aborted && !interrupted) throw new Error(failure);
-  if (prompt !== "/compact" && !interrupted && !signal.aborted && !streamed.trim() && !result.trim()) {
+  if (!wake && prompt !== "/compact" && !interrupted && !signal.aborted && !streamed.trim() && !result.trim()) {
     throw new Error("Claude Code ended without an answer. Check the last steps before trying again.");
   }
   return { content: streamed.trim() ? streamed : result, sessionId: sid, costUsd, tokens, capacity, interrupted, limitMessage };

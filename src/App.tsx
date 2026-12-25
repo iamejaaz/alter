@@ -147,13 +147,14 @@ function useSavedUsage(name: string) {
 type TurnOutcome = "finished" | "stopped" | "limited" | "failed";
 
 const claudeModes = { auto: "bypassPermissions", ask: "default", plan: "plan", chat: "chat" };
+const wokenModes: Record<string, Mode> = { bypassPermissions: "auto", default: "ask", plan: "plan", chat: "chat", "review-auto": "auto", "review-ask": "ask", "review-plan": "plan" };
 const modeLabels = { auto: "Auto", ask: "Ask first", plan: "Plan", chat: "Chat only" };
 
 const RUNS_KEPT = 50;
 const keepRecentRuns = (chats: Conversation[], inUse: (id: string) => boolean) => {
   const runs = new Map<string, Conversation[]>();
   for (const c of chats) {
-    if (!c.routineId || c.pinned || c.titled || c.messages.filter(m => m.role === "user").length > 1 || c.queue?.length || c.activeRun || inUse(c.id)) continue;
+    if (!c.routineId || c.pinned || c.titled || c.messages.filter(m => m.role === "user" && !m.woke).length > 1 || c.queue?.length || c.activeRun || inUse(c.id)) continue;
     runs.set(c.routineId, [...(runs.get(c.routineId) ?? []), c]);
   }
   const old = new Set([...runs.values()].flatMap(list =>
@@ -261,7 +262,7 @@ import {
   buildHistory,
   buildSystemPrompt,
   AgentRun,
-  listLocalRuns, acknowledgeLocalRun, type LocalRun,
+  listLocalRuns, acknowledgeLocalRun, type LocalRun, listWokenClaude, type WokenClaude,
   type UsageReading,
   ToolAsk,
   answerAsk,
@@ -1125,6 +1126,23 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     });
     return () => { disposed = true; };
   }, []);
+  const [wakes, setWakes] = useState(0);
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void listen("alter://claude-woke", () => setWakes(n => n + 1)).then(un => (gone ? un() : (stop = un))).catch(() => {});
+    return () => { gone = true; stop?.(); };
+  }, []);
+  useEffect(() => {
+    if (recovering.length) return;
+    void listWokenClaude().catch(() => []).then(chats => {
+      for (const woken of chats) {
+        if (abortsRef.current[woken.convId]) continue;
+        if (!convsRef.current.some(c => c.id === woken.convId)) claudeClose(woken.convId);
+        else void sendRef.current({ text: "Claude continued this chat by itself.", targetConvId: woken.convId, hidden: true, woken });
+      }
+    });
+  }, [wakes, streamingIds, recovering]);
   useEffect(() => setError(null), [activeId, settings.activeConnectionId, settings.model]);
   useEffect(() => {
     storage.saveMemories(memories);
@@ -1257,7 +1275,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     () => {}
   );
   const bridgeRounds = useRef(new Map<string, BridgeRound>());
-  const sendRef = useRef<(opts: { text: string; display?: string; retry?: boolean; quote?: string; historyOverride?: Message[]; targetConvId: string; title?: string; hidden?: boolean; attachments?: Attachment[]; mode?: "ask" }) => unknown>(() => {});
+  const sendRef = useRef<(opts: { text: string; display?: string; retry?: boolean; quote?: string; historyOverride?: Message[]; targetConvId: string; title?: string; hidden?: boolean; woken?: WokenClaude; attachments?: Attachment[]; mode?: "ask" }) => unknown>(() => {});
   openSeededRef.current = (prompt: string, title?: string, connectionId?: string, model_?: string) => {
     const conns = (settings.connections ?? []).filter(c => !c.alterProfile);
     // Use the connection the extension picked (its support model); fall back to a
@@ -1761,6 +1779,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     retry?: boolean;
     resumed?: Message["resume"];
     reattach?: LocalRun;
+    woken?: WokenClaude;
     quote?: string;
     expand?: boolean;
     redo?: boolean;
@@ -1784,11 +1803,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       : routine ? { ...selected, mode: routine.mode ?? "ask" as const }
       : opts?.mode && (selected.mode ?? "auto") === "auto" ? { ...selected, mode: opts.mode } : selected;
     const saved = current.connections?.find((c) => c.id === routine?.connectionId);
+    const woken = opts?.woken;
+    const wokenConn = woken && [current.connections?.find(c => c.id === current.activeConnectionId), ...(current.connections ?? [])].find(c =>
+      c && isClaudeCodeUrl(c.baseUrl) && !!c.apiKey === woken.apiKey && (!!c.alterProfile && !c.apiKey) === woken.alterProfile);
+    if (woken && !wokenConn) return claudeClose(woken.convId);
     if (routine?.connectionId && !saved) {
       setError("This routine’s connection was removed. Choose another connection in Routines.");
       return;
     }
-    const settings = saved
+    const settings: Settings = woken && wokenConn
+      ? { ...current, activeConnectionId: wokenConn.id, baseUrl: wokenConn.baseUrl, apiKey: wokenConn.apiKey, model: woken.model, effort: (woken.effort || undefined) as Settings["effort"], mode: wokenModes[woken.permissionMode] }
+      : saved
       ? { ...current, activeConnectionId: saved.id, baseUrl: saved.baseUrl, apiKey: saved.apiKey, model: routine?.model || saved.model }
       : current;
     if (opts?.reattach && !isLocalAgentUrl(settings.baseUrl)) return;
@@ -1967,7 +1992,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return;
     }
     const destination = conversations.find((c) => c.id === targetId);
-    if (destination?.connectionId && !settings.connections?.some((conn) => conn.id === destination.connectionId)) {
+    if (!woken && destination?.connectionId && !settings.connections?.some((conn) => conn.id === destination.connectionId)) {
       setConvError(destination.id, "This chat’s connection was removed. Choose another connection in the composer.");
       if (opts?.targetConvId && !opts.onPeerReply) updateConversation(destination.id, (c) => ({ ...c, queue: [...(c.queue ?? []), { ...queued, attachments: atts, mode: opts.mode }] }));
       return;
@@ -2038,7 +2063,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     dismissFileReminder(convId);
     const runId = opts?.reattach?.runId ?? newId();
     const restore = opts?.reattach && destination?.activeRun;
-    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden, peerPrompt: !!opts?.onPeerReply || undefined };
+    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden, woke: !!woken || undefined, peerPrompt: !!opts?.onPeerReply || undefined };
     let priorMessages = opts?.historyOverride ?? (conversations.find((c) => c.id === convId)?.messages ?? []).slice(0, cut ?? undefined);
     const redo = !!opts?.redo || (!!destination?.replaced && (!!restore || opts?.text === RESUME_TEXT));
     const redoHandoff = !!destination?.parentId && (!!opts?.resumed || opts?.text === RESUME_TEXT ||
@@ -2450,7 +2475,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           writeDelta,
           writeStep,
           controller.signal,
-          (sid) => updateConversation(convId!, c => !sid && c.claudeSessionId !== prior ? c :
+          (sid) => updateConversation(convId!, c => userMsg.woke || (!sid && c.claudeSessionId !== prior) ? c :
             { ...c, claudeSessionId: c.folder === context.folder ? sid : undefined, claudeAlterProfile: alterProfile }),
           recordPr,
           recordTasks,
@@ -2459,20 +2484,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           progress,
           priorConv?.bridge?.room,
           recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers,
-          () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); }
+          () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); },
+          !!userMsg.woke
         );
-        const reply: Message = { ...assistantMessage(restoredText(content)), localReply: "claude", limitMessage, stopped: interrupted || halted() || undefined,
+        const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
           localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
         updateConversation(convId, (c) => ({
           ...c,
-          claudeSessionId: c.folder === context.folder ? sessionId ?? prior ?? undefined : undefined,
+          claudeSessionId: userMsg.woke ? c.claudeSessionId : c.folder === context.folder ? sessionId ?? prior ?? undefined : undefined,
           claudeAlterProfile: alterProfile,
           costUsd: costUsd != null ? (c.costUsd ?? 0) + costUsd : c.costUsd,
           lastTokens: tokens ?? c.lastTokens,
           messages: [
             ...c.messages.slice(0, -1),
             ...(reply.content ? [reply] : []),
-          ],
+          ].filter((m, i, all) => !m.woke || i < all.length - 1),
         }));
         outcome = interrupted ? "stopped" : limitMessage ? "limited" : "finished";
         if (!interrupted && limitMessage) scheduleRecovery(limitMessage, false);
@@ -2491,7 +2517,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (controller.signal.aborted || interruptsRef.current[convId]) return;
           setConvError(convId, explanation);
           if (room) bridgeRounds.current.delete(room);
-          if (!opts?.onPeerReply) markFailed(convId, explanation);
+          if (!opts?.onPeerReply && !userMsg.woke) markFailed(convId, explanation);
           else updateConversation(convId, (c) => ({ ...c, messages: c.messages.filter((m, i) => i !== c.messages.length - 1 || !!m.content) }));
         } else markStopped(convId);
       } finally {

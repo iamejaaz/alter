@@ -522,6 +522,8 @@ struct ClaudeProc {
     child: tokio::process::Child,
     stdin: tokio::process::ChildStdin,
     rx: tokio::sync::mpsc::UnboundedReceiver<String>,
+    held: std::collections::VecDeque<String>,
+    told: bool,
     codex: Option<CodexThread>,
 }
 
@@ -543,32 +545,78 @@ impl CodexThread {
     }
 }
 
-fn only_finished_commands(lines: &mut tokio::sync::mpsc::UnboundedReceiver<String>) -> bool {
-    while let Ok(line) = lines.try_recv() {
-        let ended = serde_json::from_str::<serde_json::Value>(&line)
-            .is_ok_and(|v| v["type"] == "command_lifecycle" && matches!(v["state"].as_str(), Some("completed" | "cancelled")));
-        if !ended {
+fn finished_command(line: &str) -> bool {
+    line.contains("command_lifecycle") && serde_json::from_str::<serde_json::Value>(line)
+        .is_ok_and(|v| v["type"] == "command_lifecycle" && matches!(v["state"].as_str(), Some("completed" | "cancelled")))
+}
+
+fn starts_turn(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line).is_ok_and(|v| match v["type"].as_str() {
+        Some("assistant" | "user" | "stream_event" | "result") => true,
+        Some("system") => v["subtype"] == "status" && v["status"] == "requesting",
+        Some("control_request") => v["request"]["subtype"] == "can_use_tool",
+        _ => false,
+    })
+}
+
+impl ClaudeProc {
+    fn woke(&mut self) -> bool {
+        if self.codex.is_some() {
             return false;
         }
+        while let Ok(line) = self.rx.try_recv() {
+            if !finished_command(&line) {
+                self.held.push_back(line);
+            }
+        }
+        self.held.iter().any(|line| starts_turn(line))
     }
-    true
+
+    async fn next_line(&mut self) -> Option<String> {
+        match self.held.pop_front() {
+            Some(line) => Some(line),
+            None => self.rx.recv().await,
+        }
+    }
+}
+
+fn watch_claude<R: tauri::Runtime>(app: tauri::AppHandle<R>, slot: ClaudeSlot, pid: Option<u32>, mut output: tokio::sync::watch::Receiver<()>) {
+    tokio::spawn(async move {
+        while output.changed().await.is_ok() {
+            let mut guard = slot.lock().await;
+            let Some(p) = guard.as_mut().filter(|p| p.pid == pid) else { return };
+            if !p.told && p.woke() {
+                p.told = true;
+                drop(guard);
+                let _ = app.emit("alter://claude-woke", ());
+            }
+        }
+    });
 }
 
 #[test]
-fn claude_stays_open_after_a_finished_command_only() {
-    for (lines, open) in [
-        (vec![], true),
-        (vec![r#"{"type":"command_lifecycle","state":"completed"}"#, r#"{"type":"command_lifecycle","state":"cancelled"}"#], true),
-        (vec![r#"{"type":"command_lifecycle","state":"completed"}"#, r#"{"type":"command_lifecycle","state":"started"}"#], false),
-        (vec![r#"{"type":"system","subtype":"init"}"#], false),
+fn only_a_turn_claude_starts_wakes_an_idle_chat() {
+    for (line, wakes) in [
+        (r#"{"type":"command_lifecycle","state":"completed"}"#, false),
+        (r#"{"type":"command_lifecycle","state":"started","wakeup_source":"schedule_wakeup"}"#, false),
+        (r#"{"type":"control_response","response":{"request_id":"alter-status"}}"#, false),
+        (r#"{"type":"control_request","request":{"subtype":"hook_callback"}}"#, false),
+        (r#"{"type":"system","subtype":"hook_started"}"#, false),
+        (r#"{"type":"system","subtype":"task_notification","task_id":"a"}"#, false),
+        (r#"{"type":"system","subtype":"init"}"#, false),
+        (r#"{"type":"rate_limit_event"}"#, false),
+        (r#"{"type":"system","subtype":"status","status":"requesting"}"#, true),
+        (r#"{"type":"control_request","request":{"subtype":"can_use_tool"}}"#, true),
+        (r#"{"type":"stream_event"}"#, true),
+        (r#"{"type":"result"}"#, true),
     ] {
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        lines.iter().for_each(|line| tx.send(line.to_string()).unwrap());
-        assert_eq!(only_finished_commands(&mut rx), open, "{lines:?}");
+        assert_eq!(starts_turn(line), wakes, "{line}");
     }
+    assert!(finished_command(r#"{"type":"command_lifecycle","state":"cancelled"}"#));
+    assert!(!finished_command(r#"{"type":"command_lifecycle","state":"started"}"#));
 }
 
-fn read_lines(stdout: tokio::process::ChildStdout) -> tokio::sync::mpsc::UnboundedReceiver<String> {
+fn read_lines(stdout: tokio::process::ChildStdout, seen: tokio::sync::watch::Sender<()>) -> tokio::sync::mpsc::UnboundedReceiver<String> {
     use tokio::io::{AsyncBufReadExt, BufReader};
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     tokio::spawn(async move {
@@ -577,6 +625,7 @@ fn read_lines(stdout: tokio::process::ChildStdout) -> tokio::sync::mpsc::Unbound
             if tx.send(l).is_err() {
                 break;
             }
+            seen.send_replace(());
         }
     });
     rx
@@ -655,6 +704,61 @@ async fn claude_stop_task(
     procs.dispatch(conv_id, run_id, child, String::new(), true).await
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WokenClaude {
+    conv_id: String,
+    model: String,
+    effort: String,
+    permission_mode: String,
+    alter_profile: bool,
+    api_key: bool,
+}
+
+#[tauri::command]
+async fn claude_woken(procs: tauri::State<'_, ClaudeState>) -> Result<Vec<WokenClaude>, String> {
+    let slots = procs.slots.lock().await;
+    Ok(slots.iter().filter_map(|(id, slot)| {
+        let mut guard = slot.try_lock().ok()?;
+        let p = guard.as_mut()?;
+        p.woke().then(|| WokenClaude {
+            conv_id: id.clone(),
+            model: p.model.clone(),
+            effort: p.effort.clone(),
+            permission_mode: p.perm.clone(),
+            alter_profile: p.alter_profile,
+            api_key: !p.api_key.is_empty(),
+        })
+    }).collect())
+}
+
+#[tauri::command]
+async fn claude_wake<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    conv_id: String,
+    run_id: String,
+    on_chunk: tauri::ipc::Channel<String>,
+) -> Result<bool, String> {
+    let slot = app.state::<ClaudeState>().slot(&conv_id).await;
+    let mut guard = slot.lock_owned().await;
+    if !guard.as_mut().is_some_and(ClaudeProc::woke) {
+        return Err("Claude is not working in this chat.".into());
+    }
+    let alter_profile = guard.as_ref().is_some_and(|p| p.alter_profile);
+    let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "claude", alter_profile, on_chunk)?;
+    if run.interrupt_requested() {
+        close_claude(&mut guard).await;
+    }
+    let on_chunk = run.clone();
+    run.execute(async move {
+        let _awake = awake::job();
+        let cancel = app.state::<ChatCancel>();
+        let stop = LocalTurnCancel::new(&cancel, &conv_id, &run_id);
+        app.state::<AskReplies>().take(&conv_id);
+        claude_turn(&app, &mut guard, ClaudeTurn::default(), &conv_id, &run_id, &stop, &on_chunk).await
+    }).await
+}
+
 #[derive(Default)]
 pub struct AskReplies(Mutex<std::collections::HashMap<String, Vec<String>>>);
 
@@ -714,8 +818,8 @@ impl ClaudeState {
         let slots: Vec<ClaudeSlot> = self.slots.lock().await.values().cloned().collect();
         for slot in slots {
             if let Ok(mut guard) = slot.try_lock() {
-                if guard.as_ref().is_some_and(|p| {
-                    p.last_used.elapsed() >= WARM_IDLE || p.codex.as_ref().is_some_and(CodexThread::continued_elsewhere)
+                if guard.as_mut().is_some_and(|p| {
+                    (p.last_used.elapsed() >= WARM_IDLE && !p.woke()) || p.codex.as_ref().is_some_and(CodexThread::continued_elsewhere)
                 }) {
                     close_claude(&mut guard).await;
                 }
@@ -735,10 +839,12 @@ impl ClaudeState {
                 continue;
             }
             match slot.try_lock() {
-                Ok(g) => {
-                    if let Some(p) = g.as_ref() {
+                Ok(mut g) => {
+                    if let Some(p) = g.as_mut() {
                         live += 1;
-                        idle.push((p.last_used, slot.clone()));
+                        if !p.woke() {
+                            idle.push((p.last_used, slot.clone()));
+                        }
                     }
                 }
                 Err(_) => live += 1,
@@ -750,9 +856,17 @@ impl ClaudeState {
         idle.sort_by_key(|(t, _)| *t);
         for (_, slot) in idle.into_iter().take(live - MAX_WARM_PROCS) {
             if let Ok(mut g) = slot.try_lock() {
-                close_claude(&mut g).await;
+                if !g.as_mut().is_some_and(ClaudeProc::woke) {
+                    close_claude(&mut g).await;
+                }
             }
         }
+    }
+
+    pub fn waking(&self) -> bool {
+        self.slots.try_lock().map_or(true, |slots| {
+            slots.values().any(|slot| slot.try_lock().map_or(true, |mut g| g.as_mut().is_some_and(ClaudeProc::woke)))
+        })
     }
 
     async fn close(&self, conv_id: &str) {
@@ -2299,7 +2413,9 @@ async fn run_codex<R: tauri::Runtime>(
             pid: child.id(),
             child,
             stdin,
-            rx: read_lines(stdout),
+            rx: read_lines(stdout, Default::default()),
+            held: Default::default(),
+            told: false,
             codex: Some(CodexThread { key, errors: tokio::spawn(last_errors(stderr)), history: None, history_len: 0 }),
         });
     }
@@ -2589,7 +2705,7 @@ async fn codex_models(alter_profile: Option<bool>) -> Result<Vec<serde_json::Val
     let outcome = tokio::time::timeout(std::time::Duration::from_secs(20), async {
         let mut stdin = child.stdin.take().ok_or("Codex gave no input stream")?;
         let stdout = child.stdout.take().ok_or("Codex gave no output stream")?;
-        let mut lines = read_lines(stdout);
+        let mut lines = read_lines(stdout, Default::default());
         let cancel = ChatCancel::default();
         let stop = LocalTurnCancel::new(&cancel, "models", "list");
         codex_send(
@@ -2743,8 +2859,8 @@ impl ClaudeTurn {
         Some(event.to_string())
     }
 
-    fn can_reuse(&self, interrupted: bool, pending_output: bool) -> bool {
-        self.settled() && !interrupted && !pending_output
+    fn can_reuse(&self, interrupted: bool) -> bool {
+        self.settled() && !interrupted
     }
 
     fn settled(&self) -> bool {
@@ -3176,7 +3292,7 @@ mod local_turn_tests {
     fn claude_error_ends_the_turn_even_before_a_replay() {
         let mut turn = ClaudeTurn { initial_uuid: Some("prompt".into()), ..ClaudeTurn::default() };
         assert!(turn.event(r#"{"type":"result","subtype":"error_during_execution"}"#));
-        assert!(!turn.can_reuse(false, false));
+        assert!(!turn.can_reuse(false));
         let pending = ClaudeDelivery { uuid: "u".into(), id: "id".into(), text: "next".into(), result_at: None };
         let mut turn = ClaudeTurn { pending: Some(pending), ..ClaudeTurn::default() };
         assert!(!turn.event(ACTIVE));
@@ -3185,7 +3301,7 @@ mod local_turn_tests {
         assert!(!turn.event(ACTIVE));
         assert!(!turn.event(r#"{"type":"result","result":"The notice says You've hit your 5-hour limit · resets 3pm"}"#));
         assert!(turn.event(r#"{"type":"result","result":"You've hit your 5-hour limit · resets 3:20pm (Asia/Calcutta)"}"#));
-        assert!(!turn.can_reuse(false, false));
+        assert!(!turn.can_reuse(false));
     }
 
     #[test]
@@ -3197,7 +3313,7 @@ mod local_turn_tests {
         assert!(!turn.event(r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour"}}"#));
         assert!(!turn.event(r#"{"type":"result","result":"Example: You've hit your usage limit."}"#));
         assert!(turn.event(short));
-        assert!(!turn.can_reuse(false, false));
+        assert!(!turn.can_reuse(false));
     }
 
     #[test]
@@ -3211,7 +3327,7 @@ mod local_turn_tests {
             assert!(!turn.event(ACTIVE));
             assert!(!turn.event(&serde_json::json!({"type":"result","result":format!("Example:\n\n{message}")}).to_string()));
             assert!(turn.event(&serde_json::json!({"type":"result","result":message}).to_string()));
-            assert!(!turn.can_reuse(false, false));
+            assert!(!turn.can_reuse(false));
         }
         assert!(!ClaudeTurn::limit_notice("You've hit your 5-hour limit • resets "));
     }
@@ -3267,9 +3383,8 @@ mod local_turn_tests {
             assert!(!turn.event(line));
         }
         assert!(turn.event(RESULT));
-        assert!(!turn.can_reuse(true, false));
-        assert!(!turn.can_reuse(false, true));
-        assert!(turn.can_reuse(false, false));
+        assert!(!turn.can_reuse(true));
+        assert!(turn.can_reuse(false));
     }
 
     #[test]
@@ -3480,7 +3595,6 @@ async fn run_claude<R: tauri::Runtime>(
     let cancel = app.state::<ChatCancel>();
     let procs = app.state::<ClaudeState>();
     let replies = app.state::<AskReplies>();
-    let states = app.state::<task_state::TaskStates>();
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::process::Command;
     let stop = LocalTurnCancel::new(&cancel, &conv_id, &run_id);
@@ -3520,7 +3634,7 @@ async fn run_claude<R: tauri::Runtime>(
     let reuse = match guard.as_mut() {
         Some(p) => {
             let alive = matches!(p.child.try_wait(), Ok(None));
-            alive && only_finished_commands(&mut p.rx) && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
+            alive && (prompt != "/compact" || !p.woke()) && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
                 && p.model == model && p.cwd == cwd && p.effort == effort && p.perm == perm && p.mcp == mcp_key && p.api_key == api_key && p.alter_profile == alter_profile
                 && !(p.untrusted && trusted_now(&cwd))
         }
@@ -3605,7 +3719,9 @@ async fn run_claude<R: tauri::Runtime>(
         let stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
         let stderr = child.stderr.take().ok_or("no stderr")?;
-        let rx = read_lines(stdout);
+        let (seen, output) = tokio::sync::watch::channel(());
+        let rx = read_lines(stdout, seen);
+        watch_claude(app.clone(), slot.clone(), child.id(), output);
         tokio::spawn(async move {
             let mut lines = BufReader::new(stderr).lines();
             while let Ok(Some(l)) = lines.next_line().await {
@@ -3628,6 +3744,8 @@ async fn run_claude<R: tauri::Runtime>(
             child,
             stdin,
             rx,
+            held: Default::default(),
+            told: false,
             codex: None,
         });
     }
@@ -3690,15 +3808,34 @@ async fn run_claude<R: tauri::Runtime>(
         }
     }
 
-    // Forward events as they arrive, until this turn's `result` event.
+    let turn = ClaudeTurn { initial_uuid: (prompt != "/compact").then_some(initial_uuid), ..ClaudeTurn::default() };
+    claude_turn(&app, &mut guard, turn, &conv_id, &run_id, &stop, &on_chunk).await
+}
+
+// Forward events as they arrive, until this turn's `result` event.
+async fn claude_turn<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    guard: &mut Option<ClaudeProc>,
+    mut turn: ClaudeTurn,
+    conv_id: &str,
+    run_id: &str,
+    stop: &LocalTurnCancel<'_>,
+    on_chunk: &local_runs::Run,
+) -> Result<bool, String> {
+    use tokio::io::AsyncWriteExt;
+    let procs = app.state::<ClaudeState>();
+    let replies = app.state::<AskReplies>();
+    let states = app.state::<task_state::TaskStates>();
+    if let Some(p) = guard.as_mut() {
+        p.told = false;
+    }
     const INTERRUPT_GRACE_SECS: u64 = 8;
     let mut last_output = std::time::Instant::now();
     let mut interrupted_at: Option<std::time::Instant> = None;
-    let mut turn = ClaudeTurn { initial_uuid: (prompt != "/compact").then_some(initial_uuid), ..ClaudeTurn::default() };
-    let mut inbox = procs.inbox(&conv_id, run_id.clone());
+    let mut inbox = procs.inbox(conv_id, run_id.to_string());
     loop {
         if stop.stopped() {
-            close_claude(&mut guard).await;
+            close_claude(guard).await;
             break;
         }
         if interrupted_at.is_none() && on_chunk.interrupt_requested() {
@@ -3723,18 +3860,18 @@ async fn run_claude<R: tauri::Runtime>(
         // If the CLI doesn't honour the interrupt in time, fall back to killing it;
         // the session is still resumable on the next turn.
         if interrupted_at.is_some_and(|t| t.elapsed().as_secs() >= INTERRUPT_GRACE_SECS) {
-            close_claude(&mut guard).await;
+            close_claude(guard).await;
             break;
         }
         let p = guard.as_mut().unwrap();
         if turn.pending.as_ref().and_then(|pending| pending.result_at).is_some_and(|at| at.elapsed().as_secs() >= 20) {
-            close_claude(&mut guard).await;
+            close_claude(guard).await;
             return Err(CLAUDE_UNCONFIRMED.to_string());
         }
         if let Some(message) = inbox.rx.try_recv().ok().or_else(|| turn.held()) {
             if interrupted_at.is_none() {
                 if let Err(error) = turn.send_follow_up(message, &mut p.stdin).await {
-                    close_claude(&mut guard).await;
+                    close_claude(guard).await;
                     return Err(error);
                 }
             }
@@ -3746,18 +3883,18 @@ async fn run_claude<R: tauri::Runtime>(
                 p.stdin.flush().await
             };
             if !matches!(tokio::time::timeout(std::time::Duration::from_secs(5), write).await, Ok(Ok(()))) {
-                close_claude(&mut guard).await;
+                close_claude(guard).await;
                 return Err(CLAUDE_UNCONFIRMED.to_string());
             }
         }
-        for mut reply in replies.take(&conv_id) {
+        for mut reply in replies.take(conv_id) {
             reply.push('\n');
             let write = async {
                 p.stdin.write_all(reply.as_bytes()).await?;
                 p.stdin.flush().await
             };
             if !matches!(tokio::time::timeout(std::time::Duration::from_secs(5), write).await, Ok(Ok(()))) {
-                close_claude(&mut guard).await;
+                close_claude(guard).await;
                 return Err("Claude Code closed before receiving your answer. Please retry.".into());
             }
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&reply) {
@@ -3767,7 +3904,7 @@ async fn run_claude<R: tauri::Runtime>(
             }
             last_output = std::time::Instant::now();
         }
-        match tokio::time::timeout(std::time::Duration::from_millis(100), p.rx.recv()).await {
+        match tokio::time::timeout(std::time::Duration::from_millis(100), p.next_line()).await {
             Ok(Some(line)) => {
                 if line.contains("alter-status") && serde_json::from_str::<serde_json::Value>(&line)
                     .is_ok_and(|v| v["type"] == "control_response" && v["response"]["request_id"] == "alter-status") {
@@ -3776,7 +3913,7 @@ async fn run_claude<R: tauri::Runtime>(
                 }
                 last_output = std::time::Instant::now();
                 if let Some(event) = task_state::claude_hook(&line) {
-                    if let Some(answer) = states.claude_answer(&conv_id, &event, interrupted_at.is_some() || stop.stopped()) {
+                    if let Some(answer) = states.claude_answer(conv_id, &event, interrupted_at.is_some() || stop.stopped()) {
                         let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
                             let _ = p.stdin.write_all(format!("{answer}\n").as_bytes()).await;
                             let _ = p.stdin.flush().await;
@@ -3798,7 +3935,7 @@ async fn run_claude<R: tauri::Runtime>(
                 }
             }
             Ok(None) => {
-                close_claude(&mut guard).await;
+                close_claude(guard).await;
                 return Err(
                     "Claude Code stopped unexpectedly — check `claude` in a terminal (login / usage limits)."
                         .to_string(),
@@ -3806,7 +3943,7 @@ async fn run_claude<R: tauri::Runtime>(
             }
             Err(_) => {
                 if last_output.elapsed().as_secs() >= 2 && matches!(p.child.try_wait(), Ok(Some(_))) && p.rx.is_empty() {
-                    close_claude(&mut guard).await;
+                    close_claude(guard).await;
                     return Err("Claude Code exited before finishing. Check the saved steps before resuming.".into());
                 }
                 if !turn.awaiting.is_empty() {
@@ -3825,12 +3962,10 @@ async fn run_claude<R: tauri::Runtime>(
             }
         }
     }
-    if let Some(p) = guard.as_mut() {
-        if !turn.can_reuse(interrupted_at.is_some(), !only_finished_commands(&mut p.rx)) {
-            close_claude(&mut guard).await;
-        } else if let Some(id) = turn.session_id {
-            p.session_id = Some(id);
-        }
+    if !turn.can_reuse(interrupted_at.is_some()) {
+        close_claude(guard).await;
+    } else if let (Some(p), Some(id)) = (guard.as_mut(), turn.session_id) {
+        p.session_id = Some(id);
     }
     Ok(true)
 }
@@ -4772,6 +4907,8 @@ mod command_tests {
             api_key: String::new(),
             alter_profile: false,
             untrusted: false,
+            held: Default::default(),
+            told: false,
             codex: None,
         });
         state.close("helper").await;
@@ -4807,6 +4944,8 @@ mod command_tests {
             api_key: String::new(),
             alter_profile: false,
             untrusted: false,
+            held: Default::default(),
+            told: false,
             codex: None,
         });
         close_claude(&mut slot).await;
@@ -5311,6 +5450,8 @@ pub fn run() {
             test_connection,
             claude_code,
             claude_follow_up,
+            claude_woken,
+            claude_wake,
             claude_stop_task,
             claude_close,
             claude_interrupt,

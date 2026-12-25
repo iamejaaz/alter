@@ -36,6 +36,7 @@ export interface Message {
   peerPrompt?: boolean;
   sentTo?: { pid?: number; routeId?: string; name: string; status?: string; msgId?: string };
   hidden?: boolean;
+  woke?: boolean;
   failed?: string;
   stopped?: boolean;
   summary?: string;
