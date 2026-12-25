@@ -26,12 +26,19 @@ impl Agent {
         }
     }
 
+    fn update(self) -> &'static str {
+        match self {
+            Agent::Claude => "run claude update in Terminal",
+            Agent::Codex => "update Codex or the ChatGPT app",
+        }
+    }
+
     fn too_old(self) -> String {
-        format!("This version of {} cannot sign in to apps. Update {0} in Settings, Connections, then try again.", self.name())
+        format!("This version of {} cannot sign in to apps. First {}, then try again.", self.name(), self.update())
     }
 
     fn silent(self) -> String {
-        format!("{} did not answer. Check your internet connection, update {0} in Settings, Connections, then try again.", self.name())
+        format!("{} did not answer. Check your internet connection and try again. If that does not help, {}.", self.name(), self.update())
     }
 
     fn closed(self) -> String {
