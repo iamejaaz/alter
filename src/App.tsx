@@ -8,6 +8,7 @@ import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeR
 import { mayResume, offeredReset, recoveryTime } from "./lib/limitResume";
 import { FOLDER_GONE, isFolderGone, useFolderGone } from "./lib/folderGone";
 import { codexMode, editsInside, tighterMode } from "./lib/acceptEdits";
+import SpeedField, { type CodexModel } from "./components/SpeedField";
 import RunningSend from "./components/RunningSend";
 import CompactHint from "./components/CompactHint";
 import FolderGone from "./components/FolderGone";
@@ -1005,7 +1006,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [theme]);
   // Opening a chat restores the model/connection it was last using — each chat
   // remembers its own, instead of sharing one global selection.
+  const [draftSpeed, setDraftSpeed] = useState<string>();
   useEffect(() => {
+    setDraftSpeed(undefined);
     const conv = activeId ? conversations.find((c) => c.id === activeId) : undefined;
     if (activeId && !conv?.connectionId) return;
     const conn = (settings.connections ?? []).find((c) => c.id === (conv ? conv.connectionId : settings.defaultConnectionId));
@@ -2049,6 +2052,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const parent = opts?.parentId ? conversations.find((c) => c.id === opts.parentId) : undefined;
     const useDraft = !targetId && !opts?.parentId && !opts?.routineId;
     const context = chatContext(useDraft ? undefined : destination ?? parent ?? {}, draftProjectId, activeProjectId, folder);
+    const speed = useDraft ? draftSpeed : destination?.speed;
     const freshConv = !convId;
     if (!convId) {
       convId = newId();
@@ -2062,6 +2066,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         model: settings.model,
         effort: settings.effort,
         mode: selected.mode,
+        speed,
         ...context,
         routineId: opts?.routineId,
         parentId: opts?.parentId,
@@ -2497,7 +2502,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             recordTasks,
             progress,
             priorConv?.bridge?.room,
-            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles
+            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles, speed
           );
           const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex", stopped: r.interrupted || halted() || undefined,
             localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
@@ -2536,7 +2541,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           priorConv?.bridge?.room,
           recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers,
           () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); },
-          !!userMsg.woke
+          !!userMsg.woke, speed
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
           localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
@@ -3617,7 +3622,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!linked && !stale) return chat;
       return {
         ...chat,
-        ...(linked ? { connectionId: next.id } : {}),
+        ...(linked ? { connectionId: next.id, speed: chat.speed && "" } : {}),
         ...(codex ? { codexThreadId: undefined, codexAlterProfile: undefined }
           : { claudeSessionId: undefined, claudeAlterProfile: undefined }),
       };
@@ -3658,12 +3663,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const s = { ...settings, activeConnectionId: id, baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: conn.model };
     setSettings(s);
     storage.saveSettings(s);
+    setDraftSpeed(undefined);
     if (activeId) {
       if (scheduled.some(x => x.convId === activeId && x.resume && x.resume.connection !== id))
         setConvInfo(activeId, "Automatic retry cancelled because you changed connections.");
       setScheduled(prev => prev.filter(x => x.convId !== activeId || !x.resume || x.resume.connection === id));
       updateConversation(activeId, (c) => ({
-        ...c, connectionId: id, model: conn.model,
+        ...c, connectionId: id, model: conn.model, speed: c.speed && "",
         ...(isClaudeCodeUrl(conn.baseUrl) && !!c.claudeAlterProfile !== !!conn.alterProfile
           ? { claudeSessionId: undefined, claudeAlterProfile: undefined } : {}),
         ...(isCodexUrl(conn.baseUrl) && !!c.codexAlterProfile !== !!conn.alterProfile
@@ -3690,12 +3696,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const s = { ...settings, model, connections: conns2 };
     setSettings(s);
     storage.saveSettings(s);
-    if (activeId) updateConversation(activeId, (c) => ({ ...c, model }));
+    setDraftSpeed(undefined);
+    if (activeId) updateConversation(activeId, (c) => ({ ...c, model, speed: c.speed && "" }));
   };
   const [seenClaudeModels, setSeenClaudeModels] = useState<string[]>([]);
   const [catalogAttempt, retryCatalog] = useState(0);
   const [catalogStatus, setCatalogStatus] = useState<"loading" | "empty" | "failed" | "ready">("loading");
-  const [codexCatalog, setCodexCatalog] = useState<{ id: string; displayName?: string; isDefault?: boolean }[]>([]);
+  const [codexCatalog, setCodexCatalog] = useState<CodexModel[]>([]);
   useEffect(() => {
     if (!streamingIds.length) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -3764,6 +3771,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       .then(setClaudeSkills)
       .catch(() => setClaudeSkills([]));
   }, [cwd, skillsRev]);
+  const speed = active ? active.speed : draftSpeed;
+  const setSpeed = (speed: string) => {
+    if (activeId) updateConversation(activeId, c => ({ ...c, speed }));
+    else setDraftSpeed(speed);
+  };
   const setEffort = (effort: string) => {
     const e = effort ? (effort as NonNullable<Settings["effort"]>) : undefined;
     const s = { ...settings, effort: e };
@@ -3853,7 +3865,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         ? await codexChat("/compact", [], folder, id, runId, session, s.model, s.effort ?? null, codexMode(s.mode), ignore, ignore, controller.signal,
           undefined, undefined, undefined, undefined, undefined, c.bridge?.room, undefined, undefined, false, alterProfile)
         : await claudeCodeChat("/compact", [], folder, id, session, s.model, s.effort ?? null, claudeModes[s.mode ?? "auto"], ignore, ignore, controller.signal,
-          sid => updateConversation(id, x => ({ ...x, claudeSessionId: sid })), undefined, undefined, undefined, conn?.apiKey, undefined, c.bridge?.room, undefined, undefined, runId, false, alterProfile);
+          sid => updateConversation(id, x => ({ ...x, claudeSessionId: sid })), undefined, undefined, undefined, conn?.apiKey, undefined, c.bridge?.room, undefined, undefined, runId, false, alterProfile, undefined, undefined, undefined, undefined, undefined, c.speed);
       const stopped = r.interrupted || controller.signal.aborted || interruptsRef.current[id];
       if (!stopped && !r.content) updateConversation(id, x => ({ ...x, lastTokens: r.tokens ?? undefined }));
       setConvInfo(id, stopped ? "Compacting stopped." : r.content || "Context compacted. This chat continues in the same session.");
@@ -5497,7 +5509,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </button>
                 ) : null}
                 {available.length > 0 && !checkingAccount && <ChatPopover label="Model and reasoning" text={composerModel} position="right" trigger={<>
-                  <span title={composerModel} className="max-w-[190px] truncate font-medium">{composerModel}</span>
+                  <span title={composerModel} className="max-w-[190px] truncate font-medium">{composerModel}</span>{speed && <span className="text-[var(--txt-faint)]">Fast</span>}
                   <Chevron />
                 </>}>
                   {() => <div className="model-options">
@@ -5573,6 +5585,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   title="Reasoning effort"
                 />
                 </div>
+                {isLocalAgentUrl(settings.baseUrl) && !(claudeCodeActive && settings.apiKey) && (
+                  <SpeedField codex={isCodexUrl(settings.baseUrl)} alterProfile={catalogProfile} model={settings.model} catalog={codexCatalog} value={speed} onChange={setSpeed} />
+                )}
                 </>}
                 {active && active.messages.length > 0 && (() => {
                   const used = active.lastTokens || tokenEstimate;

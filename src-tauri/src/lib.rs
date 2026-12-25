@@ -614,6 +614,7 @@ struct ClaudeProc {
     model: String,
     cwd: String,
     effort: String,
+    fast: bool,
     perm: String,
     mcp: String,
     api_key: String,
@@ -2414,6 +2415,7 @@ async fn codex_chat<R: tauri::Runtime>(
     session_id: Option<String>,
     model: Option<String>,
     effort: Option<String>,
+    speed: Option<String>,
     permission_mode: Option<String>,
     images: Option<Vec<ImageAttachment>>,
     identity: Option<String>,
@@ -2423,7 +2425,7 @@ async fn codex_chat<R: tauri::Runtime>(
 ) -> Result<bool, String> {
     let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "codex", alter_profile.unwrap_or(false), on_chunk)?;
     let on_chunk = run.clone();
-    run.execute(run_codex(app, prompt, cwd, conv_id, run_id, session_id, model, effort, permission_mode, images, identity, mcp, alter_profile, on_chunk)).await
+    run.execute(run_codex(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, alter_profile, on_chunk)).await
 }
 
 async fn run_codex<R: tauri::Runtime>(
@@ -2435,6 +2437,7 @@ async fn run_codex<R: tauri::Runtime>(
     session_id: Option<String>,
     model: Option<String>,
     effort: Option<String>,
+    speed: Option<String>,
     permission_mode: Option<String>,
     images: Option<Vec<ImageAttachment>>,
     identity: Option<String>,
@@ -2536,6 +2539,7 @@ async fn run_codex<R: tauri::Runtime>(
             model: model.clone().unwrap_or_default(),
             cwd: dir.clone(),
             effort: effort.unwrap_or_default().into(),
+            fast: false,
             perm: sandbox.into(),
             mcp: String::new(),
             api_key: String::new(),
@@ -2613,6 +2617,9 @@ async fn run_codex<R: tauri::Runtime>(
         }
         if let Some(m) = &model {
             turn["model"] = serde_json::Value::String(m.clone());
+        }
+        if let Some(tier) = &speed {
+            turn["serviceTier"] = if tier.is_empty() { serde_json::Value::Null } else { tier.as_str().into() };
         }
         if stop.stopped() {
             return Ok(false);
@@ -3772,6 +3779,7 @@ async fn claude_code<R: tauri::Runtime>(
     session_id: Option<String>,
     model: Option<String>,
     effort: Option<String>,
+    speed: Option<String>,
     permission_mode: Option<String>,
     images: Option<Vec<ImageAttachment>>,
     identity: Option<String>,
@@ -3782,7 +3790,7 @@ async fn claude_code<R: tauri::Runtime>(
 ) -> Result<bool, String> {
     let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "claude", alter_profile.unwrap_or(false), on_chunk)?;
     let on_chunk = run.clone();
-    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or(false), on_chunk)).await
+    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or(false), on_chunk)).await
 }
 
 async fn run_claude<R: tauri::Runtime>(
@@ -3794,6 +3802,7 @@ async fn run_claude<R: tauri::Runtime>(
     session_id: Option<String>,
     model: Option<String>,
     effort: Option<String>,
+    speed: Option<String>,
     permission_mode: Option<String>,
     images: Option<Vec<ImageAttachment>>,
     identity: Option<String>,
@@ -3818,6 +3827,7 @@ async fn run_claude<R: tauri::Runtime>(
     let cwd = cwd.unwrap_or_default();
     require_folder(&cwd)?;
     let effort = effort.unwrap_or_default();
+    let fast = speed.as_deref() == Some("fast");
     let perm = match permission_mode.as_deref() {
         Some(m @ ("default" | "acceptEdits" | "bypassPermissions" | "plan" | "chat" |
             "review-auto" | "review-ask" | "review-plan")) => m.to_string(),
@@ -3846,7 +3856,7 @@ async fn run_claude<R: tauri::Runtime>(
         Some(p) => {
             let alive = matches!(p.child.try_wait(), Ok(None));
             alive && (prompt != "/compact" || !p.woke()) && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
-                && p.model == model && p.cwd == cwd && p.effort == effort && p.perm == perm && p.mcp == mcp_key && p.api_key == api_key && p.alter_profile == alter_profile
+                && p.model == model && p.cwd == cwd && p.effort == effort && p.fast == fast && p.perm == perm && p.mcp == mcp_key && p.api_key == api_key && p.alter_profile == alter_profile
                 && p.signins == signins
                 && !(p.untrusted && trusted_now(&cwd))
         }
@@ -3910,6 +3920,9 @@ async fn run_claude<R: tauri::Runtime>(
         if matches!(effort.as_str(), "low" | "medium" | "high" | "xhigh" | "max") {
             cmd.arg("--effort").arg(&effort);
         }
+        if fast {
+            cmd.args(["--settings", r#"{"fastMode":true}"#]);
+        }
         // Resume prior context when respawning (model switch / returning to a chat).
         if let Some(sid) = session_id.as_ref().filter(|s| !s.is_empty()) {
             cmd.arg("--resume").arg(sid);
@@ -3947,6 +3960,7 @@ async fn run_claude<R: tauri::Runtime>(
             model: model.clone(),
             cwd: cwd.clone(),
             effort: effort.clone(),
+            fast,
             perm: perm.clone(),
             mcp: mcp_key.clone(),
             api_key: api_key.clone(),
@@ -5119,6 +5133,7 @@ mod command_tests {
             model: String::new(),
             cwd: String::new(),
             effort: String::new(),
+            fast: false,
             perm: String::new(),
             mcp: String::new(),
             api_key: String::new(),
@@ -5157,6 +5172,7 @@ mod command_tests {
             model: String::new(),
             cwd: String::new(),
             effort: String::new(),
+            fast: false,
             perm: String::new(),
             mcp: String::new(),
             api_key: String::new(),
@@ -5682,6 +5698,7 @@ pub fn run() {
             import_frappe_credentials,
             open_external,
             account_info::account_limits,
+            account_info::claude_fast_models,
             app_signin::codex_config_servers,
             app_signin::app_signin_states,
             app_signin::app_signin_start,

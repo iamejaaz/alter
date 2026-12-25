@@ -216,7 +216,7 @@ impl Running {
             let mut cmd = program(login)?;
             if login.agent == Agent::Claude {
                 cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
-                    .args(["--setting-sources", "user", "--settings", r#"{"disableAllHooks":true}"#, "--strict-mcp-config"]);
+                    .args(["--setting-sources", "user", "--settings", r#"{"disableAllHooks":true,"fastMode":true}"#, "--strict-mcp-config"]);
                 if servers.as_object().is_some_and(|servers| !servers.is_empty()) {
                     let config = crate::agent_browser::claude_config(&Some(servers)).ok_or("Could not prepare the sign in.")?;
                     cmd.arg("--mcp-config").arg(config);

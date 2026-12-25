@@ -22,9 +22,41 @@ pub async fn account_limits(login: Login) -> Result<Value, String> {
     ask_once(login, method, params).await.map(|answer| plan_limits(agent, &answer))
 }
 
+fn fast_models(answer: &Value) -> Vec<String> {
+    if answer["fast_mode_disabled_reason"].is_string() {
+        return Vec::new();
+    }
+    let models = answer["models"].as_array().into_iter().flatten().filter(|model| model["supportsFastMode"] == true);
+    let mut names: Vec<String> = models
+        .flat_map(|model| [&model["value"], &model["resolvedModel"]])
+        .filter_map(|name| Some(name.as_str()?.trim_end_matches("[1m]").to_string()))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+#[tauri::command]
+pub async fn claude_fast_models(alter_profile: bool) -> Result<Vec<String>, String> {
+    let login = Login { agent: Agent::Claude, alter_profile };
+    ask_once(login, "initialize", json!({})).await.map(|answer| fast_models(&answer))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fast_is_offered_only_when_the_account_and_model_allow_it() {
+        let models = json!([
+            { "value": "default", "resolvedModel": "claude-opus-5-5[1m]", "supportsFastMode": true },
+            { "value": "opus", "resolvedModel": "claude-opus-5-5", "supportsFastMode": true },
+            { "value": "sonnet", "resolvedModel": "claude-sonnet-5-5" },
+        ]);
+        assert_eq!(fast_models(&json!({ "models": models, "fast_mode_state": "on" })), ["claude-opus-5-5", "default", "opus"]);
+        assert!(fast_models(&json!({ "models": models, "fast_mode_disabled_reason": "extra_usage_disabled" })).is_empty());
+        assert!(fast_models(&json!({})).is_empty());
+    }
 
     #[test]
     fn only_the_plan_limits_leave_the_answer() {

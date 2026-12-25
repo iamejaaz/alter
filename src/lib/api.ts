@@ -1,3 +1,4 @@
+import type { CodexModel } from "../components/SpeedField";
 import { invoke, Channel } from "@tauri-apps/api/core";
 import { Attachment, Conversation, isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Message, Mode, Settings, Skill, ToolCall } from "./store";
 import { riskyCommand, runsLater, TOOL_DEFINITIONS, toolsFor } from "./tools";
@@ -653,7 +654,7 @@ export const cliSetPath = (kind: "claude" | "codex", path: string | null) => inv
 export const cliLogin = (kind: "claude" | "codex", alterProfile = false) => invoke<string>("cli_login", { kind, alterProfile });
 export const cliLoginTerminal = (kind: "claude" | "codex") => invoke<void>("cli_login_terminal", { kind });
 export const codexCheck = (alterProfile = false) => invoke<string>("codex_check", { alterProfile });
-export const codexModels = (alterProfile = false) => invoke<{ id: string; displayName?: string; isDefault?: boolean }[]>("codex_models", { alterProfile });
+export const codexModels = (alterProfile = false) => invoke<CodexModel[]>("codex_models", { alterProfile });
 export const codexInterrupt = (convId: string, runId: string) => invoke("codex_interrupt", { convId, runId });
 
 export async function testConnection(settings: Settings, alterProfile = false): Promise<string | string[]> {
@@ -981,7 +982,8 @@ export async function codexChat(
   alterProfile = false,
   onReplay?: ReplayStage,
   onPr?: (text: string) => void,
-  onFiles?: (paths: string[]) => void
+  onFiles?: (paths: string[]) => void,
+  speed?: string
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number }> {
   let streamed = "";
   let base = "";
@@ -1227,7 +1229,7 @@ export async function codexChat(
     const context = reattach ? {} : await localContext(permissionMode, room, "codex");
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
-    await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, permissionMode, alterProfile, ...context }, channel, reattach, stage => {
+    await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, speed: speed ?? null, permissionMode, alterProfile, ...context }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);
     });
@@ -1396,7 +1398,8 @@ export async function claudeCodeChat(
   onFiles?: (paths: string[]) => void,
   onServers?: (servers: { name: string; status: string }[]) => void,
   onUntrusted?: () => void,
-  wake = false
+  wake = false,
+  speed?: string
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string }> {
   let streamed = ""; // text of the current segment (reset at each tool boundary)
   let result = ""; // authoritative final answer from the result event
@@ -1742,7 +1745,7 @@ export async function claudeCodeChat(
     if (signal.aborted && !wake) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
     if (signal.aborted) onAbort();
-    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey }, channel, reattach, stage => {
+    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, speed: speed ?? null, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);
     });
