@@ -30,6 +30,7 @@ import MediaStrip from "./components/MediaStrip";
 import BrowserPane from "./components/BrowserPane";
 import RunsPanel from "./components/RunsPanel";
 import WorkPane, { useWorkPanels } from "./components/WorkPane";
+import WorktreeDialog, { type NewWorktree } from "./components/WorktreeDialog";
 import { closeProjectShell } from "./lib/projectShell";
 import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
@@ -882,6 +883,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const [creatingWorktree, setCreatingWorktree] = useState(false);
+  const [worktreeFor, setWorktreeFor] = useState<string | null>(null);
+  const worktreeDialog = useRef<string | null>(null);
+  worktreeDialog.current = worktreeFor;
   const [taskBranch, setTaskBranch] = useState<{ folder: string; name: string } | null>(null);
   const folderProject = cwd && projects.find(project => project.folder === cwd);
   const folderInSidebar = !hideSidebar && sidebarShowsFolder(active, projects, activeProjectId, cwd);
@@ -3288,23 +3292,25 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   };
 
-  const newWorktreeChat = async () => {
-    if (!cwd || creatingWorktree) return;
-    if (!(await confirmDialog(`Start a new chat from the latest commit in ${cwd}? Uncommitted changes stay in the original folder. Deleting the chat keeps the worktree and branch.`, { confirmLabel: "Create worktree" }))) return;
+  const newWorktreeChat = async ({ cwd, branch: name, from }: NewWorktree) => {
+    if (creatingWorktree) return "Another worktree is being created. Wait for it to finish.";
     setCreatingWorktree(true);
     try {
-      const [path, branch] = await invoke<[string, string]>("new_worktree", { cwd });
+      const [path, branch] = await invoke<[string, string]>("new_worktree", { cwd, branch: name, from });
       const id = newId();
       const projectId = active ? sidebarProject(active, projects)?.id ?? active.projectId : draftProjectId ?? activeProjectId ?? undefined;
       const task: Conversation = {
         id, title: branch, createdAt: Date.now(), messages: [], projectId,
         connectionId: settings.activeConnectionId, model: settings.model, effort: settings.effort,
-        folder: path, worktree: { source: active?.worktree?.source ?? cwd, branch },
+        folder: path, worktree: { source: active?.worktree?.source ?? worktreeFor ?? cwd, branch },
       };
       setConversations(chats => [task, ...chats]);
       if (draftKeyRef.current === draftKey) openChat(id);
+      setWorktreeFor(null);
     } catch (error) {
-      setError(`Could not create a Git worktree. ${String(error)}`);
+      const reason = `Could not create a Git worktree. ${String(error)}`;
+      if (worktreeDialog.current === null) setError(reason);
+      return reason;
     } finally {
       setCreatingWorktree(false);
     }
@@ -4400,8 +4406,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 <IconFolder /><span className="truncate">{cwd ? "Change folder" : "Attach folder"}</span>
               </button>
               {cwd && <UndoSwitch folder={cwd} on={checkpoints.on(cwd)} onChange={on => checkpoints.set(cwd, on)} />}
-              {cwd && <button disabled={creatingWorktree} onClick={() => { close(); void newWorktreeChat(); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)] disabled:opacity-60">
-                <IconPlus /><span>{creatingWorktree ? "Creating worktree…" : "New chat in worktree"}</span>
+              {cwd && <button disabled={creatingWorktree} onClick={() => { close(); setWorktreeFor(cwd); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)] disabled:opacity-60">
+                <IconPlus /><span>{creatingWorktree ? "Creating worktree…" : "New chat in worktree…"}</span>
               </button>}
               {cwd && <button onClick={() => { clearFolder(); close(); }} title={cwd} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
                 <IconClose /><span className="truncate">Detach {baseName(cwd)}</span>
@@ -5770,6 +5776,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         <UsageDialog providers={usageProviders} apiUsage={apiUsage} onClose={() => setShowUsage(null)} />
       )}
       <LinkPreview />
+      {worktreeFor && <WorktreeDialog key={worktreeFor} cwd={worktreeFor} onCreate={newWorktreeChat} onClose={() => setWorktreeFor(null)} />}
       <ConfirmHost />
 
     </div>

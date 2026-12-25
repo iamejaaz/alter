@@ -190,6 +190,9 @@ fn base(cwd: &Path) -> Result<Base, String> {
     let current = line(cwd, &["symbolic-ref", "-q", "HEAD"]);
     let own = current.as_deref().map(short);
     let since = |name: &str| line(cwd, &["merge-base", "HEAD", name]).map(|sha| Base { name: short(name), sha });
+    if let Some(found) = crate::worktree::started_from(cwd).and_then(|name| since(&name)) {
+        return Ok(found);
+    }
     let mut candidates = default_branches(cwd);
     let upstream = line(cwd, &["rev-parse", "--symbolic-full-name", "@{upstream}"]);
     candidates.extend(upstream.filter(|name| own.as_ref().is_some_and(|own| !name.ends_with(&format!("/{own}")))));

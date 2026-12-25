@@ -58,6 +58,7 @@ The agent browser is started only when a chat's MCP config includes it (`needs_b
 | Working folder | Each chat's own `folder`. It is the cwd for its tools, Claude Code and Codex, and the header chip shows it. `alter.folder` is only the default for the next new chat, and follows the last chat opened. |
 | Bridge token, update log, installed version, tracked processes | `bridge.token`, `update.log`, `installed-commit`, `children.txt` in the same app data folder. `instance.lock` and `sweep.lock` sit there too. |
 | Undo points | `undo/<chat>/<point>/` in the app data folder: `point.json` with the files before and after a turn, and `objects/` with their contents. `checkpoint.rs` runs Git in the user's folder with its own index and object folder, so nothing is written to the user's `.git`. A turn in a folder with several repositories has one point for each, joined by `turn`. |
+| Worktrees | `worktrees/alter/` in the app data folder. `alter.json` in the Git folder of each worktree keeps its branch and where it started. |
 | Agent browser profile and media | `browser-profile/` and `media/` in the app data folder. |
 
 The app data folder is shared by the dev build and the installed app. **WebKit local storage is not**: the dev build stores it under `~/Library/WebKit/alter`, the installed app under `~/Library/WebKit/com.ejaaz.alter`. Settings changed in one do not show in the other. Never change the bundle identifier `com.ejaaz.alter`; it would orphan every user's data.

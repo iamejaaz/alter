@@ -279,9 +279,13 @@ Alter keeps this on disk in its own data folder, so it is still there after a re
 
 ## Separate Git worktrees
 
-Attach a folder in a Git checkout, open the chat title menu and choose **New chat in worktree**. Confirm **Create worktree**. Alter opens a new chat in the matching tracked folder on its own `alter/task-…` branch. Repeat the action for each parallel task. The header shows the branch. Hover over it for the path.
+Attach a folder in a Git checkout, open the chat title menu and choose **New chat in worktree…**. Choose how it starts, then **Create worktree**. Alter opens a new chat in the matching tracked folder on its own branch. Repeat the action for each parallel task. The header shows the branch. Hover over it for the path.
 
-Git checks out the current commit. Uncommitted changes and untracked files stay in the source folder. Alter keeps the original folder as the default for ordinary new chats. Worktrees share Git history, remotes and references. Tools can still access other folders.
+- **Repository** shows in a folder with several repositories. The worktree and the chat are for the one you pick.
+- **Start from** is the current commit, the newest main branch of a remote, such as **Newest upstream/develop**, or another branch. Alter fetches a remote branch first, and stops with the reason if that fails. It remembers your choice for the folder.
+- **Branch name** can stay empty. Alter then uses `alter/task-…`.
+
+Uncommitted changes and untracked files stay in the source folder. Alter keeps the original folder as the default for ordinary new chats. Worktrees share Git history, remotes and references. Tools can still access other folders.
 
 Closing, detaching or deleting a chat leaves its worktree, unfinished files and branch on disk. Run `git worktree list` in the original repository to find them again. Review and commit any work you want to keep before removing a worktree yourself.
 

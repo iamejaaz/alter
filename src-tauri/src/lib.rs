@@ -5665,6 +5665,7 @@ pub fn run() {
             checkpoint::checkpoint_rewind,
             checkpoint::checkpoint_forget,
             worktree::new_worktree,
+            worktree::worktree_starts,
             worktree::worktree_branch,
             pr_meta,
             link_preview,
