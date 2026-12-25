@@ -201,6 +201,18 @@ const assert = require("node:assert/strict");
     await page.waitForTimeout(600);
     assert.equal(await page.evaluate(() => localStorage.getItem("alter.draftFiles")), null);
 
+    await box.fill("Many pastes");
+    for (let i = 0; i < 30; i++) await paste("\u0915".repeat(190000));
+    await page.waitForTimeout(600);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("alter.drafts"))["chat-1"]), "Many pastes");
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("alter.draftFiles"))["chat-1"].length), 10);
+    await page.reload();
+    await open("Fix the login redirect");
+    assert.equal(await box.inputValue(), "Many pastes");
+    while (await button("Put in message").count()) await page.getByRole("button", { name: /^Remove pasted-text/ }).first().click();
+    await box.fill("");
+    await page.waitForTimeout(600);
+
     await page.keyboard.press("Meta+n");
     const before = await page.evaluate(() => window.requests.length);
     for (const task of ["First background task", "Second background task"]) {
