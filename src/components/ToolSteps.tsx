@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { stepSummary } from "../lib/activity";
 import type { Step } from "../lib/steps";
+import type { Settings } from "../lib/store";
 import { CopyIconButton } from "./CopyButton";
 import { IconChevronRight } from "./Icons";
 
@@ -37,8 +38,9 @@ function StepLine({ step, open, onToggle }: { step: Step; open: boolean; onToggl
   );
 }
 
-export default function ToolSteps({ steps, live, start, end }: { steps: Step[]; live: boolean; start?: number; end?: number }) {
-  const [expanded, setExpanded] = useState(false);
+export default function ToolSteps({ steps, live, view, start, end }: { steps: Step[]; live: boolean; view?: Settings["activity"]; start?: number; end?: number }) {
+  const [toggled, setToggled] = useState<boolean>();
+  const expanded = toggled ?? view === "open";
   const [limit, setLimit] = useState(50);
   const [open, setOpen] = useState<number[]>([]);
   const box = useRef<HTMLDivElement>(null);
@@ -63,20 +65,21 @@ export default function ToolSteps({ steps, live, start, end }: { steps: Step[]; 
   }, [live, work, count, start, end]);
   if (!steps.length) return null;
   const asked = work.filter(step => step.text.startsWith("Asked: "));
+  if (view === "hidden" && !asked.length) return null;
   const first = Math.max(0, steps.length - limit);
   let number = steps.slice(0, first).filter(step => !step.thought).length;
   return (
     <div className="text-[0.8125rem] leading-[1.5] text-[var(--txt-dim)]">
-      <button
+      {view !== "hidden" && <button
         aria-expanded={expanded}
         aria-label={!count ? (expanded ? "Hide thinking" : "Show thinking") : live ? (expanded ? "Hide steps" : "Show steps") : `${count} ${count === 1 ? "step" : "steps"}`}
-        onClick={() => { following.current = true; setExpanded(!expanded); }}
+        onClick={() => { following.current = true; setToggled(!expanded); }}
         className="flex w-full min-w-0 items-center gap-2 rounded-md py-1 text-left hover:text-[var(--txt)]"
       >
         <span className="truncate">{summary}</span>
         <span className={`shrink-0 transition-transform ${expanded ? "rotate-90" : ""}`}><IconChevronRight /></span>
-      </button>
-      {expanded && (
+      </button>}
+      {expanded && view !== "hidden" && (
         <div ref={box} onScroll={e => { const el = e.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 20; }}
           className={`ml-2 mt-1 overflow-y-auto overscroll-contain border-l border-[var(--bd)] pl-4 ${open.length ? "max-h-[60vh]" : "max-h-56"}`}>
           {first > 0 && <button className="mb-2 hover:underline" onClick={showEarlier}>Show earlier steps</button>}
@@ -95,7 +98,7 @@ export default function ToolSteps({ steps, live, start, end }: { steps: Step[]; 
           </ol>}
         </div>
       )}
-      {!expanded && asked.map((step, i) => <p key={i} className="whitespace-pre-wrap break-words py-0.5 [overflow-wrap:anywhere]">{step.text}</p>)}
+      {(!expanded || view === "hidden") && asked.map((step, i) => <p key={i} className="whitespace-pre-wrap break-words py-0.5 [overflow-wrap:anywhere]">{step.text}</p>)}
     </div>
   );
 }

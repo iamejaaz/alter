@@ -216,8 +216,30 @@ const done = text => ({ type: "result", result: text });
     await button("Show thinking").last().click();
     await page.getByText("All tests pass, so it can ship.", { exact: true }).waitFor();
 
+    const activity = async name => {
+      await button("Settings").click();
+      await page.getByRole("combobox", { name: "Agent activity" }).click();
+      await page.getByRole("option", { name, exact: true }).click();
+      if (name === "Always open") {
+        await page.getByRole("combobox", { name: "Agent activity" }).scrollIntoViewIfNeeded();
+        await shot("activity-setting");
+      }
+      await page.keyboard.press("Escape");
+      await box.waitFor();
+    };
+    await activity("Always open");
+    await page.getByText("All tests pass, so it can ship.", { exact: true }).waitFor();
+    await button("Running npm test").waitFor();
+    await button("4 steps").last().click();
+    assert.equal(await button("Running npm test").count(), 0);
+    await activity("Answers only");
+    assert.equal(await page.getByRole("button", { name: /^(?:\d+ steps?|(?:Show|Hide) (?:steps|thinking))$/ }).count(), 0);
+    await page.getByText("Ship it.", { exact: true }).waitFor();
+    await activity("Folded");
+    await button("4 steps").last().waitFor();
+
     assert.deepEqual(errors, []);
-    console.log("Passed step output, its size limit, thinking and the work of agents.");
+    console.log("Passed step output, its size limit, thinking, the work of agents and the activity setting.");
   } finally {
     await browser?.close();
     await server.close();

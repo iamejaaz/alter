@@ -1086,6 +1086,17 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                   }
                 />
                 <TextSize />
+                <Row
+                  title="Agent activity"
+                  desc="How a chat shows the steps and thinking behind an answer."
+                  control={
+                    <SelectField
+                      title="Agent activity" value={draft.activity ?? "folded"}
+                      onChange={(value) => setDraft({ ...draft, activity: value === "open" || value === "hidden" ? value : undefined })}
+                      options={[{ value: "folded", label: "Folded" }, { value: "open", label: "Always open" }, { value: "hidden", label: "Answers only" }]}
+                    />
+                  }
+                />
                 {version?.windows && (
                   <Row
                     title="Background routines"

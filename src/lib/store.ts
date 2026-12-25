@@ -209,6 +209,7 @@ export interface Settings {
   frappeApiSecret?: string;
   agentWorkdir?: string; // where browser-triggered agents run (e.g. your bench folder)
   agentBrowser?: boolean;
+  activity?: "open" | "hidden";
   userBrowser?: boolean;
   connectors?: Connector[];
   prBot?: string; // GitHub account the reviews are posted as

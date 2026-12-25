@@ -4552,7 +4552,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               )}
               {renderItems.slice(historyStart).map((item) =>
                 item.kind === "tools" ? (
-                  <ToolSteps key={item.key} steps={item.steps} live={item.live} start={item.start} end={item.end} />
+                  <ToolSteps key={item.key} steps={item.steps} live={item.live} view={settings.activity} start={item.start} end={item.end} />
                 ) : item.kind === "stopped" ? (
                   <p key={item.key} className="flex items-center gap-2 text-[0.8125rem] text-[var(--txt-dim)]">
                     {item.partial ? "You stopped this answer." : item.begun ? "Stopped before the answer was finished." : "Stopped before an answer arrived."}
