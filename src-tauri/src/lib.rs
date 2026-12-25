@@ -400,6 +400,7 @@ mod chat_store;
 mod session_import;
 mod credentials;
 mod skills_off;
+mod usage_history;
 mod profiles;
 mod agent_env;
 mod local_runs;
@@ -5825,6 +5826,8 @@ pub fn run() {
             attached_files::save_attached_file,
             list_claude_skills,
             agent_env::set_agent_env,
+            usage_history::usage_history,
+            usage_history::usage_history_stop,
             skills_off::set_skills_off,
             skills_off::installed_skills,
             trust_folder,

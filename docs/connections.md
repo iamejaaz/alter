@@ -131,6 +131,13 @@ Settings, Connections, Delete connection. The question names the routines that w
 
 Click **Usage** above the command palette to see all connected Claude Code and Codex subscriptions together. Terminal and Alter profiles have separate readings. Type `/usage` to see the latest five-hour and weekly limits for the selected Claude Code or Codex subscription. Reset times use your local clock. When a reset time passes, that percentage disappears until the provider sends a new reading. Alter asks Claude Code or Codex for the current limits each time you open the window, unless the last reading is less than a minute old. This starts the CLI for a moment and uses no model call. When the check fails, for example offline or with an older CLI, the last reading stays with its time. **No reading yet** means the provider hasn’t reported that limit yet. Alter keeps the last reading after a restart and shows when it was read. Some accounts only report a weekly limit.
 
+Expand **Tokens used** in the same window for a chart of the last 7 or 30 days and the tokens of each model. Point at a bar to see that day.
+
+- Alter counts them on your computer from the logs that Claude Code and Codex keep, in your own folders and in all Alter profiles. Work outside Alter counts too. Nothing is sent anywhere.
+- The first count reads every log of the last 30 days and can take a minute with many long chats. It stops when you close the window and goes on from there next time. After that only new lines are read. The counts, without any chat text, are kept in `usage-history.json` in Alter's data folder.
+- A message that is logged more than once counts once. The bars and the total add input and output. Cached input has its own column because it is much larger and much cheaper.
+- API connections are not included, and Alter shows no prices. Chats whose logs were deleted are missing.
+
 For an OpenAI-compatible connection, `/usage` shows input, output and cached input tokens reported for the last completed request in this chat. One turn can include several requests when tools run. The counts cover only the latest request and omit values the server did not report.
 
 API connections without token counts and Claude Code with an API key show that limits are unavailable. Opening the dialog makes no model call and adds nothing to chat history.

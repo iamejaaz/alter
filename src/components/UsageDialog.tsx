@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { UsageReading } from "../lib/api";
 import type { Conversation } from "../lib/store";
 import PanelClose from "./PanelClose";
+import TokenHistory from "./TokenHistory";
 
 const timestamp = (time: number) => new Date(time).toLocaleString(undefined, {
   month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
@@ -101,6 +102,7 @@ export default function UsageDialog({ providers, apiUsage, onClose }: { provider
         {!providers.length && !apiUsage && (
           <p className="mt-3 text-sm text-[var(--txt-dim)]">Usage limits are unavailable for this connection.</p>
         )}
+        <TokenHistory />
       </div>
     </dialog>
   );
