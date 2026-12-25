@@ -47,7 +47,8 @@ const codex = (id, text) => [
         }
         const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
-          if (["claude_code", "codex_chat", "stream_chat", "checkpoint_start", "cancel_chat"].includes(cmd)) window.__CALLS__.push({ cmd, ...args, onChunk: undefined });
+          if (cmd === "plugin:dialog|open") return "/Users/example/Old site";
+          if (["claude_code", "codex_chat", "stream_chat", "checkpoint_start", "cancel_chat", "claude_close"].includes(cmd)) window.__CALLS__.push({ cmd, ...args, onChunk: undefined });
           if (cmd === "save_conversations") {
             const saved = new Map(JSON.parse(sessionStorage.getItem("saved") ?? "[]"));
             for (const [id, chat] of args.changed) saved.set(id, chat);
@@ -190,6 +191,23 @@ const codex = (id, text) => [
     assert.deepEqual([late.sessionId, late.fork], [null, false]);
     assert.doesNotMatch(late.prompt, /original went on/);
 
+    await open("Weekly report draft");
+    const slow = async (question, id) => {
+      await page.evaluate(() => { window.__GATE__ = new Promise(resolve => { window.__RELEASE__ = resolve; }); });
+      await ask("claude_code", `/btw ${question}`, [init(id), say("Half of it")], [say(" done."), { type: "result", result: "Half of it done.", session_id: id }]);
+      await text("Half of it", card).waitFor();
+      return (await last("claude_code")).convId;
+    };
+    const stopped = await slow("Close me early?", "side-3");
+    await button("Close side question").click();
+    await page.waitForTimeout(300);
+    assert.equal(await text("Close me early?", sidebar).count(), 0);
+    await page.evaluate(() => window.__RELEASE__());
+    await settle();
+    assert.equal(await text("Close me early?", sidebar).count(), 0);
+    assert.deepEqual([(await saved(stopped)).archived, (await saved(stopped)).unread], [true, false]);
+    assert.ok((await calls("claude_close")).some(c => c.convId === stopped));
+
     await open("Codex notes");
     await ask("codex_chat", "Read the notes", codex("thread-1", "Read them."));
     await text("Read them.").waitFor();
@@ -220,6 +238,21 @@ const codex = (id, text) => [
     await box.press("Enter");
     if (await box.inputValue() === "/btw ") await box.press("Enter");
     await page.getByText("Write your question after /btw.").waitFor();
+
+    await open("Weekly report draft");
+    await box.fill("/auto");
+    await box.press("Enter");
+    const orphan = await slow("Who stops me?", "side-4");
+    await box.fill("/delete");
+    await box.press("Enter");
+    await button("Delete").click();
+    await text("Weekly report draft", sidebar).waitFor({ state: "hidden" });
+    await page.waitForTimeout(300);
+    assert.ok((await calls("cancel_chat")).some(c => c.id === orphan));
+    await page.evaluate(() => window.__RELEASE__());
+    await settle();
+    assert.equal((await saved(orphan)).archived, true);
+    assert.equal(await text("Who stops me?", sidebar).count(), 0);
 
     assert.deepEqual(errors, []);
     console.log("Passed side questions, retry, reopening and forks on Claude Code, Codex and API chats.");

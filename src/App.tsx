@@ -768,7 +768,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     const busy = (c: Conversation) => streamingIds.includes(c.id) || !!asks[c.id]?.length;
     const settled = new Set(conversations.filter(c => archiving.current.has(c.id) && !busy(c)).map(c => c.id));
-    const woken = (c: Conversation) => c.archived && !(c.side && !c.side.closed) && (c.unread || busy(c));
+    const woken = (c: Conversation) => c.archived && !archiving.current.has(c.id) && !(c.side && !c.side.closed) && (c.unread || busy(c));
     if (!settled.size && !conversations.some(woken)) return;
     settled.forEach(id => archiving.current.delete(id));
     setConversations(prev => prev.map(c => settled.has(c.id) ? { ...c, archived: true, unread: false, snoozedUntil: undefined }
@@ -2265,7 +2265,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       };
       let lastRequest = userMsg.createdAt!;
       const scheduleRecovery = (notice: string, providerError: boolean) => {
-        if (localConn?.apiKey || restore?.retry || opts?.resumed?.source === "manual" || opts?.text === RESUME_TEXT || redo || opts?.onPeerReply || opts?.hidden || opts?.routineId || room || destination?.peer || destination?.routineId ||
+        if (side || localConn?.apiKey || restore?.retry || opts?.resumed?.source === "manual" || opts?.text === RESUME_TEXT || redo || opts?.onPeerReply || opts?.hidden || opts?.routineId || room || destination?.peer || destination?.routineId ||
             controller.signal.aborted || interruptsRef.current[convId!] || !settings.activeConnectionId) return;
         const now = Date.now();
         const cap = reading?.session;
@@ -3471,6 +3471,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     abortsRef.current[id]?.abort();
     delete abortsRef.current[id];
     claudeClose(id);
+    for (const c of conversations) if (c.side?.of === id && !c.side.closed) closeSide(c.id);
     const filesIn = (c: Conversation) => [...c.messages, ...(c.queue ?? [])]
       .flatMap((m) => m.attachments ?? [])
       .filter((a) => a.stored)
@@ -3944,7 +3945,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const origin = active && conversations.find(c => c.id === (active.parentId ?? active.side?.of ?? active.forkedFrom));
   const sides = active ? conversations.filter(c => c.side?.of === active.id && !c.side.closed) : [];
   const closeSide = (id: string) => {
-    if (streamingIds.includes(id)) stopChat(id);
+    if (streamingIds.includes(id)) {
+      archiving.current.add(id);
+      stopChat(id);
+    }
+    claudeClose(id);
     updateConversation(id, c => ({ ...c, side: c.side && { ...c.side, closed: true } }));
   };
 

@@ -216,6 +216,18 @@ const done = text => ({ type: "result", result: text });
     await button("Show thinking").last().click();
     await page.getByText("All tests pass, so it can ship.", { exact: true }).waitFor();
 
+    await ask("stream_chat", "Write both", [
+      { choices: [{ delta: { tool_calls: [
+        { index: 0, id: "w1", type: "function", function: { name: "run_command", arguments: JSON.stringify({ command: "cat <<END\nhello\nEND" }) } },
+        { index: 1, id: "w2", type: "function", function: { name: "read_file", arguments: JSON.stringify({ path: "notes.md" }) } },
+      ] } }] }, { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+    ]);
+    await page.evaluate(() => {});
+    await page.getByText(/^This is the UI harness/).last().waitFor();
+    await button("2 steps").last().click();
+    await button("Reading notes.md").click();
+    assert.match(await output.last().textContent(), /^contents of .*notes\.md/);
+
     const activity = async name => {
       await button("Settings").click();
       await page.getByRole("combobox", { name: "Agent activity" }).click();

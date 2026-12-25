@@ -115,7 +115,7 @@ Type `/btw` and a question to ask something about this chat without disturbing i
 - A side question can only read. Claude Code can read and search files in the chat's folder. Codex can read the chat's folder, except on Windows and in the home folder. On an API connection it can also search the web in Auto, and has no tools in Ask first. In Chat only it uses no tools. It never asks for permission.
 - **Add to chat** puts the answer in the message box as a quote. Nothing is sent until you send it.
 - **Open** turns it into its own chat in the sidebar, where you can ask more. It stays read only.
-- **×** closes the card and stops an answer that is still being written. The question and answer stay under **Archived**.
+- **×** closes the card and stops an answer that is still being written. The question and answer stay under **Archived**. Deleting the main chat does the same.
 - If it fails, **Try again** asks once more with the messages of the chat.
 
 Each side question is a separate request and counts towards your usage.
