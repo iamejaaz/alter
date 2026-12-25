@@ -1041,7 +1041,7 @@ export async function codexChat(
       const desc = prev?.desc ?? `Agent ${agents.size + 1}`;
       const prompt = typeof item.prompt === "string" ? item.prompt.replace(/\s+/g, " ").trim().slice(0, 120) : "";
       const step = (spawn || item.tool === "followupTask" ? prompt : "") || prev?.step || "Working";
-      agents.set(id, { id, desc, type: "Codex", status, step, summary: state?.message || (step !== "Working" ? step : undefined) });
+      agents.set(id, { ...prev, id, desc, type: "Codex", status, step, summary: state?.message || (step !== "Working" ? step : undefined) });
       if (status !== prev?.status) activity(`${desc} ${status === "running" ? "started" : status}`);
     }
     if (agents.size) onAgents?.([...agents.values()]);
@@ -1129,7 +1129,15 @@ export async function codexChat(
         else reply({ id: ev.id, error: { code: -32601, message: "No one is available to approve this." } });
         return;
       }
-      if (thread && p.threadId && p.threadId !== thread && ev.method !== "serverRequest/resolved") return;
+      if (thread && p.threadId && p.threadId !== thread && ev.method !== "serverRequest/resolved") {
+        const worker = agents.get(String(p.threadId));
+        const item = p.item as Record<string, unknown> | undefined;
+        if (!worker || !item || ev.method !== "item/completed") return;
+        if (item.type === "agentMessage") addToLog(worker, String(item.text ?? ""), true);
+        else (codexLabel(item, cwd) ?? "").split("\n").forEach(label => addToLog(worker, label && (item.status === "failed" || item.exitCode ? "Failed · " : "") + label));
+        onAgents?.([...agents.values()].map(x => ({ ...x })));
+        return;
+      }
       switch (ev.method) {
         case "error":
           if (p.willRetry === true) onProgress?.("Codex is reconnecting");
@@ -1260,7 +1268,13 @@ export async function codexChat(
   return { content: streamed, threadId: thread, tokens, capacity, interrupted };
 }
 
+export interface AgentStep {
+  text: string;
+  said?: boolean;
+}
+
 export interface AgentRun {
+  log?: AgentStep[];
   instructions?: string[];
   backgroundTask?: boolean;
   id: string;
@@ -1270,6 +1284,15 @@ export interface AgentRun {
   step?: string;
   tools?: number;
   summary?: string;
+}
+
+function addToLog(run: AgentRun, text: string, said = false) {
+  const clean = said ? text.trim() : text.replace(/\s+/g, " ").trim();
+  if (!clean) return;
+  const log = [...(run.log ?? []), { text: clipText(clean, said ? 1500 : 200), ...(said ? { said } : {}) }].slice(-150);
+  let size = log.reduce((n, step) => n + step.text.length, 0);
+  while (size > 16_000) size -= log.shift()!.text.length;
+  run.log = log;
 }
 
 export const limitNotice = /^You['’]ve hit your (?:5-hour|weekly|session|usage) limit[ \t]*[·•-][ \t]*resets?[ \t]+[^\r\n]+$/i;
@@ -1448,6 +1471,7 @@ export async function claudeCodeChat(
   const smoother = makeSmoother(onDelta);
   const foreground = new Map<string, { parent: string; step: string }>();
   const agents = new Map<string, AgentRun>();
+  const agentCalls = new Map<string, string>();
 
   const channel = new Channel<string>();
   channel.onmessage = (line: string) => {
@@ -1559,6 +1583,7 @@ export async function claudeCodeChat(
         const a: AgentRun = agents.get(ev.task_id) ?? { id: String(ev.task_id), desc: "", type: "", status: "running" };
         if (ev.subtype === "task_started") {
           a.status = "running";
+          if (ev.tool_use_id) agentCalls.set(ev.tool_use_id, String(ev.task_id));
           a.desc = String(ev.description ?? a.desc);
           a.type = String(ev.subagent_type ?? "");
           a.backgroundTask = !a.type && ev.task_type !== "local_agent";
@@ -1588,7 +1613,17 @@ export async function claudeCodeChat(
         }
         return;
       }
-      if (ev.parent_tool_use_id) return;
+      if (ev.parent_tool_use_id) {
+        const agent = agents.get(agentCalls.get(ev.parent_tool_use_id) ?? "");
+        if (!agent || ev.type !== "assistant" || !Array.isArray(ev.message?.content)) return;
+        const before = agent.log;
+        for (const part of ev.message.content) {
+          if (part?.type === "text") addToLog(agent, String(part.text ?? ""), true);
+          if (part?.type === "tool_use") addToLog(agent, toolLabel(String(part.name), part.input ?? {}, cwd));
+        }
+        if (agent.log !== before) onAgents?.([...agents.values()].map(x => ({ ...x })));
+        return;
+      }
       if (ev.type === "user" && ev.isReplay && turnError) {
         if (streamed.trim().endsWith(turnError)) {
           streamed = streamed.trim().slice(0, -turnError.length).trim();

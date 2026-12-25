@@ -3823,6 +3823,7 @@ async fn run_claude<R: tauri::Runtime>(
         } else if let Some(path) = agent_browser::claude_config(&mcp) {
             cmd.arg("--mcp-config").arg(path);
         }
+        cmd.env("CLAUDE_CODE_FORWARD_SUBAGENT_TEXT", "1");
         if !api_key.is_empty() {
             cmd.env("ANTHROPIC_API_KEY", &api_key);
         }

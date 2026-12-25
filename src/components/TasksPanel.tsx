@@ -1,6 +1,6 @@
 import WorkSection from "./WorkSection";
-import { useState } from "react";
-import type { AgentRun } from "../lib/api";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { AgentRun, AgentStep } from "../lib/api";
 import { focusNear } from "../lib/focusNear";
 import { IconCheck, IconChevronRight, IconClose } from "./Icons";
 import { panelAction } from "./PanelClose";
@@ -21,13 +21,30 @@ interface TaskProps {
   onClear: (items: AgentRun[]) => void;
 }
 
+function AgentLog({ log, live }: { log: AgentStep[]; live: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const following = useRef(live);
+  useLayoutEffect(() => {
+    if (following.current && box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [log]);
+  return (
+    <div ref={box} role="log" aria-label="What this agent did" tabIndex={0}
+      onScroll={e => { const el = e.currentTarget; following.current = live && el.scrollHeight - el.scrollTop - el.clientHeight < 20; }}
+      className="mb-2 max-h-80 space-y-1 overflow-y-auto border-l border-[var(--bd)] pl-3 text-[var(--txt-dim)] [overflow-wrap:anywhere]">
+      {log.map((step, i) => <p key={i} className={step.said ? "whitespace-pre-wrap py-1 text-[var(--txt)]" : undefined}>{step.text}</p>)}
+    </div>
+  );
+}
+
 function Task({ task, expanded, onToggle, onClear, onStop, onMessage }: TaskProps) {
   const [stopping, setStopping] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const title = task.desc || task.type || (task.backgroundTask ? "Command" : "Agent");
-  const detail = task.status === "running" ? task.step : task.summary;
+  const last = task.log?.[task.log.length - 1];
+  const reported = expanded && last?.said && last.text.trim() === task.summary?.trim();
+  const detail = task.status === "running" ? task.step : reported ? undefined : task.summary;
   const label = task.backgroundTask ? "Command" : task.type || "Agent";
   return (
     <li className="flex flex-wrap items-start rounded-lg hover:bg-[var(--panel)] focus-within:bg-[var(--panel)]">
@@ -87,6 +104,7 @@ function Task({ task, expanded, onToggle, onClear, onStop, onMessage }: TaskProp
         </button>
       )}
       {expanded && <div className="basis-full px-2 pb-2 text-[length:var(--type-ui)] leading-5">
+        {!!task.log?.length && <AgentLog log={task.log} live={task.status === "running"} />}
         {task.instructions?.map((text, index) => (
           <p key={index} className="mb-1 whitespace-pre-wrap [overflow-wrap:anywhere]">You · {text}</p>
         ))}

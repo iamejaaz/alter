@@ -144,7 +144,45 @@ const done = text => ({ type: "result", result: text });
     await button("Show thinking").last().click();
     await page.getByText("First the notes.", { exact: true }).waitFor();
 
+    const inside = content => ({ type: "assistant", parent_tool_use_id: "a1", agent_id: "task-a", message: { content: [content] } });
+    await ask("claude_code", "Send a researcher", [
+      ...use("a1", "Agent", { description: "Check the changelog", prompt: "Look" }),
+      { type: "system", subtype: "task_started", task_id: "task-a", tool_use_id: "a1", description: "Check the changelog", subagent_type: "general-purpose", task_type: "local_agent" },
+      inside({ type: "text", text: "I will search the changelog first." }),
+      ...Array.from({ length: 200 }, (_, i) => inside({ type: "tool_use", id: "g" + i, name: "Grep", input: { pattern: "entry " + i } })),
+      inside({ type: "tool_use", id: "b1", name: "Bash", input: { command: "git log --oneline" } }),
+      inside({ type: "text", text: "Three entries are missing." }),
+      { type: "system", subtype: "task_notification", task_id: "task-a", tool_use_id: "a1", status: "completed", summary: "Three entries are missing.", usage: { tool_uses: 201 } },
+      returned("a1", "Three entries are missing."),
+      say("The changelog needs three entries."), done("The changelog needs three entries."),
+    ]);
+    await page.getByText("The changelog needs three entries.", { exact: true }).waitFor();
+    const pane = page.getByRole("complementary", { name: "Work" });
+    if (!await pane.isVisible()) await button("Work").click();
+    await pane.getByRole("button", { name: /Check the changelog/ }).first().click();
+    const work = pane.getByRole("log", { name: "What this agent did" });
+    await work.getByText("Bash: git log --oneline", { exact: true }).waitFor();
+    assert.equal(await work.locator("p").count(), 150);
+    assert.equal(await pane.getByText("Three entries are missing.", { exact: true }).count(), 1);
+    await work.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await shot("agent-work");
+    await button("Work").click();
+
     await open("Codex notes");
+    await ask("codex_chat", "Send a worker", [
+      { type: "alter_thread", thread_id: "main" },
+      { method: "item/completed", params: { threadId: "main", item: { id: "s1", type: "collabAgentToolCall", tool: "spawnAgent", status: "completed", receiverThreadIds: ["worker"], agentsStates: { worker: { status: "running" } }, prompt: "Read the docs" } } },
+      { method: "item/completed", params: { threadId: "worker", item: { id: "w1", type: "commandExecution", command: "ls docs", status: "completed", exitCode: 0 } } },
+      { method: "item/completed", params: { threadId: "worker", item: { id: "w2", type: "agentMessage", text: "Two pages found." } } },
+      { method: "item/completed", params: { threadId: "main", item: { id: "s2", type: "agentMessage", text: "The worker found two pages." } } },
+      { method: "turn/completed", params: { turn: { status: "completed" } } },
+    ]);
+    await page.getByText("The worker found two pages.", { exact: true }).waitFor();
+    if (!await pane.isVisible()) await button("Work").click();
+    await pane.getByRole("button", { name: /^Agent 1/ }).first().click();
+    assert.deepEqual(await work.locator("p").allTextContents(), ["Bash: ls docs", "Two pages found."]);
+    await button("Work").click();
+
     await ask("codex_chat", "Check the build", [
       { method: "item/completed", params: { item: { id: "t1", type: "reasoning", summary: ["**Checking the build**\n\nIt may fail on types."], content: [] } } },
       { method: "item/started", params: { item: { id: "c1", type: "commandExecution", command: "/bin/zsh -lc 'npm run build'" } } },
@@ -179,7 +217,7 @@ const done = text => ({ type: "result", result: text });
     await page.getByText("All tests pass, so it can ship.", { exact: true }).waitFor();
 
     assert.deepEqual(errors, []);
-    console.log("Passed step output, its size limit and thinking for Claude Code, Codex and API chats.");
+    console.log("Passed step output, its size limit, thinking and the work of agents.");
   } finally {
     await browser?.close();
     await server.close();
