@@ -290,7 +290,9 @@ impl Running {
     }
 
     async fn sign_in(&mut self, app: &str, open: impl Fn(String) -> Result<(), String>) -> Result<(), String> {
-        self.greet().await?;
+        if self.states(&[app.to_string()]).await? == [State::Connected] {
+            return Ok(());
+        }
         if self.agent == Agent::Codex {
             let app = crate::agent_browser::codex_key(app);
             let login = json!({ "name": app, "timeoutSecs": LIMIT.as_secs() });
