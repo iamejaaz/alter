@@ -127,8 +127,16 @@ const assert = require("node:assert/strict");
     await say("/goal pause");
     await page.getByText("Goal, paused: all tests pass").waitFor();
     assert.equal((await calls()).length, 8);
+    await say("/goal ship the release");
+    await say("/plan");
     await page.evaluate(() => window.plain());
     await idle();
+    await page.getByText("A goal needs a mode that can work.", { exact: false }).waitFor();
+    await page.getByText("Queue paused").waitFor();
+    await page.getByTitle("Edit queued message").click();
+    assert.equal(await box.inputValue(), "/goal ship the release");
+    await box.fill("");
+    await say("/auto");
 
     await connect("Claude Code");
     await say("/goal the report is short");

@@ -1944,6 +1944,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       };
       const running = !!goalChat && !!abortsRef.current[goalChat.id] && goalRunning(goalChat);
       const problem = goalProblem(goalAsk, settings.mode, side);
+      if (problem && goalAsk.action === "set" && opts?.targetConvId && !opts.retry) updateConversation(opts.targetConvId, c => ({
+        ...c, queueHeld: "stopped", queue: [{ text: typed, quote: q ?? undefined, attachments: opts.attachments, mode: opts.mode }, ...(c.queue ?? [])],
+      }));
       if (problem) return goalChat ? setConvError(goalChat.id, problem) : setError(problem);
       if (goalAsk.action === "show") return done(goalLine(openGoal, running));
       if (goalAsk.action !== "set" && !openGoal) return done(goalLine(undefined, false));
