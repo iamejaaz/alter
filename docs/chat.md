@@ -402,6 +402,16 @@ Settings, General, Agent browser (on by default). A real browser window that cha
 - Closing the window is fine. The next chat or **Open browser** opens a page again.
 - Alter starts the browser with `--disable-blink-features=AutomationControlled`, so `navigator.webdriver` stays false, as it was when Alter used a port. The pipe alone would turn it on, and some sites then refuse a sign in.
 
+### Your own browser through Claude in Chrome
+
+Claude Code can also use your everyday Chrome, Brave or Edge through [Claude’s own extension](https://code.claude.com/docs/en/chrome), signed in as you. It can then read and act on the sites you use there, such as mail or a bank. Alter keeps this off. To allow it, open **Settings → Connections**, choose the Claude Code connection and turn on **Claude in Chrome**.
+
+- In Auto, Claude can use the browser without asking you. In Ask first and Accept edits, every step in the browser shows a card, also when your own Claude Code settings allow those tools.
+- Routines and their chats, side questions, bridge reviews, auto-fix turns of a pull request, Plan and Chat only never get it.
+- The extension must be on and signed in to the same Claude account as the connection. It does not work with an API key, so that connection has no switch.
+- With the switch off, Alter starts Claude Code with `--no-chrome`, so Chrome stays off even when Claude Code has it on by default.
+- This is separate from **Your browser** in Settings, General. That one uses Alter’s extension and reaches only tabs in the "Alter" group.
+
 ### Browser pane
 
 The globe button (**Browser**) in the chat header shows the agent browser next to the chat, so you can watch and step in without switching windows. It also opens by itself the first time the chat you are looking at starts a browser step, unless you closed it.

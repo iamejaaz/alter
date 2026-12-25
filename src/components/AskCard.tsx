@@ -35,6 +35,8 @@ function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean;
       return { title: "Go ahead with this plan?", detail: str(i.plan), mono: false };
     default: {
       const input = Object.keys(i).length ? JSON.stringify(i, null, 2) : "";
+      const chrome = ask.tool.match(/^mcp__claude-in-chrome__(.+)$/)?.[1].replace(/_mcp$/, "").replace(/_/g, " ");
+      if (chrome) return { title: "Use your signed in browser?", detail: input, mono: true, caption: `Claude in Chrome: ${chrome}` };
       return { title: `Use ${ask.tool}?`, detail: input || ask.description || "", mono: true, caption: input ? ask.description?.trim() : undefined };
     }
   }

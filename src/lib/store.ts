@@ -176,6 +176,7 @@ export type Mode = "auto" | "edits" | "ask" | "plan" | "chat";
 
 export interface Connection {
   alterProfile?: boolean;
+  claudeInChrome?: boolean;
   id: string;
   name: string;
   baseUrl: string;

@@ -1867,6 +1867,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     background?: boolean;
     parentId?: string;
     later?: boolean;
+    autoFixPr?: string;
     seed?: Partial<Conversation>;
   }) => {
     const routine = opts?.routineId ? routines.find((r) => r.id === opts.routineId) : undefined;
@@ -2647,7 +2648,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers,
           () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); },
           !!userMsg.woke, speed,
-          !!opts?.background && !!opts.routineId, writeDetail, !!forked, rewind
+          !!opts?.background && !!opts.routineId, writeDetail, !!forked, rewind,
+          !!localConn?.claudeInChrome && !opts?.routineId && !priorConv?.routineId && !opts?.autoFixPr
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
           sessionPoint: pointAt(sessionId, at), localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
@@ -4080,7 +4082,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         ? await codexChat("/compact", [], folder, id, runId, session, s.model, s.effort ?? null, codexMode(s.mode), ignore, ignore, controller.signal,
           tid => updateConversation(id, x => ({ ...x, codexThreadId: tid })), undefined, undefined, undefined, undefined, c.bridge?.room, undefined, undefined, false, alterProfile)
         : await claudeCodeChat("/compact", [], folder, id, session, s.model, s.effort ?? null, claudeModes[s.mode ?? "auto"], ignore, ignore, controller.signal,
-          sid => updateConversation(id, x => ({ ...x, claudeSessionId: sid })), undefined, undefined, undefined, conn?.apiKey, undefined, c.bridge?.room, undefined, undefined, runId, false, alterProfile, undefined, undefined, undefined, undefined, undefined, c.speed);
+          sid => updateConversation(id, x => ({ ...x, claudeSessionId: sid })), undefined, undefined, undefined, conn?.apiKey, undefined, c.bridge?.room, undefined, undefined, runId, false, alterProfile, undefined, undefined, undefined, undefined, undefined, c.speed, false, undefined, false, null, !!conn?.claudeInChrome && !c.routineId);
       const stopped = r.interrupted || controller.signal.aborted || interruptsRef.current[id];
       if (!stopped && !r.content) updateConversation(id, x => ({ ...x, lastTokens: r.tokens ?? undefined }));
       setConvInfo(id, stopped ? "Compacting stopped." : r.content || "Context compacted. This chat continues in the same session.");

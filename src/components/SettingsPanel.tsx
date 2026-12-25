@@ -887,7 +887,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
   const saveForm = async () => {
     if (!form || savingKey || checkingKey || connectionError(form)) return;
     setKeyError(null);
-    const conn = { id: form.id, alterProfile: form.alterProfile, name: form.name.trim() || form.model || "Connection", baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: form.model.trim() };
+    const conn = { id: form.id, alterProfile: form.alterProfile, claudeInChrome: form.claudeInChrome, name: form.name.trim() || form.model || "Connection", baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: form.model.trim() };
     const version = testVersion.current;
     const old = syncedConnections().find((c) => c.id === form.id);
     const changed = form.isNew || old?.apiKey !== conn.apiKey || old?.baseUrl !== conn.baseUrl;
@@ -1294,7 +1294,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
               const needsCli = editing.isNew && editing.claudeApi && !agentReady;
               const saved = syncedConnections().find((c) => c.id === editing.id);
               const dirty =
-                editing.isNew || !saved || saved.name !== editing.name || saved.baseUrl !== editing.baseUrl || saved.apiKey !== editing.apiKey || isSystemKey(saved.apiKey) !== !!editing.systemKey || saved.model !== editing.model;
+                editing.isNew || !saved || saved.name !== editing.name || saved.baseUrl !== editing.baseUrl || saved.apiKey !== editing.apiKey || isSystemKey(saved.apiKey) !== !!editing.systemKey || saved.model !== editing.model || !!saved.claudeInChrome !== !!editing.claudeInChrome;
               leaveForm.current = async () => {
                 if (connectionDraft.current && dirty && !(await confirmDialog("Discard your changes to this connection?", { confirmLabel: "Discard", destructive: true }))) return;
                 editConnection(null);
@@ -1407,6 +1407,19 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                         }
                       />
                     </>
+                  )}
+                  {isClaudeCodeUrl(editing.baseUrl) && !editing.claudeApi && (
+                    <Row
+                      title="Claude in Chrome"
+                      desc={
+                        <>
+                          Lets chats on this connection use your own Chrome, Brave or Edge through Claude’s browser extension, signed in as you. Claude can then read and act on your sites, such as mail or a bank.
+                          <span className="mt-1 block">In Auto it can do this without asking you. In Ask first and Accept edits it asks before every step. Routines, side questions, Plan and Chat only never use it.</span>
+                          <button onClick={() => void invoke("open_external", { url: "https://code.claude.com/docs/en/chrome" })} className="mt-1 text-[var(--txt)] underline">Set up Claude’s extension</button>
+                        </>
+                      }
+                      control={<Switch title="Claude in Chrome" on={!!editing.claudeInChrome} onChange={() => editConnection({ ...editing, claudeInChrome: editing.claudeInChrome ? undefined : true })} />}
+                    />
                   )}
                   {(!editing.local || editing.claudeApi) && (
                     <Row
