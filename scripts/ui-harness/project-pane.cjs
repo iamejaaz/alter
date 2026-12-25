@@ -30,7 +30,7 @@ const assert = require("node:assert/strict");
         const CHATS =`).replace("log.push(cmd);", `
         log.push(cmd);
         if (cmd === "project_diff") {
-          window.projectLog.push(args.cwd);
+          if (window.projectLog.at(-1) !== args.cwd) window.projectLog.push(args.cwd);
           if (window.committed) return { files: [], file: null, patch: "" };
           return { files: ["app.js"], file: "app.js", patch: "@@ -10,2 +20,2 @@\\n-a\\n+b\\n tail\\n" };
         }
@@ -58,14 +58,18 @@ const assert = require("node:assert/strict");
     await box.fill("Existing draft");
     await button("Work").click();
     await button("Project changes, files and terminal").click();
-    await page.getByTitle("Comment on old line 10").click();
-    await page.getByTitle("Comment on new line 20").click();
-    assert.match(await box.inputValue(), /^Existing draft\napp.js:10 \(old line\) a\nFeedback: \napp.js:20 \(new line\) b/);
+    const row = kind => page.locator(`[data-changes="app.js"] .code-line.${kind}`);
+    await row("del").click({ position: { x: 100, y: 8 } });
+    await page.getByLabel("Comment on app.js:10 (removed)").press("Enter");
+    await row("add").click({ position: { x: 100, y: 8 } });
+    await page.getByLabel("Comment on app.js:20").fill("Why b?");
+    await button("Add to message").click();
+    assert.match(await box.inputValue(), /^Existing draft\napp.js:10 \(removed\) -a\nFeedback: \napp.js:20 \+b\nFeedback: Why b\?$/);
     assert.deepEqual(await page.evaluate(() => window.projectLog), ["/projects/first test"]);
     const menu = (label, choice) => page.getByRole("combobox", { name: label, exact: true }).click()
       .then(() => page.getByRole("option", { name: choice, exact: true }).click());
     await menu("Open this file in", "VS Code");
-    assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(window.openedIn))), { cwd: "/projects/first test", file: "app.js", editor: "vscode" });
+    assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(window.openedIn))), { cwd: "/projects/first test", file: "app.js", line: 20, editor: "vscode" });
     await menu("Open folder in", "Zed");
     await page.getByRole("alert").getByText("Zed did not open.").waitFor();
     await button("Fix the login redirect, Chat folder and project").click();
@@ -82,13 +86,13 @@ const assert = require("node:assert/strict");
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => window.typed === "pwd\r");
     await button("Changes").click();
-    await page.getByTitle("Comment on new line 20").waitFor();
+    await page.locator('[data-changes="app.js"] .code-line.add').waitFor();
     await button("Terminal").click();
     await sidebar.getByText("Weekly report draft", { exact: true }).click();
     await button("Work").click();
     await button("Project changes, files and terminal").click();
-    await page.getByTitle("Comment on new line 20").waitFor();
-    assert.deepEqual(await page.evaluate(() => window.projectLog), ["/projects/first test", "/projects/first test", "/projects/first test", "/projects/second"]);
+    await page.locator('[data-changes="app.js"] .code-line.add').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.projectLog), ["/projects/first test", "/projects/first test", "/projects/second"]);
     assert.equal(await box.inputValue(), "");
     await sidebar.getByText("Fix the login redirect", { exact: true }).click();
     assert.equal(await button("Terminal").getAttribute("aria-pressed"), "true");

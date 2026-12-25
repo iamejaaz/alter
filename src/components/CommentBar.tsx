@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export interface PickedCode {
+  view: "file" | "changes";
   file: string;
   place: string;
   code: string;

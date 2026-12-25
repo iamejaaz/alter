@@ -296,9 +296,9 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
         {data && editing && <FileEditor key={data.file + stamp} name={baseName(data.file)} text={plain(fileEdit(cwd, data.file)?.text ?? data.text)} line={topLine} onChange={type} onSave={() => void save()} onDone={leave} />}
         {data && !editing && (
           <div ref={scroller} className="min-h-0 flex-1 overflow-auto bg-[var(--code-bg)]">
-            <CodeView label={`Contents of ${data.file}`} lines={lines} shown={shown} picked={picked?.file === data.file ? picked.range : undefined}
+            <CodeView label={`Contents of ${data.file}`} lines={lines} shown={shown} picked={picked?.view === "file" && picked.file === data.file ? picked.range : undefined}
               onPick={([from, to], focus) => onPick({
-                file: data.file, range: [from, to], place: `${data.file}:${from + 1}${to > from ? `-${to + 1}` : ""}`,
+                view: "file", file: data.file, range: [from, to], place: `${data.file}:${from + 1}${to > from ? `-${to + 1}` : ""}`,
                 code: text.split("\n").slice(from, to + 1).join("\n"),
               }, focus)} />
           </div>

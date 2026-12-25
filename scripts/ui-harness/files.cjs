@@ -36,11 +36,22 @@ const assert = require("node:assert/strict");
           ...Array.from({ length: 293 }, (_, i) => "    step_" + (i + 8) + " = user.get('page', " + i + ")  # keep")].join("\\n") + "\\n";
         window.disk ??= { "src/login.py": py, "config.json": '{\\r\\n  "name": "atlas"\\r\\n}\\r\\n', "src/app.ts": "export const a = 1;\\n",
           "src/reports/report.ts": "export {};\\n", "docs/login.md": "# Login\\n", "mixed.txt": "a\\r\\nb\\n" };
+        window.diffs = {
+          "docs/login.md": "diff --git a/docs/login.md b/docs/login.md\\n--- a/docs/login.md\\n+++ b/docs/login.md\\n@@ -1 +1,60 @@\\n # Login\\n" + Array.from({ length: 59 }, (_, i) => "+Line " + i + "\\n").join(""),
+          "src/login.py": '@@ -38,6 +38,7 @@ def redirect(user):\\n     step_38 = 1\\n-    first = user.get("page")\\n-    second = "home"\\n+    first = user.get("page") or "home"\\n+    save(first)\\n+    return first\\n     step_41 = 1\\n',
+          "src/old.py": "deleted file mode 100644\\n--- a/src/old.py\\n+++ /dev/null\\n@@ -1,2 +0,0 @@\\n-import os\\n-print(1)\\n\\\\ No newline at end of file\\n",
+          "src/space.py": "@@ -1 +1 @@\\n-a = 1\\n+a  = 1\\n",
+          "logo.png": "Binary files a/logo.png and b/logo.png differ\\n",
+        };
         const hash = text => String(text.length) + ":" + text;
         const CHATS =`).replace("log.push(cmd);", `
         log.push(cmd);
         if (cmd === "open_external") window.opened = args.url;
-        if (cmd === "project_diff") return { files: [], file: null, patch: "" };
+        if (cmd === "project_diff") {
+          const files = Object.keys(window.diffs), file = args.file ?? files[0];
+          (window.asked ??= []).push([args.file, !!args.hideSpace].join());
+          return { files, file: file ?? null, patch: file === "src/space.py" && args.hideSpace ? "" : window.diffs[file] ?? "" };
+        }
         if (cmd === "project_files") return Object.keys(window.disk);
         if (cmd === "open_in") { window.openedIn = args; return null; }
         if (cmd === "project_file_open" || cmd === "project_file_save") {
@@ -191,6 +202,43 @@ const assert = require("node:assert/strict");
     await button("Terminal").click();
     await page.getByRole("link", { name: "login.py", exact: true }).click();
     await page.locator(".code-line").getByText("agent again").waitFor();
+
+    await button("Changes").click();
+    await page.getByText("5 changed files").waitFor();
+    const changes = file => page.locator(`[data-changes="${file}"]`);
+    await changes("docs/login.md").getByText("+59").waitFor();
+    await changes("docs/login.md").getByRole("button").first().click();
+    await changes("src/login.py").getByText("save(first)").waitFor();
+    assert.equal(await changes("src/login.py").locator(".code-line .hljs-string").first().innerText(), '"page"');
+    assert.deepEqual(await changes("src/login.py").locator(".code-line").evaluateAll(all => all.map(el => el.dataset.n.trim().replace(/ +/g, " "))),
+      ["", "38 38", "39 -", "40 -", "39 +", "40 +", "41 +", "41 42"]);
+    await changes("logo.png").getByText("Binary files").waitFor();
+    await changes("src/old.py").getByText("No newline at end of file").waitFor();
+    assert.equal(await changes("src/old.py").getByRole("button", { name: "Show the whole file src/old.py" }).count(), 0);
+    await changes("src/login.py").getByText("second =").click();
+    await changes("src/login.py").getByText("save(first)").click({ modifiers: ["Shift"] });
+    await page.getByRole("textbox", { name: "Comment on src/login.py:39-40", exact: true }).fill("Keep the old default");
+    await shot("diff-comment");
+    await button("Cancel").click();
+    await changes("src/login.py").getByRole("group").focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Enter");
+    await page.getByRole("textbox", { name: "Comment on src/login.py:39-40 (removed)" }).press("Escape");
+    const pick = async choice => { await page.getByRole("combobox", { name: "View changes as" }).click(); await page.getByRole("option", { name: choice }).click(); };
+    await pick("Hide whitespace changes");
+    await changes("src/space.py").getByText("Only whitespace changes").waitFor();
+    await pick("Fold all files");
+    assert.equal(await page.locator("[data-changes] .code-line").count(), 0);
+    await shot("diff-folded");
+    await pick("Unfold all files");
+    await changes("src/space.py").getByText("Only whitespace changes").waitFor();
+    await changes("src/login.py").getByRole("button", { name: "Show the whole file src/login.py" }).click();
+    await page.locator(".code-line:visible").getByText("agent again").waitFor();
+    await button("Changes").click();
+    await pick("Show whitespace changes");
+    await changes("src/space.py").getByText("+1").waitFor();
     assert.deepEqual(errors, []);
     console.log("Passed file links, search, line comments, editing, saving, conflicts and unsaved edits after a reload");
   } finally {

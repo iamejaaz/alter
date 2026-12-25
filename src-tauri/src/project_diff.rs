@@ -70,6 +70,10 @@ pub struct Changes {
 }
 
 fn changes(cwd: &Path, selected: Option<&str>, scope: Option<&[String]>) -> Result<Changes, String> {
+    compare(cwd, selected, scope, false)
+}
+
+fn compare(cwd: &Path, selected: Option<&str>, scope: Option<&[String]>, hide_space: bool) -> Result<Changes, String> {
     if !cwd.is_absolute() || !cwd.is_dir() {
         return Err("Choose an existing project folder.".into());
     }
@@ -125,6 +129,9 @@ fn changes(cwd: &Path, selected: Option<&str>, scope: Option<&[String]>) -> Resu
         Some(name) if new.iter().any(|f| f == name) => preview_new(cwd, name)
             .unwrap_or_else(|| "New file unavailable, binary or larger than 512 KB.".into()),
         Some(name) => {
+            if hide_space {
+                args.push("-w");
+            }
             args.extend(["--", name]);
             match git(cwd, &args) {
                 Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
@@ -176,8 +183,8 @@ fn preview_new(cwd: &Path, name: &str) -> Option<String> {
 }
 
 #[tauri::command]
-pub async fn project_diff(cwd: String, file: Option<String>, scope: Option<Vec<String>>) -> Result<Changes, String> {
-    tauri::async_runtime::spawn_blocking(move || changes(Path::new(&cwd), file.as_deref(), scope.as_deref()))
+pub async fn project_diff(cwd: String, file: Option<String>, scope: Option<Vec<String>>, hide_space: Option<bool>) -> Result<Changes, String> {
+    tauri::async_runtime::spawn_blocking(move || compare(Path::new(&cwd), file.as_deref(), scope.as_deref(), hide_space.unwrap_or(false)))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -215,6 +222,10 @@ fn review_is_relative_to_the_attached_folder() {
         changes(&dir, Some("second"), None).unwrap().patch,
         "@@ -0,0 +1,1 @@\n+added\n"
     );
+    std::fs::write(dir.join("first file"), "  old\n").unwrap();
+    assert!(changes(&dir, Some("first file"), None).unwrap().patch.contains("+  old"));
+    let spaces = compare(&dir, Some("first file"), None, true).unwrap();
+    assert!(spaces.file.is_some() && spaces.patch.is_empty());
     let scope = ["second".to_string()];
     let list = changes(&dir, None, Some(&scope)).unwrap();
     assert_eq!(list.files, ["second"]);

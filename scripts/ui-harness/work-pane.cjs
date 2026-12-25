@@ -205,7 +205,7 @@ const assert = require("node:assert/strict");
     await button("Stop Review the signup breakdown").click();
     await pane.getByText("Review stopped").waitFor();
     await pane.getByText("src/report.ts").click();
-    await page.getByText("+changed src/report.ts", { exact: false }).waitFor();
+    await page.getByText("changed src/report.ts").waitFor();
     await page.evaluate(() => { window.stale = true; });
     await button("Refresh changes").click();
     await page.getByText("No local changes").waitFor();
