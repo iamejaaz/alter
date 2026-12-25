@@ -160,12 +160,22 @@ const path = require("node:path");
     }
 
     {
-      const { page, context, box, calls } = await open("refused");
+      const { page, context, box, calls, saved } = await open("refused");
+      await box.fill("My unsent draft");
       await editSecond(page);
       await page.getByRole("checkbox").check();
+      await box.fill("Group the totals by region");
       await box.press("Enter");
       await page.getByText("The files were not put back, so this message was not sent.", { exact: false }).first().waitFor();
       assert.deepEqual(await calls("claude_code"), []);
+      await page.waitForFunction(() => { const chat = JSON.parse(sessionStorage.saved ?? "{}"); return chat.messages && !chat.activeRun; });
+      const kept = await saved();
+      assert.deepEqual(kept.messages.map(m => m.content), ["Add a channel column to the report", "Added it.", "Now group the totals by channel", "The totals are grouped.", "Rename the helper", "Renamed."]);
+      assert.equal(kept.replaced, undefined);
+      assert.equal(await box.inputValue(), "Group the totals by region");
+      assert.equal(await page.getByRole("checkbox").isChecked(), true);
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      assert.equal(await box.inputValue(), "My unsent draft");
       await context.close();
       const busy = await open("busy");
       await editSecond(busy.page);

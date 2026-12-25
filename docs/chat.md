@@ -48,7 +48,7 @@ Hover over a message or use Tab to focus a message action to see the local time.
 
 Hover over a sent message or use Tab to reach the pencil button. Choose **Edit message** to bring its text and attachments back into the composer. Sending the edit replaces that message and everything after it. Cancel keeps the conversation intact. Sending or cancelling the edit restores your unsent draft, including its attachments and quote. You can switch chats and return to an edit.
 
-When files changed since that message, tick **Also put back … files changed since then** to return them to how they were before it. The box starts empty and lists the files first. Files that you or another chat changed too stay as they are. See [Review and undo a turn](#review-and-undo-a-turn) for what is covered. If the files cannot be put back, Alter does not send the message.
+When files changed since that message, tick **Also put back … files changed since then** to return them to how they were before it. The box starts empty and lists the files first. Files that you or another chat changed too stay as they are. See [Review and undo a turn](#review-and-undo-a-turn) for what is covered. If the files cannot be put back, Alter does not send the message, and your earlier messages and the edit stay.
 
 After an edit or a retry, Claude Code and Codex continue from their own session as it was before that message, with the files they read and the results they saw. When that point is no longer there, for example because the session was compacted since, or the last turn before it was stopped, Alter starts a new session with the saved conversation.
 

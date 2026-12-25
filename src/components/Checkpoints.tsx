@@ -110,7 +110,7 @@ export function PutBack({ plan, on, onChange }: { plan: PutBackPlan; on: boolean
   return (
     <div className="mt-1.5">
       <label className="flex w-fit items-center gap-2 text-[var(--txt)]">
-        <input type="checkbox" checked={on} onChange={event => onChange(event.target.checked)} />
+        <input type="checkbox" checked={on} onChange={event => onChange(event.target.checked)} className="accent-[var(--txt)]" />
         Also put back {fileCount(plan.files.length)} changed since then
       </label>
       {on && <ul className="mt-1 max-h-28 overflow-y-auto pl-6 font-mono text-xs [overflow-wrap:anywhere]">

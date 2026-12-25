@@ -2071,6 +2071,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     };
 
     const cut = opts?.text === undefined && editAt ? editAt.idx : null;
+    const edited = { input: raw, attachments, quote, editAt };
     if (cut !== null && editAt) restoreDraft(editAt.original);
     sideDrafts.current.delete(convId);
     dismissFileReminder(convId);
@@ -2089,7 +2090,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       handoffDone: redoHandoff ? undefined : c.handoffDone,
       ...(cut !== null || opts?.redo ? { claudeSessionId: undefined, codexThreadId: undefined } : {}),
       title: c.messages.length === 0 && !c.titled ? opts?.title ?? titleText.slice(0, 40) : c.title,
-      replaced: opts?.redo && destination ? beforeRetry(destination, priorMessages.length) : redo ? c.replaced : undefined,
+      replaced: (opts?.redo || putBack) && destination ? beforeRetry(destination, priorMessages.length) : redo ? c.replaced : undefined,
       activeRun: restore || {
         id: runId, start: priorMessages.length, mode: settings.mode ?? "auto",
         retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, folder: context.folder,
@@ -2223,10 +2224,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (putBack && !controller.signal.aborted) {
       try {
         setConvInfo(convId, await checkpoints.rewind(convId, putBack));
+        updateConversation(convId, c => ({ ...c, replaced: undefined }));
       } catch (e) {
-        const reason = `The files were not put back, so this message was not sent. ${String(e)}`;
-        setConvError(convId, reason);
-        markFailed(convId, reason);
+        setConvError(convId, `The files were not put back, so this message was not sent. ${String(e)}`);
+        const back = (original: Draft) => ({ ...edited, editAt: { ...edited.editAt!, original } });
+        if (draftKeyRef.current === convId) restoreDraft(back(liveDraftRef.current));
+        else draftsRef.current[convId] = back(draftsRef.current[convId] ?? edited.editAt!.original);
         await endStream();
         return;
       }
