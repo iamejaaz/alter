@@ -4,6 +4,7 @@ export interface Stashed { id: string; at: number; input: string; attachments: A
 
 const storageKey = "alter.stash";
 const most = 50;
+const mostSaved = 2_000_000;
 
 export function stashed(): Stashed[] {
   try {
@@ -17,10 +18,13 @@ export function putAside(draft: Omit<Stashed, "id" | "at">): { id: string } | { 
   if (list.length >= most) return { problem: `${most} messages are set aside already. Bring one back first.` };
   const id = newId();
   const attachments = draft.attachments.map(a => a.kind === "image" && a.stored ? { ...a, dataUrl: undefined } : a);
+  const noRoom = { problem: "There is no room to set this message aside, so it stays here." };
+  const next = JSON.stringify([{ ...draft, attachments, id, at: Date.now() }, ...list]);
+  if (next.length > mostSaved) return noRoom;
   try {
-    localStorage.setItem(storageKey, JSON.stringify([{ ...draft, attachments, id, at: Date.now() }, ...list]));
+    localStorage.setItem(storageKey, next);
     return { id };
-  } catch { return { problem: "There is no room to set this message aside, so it stays here." }; }
+  } catch { return noRoom; }
 }
 
 export function dropStashed(id: string) {

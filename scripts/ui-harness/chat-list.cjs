@@ -666,6 +666,19 @@ const assert = require("node:assert/strict");
         await box.press("Enter");
         await page.waitForFunction(() => document.querySelector('[data-chat][aria-current="page"]'), null, { timeout: 3000 });
       });
+      await step("messages set aside leave room for settings and drafts", async () => {
+        const saved = await page.evaluate(() => {
+          localStorage.setItem("alter.stash", JSON.stringify([{ id: "big", at: 1, input: "a".repeat(1900000), attachments: [], quote: null }]));
+          return localStorage.getItem("alter.stash").length;
+        });
+        await box.fill("b".repeat(150000));
+        await box.press("Meta+s");
+        await side.getByText("There is no room to set this message aside, so it stays here.").waitFor();
+        assert.equal((await box.inputValue()).length, 150000);
+        assert.equal(await page.evaluate(() => localStorage.getItem("alter.stash").length), saved);
+        await box.fill("");
+        await page.evaluate(() => localStorage.removeItem("alter.stash"));
+      });
       await step("two chats of one worktree ask once", async () => {
         await page.evaluate(() => {
           const real = window.__TAURI_INTERNALS__.invoke;
