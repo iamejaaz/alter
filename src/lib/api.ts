@@ -1376,7 +1376,8 @@ export async function claudeCodeChat(
   onFiles?: (paths: string[]) => void,
   onServers?: (servers: { name: string; status: string }[]) => void,
   onUntrusted?: () => void,
-  wake = false
+  wake = false,
+  unattended = false
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string }> {
   let streamed = ""; // text of the current segment (reset at each tool boundary)
   let result = ""; // authoritative final answer from the result event
@@ -1722,7 +1723,7 @@ export async function claudeCodeChat(
     if (signal.aborted && !wake) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
     if (signal.aborted) onAbort();
-    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey }, channel, reattach, stage => {
+    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey, unattended }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);
     });

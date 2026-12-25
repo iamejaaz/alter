@@ -124,6 +124,8 @@ Run `node scripts/ui-harness/link-preview.cjs` to check the GitHub card on links
 
 Run `node scripts/ui-harness/tables.cjs` to check scrolling during a streamed reply, keyboard navigation, return to latest and copying a table in WebKit and Chromium.
 
+Run `node scripts/ui-harness/routine-place.cjs` in WebKit to check routines that run in a project or folder, a removed project and a missing folder.
+
 Run `node scripts/ui-harness/runs.cjs` to check routine history, the link to the selected routine’s editor and the extension popup’s start time in Chromium.
 
 Run `node scripts/ui-harness/work-pane.cjs` with Chromium to verify two chats sharing one folder, worker and preview controls, CI, file isolation and pane visibility across reloads. Set `ALTER_WORK_SHOT` to a PNG path for a sample screenshot.

@@ -1,0 +1,121 @@
+const { webkit } = require("playwright-core");
+const assert = require("node:assert/strict");
+
+(async () => {
+  process.env.ALTER_HARNESS = "sample";
+  delete process.env.ALTER_HARNESS_DIR;
+  const { createServer } = await import("vite");
+  const server = await createServer({
+    configFile: "scripts/ui-harness/vite.config.mjs",
+    server: { port: 54010, host: "127.0.0.1", hmr: false },
+    logLevel: "error",
+  });
+  let browser;
+  try {
+    await server.listen();
+    browser = await webkit.launch();
+    const page = await browser.newPage({ viewport: { width: 1060, height: 860 }, colorScheme: process.env.ALTER_SHOT_THEME || "dark" });
+    page.setDefaultTimeout(6000);
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    const shot = async name => process.env.ALTER_SHOTS && page.screenshot({ path: `${process.env.ALTER_SHOTS}/${name}-${process.env.ALTER_SHOT_THEME || "dark"}.png` });
+    await page.route("**/@harness/boot.js", async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace("const CHATS =", `
+        window.turns = [];
+        window.bodies = [];
+        window.notes = [];
+        window.gone = [];
+        window.scheduled = [];
+        const original = window.setInterval.bind(window);
+        window.setInterval = (fn, ms, ...args) => original(fn, ms === 5000 ? 150 : ms, ...args);
+        localStorage.setItem("alter.projects", JSON.stringify([
+          { id: "p1", name: "Demo", folder: "/sample/demo", instructions: "Run the tests" },
+        ]));
+        localStorage.setItem("alter.routines", JSON.stringify([
+          { id: "old", name: "Old", prompt: "No folder", everyMinutes: 60, connectionId: "conn-cc", enabled: true, lastRun: null },
+          { id: "gone", name: "Lost project", prompt: "Never", everyMinutes: 60, connectionId: "conn-cc", projectId: "nope", enabled: true, lastRun: null },
+        ]));
+        const CHATS =`).replace("log.push(cmd);", `
+          log.push(cmd);
+          if (cmd === "claude_code") {
+            window.turns.push({ prompt: args.prompt, cwd: args.cwd, mode: args.permissionMode, unattended: args.unattended, chat: args.convId, session: args.sessionId });
+            const send = callbacks.get(args.onChunk.id);
+            await new Promise(r => setTimeout(r, 200));
+            send({ index: 0, message: JSON.stringify({ type: "system", subtype: "init", session_id: "session-" + args.convId }) });
+            send({ index: 1, message: JSON.stringify({ type: "result", subtype: "success", result: "Done.", session_id: "session-" + args.convId }) });
+            return null;
+          }
+          if (cmd === "notify") window.notes.push(args);
+          if (cmd === "take_due_routines") return JSON.stringify(scheduled.splice(0));
+          if (cmd === "plugin:dialog|open") return "/sample/picked";
+          if (cmd === "list_dir" && window.gone.includes(args.path)) throw "No such file or directory";
+        `);
+      await route.fulfill({ response, body });
+    });
+    await page.goto(server.resolvedUrls.local[0]);
+    const button = (name, parent = page) => parent.getByRole("button", { name, exact: true });
+    const rail = page.getByRole("navigation", { name: "Workspace" });
+    const turn = async n => {
+      await page.waitForFunction(n => window.turns.length === n, n);
+      return page.evaluate(() => window.turns.at(-1));
+    };
+    const runs = await page.evaluate(() => window.turns.length);
+    assert.equal(runs, 0);
+    await button("Routines", rail).click();
+    await page.getByText("The project was removed", { exact: false }).waitFor();
+    await button("New routine").click();
+    await page.getByPlaceholder("Morning plan").fill("Check tests");
+    await page.locator("#routine-prompt").fill("Check the failing tests");
+    await page.getByRole("combobox", { name: "Run on", exact: true }).click();
+    await page.getByRole("option", { name: "Claude Code", exact: true }).click();
+    await page.getByRole("combobox", { name: "Project or folder", exact: true }).click();
+    await shot("routine-place-menu");
+    await page.getByRole("option", { name: "Demo", exact: true }).click();
+    await page.getByText("/sample/demo", { exact: true }).waitFor();
+    await shot("routine-place");
+    await button("Create routine").click();
+    await page.getByText("every day at", { exact: false }).filter({ hasText: "Demo" }).first().waitFor();
+    await shot("routine-list");
+    const id = await page.evaluate(() => JSON.parse(localStorage.getItem("alter.routines")).at(-1).id);
+    await button("Run now").last().click();
+    let last = await turn(1);
+    assert.equal(last.cwd, "/sample/demo");
+    assert.equal(last.unattended, false);
+    assert.match(last.prompt, /Run the tests/);
+    await button("Send message").waitFor();
+    await page.evaluate(id => window.scheduled.push(id), id);
+    last = await turn(2);
+    assert.deepEqual([last.cwd, last.unattended, last.mode], ["/sample/demo", true, "default"]);
+    await page.waitForTimeout(800);
+
+    await page.evaluate(() => window.gone.push("/sample/demo"));
+    await page.evaluate(id => window.scheduled.push(id), id);
+    await page.waitForFunction(() => window.notes.some(n => /could not be opened/.test(n.body)));
+    await page.evaluate(id => window.scheduled.push(id), id);
+    await page.waitForFunction(() => !window.scheduled.length);
+    await page.waitForTimeout(400);
+    assert.equal(await page.evaluate(() => window.notes.filter(n => /could not be opened/.test(n.body)).length), 1);
+    assert.equal(await page.evaluate(() => window.turns.length), 2);
+    await button("Routines", rail).click();
+    await page.getByText("could not be opened", { exact: false }).waitFor();
+    await shot("routine-problem");
+    await page.getByRole("button").filter({ hasText: "Check tests" }).last().click();
+    await page.getByRole("combobox", { name: "Project or folder", exact: true }).click();
+    await page.getByRole("option", { name: "Choose a folder…", exact: true }).click();
+    await page.getByText("/sample/picked", { exact: true }).waitFor();
+    await button("Save changes").click();
+    assert.equal(await page.getByText("could not be opened", { exact: false }).count(), 0);
+    await page.evaluate(() => window.scheduled.push("old"));
+    last = await turn(3);
+    await page.waitForTimeout(800);
+    assert.deepEqual([last.prompt.endsWith("No folder"), last.cwd], [true, null]);
+    await page.evaluate(id => window.scheduled.push(id), id);
+    assert.equal((await turn(4)).cwd, "/sample/picked");
+    console.log("Routine folders, removed projects and missing folders passed");
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+})();

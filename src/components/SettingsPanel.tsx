@@ -1740,6 +1740,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
               active={tab === "routines"}
               initialId={routinesInitialId}
               routines={routines}
+              projects={projects}
               connections={settings.connections ?? []}
               activeConnectionId={settings.activeConnectionId}
               onChange={onRoutinesChange}

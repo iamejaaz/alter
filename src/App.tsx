@@ -11,6 +11,7 @@ import { sizeShortcut, subscribeSize } from "./lib/textSize";
 import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "./lib/peerMessages";
 import FindInChat from "./components/FindInChat";
 import { routineState } from "./lib/routineState";
+import { checkPlace, placeLabel, placeOf, type Place } from "./lib/routinePlace";
 import { continuation } from "./lib/continuation";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
@@ -1713,7 +1714,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   };
 
-  const addRoutineFromParsed = (p: Partial<Routine>): Routine => {
+  const addRoutineFromParsed = (p: Partial<Routine>, place: Place): Routine => {
     const conn = (settings.connections ?? []).find((c) => c.id === settings.activeConnectionId);
     const schedule = p.schedule as Schedule;
     const r: Routine = {
@@ -1724,6 +1725,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       schedule,
       connectionId: settings.activeConnectionId,
       model: settings.model || conn?.model,
+      ...place,
       lastRun: null,
       since: Date.now(),
       enabled: true,
@@ -1800,6 +1802,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     historyOverride?: Message[];
     targetConvId?: string; // internal: drain a queued message into this conversation
     routineId?: string;
+    place?: Place;
     background?: boolean;
     parentId?: string;
   }) => {
@@ -1959,9 +1962,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           note(null);
         }
         if (parsed?.schedule) {
-          const label = scheduleLabel({ schedule: parsed.schedule, everyMinutes: 60 } as Routine);
+          const place = placeOf({ ...chatContext(active ?? undefined, draftProjectId, activeProjectId, folder), worktree: active?.worktree }, projects);
+          const label = scheduleLabel({ schedule: parsed.schedule, everyMinutes: 60 } as Routine) + (placeLabel(place, projects) && ` in ${placeLabel(place, projects)}`);
           if (slash || (await confirmDialog(`Create routine “${parsed.name}”, ${label}?\n\n${parsed.prompt}\n\nCancel to send as a normal message.`, { confirmLabel: "Create routine" }))) {
-            addRoutineFromParsed(parsed);
+            addRoutineFromParsed(parsed, place);
             clearDraft();
             setInfo(`Routine created: ${parsed.name}, ${label}.`);
             return;
@@ -2024,7 +2028,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     let convId = targetId;
     const parent = opts?.parentId ? conversations.find((c) => c.id === opts.parentId) : undefined;
     const useDraft = !targetId && !opts?.parentId && !opts?.routineId;
-    const context = chatContext(useDraft ? undefined : destination ?? parent ?? {}, draftProjectId, activeProjectId, folder);
+    const context = chatContext(useDraft ? undefined : destination ?? parent ?? opts?.place ?? {}, draftProjectId, activeProjectId, folder);
     const freshConv = !convId;
     if (!convId) {
       convId = newId();
@@ -2498,7 +2502,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           priorConv?.bridge?.room,
           recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers,
           () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); },
-          !!userMsg.woke
+          !!userMsg.woke,
+          !!opts?.background && !!opts.routineId
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
           localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
@@ -3447,9 +3452,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const chatInUseRef = useRef(chatInUse);
   chatInUseRef.current = chatInUse;
-  const runRoutine = (r: Routine, background = false) => {
-    setRoutines((prev) => prev.map((x) => (x.id === r.id ? { ...x, lastRun: Date.now() } : x)));
-    void send({ text: r.prompt, forceNew: true, title: `⏱ ${r.name}`, routineId: r.id, background });
+  const runRoutine = async (r: Routine, background = false) => {
+    const { problem, ...place } = await checkPlace(r, projects);
+    setRoutines((prev) => prev.map((x) => (x.id === r.id ? { ...x, problem: problem || undefined, ...(problem ? {} : { lastRun: Date.now() }) } : x)));
+    if (problem) {
+      if (!background) setError(problem);
+      else if (r.problem !== problem) void invoke("notify", { title: r.name, body: problem }).catch(() => {});
+      return;
+    }
+    void send({ text: r.prompt, forceNew: true, title: `⏱ ${r.name}`, routineId: r.id, place, background });
   };
   runDueRoutines.current = async () => {
     if (recovering.length) return;
@@ -3458,7 +3469,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setConversations((prev) => keepRecentRuns(prev, (id) => chatInUseRef.current(id)));
     for (const r of routines) {
       const working = conversations.some((c) => c.routineId === r.id && abortsRef.current[c.id]);
-      if (due.includes(r.id) && r.enabled && !working && !routineProblem(settings.connections ?? [], r.connectionId || settings.activeConnectionId)) runRoutine(r, true);
+      if (due.includes(r.id) && r.enabled && !working && !routineProblem(settings.connections ?? [], r.connectionId || settings.activeConnectionId)) void runRoutine(r, true);
     }
   };
 
@@ -5698,7 +5709,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           onRoutinesChange={setRoutines}
           onRunRoutine={(r) => {
             setView("chat");
-            runRoutine(r);
+            void runRoutine(r);
           }}
           parseRoutine={parseRoutine}
           onClose={closeSettings}

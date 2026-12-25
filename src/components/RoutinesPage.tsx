@@ -1,6 +1,9 @@
 import { useRef, useState } from "react";
-import { Routine, Schedule, Connection, newId, routineLabels, routineProblem, scheduleLabel, isCodexUrl } from "../lib/store";
+import { Routine, Schedule, Connection, Project, newId, routineLabels, routineProblem, scheduleLabel, isCodexUrl } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
+import { placeLabel, routinePlace } from "../lib/routinePlace";
+import { baseName, projectLabel } from "../lib/chatProject";
+import { pickFolder } from "../lib/tools";
 import SelectField from "./SelectField";
 import Switch from "./Switch";
 import Row, { action, cancelAction, field, segment, SettingsBack, SettingsHeading } from "./SettingsRow";
@@ -11,6 +14,7 @@ interface Props {
   active: boolean;
   initialId?: string;
   routines: Routine[];
+  projects: Project[];
   connections: Connection[];
   activeConnectionId?: string;
   onChange: (r: Routine[]) => void;
@@ -31,6 +35,8 @@ type Draft = {
   connectionId: string;
   model?: string;
   mode: NonNullable<Routine["mode"]>;
+  projectId?: string;
+  folder?: string;
 };
 
 const emptyDraft = (connectionId: string): Draft => ({
@@ -57,6 +63,8 @@ function editDraft(r: Routine, connectionId: string): Draft {
     connectionId: r.connectionId ?? connectionId,
     model: r.model,
     mode: r.mode ?? "ask",
+    projectId: r.projectId,
+    folder: r.folder,
   };
 }
 
@@ -64,6 +72,7 @@ export default function RoutinesPage({
   initialId,
   active,
   routines,
+  projects,
   connections,
   activeConnectionId,
   onChange,
@@ -92,6 +101,7 @@ export default function RoutinesPage({
     setGenerating(false);
   };
   const problemFor = (id?: string) => routineProblem(connections, id || activeConnectionId);
+  const placeProblem = (r: Routine) => routinePlace(r, projects).problem || r.problem;
   const openForm = (next: Draft) => {
     invalidateGeneration();
     setDraft(next);
@@ -150,9 +160,16 @@ export default function RoutinesPage({
     ? (!Number.isSafeInteger(draft.everyMinutes) || draft.everyMinutes < 1 ? "Enter a whole number of minutes, at least 1." : "")
     : !/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time) ? "Choose a time."
     : draft.kind === "weekly" && !draft.days.length ? "Select at least one day." : "";
+  const { problem: placeError, ...place } = routinePlace(draft, projects);
+  const choosePlace = async (value: string) => {
+    if (value === "folder") return;
+    if (value !== "pick") return setDraft((d) => ({ ...d, projectId: value.replace("project:", "") || undefined, folder: undefined }));
+    const folder = await pickFolder().catch(() => null);
+    if (folder) setDraft((d) => ({ ...d, projectId: undefined, folder }));
+  };
   const labels = routineLabels(routines);
   const nameTaken = routines.some((r) => r.id !== draft.id && r.name.trim().toLowerCase() === draft.name.trim().toLowerCase());
-  const ready = !!draft.name.trim() && !!draft.prompt.trim() && !scheduleError && !problem && !generating;
+  const ready = !!draft.name.trim() && !!draft.prompt.trim() && !scheduleError && !problem && !placeError && !generating;
   const save = () => {
     if (!ready) return;
     const schedule = buildSchedule(draft);
@@ -168,6 +185,8 @@ export default function RoutinesPage({
       connectionId: draft.connectionId || undefined,
       model: draft.model || conn?.model,
       mode: draft.mode,
+      projectId: draft.projectId,
+      folder: draft.folder,
       lastRun: old?.lastRun ?? null,
       since: same ? old.since : Date.now(),
       enabled: old?.enabled ?? true,
@@ -205,8 +224,10 @@ export default function RoutinesPage({
               <span className={`block [overflow-wrap:anywhere] text-sm ${r.enabled ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}>{labels.get(r.id) ?? r.name}</span>
               {labels.has(r.id) && <span title={r.prompt} className="mt-0.5 line-clamp-2 text-[0.8125rem] text-[var(--txt-dim)] [overflow-wrap:anywhere]">{r.prompt}</span>}
               {problemFor(r.connectionId) && <span className="mt-0.5 block text-xs text-[var(--danger)]">{problemFor(r.connectionId)}</span>}
+              {!problemFor(r.connectionId) && placeProblem(r) && <span className="mt-0.5 block text-xs text-[var(--danger)] [overflow-wrap:anywhere]">{placeProblem(r)}</span>}
               <span className="mt-0.5 block text-[0.8125rem] text-[var(--txt-dim)]">
                 {scheduleLabel(r)}
+                {placeLabel(r, projects) && ` · ${placeLabel(r, projects)}`}
                 {r.enabled ? "" : " · paused"}
                 {r.lastRun ? ` · last run ${new Date(r.lastRun).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : " · not run yet"}
               </span>
@@ -326,6 +347,22 @@ export default function RoutinesPage({
           }
         />
       )}
+      <Row
+        title="Project or folder"
+        desc={placeError || (place.folder ? <span className="font-mono text-xs">{place.folder}</span> : draft.projectId ? "This project has no folder. Its instructions still apply." : "Pick one if the task works with files there.")}
+        control={
+          <SelectField title="Project or folder" value={draft.projectId ? `project:${draft.projectId}` : draft.folder ? "folder" : ""} className="w-48 min-[920px]:w-72"
+            onChange={(value) => void choosePlace(value)}
+            options={[
+              { value: "", label: "None" },
+              ...(placeError ? [{ value: `project:${draft.projectId}`, label: "Project unavailable", disabled: true }] : []),
+              ...projects.map((p) => ({ value: `project:${p.id}`, label: projectLabel(p, projects) })),
+              ...(draft.folder ? [{ value: "folder", label: baseName(draft.folder) || draft.folder }] : []),
+              { value: "pick", label: "Choose a folder…", action: true },
+            ]}
+          />
+        }
+      />
       <Row
         title="Permissions"
         desc={draft.mode === "auto"

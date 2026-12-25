@@ -3603,6 +3603,17 @@ async fn ask_to_trust<R: tauri::Runtime>(_: tauri::AppHandle<R>, _: &std::path::
     false
 }
 
+fn trust_settled(cwd: &str) -> bool {
+    !folder_runs_code(std::path::Path::new(cwd)) || trusted_now(cwd)
+}
+
+async fn folder_allowed<R: tauri::Runtime>(app: tauri::AppHandle<R>, cwd: String, unattended: bool) -> bool {
+    if unattended {
+        return trust_settled(&cwd);
+    }
+    folder_trusted(app, cwd).await
+}
+
 async fn folder_trusted<R: tauri::Runtime>(app: tauri::AppHandle<R>, cwd: String) -> bool {
     static ASKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let cwd = std::path::Path::new(&cwd);
@@ -3647,8 +3658,10 @@ fn project_settings_need_trust_once_per_folder() {
     std::fs::create_dir_all(repo.join("src")).unwrap();
     std::fs::create_dir_all(&tree).unwrap();
     assert!(!folder_runs_code(&repo.join("src")));
+    assert!(trust_settled(repo.to_str().unwrap()));
     std::fs::write(repo.join(".mcp.json"), "{}").unwrap();
     assert!(folder_runs_code(&repo.join("src")));
+    assert!(!trust_settled(repo.to_str().unwrap()));
     assert_eq!(trust_root(&repo.join("src"), &worktrees), repo.join("src"));
     std::fs::write(tree.join(".git"), format!("gitdir: {}\n", repo.join(".git/worktrees/task").display())).unwrap();
     assert_eq!(trust_root(&tree, &worktrees), repo);
@@ -3696,11 +3709,12 @@ async fn claude_code<R: tauri::Runtime>(
     mcp: Option<serde_json::Value>,
     api_key: Option<String>,
     alter_profile: Option<bool>,
+    unattended: Option<bool>,
     on_chunk: tauri::ipc::Channel<String>,
 ) -> Result<bool, String> {
     let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "claude", alter_profile.unwrap_or(false), on_chunk)?;
     let on_chunk = run.clone();
-    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or(false), on_chunk)).await
+    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or(false), unattended.unwrap_or(false), on_chunk)).await
 }
 
 async fn run_claude<R: tauri::Runtime>(
@@ -3718,6 +3732,7 @@ async fn run_claude<R: tauri::Runtime>(
     mcp: Option<serde_json::Value>,
     api_key: Option<String>,
     alter_profile: bool,
+    unattended: bool,
     on_chunk: std::sync::Arc<local_runs::Run>,
 ) -> Result<bool, String> {
     let _awake = awake::job();
@@ -3792,7 +3807,7 @@ async fn run_claude<R: tauri::Runtime>(
         }
         let mut untrusted = false;
         if !perm.starts_with("review-") && !cwd.is_empty() {
-            let mut trust = tokio::spawn(folder_trusted(app.clone(), cwd.clone()));
+            let mut trust = tokio::spawn(folder_allowed(app.clone(), cwd.clone(), unattended));
             let trusted = loop {
                 tokio::select! {
                     answer = &mut trust => break answer.unwrap_or(false),
