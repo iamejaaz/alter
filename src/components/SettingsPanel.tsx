@@ -1107,6 +1107,11 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                   />
                 )}
                 <Row
+                  title="Notification sound"
+                  desc="Play a sound when a chat finishes or needs you."
+                  control={<Switch title="Notification sound" on={!!draft.notificationSound} onChange={() => setDraft({ ...draft, notificationSound: !draft.notificationSound })} />}
+                />
+                <Row
                   title="Your browser"
                   desc={
                     <>

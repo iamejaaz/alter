@@ -100,6 +100,10 @@ cp -R src-tauri/target/release/bundle/macos/Alter.app /Applications/
 
 This writes `~/Library/LaunchAgents/com.ejaaz.alter.plist` and loads it. Remove it with `./scripts/uninstall-service.sh`. Pass a different app path as the first argument if the app is not in `/Applications`.
 
+## Notifications
+
+A notification carries its chat, so a click shows the window and opens that chat. On Windows and Linux the click works while the notification is on screen. On Linux the desktop decides if a notification can be clicked. An alert about a routine that could not start only shows the window. In a development build on macOS, which has no app bundle, a click does not open the chat.
+
 ## Launch at login and tray
 
 Settings, General, Launch at login uses the Tauri autostart plugin. Closing the window hides Alter to the menu bar. Quit from the tray icon or with Cmd Q on macOS.

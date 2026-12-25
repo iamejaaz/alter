@@ -84,7 +84,7 @@ HTTP models (OpenRouter, DeepSeek and the rest) use the same inline cards above 
 
 Cards appear in any mode when the model asks a question. In Chat only mode Alter omits its browser and connector servers for both local agents. Claude Code starts with built-in tools disabled. Codex retains its read-only sandbox.
 
-If you are on another chat when a card appears, that chat is marked unread and Alter sends a notification.
+If you are on another chat when a card appears, that chat is marked unread and Alter sends a notification. Click a notification to open its chat. **Settings, General, Notification sound** adds a sound; it starts off.
 
 ## Reading messages
 
@@ -114,7 +114,7 @@ Claude Code can also start working by itself after its turn ended, for example w
 - The sidebar shows the current step and elapsed time as soon as a chat starts. Opening a chat from anywhere brings its row into view. Press F2 on a chat to rename it. Use arrow keys in the chat menu and Escape to close it.
 - Progress messages stay in the chat when the next command runs. Work groups agents by status. Select **Show steps** during a run or the step count after completion to inspect activity, oldest first. During a run the list opens at the newest step and follows new ones unless you scroll up. The live status at the end of the chat tracks the current action. While you read further up, the button that jumps to the end has a dot, and its label shows the current action. Preparing a tool call or receiving output can update that status without adding a step. The list remains available after completion. Select **Show earlier steps** at the top for another 50 entries.
 - Steps from connectors read as `<connector>: <tool>`. Browser steps read as plain actions: open, click, type, screenshot, read the page.
-- When it finishes and you are not looking at that chat, the chat is marked unread, and if it ran for 20 seconds or more Alter sends a notification with how long it took. Mute a chat from its row menu to stop the notification.
+- When it finishes and you are not looking at that chat, the chat is marked unread, and if it ran for 20 seconds or more Alter sends a notification with how long it took. Click the notification to open the chat. Mute a chat from its row menu to stop the notification.
 
 ## Image attachments
 

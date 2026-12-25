@@ -286,6 +286,7 @@ mod follow_up_check;
 mod local_cli;
 mod cli_updates;
 mod dictation;
+mod notices;
 mod credentials;
 mod local_runs;
 mod browser;
@@ -1665,12 +1666,6 @@ async fn pr_auto_merge(pr: String, head: String, on: bool, plan: Option<(String,
     })
     .await
     .unwrap_or_else(|e| Err(e.to_string()))
-}
-
-#[tauri::command]
-fn notify(app: tauri::AppHandle, title: String, body: String) -> Result<(), String> {
-    use tauri_plugin_notification::NotificationExt;
-    app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())
 }
 
 // Generate a short chat title from the first message (HTTP providers).
@@ -5594,7 +5589,8 @@ pub fn run() {
             read_file,
             write_file,
             edit_file,
-            notify,
+            notices::notify,
+            notices::notice_chat,
             local_runs::local_runs,
             local_runs::acknowledge_local_run,
             local_runs::reattach_local_run,
@@ -5730,6 +5726,7 @@ pub fn run() {
         ])
         .setup(|app| {
             children::sweep();
+            notices::listen(app.handle());
             let _ = std::fs::remove_dir_all(browser::own_profile());
             let _ = std::fs::remove_dir_all(agent_browser::config_dir());
             remove_old_outputs(&command_outputs(), 7);

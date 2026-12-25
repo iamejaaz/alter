@@ -12,6 +12,7 @@ import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "
 import FindInChat from "./components/FindInChat";
 import { routineState } from "./lib/routineState";
 import { agentName, outdatedAgent, updateAgent } from "./lib/agentUpdate";
+import { notify, onNotificationClick } from "./lib/notify";
 import { checkPlace, placeLabel, placeOf, routineChat, scheduleReader, type Place } from "./lib/routinePlace";
 import { continuation } from "./lib/continuation";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -557,6 +558,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setActiveId(id);
     setView("chat");
   };
+  const openNotified = useRef(openChat);
+  openNotified.current = (id) => {
+    if (convsRef.current.some((c) => c.id === id)) openChat(id);
+  };
+  useEffect(() => onNotificationClick((id) => openNotified.current(id)), []);
   const newChatIn = (projectId: string | null, dir?: string) => {
     openChat(null);
     focusComposer();
@@ -2414,7 +2420,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             updateConversation(convId!, (c) => ({ ...c, unread: true }));
             const conv = convsRef.current.find((c) => c.id === convId);
             if (!conv?.muted)
-              void invoke("notify", { title: conv?.title || "Alter", body: ask.questions ? "Has a question for you." : "Needs your permission to continue." }).catch(() => {});
+              void notify(conv?.title || "Alter", ask.questions ? "Has a question for you." : "Needs your permission to continue.", convId);
         };
         const writeDelta = (partial: string) => {
             partial = restoredText(partial);
@@ -2759,7 +2765,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             if (convId === activeIdRef.current && document.hasFocus()) return;
             updateConversation(convId!, (c) => ({ ...c, unread: true }));
             const conv = convsRef.current.find((c) => c.id === convId);
-            if (!conv?.muted) void invoke("notify", { title: conv?.title || "Alter", body: "Needs your permission to continue." }).catch(() => {});
+            if (!conv?.muted) void notify(conv?.title || "Alter", "Needs your permission to continue.", convId);
           });
         };
         const saveResults = (running?: typeof result.toolCalls[number]) => {
@@ -2799,7 +2805,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               if (convId === activeIdRef.current && document.hasFocus()) return;
               updateConversation(convId!, (c) => ({ ...c, unread: true }));
               const conv = convsRef.current.find((c) => c.id === convId);
-              if (!conv?.muted) void invoke("notify", { title: conv?.title || "Alter", body: "Has a question for you." }).catch(() => {});
+              if (!conv?.muted) void notify(conv?.title || "Alter", "Has a question for you.", convId);
             });
           } else if (tc.function.name === "run_command") {
             if (!args.cwd) args.cwd = chatFolder() || undefined;
@@ -3468,7 +3474,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setRoutines((prev) => prev.map((x) => (x.id === r.id ? { ...x, problem: problem || undefined, ...(problem ? {} : { lastRun: Date.now(), chatId: r.keepChat ? chatId : undefined }) } : x)));
     if (problem) {
       if (!background) setError(problem);
-      else if (r.problem !== problem) void invoke("notify", { title: r.name, body: problem }).catch(() => {});
+      else if (r.problem !== problem) void notify(r.name, problem);
       return;
     }
     if (kept && !background) setActiveId(kept.id);
@@ -4015,7 +4021,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const body = outcome === "limited" ? "Usage limit reached. Check the chat for resume options."
       : outcome === "failed" ? "The task stopped. Open the chat to see what happened."
       : `Finished${mins >= 1 ? ` after ${mins} min` : ""}. Ready for you.`;
-    void invoke("notify", { title: conv?.title || "Alter", body }).catch(() => {});
+    void notify(conv?.title || "Alter", body, cid);
   };
   useEffect(() => {
     const clear = () => {

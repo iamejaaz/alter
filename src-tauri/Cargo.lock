@@ -53,6 +53,7 @@ dependencies = [
  "headless_chrome",
  "keyring",
  "libc",
+ "notify-rust",
  "objc2",
  "portable-pty",
  "reqwest 0.12.28",
