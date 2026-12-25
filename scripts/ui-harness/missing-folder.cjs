@@ -27,6 +27,7 @@ const providers = {
       const page = await context.newPage();
       page.setDefaultTimeout(15000);
       const errors = [];
+      let queue;
       page.on("pageerror", e => errors.push(e.message));
       await page.route("**/@harness/boot.js", async route => {
         const response = await route.fetch();
@@ -37,7 +38,7 @@ const providers = {
           settings.connections.push({ id: "conn-codex", name: "Codex", baseUrl: "codex://local", apiKey: "", model: "codex" });
           LS["alter.settings"] = JSON.stringify(settings);
           localStorage.setItem("alter.settings", LS["alter.settings"]);
-          Object.assign(window.__HARNESS_CHATS__[0], { folder: ${JSON.stringify(old)}, connectionId: ${JSON.stringify(provider.id)}, model: undefined });
+          Object.assign(window.__HARNESS_CHATS__[0], { folder: ${JSON.stringify(old)}, connectionId: ${JSON.stringify(provider.id)}, model: undefined, queue: ${JSON.stringify(queue) ?? "undefined"} });
           window.__HARNESS_CHATS__[1].folder = ${JSON.stringify(old)};
           const entry = event => [10, JSON.stringify(event)];
           const twice = turn => [turn, turn];
@@ -106,6 +107,17 @@ const providers = {
       await page.getByRole("button", { name: "Check again" }).waitFor({ state: "hidden" });
       await page.getByRole("button", { name: /^Retry/ }).first().click();
       await page.waitForFunction(() => window.requests.length === 2);
+      await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "hidden" });
+      await page.evaluate(() => localStorage.removeItem("alter.inflight"));
+
+      queue = [{ text: "First waiting" }, { text: "Second waiting" }];
+      await page.reload();
+      await page.getByText("Fix the login redirect", { exact: true }).first().click();
+      await page.getByText(/^Failed · This chat’s folder was moved or deleted\./).waitFor();
+      await page.getByRole("button", { name: "Resume queue" }).waitFor();
+      await page.locator(".border-dashed").filter({ hasText: "Second waiting" }).waitFor();
+      await page.getByText("First waiting", { exact: true }).last().waitFor();
+      assert.deepEqual(await requests(), []);
       assert.deepEqual(errors, []);
       console.log(name, "passed");
       await context.close();

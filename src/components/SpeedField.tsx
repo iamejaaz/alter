@@ -11,7 +11,8 @@ const readClaudeFast = (alterProfile: boolean) => {
   if (known) return known;
   const read = invoke<string[] | null>("claude_fast_models", { alterProfile }).then(models => models ?? []);
   claudeFast.set(alterProfile, read);
-  read.then(models => models.length || claudeFast.delete(alterProfile), () => claudeFast.delete(alterProfile));
+  const retry = () => { window.setTimeout(() => claudeFast.delete(alterProfile), 600_000); };
+  read.then(models => models.length || retry(), retry);
   return read;
 };
 

@@ -90,7 +90,7 @@ On Windows, **Install** and **Sign in from Terminal instead** open Windows Power
 
 Click the model name beside Send, then choose **Connection**. The same menu shows the available models, reasoning effort and context usage. It changes that chat only and is remembered on it.
 
-**Speed** appears in the same menu when the selected model has a faster option. For Codex it lists what Codex offers for the model, such as **Fast**. For Claude Code it shows **Fast** when the CLI says the model and the account can use it, which on a subscription needs usage credits. Fast costs more, so it is off in every new chat, applies to that chat only and returns to Default when you change the model or connection. While it is on, the model button says **Fast**. Claude Code connections with an API key do not offer it.
+**Speed** appears in the same menu when the selected model has a faster option. For Codex it lists what Codex offers for the model, such as **Fast**. For Claude Code it shows **Fast** when the CLI says the model and the account can use it, which on a subscription needs usage credits. Alter looks again after ten minutes when it was not available. Fast costs more, so it is off in every new chat, applies to that chat only and returns to Default when you change the model or connection. While it is on, the model button says **Fast**. Claude Code connections with an API key do not offer it.
 
 A message scheduled or queued into a chat you are not looking at uses that chat's own connection.
 

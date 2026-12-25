@@ -16,6 +16,7 @@ const assert = require("node:assert/strict");
     const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
     page.setDefaultTimeout(15000);
     const errors = [];
+    let off = false;
     page.on("pageerror", e => errors.push(e.message));
     await page.route("**/@harness/boot.js", async route => {
       const response = await route.fetch();
@@ -27,18 +28,19 @@ const assert = require("node:assert/strict");
         }
         Object.assign(window.__HARNESS_CHATS__[0], { connectionId: "cx", model: "codex" });
         window.requests = [];
+        window.fastChecks = 0;
         const claude = [[5, JSON.stringify({ type: "result", result: "Done." })]];
         const codex = [[5, JSON.stringify({ method: "item/agentMessage/delta", params: { itemId: "m", delta: "Done." } })],
           [5, JSON.stringify({ method: "turn/completed", params: { turn: { status: "completed" } } })]];
         window.__HARNESS_REPLAY__ = { claude_code: Array(9).fill(claude), codex_chat: Array(9).fill(codex), static: {
-          claude_fast_models: ["claude-opus-5-5", "default"],
+          claude_fast_models: ${off ? "[]" : '["claude-opus-5-5", "default"]'},
           codex_models: [
             { id: "gpt-6.1-sol", displayName: "GPT-6.1 Sol", isDefault: true, serviceTiers: [{ id: "priority", name: "Fast", description: "2x speed, increased usage" }] },
             { id: "gpt-6.1-astra", displayName: "GPT-6.1 Astra", serviceTiers: [] },
           ],
         } };
         const CHATS =`)
-        .replace("log.push(cmd);", `log.push(cmd); if (cmd === "claude_code" || cmd === "codex_chat") window.requests.push([cmd, args.model, args.speed]);`);
+        .replace("log.push(cmd);", `log.push(cmd); if (cmd === "claude_fast_models") window.fastChecks++; if (cmd === "claude_code" || cmd === "codex_chat") window.requests.push([cmd, args.model, args.speed]);`);
       await route.fulfill({ response, body });
     });
     const open = title => page.getByText(title, { exact: true }).first().click();
@@ -88,11 +90,21 @@ const assert = require("node:assert/strict");
       await page.keyboard.press("Escape");
       await send([cmd, plainModel, ""]);
     }
-    await open("Fix the login redirect");
+    off = true;
+    await page.reload();
+    await open("Weekly report draft");
+    for (let i = 0; i < 3; i++) {
+      await menu.click();
+      await page.getByRole("combobox", { name: "Claude Code model" }).waitFor();
+      await page.waitForTimeout(200);
+      assert.equal(await speed.count(), 0);
+      await page.keyboard.press("Escape");
+    }
+    assert.equal(await page.evaluate(() => window.fastChecks), 1);
     assert.deepEqual(errors, []);
     console.log("Passed the speed choice for Codex and Claude Code, models without it, new chats and model changes.");
   } finally {
     await browser?.close();
     await server.close();
   }
-})();
+})().catch(e => { console.error(e); process.exit(1); });
