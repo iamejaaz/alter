@@ -1761,7 +1761,8 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
               </div>
             )}
 
-            <SkillsPage active={tab === "skills"} embedded skills={skills} onChange={onSkillsChange} onBack={onClose} onPlugins={() => setTab("plugins")} />
+            <SkillsPage active={tab === "skills"} embedded skills={skills} onChange={onSkillsChange} onBack={onClose} onPlugins={() => setTab("plugins")}
+              off={settings.skillsOff ?? []} onOff={(skillsOff) => void applySettings((s) => ({ ...s, skillsOff }))} />
             <PluginsPage active={tab === "plugins"} onChange={onPluginsChange} />
             <ConnectorsPage
               active={tab === "connectors"}

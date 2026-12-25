@@ -399,6 +399,7 @@ mod notices;
 mod chat_store;
 mod session_import;
 mod credentials;
+mod skills_off;
 mod local_runs;
 mod browser;
 mod agent_browser;
@@ -2511,7 +2512,7 @@ async fn run_codex<R: tauri::Runtime>(
     }
     let setup = codex_setup_changes(&cmd, &bin, &dir);
     let signins = procs.signins(true, alter_profile);
-    let key = format!("{:?}", (&dir, policy, sandbox, &model, effort, &identity, &mcp, alter_profile, &token, setup, signins));
+    let key = format!("{:?}", (&dir, policy, sandbox, &model, effort, &identity, &mcp, alter_profile, &token, setup, signins, skills_off::key()));
     let slot = procs.slot(&conv_id).await;
     let mut guard = slot.lock().await;
     let reuse = !fork && rewind.is_none() && guard.as_mut().is_some_and(|p| {
@@ -2594,6 +2595,7 @@ async fn run_codex<R: tauri::Runtime>(
             } else {
                 thread["sandbox"] = sandbox.into();
                 thread["config"] = agent_browser::codex_config(&mcp);
+                skills_off::codex_config(&mut thread["config"]);
             }
             if let Some(id) = identity.as_deref().filter(|i| !i.is_empty()) {
                 thread["developerInstructions"] = serde_json::Value::String(id.to_string());
@@ -3940,7 +3942,7 @@ async fn run_claude<R: tauri::Runtime>(
     if stop.stopped() {
         return Ok(true);
     }
-    let mcp_key = mcp.as_ref().map(|m| m.to_string()).unwrap_or_default();
+    let mcp_key = mcp.as_ref().map(|m| m.to_string()).unwrap_or_default() + &skills_off::key();
     let api_key = api_key.map(|k| k.trim().to_string()).unwrap_or_default();
     let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
     let (mut prompt, mut session_id, mut back_to) = (prompt, session_id, None);
@@ -4033,8 +4035,8 @@ async fn run_claude<R: tauri::Runtime>(
         if matches!(effort.as_str(), "low" | "medium" | "high" | "xhigh" | "max") {
             cmd.arg("--effort").arg(&effort);
         }
-        if fast {
-            cmd.args(["--settings", r#"{"fastMode":true}"#]);
+        if let Some(settings) = skills_off::claude_settings(fast) {
+            cmd.arg("--settings").arg(settings);
         }
         // Resume prior context when respawning (model switch / returning to a chat).
         if let Some(sid) = session_id.as_ref().filter(|s| !s.is_empty()) {
@@ -4601,7 +4603,7 @@ fn now_millis() -> u64 {
 // Claude Code's own skills and commands (global + attached folder), so the app's
 // slash menu can offer them; the CLI resolves them itself when the text is sent.
 #[derive(serde::Serialize)]
-struct SkillEntry {
+pub(crate) struct SkillEntry {
     name: String,
     description: String,
     project: bool,
@@ -5796,6 +5798,8 @@ pub fn run() {
             load_attachment,
             attached_files::save_attached_file,
             list_claude_skills,
+            skills_off::set_skills_off,
+            skills_off::installed_skills,
             trust_folder,
             claude_models,
             read_claude_skill,

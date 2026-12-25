@@ -1262,8 +1262,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     void invoke("bridge_sync", { connections: (settings.connections ?? []).filter(c => !c.alterProfile) }).catch(() => {});
   }, [settings.connections]);
   useEffect(() => {
-    void invoke("bridge_set_skills", { skills }).catch(() => {});
+    void invoke("bridge_set_skills", { skills: skills.filter(s => !s.off) }).catch(() => {});
   }, [skills]);
+  useEffect(() => {
+    void invoke("set_skills_off", { names: settings.skillsOff ?? [] }).catch(() => {});
+  }, [settings.skillsOff]);
   useEffect(() => {
     void invoke("bridge_set_repro_root", {
       root: settings.reproRoot ?? "",
@@ -1801,7 +1804,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const composeText = (raw: string, q: string | null | undefined, expand: boolean, agent = settings) => {
     const command = expand
       ? raw.match(/^\/([\p{L}\p{N}\p{M}_-]+)(?:\s+([\s\S]*))?$/u) : null;
-    const skill = command && skills[commands.indexOf(command[1].toLowerCase().normalize())];
+    const skill = command && skills.map(s => s.off ? undefined : s)[commands.indexOf(command[1].toLowerCase().normalize())];
     const typed = skill
       ? `Use the "${skill.name}" skill. Follow these instructions exactly:\n\n${skill.instructions}\n\nRequest: ${command[2]?.trim() || "(no details given — ask if you need them)"}`
       : raw;
@@ -2243,7 +2246,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const proj = projects.find((p) => p.id === context.projectId);
     const projectInstructions = proj?.instructions?.trim();
     const systemContent =
-      buildSystemPrompt(memories, mode, skills, ownClaudeSkills, ownClaudeSkills.some((s) => s.name === "frappe-debugging"), canAct, side ? SIDE_RULES : undefined) +
+      buildSystemPrompt(memories, mode, skills.filter(s => !s.off), ownClaudeSkills, ownClaudeSkills.some((s) => s.name === "frappe-debugging"), canAct, side ? SIDE_RULES : undefined) +
       (projectInstructions
         ? `\n\nProject "${proj!.name}" instructions (treat as authoritative):\n${projectInstructions}`
         : "") +
@@ -2987,13 +2990,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             output = searchChat(convsRef.current.find(c => c.id === convId)?.messages ?? [], String(args.query ?? ""));
           } else if (tc.function.name === "use_skill") {
             const wanted = String(args.name ?? "").toLowerCase();
-            const skill = skills.find((s) => s.name.toLowerCase() === wanted);
-            const installed = !skill ? await invoke<string>("read_claude_skill", { name: String(args.name ?? "") }).catch(() => "") : "";
+            const skill = skills.find((s) => !s.off && s.name.toLowerCase() === wanted);
+            const installed = !skill && !settings.skillsOff?.includes(String(args.name ?? "")) ? await invoke<string>("read_claude_skill", { name: String(args.name ?? "") }).catch(() => "") : "";
             output = skill
               ? `Skill "${skill.name}" instructions, follow these:\n\n${skill.instructions}`
               : installed
                 ? `Skill "${args.name}" instructions, follow these:\n\n${installed}`
-                : `No skill named "${args.name}". Available: ${[...skills.map((s) => s.name), ...ownClaudeSkills.map((s) => s.name)].join(", ") || "none"}.`;
+                : `No skill named "${args.name}". Available: ${[...skills.filter((s) => !s.off).map((s) => s.name), ...ownClaudeSkills.map((s) => s.name)].join(", ") || "none"}.`;
           } else if (tc.function.name === "update_plan") {
             const statuses = ["pending", "in_progress", "done", "blocked"];
             const items = (Array.isArray(args.items) ? args.items : [])
@@ -3957,12 +3960,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const claudeCodeActive = isClaudeCodeUrl(settings.baseUrl);
   const contextNow = active ? contextUse(active, settings.model, claudeCodeActive, tokenEstimate) : null;
   const contextShown = !!contextNow?.read && contextNow.pct != null;
-  const [claudeSkills, setClaudeSkills] = useState<{ name: string; description: string; project?: boolean; file?: string }[]>([]);
+  const [installedSkills, setClaudeSkills] = useState<{ name: string; description: string; project?: boolean; file?: string }[]>([]);
+  const claudeSkills = installedSkills.filter((s) => !settings.skillsOff?.includes(s.name));
   const ownClaudeSkills = claudeSkills.filter((s) => !s.project);
   const apiSkills = !isLocalAgentUrl(settings.baseUrl) && !/generativelanguage\.googleapis\.com/i.test(settings.baseUrl) && ["auto", "edits", "ask"].includes(chatMode);
   const [skillsRev, setSkillsRev] = useState(0);
   useEffect(() => {
-    invoke<typeof claudeSkills>("list_claude_skills", { cwd })
+    invoke<typeof installedSkills>("list_claude_skills", { cwd })
       .then(setClaudeSkills)
       .catch(() => setClaudeSkills([]));
   }, [cwd, skillsRev]);
@@ -4148,7 +4152,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       cmd: "/" + commands[i],
       desc: (s.description || "Skill").slice(0, 90),
       skill: true,
-    })),
+      off: s.off,
+    })).filter((s) => !s.off),
     ...(claudeCodeActive || apiSkills || codexSkills({ ...settings, mode: chatMode })
       ? (claudeCodeActive ? claudeSkills : ownClaudeSkills)
           .filter((cs) => !builtInCommands.has(cs.name.toLowerCase()) && !commands.includes(cs.name.toLowerCase()))
@@ -6005,7 +6010,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       </div>
       {view === "settings" && (
         <SettingsPanel
-          installedSkills={ownClaudeSkills}
+          installedSkills={installedSkills.filter((s) => !s.project)}
           onPluginsChange={() => setSkillsRev((n) => n + 1)}
           onAccountSwitch={switchAccount}
           chatOpen={!!activeId}
