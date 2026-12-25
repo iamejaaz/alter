@@ -62,7 +62,7 @@ Choose **Claude Code → Use a Claude API key** to use API credits instead. This
 
 **Models:** the composer offers Opus, Sonnet and Haiku plus an effort level per chat.
 
-**Permissions:** see [chat.md](chat.md). In Auto mode Claude Code runs with bypassed permissions. In Ask first mode every command or edit shows a card you must answer.
+**Permissions:** see [chat.md](chat.md). In Auto mode Claude Code runs with bypassed permissions. In Ask first mode every command or edit shows a card you must answer. In Accept edits, edits inside the chat folder run and commands still show a card.
 
 **Session continuity:** each chat keeps its Claude session id and resumes it, so follow ups are fast. The session is tied to the folder the chat runs in.
 
@@ -82,7 +82,7 @@ On Windows, **Install** and **Sign in from Terminal instead** open Windows Power
 
 **Plan requirement:** Codex needs a ChatGPT Plus, Pro, Team or Enterprise plan. A free account shows `This ChatGPT account can't use Codex`.
 
-**Modes:** Auto maps to `approvalPolicy: never` with full access, Ask first to `untrusted` with workspace write, Plan and Chat only to read only. Questions and approvals show as cards.
+**Modes:** Auto maps to `approvalPolicy: never` with full access, Ask first and Accept edits to `untrusted` with workspace write, Plan and Chat only to read only. Questions and approvals show as cards.
 
 **Models:** the composer loads the available model list from Codex app-server. Pick **Default** to let Codex choose, or select an available model for this chat. A failed or empty lookup offers **Retry**.
 

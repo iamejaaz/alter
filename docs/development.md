@@ -118,6 +118,8 @@ Run `node scripts/ui-harness/api-chat.cjs` with Playwright Chromium to check API
 
 Run `node scripts/ui-harness/missing-folder.cjs` with Playwright WebKit to check a chat whose folder is gone on Claude Code, Codex and an API connection.
 
+Run `node scripts/ui-harness/permission-modes.cjs` with Playwright WebKit to check that each chat keeps its own mode and that Accept edits only approves edits inside the chat folder.
+
 Run `node scripts/ui-harness/bridge.cjs` with Playwright Chromium to replay a delayed paired review. The connector comes from the `alter-bridge` package, installed from GitHub at the commit pinned in `package.json`. The app extracts bridge.mjs, notify.mjs and inbox.mjs for paired chats. Bridge 1.8.10 checks longer Codex transcripts for idle status. Direct Desktop delivery uses the standalone installation with its own WebSocket dependency. Keep the extraction directory version in `bridge_connector` in sync with the pinned package. Named contacts in the standalone connector check the destination before storing the first message. Missing or expired named routes reject follow-ups before storage. Reconnect by verified chat name only when the send explicitly reports that nothing was stored. To update the bridge, change the commit in `package.json` and run `npm install`. To try local bridge changes in dev mode, run `npm link` in your alter-bridge folder and `npm link alter-bridge` here.
 
 Run `node scripts/ui-harness/reading.cjs` to measure the transcript at normal and enlarged text sizes. Check both Chromium and WebKit when changing sidebar or message sizing. The sidebar measures the border box so that adjusting its own padding does not trigger another resize notification.
@@ -267,7 +269,7 @@ Each of these comes from a bug that already happened.
 - Don't put large data in local storage; it caps at about 5 MB.
 
 **Permissions**
-- Auto mode acts like Claude Code: commands, edits and writes run without asking, except what the `RISKY` list in `tools.ts` matches. "Always allow" persists in `alter.localAllowed`, never covers a `RISKY` command, and is cleared for a chat when its mode changes to Ask first. The mode lives in `Conversation.mode`; `Settings.mode` is only the default for new chats. Read it through `settingsFor`.
+- Auto mode acts like Claude Code: commands, edits and writes run without asking, except what the `RISKY` list in `tools.ts` matches. "Always allow" persists in `alter.localAllowed`, never covers a `RISKY` command, and is cleared for a chat when its mode changes to Ask first. The mode lives in `Conversation.mode`; `Settings.mode` is only the default for new chats. Read it through `settingsFor`. Accept edits runs both CLIs in their asking mode. `editsInside` in `lib/acceptEdits.ts` and `edit_targets` in Rust decide which edit cards Alter answers, the same way for every backend.
 - The extension never holds API keys. It sends a connection id and the bridge looks up the key.
 
 **UI**

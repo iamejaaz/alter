@@ -6,6 +6,7 @@ import { findTerm, hasWords, messageSnippet } from "./lib/chatSearch";
 import { liveLabel, stepSummary } from "./lib/activity";
 import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeRound } from "./lib/agentBridge";
 import { FOLDER_GONE, isFolderGone, useFolderGone } from "./lib/folderGone";
+import { codexMode, editsInside, tighterMode } from "./lib/acceptEdits";
 import FolderGone from "./components/FolderGone";
 import { baseName, chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
 import NavigationRail from "./components/NavigationRail";
@@ -149,9 +150,9 @@ function useSavedUsage(name: string) {
 
 type TurnOutcome = "finished" | "stopped" | "limited" | "failed";
 
-const claudeModes = { auto: "bypassPermissions", ask: "default", plan: "plan", chat: "chat" };
+const claudeModes = { auto: "bypassPermissions", edits: "default", ask: "default", plan: "plan", chat: "chat" };
 const wokenModes: Record<string, Mode> = { bypassPermissions: "auto", default: "ask", plan: "plan", chat: "chat", "review-auto": "auto", "review-ask": "ask", "review-plan": "plan" };
-const modeLabels = { auto: "Auto", ask: "Ask first", plan: "Plan", chat: "Chat only" };
+const modeLabels = { auto: "Auto", edits: "Accept edits", ask: "Ask first", plan: "Plan", chat: "Chat only" };
 
 const RUNS_KEPT = 50;
 const keepRecentRuns = (chats: Conversation[], inUse: (id: string) => boolean) => {
@@ -1816,7 +1817,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const wokeRun = attached && attached.activeRun && attached.messages[attached.activeRun.start]?.woke ? attached.activeRun : undefined;
     const current = originalMode ? { ...selected, mode: originalMode } : opts?.onPeerReply ? { ...selected, mode: "chat" as const }
       : routine ? { ...selected, mode: routine.mode ?? "ask" as const }
-      : opts?.mode && (selected.mode ?? "auto") === "auto" ? { ...selected, mode: opts.mode } : selected;
+      : opts?.mode && ["auto", "edits"].includes(selected.mode ?? "auto") ? { ...selected, mode: opts.mode } : selected;
     const saved = current.connections?.find((c) => c.id === (wokeRun?.connection ?? routine?.connectionId));
     const woken = opts?.woken;
     const wokenConn = woken && [current.connections?.find(c => c.id === current.activeConnectionId), ...(current.connections ?? [])].find(c =>
@@ -1827,7 +1828,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return;
     }
     const settings: Settings = woken && wokenConn
-      ? { ...current, activeConnectionId: wokenConn.id, baseUrl: wokenConn.baseUrl, apiKey: wokenConn.apiKey, model: woken.model, effort: (woken.effort || undefined) as Settings["effort"], mode: wokenModes[woken.permissionMode] }
+      ? { ...current, activeConnectionId: wokenConn.id, baseUrl: wokenConn.baseUrl, apiKey: wokenConn.apiKey, model: woken.model, effort: (woken.effort || undefined) as Settings["effort"], mode: woken.permissionMode === "default" && current.mode === "edits" ? "edits" : wokenModes[woken.permissionMode] }
       : saved
       ? { ...current, activeConnectionId: saved.id, baseUrl: saved.baseUrl, apiKey: saved.apiKey, model: wokeRun?.model || routine?.model || saved.model }
       : current;
@@ -2115,13 +2116,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (freshConv && !opts?.title) void generateTitle(convId, titleText, settings.activeConnectionId);
 
     const mode = settings.mode ?? "auto";
-    const liveMode = () => mode === "auto" && !opts?.routineId && (convsRef.current.find(c => c.id === convId)?.mode ?? "auto") !== "auto" ? "ask" : mode;
+    const liveMode = () => opts?.routineId ? mode : tighterMode(mode, convsRef.current.find(c => c.id === convId)?.mode ?? mode);
     const unattended = !!opts?.background && !!opts.routineId && mode === "auto";
     // Gemini reasoning models require a proprietary "thought_signature" round-trip that
     // the OpenAI tool format can't carry, so they error on multi-turn tool use.
     // Run them tool-free — they're excellent as chat + vision + coding models.
     const isGemini = /generativelanguage\.googleapis\.com/i.test(settings.baseUrl);
-    const canAct = (mode === "auto" || mode === "ask") && !isGemini;
+    const canAct = ["auto", "edits", "ask"].includes(mode) && !isGemini;
     const useTools = canAct || (mode === "plan" && !isGemini);
     const proj = projects.find((p) => p.id === context.projectId);
     const projectInstructions = proj?.instructions?.trim();
@@ -2414,8 +2415,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           return { ...c, taskSnapshot: { runId, tasks, cleared } };
         });
         setAsks((a) => ({ ...a, [convId!]: [] }));
-        const onAsk = (ask: ToolAsk | null, cancelledId?: string) => {
+        const withdrawn = new Set<string>();
+        const onAsk = async (ask: ToolAsk | null, cancelledId?: string) => {
             lastProgress.current.set(convId!, Date.now());
+            if (cancelledId) withdrawn.add(cancelledId);
+            if (ask && liveMode() === "edits") {
+              const accepted = await editsInside(ask, workDir) && liveMode() === "edits";
+              if (withdrawn.has(ask.id) || abortsRef.current[convId!] !== controller) return;
+              if (interruptsRef.current[convId!]) return void answerAsk(convId!, ask, { behavior: "deny", message: "The user interrupted the turn." });
+              if (accepted) return void answerAsk(convId!, ask, { behavior: "allow", updatedInput: ask.input });
+            }
             if (!ask) return setAsks((a) => ({ ...a, [convId!]: (a[convId!] ?? []).filter((x) => x.id !== cancelledId) }));
             if (settings.mode === "chat" && !ask.questions) {
               void answerAsk(convId!, ask, {
@@ -2472,7 +2481,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             prior,
             settings.model,
             settings.effort ?? null,
-            opts?.onPeerReply ? "reply" : settings.mode ?? "auto",
+            opts?.onPeerReply ? "reply" : codexMode(settings.mode),
             writeDelta,
             writeStep,
             controller.signal,
@@ -2769,6 +2778,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }
           const folder = chatFolder();
           if (readsInside(tool, input, folder) && await invoke<boolean>("reads_inside", { path: input.path, folder }).catch(() => false)) return true;
+          if (liveMode() === "edits" && await editsInside({ tool, input }, folder) && liveMode() === "edits") return true;
           return localAsk(convId!, tool, input, description, (ask) => {
             setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
             if (convId === activeIdRef.current && document.hasFocus()) return;
@@ -3735,7 +3745,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const claudeCodeActive = isClaudeCodeUrl(settings.baseUrl);
   const [claudeSkills, setClaudeSkills] = useState<{ name: string; description: string; project?: boolean }[]>([]);
   const ownClaudeSkills = claudeSkills.filter((s) => !s.project);
-  const apiSkills = !isLocalAgentUrl(settings.baseUrl) && !/generativelanguage\.googleapis\.com/i.test(settings.baseUrl) && ["auto", "ask"].includes(chatMode);
+  const apiSkills = !isLocalAgentUrl(settings.baseUrl) && !/generativelanguage\.googleapis\.com/i.test(settings.baseUrl) && ["auto", "edits", "ask"].includes(chatMode);
   const [skillsRev, setSkillsRev] = useState(0);
   useEffect(() => {
     invoke<typeof claudeSkills>("list_claude_skills", { cwd })
@@ -3828,7 +3838,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const folder = c.folder ?? null;
     try {
       const r = codex
-        ? await codexChat("/compact", [], folder, id, runId, session, s.model, s.effort ?? null, s.mode ?? "auto", ignore, ignore, controller.signal,
+        ? await codexChat("/compact", [], folder, id, runId, session, s.model, s.effort ?? null, codexMode(s.mode), ignore, ignore, controller.signal,
           undefined, undefined, undefined, undefined, undefined, c.bridge?.room, undefined, undefined, false, alterProfile)
         : await claudeCodeChat("/compact", [], folder, id, session, s.model, s.effort ?? null, claudeModes[s.mode ?? "auto"], ignore, ignore, controller.signal,
           sid => updateConversation(id, x => ({ ...x, claudeSessionId: sid })), undefined, undefined, undefined, conn?.apiKey, undefined, c.bridge?.room, undefined, undefined, runId, false, alterProfile);
@@ -3904,6 +3914,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { cmd: "/usage", desc: "See limits and reset times for this connection", run: () => setShowUsage("chat") },
     { cmd: "/compact", desc: "Summarize this chat and continue from the summary", run: () => void compactChat() },
     { cmd: "/auto", desc: "Auto: act freely, ask only before risky or outward actions", run: () => applyMode("auto") },
+    { cmd: "/edits", desc: "Accept edits inside the chat folder, ask before commands", run: () => applyMode("edits") },
     { cmd: "/ask", desc: "Ask before every action", run: () => applyMode("ask") },
     { cmd: "/plan", desc: "Plan only, no changes", run: () => applyMode("plan") },
     { cmd: "/chat", desc: "Chat only, no tools", run: () => applyMode("chat") },
@@ -4273,7 +4284,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       section: "Projects",
       run: () => selectProject(p.id),
     })),
-    ...(["auto", "ask", "plan", "chat"] as const).map((m) => ({
+    ...(["auto", "edits", "ask", "plan", "chat"] as const).map((m) => ({
       id: `mode-${m}`,
       label: `Mode: ${modeLabels[m]}`,
       section: "Mode",
@@ -5451,6 +5462,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   onChange={(v) => applyMode(v as NonNullable<Settings["mode"]>)}
                   options={[
                     { value: "auto", label: "Auto", description: "Runs tools without asking" },
+                    { value: "edits", label: "Accept edits", description: "Edits in the chat folder run, the rest asks" },
                     { value: "ask", label: "Ask first", description: "Asks before changes and commands" },
                     ...(chatMode === "plan" ? [{ value: "plan", label: "Plan" }] : []),
                     { value: "chat", label: "Chat only", description: "No files, commands or web" },

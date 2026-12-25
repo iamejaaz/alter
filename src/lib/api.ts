@@ -4,6 +4,7 @@ import { riskyCommand, runsLater, TOOL_DEFINITIONS, toolsFor } from "./tools";
 
 const MODE_NOTES: Record<Mode, string> = {
   auto: "",
+  edits: "",
   ask: "",
   plan: "\n\nYou are in PLAN mode. Do not change anything. Any tools you have here only read: use them first, so the plan names real files. Then lay out a clear, numbered plan of the steps you would take, then stop and wait for the user to approve.",
   chat: "",
@@ -807,11 +808,12 @@ const codexFullCommand = (item: Record<string, unknown>): string => {
   return unshell(full || actions.map((a) => a.command ?? "").filter(Boolean).join(" && "));
 };
 
-const codexChanges = (item: Record<string, unknown>): { path: string; kind: string; diff: string }[] =>
-  (Array.isArray(item.changes) ? (item.changes as { path?: string; kind?: { type?: string } | string; diff?: string }[]) : []).map((c) => ({
+const codexChanges = (item: Record<string, unknown>): { path: string; kind: string; diff: string; to?: string }[] =>
+  (Array.isArray(item.changes) ? (item.changes as { path?: string; kind?: { type?: string; move_path?: string | null } | string; diff?: string }[]) : []).map((c) => ({
     path: String(c.path ?? ""),
     kind: typeof c.kind === "string" ? c.kind : String(c.kind?.type ?? "update"),
     diff: String(c.diff ?? ""),
+    to: typeof c.kind === "string" ? undefined : c.kind?.move_path ?? undefined,
   }));
 
 const codexLabel = (item: Record<string, unknown>, cwd: string | null): string | null => {
@@ -1035,6 +1037,7 @@ export async function codexChat(
         ...common,
         tool: changes.length === 1 && changes[0].kind === "add" ? "Write" : "Edit",
         input: { file_path: changes.map((c) => c.path).join("\n") || String(p.grantRoot ?? "files in this folder"), changes },
+        grantRoot: !!p.grantRoot,
         suggestions: [{ type: "setMode", decision: "acceptForSession" }],
       });
     }
@@ -1266,6 +1269,7 @@ export interface ToolAsk {
   engine?: "codex" | "local";
   rpcId?: number | string;
   elicitation?: boolean;
+  grantRoot?: boolean;
 }
 
 const localWaiting = new Map<string, (response: Record<string, unknown>) => void>();

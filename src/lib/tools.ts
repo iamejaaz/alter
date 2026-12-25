@@ -1,7 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { confirmDialog } from "./confirm";
-import { IS_MAC, IS_WINDOWS } from "./store";
+import { IS_MAC, IS_WINDOWS, type Mode } from "./store";
 
 const SHELL_NOTE = IS_WINDOWS
   ? "This computer runs Windows and the command runs in Windows PowerShell, so write PowerShell, not bash. To leave a server running, use `Start-Process cmd -WindowStyle Hidden -ArgumentList '/c command > file.log 2>&1'`."
@@ -422,13 +422,13 @@ const executableTools = new Set(
 
 const PLAN_TOOLS = ["list_dir", "list_tree", "search_files", "read_file", "web_search", "fetch_url", "which_command", "ask_user", "search_chat"];
 
-export const toolsFor = (mode: string = "auto") => mode === "auto" || mode === "ask" ? TOOL_DEFINITIONS
+export const toolsFor = (mode: string = "auto") => ["auto", "edits", "ask"].includes(mode) ? TOOL_DEFINITIONS
   : mode === "plan" ? TOOL_DEFINITIONS.filter((tool) => PLAN_TOOLS.includes(tool.function.name)) : [];
 
 export async function executeTool(
   name: string,
   args: Record<string, unknown>,
-  mode: "auto" | "ask" | "plan" | "chat" = "auto",
+  mode: Mode = "auto",
   approve?: (tool: string, input: Record<string, unknown>, description: string) => Promise<boolean>,
   commandRun?: { convId: string; signal: AbortSignal; onProgress: (bytes: number) => void }
 ): Promise<string> {
@@ -436,6 +436,7 @@ export async function executeTool(
   if (!offered.length) return "Error: Tools are disabled in this mode.";
   if (!executableTools.has(name)) return `Error: Unknown tool ${name}. Available: ${offered.join(", ")}.`;
   if (!offered.includes(name)) return `Error: ${name} is disabled in Plan mode. Read only, then give the plan.`;
+  if (mode === "edits") mode = "ask";
   const ask = approve ?? ((tool: string, input: Record<string, unknown>, description: string) => confirmDialog(`Alter wants to use ${tool}:\n${description || JSON.stringify(input, null, 2)}\n\nAllow?`, { confirmLabel: "Allow", destructive: false }));
   if (name === "run_command" && !(mode === "auto" && !riskyCommand(String(args.command ?? "")))) {
     const ok = await ask("Bash", { command: String(args.command ?? "") }, args.cwd ? `in ${String(args.cwd)}` : "");

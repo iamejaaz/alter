@@ -150,7 +150,7 @@ export const CODEX_URL = "codex://local";
 export const isCodexUrl = (u: string) => u.startsWith("codex://");
 export const isLocalAgentUrl = (u: string) => isClaudeCodeUrl(u) || isCodexUrl(u);
 
-export type Mode = "auto" | "ask" | "plan" | "chat";
+export type Mode = "auto" | "edits" | "ask" | "plan" | "chat";
 
 export interface Connection {
   alterProfile?: boolean;
@@ -604,7 +604,7 @@ export const slugify = (s: string) =>
     .replace(/^-|-$/g, "");
 
 export const builtInCommands = new Set([
-  "new", "clear", "delete", "bridge", "handoff", "handoff-full", "usage", "compact", "auto",
+  "new", "clear", "delete", "bridge", "handoff", "handoff-full", "usage", "compact", "auto", "edits",
   "ask", "plan", "chat", "folder", "attach", "routine", "routines", "settings",
 ]);
 

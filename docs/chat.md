@@ -63,13 +63,16 @@ The mode menu sits beside the attachment button below the message field. Each ch
 | Mode | HTTP connections | Claude Code | Codex |
 | --- | --- | --- | --- |
 | Auto | File, web and browser tools run freely | `--permission-mode bypassPermissions`. Claude can still request approval. Alter shows the command and highlights common file deletion commands. Profiling instructions ask for fresh output folders to avoid unnecessary cleanup | approval `never`, full access |
+| Accept edits | Like Ask first, but edits and new files inside the chat folder run without a card | `--permission-mode default`, Alter approves the edit cards for files inside the chat folder | approval `untrusted`, workspace write, Alter approves the same edits |
 | Ask first | Reads inside the chat folder run, everything else shows a card | `--permission-mode default`, every command or edit shows a permission card | approval `untrusted`, workspace write |
 | Plan | Reads files, searches and web pages, and may ask you a question. No commands, no changes. A model without tool support plans from the conversation | `--permission-mode plan` | read only |
 | Chat only | No tools | No tools | read only |
 
-The composer offers Auto, Ask first and Chat only. Choose Plan from the command palette or type `/plan` for a planning session. Plan stays visible while selected. Codex uses a read-only sandbox for both modes. Plan asks it to inspect relevant files and suggest steps. Chat only asks it to answer from the conversation. Both omit Alter’s browser and connector servers for Codex.
+Accept edits still shows a card for commands, web and app tools, files outside the chat folder, deleted files on Codex, and files that can run or grant something by themselves, such as `.git`, `.claude`, `.codex`, `.vscode`, `.husky`, `.mcp.json`, `.envrc` and shell startup files. A link that leads out of the folder shows a card. A chat without a folder asks for every edit.
 
-Slash commands `/auto`, `/ask`, `/plan`, `/chat` switch the mode of the open chat, or the default when no chat is open.
+The composer offers Auto, Accept edits, Ask first and Chat only. Choose Plan from the command palette or type `/plan` for a planning session. Plan stays visible while selected. Codex uses a read-only sandbox for both modes. Plan asks it to inspect relevant files and suggest steps. Chat only asks it to answer from the conversation. Both omit Alter’s browser and connector servers for Codex.
+
+Slash commands `/auto`, `/edits`, `/ask`, `/plan`, `/chat` switch the mode of the open chat, or the default when no chat is open.
 
 The first time a Claude Code chat uses a folder that has its own `.claude/settings.json`, `.claude/settings.local.json` or `.mcp.json`, Alter asks whether to trust that folder. Until you choose **Trust folder**, chats there use only your own Claude Code settings, so the folder's hooks, permission rules and MCP servers stay off in every mode. If you choose **Not now**, the chat says that the folder's settings are off. Select **Trust folder** there to be asked again. The slash menu marks that folder's skills as off until then. Trusted folders are remembered. Trust covers subfolders and the worktrees Alter creates from that folder.
 

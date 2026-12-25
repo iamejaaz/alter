@@ -256,6 +256,56 @@ fn reads_inside(path: String, folder: String) -> bool {
     real.zip(std::fs::canonicalize(folder).ok()).is_some_and(|(real, folder)| real.starts_with(folder))
 }
 
+fn edit_target(root: &std::path::Path, path: &str) -> Option<String> {
+    use std::path::Component;
+    let path = root.join(path);
+    if path.components().any(|part| part == Component::ParentDir) {
+        return None;
+    }
+    let (existing, real) = path.ancestors().find_map(|p| Some((p, p.canonicalize().ok()?)))?;
+    let rest = path.strip_prefix(existing).ok()?;
+    if rest.components().next().is_some_and(|part| existing.join(part).symlink_metadata().is_ok()) {
+        return None;
+    }
+    let target = if rest.as_os_str().is_empty() { real } else { real.join(rest) };
+    let guarded = target.strip_prefix(root).ok()?.components().any(|part| {
+        let name = part.as_os_str().to_string_lossy().to_lowercase();
+        matches!(name.as_str(), ".git" | ".claude" | ".codex" | ".vscode" | ".idea" | ".husky" | ".mcp.json" | ".claude.json" | ".envrc" | ".gitmodules")
+    });
+    (!guarded).then(|| target.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+async fn edit_targets(folder: String, paths: Vec<String>) -> Option<Vec<String>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = std::fs::canonicalize(folder).ok()?;
+        paths.iter().map(|path| edit_target(&root, path).filter(|_| !path.starts_with('~'))).collect()
+    }).await.ok().flatten()
+}
+
+#[cfg(unix)]
+#[test]
+fn accepted_edits_stay_inside_the_folder() {
+    let base = tempfile::tempdir().unwrap();
+    let base = base.path().canonicalize().unwrap();
+    let root = base.join("project");
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::create_dir_all(root.join(".git/hooks")).unwrap();
+    std::fs::create_dir_all(base.join("project-two")).unwrap();
+    std::fs::write(root.join("src/a.txt"), "").unwrap();
+    std::os::unix::fs::symlink(&base, root.join("out")).unwrap();
+    std::os::unix::fs::symlink(root.join(".git"), root.join("inner")).unwrap();
+    std::os::unix::fs::symlink(base.join("later.txt"), root.join("dangling")).unwrap();
+    let target = |path: &str| edit_target(&root, path);
+    assert_eq!(target("src/a.txt"), Some(root.join("src/a.txt").to_string_lossy().into_owned()));
+    assert!(target(root.join("new/deep/b.txt").to_str().unwrap()).is_some());
+    for path in ["../project-two/x", "out/x", "dangling", "inner/hooks/pre-commit", ".git/hooks/pre-commit", ".claude/settings.json",
+        ".VSCode/tasks.json", ".mcp.json", "src/../../x", "/etc/hosts"] {
+        assert!(target(path).is_none(), "{path}");
+    }
+    assert!(target(base.join("project-two/x").to_str().unwrap()).is_none());
+}
+
 fn missing_folder(path: &str) -> bool {
     !path.is_empty() && !std::path::Path::new(path).is_dir()
 }
@@ -5607,6 +5657,7 @@ pub fn run() {
             list_dir,
             reads_inside,
             folder_gone,
+            edit_targets,
             list_tree,
             search_files,
             which_command,

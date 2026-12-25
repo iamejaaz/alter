@@ -51,7 +51,7 @@ All changes are in [Releases](https://github.com/iamejaaz/alter/releases).
 
 **Agent**
 - Type `/bridge <task>` to start paired Codex and Claude Code chats. Codex leads and Claude reviews through [Alter Bridge](https://github.com/iamejaaz/alter-bridge). The standalone connector works with Alter closed.
-- Modes: **Auto** (acts freely, writes confirm), **Ask first**, **Plan** (reads, changes nothing) and **Chat only**.
+- Modes: **Auto** (acts freely, writes confirm), **Accept edits** (edits in the chat folder run, commands ask), **Ask first**, **Plan** (reads, changes nothing) and **Chat only**.
 - File tools on an attached folder: tree, grep, read, write. Web search and page reading. Every step shows in the conversation as it happens.
 - Tool outputs are carried into later turns, so "now use that to…" works on every provider.
 - **Skills**: save reusable instructions in the app, or use your Claude Code skills from `~/.claude/skills` and `~/.claude/commands`. Both appear in the slash menu, so `/fix-issue 123` works inside Alter.
