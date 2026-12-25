@@ -144,6 +144,12 @@ const done = text => ({ type: "result", result: text });
     await button("Show thinking").last().click();
     await page.getByText("First the notes.", { exact: true }).waitFor();
 
+    await ask("claude_code", "Think and fail", [...think("m4", "Let me see."), { type: "result", is_error: true, subtype: "error_during_execution", errors: ["The connection was lost"] }]);
+    await page.evaluate(turn => window.__HARNESS_REPLAY__.claude_code.push(turn), [say("It went through."), done("It went through.")].map(e => [0, JSON.stringify(e)]));
+    await button("Retry").last().click();
+    await page.getByText("It went through.", { exact: true }).waitFor();
+    assert.equal(await page.getByText("Resume interrupted task", { exact: true }).count(), 0);
+
     const inside = content => ({ type: "assistant", parent_tool_use_id: "a1", agent_id: "task-a", message: { content: [content] } });
     await ask("claude_code", "Send a researcher", [
       ...use("a1", "Agent", { description: "Check the changelog", prompt: "Look" }),
@@ -222,7 +228,6 @@ const done = text => ({ type: "result", result: text });
         { index: 1, id: "w2", type: "function", function: { name: "read_file", arguments: JSON.stringify({ path: "notes.md" }) } },
       ] } }] }, { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
     ]);
-    await page.evaluate(() => {});
     await page.getByText(/^This is the UI harness/).last().waitFor();
     await button("2 steps").last().click();
     await button("Reading notes.md").click();

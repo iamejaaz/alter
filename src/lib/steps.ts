@@ -39,7 +39,7 @@ export function withThought(messages: Message[], id: string, text: string): Mess
 
 export function stepsOf(m: Message, live: boolean): Step[] {
   if (m.thought) return m.output ? [{ text: "Thought", output: m.output, thought: true }] : [];
-  return m.content.split("\n").filter(Boolean).map((line, i) => {
+  return m.content.split(/\n(?=▸ )/).filter(Boolean).map((line, i) => {
     const result = m.toolResults?.[i]?.output;
     return { text: line.replace(/^▸\s*/, ""), output: m.output ?? (live && result === lostResult ? undefined : result) };
   }).filter(step => !/^(?:Failed · )?(?:Agent|Task)(?:[: ]|$)/.test(step.text));
