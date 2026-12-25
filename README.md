@@ -68,7 +68,7 @@ All changes are in [Releases](https://github.com/iamejaaz/alter/releases).
 - New Claude Code and Codex sessions receive saved facts. Alter keeps them separate from your Claude instructions.
 
 **Automation**
-- **Routines**: a prompt plus a schedule (interval, daily, weekly). Each run lands in its own chat. Runs use the same tools as a normal chat on Claude Code, Codex or an API model, and fire with the window closed.
+- **Routines**: a prompt plus a schedule (interval, daily, weekly). Each run lands in its own chat, or continues one chat. Runs use the same tools as a normal chat on Claude Code, Codex or an API model, and fire with the window closed.
 - **Projects** group chats under a folder and standing instructions.
 - ⌘K command palette, ⌘⇧Space global hotkey, menu-bar tray, launch at login.
 
