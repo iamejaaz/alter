@@ -257,7 +257,7 @@ For the entire folder, choose **Work → Project changes and terminal**. Check t
 
 ## Review and undo a turn
 
-Open the chat title menu and switch on **Git checkpoints** for the attached Git folder before sending a task. Alter starts with this on in a chat created with **New chat in worktree**. The switch applies to future turns in this folder for the current session.
+Open the chat title menu and switch on **Git checkpoints** for the attached Git folder before sending a task. Alter starts with this on in a chat created with **New chat in worktree**. The switch applies to future turns in this folder for the current session. If a checkpoint cannot start, Alter does not send your message. A turn that Claude Code started by itself continues without a checkpoint.
 
 If the pane is closed, reopen **Work** to access restore controls. Select **Review checkpoints** after a turn, then open a file to compare it with its contents before the turn. Choose **Undo file changes** and confirm **Restore file** to restore that one file. Earlier uncommitted edits stay in the restored version. If the file changed again after the turn, Alter leaves it alone. Use the comparison to undo individual changes manually. Restoring a file leaves the Git index and commits alone.
 

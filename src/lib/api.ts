@@ -1701,11 +1701,12 @@ export async function claudeCodeChat(
   };
 
   const onAbort = () => void invoke("cancel_chat", { id: convId, runId }).catch(() => {});
-  if (signal.aborted) throw new DOMException("Stopped", "AbortError");
+  if (signal.aborted && !wake) throw new DOMException("Stopped", "AbortError");
   try {
-    const context = reattach ? {} : await localContext(permissionMode, room, "claude");
-    if (signal.aborted) throw new DOMException("Stopped", "AbortError");
+    const context = reattach || wake ? {} : await localContext(permissionMode, room, "claude");
+    if (signal.aborted && !wake) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
+    if (signal.aborted) onAbort();
     await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, permissionMode, ...context, apiKey: apiKey || null, alterProfile: alterProfile && !apiKey }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);

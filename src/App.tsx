@@ -2220,14 +2220,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           updateConversation(convId, c => ({ ...c, checkpoint }));
         }
       } catch (e) {
-        const reason = `Could not start checkpoint. ${String(e).replace(/[.\s]*$/, ".")} Turn off Git checkpoints in the chat title menu to continue without one.`;
-        setConvError(convId, reason);
-        markFailed(convId, reason);
-        await endStream();
-        return;
+        const problem = `Could not start checkpoint. ${String(e).replace(/[.\s]*$/, ".")}`;
+        if (woken) setConvInfo(convId, `${problem} This turn continues without one.`);
+        else {
+          const reason = `${problem} Turn off Git checkpoints in the chat title menu to continue without one.`;
+          setConvError(convId, reason);
+          markFailed(convId, reason);
+          await endStream();
+          return;
+        }
       }
     }
-    if (controller.signal.aborted || interruptsRef.current[convId]) {
+    if (!woken && (controller.signal.aborted || interruptsRef.current[convId])) {
       updateConversation(convId, (c) => ({ ...c, messages: c.messages.slice(0, -1) }));
       await endStream();
       return;

@@ -45,8 +45,9 @@ const bash = (id, command) => [
         if (cmd === "save_conversations") for (const [id,data] of args.changed) if (id === window.chatId) sessionStorage.saved = data;
         if (cmd === "notify") window.notices.push(args.body);
         if (cmd === "claude_woken") return window.woken;
+        if (cmd === "checkpoint_start") return new Promise((_, fail) => { window.failCheckpoint = () => fail("Folder not found"); });
         if (cmd === "local_runs") return window.runs;
-        if (["agent_reply","claude_interrupt","claude_close","claude_follow_up"].includes(cmd)) window.calls.push([cmd,args]);
+        if (["agent_reply","claude_interrupt","claude_close","claude_follow_up","cancel_chat"].includes(cmd)) window.calls.push([cmd,args]);
         if (cmd === "claude_follow_up") return true;
         if (["claude_code","claude_wake","reattach_local_run"].includes(cmd)) {
           window.calls.push([cmd,{...args,onChunk:undefined}]);
@@ -167,8 +168,36 @@ const bash = (id, command) => [
     await page.evaluate(() => window.wake({ convId: "gone" }));
     await called("claude_close");
     assert.deepEqual(await calls("claude_close"), [{ convId: "gone" }]);
-    assert.deepEqual(errors, []);
     console.log("a failed turn and a deleted chat passed");
+
+    for (const stop of [false, true]) {
+      await page.evaluate(() => {
+        sessionStorage.saved = JSON.stringify({ ...JSON.parse(sessionStorage.saved), worktree: { repo: "/tmp/repo", branch: "report" }, folder: "/tmp/report" });
+        sessionStorage.woken = "[]";
+      });
+      await page.reload();
+      await open();
+      const before = (await saved()).messages;
+      await page.evaluate(() => window.wake());
+      await page.waitForFunction(() => window.failCheckpoint);
+      if (stop) await page.getByRole("button", { name: "Stop generating", exact: true }).click();
+      await page.evaluate(() => window.failCheckpoint());
+      await called("claude_wake");
+      const [run] = await calls("claude_wake");
+      if (stop) assert.deepEqual(await calls("cancel_chat"), [{ id: run.convId, runId: run.runId }]);
+      else {
+        await page.getByText("Could not start checkpoint. Folder not found. This turn continues without one.", { exact: true }).waitFor();
+        await emit(say("The folder is gone."), { type: "result", result: "The folder is gone." });
+      }
+      await finish();
+      await idle();
+      const added = (await saved()).messages.slice(before.length).map(m => m.content);
+      assert.deepEqual(added, stop ? [] : ["Claude continued this chat by itself.", "The folder is gone."]);
+      assert(!(await saved()).messages.some(m => m.failed));
+      assert.equal((await calls("claude_wake")).length, 1);
+    }
+    assert.deepEqual(errors, []);
+    console.log("a checkpoint that cannot start and a stop before the turn is read passed");
   } finally {
     await browser?.close();
     await server.close();

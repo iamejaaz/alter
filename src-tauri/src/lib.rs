@@ -745,10 +745,11 @@ async fn claude_wake<R: tauri::Runtime>(
         return Err("Claude is not working in this chat.".into());
     }
     let alter_profile = guard.as_ref().is_some_and(|p| p.alter_profile);
-    let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "claude", alter_profile, on_chunk)?;
-    if run.interrupt_requested() {
+    let started = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "claude", alter_profile, on_chunk);
+    if !started.as_ref().is_ok_and(|run| !run.interrupt_requested()) {
         close_claude(&mut guard).await;
     }
+    let run = started?;
     let on_chunk = run.clone();
     run.execute(async move {
         let _awake = awake::job();
