@@ -56,7 +56,7 @@ pub struct Link {
 
 const ICON: &str = r#"new Promise(done => {
   const read = () => done(document.querySelector('link[rel~="icon" i]')?.href || (location.protocol.startsWith("http") ? location.origin + "/favicon.ico" : ""));
-  if (document.readyState === "complete") read(); else addEventListener("load", read);
+  if (document.readyState === "complete") read(); else { addEventListener("load", read); setTimeout(read, 8000); }
 })"#;
 
 const LAST_SHOWN: &str = r#"document.visibilityState === "visible" ? Number.MAX_SAFE_INTEGER
@@ -167,13 +167,10 @@ impl Link {
 
     fn find_icon(self: Arc<Self>, id: String, url: String) {
         std::thread::spawn(move || {
-            let icon = self.evaluate(&id, ICON, Duration::from_secs(10)).ok().and_then(|v| v.as_str().map(String::from));
+            let icon = (0..2).find_map(|_| self.evaluate(&id, ICON, Duration::from_secs(10)).ok()?.as_str().map(String::from));
             let mut icons = self.icons.lock().unwrap_or_else(|e| e.into_inner());
-            if icons.get(&id).is_some_and(|(at, _)| *at == url) {
-                match icon {
-                    Some(icon) => icons.insert(id, (url, icon)),
-                    None => icons.remove(&id),
-                };
+            if let Some(found) = icons.get_mut(&id).filter(|(at, _)| *at == url) {
+                found.1 = icon.unwrap_or_default();
             }
         });
     }
