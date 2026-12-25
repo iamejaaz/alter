@@ -943,7 +943,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const jumpPrompt = (step: 1 | -1) => {
     const el = scrollRef.current;
     if (!el) return;
-    atBottomRef.current = false;
     jumpToPrompt(el, step, () => {
       let at = historyStart - 1;
       for (let item = renderItems[at]; at >= 0 && !(item.kind === "msg" && item.m.role === "user"); item = renderItems[at]) at--;
@@ -951,6 +950,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       loadEarlier(Math.max(0, Math.min(at, historyStart - historyPageSize)));
       return true;
     });
+    atBottomRef.current = el.scrollHeight - el.clientHeight - el.scrollTop < 50;
   };
   useEffect(() => {
     if (active && activeProjectId && sidebarProject(active, projects)?.id !== activeProjectId) {
