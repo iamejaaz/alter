@@ -137,7 +137,7 @@ const assert = require("node:assert/strict");
     assert.equal((await pane.locator("[data-tauri-drag-region]").first().boundingBox()).height, bar.height);
     const size = el => el.evaluate(node => getComputedStyle(node).fontSize);
     assert.equal(await size(pane.getByText("Check redirects")), "14px");
-    assert.equal(await size(pane.getByText("Project changes and terminal")), "13px");
+    assert.equal(await size(pane.getByText("Project changes, files and terminal")), "13px");
     const completed = pane.getByRole("button", { name: /^Completed/ });
     await completed.click();
     await pane.getByText("Check redirects").waitFor({ state: "hidden" });

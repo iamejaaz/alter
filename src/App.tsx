@@ -31,7 +31,8 @@ import BrowserPane from "./components/BrowserPane";
 import RunsPanel from "./components/RunsPanel";
 import { shipLabel, shipPrompt } from "./lib/shipPrompt";
 import OpenIn from "./components/OpenIn";
-import WorkPane, { useWorkPanels } from "./components/WorkPane";
+import WorkPane, { openProjectFile, useWorkPanels } from "./components/WorkPane";
+import { linkedFile, namedFile, type FileRef } from "./lib/fileRef";
 import { closeProjectShells } from "./lib/projectShell";
 import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
@@ -786,6 +787,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     work.set(draftKey, open);
   };
+  const openFile = useRef<(file?: FileRef) => void>(() => {});
+  openFile.current = file => {
+    if (!file) return;
+    if (!cwd) return setError("Attach a folder to this chat to open its files here.");
+    openProjectFile(draftKey, cwd, file);
+    showWork(true);
+  };
+  const findFile = useRef(() => {});
+  findFile.current = () => {
+    if (!cwd) return setError("Attach a folder to this chat to open its files here.");
+    openProjectFile(draftKey, cwd);
+    showWork(true);
+  };
   const compactSplit = narrowSplit && !!(artifact || browserPane || selectedRoutine || workOpen);
   const hideSidebar = sidebarHidden || compactSplit;
   const paneDismissed = useRef(false);
@@ -1043,8 +1057,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       const a = (e.target as HTMLElement | null)?.closest?.("a") as HTMLAnchorElement | null;
+      const code = !a && (e.target as HTMLElement | null)?.closest?.<HTMLElement>(".prose-alter .file-ref");
+      if (code) return void (getSelection()?.isCollapsed && openFile.current(namedFile(code.textContent ?? "")));
       if (a?.closest(".prose-alter") && !/^https?:\/\//i.test(a.getAttribute("href") ?? "")) {
         e.preventDefault();
+        openFile.current(linkedFile(a.getAttribute("href") ?? ""));
         return;
       }
       if (a && /^https?:\/\//i.test(a.href)) {
@@ -1052,8 +1069,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         void invoke("open_external", { url: a.href }).catch(() => {});
       }
     };
+    const onEnter = (e: KeyboardEvent) => {
+      if (e.key === "Enter" && e.target instanceof HTMLElement && e.target.matches(".file-ref")) openFile.current(namedFile(e.target.textContent ?? ""));
+    };
     document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
+    document.addEventListener("keydown", onEnter);
+    return () => {
+      document.removeEventListener("click", onClick);
+      document.removeEventListener("keydown", onEnter);
+    };
   }, []);
   useEffect(() => {
     storage.saveConversations(sideDrafts.current.size ? conversations.filter(c => !isSideDraft(c)) : conversations, setSaveError);
@@ -1376,6 +1400,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         e.preventDefault();
         if (showPalette && quickSwitch) setShowPalette(false);
         else showCommands(true);
+      }
+      if (mod && e.shiftKey && e.key.toLowerCase() === "p" && view === "chat") {
+        e.preventDefault();
+        setShowPalette(false);
+        findFile.current();
       }
       if (mod && e.key === "f" && view === "chat" && activeId && !showPalette) {
         e.preventDefault();
@@ -4212,6 +4241,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }).sort((a, b) => a.rank - b.rank || a.recent - b.recent) : [
     { id: "switch", label: "Search chats", hint: IS_MAC ? "⌘P" : "Ctrl+P", section: "Actions", run: () => showCommands(true) },
     ...(active && view === "chat" ? [{ id: "find", label: "Find in chat", hint: IS_MAC ? "⌘F" : "Ctrl+F", section: "Actions", run: () => setFinding(true) }] : []),
+    ...(cwd && view === "chat" ? [{ id: "file", label: "Find a file", hint: IS_MAC ? "⇧⌘P" : "Ctrl+Shift+P", section: "Actions", run: () => findFile.current() }] : []),
     { id: "new", label: "New chat", hint: IS_MAC ? "⌘N" : "Ctrl+N", section: "Actions", run: startChat },
     { id: "settings", label: "Open settings", section: "Actions", run: () => openSettings() },
     { id: "sidebar", label: view === "settings" ? "Back to workspace" : hideSidebar ? "Show sidebar" : "Hide sidebar", hint: IS_MAC ? "⌘\\" : "Ctrl+\\", section: "Actions", run: toggleSidebar },
@@ -5607,7 +5637,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             busy: activeStreaming || conversations.some(chat => chat.folder === cwd && streamingIds.includes(chat.id)),
             restored: checkpoints.restored,
           } : undefined}
-          routine={routine?.name} onRuns={() => routine && setRunsRoutineId(routine.id)}
+          busy={activeStreaming} routine={routine?.name} onRuns={() => routine && setRunsRoutineId(routine.id)}
           onShip={(action, clean) => {
             if (settings.mode === "plan" || settings.mode === "chat") return setError("This chat cannot change files or run Git in its current mode. Switch to Ask first or Auto, then try again.");
             void send({ text: shipPrompt(action, clean), display: shipLabel(action, clean) });

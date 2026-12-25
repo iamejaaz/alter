@@ -147,6 +147,61 @@ body,
   font-weight: 600;
 }
 
+.code-lines {
+  font: 0.75rem/1.25rem ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  tab-size: 4;
+  background: var(--code-bg);
+}
+.code-line {
+  min-height: 1.25rem;
+  padding-right: 1rem;
+  white-space: pre;
+}
+.code-line::before {
+  content: attr(data-n);
+  position: sticky;
+  left: 0;
+  display: inline-block;
+  margin-right: 0.75rem;
+  padding: 0 0.5rem;
+  background: var(--code-bg);
+  color: var(--txt-faint);
+  cursor: pointer;
+}
+.code-line:not(.note):hover::before {
+  color: var(--txt);
+}
+.code-line.note {
+  color: var(--txt-faint);
+}
+.code-line.add,
+.code-line.add::before {
+  background: color-mix(in srgb, var(--ok) 13%, var(--code-bg));
+}
+.code-line.del,
+.code-line.del::before {
+  background: color-mix(in srgb, var(--danger) 13%, var(--code-bg));
+}
+.code-line.shown,
+.code-line.shown::before {
+  background: color-mix(in srgb, var(--warn) 14%, var(--code-bg));
+}
+.code-line.picked,
+.code-line.picked::before {
+  background: color-mix(in srgb, var(--txt) 16%, var(--code-bg));
+}
+.code-lines:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--txt-faint);
+}
+.file-ref {
+  cursor: pointer;
+}
+.file-ref:hover,
+.file-ref:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 body {
   background: var(--bg);
   color: var(--txt);

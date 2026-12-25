@@ -1,0 +1,200 @@
+const { webkit } = require("playwright-core");
+const assert = require("node:assert/strict");
+
+(async () => {
+  process.env.ALTER_HARNESS = "sample";
+  delete process.env.ALTER_HARNESS_DIR;
+  const { createServer } = await import("vite");
+  const server = await createServer({
+    configFile: "scripts/ui-harness/vite.config.mjs",
+    server: { port: 54870, host: "127.0.0.1", hmr: false },
+    logLevel: "error",
+  });
+  let browser;
+  try {
+    await server.listen();
+    browser = await webkit.launch();
+    const context = await browser.newContext({ viewport: { width: 1400, height: 800 }, colorScheme: process.env.ALTER_LIGHT ? "light" : "dark" });
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    const button = name => page.getByRole("button", { name, exact: true });
+    const box = page.getByLabel("Message Alter", { exact: true });
+    await page.route("**/@harness/boot.js", async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace("const CHATS =", `
+        const [a, b] = window.__HARNESS_CHATS__;
+        a.folder = "/projects/atlas";
+        delete b.folder;
+        a.messages = [{ role: "user", content: "Where is the bug?" }, { role: "assistant", content: [
+          "The redirect is lost in [login.py](src/login.py:40), and \`src/login.py:12-14\` builds the address.",
+          "See [the config](file:///projects/atlas/config.json), [the lines](/projects/atlas/src/login.py#L20-L22), \`report.ts\` and \`frappe.get_doc\`.",
+          "Outside: [hosts](/etc/hosts). Web: [docs](https://example.com/docs.py)."].join("\\n\\n") }];
+        b.messages = [{ role: "assistant", content: "Look at [app](src/app.ts)." }];
+        const py = ["import frappe", "", "", "def redirect(user):", '    """Send the user back.', "", '    Keeps the first page."""',
+          ...Array.from({ length: 293 }, (_, i) => "    step_" + (i + 8) + " = user.get('page', " + i + ")  # keep")].join("\\n") + "\\n";
+        window.disk ??= { "src/login.py": py, "config.json": '{\\r\\n  "name": "atlas"\\r\\n}\\r\\n', "src/app.ts": "export const a = 1;\\n",
+          "src/reports/report.ts": "export {};\\n", "docs/login.md": "# Login\\n", "mixed.txt": "a\\r\\nb\\n" };
+        const hash = text => String(text.length) + ":" + text;
+        const CHATS =`).replace("log.push(cmd);", `
+        log.push(cmd);
+        if (cmd === "open_external") window.opened = args.url;
+        if (cmd === "project_diff") return { files: [], file: null, patch: "" };
+        if (cmd === "project_files") return Object.keys(window.disk);
+        if (cmd === "open_in") { window.openedIn = args; return null; }
+        if (cmd === "project_file_open" || cmd === "project_file_save") {
+          const file = args.file.replace(/^\\/projects\\/atlas\\//, "");
+          if (file.startsWith("/")) throw "This file is outside the project folder.";
+          if (cmd === "project_file_save") {
+            (window.saves ??= []).push(args);
+            if (window.disk[file] === undefined || hash(window.disk[file]) !== args.version) throw "changed";
+            window.disk[file] = args.text;
+          }
+          if (window.disk[file] === undefined) throw "This file is no longer there.";
+          return { file, text: window.disk[file], version: hash(window.disk[file]) };
+        }`);
+      await route.fulfill({ response, body });
+    });
+    const shot = async name => { if (process.env.ALTER_SHOTS) await page.screenshot({ path: `${process.env.ALTER_SHOTS}/${name}-${process.env.ALTER_LIGHT ? "light" : "dark"}.png` }); };
+    await page.goto(server.resolvedUrls.local[0]);
+    const sidebar = page.getByLabel("Chat sidebar");
+    await sidebar.getByText("Fix the login redirect", { exact: true }).click();
+    const find = page.getByRole("combobox", { name: "Find a file" });
+    const line = n => page.locator(`.code-line[data-n$=" ${n}"]:visible`);
+    const visible = async n => {
+      await page.waitForFunction(n => {
+        const el = document.querySelector(`.code-line[data-n$=" ${n}"]`), rect = el?.getBoundingClientRect();
+        return rect && rect.top > 80 && rect.bottom < innerHeight;
+      }, n);
+    };
+
+    await page.getByRole("link", { name: "login.py", exact: true }).click();
+    await visible(40);
+    assert.equal(await find.inputValue(), "src/login.py");
+    assert.ok(await line(40).evaluate(el => el.classList.contains("shown")));
+    assert.equal(await page.locator(".code-line .hljs-string").count() > 100, true);
+    assert.match(await line(6).evaluate(el => el.innerHTML), /^<span class="hljs-string"><\/span>$/);
+    assert.equal(await page.locator(".code-line").count(), 300);
+    await shot("file-from-link");
+    await page.getByRole("link", { name: "src/login.py:12-14" }).click();
+    await visible(12);
+    assert.deepEqual(await page.locator(".code-line.shown").evaluateAll(all => all.map(el => el.dataset.n.trim())), ["12", "13", "14"]);
+    await page.getByRole("link", { name: "the lines" }).click();
+    await visible(20);
+    await page.getByRole("link", { name: "the config" }).click();
+    await page.locator(".code-line").getByText('"atlas"').waitFor();
+    await page.getByRole("link", { name: "report.ts" }).press("Enter");
+    await page.locator(".code-line").getByText("export").waitFor();
+    assert.equal(await find.inputValue(), "src/reports/report.ts");
+    assert.equal(await page.locator(".file-ref").count(), 2);
+    await page.getByRole("link", { name: "hosts" }).click();
+    await page.getByText("This file is outside the project folder.").waitFor();
+    await page.getByRole("link", { name: "docs" }).click();
+    assert.equal(await page.evaluate(() => window.opened), "https://example.com/docs.py");
+
+    await find.click();
+    await find.fill("login");
+    assert.deepEqual(await page.getByRole("option").evaluateAll(all => all.map(el => el.title)), ["src/login.py", "docs/login.md"]);
+    await shot("file-search");
+    await find.press("ArrowDown");
+    assert.equal(await page.locator("[role=option][aria-selected=true]").getAttribute("title"), "docs/login.md");
+    await find.fill("src login:30");
+    await find.press("Enter");
+    await visible(30);
+
+    await box.fill("Two things");
+    await line(30).click({ position: { x: 10, y: 8 } });
+    await line(32).click({ position: { x: 10, y: 8 }, modifiers: ["Shift"] });
+    const note = page.getByRole("textbox", { name: "Comment on src/login.py:30-32" });
+    await note.fill("Use one helper");
+    await shot("file-comment");
+    await button("Work").click();
+    await button("Work").click();
+    assert.equal(await note.inputValue(), "Use one helper");
+    await note.press("Enter");
+    await note.waitFor({ state: "detached" });
+    assert.match(await box.inputValue(), /^Two things\nsrc\/login\.py:30-32 \n {4}step_30[^]*step_32[^]*Feedback: Use one helper$/);
+    const from = await line(33).boundingBox(), to = await line(35).boundingBox();
+    await page.mouse.move(from.x + 10, from.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 10, to.y + 8, { steps: 4 });
+    await page.mouse.up();
+    await page.getByRole("textbox", { name: "Comment on src/login.py:33-35" }).press("Escape");
+    await page.getByRole("form", { name: "Comment on code" }).waitFor({ state: "detached" });
+    await line(31).click({ position: { x: 200, y: 8 } });
+    await page.getByRole("textbox", { name: "Comment on src/login.py:31" }).press("Escape");
+
+    await button("Edit this file").click();
+    const editor = page.getByRole("textbox", { name: "Edit login.py" });
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Edit login.py" && document.activeElement.scrollTop > 100);
+    await editor.press("ControlOrMeta+ArrowUp");
+    await editor.evaluate(el => el.setSelectionRange(0, 0));
+    await page.keyboard.type("# first");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await shot("file-edit");
+    await page.keyboard.press("Escape");
+    await editor.waitFor();
+    await sidebar.getByText("Weekly report draft", { exact: true }).click();
+    await page.getByRole("link", { name: "app" }).click();
+    await page.getByText("Attach a folder to this chat to open its files here.").waitFor();
+    await page.reload();
+    await sidebar.getByText("Fix the login redirect", { exact: true }).click();
+    await page.getByText("1 file not saved").waitFor();
+    await button("Project changes, files and terminal 1 file not saved").click();
+    await button("Files").click();
+    await page.getByRole("option", { name: /login\.py.*Not saved/ }).click();
+    assert.match(await editor.inputValue(), /^# first\n {4}import frappe\n/);
+    await editor.press("ControlOrMeta+s");
+    await button("Done").waitFor();
+    assert.match(await page.evaluate(() => window.disk["src/login.py"]), /^# first\n {4}import frappe\n/);
+    assert.equal(await page.evaluate(() => localStorage.getItem("alter.fileEdits")), null);
+    assert.ok(await editor.evaluate(el => el === document.activeElement));
+
+    await editor.evaluate(el => el.setSelectionRange(0, 0));
+    await page.keyboard.type("mine ");
+    await page.evaluate(() => { window.disk["src/login.py"] = "agent\n"; });
+    await button("Save").click();
+    await page.getByRole("alert").getByText("This file changed on disk after you opened it. Nothing was overwritten, and your edits are kept here.").waitFor();
+    assert.equal(await page.evaluate(() => window.disk["src/login.py"]), "agent\n");
+    assert.match(await editor.inputValue(), /^mine # first/);
+    assert.ok(await button("Save").isDisabled());
+    await shot("file-conflict");
+    await button("Load the new version").click();
+    await button("Cancel").click();
+    assert.match(await editor.inputValue(), /^mine # first/);
+    await button("Load the new version").click();
+    await button("Discard edits").click();
+    await page.locator(".code-line").getByText("agent").waitFor();
+    await page.evaluate(() => { window.disk["src/login.py"] = "agent again\n"; window.dispatchEvent(new Event("focus")); });
+    await page.locator(".code-line").getByText("agent again").waitFor();
+
+    await page.getByRole("link", { name: "the config" }).click();
+    await button("Edit this file").click();
+    const json = page.getByRole("textbox", { name: "Edit config.json" });
+    await json.evaluate(el => el.setSelectionRange(0, 0));
+    await page.keyboard.type(" ");
+    await button("Save").click();
+    await button("Done").click();
+    assert.equal(await page.evaluate(() => window.disk["config.json"]), ' {\r\n  "name": "atlas"\r\n}\r\n');
+    await find.click();
+    await find.fill("mixed");
+    await find.press("Enter");
+    await page.locator(".code-line").getByText("b").waitFor();
+    assert.ok(await button("Edit this file").isDisabled());
+    await box.focus();
+    await page.keyboard.press("ControlOrMeta+Shift+P");
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Find a file");
+    await page.keyboard.press("Escape");
+    assert.equal(await find.inputValue(), "mixed.txt");
+    await button("Terminal").click();
+    await page.getByRole("link", { name: "login.py", exact: true }).click();
+    await page.locator(".code-line").getByText("agent again").waitFor();
+    assert.deepEqual(errors, []);
+    console.log("Passed file links, search, line comments, editing, saving, conflicts and unsaved edits after a reload");
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

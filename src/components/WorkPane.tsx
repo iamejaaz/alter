@@ -7,11 +7,22 @@ import Previews from "./Previews";
 import WorkSection, { WorkChat } from "./WorkSection";
 import PrChips from "./PrChips";
 import TasksPanel from "./TasksPanel";
-import ProjectPane from "./ProjectPane";
+import ProjectPane, { type ProjectView } from "./ProjectPane";
+import { editedFiles } from "../lib/fileEdits";
+import type { FileRef } from "../lib/fileRef";
 import { closeProjectShells, moveProjectShells, projectShells, showProjectShell } from "../lib/projectShell";
 
 const storageKey = "alter.workPanels";
-const openProjects = new Map<string, { cwd: string; file?: string }>();
+const openProjects = new Map<string, ProjectView & { cwd: string }>();
+const panes = new Map<string, (view: ProjectView) => void>();
+
+export function openProjectFile(chatKey: string, cwd: string, target?: FileRef) {
+  const saved = openProjects.get(chatKey);
+  const view = { ...(saved?.cwd === cwd ? saved : undefined), cwd, files: true, ...(target ? { target: { ...target } } : { find: true }) };
+  openProjects.set(chatKey, view);
+  showProjectShell(chatKey);
+  panes.get(chatKey)?.(view);
+}
 
 export function useWorkPanels() {
   const [panels, setPanels] = useState<Record<string, boolean>>(() => {
@@ -47,6 +58,7 @@ interface Props extends ComponentProps<typeof TasksPanel> {
   onComment: (line: string) => void;
   onPreview?: (url: string) => void;
   onShip: ComponentProps<typeof ProjectPane>["onShip"];
+  busy: boolean;
   onClose: () => void;
   closeProject: { current: (() => void) | null };
   routine?: string;
@@ -56,20 +68,28 @@ interface Props extends ComponentProps<typeof TasksPanel> {
 
 const entry = "w-full rounded-lg p-2 text-left text-[length:var(--type-ui)] leading-5 hover:bg-[var(--panel)]";
 
-export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onPreview, onShip, onClose, closeProject, routine, onRuns, hidden, ...tasks }: Props) {
-  const [project, showProject] = useState<{ file?: string } | undefined>(() => {
+export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onPreview, onShip, busy, onClose, closeProject, routine, onRuns, hidden, ...tasks }: Props) {
+  const [project, showProject] = useState<ProjectView | undefined>(() => {
     const saved = openProjects.get(chatKey);
     return saved?.cwd === cwd ? saved : undefined;
   });
   const opened = useRef<string>();
   const pane = useRef<HTMLElement>(null);
-  const setProject = (next?: { file?: string }) => {
+  const setProject = (next?: ProjectView) => {
     if (next && cwd) openProjects.set(chatKey, { ...next, cwd });
     else openProjects.delete(chatKey);
     if (next) opened.current = next.file ?? "";
     else opened.current ??= project?.file ?? "";
     if (next?.file) showProjectShell(chatKey);
     showProject(next);
+  };
+  useEffect(() => {
+    panes.set(chatKey, showProject);
+    return () => { panes.delete(chatKey); };
+  }, [chatKey]);
+  const viewProject = (view: ProjectView) => {
+    openProjects.set(chatKey, { ...view, cwd: cwd! });
+    showProject(view);
   };
   const [files, setFiles] = useState<string[]>([]);
   useEffect(() => {
@@ -87,6 +107,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
   const { width, separator } = useSideWidth("alter.tasksWidth", 320, 240, 480);
   const projectOpen = !!(project && cwd);
   const terminals = projectShells(chatKey).length;
+  const unsaved = cwd ? editedFiles(cwd).length : 0;
   useLayoutEffect(() => {
     if (projectOpen || hidden) return;
     const shell = document.querySelector(".alter-shell");
@@ -105,7 +126,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
     if (document.activeElement === document.body) (rows.find(row => row.dataset.project === opened.current) ?? rows[rows.length - 1])?.focus();
     opened.current = undefined;
   }, [projectOpen]);
-  if (project && cwd) return <ProjectPane focus={opened.current !== undefined} chatKey={chatKey} hidden={hidden} cwd={cwd} file={project.file} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} onShip={onShip} />;
+  if (project && cwd) return <ProjectPane focus={opened.current !== undefined} chatKey={chatKey} hidden={hidden} cwd={cwd} view={project} onView={viewProject} busy={busy} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} onShip={onShip} />;
   return (
     <aside
       ref={pane}
@@ -139,7 +160,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
                 className="flex w-full items-center justify-between gap-2 rounded-lg p-2 text-left text-[length:var(--type-meta)] leading-5 font-medium text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
                 onClick={() => setProject({})}
               >
-                <span>Project changes and terminal{terminals > 0 && <span className="block font-normal text-[var(--txt-faint)]">{terminals === 1 ? "1 terminal open" : `${terminals} terminals open`}</span>}</span>
+                <span>Project changes, files and terminal{unsaved > 0 && <span className="block font-normal text-[var(--txt-faint)]">{unsaved === 1 ? "1 file not saved" : `${unsaved} files not saved`}</span>}{terminals > 0 && <span className="block font-normal text-[var(--txt-faint)]">{terminals === 1 ? "1 terminal open" : `${terminals} terminals open`}</span>}</span>
                 <span aria-hidden className="shrink-0"><IconChevronRight /></span>
               </button>
             )}

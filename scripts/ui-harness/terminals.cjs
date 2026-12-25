@@ -57,7 +57,7 @@ const assert = require("node:assert/strict");
     const sidebar = page.getByLabel("Chat sidebar");
     await sidebar.getByText("Fix the login redirect", { exact: true }).click();
     await button("Work").click();
-    await button("Project changes and terminal").click();
+    await button("Project changes, files and terminal").click();
     await button("Terminal").click();
     await page.waitForFunction(() => document.activeElement?.classList.contains("xterm-helper-textarea"));
     await page.waitForFunction(() => window.shells["shell-1"].chat === window.__HARNESS_CHATS__[0].id);
@@ -145,7 +145,7 @@ const assert = require("node:assert/strict");
     assert.deepEqual(await closed(), ["shell-2"]);
     await sidebar.getByText("Weekly report draft", { exact: true }).click();
     await sidebar.getByText("Fix the login redirect", { exact: true }).click();
-    await button("Project changes and terminal 2 terminals open").click();
+    await button("Project changes, files and terminal 2 terminals open").click();
     assert.equal(await button("Terminal 3").getAttribute("aria-pressed"), "true");
     await pane.locator(".xterm-rows:visible").getByText("VITE ready").waitFor();
 
@@ -159,7 +159,7 @@ const assert = require("node:assert/strict");
     assert.deepEqual(await closed(), ["shell-2"]);
     await button("Close project pane").click();
     await button("Stop and close").click();
-    await button("Project changes and terminal").waitFor();
+    await button("Project changes, files and terminal").waitFor();
     assert.deepEqual((await closed()).sort(), ["shell-1", "shell-2", "shell-3"]);
 
     assert.deepEqual(errors, []);

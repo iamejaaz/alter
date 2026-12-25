@@ -3,6 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import ResizablePane from "./ResizablePane";
 import SelectField from "./SelectField";
 import OpenIn from "./OpenIn";
+import FileView from "./FileView";
+import CommentBar, { useCommentDraft } from "./CommentBar";
+import type { FileRef } from "../lib/fileRef";
 import ActionMenu from "./ActionMenu";
 import { shipLabel, type Ship } from "../lib/shipPrompt";
 import PanelClose, { panelAction } from "./PanelClose";
@@ -136,10 +139,24 @@ function Shell({ shell, restart }: { shell: ProjectShell; restart: () => void })
   </>;
 }
 
-export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, scope, file, hidden, focus }: DiffProps & { chatKey: string; focus: boolean; onClose: () => void; hidden: boolean }) {
+export interface ProjectView {
+  file?: string;
+  files?: boolean;
+  target?: FileRef;
+  find?: boolean;
+}
+
+export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, scope, view, onView, busy, hidden, focus }: Omit<DiffProps, "file"> & {
+  chatKey: string; view: ProjectView; onView: (view: ProjectView) => void; busy: boolean; focus: boolean; onClose: () => void; hidden: boolean;
+}) {
   const [shells, setShells] = useState(() => projectShells(chatKey));
   const [shell, setShell] = useState(() => shells.find(s => s.shown));
   const [error, setError] = useState("");
+  const comment = useCommentDraft(cwd);
+  const files = !!view.files && !shell;
+  const [filesUsed, useFiles] = useState(files);
+  if (files && !filesUsed) useFiles(true);
+  useEffect(() => { setShell(projectShells(chatKey).find(s => s.shown)); }, [view]);
   const show = (next?: ProjectShell) => {
     showProjectShell(chatKey, next);
     setShells(projectShells(chatKey));
@@ -165,7 +182,8 @@ export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, 
           <span className="rotate-180"><IconChevronRight /></span>
         </button>}
         <div role="group" aria-label="Project views" className="flex min-w-0 items-center gap-1 overflow-x-auto">
-          <button autoFocus={focus} className={action} aria-pressed={!shell} onClick={() => show()}>Changes</button>
+          <button autoFocus={focus} className={action} aria-pressed={!shell && !files} onClick={() => { show(); onView({ ...view, files: false }); }}>Changes</button>
+          <button className={action} aria-pressed={files} onClick={() => { show(); onView({ ...view, files: true }); }}>Files</button>
           {!shells.length && <button className={action} aria-pressed={false} onClick={() => open()}>Terminal</button>}
           {shells.map(item => {
             const name = shells.length > 1 ? `Terminal ${item.number}` : "Terminal";
@@ -188,7 +206,10 @@ export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, 
         <OpenIn cwd={cwd} onError={setError} className="shrink-0 rounded-md px-1.5 py-1 hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">Open in</OpenIn>
       </div>
       {error && <p role="alert" className="px-3 py-2 text-sm text-[var(--danger)]">{error}</p>}
-      {!shell && <DiffView cwd={cwd} file={file} scope={scope} onComment={onComment} onShip={onShip} onError={setError} />}
+      {!shell && !files && <DiffView cwd={cwd} file={view.file} scope={scope} onComment={onComment} onShip={onShip} onError={setError} />}
+      {filesUsed && <FileView cwd={cwd} target={view.target} hidden={hidden || !files} busy={busy} find={!!view.find} onFind={() => onView({ ...view, find: undefined })} picked={comment.draft.picked} onPick={comment.pick} onError={setError}
+        onOpen={target => { setError(""); onView({ ...view, files: true, target }); }} />}
+      {!shell && <CommentBar {...comment} onAdd={({ place, code }, text) => onComment(`${place} ${code.includes("\n") ? `\n${code}` : code.trim()}\nFeedback: ${text}`)} />}
       {shells.map(item => <div key={item.number} className={item === shell ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
         <Shell shell={item} restart={() => open(item)} />
       </div>)}

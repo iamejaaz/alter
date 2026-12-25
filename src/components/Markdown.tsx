@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { setupCopyIcon } from "./CopyButton";
 import { githubTarget } from "./LinkPreview";
+import { fileLink, linkedFile, namedFile, refLabel } from "../lib/fileRef";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
@@ -28,6 +29,8 @@ function linkRemoteImage(img: HTMLImageElement) {
 
 function nameLink(link: HTMLAnchorElement) {
   const href = link.getAttribute("href")!;
+  const file = linkedFile(href);
+  if (file) return void (link.title = `Open ${refLabel(file)}`);
   const url = /^https?:/i.test(href) ? link.href : href;
   if (githubTarget(url)) link.removeAttribute("title");
   else link.title = link.title ? `${link.title}\n${url}` : url;
@@ -55,6 +58,7 @@ function Block({ raw, links, heading, tail }: { raw: string; links: string; head
     const lexer = new marked.Lexer();
     Object.assign(lexer.tokens.links, JSON.parse(links));
     const tokens = lexer.lex(raw);
+    marked.walkTokens(tokens, token => { if (token.type === "link") token.href = fileLink(token.href) ?? token.href; });
     const body = DOMPurify.sanitize(marked.parser(tokens), {
       USE_PROFILES: { html: true },
       FORBID_TAGS: ["style", "form", "button", "input", "select", "textarea", "dialog", "base", "link", "meta", "map", "area"],
@@ -64,6 +68,14 @@ function Block({ raw, links, heading, tail }: { raw: string; links: string; head
     }) as HTMLElement;
     body.querySelectorAll("img").forEach(linkRemoteImage);
     body.querySelectorAll<HTMLAnchorElement>("a[href]").forEach(nameLink);
+    body.querySelectorAll<HTMLElement>("code").forEach(code => {
+      const file = !code.closest("pre, a") && namedFile(code.textContent ?? "");
+      if (!file) return;
+      code.classList.add("file-ref");
+      code.setAttribute("role", "link");
+      code.tabIndex = 0;
+      code.title = `Open ${refLabel(file)}`;
+    });
     const clean = body.innerHTML;
     if (tail) return clean;
     if (parsed.size >= 4000) parsed.delete(parsed.keys().next().value!);
