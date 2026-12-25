@@ -366,6 +366,55 @@ pub async fn pane_cursor(state: tauri::State<'_, PaneState>, target: String, x: 
     blocking(state.inner(), move |state| tab(state, &target).and_then(|t| text(&t, &CURSOR.replace('X', &x.to_string()).replace('Y', &y.to_string())))).await
 }
 
+#[derive(serde::Deserialize, serde::Serialize, Default)]
+#[serde(default)]
+pub struct Picked {
+    name: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    selector: String,
+    text: String,
+    html: String,
+    styles: String,
+    url: String,
+    title: String,
+    image: String,
+}
+
+fn pick(tab: &Tab, x: f64, y: f64, full: bool) -> Result<Option<Picked>, String> {
+    let script = include_str!("pick.js").replace("AT_X", &x.to_string()).replace("AT_Y", &y.to_string()).replace("FULL", &full.to_string());
+    let found = text(tab, &script)?;
+    let Ok(mut picked) = serde_json::from_str::<Picked>(&found) else { return Ok(None) };
+    let clip = |value: &mut String, most: usize| if value.chars().count() > most { *value = value.chars().take(most).collect() };
+    clip(&mut picked.name, 120);
+    clip(&mut picked.selector, 500);
+    clip(&mut picked.text, 1000);
+    clip(&mut picked.html, 4000);
+    clip(&mut picked.styles, 600);
+    clip(&mut picked.url, 2000);
+    clip(&mut picked.title, 200);
+    picked.image = String::new();
+    if full {
+        let size = page_size(tab);
+        let (left, top) = ((picked.x - 12.0).max(0.0), (picked.y - 12.0).max(0.0));
+        let (right, bottom) = ((picked.x + picked.width + 12.0).min(size[0]), (picked.y + picked.height + 12.0).min(size[1]));
+        if right - left >= 1.0 && bottom - top >= 1.0 {
+            let scroll = tab.call_method(Page::GetLayoutMetrics(None)).map_err(|e| e.to_string())?.css_visual_viewport;
+            let area = Page::Viewport { x: left + scroll.page_x, y: top + scroll.page_y, width: right - left, height: bottom - top, scale: 1.0 };
+            picked.image = tab.capture_screenshot(Page::CaptureScreenshotFormatOption::Jpeg, Some(80), Some(area), true)
+                .map(|bytes| crate::bridge::base64_encode(&bytes)).unwrap_or_default();
+        }
+    }
+    Ok(Some(picked))
+}
+
+#[tauri::command]
+pub async fn pane_pick(state: tauri::State<'_, PaneState>, target: String, x: f64, y: f64, full: bool) -> Result<Option<Picked>, String> {
+    blocking(state.inner(), move |state| tab(state, &target).and_then(|t| pick(&t, x, y, full))).await
+}
+
 #[tauri::command]
 pub async fn pane_selection(state: tauri::State<'_, PaneState>, target: String, all: bool) -> Result<String, String> {
     blocking(state.inner(), move |state| tab(state, &target).and_then(|t| text(&t, if all { "document.execCommand('selectAll'), ''" } else { "String(getSelection())" }))).await
@@ -596,6 +645,30 @@ mod tests {
         assert_eq!(address("error:foo").unwrap(), "https://www.google.com/search?q=error%3Afoo");
         assert_eq!(address("devbox").unwrap(), "https://www.google.com/search?q=devbox");
         assert_eq!(address("C++ & C#").unwrap(), "https://www.google.com/search?q=C%2B%2B%20%26%20C%23");
+    }
+
+    #[test]
+    #[ignore = "requires a local Chromium executable in ALTER_TEST_CHROME"]
+    fn a_picked_element_has_its_text_and_picture() {
+        let options = headless_chrome::LaunchOptions::default_builder()
+            .path(Some(std::env::var_os("ALTER_TEST_CHROME").unwrap().into()))
+            .build().unwrap();
+        let browser = Browser::new(options).unwrap();
+        let tab = browser.new_tab().unwrap();
+        set_size(&tab, 500.0, 600.0, Some(2.0)).unwrap();
+        tab.evaluate(r#"document.body.innerHTML = '<main style="height:3000px;position:relative"><form id="login"><button class="save wide big" style="position:absolute;left:100px;top:1200px;width:200px;height:50px;background:rgb(255,0,0);border:0">Save<input type="password" value="hidden"></button></form></main>'; document.body.style.margin = 0; scrollTo(0, 1000)"#, false).unwrap();
+        let small = pick(&tab, 150.0, 210.0, false).unwrap().unwrap();
+        assert_eq!((small.name.as_str(), small.x, small.y, small.width), ("button.save.wide", 100.0, 200.0, 200.0));
+        assert!(small.html.is_empty() && small.image.is_empty());
+        let full = pick(&tab, 110.0, 245.0, true).unwrap().unwrap();
+        assert_eq!(full.selector, "#login > button");
+        assert!(full.html.contains("Save") && !full.html.contains("hidden") && full.styles.contains("rgb(255, 0, 0)"));
+        let probe = format!("(async () => {{ const i = new Image(); i.src = 'data:image/jpeg;base64,{}'; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const at = (x, y) => g.getImageData(i.width * x / 224, i.height * y / 74, 1, 1).data[1]; return JSON.stringify([i.width / i.height, at(4, 4) > 200, at(16, 16) < 60, at(208, 58) < 60, at(220, 70) > 200]); }})()", full.image);
+        let seen = tab.evaluate(&probe, true).unwrap().value.unwrap();
+        let seen: serde_json::Value = serde_json::from_str(seen.as_str().unwrap()).unwrap();
+        assert!((seen[0].as_f64().unwrap() - 224.0 / 74.0).abs() < 0.05, "{seen}");
+        assert_eq!(seen.as_array().unwrap()[1..], [true, true, true, true]);
+        assert!(pick(&tab, 5000.0, 5000.0, true).unwrap().is_none());
     }
 
     #[test]

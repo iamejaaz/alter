@@ -3360,7 +3360,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     localStorage.removeItem("alter.folder");
   };
 
-  const onFiles = async (files: FileList | null) => {
+  const onFiles = async (files: FileList | File[] | null) => {
     if (!files) return;
     const destination = draftKey;
     const report = (message: string) => {
@@ -5704,7 +5704,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         panelToggle.current?.focus();
       }} />}
       {browserPane && !artifact && (
-        <BrowserPane first={firstPage} onClose={() => {
+        <BrowserPane first={firstPage} onAttach={files => {
+          void onFiles(files);
+          composerRef.current?.focus();
+        }} onClose={() => {
           closeBrowserPane();
           browserToggle.current?.focus();
         }} />

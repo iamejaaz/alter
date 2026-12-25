@@ -1,8 +1,10 @@
 import ResizablePane from "./ResizablePane";
-import { IconExternal, IconPlus, IconReload } from "./Icons";
+import { IconExternal, IconPick, IconPlus, IconReload } from "./Icons";
 import PanelClose from "./PanelClose";
 import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { useEscapeHold } from "../lib/escape";
+import { usePickElement } from "../lib/pickElement";
 
 interface Shot {
   target: string;
@@ -39,11 +41,22 @@ const LOAD_ERRORS: [RegExp, string][] = [
 const loadError = (raw: string) => LOAD_ERRORS.find(([code]) => code.test(raw))?.[1]
   ?? (raw.includes("net::") ? "This page could not be opened" : raw);
 
+const Frame = ({ box, page: [width, height] }: { box: { name: string; x: number; y: number; width: number; height: number }; page: number[] }) => {
+  const [left, top] = [Math.max(0, box.x), Math.max(0, box.y)];
+  const share = (part: number, whole: number) => `${(part / whole) * 100}%`;
+  return (
+    <div aria-hidden className="pointer-events-none absolute border-2 border-[var(--link)] bg-[color-mix(in_srgb,var(--link)_18%,transparent)]"
+      style={{ left: share(left, width), top: share(top, height), width: share(Math.min(width, box.x + box.width) - left, width), height: share(Math.min(height, box.y + box.height) - top, height) }}>
+      <span className={`absolute -left-0.5 max-w-60 truncate rounded bg-[var(--modal)] px-1.5 py-0.5 font-mono text-xs text-[var(--txt)] shadow ${top > 24 ? "bottom-full mb-1" : "top-0"}`}>{box.name}</span>
+    </div>
+  );
+};
+
 const originOf = (url: string) => {
   try { return new URL(url).origin; } catch { return ""; }
 };
 
-export default function BrowserPane({ onClose, first }: { onClose: () => void; first: { current?: string } }) {
+export default function BrowserPane({ onClose, onAttach, first }: { onClose: () => void; onAttach: (files: File[]) => void; first: { current?: string } }) {
   const [shot, setShot] = useState<Shot | null>(null);
   const [icons, setIcons] = useState<Record<string, string>>({});
   const asked = useRef(new Set<string>());
@@ -336,6 +349,12 @@ export default function BrowserPane({ onClose, first }: { onClose: () => void; f
     return { x: ((e.clientX - r.left) / r.width) * width, y: ((e.clientY - r.top) / r.height) * height };
   };
 
+  const picker = usePickElement(shot?.target, onAttach, message => setActError(message ? { message } : null));
+  const picking = picker.active && state === "live";
+  useEscapeHold(picking, () => picker.set(false));
+  useEffect(() => { picker.clear(); }, [shot?.url]);
+  useEffect(() => { picker.set(false); }, [shot?.target]);
+
   const mouseQueue = useRef<{ target: string; kind: "move" | "down" | "up"; x: number; y: number; buttons: number; clicks: number }[]>([]);
   const mouseBusy = useRef(false);
   const mouseIdle = useRef(Promise.resolve());
@@ -511,6 +530,10 @@ export default function BrowserPane({ onClose, first }: { onClose: () => void; f
         <button className={nav} disabled={state !== "live"} onClick={() => loadingHere ? stopLoading() : void act("pane_navigate", { action: "reload" })} title={loadingHere ? "Stop loading" : "Reload"} aria-label={loadingHere ? "Stop loading" : "Reload"}>
           {loadingHere ? <IconX /> : <IconReload />}
         </button>
+        <button className={`${nav} aria-pressed:bg-[var(--panel-2)] aria-pressed:text-[var(--txt)]`} disabled={state !== "live" || !!loadingHere || !shot || shot.url === "about:blank"} aria-pressed={picking}
+          onClick={() => { setActError(null); picker.set(!picking); }} title="Point at a part of the page and add it to your message" aria-label="Point at an element">
+          <IconPick />
+        </button>
         <div className="relative ml-1 min-w-0 flex-1">
           <input
             ref={addressRef}
@@ -563,9 +586,10 @@ export default function BrowserPane({ onClose, first }: { onClose: () => void; f
             onKeyDown={(e) => void onKey(e)}
             onWheel={(e) => {
               const p = point(e);
+              picker.clear();
               if (p) void scroll(p.x, p.y, e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? shot.height : 1));
             }}
-            className={`outline-none ${focused ? "ring-1 ring-inset ring-[var(--txt-faint)]" : ""}`}
+            className={`relative outline-none ${focused ? "ring-1 ring-inset ring-[var(--txt-faint)]" : ""}`}
           >
             <img
               ref={imgRef}
@@ -573,17 +597,25 @@ export default function BrowserPane({ onClose, first }: { onClose: () => void; f
               aria-label={shot.title || "Agent browser"}
               draggable={false}
               onPointerDown={(e) => {
+                if (picking) return e.preventDefault();
                 e.currentTarget.parentElement?.focus({ preventScroll: true });
                 e.currentTarget.setPointerCapture(e.pointerId);
                 press("down", e);
               }}
               onPointerMove={(e) => {
                 const p = point(e);
+                if (picking) return void (p && picker.point(p));
                 if (p) void mouse("move", p.x, p.y);
               }}
-              onPointerUp={(e) => press("up", e)}
-              className="block w-full cursor-default select-none"
+              onPointerUp={(e) => { if (!picking) press("up", e); }}
+              onClick={(e) => {
+                const p = picking && point(e);
+                if (p) void picker.take(p);
+              }}
+              onPointerLeave={() => { if (picking) picker.clear(); }}
+              className={`block w-full cursor-default select-none ${picking ? "!cursor-crosshair" : ""}`}
             />
+            {picking && picker.found && <Frame box={picker.found} page={size.current ?? [shot.width, shot.height]} />}
           </div>
         )}
         {state === "live" && actError?.address && (
@@ -640,7 +672,7 @@ export default function BrowserPane({ onClose, first }: { onClose: () => void; f
         )}
       </div>
       <p className={`shrink-0 border-t border-[var(--bd-soft)] px-3 py-1.5 text-xs ${lineError ? "text-[var(--danger)]" : "text-[var(--txt-faint)]"}`}>
-        {lineError || (state === "live" ? "Click the page to type, select or scroll. Shift + Tab returns to the toolbar." : "Live view of the agent browser.")}
+        {lineError || (picking ? "Click a part of the page to add it to your message. Escape stops." : state === "live" ? "Click the page to type, select or scroll. Shift + Tab returns to the toolbar." : "Live view of the agent browser.")}
       </p>
     </ResizablePane>
   );
