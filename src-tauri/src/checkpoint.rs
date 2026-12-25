@@ -848,6 +848,12 @@ fn clean(base: &Path, chats: &Path, limit: u64) {
             let _ = fs::remove_dir_all(entry.path());
             continue;
         }
+        for dir in fs::read_dir(entry.path()).into_iter().flatten().flatten().map(|e| e.path()) {
+            let old = dir.metadata().and_then(|m| m.modified()).is_ok_and(|t| millis(t) + 24 * 3600 * 1000 < time);
+            if old && !dir.join("point.json").exists() {
+                let _ = fs::remove_dir_all(dir);
+            }
+        }
         let mut turns = BTreeSet::new();
         for point in list.into_iter().rev() {
             if !point.files.is_empty() {
@@ -1332,8 +1338,13 @@ mod tests {
         lab.finish("removed", &old);
         let dir = lab.base.join("removed").join(&old);
         write(&dir, &Point { at: 5, ..read(&dir).unwrap() }).unwrap();
+        let (crashed, starting) = (lab.base.join("chat/crashed"), lab.base.join("chat/starting"));
+        put(crashed.join("index"), "x");
+        put(starting.join("index"), "x");
+        fs::File::open(&crashed).unwrap().set_modified(UNIX_EPOCH + Duration::from_secs(5)).unwrap();
         clean(&lab.base, &chats, STORE_LIMIT);
         assert_eq!(points(&lab.base, "chat").len(), KEEP_TURNS);
+        assert!(!crashed.exists() && starting.exists());
         assert!(!lab.base.join("removed").exists());
         clean(&lab.base, &chats, size(&lab.base) / 2);
         let left = points(&lab.base, "chat");
