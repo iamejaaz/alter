@@ -27,7 +27,7 @@ export default function UpdateButton({ onSettings }: { onSettings: () => void })
     void invoke<{ version: string; releases?: boolean; debPackage?: boolean }>("app_version_info").then(info => {
       if (gone || !info.releases) return;
       const check = () => void checkRelease(info.version, info.debPackage).then(found => {
-        if (!gone && found.ok && found.url) setRelease(found.text);
+        if (!gone && found.ok && found.url) setRelease(found.text.match(/\d+(\.\d+)+/)?.[0] ?? found.text);
       });
       check();
       timer = window.setInterval(check, 6 * 60 * 60 * 1000);
@@ -40,15 +40,22 @@ export default function UpdateButton({ onSettings }: { onSettings: () => void })
   }, []);
   if (!status.version && !release) return null;
   const waiting = status.phase === "ready";
+  const working = ["checking", "building", "downloading", "installing"].includes(status.phase ?? "");
+  const label = labels[status.phase ?? ""] ?? "Update";
   return (
     <button
       type="button"
-      disabled={["checking", "building", "downloading", "installing"].includes(status.phase ?? "")}
-      title={release || status.text || `Alter ${status.version} is available`}
-      onClick={() => release || waiting ? onSettings() : void invoke("update_now")}
-      className="h-7 shrink-0 rounded-full border border-[var(--bd)] px-3 text-xs font-medium text-[var(--txt)] transition-colors hover:bg-[var(--panel-2)] disabled:text-[var(--txt-dim)]"
+      aria-label={label}
+      aria-disabled={working}
+      onClick={() => {
+        if (working) return;
+        if (release || waiting) onSettings();
+        else void invoke("update_now");
+      }}
+      className="rail-action rail-update"
     >
-      {labels[status.phase ?? ""] ?? "Update"}
+      <svg viewBox="0 0 24 24" className={working ? "animate-pulse" : undefined}><path d="M12 4v11m-5-5 5 5 5-5M5 20h14" /></svg>
+      <span className="rail-hint" aria-hidden>{label}<span className="text-[var(--txt-dim)]">Alter {status.version || release}</span></span>
     </button>
   );
 }

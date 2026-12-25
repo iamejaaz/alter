@@ -225,7 +225,7 @@ pub fn before_exit(app: &AppHandle) -> bool {
 pub fn start(app: AppHandle) {
     ENABLED.store(load(&preference()), Ordering::SeqCst);
     tauri::async_runtime::spawn(async move {
-        let mut delay = Duration::from_secs(60);
+        let mut delay = Duration::from_secs(10);
         loop {
             tokio::select! {
                 _ = tokio::time::sleep(delay) => (),

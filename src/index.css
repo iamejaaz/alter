@@ -429,6 +429,14 @@ textarea.composer-text {
   color: var(--txt);
   background: var(--panel-2);
 }
+.rail-update, .rail-update:hover, .rail-update:focus-visible {
+  color: var(--bg);
+  background: var(--txt);
+}
+.rail-update[aria-disabled="true"] {
+  color: var(--txt);
+  background: var(--panel-2);
+}
 .chat-list svg, .chat-composer svg, .composer-controls svg, .alter-shell header svg {
   max-width: var(--action-icon);
   max-height: var(--action-icon);

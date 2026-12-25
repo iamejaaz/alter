@@ -386,7 +386,6 @@ import { useBranchPr, usePrMonitor } from "./components/PrChips";
 import ConfirmHost from "./components/ConfirmHost";
 import ProviderSwitch, { attachedText, localSession } from "./components/ProviderSwitch";
 import UsageDialog from "./components/UsageDialog";
-import UpdateButton from "./components/UpdateButton";
 
 function RunCheck({ convId, runId, phase }: { convId: string; runId: string; phase: string }) {
   const [report, setReport] = useState("");
@@ -4382,7 +4381,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             </button>
           )}
           <div className="flex-1" />
-          <UpdateButton onSettings={() => openSettings("general")} />
           {settings.agentBrowser !== false && (
             <button
               ref={browserToggle}
