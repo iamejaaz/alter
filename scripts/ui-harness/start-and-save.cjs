@@ -63,6 +63,8 @@ const chat = (id, title, messages, more = {}) => ({ id, title, messages, created
           const claude = settings.connections.find(c => c.baseUrl.startsWith("claude-code"));
           localStorage.setItem("alter.settings", JSON.stringify({ ...settings, activeConnectionId: claude.id, defaultConnectionId: claude.id, baseUrl: claude.baseUrl, model: claude.model }));
           localStorage.setItem("alter.folderBackfill", "1");
+          if (localStorage.getItem("test.scheduled")) localStorage.setItem("alter.scheduled", localStorage.getItem("test.scheduled"));
+          localStorage.removeItem("test.scheduled");
           window.turnEnd = new Promise(done => window.finishTurn = done);
           const CHATS =`).replace("log.push(cmd);", `
             log.push(cmd);
@@ -132,6 +134,12 @@ const chat = (id, title, messages, more = {}) => ({ id, title, messages, created
 
     put(base);
     disk.files.two = "{";
+    const page0 = await open();
+    await row(page0, "Export button").waitFor();
+    await page0.evaluate(() => localStorage.setItem("test.scheduled", JSON.stringify([
+      { id: "retry", convId: "two", text: "Go on", at: Date.now() + 3600000, resume: { connection: "conn-cc", model: "claude-code", userAt: 1, mode: "auto" } },
+    ])));
+    await page0.close();
     page = await open();
     await page.getByText("1 chat could not be opened.").waitFor();
     await shot(page, "one-unread");
@@ -146,6 +154,8 @@ const chat = (id, title, messages, more = {}) => ({ id, title, messages, created
     await page.waitForTimeout(1200);
     assert.deepEqual(disk.order, ["old", "last", "two", "three"]);
     assert.equal(disk.files.two, "{");
+    await page.waitForTimeout(6000);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("alter.scheduled")).some(x => x.id === "retry")), true);
     await page.close();
 
     put(base);

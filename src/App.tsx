@@ -3155,7 +3155,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const now = Date.now();
     if (recovering.length) return;
     const picked: Scheduled[] = [];
-    const stale = scheduled.filter(x => x.resume && (!validResume(x) || now - x.at > 24 * 60 * 60 * 1000));
+    const stale = scheduled.filter(x => x.resume && !storage.unreadChats().has(x.convId) && (!validResume(x) || now - x.at > 24 * 60 * 60 * 1000));
     for (const item of stale) setConvInfo(item.convId, now - item.at > 86400000
       ? "Automatic retry cancelled. More than a day has passed. Review the request before resending."
       : "Automatic retry cancelled because the chat changed. Review the request before resending.");
@@ -3430,7 +3430,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const kept = conversations.some((c) => [...c.messages, ...(c.queue ?? [])].some((m) => has(m.attachments))) ||
       has(editAt?.original.attachments) ||
       Object.values(draftsRef.current).some((d) => has(d.attachments) || has(d.editAt?.original.attachments));
-    if (!kept) void invoke("delete_attachments", { ids: [id] }).catch(() => {});
+    if (!kept && !storage.unreadChats().size) void invoke("delete_attachments", { ids: [id] }).catch(() => {});
   };
 
   const handlePaste = (e: React.ClipboardEvent) => {
@@ -3522,7 +3522,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       for (const file of draft.editAt?.original.attachments ?? []) retained.add(file.id);
     }
     const imageIds = conversations.filter((c) => c.id === id).flatMap(imagesIn).filter((key) => !retained.has(key));
-    if (imageIds.length) void invoke("delete_attachments", { ids: imageIds }).catch(() => {});
+    if (imageIds.length && !storage.unreadChats().size) void invoke("delete_attachments", { ids: imageIds }).catch(() => {});
     setStreamingIds((ids) => ids.filter((x) => x !== id));
     setScheduled((prev) => prev.filter((x) => x.convId !== id));
     setConversations((prev) => prev.filter((c) => c.id !== id));
