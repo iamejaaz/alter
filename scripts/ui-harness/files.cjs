@@ -27,6 +27,7 @@ const assert = require("node:assert/strict");
         const [a, b] = window.__HARNESS_CHATS__;
         a.folder = "/projects/atlas";
         delete b.folder;
+        window.__HARNESS_CHATS__[2].folder = "/projects/atlas";
         a.messages = [{ role: "user", content: "Where is the bug?" }, { role: "assistant", content: [
           "The redirect is lost in [login.py](src/login.py:40), and \`src/login.py:12-14\` builds the address.",
           "See [the config](file:///projects/atlas/config.json), [the lines](/projects/atlas/src/login.py#L20-L22), \`report.ts\` and \`frappe.get_doc\`.",
@@ -59,6 +60,7 @@ const assert = require("node:assert/strict");
           if (file.startsWith("/")) throw "This file is outside the project folder.";
           if (cmd === "project_file_save") {
             (window.saves ??= []).push(args);
+            if (window.slowSave) await new Promise(done => { window.finishSave = done; });
             if (window.disk[file] === undefined || hash(window.disk[file]) !== args.version) throw "changed";
             window.disk[file] = args.text;
           }
@@ -243,6 +245,55 @@ const assert = require("node:assert/strict");
     await button("Changes").click();
     await pick("Show whitespace changes");
     await changes("src/space.py").getByText("+1").waitFor();
+
+    await page.getByRole("link", { name: "the config" }).click();
+    await page.locator(".code-line:visible").getByText('"atlas"').waitFor();
+    await page.evaluate(() => { window.disk["src/login.py"] = Array.from({ length: 300 }, (_, i) => "row " + (i + 1)).join("\n"); });
+    await page.getByRole("link", { name: "login.py", exact: true }).click();
+    await visible(40);
+    const first = await line(38).boundingBox(), last = await line(42).boundingBox();
+    await page.mouse.move(first.x + 10, first.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(last.x + 10, last.y + 8, { steps: 4 });
+    await page.mouse.move(300, last.y + 8);
+    await page.mouse.up();
+    await page.getByRole("textbox", { name: "Comment on src/login.py:38-42" }).fill("Only for this chat");
+    await sidebar.locator("[data-chat], button").filter({ hasText: await page.evaluate(() => window.__HARNESS_CHATS__[2].title) }).first().click();
+    if (!await find.isVisible()) {
+      await button("Work").click();
+      await page.getByRole("button", { name: /^Project changes, files and terminal/ }).click();
+    }
+    await page.getByRole("group", { name: "Project views" }).waitFor();
+    assert.equal(await page.getByRole("form", { name: "Comment on code" }).count(), 0);
+    await sidebar.getByText("Fix the login redirect", { exact: true }).click();
+    assert.equal(await page.getByRole("textbox", { name: "Comment on src/login.py:38-42" }).inputValue(), "Only for this chat");
+    await button("Cancel").click();
+
+    await button("Edit this file").click();
+    await editor.waitFor();
+    await editor.evaluate(el => el.setSelectionRange(0, 0));
+    await page.keyboard.type("slow ");
+    await page.evaluate(() => { window.slowSave = true; });
+    await button("Save").click();
+    await page.getByRole("link", { name: "the config" }).click();
+    await page.locator(".code-line:visible").getByText('"atlas"').waitFor();
+    await page.evaluate(() => { window.slowSave = false; window.finishSave(); });
+    await page.waitForFunction(() => window.disk["src/login.py"].startsWith("slow row 1") && !localStorage.getItem("alter.fileEdits"));
+    assert.equal(await page.locator(".code-line:visible").getByText('"atlas"').count(), 1);
+
+    await page.evaluate(() => { window.disk["config.json"] = "a".repeat(900000); window.dispatchEvent(new Event("focus")); });
+    await page.locator(".code-line:visible").getByText(/98,000 more characters/).waitFor();
+    await page.locator(".code-line:visible").click({ position: { x: 10, y: 8 } });
+    await page.keyboard.type("Too long");
+    await page.keyboard.press("Enter");
+    await page.locator(".chat-composer").getByText("First 20,000 characters only").waitFor();
+    await page.evaluate(() => { window.diffs = Object.fromEntries(Array.from({ length: 450 }, (_, i) => ["src/f" + i + ".py", "@@ -1 +1 @@\n-a\n+b\n"])); });
+    await button("Changes").click();
+    await page.getByText("450 changed files").waitFor();
+    assert.equal(await page.locator("[data-changes]").count(), 200);
+    await button("Show 200 more files").click();
+    await button("Show 50 more files").click();
+    assert.equal(await page.locator("[data-changes]").count(), 450);
     assert.deepEqual(errors, []);
     console.log("Passed file links, search, line comments, editing, saving, conflicts and unsaved edits after a reload");
   } finally {
