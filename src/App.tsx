@@ -2,7 +2,7 @@ import { flushSync } from "react-dom";
 import Companion from "./components/Companion";
 import { reconcileReplay } from "./lib/reconcileReplay";
 import { helpUrl } from "./lib/release";
-import { hasWords, messageSnippet } from "./lib/chatSearch";
+import { findTerm, hasWords, messageSnippet } from "./lib/chatSearch";
 import { liveLabel, stepSummary } from "./lib/activity";
 import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeRound } from "./lib/agentBridge";
 import { baseName, chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
@@ -5715,7 +5715,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           findInside={(c, q) => {
             const hint = hasWords(c.title, q) ? "" : messageSnippet(c, q);
             return hint ? { id: `inside-${c.id}`, label: c.title, hint, section: "Messages", run: () => {
-              findSeed.current = q;
+              findSeed.current = findTerm(c, q);
               openChat(c.id);
               setFinding(true);
             } } : undefined;

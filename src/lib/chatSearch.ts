@@ -22,3 +22,11 @@ export function messageSnippet(c: Conversation, q: string): string {
   }
   return "";
 }
+
+export function findTerm(c: Conversation, q: string): string {
+  const lines = c.messages.flatMap(m => (m.content ?? "").split("\n").flatMap(content => {
+    const line = { ...m, content };
+    return m.role === "user" ? [visibleText(line), typedText(line)] : [visibleText(line)];
+  })).map(text => text.toLowerCase());
+  return [q, ...q.split(/\s+/)].find(term => lines.some(line => line.includes(term))) ?? q;
+}
