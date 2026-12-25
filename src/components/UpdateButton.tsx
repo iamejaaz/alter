@@ -5,7 +5,7 @@ import { checkRelease } from "../lib/release";
 
 type Status = { phase?: string; text: string; version?: string };
 
-const labels: Record<string, string> = { checking: "Checking…", building: "Building…", downloading: "Downloading…", installing: "Installing…", ready: "Update waiting" };
+const labels: Record<string, string> = { checking: "Checking…", building: "Building…", downloading: "Downloading…", installing: "Installing…", ready: "Update waiting", error: "Update failed" };
 
 export default function UpdateButton({ onSettings }: { onSettings: () => void }) {
   const [status, setStatus] = useState<Status>({ text: "" });
@@ -39,7 +39,6 @@ export default function UpdateButton({ onSettings }: { onSettings: () => void })
     };
   }, []);
   if (!status.version && !release) return null;
-  const waiting = status.phase === "ready";
   const working = ["checking", "building", "downloading", "installing"].includes(status.phase ?? "");
   const label = labels[status.phase ?? ""] ?? "Update";
   return (
@@ -49,7 +48,7 @@ export default function UpdateButton({ onSettings }: { onSettings: () => void })
       aria-disabled={working}
       onClick={() => {
         if (working) return;
-        if (release || waiting) onSettings();
+        if (release || ["ready", "error"].includes(status.phase ?? "")) onSettings();
         else void invoke("update_now");
       }}
       className="rail-action rail-update"
