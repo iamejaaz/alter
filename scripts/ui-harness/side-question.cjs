@@ -208,6 +208,18 @@ const codex = (id, text) => [
     assert.deepEqual([(await saved(stopped)).archived, (await saved(stopped)).unread], [true, false]);
     assert.ok((await calls("claude_close")).some(c => c.convId === stopped));
 
+    await button("Attach or schedule").click();
+    await button("Attach a folder").click();
+    await text("Old site").waitFor();
+    const asked = (await calls("claude_code")).length;
+    await box.fill("/btw What is in it?");
+    await box.press("Enter");
+    await page.getByText(/^A side question cannot open an attached file or folder/).waitFor();
+    assert.equal(await box.inputValue(), "/btw What is in it?");
+    assert.equal((await calls("claude_code")).length, asked);
+    await button("Remove Old site").click();
+    await box.fill("");
+
     await open("Codex notes");
     await ask("codex_chat", "Read the notes", codex("thread-1", "Read them."));
     await text("Read them.").waitFor();

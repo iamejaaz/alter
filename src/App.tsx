@@ -1855,9 +1855,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return sendToPeer(activeId, paired, text, atts);
     }
 
+    const btw = opts?.text === undefined && /^\/btw(\s|$)/i.test(typed);
     if (opts?.text === undefined && atts.some(a => a.kind === "file") &&
-        (settings.mode === "chat" || /generativelanguage\.googleapis\.com/i.test(settings.baseUrl))) {
-      const problem = settings.mode === "chat"
+        (btw || side || settings.mode === "chat" || /generativelanguage\.googleapis\.com/i.test(settings.baseUrl))) {
+      const problem = btw || side ? "A side question cannot open an attached file or folder. Remove it, or ask in the main chat."
+        : settings.mode === "chat"
         ? "Chat only cannot open an attached file or folder. Choose Auto or Ask first, or remove it."
         : "This model cannot open an attached file or folder. Choose another model, or remove it.";
       return activeId ? setConvError(activeId, problem) : setError(problem);
@@ -1898,10 +1900,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       });
     }
 
-    if (opts?.text === undefined && /^\/btw(\s|$)/i.test(typed)) {
+    if (btw) {
       const question = typed.slice(4).trim();
       if (!active?.messages.length || active.peer) return setError("Use /btw inside a chat that has messages.");
       if (!question) return setError("Write your question after /btw.");
+      if (active.connectionId && !settings.connections?.some((conn) => conn.id === active.connectionId))
+        return setConvError(active.id, "This chat’s connection was removed. Choose another connection in the composer.");
       clearDraft();
       const { seed, messages } = sideOf(convsRef.current.find(c => c.id === active.id) ?? active);
       return send({ text: SIDE_NOTE + question, display: question, quote: q ?? undefined, attachments: atts, forceNew: true,
