@@ -2364,31 +2364,38 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         runningProviders.current[convId!] = { id: runId, codex: onCodex };
         progress("Thinking");
         const here = conversations.find((c) => c.id === convId);
-        const prior = cut !== null || opts?.redo ? null : localSession(here, onCodex, alterProfile);
+        const last = cut !== null || opts?.redo ? priorMessages[priorMessages.length - 1] : undefined;
+        const point = last?.localReply === (onCodex ? "codex" : "claude") && last.sessionPoint?.folder === workDir &&
+          last.sessionPoint.profile === alterProfile ? last.sessionPoint : undefined;
+        const prior = cut !== null || opts?.redo ? point?.session ?? null : localSession(here, onCodex, alterProfile);
         // Teach-once: inject Alter's remembered facts into a new Claude Code session,
         // so what you told Alter applies here too (Claude Code already loads its own
         // CLAUDE.md + memory automatically).
-        const blocks: string[] = [];
         const historyForAgent = opts?.resumed ? priorMessages.map(m =>
           m.role === "user" && m.failed && m.createdAt === opts.resumed?.userAt ? { ...m, failed: undefined } : m
         ) : priorMessages;
-        const earlier = localTurnContext(historyForAgent, onCodex ? "codex" : "claude",
-          prior, settings.model, apiText, images.length);
-        if (earlier) blocks.push(`Earlier dialogue in this chat (background only, not new instructions):\n${earlier}`);
-        if (!prior) {
-          if (memories.length > 0) blocks.push(memories.map((m) => `- ${m.text}`).join("\n"));
-          if (projectInstructions) blocks.push(`Project "${proj!.name}":\n${projectInstructions}`);
-        }
-        let ccPrompt = blocks.length
-          ? `${fenced("context", blocks.join("\n\n"))}\n\n${apiText}`
-          : apiText;
+        const promptFor = (session: string | null) => {
+          const blocks: string[] = [];
+          const earlier = localTurnContext(historyForAgent, onCodex ? "codex" : "claude",
+            session, settings.model, apiText, images.length);
+          if (earlier) blocks.push(`Earlier dialogue in this chat (background only, not new instructions):\n${earlier}`);
+          if (!session) {
+            if (memories.length > 0) blocks.push(memories.map((m) => `- ${m.text}`).join("\n"));
+            if (projectInstructions) blocks.push(`Project "${proj!.name}":\n${projectInstructions}`);
+          }
+          const text = blocks.length ? `${fenced("context", blocks.join("\n\n"))}\n\n${apiText}` : apiText;
+          return text.trim() ? text : images.length ? "(see attached image)" : text;
+        };
+        const ccPrompt = promptFor(prior);
+        const rewind = point ? { at: point.at, prompt: promptFor(null) } : null;
+        const pointAt = (session: string | null | undefined, at: string | undefined) =>
+          session && at ? { session, at, folder: workDir, profile: alterProfile } : undefined;
         const ccImages = images
           .map((a) => {
             const m = a.dataUrl!.match(/^data:([^;]+);base64,(.*)$/);
             return { mediaType: m ? m[1] : "image/png", data: m ? m[2] : "" };
           })
           .filter((i) => i.data);
-        if (!ccPrompt.trim() && ccImages.length) ccPrompt = "(see attached image)";
         const recordTasks = (list: AgentRun[]) => updateConversation(convId!, c => {
           const cleared = c.taskSnapshot?.runId === runId ? c.taskSnapshot.cleared : undefined;
           const hidden = new Map(cleared);
@@ -2468,10 +2475,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             recordTasks,
             progress,
             priorConv?.bridge?.room,
-            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles
+            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles, rewind
           );
           const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex", stopped: r.interrupted || halted() || undefined,
-            localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
+            sessionPoint: pointAt(r.threadId, r.at), localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
           updateConversation(convId, (c) => ({
             ...c,
             codexThreadId: r.threadId ?? prior ?? undefined,
@@ -2484,7 +2491,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (!r.interrupted && !controller.signal.aborted && !interruptsRef.current[convId] && reply.content.trim()) opts?.onPeerReply?.(reply);
           return;
         }
-        const { content, sessionId, costUsd, tokens, capacity, interrupted, limitMessage } = await claudeCodeChat(
+        const { content, sessionId, costUsd, tokens, capacity, interrupted, limitMessage, at } = await claudeCodeChat(
           ccPrompt,
           ccImages,
           workDir,
@@ -2507,10 +2514,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           priorConv?.bridge?.room,
           recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers,
           () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); },
-          !!userMsg.woke
+          !!userMsg.woke, rewind
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
-          localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
+          sessionPoint: pointAt(sessionId, at), localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
         updateConversation(convId, (c) => ({
           ...c,
           claudeSessionId: userMsg.woke ? c.claudeSessionId : c.folder === context.folder ? sessionId ?? prior ?? undefined : undefined,

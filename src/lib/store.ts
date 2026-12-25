@@ -22,6 +22,7 @@ export interface Message {
   localStepId?: string;
   createdAt?: number;
   localReply?: "codex" | "claude";
+  sessionPoint?: { session: string; at: string; folder: string | null; profile: boolean };
   localUsage?: { session: string; model: string; used: number; capacity: number };
   role: "user" | "assistant" | "system" | "tool";
   content: string;

@@ -25,7 +25,7 @@ const path = require("node:path");
           window.__HARNESS_LS__["alter.settings"] = JSON.stringify({ ...settings, theme: ${JSON.stringify(colorScheme)} });
           chat.folder = "/projects/atlas";
           chat.messages = [
-            { role: "user", content: "Add a channel column to the report" }, { role: "assistant", content: "Added it." },
+            { role: "user", content: "Add a channel column to the report" }, { role: "assistant", content: "Added it.", localReply: "claude", sessionPoint: { session: "old-session", at: "point-1", folder: chat.folder, profile: false } },
             { role: "user", content: "Now group the totals by channel", undo: "two" }, { role: "assistant", content: "The totals are grouped." },
             { role: "user", content: "Rename the helper", undo: "three" }, { role: "assistant", content: "Renamed." },
           ];
@@ -41,11 +41,14 @@ const path = require("node:path");
             ], { skipped: 1 }),
           ];
           const line = event => [1, JSON.stringify(event)];
-          window.__HARNESS_REPLAY__ = { claude_code: Array.from({ length: 4 }, () => [line({ type: "result", session_id: "s", result: "Done." })]) };
+          window.__HARNESS_REPLAY__ = { claude_code: Array.from({ length: 4 }, (_, i) => [
+            line({ type: "assistant", uuid: "reply-" + i, session_id: "s", message: { content: [{ type: "text", text: "Done." }] } }),
+            line({ type: "result", session_id: "s", result: "Done." }),
+          ]) };
           const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
           if (cmd === "save_conversations") for (const [id, data] of args.changed) if (id === window.chatId) sessionStorage.saved = data;
-          if (cmd === "claude_code") window.calls.push([cmd, args.prompt]);
+          if (cmd === "claude_code") window.calls.push([cmd, args.prompt, args.sessionId, args.rewind]);
           if (cmd === "worktree_branch") { if (${JSON.stringify(scenario)} === "plain") throw "fatal: not a git repository"; return "main"; }
           if (/^checkpoint_/.test(cmd) && cmd !== "checkpoint_list") window.calls.push([cmd, args]);
           if (cmd === "checkpoint_list") return args.chat === window.chatId ? window.turns : [];
@@ -137,11 +140,21 @@ const path = require("node:path");
       const chat = await saved();
       assert.deepEqual(chat.messages.map(m => m.content), ["Add a channel column to the report", "Added it.", "Group the totals by region", "Done."]);
       assert.equal(chat.messages[2].undo, "two");
+      const [, prompt, session, rewind] = await page.evaluate(() => window.calls.find(c => c[0] === "claude_code"));
+      assert.equal(session, "old-session");
+      assert.equal(rewind.at, "point-1");
+      assert(!prompt.includes("Added it."));
+      assert(rewind.prompt.includes("Added it.") && rewind.prompt.includes("Group the totals by region"));
+      assert(!rewind.prompt.includes("Rename the helper"));
+      assert.deepEqual(chat.messages[3].sessionPoint, { session: "s", at: "reply-0", folder: "/projects/atlas", profile: false });
+      assert.equal(chat.claudeSessionId, "s");
       await box.fill("Another step");
       await box.press("Enter");
       await page.waitForFunction(() => window.calls.filter(c => c[0] === "checkpoint_finish").length === 2);
       assert.equal((await calls("checkpoint_start"))[1].title, "Another step");
       assert.equal((await calls("checkpoint_rewind")).length, 1);
+      const second = await page.evaluate(() => window.calls.filter(c => c[0] === "claude_code")[1]);
+      assert.deepEqual(second.slice(2), ["s", null]);
       await context.close();
       console.log("editing a message with its files passed");
     }

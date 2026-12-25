@@ -115,7 +115,7 @@ Run `node scripts/ui-harness/reconnect.cjs` to test a reload with a pending foll
 
 Run `node scripts/ui-harness/idle-turn.cjs` with Playwright WebKit to check a turn that Claude starts by itself: an approval, a follow-up, a reload, a closed chat and a message sent at the same moment.
 
-Run `node scripts/ui-harness/undo.cjs` with Playwright WebKit to check undo of a turn, putting files back while editing a message, and folders without undo.
+Run `node scripts/ui-harness/undo.cjs` with Playwright WebKit to check undo of a turn, putting files back while editing a message, continuing the agent session from before that message, and folders without undo.
 
 Run `node scripts/ui-harness/api-chat.cjs` with Playwright Chromium to check API chats: a mode switch during a turn, routines with nobody there, project rules, Plan mode, web reads together, Stop and a restart. Add a scenario name to run only that one.
 

@@ -50,6 +50,8 @@ Hover over a sent message or use Tab to reach the pencil button. Choose **Edit m
 
 When files changed since that message, tick **Also put back … files changed since then** to return them to how they were before it. The box starts empty and lists the files first. Files that you or another chat changed too stay as they are. See [Review and undo a turn](#review-and-undo-a-turn) for what is covered. If the files cannot be put back, Alter does not send the message.
 
+After an edit or a retry, Claude Code and Codex continue from their own session as it was before that message, with the files they read and the results they saw. When that point is no longer there, for example because the session was compacted since, or the last turn before it was stopped, Alter starts a new session with the saved conversation.
+
 Hover over the last answer and choose **Retry answer** to ask the same question again. The new answer replaces the old one. If the retry fails or you stop it before it writes any text or reads a follow-up, the old answer comes back, also when Alter was quit in between. Files the old answer changed stay changed. To put them back, edit your message instead, or use **Work → Undo**.
 
 ## Navigate chats
