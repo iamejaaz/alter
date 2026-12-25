@@ -3181,7 +3181,7 @@ mod local_turn_tests {
     #[tokio::test]
     async fn stopping_an_agent_stops_commands_in_their_own_session() {
         let mut command = std::process::Command::new("sh");
-        command.args(["-c", "perl -MPOSIX -e 'POSIX::setsid(); exec q(sleep), q(61)' & sleep 0.2; echo $!; wait"]);
+        command.args(["-c", "perl -MPOSIX -e 'POSIX::setsid(); $| = 1; print qq($$\\n); exec q(sleep), q(61)' & wait"]);
         let mut child = tokio::process::Command::from(own_group(command)).stdout(std::process::Stdio::piped()).spawn().unwrap();
         let mut line = String::new();
         tokio::io::AsyncBufReadExt::read_line(&mut tokio::io::BufReader::new(child.stdout.take().unwrap()), &mut line).await.unwrap();
