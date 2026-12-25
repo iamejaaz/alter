@@ -50,9 +50,9 @@ export default function ImportChats({ settings, chats, onImport, onClose }: {
     for (const session of sessions!.filter((s) => picked.has(sessionKey(s)))) {
       try { done.push(await importSession(session, settings)); }
       catch (e) { failed.push(sessionKey(session)); reason = String(e); }
+      if (!open.current) return;
     }
     if (done.length) onImport(done);
-    if (!open.current) return;
     if (!failed.length) return dialog.current?.close();
     setBusy(false);
     setPicked(new Set(failed));
