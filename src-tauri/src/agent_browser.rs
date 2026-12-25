@@ -437,11 +437,11 @@ fn launch(exe: &std::path::Path, profile: &std::path::Path, front: bool, sandbox
     let link = Link::new(input, output);
     let pid = child.id();
     crate::children::track(pid);
-    let gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let (left, ended) = (gone.clone(), link.clone());
+    let (left, gone) = std::sync::mpsc::channel();
+    let ended = link.clone();
     std::thread::spawn(move || {
         let _ = child.wait();
-        left.store(true, Ordering::SeqCst);
+        let _ = left.send(());
         ended.close();
         let mut owned = owned();
         if owned.as_ref().is_some_and(|o| o.pid == pid) {
@@ -455,7 +455,7 @@ fn launch(exe: &std::path::Path, profile: &std::path::Path, front: bool, sandbox
         *owned() = Some(Owned { pid, headless: !front, profile: profile.into(), link });
         return Ok(Launch::Ready);
     }
-    let failed = if gone.load(Ordering::SeqCst) { Launch::Exited } else { Launch::NoAnswer };
+    let failed = if gone.recv_timeout(Duration::from_secs(2)).is_ok() { Launch::Exited } else { Launch::NoAnswer };
     crate::children::stop(pid);
     Ok(failed)
 }
