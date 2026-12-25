@@ -169,6 +169,7 @@ const shots = process.env.ALTER_APPS_SHOTS;
       await ui.see("Connected");
       await ui.shot(`${engine.name()}-9-agents-mixed`);
       assert.equal((await ui.connectors()).length, 1);
+      await ui.see("Not connected", 9);
       await ui.button("Disconnect, Linear").click();
       assert.match(await ui.page.getByRole("alertdialog").innerText(), /also remove Codex in the settings of Linear/);
       await ui.shot(`${engine.name()}-10-disconnect-codex`);
