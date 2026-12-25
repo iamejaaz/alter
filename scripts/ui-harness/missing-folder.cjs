@@ -69,12 +69,13 @@ const providers = {
       assert.equal(await box.inputValue(), "Fix the tests");
       if (shots) for (const theme of ["dark", "light"]) {
         await page.evaluate(t => document.documentElement.setAttribute("data-theme", t), theme);
+        await page.waitForTimeout(400);
         await page.screenshot({ path: `${shots}/folder-gone-${name}-${theme}.png` });
       }
 
       await page.getByRole("button", { name: "Choose folder" }).click();
       await page.getByText("1 other chat uses the missing folder", { exact: false }).waitFor();
-      if (shots) await page.screenshot({ path: `${shots}/folder-other-chats-${name}.png` });
+      if (shots) await page.waitForTimeout(400), await page.screenshot({ path: `${shots}/folder-other-chats-${name}.png` });
       await page.getByRole("button", { name: name === "codex" ? "Cancel" : "Use for all" }).click();
       await notice.waitFor({ state: "hidden" });
       await page.getByText("Weekly report draft", { exact: true }).first().click();
