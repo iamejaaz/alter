@@ -292,6 +292,7 @@ import {
   splitFacts,
   withQuote,
   clipResults,
+  wholeLines,
   searchChat,
   clipText,
   estimateTokens,
@@ -2554,18 +2555,20 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           sent = textSize(request);
           const write = async (tools: boolean) => {
             let text = "";
+            let cut = false;
             try {
               for (let part = 0; part < 4; part++) {
                 const r = await streamChat(activeSettings, text ? [...request, { role: "assistant", content: text }, { role: "user", content: CONTINUE_PROMPT }] : request, () => {}, streamController.signal, tools, convId);
                 if (r.toolCalls.length) return "";
                 text += r.content;
-                if (r.finishReason !== "length" || !r.content) break;
+                cut = r.finishReason === "length";
+                if (!cut || !r.content) break;
               }
             } catch (e) {
               const message = e instanceof Error ? e.message : String(e);
               if (streamController.signal.aborted || (tooLong.test(message) ? shrinks < 3 : attempt < Math.min(5, triesFor(message) - 1) && isRetryable(message))) throw e;
             }
-            return text.trim();
+            return wholeLines(text, cut);
           };
           const written = await write(useTools) || useTools && await write(false);
           const conv = convsRef.current.find(c => c.id === convId)!;
@@ -3692,6 +3695,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const request: Message[] = [...shorten(buildHistory(conv.messages, tools), 2.8 * (contextWindowFor(chat.model, false) ?? 128_000)),
         { role: "user", content: SUMMARY_PROMPT + " Do not call tools." }];
       let text = "";
+      let cut = false;
       try {
         for (let part = 0; request.length > 1 && part < 4; part++) {
           const r = await streamChat(chat, text ? [...request, { role: "assistant", content: text }, { role: "user", content: CONTINUE_PROMPT }] : request, () => {}, new AbortController().signal, tools, `${conv.id}-summary`);
@@ -3700,12 +3704,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             continue;
           }
           text += r.content;
-          if (r.finishReason !== "length" || !r.content) break;
+          cut = r.finishReason === "length";
+          if (!cut || !r.content) break;
         }
       } catch (e) {
         if (tooLong.test(String(e))) factsRoom = textSize(request) / 8;
       }
-      if (text.trim()) return { text: text.trim(), factsRoom };
+      text = wholeLines(text, cut);
+      if (text) return { text, factsRoom };
     }
     const transcript = transcriptOf(withoutTaskState(conv.messages), isCodexUrl(conn.baseUrl) ? 16000 : 60000, true);
     if (!transcript.trim()) throw new Error("Nothing to compact yet.");
