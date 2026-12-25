@@ -379,8 +379,15 @@ pub fn touch() {
 }
 
 pub fn ensure<R: tauri::Runtime>(app: &tauri::AppHandle<R>, front: bool) -> Result<(), String> {
+    ensure_while(app, front, || true)
+}
+
+fn ensure_while<R: tauri::Runtime>(app: &tauri::AppHandle<R>, front: bool, wanted: impl Fn() -> bool) -> Result<(), String> {
     static START: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _lock = START.lock().unwrap_or_else(|err| err.into_inner());
+    if !wanted() {
+        return Ok(());
+    }
     touch();
     if is_up() {
         if !front {
@@ -591,7 +598,10 @@ pub async fn prepare<R: tauri::Runtime>(app: &tauri::AppHandle<R>, mcp: &mut Opt
         return Ok(());
     }
     let app = app.clone();
-    let started = tauri::async_runtime::spawn_blocking(move || ensure(&app, false)).await.map_err(|err| err.to_string()).and_then(|r| r);
+    let waiting = Arc::new(());
+    let turn = Arc::downgrade(&waiting);
+    let started = tauri::async_runtime::spawn_blocking(move || ensure_while(&app, false, || turn.strong_count() > 0)).await.map_err(|err| err.to_string()).and_then(|r| r);
+    drop(waiting);
     if started.is_err() {
         if let Some(servers) = mcp.as_mut().and_then(|m| m.as_object_mut()) {
             servers.remove("browser");
