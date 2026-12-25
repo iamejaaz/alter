@@ -28,7 +28,8 @@ const bash = (id, command) => [
       const response = await route.fetch();
       const body = (await response.text()).replace("const CHATS =", `
         const chat = window.__HARNESS_CHATS__[1];
-        if (sessionStorage.saved) Object.assign(chat, JSON.parse(sessionStorage.saved));
+        if (sessionStorage.saved) Object.assign(chat, JSON.parse(sessionStorage.saved), JSON.parse(sessionStorage.changed || "{}"));
+        sessionStorage.removeItem("changed");
         window.chatId = chat.id;
         window.calls = [];
         window.notices = [];
@@ -128,6 +129,32 @@ const bash = (id, command) => [
     await page.waitForFunction(() => window.notices.some(body => /^Finished/.test(body)));
     console.log("reload during a turn in a closed chat passed");
 
+    const chosen = await saved();
+    for (const [connectionId, model] of [["conn-cc", "opus"], ["conn-api", "example-model"]]) {
+      const start = (await saved()).messages.length;
+      await page.evaluate(() => { sessionStorage.runs = "[]"; });
+      await page.reload();
+      await page.evaluate(() => window.wake());
+      await called("claude_wake");
+      await emit(say("Late"));
+      await page.waitForFunction(() => JSON.parse(sessionStorage.saved).activeRun);
+      await page.evaluate(fields => {
+        const c = JSON.parse(sessionStorage.saved);
+        sessionStorage.changed = JSON.stringify(fields);
+        sessionStorage.runs = JSON.stringify([{ convId: c.id, runId: c.activeRun.id, provider: "claude", status: "running", canAttach: true, alterProfile: false, startedAt: Date.now() - 60000 }]);
+      }, { connectionId, model });
+      await page.reload();
+      await called("reattach_local_run");
+      await emit("alter_replay:" + JSON.stringify([JSON.stringify(say("Late"))]), say(" news."), { type: "result", result: "Late news." });
+      await finish();
+      await idle();
+      const late = await saved();
+      assert.deepEqual(late.messages.slice(start).map(m => m.content), ["Claude continued this chat by itself.", "Late news."]);
+      assert.deepEqual([late.connectionId, late.model], [connectionId, model]);
+    }
+    await page.evaluate(({ connectionId, model }) => { sessionStorage.changed = JSON.stringify({ connectionId, model: model ?? null }); }, chosen);
+    console.log("reload after the chat's model or connection was changed passed");
+
     await page.evaluate(() => { sessionStorage.runs = "[]"; sessionStorage.woken = JSON.stringify([{ convId: window.chatId, model: "claude-code", effort: "", permissionMode: "chat", alterProfile: false, apiKey: false }]); });
     await page.reload();
     await called("claude_wake");
@@ -141,7 +168,7 @@ const bash = (id, command) => [
     await idle();
     assert((await saved()).messages.length < before);
     assert(!(await saved()).messages.at(-1).woke);
-    assert.equal((await saved()).messages.at(-1).content, "A half and the rest.");
+    assert.equal((await saved()).messages.at(-1).content, "Late news.");
     console.log("woken before the window loaded, chat mode and an empty turn passed");
 
     await open();

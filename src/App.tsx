@@ -1080,12 +1080,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const saved = c.activeRun;
         const run = runs?.find(r => r.convId === id);
         const selected = settingsFor(id);
-        const conn = selected.connections?.find(x => x.id === c.connectionId);
+        const woke = saved && c.messages[saved.start]?.woke;
+        const conn = selected.connections?.find(x => x.id === (woke ? saved.connection : c.connectionId));
         const http = !!conn && !isLocalAgentUrl(conn.baseUrl);
         const original = saved && (http ? c.messages.filter(m => m.role === "user").pop() : c.messages[saved.start]);
         const mode = selected.mode ?? "auto";
         const compatible = saved && conn && original?.role === "user" &&
-          saved.connection === conn.id && saved.model === selected.model && saved.folder === c.folder &&
+          saved.connection === conn.id && (woke || saved.model === selected.model) && saved.folder === c.folder &&
           (run?.canAttach || mode === saved.mode || (http && [mode, saved.mode].every(m => m === "auto" || m === "ask"))) &&
           (!run || (!http && run.runId === saved.id && run.provider === (isCodexUrl(conn.baseUrl) ? "codex" : "claude") &&
             !!run.alterProfile === !!conn.alterProfile));
@@ -1798,11 +1799,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }) => {
     const routine = opts?.routineId ? routines.find((r) => r.id === opts.routineId) : undefined;
     const selected = settingsFor(opts?.targetConvId ?? opts?.parentId ?? (opts?.forceNew ? undefined : activeId ?? undefined));
-    const originalMode = opts?.reattach && convsRef.current.find(c => c.id === opts.targetConvId)?.activeRun?.mode;
+    const attached = opts?.reattach && convsRef.current.find(c => c.id === opts.targetConvId);
+    const originalMode = attached && attached.activeRun?.mode;
+    const wokeRun = attached && attached.activeRun && attached.messages[attached.activeRun.start]?.woke ? attached.activeRun : undefined;
     const current = originalMode ? { ...selected, mode: originalMode } : opts?.onPeerReply ? { ...selected, mode: "chat" as const }
       : routine ? { ...selected, mode: routine.mode ?? "ask" as const }
       : opts?.mode && (selected.mode ?? "auto") === "auto" ? { ...selected, mode: opts.mode } : selected;
-    const saved = current.connections?.find((c) => c.id === routine?.connectionId);
+    const saved = current.connections?.find((c) => c.id === (wokeRun?.connection ?? routine?.connectionId));
     const woken = opts?.woken;
     const wokenConn = woken && [current.connections?.find(c => c.id === current.activeConnectionId), ...(current.connections ?? [])].find(c =>
       c && isClaudeCodeUrl(c.baseUrl) && !!c.apiKey === woken.apiKey && (!!c.alterProfile && !c.apiKey) === woken.alterProfile);
@@ -1814,7 +1817,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const settings: Settings = woken && wokenConn
       ? { ...current, activeConnectionId: wokenConn.id, baseUrl: wokenConn.baseUrl, apiKey: wokenConn.apiKey, model: woken.model, effort: (woken.effort || undefined) as Settings["effort"], mode: wokenModes[woken.permissionMode] }
       : saved
-      ? { ...current, activeConnectionId: saved.id, baseUrl: saved.baseUrl, apiKey: saved.apiKey, model: routine?.model || saved.model }
+      ? { ...current, activeConnectionId: saved.id, baseUrl: saved.baseUrl, apiKey: saved.apiKey, model: wokeRun?.model || routine?.model || saved.model }
       : current;
     if (opts?.reattach && !isLocalAgentUrl(settings.baseUrl)) return;
     if (opts?.text === undefined && (readingFiles || checkingSchedule.current.has(draftKey))) return;
@@ -1992,7 +1995,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return;
     }
     const destination = conversations.find((c) => c.id === targetId);
-    if (!woken && destination?.connectionId && !settings.connections?.some((conn) => conn.id === destination.connectionId)) {
+    if (!woken && !wokeRun && destination?.connectionId && !settings.connections?.some((conn) => conn.id === destination.connectionId)) {
       setConvError(destination.id, "This chat’s connection was removed. Choose another connection in the composer.");
       if (opts?.targetConvId && !opts.onPeerReply) updateConversation(destination.id, (c) => ({ ...c, queue: [...(c.queue ?? []), { ...queued, attachments: atts, mode: opts.mode }] }));
       return;
