@@ -6226,7 +6226,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       }} />}
       <LinkPreview />
       <LinkDraftDialog mode={modeLabels[settings.mode ?? "auto"]} onUse={takeLinkDraft} onOpen={() => setShowPalette(false)} />
-      {repoDialog && <NewRepoDialog clone={repoDialog === "clone"} near={cwd ?? undefined} onReady={openRepo} onClose={() => setRepoDialog(null)} />}
+      {repoDialog && <NewRepoDialog clone={repoDialog === "clone"} near={active?.worktree?.source ?? cwd ?? undefined} onReady={openRepo} onClose={() => setRepoDialog(null)} />}
       {worktreeFor && <WorktreeDialog key={worktreeFor} cwd={worktreeFor} setup={worktreeProject?.setup?.trim()} onCreate={newWorktreeChat} onClose={() => setWorktreeFor(null)} />}
       <ConfirmHost />
 
