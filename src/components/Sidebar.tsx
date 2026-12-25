@@ -4,6 +4,7 @@ import { projectLabel, sidebarProject } from "../lib/chatProject";
 import { confirmDialog } from "../lib/confirm";
 import type { ToolAsk } from "../lib/api";
 import { useSideWidth } from "../lib/useSideWidth";
+import ChatSelection, { useChatSelection } from "./ChatSelection";
 import SelectField from "./SelectField";
 import { IconBellOff, IconCheck, IconChevronRight, IconClock, IconFolder, IconFolderOpen, IconPlus } from "./Icons";
 
@@ -23,14 +24,15 @@ interface Props {
   onMoveToProject: (id: string, projectId: string | null) => void;
   onSelect: (id: string) => void;
   onNewIn?: (projectId: string | null, folder?: string) => void;
-  onDelete: (id: string) => void;
-  onArchive: (id: string, on: boolean) => Promise<boolean>;
+  onDelete: (ids: string[]) => void;
+  onArchive: (ids: string[], on: boolean) => Promise<boolean>;
   renaming?: { id: string };
   onRename: (id: string, title: string) => void;
-  onSnooze: (id: string, until?: number) => void;
+  onSnooze: (ids: string[], until?: number) => void;
   onTogglePin: (id: string) => void;
   onToggleMute: (id: string) => void;
   onOpenRuns: (routineId: string) => void;
+  notice?: React.ReactNode;
 }
 
 const since = (ms: number) => {
@@ -103,6 +105,7 @@ export default function Sidebar({
   onTogglePin,
   onToggleMute,
   onOpenRuns,
+  notice,
 }: Props) {
   const { width: listWidth, separator } = useSideWidth("alter.sidebarWidth", 272, 220, 440, "left");
   const navRef = useRef<HTMLElement>(null);
@@ -260,6 +263,21 @@ export default function Sidebar({
       return next;
     });
   const needsInput = (c: Conversation) => !!asks[c.id]?.length;
+  const selection = useChatSelection(sections.flatMap((s) => isFolded(s.key) ? [] : s.items.map((c) => c.id)), activeId, navRef);
+  useEffect(() => { if (hidden) selection.clear(); }, [hidden]);
+  const selected = conversations.filter((c) => selection.ids.includes(c.id));
+  const allArchived = selected.every((c) => c.archived);
+  const archiveSelected = async () => {
+    if (await onArchive(selection.ids, !allArchived)) selection.clear();
+  };
+  const deleteSelected = async () => {
+    const working = selected.filter((c) => streamingIds.includes(c.id)).length;
+    const title = selected.length === 1 ? `"${selected[0].title}"` : `${selected.length} chats`;
+    const stops = !working ? "" : selected.length === 1 ? " It is still working and will be stopped." : ` ${working} ${working === 1 ? "is" : "are"} still working and will be stopped.`;
+    if (!(await confirmDialog(`Delete ${title}?${stops} This can't be undone.`, { destructive: true, confirmLabel: "Delete" }))) return;
+    selection.clear();
+    onDelete(selected.map((c) => c.id));
+  };
   const renderSection = (s: Section) => {
     const folded = isFolded(s.key);
     const isProject = s.folder !== undefined;
@@ -330,6 +348,7 @@ export default function Sidebar({
   const renderChat = (c: Conversation, nested: boolean) => {
     const dim = c.id === activeId ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]";
     const twoLines = editingId !== c.id && (!!c.snoozedUntil || needsInput(c) || (streamingIds.includes(c.id) && !!jobs[c.id]));
+    const bulk = selection.ids.length > 1 && selection.has(c.id);
     const onTitle = twoLines ? "self-start mt-[0.6875em] -translate-y-1/2" : "";
     return (
     <div
@@ -337,11 +356,12 @@ export default function Sidebar({
       onContextMenu={(e) => {
         if (editingId === c.id) return;
         e.preventDefault();
+        if (!selection.has(c.id)) selection.clear();
         if (menu) setMenu(null);
         else openMenu(c.id, e.currentTarget.querySelector<HTMLButtonElement>("[data-more]")!);
       }}
       className={`chat-row group relative flex items-center rounded-lg pr-1 ${nested ? "nested" : ""} py-0.5 cursor-pointer transition-colors ${
-        c.id === activeId
+        c.id === activeId || selection.has(c.id)
           ? "bg-[var(--selected-row)] text-[var(--txt)]"
           : "text-[var(--chat-title)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
       }`}
@@ -374,8 +394,8 @@ export default function Sidebar({
           data-chat={c.id}
           className="flex min-h-6 min-w-0 flex-1 select-none items-center rounded-md text-left"
           aria-current={activeId === c.id ? "page" : undefined}
-          onClick={() => openChat(c.id)}
-          onDoubleClick={() => startRename(c)}
+          onClick={(e) => { if (!selection.click(e, c.id)) openChat(c.id); }}
+          onDoubleClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) startRename(c); }}
           onKeyDown={(e) => {
             if (e.key === "F2") {
               e.preventDefault();
@@ -390,7 +410,8 @@ export default function Sidebar({
             />
           )}
           <span className="min-w-0 flex-1">
-            <span title={c.title} className={`block truncate leading-snug ${c.unread && c.id !== activeId ? "text-[var(--txt)]" : ""}`}>
+            <span title={c.title} className={`block truncate leading-snug ${selection.has(c.id) ? "font-medium" : ""} ${c.unread && c.id !== activeId ? "text-[var(--txt)]" : ""}`}>
+              {selection.has(c.id) && <span role="img" aria-label="Selected" className="mr-1.5 inline-block align-[-0.125em] [&_svg]:h-3.5 [&_svg]:w-3.5"><IconCheck /></span>}
               {c.pinned && !pinned.includes(c) && <span className="mr-1.5 text-[var(--txt-faint)]">★</span>}
               {c.title}
             </span>
@@ -480,7 +501,7 @@ export default function Sidebar({
                   input.reportValidity();
                   return;
                 }
-                onSnooze(c.id, until);
+                onSnooze([c.id], until);
                 setMenu(null);
                 focusChat(c.id);
               }}>
@@ -503,13 +524,31 @@ export default function Sidebar({
                 {[{ id: null as string | null, name: "No project" }, ...projects.map(p => ({ id: p.id, name: projectLabel(p, projects) }))].map((p) => (
                   <button
                     key={p.id ?? "none"}
-                    onClick={(e) => { onMoveToProject(c.id, p.id); closeMenu(c.id, e); }}
-                    className={`${menuItem} ${(sidebarProject(c, projects)?.id ?? null) === p.id ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}
+                    onClick={(e) => {
+                      (bulk ? selection.ids : [c.id]).forEach((id) => onMoveToProject(id, p.id));
+                      if (bulk) selection.clear();
+                      closeMenu(c.id, e);
+                    }}
+                    className={`${menuItem} ${!bulk && (sidebarProject(c, projects)?.id ?? null) === p.id ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}
                   >
                     <span className="truncate" title={p.name}>{p.name}</span>
-                    {(sidebarProject(c, projects)?.id ?? null) === p.id && <span className="shrink-0 text-[var(--txt-faint)]"><IconCheck /></span>}
+                    {!bulk && (sidebarProject(c, projects)?.id ?? null) === p.id && <span className="shrink-0 text-[var(--txt-faint)]"><IconCheck /></span>}
                   </button>
                 ))}
+              </>
+            ) : bulk ? (
+              <>
+                <button onClick={() => { setMenu(null); void archiveSelected(); }} className={menuItem}>{allArchived ? "Unarchive" : "Archive"} {selected.length} chats</button>
+                {!selected.some((x) => x.archived) && (
+                  <button onClick={(e) => { onSnooze(selection.ids, Date.now() + 3600000); selection.clear(); closeMenu(c.id, e); }} className={menuItem}>Snooze for 1 hour</button>
+                )}
+                <button onClick={() => setMenu({ ...menu, moving: true })} className={menuItem}>
+                  Move to project
+                  <span aria-hidden className="text-[var(--txt-faint)]"><IconChevronRight /></span>
+                </button>
+                <button onClick={(e) => { selection.clear(); closeMenu(c.id, e); }} className={menuItem}>Clear selection</button>
+                <div className="my-1 border-t border-[var(--bd-soft)]" />
+                <button onClick={() => { setMenu(null); void deleteSelected(); }} className={`${menuItem} text-[var(--danger)]`}>Delete {selected.length} chats</button>
               </>
             ) : (
               <>
@@ -519,8 +558,9 @@ export default function Sidebar({
                 <button onClick={() => { startRename(c); setMenu(null); }} className={`${menuItem} text-[var(--txt)]`}>
                   Rename
                 </button>
+                <button onClick={(e) => { selection.toggle(c.id); closeMenu(c.id, e); }} className={menuItem}>{selection.has(c.id) ? "Deselect" : "Select"}</button>
                 {!routineOf(c) && !c.archived && (
-                  <button onClick={(e) => { onSnooze(c.id, c.snoozedUntil ? undefined : Date.now() + 3600000); closeMenu(c.id, e); }}
+                  <button onClick={(e) => { onSnooze([c.id], c.snoozedUntil ? undefined : Date.now() + 3600000); closeMenu(c.id, e); }}
                     className={`${menuItem} text-[var(--txt)]`}>
                     {c.snoozedUntil ? "Wake now" : "Snooze for 1 hour"}
                   </button>
@@ -543,14 +583,14 @@ export default function Sidebar({
                   <button
                     onClick={async (e) => {
                       if (c.archived) {
-                        void onArchive(c.id, false);
+                        void onArchive([c.id], false);
                         return closeMenu(c.id, e);
                       }
                       const mouse = e.detail > 0;
                       setMenu(null);
                       trigger.current?.focus();
                       const next = nextChat(c.id);
-                      if (await onArchive(c.id, true) && c.id !== activeId) focusChat(next, mouse);
+                      if (await onArchive([c.id], true) && c.id !== activeId) focusChat(next, mouse);
                     }}
                     className={`${menuItem} text-[var(--txt)]`}
                   >
@@ -563,7 +603,7 @@ export default function Sidebar({
                     trigger.current?.focus();
                     if (await confirmDialog(`Delete "${c.title}"?${streamingIds.includes(c.id) ? " It is still working and will be stopped." : ""} This can't be undone.`, { destructive: true, confirmLabel: "Delete" })) {
                       const next = nextChat(c.id);
-                      onDelete(c.id);
+                      onDelete([c.id]);
                       if (c.id !== activeId) focusChat(next);
                     }
                   }}
@@ -644,6 +684,8 @@ export default function Sidebar({
           </div>
         )}
       </nav>
+      {selection.ids.length > 0 && <ChatSelection count={selection.ids.length} archived={allArchived} onArchive={() => void archiveSelected()} onDelete={() => void deleteSelected()} onClear={selection.clear} />}
+      {notice}
     </aside>
   );
 }

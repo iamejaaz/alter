@@ -1,0 +1,172 @@
+const { webkit } = require("playwright-core");
+const assert = require("node:assert/strict");
+
+(async () => {
+  process.env.ALTER_HARNESS = "sample";
+  delete process.env.ALTER_HARNESS_DIR;
+  const shots = process.env.ALTER_LIST_SHOTS;
+  const { createServer } = await import("vite");
+  const server = await createServer({
+    configFile: "scripts/ui-harness/vite.config.mjs",
+    server: { port: 54330, host: "127.0.0.1", hmr: false },
+    logLevel: "error",
+  });
+  let browser;
+  try {
+    await server.listen();
+    browser = await webkit.launch();
+    const errors = [];
+    const start = async (setup = "") => {
+      const context = await browser.newContext({ colorScheme: "dark", viewport: { width: 1200, height: 800 } });
+      const page = await context.newPage();
+      page.setDefaultTimeout(10000);
+      page.on("pageerror", error => errors.push(error.message));
+      await page.route("**/@harness/boot.js", async route => {
+        const response = await route.fetch();
+        const body = (await response.text()).replace("const CHATS =", `
+          const now = Date.now();
+          const talk = (id, title, more) => ({ id, title, createdAt: now - 1000, connectionId: "conn-api", model: "example-model",
+            messages: [{ role: "user", content: "Question for " + title, createdAt: now - 1000 }, { role: "assistant", content: "Answer." }], ...more });
+          if (!localStorage.testReady) {
+            localStorage.testReady = "1";
+            window.__HARNESS_CHATS__ = ["One", "Two", "Three", "Four", "Five"].map((name, i) => talk("t" + (i + 1), "Task " + name, { createdAt: now - i * 1000, messages: [
+              { role: "user", content: "Question " + name, createdAt: now - i * 1000 }, { role: "assistant", content: "Answer." }] }));
+            ${setup}
+            localStorage.testChats = JSON.stringify(window.__HARNESS_CHATS__);
+          } else window.__HARNESS_CHATS__ = JSON.parse(localStorage.testChats);
+          const CHATS =`).replace("log.push(cmd);", `
+            log.push(cmd);
+            if (cmd === "delete_attachments") (window.deleted ??= []).push(...args.ids);
+          `);
+        await route.fulfill({ response, body });
+      });
+      await page.goto(server.resolvedUrls.local[0], { timeout: 60000 });
+      const side = page.getByLabel("Chat sidebar");
+      await side.locator("[data-chat]").first().waitFor();
+      return {
+        context, page, side,
+        box: page.getByLabel("Message Alter", { exact: true }),
+        row: id => side.locator(`[data-chat="${id}"]`),
+        rows: () => side.locator("[data-chat]").evaluateAll(list => list.map(el => el.dataset.chat)),
+        menu: async id => { await side.locator(`[data-chat="${id}"]`).click({ button: "right" }); },
+        item: name => side.getByRole("group", { name: "Chat actions" }).getByRole("button", { name, exact: true }),
+        shot: async name => {
+          if (!shots) return;
+          for (const colorScheme of ["dark", "light"]) {
+            await page.emulateMedia({ colorScheme });
+            await page.waitForTimeout(150);
+            await page.screenshot({ path: `${shots}/${name}-${colorScheme}.png` });
+          }
+          await page.emulateMedia({ colorScheme: "dark" });
+        },
+      };
+    };
+
+    const scenarios = {
+      async undo() {
+        const { context, page, side, box, row, rows, menu, item, shot } = await start(`window.__HARNESS_CHATS__[2].unread = true;`);
+        const undo = side.getByRole("button", { name: "Undo", exact: true });
+        await row("t1").click();
+        await menu("t3");
+        await item("Archive").click();
+        await side.getByText('Archived "Task Three".').waitFor();
+        assert.deepEqual(await rows(), ["t1", "t2", "t4", "t5"]);
+        await shot("archive-undo");
+        await undo.click();
+        assert.deepEqual(await rows(), ["t1", "t2", "t3", "t4", "t5"]);
+        await row("t3").getByTitle("New reply").or(row("t3").locator("[title='New reply']")).first().waitFor();
+
+        await menu("t1");
+        await item("Archive").click();
+        await page.waitForFunction(() => document.activeElement?.ariaLabel === "Message Alter");
+        await box.press("Meta+z");
+        assert.deepEqual(await rows(), ["t1", "t2", "t3", "t4", "t5"]);
+        assert.equal(await row("t1").getAttribute("aria-current"), "page");
+
+        await menu("t2");
+        await item("Snooze for 1 hour").click();
+        await side.getByText(/Snoozed "Task Two" until/).waitFor();
+        await box.click();
+        await box.pressSequentially("abc");
+        await box.press("Meta+z");
+        await side.getByText("Snoozed", { exact: true }).waitFor();
+        await undo.click();
+        await side.getByText("Snoozed", { exact: true }).waitFor({ state: "hidden" });
+        assert.deepEqual(await rows(), ["t1", "t2", "t3", "t4", "t5"]);
+
+        await page.getByRole("button", { name: "Hide sidebar" }).click();
+        await page.keyboard.press("Meta+k");
+        await page.getByRole("combobox", { name: "Command palette" }).fill("Archive chat");
+        await page.keyboard.press("Enter");
+        const floating = page.locator("main").getByRole("button", { name: "Undo", exact: true });
+        await floating.waitFor();
+        await shot("archive-undo-no-sidebar");
+        await floating.click();
+        await page.getByRole("button", { name: "Show sidebar" }).click();
+        assert.deepEqual(await rows(), ["t1", "t2", "t3", "t4", "t5"]);
+        await context.close();
+      },
+      async select() {
+        const { context, page, side, row, rows, menu, item, shot } = await start(`
+          const files = [{ id: "shared", kind: "image", name: "a.png", stored: true }];
+          window.__HARNESS_CHATS__[1].messages[0].attachments = files;
+          window.__HARNESS_CHATS__[2].messages[0].attachments = files;`);
+        const bar = side.getByRole("group", { name: "Selected chats" });
+        await row("t1").click();
+        await row("t2").click({ modifiers: ["Meta"] });
+        await bar.getByText("1 selected").waitFor();
+        await row("t4").click({ modifiers: ["Shift"] });
+        await bar.getByText("3 selected").waitFor();
+        assert.equal(await row("t1").getAttribute("aria-current"), "page");
+        await shot("select-chats");
+        await page.keyboard.press("Escape");
+        await bar.waitFor({ state: "detached" });
+        await menu("t2");
+        await item("Select").click();
+        await row("t3").click({ modifiers: ["Meta"] });
+        await menu("t3");
+        await shot("select-menu");
+        await item("Archive 2 chats").click();
+        await side.getByText("Archived 2 chats.").waitFor();
+        await bar.waitFor({ state: "detached" });
+        assert.deepEqual(await rows(), ["t1", "t4", "t5"]);
+        await page.keyboard.press("Meta+z");
+        assert.deepEqual(await rows(), ["t1", "t2", "t3", "t4", "t5"]);
+
+        await row("t4").click({ modifiers: ["Meta"] });
+        await row("t5").click({ modifiers: ["Meta"] });
+        await menu("t5");
+        await item("Move to project").click();
+        await side.getByRole("group", { name: "Move to project" }).getByRole("button", { name: "Demo", exact: true }).click();
+        await side.getByRole("button", { name: "Demo", exact: true }).first().waitFor();
+
+        await row("t2").click({ modifiers: ["Meta"] });
+        await row("t3").click({ modifiers: ["Meta"] });
+        await bar.getByRole("button", { name: "Delete" }).click();
+        const ask = page.getByRole("alertdialog");
+        await ask.getByText("Delete 2 chats? This can't be undone.").waitFor();
+        await ask.getByRole("button", { name: "Cancel" }).click();
+        await bar.getByText("2 selected").waitFor();
+        await bar.getByRole("button", { name: "Delete" }).click();
+        await ask.getByRole("button", { name: "Delete" }).click();
+        await bar.waitFor({ state: "detached" });
+        assert.deepEqual((await rows()).sort(), ["t1", "t4", "t5"]);
+        assert.ok((await page.evaluate(() => window.deleted ?? [])).includes("shared"));
+        await row("t4").click({ modifiers: ["Meta"] });
+        await side.getByRole("button", { name: "Demo", exact: true }).first().click();
+        await bar.waitFor({ state: "detached" });
+        await context.close();
+      },
+    };
+    const only = process.argv[2];
+    for (const [name, run] of Object.entries(scenarios)) {
+      if (only && name !== only) continue;
+      await run().catch(error => { error.message = `${name}: ${error.message}`; throw error; });
+    }
+    assert.deepEqual(errors, []);
+    console.log("Passed chat list");
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

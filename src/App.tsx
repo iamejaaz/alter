@@ -20,6 +20,7 @@ import NavigationRail from "./components/NavigationRail";
 import { sizeShortcut, subscribeSize } from "./lib/textSize";
 import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "./lib/peerMessages";
 import FindInChat from "./components/FindInChat";
+import UndoNotice, { useUndo } from "./components/UndoNotice";
 import { routineState } from "./lib/routineState";
 import { agentName, outdatedAgent, updateAgent } from "./lib/agentUpdate";
 import { notify, onNotificationClick } from "./lib/notify";
@@ -683,6 +684,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return next;
     });
   const [info, setInfo] = useState<string | null>(null);
+  const undo = useUndo();
   type Draft = { input: string; attachments: Attachment[]; quote: string | null };
   const [editAt, setEditAt] = useState<{ idx: number; original: Draft; undo?: PutBackPlan; putBack?: boolean } | null>(null);
   useEffect(() => {
@@ -3066,18 +3068,49 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const stop = () => { if (activeId) stopChat(activeId); };
-  const archiveChat = async (id: string, on: boolean) => {
-    if (on && (streamingIds.includes(id) || asks[id]?.length)) {
-      const title = conversations.find(c => c.id === id)?.title;
-      if (!(await confirmDialog(`Archive "${title}"? It is still working and will be stopped.`, { confirmLabel: "Stop and archive" }))) return false;
-      archiving.current.add(id);
-      stopChat(id);
-    } else {
-      updateConversation(id, c => ({ ...c, archived: on || undefined, unread: false, snoozedUntil: undefined }));
-      if (on) offerCleanup(id, false);
+  const undoArchive = (chats: Conversation[]) => {
+    const before = new Map(chats.map(c => [c.id, c]));
+    before.forEach((_, id) => archiving.current.delete(id));
+    setConversations(prev => prev.map(c => {
+      const old = before.get(c.id);
+      return old ? { ...c, archived: undefined, unread: old.unread || c.unread, snoozedUntil: old.snoozedUntil && old.snoozedUntil > Date.now() ? old.snoozedUntil : undefined } : c;
+    }));
+  };
+  const archiveChats = async (ids: string[], on: boolean) => {
+    const chats = conversations.filter(c => ids.includes(c.id) && !!c.archived !== on);
+    const working = on ? chats.filter(c => streamingIds.includes(c.id) || asks[c.id]?.length) : [];
+    if (working.length) {
+      const question = chats.length === 1 ? `Archive "${chats[0].title}"? It is still working and will be stopped.`
+        : `Archive ${chats.length} chats? ${working.length} ${working.length === 1 ? "is" : "are"} still working and will be stopped.`;
+      if (!(await confirmDialog(question, { confirmLabel: "Stop and archive" }))) return false;
+      for (const c of working) {
+        archiving.current.add(c.id);
+        stopChat(c.id);
+      }
     }
-    if (on && id === activeId) startChat();
+    const idle = new Set(chats.filter(c => !working.includes(c)).map(c => c.id));
+    setConversations(prev => prev.map(c => idle.has(c.id) ? { ...c, archived: on || undefined, unread: false, snoozedUntil: undefined } : c));
+    if (!on) return true;
+    const open = chats.find(c => c.id === activeId)?.id;
+    if (open) startChat();
+    if (chats.length) undo.show({ text: chats.length === 1 ? `Archived "${chats[0].title}".` : `Archived ${chats.length} chats.`, undo: () => {
+      undoArchive(chats);
+      if (open && !activeIdRef.current) openChat(open);
+    } });
+    if (chats.length === 1 && idle.size) offerCleanup(chats[0].id, false);
     return true;
+  };
+  const snoozeChats = (ids: string[], until?: number) => {
+    const before = conversations.filter(c => ids.includes(c.id));
+    for (const id of ids) {
+      if (until) asks[id]?.forEach(ask => snoozedAsks.current.add(ask));
+      if (until && convErrors[id]) snoozedErrors.current.set(id, convErrors[id]);
+      else snoozedErrors.current.delete(id);
+      updateConversation(id, c => ({ ...c, snoozedUntil: until }));
+    }
+    if (until) undo.show({ text: `Snoozed ${before.length === 1 ? `"${before[0].title}"` : `${before.length} chats`} until ${whenLabel(until)}.`, undo: () => {
+      for (const c of before) updateConversation(c.id, x => ({ ...x, snoozedUntil: c.snoozedUntil }));
+    } });
   };
   const deleteActive = async () => {
     if (active && (await confirmDialog(`Delete "${active.title}"?${streamingIds.includes(active.id) ? " It is still working and will be stopped." : ""} This can't be undone.`, { destructive: true, confirmLabel: "Delete" }))) deleteConversation(active.id);
@@ -3661,10 +3694,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const chat = conversations.find(c => c.id === id);
     if (!chat?.worktree || !chat.folder || storage.unreadChats().size) return;
     const free = (path: string) => !convsRef.current.some(c => c.id !== id && !(c.side?.of === id && c.archived) && inFolder(c.folder, path)) && !scheduled.some(item => item.convId === id && !deleted);
-    void offerWorktreeRemoval(chat.folder, deleted, free, () => { releaseWorktree(chat.folder!); }).then(note => { if (note) setInfo(note); });
+    void offerWorktreeRemoval(chat.folder, deleted, free, () => { undo.clear(); releaseWorktree(chat.folder!); }).then(note => { if (note) setInfo(note); });
   };
 
-  const deleteConversation = (id: string) => {
+  const deleteConversation = (id: string, also: string[] = []) => {
     offerCleanup(id, true);
     sideDrafts.current.delete(id);
     dismissFileReminder(id);
@@ -3681,9 +3714,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       .flatMap((m) => m.attachments ?? [])
       .filter((a) => a.stored)
       .map((a) => a.id);
-    const retained = new Set(conversations.filter((c) => c.id !== id).flatMap(filesIn));
+    const retained = new Set(conversations.filter((c) => c.id !== id && !also.includes(c.id)).flatMap(filesIn));
     const drafts = Object.entries({ ...draftsRef.current, [draftKeyRef.current]: liveDraftRef.current })
-      .map(([key, draft]) => ({ own: key === id, files: [...draft.attachments, ...draft.editAt?.original.attachments ?? []] }));
+      .map(([key, draft]) => ({ own: key === id || also.includes(key), files: [...draft.attachments, ...draft.editAt?.original.attachments ?? []] }));
     for (const file of drafts.flatMap(d => d.own ? [] : d.files)) retained.add(file.id);
     const unused = [...conversations.filter((c) => c.id === id).flatMap(filesIn), ...drafts.flatMap(d => d.own ? d.files : []).filter(a => a.stored).map(a => a.id)]
       .filter((key) => !retained.has(key));
@@ -4491,7 +4524,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               if (hideSidebar) toggleSidebar();
               setRenaming({ id: active.id });
             } },
-            { id: "archive", label: active.archived ? "Unarchive chat" : "Archive chat", section: "Actions", run: () => void archiveChat(active.id, !active.archived) },
+            { id: "archive", label: active.archived ? "Unarchive chat" : "Archive chat", section: "Actions", run: () => void archiveChats([active.id], !active.archived) },
           ]),
           { id: "delete", label: "Delete chat…", section: "Actions", run: () => void deleteActive() },
         ]
@@ -4577,16 +4610,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         onMoveToProject={(id, projectId) => updateConversation(id, (c) => ({ ...c, projectId }))}
         onSelect={openChat}
         onNewIn={newChatIn}
-        onDelete={deleteConversation}
-        onArchive={archiveChat}
+        onDelete={ids => ids.forEach(id => deleteConversation(id, ids))}
+        onArchive={archiveChats}
+        notice={hideSidebar ? undefined : <UndoNotice notice={undo.notice} onClose={undo.clear} />}
         renaming={renaming}
         onRename={(id, title) => updateConversation(id, (c) => ({ ...c, title, titled: true }))}
-        onSnooze={(id, until) => {
-          if (until) asks[id]?.forEach(ask => snoozedAsks.current.add(ask));
-          if (until && convErrors[id]) snoozedErrors.current.set(id, convErrors[id]);
-          else snoozedErrors.current.delete(id);
-          updateConversation(id, c => ({ ...c, snoozedUntil: until }));
-        }}
+        onSnooze={snoozeChats}
         onTogglePin={(id) => updateConversation(id, (c) => ({ ...c, pinned: !c.pinned }))}
         onToggleMute={(id) => updateConversation(id, (c) => ({ ...c, muted: !c.muted }))}
         onOpenRuns={(id) => {
@@ -4735,6 +4764,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             ? { behavior: "allow", updatedInput: ask.input }
             : { behavior: "deny", message: "Denied from paired device." })}
           onClose={() => setSharing(undefined)} />}
+        {hideSidebar && <UndoNotice floating notice={undo.notice} onClose={undo.clear} />}
         {finding && active && view === "chat" && <FindInChat key={findSeed.current} initial={findSeed.current} container={scrollRef} onSearch={() => loadEarlier(0)} onClose={() => {
           findSeed.current = "";
           setFinding(false);

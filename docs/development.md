@@ -179,6 +179,8 @@ Run `node scripts/ui-harness/long-session.cjs` with `playwright-core` and WebKit
 
 Run `node scripts/ui-harness/long-context.cjs` in WebKit after a change to the loop that runs API chats. It runs a 300 step task and checks that every tool call has one result, that early findings survive each summary and that little text is sent again uncached. It also covers a server with a smaller window, a failed summary, repeated call ids, long requests and an interrupt during a retry.
 
+Run `node scripts/ui-harness/chat-list.cjs` in WebKit to check the chat list: undo, acting on several chats and the other list actions. Add a scenario name to run only that one. Set `ALTER_LIST_SHOTS` to a folder for screenshots.
+
 Run `node scripts/ui-harness/navigation.cjs` with `playwright-core` and its WebKit browser installed to check rail navigation, routine drafts, project folders, chat menu alignment, retired review settings and narrow split views. It checks keyboard project filtering, custom model names, disabled options and nested menu dismissal. It also measures dropdown arrow insets, composer button heights, sidebar columns, tab and switch alignment, weekday widths, interval fields and panel controls. It checks code block height, copy feedback and slash suggestions as well. The narrow pass uses the minimum 720 × 560 window at Extra large text size. It uses disposable sample data and closes its own Vite server and browser.
 
 Open http://localhost:5174. Everything that renders from chats and settings works: the sidebar, messages, code blocks, the composer, Settings and its forms, dialogs and keyboard handling. The sample data also has a chat with a Claude Code session (peer messages, a scheduled message, auto reply) and a finished handoff.
