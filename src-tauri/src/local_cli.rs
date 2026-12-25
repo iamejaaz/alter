@@ -216,6 +216,10 @@ fn claude_candidates() -> Vec<PathBuf> {
 
 static NEWEST_CLAUDE: std::sync::Mutex<Option<(std::time::Instant, PathBuf)>> = std::sync::Mutex::new(None);
 
+pub fn forget_claude() {
+    *NEWEST_CLAUDE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 pub fn claude_bin() -> PathBuf {
     if let Some(p) = override_for("claude") {
         return p;
@@ -599,26 +603,10 @@ fn install_command(name: &str) -> Result<String, String> {
 
 #[cfg(unix)]
 fn update_command(name: &str) -> Result<String, String> {
-    let brew = find("brew");
-    if name == "claude" {
-        let on_path = find("claude");
-        if let (Some(b), Some(p)) = (&brew, &on_path) {
-            if std::fs::canonicalize(p).map(|r| r.to_string_lossy().contains("/Caskroom/")).unwrap_or(false) {
-                return Ok(format!("{} upgrade --cask claude-code", shell_path_arg(&b)));
-            }
-        }
-        return match on_path {
-            Some(p) => Ok(format!("{} update", shell_path_arg(&p))),
-            None => install_command(name),
-        };
+    match crate::cli_updates::update_command(name)? {
+        Some(command) => Ok(command),
+        None => install_command(name),
     }
-    if let Some(npm) = find("npm") {
-        return Ok(format!("{} install -g @openai/codex@latest", shell_path_arg(&npm)));
-    }
-    if let Some(b) = brew {
-        return Ok(format!("{} upgrade codex", shell_path_arg(&b)));
-    }
-    install_command(name)
 }
 
 #[cfg(unix)]

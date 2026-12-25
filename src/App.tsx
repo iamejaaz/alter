@@ -11,6 +11,7 @@ import { sizeShortcut, subscribeSize } from "./lib/textSize";
 import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "./lib/peerMessages";
 import FindInChat from "./components/FindInChat";
 import { routineState } from "./lib/routineState";
+import { agentName, outdatedAgent, updateAgent } from "./lib/agentUpdate";
 import { checkPlace, placeLabel, placeOf, routineChat, scheduleReader, type Place } from "./lib/routinePlace";
 import { continuation } from "./lib/continuation";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -268,7 +269,6 @@ import {
   type UsageReading,
   ToolAsk,
   answerAsk,
-  cliInstallTerminal,
   localAsk,
   forgetAllowed,
   localQuestion,
@@ -616,6 +616,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const [changingTime, setChangingTime] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [updatingAgent, setUpdatingAgent] = useState(false);
   const work = useWorkPanels();
   const [sharing, setSharing] = useState<string>();
   const answered = useRef(new WeakSet<ToolAsk>());
@@ -3535,7 +3536,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     : undefined;
   const usageProvider = providerReading(usageConnection);
   const bannerText = (activeId && convErrors[activeId]) || error || "";
-  const bannerAction = !!activeId && !!limitResetAt(bannerText) || /claude update|or newer is required|update the claude/i.test(bannerText) ||
+  const bannerAction = !!activeId && !!limitResetAt(bannerText) || !!outdatedAgent(bannerText) ||
     (/out of credits \(HTTP 402\)/.test(bannerText) && !!topUpUrl(settings.baseUrl)) ||
     (!!usageProvider && !!usageConnection && bannerText === loginError(usageConnection.baseUrl));
   const lastAsked = active?.messages.filter(m => m.role === "user" && !m.hidden).pop();
@@ -4966,12 +4967,25 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     cls="shrink-0 rounded-md border border-[var(--danger-bd)] px-2.5 py-1 text-[var(--danger)] hover:bg-[var(--danger-bg)]"
                   />
                 )}
-                {/claude update|or newer is required|update the claude/i.test((activeId && convErrors[activeId]) || error || "") && (
+                {outdatedAgent(bannerText) && (
                   <button
-                    onClick={() => void cliInstallTerminal("claude", true).then(() => setInfo("Updating Claude Code in Terminal. Send again when it finishes.")).catch((e) => setError(String(e)))}
-                    className="shrink-0 rounded-md border border-[var(--danger-bd)] px-2.5 py-1 text-[var(--danger)] hover:bg-[var(--danger-bg)]"
+                    disabled={updatingAgent}
+                    onClick={() => {
+                      const kind = outdatedAgent(bannerText)!;
+                      const chat = activeId;
+                      setUpdatingAgent(true);
+                      setInfo(`Updating ${agentName(kind)}. This can take a few minutes.`);
+                      void updateAgent(kind).then((done) => {
+                        if (done.ok) {
+                          if (chat) setConvError(chat, null);
+                          setError(null);
+                        }
+                        setInfo(done.ok ? `${done.text} Send your message again.` : done.failed ? `${done.text} You can also update it in Settings, Connections.` : done.text);
+                      }).finally(() => setUpdatingAgent(false));
+                    }}
+                    className="shrink-0 rounded-md border border-[var(--danger-bd)] px-2.5 py-1 text-[var(--danger)] hover:bg-[var(--danger-bg)] disabled:opacity-60"
                   >
-                    Update Claude Code
+                    {updatingAgent ? "Updating…" : `Update ${agentName(outdatedAgent(bannerText)!)}`}
                   </button>
                 )}
                 {/out of credits \(HTTP 402\)/.test((activeId && convErrors[activeId]) || error || "") && topUpUrl(settings.baseUrl) && (

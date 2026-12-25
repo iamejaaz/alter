@@ -284,6 +284,7 @@ mod claude_follow_up;
 #[cfg(all(test, not(windows)))]
 mod follow_up_check;
 mod local_cli;
+mod cli_updates;
 mod dictation;
 mod credentials;
 mod local_runs;
@@ -861,6 +862,24 @@ impl ClaudeState {
     async fn slot(&self, conv_id: &str) -> ClaudeSlot {
         let mut map = self.slots.lock().await;
         map.entry(conv_id.to_string()).or_default().clone()
+    }
+
+    pub(crate) async fn close_idle(&self, codex: bool) -> bool {
+        let slots: Vec<ClaudeSlot> = self.slots.lock().await.values().cloned().collect();
+        let mut idle = Vec::new();
+        for slot in &slots {
+            let Ok(mut guard) = slot.try_lock() else { continue };
+            if let Some(p) = guard.as_mut().filter(|p| p.codex.is_some() == codex) {
+                if p.woke() {
+                    return false;
+                }
+                idle.push(guard);
+            }
+        }
+        for mut guard in idle {
+            close_claude(&mut guard).await;
+        }
+        true
     }
 
     async fn close_stale(&self) {
@@ -2371,6 +2390,12 @@ async fn run_codex<R: tauri::Runtime>(
     if stop.stopped() {
         return Ok(true);
     }
+    while cli_updates::updating("codex") {
+        if stop.stopped() {
+            return Ok(true);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
     let mut follow_ups = routes.attach(&conv_id, &run_id)?;
     replies.take(&conv_id);
     let bin = local_cli::find("codex").ok_or("Codex isn't installed. Settings, Connections, Codex has an Install button.")?;
@@ -3744,6 +3769,12 @@ async fn run_claude<R: tauri::Runtime>(
     let stop = LocalTurnCancel::new(&cancel, &conv_id, &run_id);
     if stop.stopped() {
         return Ok(true);
+    }
+    while cli_updates::updating("claude") {
+        if stop.stopped() {
+            return Ok(true);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
     replies.take(&conv_id);
 
@@ -5574,6 +5605,8 @@ pub fn run() {
             codex_follow_up::message_worker,
             codex_follow_up::stop_worker,
             local_cli::cli_status,
+            cli_updates::cli_version,
+            cli_updates::cli_update,
             local_cli::cli_login,
             local_cli::cli_login_terminal,
             local_cli::cli_install_terminal,

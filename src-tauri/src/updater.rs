@@ -76,6 +76,8 @@ pub fn update_status() -> serde_json::Value {
 
 pub fn busy(app: &AppHandle) -> bool {
     BUSY.load(Ordering::SeqCst)
+        || crate::cli_updates::updating("claude")
+        || crate::cli_updates::updating("codex")
         || app.try_state::<crate::local_runs::Registry>().is_some_and(|runs| runs.running())
         || app.try_state::<crate::ClaudeState>().is_some_and(|chats| chats.waking())
         || app

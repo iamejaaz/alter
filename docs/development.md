@@ -18,6 +18,7 @@ A macOS desktop chat app built with Tauri 2: a Rust backend (`src-tauri/`) and a
 | `src-tauri/src/lib.rs` | Tauri commands (everything `invoke(...)` calls), the Claude Code and Codex process handling, chat file storage, tray, global shortcut, `setup` and the exit handler. Every new command must be added to `generate_handler!`. |
 | `src-tauri/src/bridge.rs` | The HTTP bridge on `127.0.0.1:8765` used by the extension, agent runs, `self_update`. Routes are listed in [bridge-and-extension.md](bridge-and-extension.md). |
 | `src-tauri/src/local_cli.rs` | Finds and signs in the `claude` and `codex` CLIs. |
+| `src-tauri/src/cli_updates.rs` | Reads the installed and newest version of the `claude` and `codex` CLIs and updates them with the tool that installed them. |
 | `src-tauri/src/app_signin.rs` | Signs in to the apps in Settings, Connectors through the `claude` and `codex` CLIs. The page side is `src/lib/apps.ts`. |
 | `src-tauri/src/agent_browser.rs` | The browser agents drive: Playwright's Chromium on a debugging pipe, its own profile, closed after 2 idle minutes and on quit. |
 | `src-tauri/src/browser_link.rs` | Shares the agent browser's one pipe between Alter, the Browser pane and the Playwright connectors, over a local WebSocket that needs a key. |
@@ -125,6 +126,8 @@ Run `node scripts/ui-harness/link-preview.cjs` to check the GitHub card on links
 Run `node scripts/ui-harness/tables.cjs` to check scrolling during a streamed reply, keyboard navigation, return to latest and copying a table in WebKit and Chromium.
 
 Run `node scripts/ui-harness/routine-place.cjs` in WebKit to check routines that run in a project or folder, a removed project and a missing folder.
+
+Run `node scripts/ui-harness/agent-updates.cjs` in WebKit to check the versions of Claude Code and Codex in Settings, Connections: an update, a busy agent, a failed update and the offer in a chat.
 
 Run `node scripts/ui-harness/runs.cjs` to check routine history, the link to the selected routine’s editor and the extension popup’s start time in Chromium.
 
