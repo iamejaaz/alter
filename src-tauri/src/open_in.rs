@@ -34,7 +34,7 @@ fn target(cwd: &str, file: Option<&str>) -> Result<(PathBuf, Option<PathBuf>), S
         return Err("This folder is no longer there.".into());
     }
     let Some(file) = file else { return Ok((folder.into(), None)) };
-    let path = folder.join(file);
+    let path: PathBuf = folder.join(file).components().collect();
     let real = path.canonicalize().map_err(|_| "This file is no longer there.")?;
     if !real.starts_with(folder.canonicalize().map_err(|e| e.to_string())?) {
         return Err("This file is outside the project folder.".into());
@@ -56,9 +56,17 @@ fn is_text(path: &Path) -> bool {
     std::fs::File::open(path).is_ok_and(|f| f.take(8192).read_to_end(&mut bytes).is_ok()) && !bytes.contains(&0)
 }
 
+fn safe(path: &Path) -> bool {
+    let Ok(real) = path.canonicalize() else { return false };
+    let good = |p: &Path| {
+        let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        SAFE.contains(&ext.as_str()) && p.is_file() || p.is_dir() && (ext.is_empty() || !cfg!(target_os = "macos"))
+    };
+    good(path) && good(&real)
+}
+
 fn system(path: &Path) -> Result<(), String> {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    if SAFE.contains(&ext.as_str()) && path.is_file() || path.is_dir() && (ext.is_empty() || !cfg!(target_os = "macos")) {
+    if safe(path) {
         return crate::open_default(path.as_os_str());
     }
     if cfg!(target_os = "macos") && path.is_file() && is_text(path) {
@@ -130,6 +138,19 @@ mod tests {
         assert!(target(cwd, Some(tmp.path().join("secret").to_str().unwrap())).is_err());
         assert!(target(cwd, Some("gone.ts")).is_err());
         assert!(target("project", None).is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_link_to_a_program_is_not_opened() {
+        let tmp = tempfile::tempdir().unwrap();
+        let at = |name: &str| tmp.path().join(name);
+        std::fs::write(at("run.command"), "x").unwrap();
+        std::fs::write(at("a.pdf"), "x").unwrap();
+        std::os::unix::fs::symlink("run.command", at("doc.pdf")).unwrap();
+        std::os::unix::fs::symlink("a.pdf", at("b.pdf")).unwrap();
+        assert!(safe(&at("a.pdf")) && safe(&at("b.pdf")));
+        assert!(!safe(&at("run.command")) && !safe(&at("doc.pdf")) && !safe(&at("gone.pdf")));
     }
 
     #[test]
