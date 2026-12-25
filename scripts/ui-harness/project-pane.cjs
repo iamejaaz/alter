@@ -31,12 +31,14 @@ const assert = require("node:assert/strict");
         log.push(cmd);
         if (cmd === "project_diff") {
           window.projectLog.push(args.cwd);
+          if (window.committed) return { files: [], file: null, patch: "" };
           return { files: ["app.js"], file: "app.js", patch: "@@ -10,2 +20,2 @@\\n-a\\n+b\\n tail\\n" };
         }
         if (cmd === "terminal_start") {
           window.projectLog.push(args.cwd);
           return "first-shell";
         }
+        if (cmd === "stream_chat") (window.sent ??= []).push(JSON.stringify(args.body));
         if (cmd === "open_in") {
           window.openedIn = args;
           if (args.editor === "zed") throw "Zed did not open.";
@@ -102,8 +104,34 @@ const assert = require("node:assert/strict");
     await button("Stop and close").click();
     await page.waitForFunction(() => window.projectLog.includes("first-shell"));
     await button("Project changes and terminal").waitFor();
+    await button("Project changes and terminal").click();
+    await box.fill("Half a thought");
+    await page.getByRole("combobox", { name: "Commit and share" }).click();
+    assert.deepEqual(await page.getByRole("option").allInnerTexts(), ["Commit", "Commit and push", "Commit and open a pull request"]);
+    await page.getByRole("option", { name: "Commit and open a pull request" }).click();
+    await page.locator('[data-chat-message="user"]').getByText("Commit and open a pull request", { exact: true }).waitFor();
+    await page.waitForFunction(() => window.sent?.length === 1);
+    const prompt = await page.evaluate(() => window.sent[0]);
+    assert.match(prompt, /create a new branch/);
+    assert.match(prompt, /gh pr create/);
+    assert.match(prompt, /Never force push/);
+    assert.equal(await box.inputValue(), "Half a thought");
+    await button("Stop generating").waitFor({ state: "detached" });
+    await page.evaluate(() => { window.committed = true; });
+    await button("Refresh changes").click();
+    await page.getByText("No local changes").waitFor();
+    await page.getByRole("combobox", { name: "Commit and share" }).click();
+    assert.deepEqual(await page.getByRole("option").allInnerTexts(), ["Push", "Open a pull request"]);
+    await page.keyboard.press("Escape");
+    await box.fill("/chat");
+    await box.press("Enter");
+    await page.getByText("Chat only", { exact: true }).first().waitFor();
+    await page.getByRole("combobox", { name: "Commit and share" }).click();
+    await page.getByRole("option", { name: "Push" }).click();
+    await page.getByText("This chat cannot change files or run Git in its current mode.").waitFor();
+    assert.equal(await page.evaluate(() => window.sent.length), 1);
     assert.deepEqual(errors, []);
-    console.log("Passed Git feedback, opening in an editor, terminal input, tab switching, one kept terminal per chat and project isolation");
+    console.log("Passed Git feedback, commit and share requests, opening in an editor, terminal input, tab switching, one kept terminal per chat and project isolation");
   } finally {
     await browser?.close();
     await server.close();

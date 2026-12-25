@@ -46,6 +46,7 @@ interface Props extends ComponentProps<typeof TasksPanel> {
   checkpoints?: ComponentProps<typeof Checkpoints>;
   onComment: (line: string) => void;
   onPreview?: (url: string) => void;
+  onShip: ComponentProps<typeof ProjectPane>["onShip"];
   onClose: () => void;
   closeProject: { current: (() => void) | null };
   routine?: string;
@@ -55,7 +56,7 @@ interface Props extends ComponentProps<typeof TasksPanel> {
 
 const entry = "w-full rounded-lg p-2 text-left text-[length:var(--type-ui)] leading-5 hover:bg-[var(--panel)]";
 
-export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onPreview, onClose, closeProject, routine, onRuns, hidden, ...tasks }: Props) {
+export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComment, onPreview, onShip, onClose, closeProject, routine, onRuns, hidden, ...tasks }: Props) {
   const [project, showProject] = useState<{ file?: string } | undefined>(() => {
     const saved = openProjects.get(chatKey);
     return saved?.cwd === cwd ? saved : undefined;
@@ -104,7 +105,7 @@ export default function WorkPane({ chatKey, prs, cwd, edits, checkpoints, onComm
     if (document.activeElement === document.body) (rows.find(row => row.dataset.project === opened.current) ?? rows[rows.length - 1])?.focus();
     opened.current = undefined;
   }, [projectOpen]);
-  if (project && cwd) return <ProjectPane focus={opened.current !== undefined} chatKey={chatKey} hidden={hidden} cwd={cwd} file={project.file} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} />;
+  if (project && cwd) return <ProjectPane focus={opened.current !== undefined} chatKey={chatKey} hidden={hidden} cwd={cwd} file={project.file} scope={project.file ? edits : undefined} onClose={() => setProject(undefined)} onComment={onComment} onShip={onShip} />;
   return (
     <aside
       ref={pane}

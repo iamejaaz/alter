@@ -29,6 +29,7 @@ import SendLater, { WhenPicker } from "./components/SendLater";
 import MediaStrip from "./components/MediaStrip";
 import BrowserPane from "./components/BrowserPane";
 import RunsPanel from "./components/RunsPanel";
+import { shipLabel, shipPrompt } from "./lib/shipPrompt";
 import OpenIn from "./components/OpenIn";
 import WorkPane, { useWorkPanels } from "./components/WorkPane";
 import { closeProjectShells } from "./lib/projectShell";
@@ -5603,6 +5604,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             restored: checkpoints.restored,
           } : undefined}
           routine={routine?.name} onRuns={() => routine && setRunsRoutineId(routine.id)}
+          onShip={(action, clean) => {
+            if (settings.mode === "plan" || settings.mode === "chat") return setError("This chat cannot change files or run Git in its current mode. Switch to Ask first or Auto, then try again.");
+            void send({ text: shipPrompt(action, clean), display: shipLabel(action, clean) });
+          }}
           onPreview={settings.agentBrowser === false ? undefined : url => {
             paneDismissed.current = false;
             setBrowserPane(true, url);
