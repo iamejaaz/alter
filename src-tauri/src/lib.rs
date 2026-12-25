@@ -256,6 +256,36 @@ fn reads_inside(path: String, folder: String) -> bool {
     real.zip(std::fs::canonicalize(folder).ok()).is_some_and(|(real, folder)| real.starts_with(folder))
 }
 
+fn missing_folder(path: &str) -> bool {
+    !path.is_empty() && !std::path::Path::new(path).is_dir()
+}
+
+fn require_folder(path: &str) -> Result<(), String> {
+    if missing_folder(path) {
+        return Err(format!("This chat's folder was moved or deleted: {path}. Choose another folder for this chat, then try again."));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn folder_gone(path: String) -> bool {
+    tauri::async_runtime::spawn_blocking(move || missing_folder(&path)).await.unwrap_or(false)
+}
+
+#[test]
+fn a_missing_folder_is_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("project");
+    let text = path.to_str().unwrap();
+    std::fs::create_dir(&path).unwrap();
+    assert!(require_folder(text).is_ok());
+    std::fs::remove_dir(&path).unwrap();
+    assert!(require_folder(text).unwrap_err().contains(text));
+    std::fs::write(&path, "").unwrap();
+    assert!(require_folder(text).is_err());
+    assert!(require_folder("").is_ok());
+}
+
 #[tauri::command]
 fn list_dir(path: String) -> Result<Vec<String>, String> {
     let entries = std::fs::read_dir(&path).map_err(|e| e.to_string())?;
@@ -2374,8 +2404,9 @@ async fn run_codex<R: tauri::Runtime>(
     let mut follow_ups = routes.attach(&conv_id, &run_id)?;
     replies.take(&conv_id);
     let bin = local_cli::find("codex").ok_or("Codex isn't installed. Settings, Connections, Codex has an Install button.")?;
+    require_folder(cwd.as_deref().unwrap_or_default())?;
     let dir = cwd
-        .filter(|d| std::path::Path::new(d).is_dir())
+        .filter(|d| !d.is_empty())
         .unwrap_or_else(|| std::env::var("HOME").unwrap_or_else(|_| "/".into()));
     let auto_reply = permission_mode.as_deref() == Some("reply");
     let mut mcp = if auto_reply || permission_mode.as_deref() == Some("chat") { None } else { mcp };
@@ -3734,6 +3765,7 @@ async fn run_claude<R: tauri::Runtime>(
 
     let model = model.unwrap_or_default();
     let cwd = cwd.unwrap_or_default();
+    require_folder(&cwd)?;
     let effort = effort.unwrap_or_default();
     let perm = match permission_mode.as_deref() {
         Some(m @ ("default" | "acceptEdits" | "bypassPermissions" | "plan" | "chat" |
@@ -4967,6 +4999,7 @@ async fn run_command(
     timeout_seconds: Option<u64>,
     on_progress: tauri::ipc::Channel<usize>,
 ) -> Result<String, String> {
+    require_folder(cwd.as_deref().unwrap_or_default())?;
     let _awake = awake::job();
     #[cfg(target_os = "macos")]
     let mut cmd = own_group(agent_cmd("/bin/zsh"));
@@ -5573,6 +5606,7 @@ pub fn run() {
             delete_attachments,
             list_dir,
             reads_inside,
+            folder_gone,
             list_tree,
             search_files,
             which_command,

@@ -5,6 +5,8 @@ import { helpUrl } from "./lib/release";
 import { findTerm, hasWords, messageSnippet } from "./lib/chatSearch";
 import { liveLabel, stepSummary } from "./lib/activity";
 import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeRound } from "./lib/agentBridge";
+import { FOLDER_GONE, isFolderGone, useFolderGone } from "./lib/folderGone";
+import FolderGone from "./components/FolderGone";
 import { baseName, chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
 import NavigationRail from "./components/NavigationRail";
 import { sizeShortcut, subscribeSize } from "./lib/textSize";
@@ -887,6 +889,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const folderProject = cwd && projects.find(project => project.folder === cwd);
   const folderInSidebar = !hideSidebar && sidebarShowsFolder(active, projects, activeProjectId, cwd);
   const activeStreaming = !!activeId && streamingIds.includes(activeId);
+  const folderGone = useFolderGone(cwd, activeStreaming);
   const liveRun = activeId ? liveRuns.current[activeId] : undefined;
   const canFollowUp = liveRun && liveRun.connection === settings.activeConnectionId &&
     liveRun.model === settings.model && liveRun.mode === (settings.mode ?? "auto") &&
@@ -1973,6 +1976,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       }
     }
 
+    if (opts?.text === undefined && folderGone.gone && !activeStreaming) {
+      checkingSchedule.current.add(draftKey);
+      const missing = await folderGone.check();
+      checkingSchedule.current.delete(draftKey);
+      if (missing) return;
+    }
+
     const targetId = opts?.targetConvId ?? (opts?.forceNew ? null : activeId);
     if (!opts?.reattach && targetId && (recovering.includes(targetId) || streamingIds.includes(targetId) || abortsRef.current[targetId])) {
       if (opts?.onPeerReply || woken) return;
@@ -2147,6 +2157,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setJobs((j) => ({ ...j, [convId!]: { since: j[convId!]?.since ?? startedAt } }));
     let outcome: TurnOutcome = "failed";
     let checkpointId = restore?.checkpointId;
+    let lostFolder = false;
     const endStream = async () => {
       if (checkpointId && workDir) {
         try {
@@ -2167,7 +2178,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       });
       updateConversation(convId!, c => {
         if (c.queue?.length && outcome === "limited") c = { ...c, queueHeld: "limit" };
-        if (c.queue?.length && !c.queue[0].autoFixPr && outcome === "failed" && !isLocalAgentUrl(settings.baseUrl)) c = { ...c, queueHeld: "stopped" };
+        if (c.queue?.length && !c.queue[0].autoFixPr && outcome === "failed" && (lostFolder || !isLocalAgentUrl(settings.baseUrl))) c = { ...c, queueHeld: "stopped" };
         if (c.queueHeld === "limit" && outcome === "finished") c = { ...c, queueHeld: undefined };
         const snapshot = c.taskSnapshot;
         if (!snapshot?.tasks.some(t => t.status === "running")) return c;
@@ -2185,6 +2196,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       delete runningProviders.current[convId!];
       delete streamCtlsRef.current[convId!];
     };
+
+    lostFolder = !!workDir && !opts?.reattach && !woken && await isFolderGone(workDir);
+    if (lostFolder) {
+      if (opts?.hidden || opts?.onPeerReply) setConvError(convId, FOLDER_GONE);
+      markFailed(convId, FOLDER_GONE);
+      await endStream();
+      return;
+    }
 
     if (images.some((a) => !a.dataUrl)) {
       try {
@@ -3296,6 +3315,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (dir) {
         setFolder(dir);
         localStorage.setItem("alter.folder", dir);
+        if (active && convErrors[active.id] === FOLDER_GONE) setConvError(active.id, null);
         if (active) updateConversation(active.id, (c) => ({ ...c, folder: dir, worktree: undefined, claudeSessionId: c.folder === dir && !c.worktree ? c.claudeSessionId : undefined }));
       }
     } catch {
@@ -4934,6 +4954,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 </div>
               );
             })()}
+            {cwd && folderGone.gone && (
+              <FolderGone key={cwd} folder={cwd} worktree={!!active?.worktree} onChoose={() => void chooseFolder()} onCheck={folderGone.check} />
+            )}
             {showBanner && (
               <div role={lastAsked?.failed === bannerText ? undefined : "alert"} className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--danger-bd)] bg-[var(--danger-bg)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--danger)]">
                 <span className="min-w-0 flex-[1_1_10rem] [overflow-wrap:anywhere]">{(activeId && convErrors[activeId]) || error}</span>
