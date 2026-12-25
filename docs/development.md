@@ -24,6 +24,7 @@ A macOS desktop chat app built with Tauri 2: a Rust backend (`src-tauri/`) and a
 | `src-tauri/src/browser.rs`, `browser_pane.rs` | Browser tools for API models and the in app Browser pane, both attached to the agent browser. |
 | `src-tauri/src/peers.rs` | Registers Alter as a peer of Claude Code sessions so they can message each other. |
 | `src-tauri/src/repos.rs` | Finds the Git repositories in a folder, within limits on depth, folders and time, and remembers them for 30 seconds. |
+| `src-tauri/src/worktree_cleanup.rs` | Lists the worktrees Alter made and removes one after checking that no work would be lost. |
 | `src-tauri/src/updater.rs` | Auto update of the installed app (see Shipping). |
 | `src-tauri/src/children.rs` | Tracks every long lived process Alter starts so they die with it. |
 | `src-tauri/src/main.rs` | Entry point. Handles the `--alter-run-disclaimed` relaunch so macOS privacy prompts name the tool that asked, not Alter. |

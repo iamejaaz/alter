@@ -307,6 +307,7 @@ mod peers;
 mod updater;
 mod worktree;
 mod repos;
+mod worktree_cleanup;
 mod checkpoint;
 mod rewind;
 mod previews;
@@ -5666,6 +5667,10 @@ pub fn run() {
             checkpoint::checkpoint_forget,
             worktree::new_worktree,
             worktree::worktree_starts,
+            worktree_cleanup::worktree_list,
+            worktree_cleanup::worktree_state,
+            worktree_cleanup::worktree_size,
+            worktree_cleanup::worktree_remove,
             worktree::worktree_branch,
             pr_meta,
             link_preview,

@@ -291,7 +291,12 @@ A new worktree has no packages, `.env` or other files that Git ignores. Add a **
 
 Uncommitted changes and untracked files stay in the source folder. Alter keeps the original folder as the default for ordinary new chats. Worktrees share Git history, remotes and references. Tools can still access other folders.
 
-Closing, detaching or deleting a chat leaves its worktree, unfinished files and branch on disk. Run `git worktree list` in the original repository to find them again. Review and commit any work you want to keep before removing a worktree yourself.
+When you delete a chat, Alter offers to remove its worktree too. It also offers this when you archive a chat and nothing in the worktree exists only there. **Settings → General → Worktrees** lists every worktree with its size, its chats and what would be lost, and removes them one by one or all the ones with nothing to lose. Nothing is removed without a question.
+
+- A worktree with uncommitted or new files, an unfinished merge or rebase, commits on no branch, or another repository inside is never removed. Alter says why and keeps it.
+- If its commits exist only on its own branch, the branch stays in the repository. Otherwise Alter deletes the branch it made too. A branch you made yourself always stays.
+- Files that Git ignores, such as `.env`, go with the worktree. The question names them.
+- A worktree where a chat is working, or whose repository was moved, cannot be removed there.
 
 ## Routines
 

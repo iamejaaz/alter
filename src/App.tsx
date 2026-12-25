@@ -31,6 +31,7 @@ import BrowserPane from "./components/BrowserPane";
 import RunsPanel from "./components/RunsPanel";
 import WorkPane, { runInProject, useWorkPanels } from "./components/WorkPane";
 import WorktreeDialog, { type NewWorktree } from "./components/WorktreeDialog";
+import { inFolder, offerWorktreeRemoval } from "./lib/worktrees";
 import { closeProjectShell } from "./lib/projectShell";
 import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
@@ -2949,7 +2950,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!(await confirmDialog(`Archive "${title}"? It is still working and will be stopped.`, { confirmLabel: "Stop and archive" }))) return false;
       archiving.current.add(id);
       stopChat(id);
-    } else updateConversation(id, c => ({ ...c, archived: on || undefined, unread: false, snoozedUntil: undefined }));
+    } else {
+      updateConversation(id, c => ({ ...c, archived: on || undefined, unread: false, snoozedUntil: undefined }));
+      if (on) offerCleanup(id, false);
+    }
     if (on && id === activeId) startChat();
     return true;
   };
@@ -3499,7 +3503,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       ? prev.map((c) => c.unread && c.routineId === runsRoutineId ? { ...c, unread: false } : c) : prev);
   }, [runsRoutineId]);
 
+  const releaseWorktree = (path: string) => {
+    for (const chat of convsRef.current) if (inFolder(chat.folder, path)) {
+      claudeClose(chat.id);
+      closeProjectShell(chat.id);
+    }
+  };
+  const offerCleanup = (id: string, deleted: boolean) => {
+    const chat = conversations.find(c => c.id === id);
+    if (!chat?.worktree || !chat.folder) return;
+    const free = (path: string) => !convsRef.current.some(c => c.id !== id && inFolder(c.folder, path)) && !scheduled.some(item => item.convId === id && !deleted);
+    void offerWorktreeRemoval(chat.folder, deleted, free, () => { releaseWorktree(chat.folder!); }).then(note => { if (note) setInfo(note); });
+  };
+
   const deleteConversation = (id: string) => {
+    offerCleanup(id, true);
     sideDrafts.current.delete(id);
     dismissFileReminder(id);
     cancelAutoReply(id);
@@ -5695,6 +5713,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           busyConnections={new Set(conversations
             .filter(c => c.activeRun || streamingIds.includes(c.id) || recovering.includes(c.id))
             .map(c => c.connectionId ?? settings.activeConnectionId ?? ""))}
+          worktrees={{
+            chats: conversations.map(c => ({ id: c.id, title: c.title, folder: c.folder, archived: c.archived, busy: streamingIds.includes(c.id) || !!c.activeRun })),
+            onRelease: releaseWorktree,
+          }}
           connectionDraft={connectionDraft}
           connectorProblems={connectorProblems}
           apps={apps}
