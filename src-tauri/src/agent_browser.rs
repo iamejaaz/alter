@@ -410,9 +410,13 @@ pub fn ensure<R: tauri::Runtime>(app: &tauri::AppHandle<R>, front: bool) -> Resu
     let exe = chrome.join("Contents/MacOS").join(chrome.file_stem().unwrap_or_default());
     #[cfg(not(target_os = "macos"))]
     let exe = chrome.clone();
-    let mut launched = launch(&exe, &profile, front, true)?;
+    start(&exe, &profile, front)
+}
+
+fn start(exe: &std::path::Path, profile: &std::path::Path, front: bool) -> Result<(), String> {
+    let mut launched = launch(exe, profile, front, true)?;
     if cfg!(target_os = "linux") && launched == Launch::Exited {
-        launched = launch(&exe, &profile, front, false)?;
+        launched = launch(exe, profile, front, false)?;
     }
     if launched == Launch::Ready { Ok(()) } else { Err("The agent browser started but did not answer. Try again.".into()) }
 }
@@ -471,6 +475,52 @@ fn launch(exe: &std::path::Path, profile: &std::path::Path, front: bool, sandbox
     let failed = if gone.recv_timeout(Duration::from_secs(2)).is_ok() { Launch::Exited } else { Launch::NoAnswer };
     crate::children::stop(pid);
     Ok(failed)
+}
+
+#[test]
+#[ignore = "requires a local Chromium executable in ALTER_TEST_CHROME"]
+fn agent_browser_start() {
+    let chrome = PathBuf::from(std::env::var_os("ALTER_TEST_CHROME").expect("set ALTER_TEST_CHROME to the browser's executable"));
+    let profile = tempfile::tempdir().unwrap();
+    start(&chrome, profile.path(), false).unwrap();
+    let link = link().unwrap();
+    let pid = owned().as_ref().unwrap().pid;
+
+    let [(_, address), _] = crate::browser_link::connector_env().unwrap();
+    let connect = |url: &str| {
+        let stream = std::net::TcpStream::connect(address.trim_start_matches("ws://")).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        tungstenite::client(url, stream).map(|(socket, _)| socket)
+    };
+    let refused = connect(&address).unwrap_err().to_string();
+    assert!(refused.contains("403"), "{refused}");
+
+    let page = serde_json::json!({ "url": "data:text/html,<title>Alter test page</title>" });
+    let opened = link.call("Target.createTarget", page, Duration::from_secs(10)).unwrap();
+    let mut socket = connect(&crate::browser_link::page_url(opened["targetId"].as_str().unwrap()).unwrap()).unwrap();
+    let title = (0..50).find_map(|id| {
+        std::thread::sleep(Duration::from_millis(100));
+        let ask = serde_json::json!({ "id": id, "method": "Runtime.evaluate", "params": { "expression": "document.title" } });
+        socket.send(tungstenite::Message::text(ask.to_string())).unwrap();
+        let answer: serde_json::Value = serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+        answer["result"]["result"]["value"].as_str().filter(|title| !title.is_empty()).map(String::from)
+    });
+    assert_eq!(title.as_deref(), Some("Alter test page"));
+
+    let running = || {
+        let list = if cfg!(windows) {
+            std::process::Command::new("tasklist").args(["/NH", "/FO", "CSV", "/FI", &format!("PID eq {pid}")]).output()
+        } else {
+            std::process::Command::new("ps").args(["-o", "pid=", "-p", &pid.to_string()]).output()
+        };
+        String::from_utf8_lossy(&list.unwrap().stdout).contains(&pid.to_string())
+    };
+    assert!(running());
+    assert!(stop_running(profile.path()));
+    assert!((0..50).any(|_| {
+        std::thread::sleep(Duration::from_millis(100));
+        !running()
+    }));
 }
 
 fn node_bin() -> Option<PathBuf> {
