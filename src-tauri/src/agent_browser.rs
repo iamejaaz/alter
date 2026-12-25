@@ -361,6 +361,19 @@ pub fn start_reaper(app: tauri::AppHandle) {
     });
 }
 
+#[cfg(target_os = "macos")]
+fn raise(pid: u32) {
+    use objc2::runtime::{AnyObject, Bool};
+    use objc2::{class, msg_send};
+    const ALL_WINDOWS_OVER_OTHER_APPS: usize = 3;
+    objc2::rc::autoreleasepool(|_| unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid as i32];
+        if !app.is_null() {
+            let _: Bool = msg_send![app, activateWithOptions: ALL_WINDOWS_OVER_OTHER_APPS];
+        }
+    });
+}
+
 pub fn touch() {
     LAST_USE.store(now(), Ordering::SeqCst);
 }
@@ -382,8 +395,8 @@ pub fn ensure<R: tauri::Runtime>(app: &tauri::AppHandle<R>, front: bool) -> Resu
                 }
             }
             #[cfg(target_os = "macos")]
-            if let Some(a) = chrome_app() {
-                let _ = std::process::Command::new("open").arg(&a).spawn();
+            if let Some(pid) = owned().as_ref().map(|o| o.pid) {
+                raise(pid);
             }
             return Ok(());
         }
