@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { APPS, App, appConnector, Apps, hasHeaders, localLogins, loginKey, NamedLogin } from "../lib/apps";
 import { cliStatus } from "../lib/api";
-import { Connection, Connector, connectorKey, newId } from "../lib/store";
+import { Connection, Connector, connectorKey, connectorServers, newId } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
 import Row, { action, cancelAction, field, segment, SettingsBack, SettingsHeading } from "./SettingsRow";
 import Switch from "./Switch";
@@ -209,8 +209,15 @@ export default function ConnectorsPage({ active, connectors, onChange, problems,
       } catch {}
     }
     const ready = !!e.name.trim() && !clash && (e.kind === "url" ? validUrl : !!e.command?.trim());
-    const save = () => {
+    const save = async () => {
       if (!ready) return;
+      const app = saved && !hasHeaders(saved) && APPS.find((a) => appConnector(a, connectors) === saved);
+      const passed = (c: Connector) => JSON.stringify(connectorServers([{ ...c, enabled: true }]));
+      const logins = localLogins(connections);
+      if (app && passed(saved) !== passed(e) && apps.held(app, logins).length) {
+        if (await apps.disconnect(app, logins, e)) setEditing(null);
+        return;
+      }
       onChange(saved ? connectors.map((x) => (x.id === e.id ? e : x)) : [...connectors, e]);
       setEditing(null);
     };
@@ -295,7 +302,7 @@ export default function ConnectorsPage({ active, connectors, onChange, problems,
           <button onClick={() => void leave()} className={cancelAction}>
             Cancel
           </button>
-          <button onClick={save} disabled={!ready} className={`${action} bg-[var(--panel-2)]`}>
+          <button onClick={() => void save()} disabled={!ready} className={`${action} bg-[var(--panel-2)]`}>
             {saved ? "Save changes" : "Add connector"}
           </button>
         </div>

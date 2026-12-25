@@ -132,36 +132,41 @@ export function useApps(connectors: Connector[], change: (edit: (list: Connector
     await invoke("app_signin_cancel", { name, login: { agent: login.agent, alterProfile: login.alterProfile } }).catch(() => {});
     setSignins((all) => (all[key]?.state === "waiting" ? { ...all, [key]: { ...all[key], state: "signedOut" } } : all));
   };
-  const disconnect = async (app: App, offered: Login[]) => {
+  const held = (app: App, offered: Login[]): Login[] => {
+    const rows = Object.values(latest.current).filter((row) => row.app === keyOf(app));
+    return [
+      ...rows.filter((row) => ["connected", "waiting", "checking"].includes(row.state) || (row.state === "error" && row.before)),
+      ...offered.filter((login) => !rows.some((row) => loginKey(row) === loginKey(login))),
+    ];
+  };
+  const disconnect = async (app: App, offered: Login[], edited?: Connector) => {
     const connector = appConnector(app, connectors);
     const name = keyOf(app);
     if (!connector || leaving.includes(name)) return false;
-    const rows = Object.values(latest.current).filter((row) => row.app === name);
-    const unknown = offered.filter((login) => !rows.some((row) => loginKey(row) === loginKey(login)));
-    const used: Login[] = [
-      ...rows.filter((row) => ["connected", "waiting", "checking"].includes(row.state) || (row.state === "error" && row.before)),
-      ...unknown,
-    ];
-    const codex = used.some((login) => login.agent === "codex")
-      ? `\n\nCodex only removes the sign in from this computer. To end its access fully, also remove Codex in the settings of ${app.name}.` : "";
-    const agents = [...new Set(used.filter((login) => !login.alterProfile).map((login) => (login.agent === "codex" ? "Codex" : "Claude Code")))].join(" and ");
-    const terminal = agents && `\n\nIf you use the same ${app.name} sign in with ${agents} in Terminal, it ends there too.`;
-    if (!(await confirmDialog(`Disconnect ${app.name}? Chats can no longer use it.${terminal}${codex}`, { confirmLabel: "Disconnect", destructive: true }))) return false;
+    const used = held(app, offered);
+    const terminal = [...new Set(used.filter((login) => !login.alterProfile).map((login) => (login.agent === "codex" ? "Codex" : "Claude Code")))].join(" and ");
+    const notes = [
+      edited ? `Save the new details of ${app.name}? This ends the sign in made with the old ones.` : `Disconnect ${app.name}? Chats can no longer use it.`,
+      terminal && `If you use the same ${app.name} sign in with ${terminal} in Terminal, it ends there too.`,
+      !edited && used.some((login) => login.agent === "codex") && `Codex only removes the sign in from this computer. To end its access fully, also remove Codex in the settings of ${app.name}.`,
+    ].filter(Boolean).join("\n\n");
+    if (!(await confirmDialog(notes, edited ? { confirmLabel: "Save" } : { confirmLabel: "Disconnect", destructive: true }))) return false;
     setLeaving((all) => [...all, name]);
     try {
       for (const { agent, alterProfile } of used) {
         try {
           await invoke("app_signin_out", { mcp: connectorServers([{ ...connector, enabled: true }]), login: { agent, alterProfile } });
         } catch (e) {
-          if (!(await confirmDialog(`${e}\n\nOr remove ${app.name} from Alter now. The sign in then stays in ${agent === "codex" ? "Codex" : "Claude Code"}.`, { confirmLabel: "Remove", destructive: true }))) return false;
+          const anyway = edited ? "save the new details" : `remove ${app.name} from Alter`;
+          if (!(await confirmDialog(`${e}\n\nOr ${anyway} now. The sign in then stays in ${agent === "codex" ? "Codex" : "Claude Code"}.`, { confirmLabel: edited ? "Save" : "Remove", destructive: true }))) return false;
         }
       }
-      changeRef.current((list) => list.filter((c) => c.id !== connector.id));
+      changeRef.current((list) => (edited ? list.map((c) => (c.id === connector.id ? edited : c)) : list.filter((c) => c.id !== connector.id)));
       setSignins((all) => Object.fromEntries(Object.entries(all).filter(([, row]) => row.app !== name)));
       return true;
     } finally {
       setLeaving((all) => all.filter((x) => x !== name));
     }
   };
-  return { signin, check, checked: JSON.stringify(checked), signIn, checkAgain, cancel, disconnect, leaving: (app: App) => leaving.includes(keyOf(app)) };
+  return { signin, check, checked: JSON.stringify(checked), signIn, checkAgain, cancel, held, disconnect, leaving: (app: App) => leaving.includes(keyOf(app)) };
 }
