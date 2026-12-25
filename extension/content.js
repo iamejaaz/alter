@@ -1269,7 +1269,7 @@ function renderPostPreview(text, suggested) {
       : empty && threads
       ? `Nothing to post as you. Post as ${botLogin} sends the thread replies and resolves shown above to ${dest}.`
       : empty
-      ? "Nothing to post yet. Write the review body below, or ask for a draft comment."
+      ? "Nothing to post yet. Write the review body above, or ask for a draft comment."
       : `Goes to ${dest} as a public review${n ? ` with ${n} inline comment${n > 1 ? "s" : ""}` : ""}. The text above is exactly what posts.`;
   };
   const threadOf = (id) => (session.threads || []).find((x) => x.id === id || x.comment === id);
