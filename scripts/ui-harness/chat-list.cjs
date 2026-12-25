@@ -320,6 +320,8 @@ const assert = require("node:assert/strict");
       await settings.getByText("⌘3 is used by “Open chat 1 to 9 in the list”. Change that one first.").waitFor();
       await page.keyboard.press("Meta+c");
       await settings.getByText("⌘C already has a fixed use.").waitFor();
+      await page.keyboard.press("Alt+ArrowLeft");
+      await settings.getByText("⌥← already has a fixed use.").waitFor();
       await page.keyboard.press("Meta+Shift+e");
       await key("Archive the open chat: ⇧⌘E. Change").waitFor();
       await key("New chat: ⌘N. Change").click();
@@ -586,6 +588,105 @@ const assert = require("node:assert/strict");
       await page.evaluate(() => { sessionStorage.waitingLink = JSON.stringify({ text: "Opened by the link" }); });
       await page.reload();
       await dialog.getByText("Opened by the link").waitFor();
+      await context.close();
+    };
+    scenarios.meet = async () => {
+      const { context, page, side, row, rows, box, menu, item } = await start(`
+        const day = 86400000;
+        const old = (id, title, more) => talk(id, title, { createdAt: now - 40 * day, lastAt: now - 40 * day, messages: [
+          { role: "user", content: "Old question", createdAt: now - 40 * day }, { role: "assistant", content: Array(60).fill("Line").join("\\n\\n") }], ...more });
+        const tree = { worktree: { source: "/Users/example/projects/demo", branch: "alter/one" }, folder: "/Users/example/data/worktrees/alter/one", lastAt: now, keptAt: now };
+        window.__HARNESS_CHATS__ = [window.__HARNESS_CHATS__[0], window.__HARNESS_CHATS__[1], old("done", "Finished"), old("nap", "Napping", { snoozedUntil: now + day }), old("pin", "Was pinned", { pinned: true }),
+          old("w1", "Tree one", tree), old("w2", "Tree two", tree)];
+        const stored = JSON.parse(localStorage.getItem("alter.settings")); stored.archiveAfter = 7; localStorage.setItem("alter.settings", JSON.stringify(stored));`);
+      const step = (name, run) => run().catch(error => { error.message = `${name}: ${error.message}`; throw error; });
+      await step("undo keys leave typed text alone after a message that came by itself", async () => {
+        await row("t1").click();
+        await menu("nap");
+        await item("Wake now").click();
+        await menu("pin");
+        await item("Unpin").click();
+        await box.click();
+        await box.pressSequentially("typing");
+        await side.getByText(/not used for 7 days/).waitFor({ timeout: 20000 });
+        await box.press("Meta+z");
+        await side.getByText(/not used for 7 days/).waitFor({ timeout: 1000 });
+        assert.ok(!(await rows()).includes("done"));
+      });
+      await step("a chat you woke or unpinned stays", async () => {
+        const list = await rows();
+        assert.ok(list.includes("nap") && list.includes("pin"), list.join());
+      });
+      await step("a name typed while a title is made stays", async () => {
+        await menu("t2");
+        await item("New title").click();
+        await menu("t2");
+        await item("Rename").click();
+        await page.keyboard.press("Meta+a");
+        await page.keyboard.type("My own name");
+        await page.keyboard.press("Enter");
+        await page.waitForTimeout(1500);
+        assert.equal(await row("t2").innerText(), "My own name");
+      });
+      await step("the chat still follows new text after a jump at the end", async () => {
+        await row("pin").click();
+        await page.waitForTimeout(500);
+        await box.click();
+        await box.fill("");
+        await box.press("Alt+ArrowDown");
+        await page.setViewportSize({ width: 1200, height: 600 });
+        await page.waitForTimeout(300);
+        const gap = await page.evaluate(() => { const el = document.querySelector('[data-chat-message="user"]').closest(".overflow-y-auto"); return el.scrollHeight - el.clientHeight - el.scrollTop; });
+        await page.setViewportSize({ width: 1200, height: 800 });
+        assert.ok(gap < 5, String(gap));
+      });
+      await step("a clone does not start next to a worktree", async () => {
+        await row("w1").click();
+        await page.keyboard.press("Meta+k");
+        await page.getByRole("combobox", { name: "Command palette" }).fill("Clone a repo");
+        await page.keyboard.press("Enter");
+        const dialog = page.getByRole("dialog", { name: "Clone a repository" });
+        const place = await dialog.locator("span[title]").first().getAttribute("title");
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        assert.equal(place, "/Users/example/projects");
+      });
+      await step("undo does not open a chat that is gone", async () => {
+        await row("pin").click();
+        await menu("pin");
+        await item("Archive").click();
+        await side.getByText('Archived "Was pinned".').waitFor();
+        await side.getByRole("button", { name: "Archived", exact: true }).click();
+        await menu("pin");
+        await item("Delete").click();
+        await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+        await row("pin").waitFor({ state: "detached" });
+        const undo = side.getByRole("button", { name: "Undo", exact: true });
+        if (await undo.count()) await undo.click();
+        await box.fill("Hello");
+        await box.press("Enter");
+        await page.waitForFunction(() => document.querySelector('[data-chat][aria-current="page"]'), null, { timeout: 3000 });
+      });
+      await step("two chats of one worktree ask once", async () => {
+        await page.evaluate(() => {
+          const real = window.__TAURI_INTERNALS__.invoke;
+          window.__TAURI_INTERNALS__.invoke = (cmd, args, options) => {
+            if (cmd === "worktree_state") return Promise.resolve({ path: args.path, branch: "alter/one", keeps_branch: false, changes: 0, commits: 0, ignored: [], problem: null });
+            if (cmd === "worktree_remove") return (window.removed ??= []).push(args.path) > 1 ? Promise.reject("gone") : Promise.resolve({ branch: null });
+            return real(cmd, args, options);
+          };
+        });
+        await row("w1").click({ modifiers: ["Meta"] });
+        await row("w2").click({ modifiers: ["Meta"] });
+        await side.getByRole("group", { name: "Selected chats" }).getByRole("button", { name: "Delete" }).click();
+        const ask = page.getByRole("alertdialog");
+        await ask.getByText(/Delete 2 chats/).waitFor();
+        await ask.getByRole("button", { name: "Delete" }).click();
+        await ask.getByText(/Remove the worktree/).waitFor();
+        await ask.getByRole("button", { name: "Remove worktree" }).click();
+        await page.waitForTimeout(800);
+        assert.equal(await ask.count(), 0);
+        assert.equal((await page.evaluate(() => window.removed)).length, 1);
+      });
       await context.close();
     };
     const only = process.argv[2];
