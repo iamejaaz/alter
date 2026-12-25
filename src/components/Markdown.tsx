@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { setupCopyIcon } from "./CopyButton";
 import { githubTarget } from "./LinkPreview";
+import { lexBlocks, type Lexed } from "../lib/markdownBlocks";
 import { fileLink, linkedFile, namedFile, refLabel } from "../lib/fileRef";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
@@ -201,8 +202,11 @@ function Markdown({ text: latest, live, onGrow }: { text: string; live?: boolean
   const [tick, redraw] = useReducer((count: number) => count + 1, 0);
   if (!live || performance.now() >= due.current || !latest.startsWith(drawn.current)) drawn.current = latest;
   const text = drawn.current;
+  const lexed = useRef<Lexed>();
   const { blocks, links } = useMemo(() => {
-    const tokens = marked.lexer(text);
+    const next = lexBlocks(text, lexed.current);
+    lexed.current = live ? next : undefined;
+    const { tokens, links } = next;
     const blocks: { raw: string; heading: boolean }[] = [];
     let depth = 0;
     for (const token of tokens) {
@@ -211,7 +215,7 @@ function Markdown({ text: latest, live, onGrow }: { text: string; live?: boolean
       else continue;
       if (token.type === "html" || (depth && token.type !== "code")) depth = Math.max(0, depth + detailsCount(token.raw, opening) - detailsCount(token.raw, closing));
     }
-    return { blocks, links: JSON.stringify(tokens.links) };
+    return { blocks, links: JSON.stringify(links) };
   }, [text]);
   useLayoutEffect(() => {
     if (!live) return;
