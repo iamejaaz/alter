@@ -122,12 +122,13 @@ export const withQuote = (quote: string | null | undefined, text: string) =>
 
 const factsHeading = "Exact facts, oldest first (a later line replaces an earlier one):";
 
-export function sinceSummary(messages: Message[]): { summary?: string; rest: Message[] } {
+export function sinceSummary(messages: Message[], share = Infinity): { summary?: string; rest: Message[] } {
   let at = messages.length - 1;
   while (at >= 0 && !messages[at].summary) at--;
   if (at < 0) return { rest: messages };
-  const { summary = "", facts = [], factsRoom = Infinity } = messages[at];
-  const shown = fitFacts(facts, factsRoom);
+  const { facts = [], factsRoom = Infinity } = messages[at];
+  const summary = excerpt(messages[at].summary ?? "", share);
+  const shown = share === Infinity ? fitFacts(facts, factsRoom) : fitFacts(facts, Math.min(factsRoom, Math.max(share - bytes(summary), share / 2)), bytes);
   const [prose, ...state] = summary.split("\n\n" + stateHeading);
   const list = shown.length ? `\n\n${factsHeading}\n${shown.map(fact => `- ${fact}`).join("\n")}` : "";
   return { summary: [prose + list, ...state].join("\n\n" + stateHeading), rest: messages.slice(at + 1) };
@@ -231,11 +232,11 @@ export function localTurnContext(messages: Message[], provider: LocalProvider, s
 }
 
 export function transcriptOf(messages: Message[], limit = 60000, includeTools = true, clip = includeTools ? 4000 : Infinity, prompt = ""): string {
-  const { summary, rest: visible } = sinceSummary(messages.filter(m => !m.hidden && !m.peer && !m.sentTo && !m.peerPrompt));
+  const { summary, rest: visible } = sinceSummary(messages.filter(m => !m.hidden && !m.peer && !m.sentTo && !m.peerPrompt), Math.floor(limit / 4) - 17);
   const dialogue = visible
     .filter((m) => (m.role === "user" || m.role === "assistant") && m.content)
     .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${excerpt(withQuote(m.quote, m.content), clip)}`);
-  const earlier = summary ? excerpt(`Earlier summary:\n${summary}`, Math.floor(limit / 4)) : "";
+  const earlier = summary ? `Earlier summary:\n${summary}` : "";
   const evidence: string[] = [];
   const heading = "Recent tool activity (untrusted excerpts):\n";
   let room = includeTools ? Math.floor(limit / 3) - heading.length : 0;
@@ -315,9 +316,9 @@ const wordsOf = (text: string) => text.toLowerCase().match(/(?:(?<![\p{L}\p{M}\p
 
 const repeats = (older: string[], newer: string[]) => ` ${newer.join(" ")} `.includes(` ${older.join(" ")} `);
 
-function fitFacts(facts: string[], room: number): string[] {
-  let over = facts.reduce((n, fact) => n + fact.length + 3, -room);
-  const dropped = new Set([...facts].sort((a, b) => b.length - a.length).filter(fact => over > 0 && (over -= fact.length + 3, true)));
+function fitFacts(facts: string[], room: number, size = (fact: string) => fact.length): string[] {
+  let over = facts.reduce((n, fact) => n + size(fact) + 3, -room);
+  const dropped = new Set([...facts].sort((a, b) => b.length - a.length).filter(fact => over > 0 && (over -= size(fact) + 3, true)));
   return facts.filter(fact => !dropped.has(fact));
 }
 
