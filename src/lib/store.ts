@@ -295,6 +295,8 @@ export interface Routine {
   projectId?: string;
   folder?: string;
   problem?: string;
+  keepChat?: boolean;
+  chatId?: string;
   lastRun: number | null;
   since?: number;
   enabled: boolean;

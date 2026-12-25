@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { baseName, projectLabel } from "./chatProject";
-import type { Conversation, Project, Routine } from "./store";
+import { routineProblem, type Connection, type Conversation, type Project, type Routine } from "./store";
 
 export type Place = Pick<Routine, "projectId" | "folder">;
 
@@ -32,4 +32,10 @@ export async function checkPlace(place: Place, projects: Project[]) {
   } catch {
     return { ...found, problem: `The folder ${found.folder} could not be opened. Open this routine and choose where it runs.` };
   }
+}
+
+export function routineChat(routine: Routine, place: Place, chats: Conversation[], connections: Connection[]) {
+  const chat = routine.keepChat ? chats.find(c => c.id === routine.chatId) : undefined;
+  return chat && !chat.peer && !chat.bridge && !routineProblem(connections, chat.connectionId) &&
+    chat.folder === place.folder && (chat.projectId ?? undefined) === place.projectId ? chat : undefined;
 }

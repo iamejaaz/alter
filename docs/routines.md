@@ -1,6 +1,6 @@
 # Scheduled routines
 
-Each enabled routine runs on its interval or at its daily or weekly local time. Results appear in separate chats. The scheduler checks about once a minute while Alter is running. See [setup](setup.md#background-service) to keep it running in the background.
+Each enabled routine runs on its interval or at its daily or weekly local time. Each run opens a new chat, unless you choose to keep one. The scheduler checks about once a minute while Alter is running. See [setup](setup.md#background-service) to keep it running in the background.
 
 On Windows, closing the window pauses routine checks unless **Settings → General → Background routines** is on. Turning it off prevents new runs while hidden. A run already in progress can finish. To pause a routine even when the window is open, disable it in **Routines**.
 
@@ -9,6 +9,8 @@ A scheduled run is a normal chat that starts by itself. It works on Claude Code,
 Set **Project or folder** when the task works with files. Each run then starts in that folder. With a project, the run also gets the project's instructions and uses the folder the project has at that moment. If the project was removed or the folder cannot be opened, the routine does not run. It shows the reason in **Routines** and notifies you once. A routine you create from a chat uses that chat's project or folder.
 
 A scheduled run never stops to ask if you trust a folder. In a folder with its own Claude Code settings that you have not trusted yet, it runs with your own settings only. Open the run to trust the folder.
+
+Set **Chat** to **Keep one** to continue the same chat on every run, for example for a daily check that should remember what it found yesterday. That chat keeps its own connection and model. Alter starts a new one if you deleted it, or after you change the connection, project or folder. If that chat is busy at the scheduled time, the run is skipped. The clean up of old runs never removes it.
 
 Choose **Permissions** in the routine. **Ask first** waits for your approval when a step needs it and notifies you. **Auto** uses tools without asking, even when you are away. On an API connection, a scheduled Auto run does not wait for a risky command such as `git push`, or for an answer to a question. Alter refuses the command, and the run goes on and reports it. **Run now** still shows a card. Existing routines use Ask first until you change them. While a run is still working or waiting for you, the next scheduled run of that routine is skipped.
 

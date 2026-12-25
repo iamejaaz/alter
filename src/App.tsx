@@ -11,7 +11,7 @@ import { sizeShortcut, subscribeSize } from "./lib/textSize";
 import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "./lib/peerMessages";
 import FindInChat from "./components/FindInChat";
 import { routineState } from "./lib/routineState";
-import { checkPlace, placeLabel, placeOf, type Place } from "./lib/routinePlace";
+import { checkPlace, placeLabel, placeOf, routineChat, type Place } from "./lib/routinePlace";
 import { continuation } from "./lib/continuation";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
@@ -1803,6 +1803,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     targetConvId?: string; // internal: drain a queued message into this conversation
     routineId?: string;
     place?: Place;
+    chatId?: string;
     background?: boolean;
     parentId?: string;
   }) => {
@@ -1814,12 +1815,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const current = originalMode ? { ...selected, mode: originalMode } : opts?.onPeerReply ? { ...selected, mode: "chat" as const }
       : routine ? { ...selected, mode: routine.mode ?? "ask" as const }
       : opts?.mode && (selected.mode ?? "auto") === "auto" ? { ...selected, mode: opts.mode } : selected;
-    const saved = current.connections?.find((c) => c.id === (wokeRun?.connection ?? routine?.connectionId));
+    const saved = current.connections?.find((c) => c.id === (wokeRun?.connection ?? (opts?.targetConvId ? undefined : routine?.connectionId)));
     const woken = opts?.woken;
     const wokenConn = woken && [current.connections?.find(c => c.id === current.activeConnectionId), ...(current.connections ?? [])].find(c =>
       c && isClaudeCodeUrl(c.baseUrl) && !!c.apiKey === woken.apiKey && (!!c.alterProfile && !c.apiKey) === woken.alterProfile);
     if (woken && !wokenConn) return claudeClose(woken.convId);
-    if (routine?.connectionId && !saved) {
+    if (routine?.connectionId && !opts?.targetConvId && !saved) {
       setError("This routine’s connection was removed. Choose another connection in Routines.");
       return;
     }
@@ -2022,7 +2023,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     setError(null);
     setInfo(null);
-    if (targetId === activeIdRef.current && !opts?.hidden) atBottomRef.current = true;
+    if (targetId === activeIdRef.current && !opts?.hidden && !opts?.background) atBottomRef.current = true;
     clearDraft();
 
     let convId = targetId;
@@ -2031,7 +2032,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const context = chatContext(useDraft ? undefined : destination ?? parent ?? opts?.place ?? {}, draftProjectId, activeProjectId, folder);
     const freshConv = !convId;
     if (!convId) {
-      convId = newId();
+      convId = opts?.chatId ?? newId();
       if (useDraft) work.forget(draftKey, convId);
       const conv: Conversation = {
         id: convId,
@@ -3447,20 +3448,29 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const chatInUse = (id: string) => {
     const draft = draftsRef.current[id];
-    return id === activeId || !!abortsRef.current[id] || scheduled.some((x) => x.convId === id) ||
+    return id === activeId || !!abortsRef.current[id] || routines.some((r) => r.keepChat && r.chatId === id) || scheduled.some((x) => x.convId === id) ||
       !!(draft && (draft.input.trim() || draft.attachments.length || draft.quote || draft.editAt));
   };
   const chatInUseRef = useRef(chatInUse);
   chatInUseRef.current = chatInUse;
   const runRoutine = async (r: Routine, background = false) => {
     const { problem, ...place } = await checkPlace(r, projects);
-    setRoutines((prev) => prev.map((x) => (x.id === r.id ? { ...x, problem: problem || undefined, ...(problem ? {} : { lastRun: Date.now() }) } : x)));
+    const kept = problem ? undefined : routineChat(r, place, convsRef.current, settings.connections ?? []);
+    if (kept && (abortsRef.current[kept.id] || recovering.includes(kept.id))) {
+      if (background) return;
+      setActiveId(kept.id);
+      setConvInfo(kept.id, "This chat is still working. Run the routine again when it finishes.");
+      return;
+    }
+    const chatId = kept?.id ?? newId();
+    setRoutines((prev) => prev.map((x) => (x.id === r.id ? { ...x, problem: problem || undefined, ...(problem ? {} : { lastRun: Date.now(), chatId: r.keepChat ? chatId : undefined }) } : x)));
     if (problem) {
       if (!background) setError(problem);
       else if (r.problem !== problem) void invoke("notify", { title: r.name, body: problem }).catch(() => {});
       return;
     }
-    void send({ text: r.prompt, forceNew: true, title: `⏱ ${r.name}`, routineId: r.id, place, background });
+    if (kept && !background) setActiveId(kept.id);
+    void send({ text: r.prompt, ...(kept ? { targetConvId: kept.id } : { forceNew: true, chatId, title: `⏱ ${r.name}`, place }), routineId: r.id, background });
   };
   runDueRoutines.current = async () => {
     if (recovering.length) return;

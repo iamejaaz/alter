@@ -37,6 +37,7 @@ type Draft = {
   mode: NonNullable<Routine["mode"]>;
   projectId?: string;
   folder?: string;
+  keepChat: boolean;
 };
 
 const emptyDraft = (connectionId: string): Draft => ({
@@ -48,6 +49,7 @@ const emptyDraft = (connectionId: string): Draft => ({
   days: [1, 2, 3, 4, 5],
   connectionId,
   mode: "ask",
+  keepChat: false,
 });
 
 function editDraft(r: Routine, connectionId: string): Draft {
@@ -65,6 +67,7 @@ function editDraft(r: Routine, connectionId: string): Draft {
     mode: r.mode ?? "ask",
     projectId: r.projectId,
     folder: r.folder,
+    keepChat: !!r.keepChat,
   };
 }
 
@@ -176,6 +179,8 @@ export default function RoutinesPage({
     const conn = connections.find((c) => c.id === draft.connectionId);
     const old = routines.find((r) => r.id === draft.id);
     const same = old && JSON.stringify(schedule) === JSON.stringify(buildSchedule(editDraft(old, "")));
+    const model = draft.model || conn?.model;
+    const sameChat = old && old.connectionId === (draft.connectionId || undefined) && old.model === model && old.projectId === draft.projectId && old.folder === draft.folder;
     const routine: Routine = {
       id: draft.id ?? newId(),
       name: draft.name.trim(),
@@ -183,10 +188,12 @@ export default function RoutinesPage({
       everyMinutes: schedule.kind === "interval" ? schedule.everyMinutes : 60,
       schedule,
       connectionId: draft.connectionId || undefined,
-      model: draft.model || conn?.model,
+      model,
       mode: draft.mode,
       projectId: draft.projectId,
       folder: draft.folder,
+      keepChat: draft.keepChat || undefined,
+      chatId: draft.keepChat && sameChat ? old.chatId : undefined,
       lastRun: old?.lastRun ?? null,
       since: same ? old.since : Date.now(),
       enabled: old?.enabled ?? true,
@@ -215,7 +222,7 @@ export default function RoutinesPage({
           </button>
         </div>
         <p className="pb-2 text-[0.8125rem] text-[var(--txt-dim)]">
-          Prompts Alter runs on a schedule while it is open. Each run lands as its own chat under the routine in the sidebar. You can also create one by telling Alter in a chat, like "every weekday at 9am, write a short plan for my day".
+          Prompts Alter runs on a schedule while it is open. Runs show under the routine in the sidebar. You can also create one by telling Alter in a chat, like "every weekday at 9am, write a short plan for my day".
         </p>
         {routines.length === 0 && <p className="py-8 text-center text-[0.8125rem] text-[var(--txt-dim)]">No routines yet.</p>}
         {routines.map((r) => (
@@ -361,6 +368,19 @@ export default function RoutinesPage({
               { value: "pick", label: "Choose a folder…", action: true },
             ]}
           />
+        }
+      />
+      <Row
+        title="Chat"
+        desc={draft.keepChat ? "Every run continues the same chat, so it can use what earlier runs found." : "Every run starts a new chat."}
+        control={
+          <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-[var(--bd)] p-0.5">
+            {([[false, "New each time"], [true, "Keep one"]] as const).map(([keepChat, text]) => (
+              <button key={text} aria-pressed={draft.keepChat === keepChat} onClick={() => setDraft({ ...draft, keepChat })} className={segment(draft.keepChat === keepChat)}>
+                {text}
+              </button>
+            ))}
+          </div>
         }
       />
       <Row
