@@ -161,7 +161,7 @@ const assert = require("node:assert/strict");
     if (process.env.ALTER_USAGE_SHOT) await page.screenshot({ path: process.env.ALTER_USAGE_SHOT.replace(".png", "-checked.png") });
     const before = await checks();
     await page.keyboard.press("Escape");
-    await check("Weekly report draft", ["44% used", "55% used"], ["Could not check", "Checking"]);
+    await check("Weekly report draft", ["44% used", "55% used"], ["Could not check", "Checking…"]);
     assert.equal(await checks(), before);
     await page.clock.fastForward("00:02:00");
     await limits({ throws: "offline" });
