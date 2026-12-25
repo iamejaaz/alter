@@ -165,7 +165,7 @@ const assert = require("node:assert/strict");
     await pane.getByText("Reviewer · 3 tool calls").waitFor();
     await page.getByText(/totals match the original report\./).waitFor();
     await button("CI passing").click();
-    await pane.getByText("Auto-fix CI & address comments").waitFor();
+    await pane.getByText("Auto-fix CI, comments and conflicts").waitFor();
     if (process.env.ALTER_WORK_SHOT) {
       await page.evaluate(() => document.fonts.ready);
       await page.screenshot({ path: process.env.ALTER_WORK_SHOT, animations: "disabled" });

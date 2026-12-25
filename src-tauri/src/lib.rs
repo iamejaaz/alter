@@ -1433,6 +1433,20 @@ fn check_events(v: &serde_json::Value) -> (usize, usize, usize, Vec<String>) {
     (pass, fail, pend, events)
 }
 
+fn conflict_event(pr: &serde_json::Value, head: &serde_json::Value) -> Option<String> {
+    (pr["mergeable"] == "CONFLICTING" && head.is_string()).then(|| serde_json::json!(["conflict", head]).to_string())
+}
+
+#[test]
+fn a_conflict_is_one_event_for_each_head_commit() {
+    let event = |state: &str, head: &str| conflict_event(&serde_json::json!({ "mergeable": state }), &serde_json::json!(head));
+    assert!(event("CONFLICTING", "a").is_some());
+    assert_eq!(event("CONFLICTING", "a"), event("CONFLICTING", "a"));
+    assert_ne!(event("CONFLICTING", "a"), event("CONFLICTING", "b"));
+    assert!(event("UNKNOWN", "a").is_none() && event("MERGEABLE", "a").is_none());
+    assert!(conflict_event(&serde_json::Value::Null, &serde_json::json!("a")).is_none());
+}
+
 fn check_word(pass: usize, fail: usize, pend: usize) -> &'static str {
     if fail > 0 {
         "failing"
@@ -1506,6 +1520,7 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
             let (pass, fail, pend, mut events) = check_events(&v);
             let mut threads = 0;
             let mut feedback_ok = false;
+            let mut conflicts = false;
             let (owner, name) = repo.split_once('/').unwrap_or(("", ""));
             if v["state"] == "OPEN" {
                 if let Ok(t) = run_within(Command::new("gh")
@@ -1513,6 +1528,7 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
                         "api", "graphql", "-f", &format!("o={owner}"), "-f", &format!("r={name}"),
                         "-F", &format!("n={num}"), "-f",
                         "query=query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ pullRequest(number:$n){
+                          mergeable
                           comments(last:100){nodes{id updatedAt viewerDidAuthor authorAssociation}}
                           reviews(last:100){nodes{id updatedAt viewerDidAuthor authorAssociation state bodyText}}
                           reviewThreads(last:100){nodes{isResolved isOutdated comments(last:1){nodes{id updatedAt viewerDidAuthor authorAssociation}}}}
@@ -1523,6 +1539,9 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
                         if let Ok(result) = serde_json::from_slice::<serde_json::Value>(&t.stdout) {
                             let pr = &result["data"]["repository"]["pullRequest"];
                             feedback_ok = pr.is_object() && result["errors"].is_null();
+                            let conflict = conflict_event(pr, &v["headRefOid"]);
+                            conflicts = conflict.is_some();
+                            events.extend(conflict);
                             let mut record = |c: &serde_json::Value| {
                                 let trusted = matches!(c["authorAssociation"].as_str(), Some("OWNER" | "MEMBER" | "COLLABORATOR"));
                                 if trusted && c["viewerDidAuthor"] == false && c["id"].is_string() {
@@ -1567,6 +1586,7 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
                 "threads": threads,
                 "events": events,
                 "feedbackOk": feedback_ok,
+                "conflicts": conflicts,
             }))
         })
         .collect()

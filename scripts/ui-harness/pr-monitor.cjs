@@ -50,10 +50,12 @@ const assert = require("node:assert/strict");
         };
         const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
+          if (cmd === "notify") (window.notes ??= []).push(args.title + ": " + args.body);
           if(cmd === "pr_meta") {
+            window.polls = (window.polls ?? 0) + 1;
             return args.refs.map(key => ({
               key, number: 17, repo: "sample/app", branch: "test", headSha: "same",
-              state: location.search === "?merged" ? "MERGED" : "OPEN", ci: "passing", ciPassed: 1, ciTotal: 1, additions: 124, deletions: 62, threads: 2, events: window.checks
+              state: location.search === "?merged" ? "MERGED" : "OPEN", ci: window.ci ?? "passing", conflicts: !!window.conflict, ciPassed: 1, ciTotal: 1, additions: 124, deletions: 62, threads: 2, events: window.checks
             }));
           }
         `);
@@ -78,10 +80,10 @@ const assert = require("node:assert/strict");
     await page.setViewportSize({ width: 720, height: 560 });
     await panel.getByTitle("1/1 checks passed").press("Enter");
     await panel.getByText("Review comments").waitFor();
-    await page.getByLabel("Auto-fix CI & address comments").check();
+    await page.getByLabel("Auto-fix CI, comments and conflicts").check();
     assert(await page.locator("main").evaluate(el => el.clientWidth >= 330 && el.scrollWidth === el.clientWidth));
     assert(await panel.evaluate(el => el.scrollWidth === el.clientWidth));
-    await panel.getByLabel("Auto-fix CI & address comments").press("Escape");
+    await panel.getByLabel("Auto-fix CI, comments and conflicts").press("Escape");
     await panel.waitFor({ state: "detached" });
     await page.setViewportSize({ width: 1360, height: 800 });
     await chat("Fix the login redirect");
@@ -94,7 +96,7 @@ const assert = require("node:assert/strict");
     assert.equal(await button("Remove queued message").count(), 1);
     assert.equal(await page.getByText("Interrupt and send").count(), 0);
     await toggle.click();
-    const autoFix = panel.getByLabel("Auto-fix CI & address comments");
+    const autoFix = panel.getByLabel("Auto-fix CI, comments and conflicts");
     if (!await autoFix.isVisible()) await panel.getByTitle("1/1 checks passed").click();
     await autoFix.uncheck();
     await button("Remove queued message").waitFor({ state: "detached" });
@@ -141,8 +143,35 @@ const assert = require("node:assert/strict");
     await page.waitForFunction(() => JSON.parse(localStorage.getItem("alter.prWatch"))["sample/app#17"].autoFix === false);
     await button("Remove queued message").waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => window.__HARNESS_FOLLOW_UP__.runs.length), 0);
+    await page.goto(server.resolvedUrls.local[0] + "?green");
+    await chat("Weekly report draft");
+    if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+    await panel.getByTitle("1/1 checks passed").click();
+    await autoFix.check();
+    await chat("Fix the login redirect");
+    const polls = async n => {
+      const from = await page.evaluate(() => window.polls);
+      await page.waitForFunction(from => window.polls >= from, from + n);
+    };
+    await polls(4);
+    assert.equal(await page.evaluate(() => window.notes?.length ?? 0), 0, "Checks that were already green sent a notification");
+    await page.evaluate(() => { window.ci = "pending"; });
+    await polls(2);
+    await page.evaluate(() => { window.ci = "passing"; });
+    await page.waitForFunction(() => window.notes?.length === 1);
+    await polls(4);
+    assert.deepEqual(await page.evaluate(() => window.notes), ["Weekly report draft: All checks pass on sample/app#17."]);
+    assert.equal(await page.evaluate(() => window.__HARNESS_FOLLOW_UP__.runs.length), 0);
+    await chat("Weekly report draft");
+    await page.evaluate(() => { window.conflict = true; });
+    await panel.getByText("Conflicts", { exact: true }).waitFor();
+    if (!await autoFix.isVisible()) await panel.getByTitle("1/1 checks passed").click();
+    await panel.getByRole("button", { name: "Resolve conflicts" }).click();
+    await user.getByText("Resolve the merge conflicts on sample/app#17", { exact: true }).waitFor();
+    await page.waitForFunction(() => window.__HARNESS_FOLLOW_UP__.runs.length === 1);
+    assert.match(await page.evaluate(() => window.__HARNESS_FOLLOW_UP__.runs[0].prompt), /merge the latest base branch into the PR branch.*never force push/);
     assert.deepEqual(errors, []);
-    console.log("Inactive chat, same-head feedback, direct follow-up and deferred Auto-fix passed");
+    console.log("Inactive chat, same-head feedback, direct follow-up, deferred Auto-fix, green checks and conflicts passed");
   } finally {
     await browser?.close();
     await server.close();
