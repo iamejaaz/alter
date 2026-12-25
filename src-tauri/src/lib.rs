@@ -5850,6 +5850,7 @@ pub fn run() {
             project_terminal::terminal_chat,
             project_terminal::terminal_close,
             browser_pane::pane_snapshot,
+            browser_pane::pane_find,
             browser_pane::pane_new_tab,
             browser_pane::pane_close_tab,
             browser_pane::pane_icon,

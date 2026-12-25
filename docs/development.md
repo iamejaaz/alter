@@ -143,6 +143,8 @@ Run `node scripts/ui-harness/bridge.cjs` with Playwright Chromium to replay a de
 
 Run `node scripts/ui-harness/reading.cjs` to measure the transcript at normal and enlarged text sizes. Check both Chromium and WebKit when changing sidebar or message sizing. The sidebar measures the border box so that adjusting its own padding does not trigger another resize notification.
 
+Run `node scripts/ui-harness/browser-tools.cjs` in WebKit to check phone size and find in page in the Browser pane. Set `ALTER_SHOTS` to a folder for screenshots, and `ALTER_LIGHT=1` for the light theme.
+
 Run `node scripts/ui-harness/link-preview.cjs` to check the GitHub card on links in WebKit at 720 × 560: placement, one request per link, plain text, Escape, scroll and keyboard focus.
 
 Run `node scripts/ui-harness/composer.cjs` in WebKit to check the message box: recalling earlier prompts, `@` mentions, skills on Codex, long pastes, starting chats in the background and attaching files and folders. Set `ALTER_COMPOSER_SHOTS` to a folder for screenshots.

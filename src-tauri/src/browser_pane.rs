@@ -182,16 +182,16 @@ fn fit_page(tab: &Tab, width: Option<f64>, height: Option<f64>, scale: Option<f6
     }
     {
         let _sizing = SIZING.lock().unwrap_or_else(|e| e.into_inner());
-        set_size(tab, w, h, scale)?;
+        set_size(tab, w, h, scale, false)?;
     }
     Ok(page_size(tab))
 }
 
 static SIZING: Mutex<()> = Mutex::new(());
 
-fn set_size(tab: &Tab, w: f64, h: f64, scale: Option<f64>) -> Result<(), String> {
+fn set_size(tab: &Tab, w: f64, h: f64, scale: Option<f64>, mobile: bool) -> Result<(), String> {
     if let Some(answer) = crate::pane_link::call(tab.get_target_id(), "Emulation.setDeviceMetricsOverride", serde_json::json!({
-        "width": w as u32, "height": h as u32, "deviceScaleFactor": scale.unwrap_or(1.0).clamp(1.0, 2.0), "mobile": false,
+        "width": w as u32, "height": h as u32, "deviceScaleFactor": scale.unwrap_or(1.0).clamp(1.0, 2.0), "mobile": mobile,
     })) {
         return answer.map(|_| ());
     }
@@ -199,7 +199,7 @@ fn set_size(tab: &Tab, w: f64, h: f64, scale: Option<f64>) -> Result<(), String>
         width: w as u32,
         height: h as u32,
         device_scale_factor: scale.unwrap_or(1.0).clamp(1.0, 2.0),
-        mobile: false,
+        mobile,
         scale: None,
         screen_width: None,
         screen_height: None,
@@ -213,6 +213,36 @@ fn set_size(tab: &Tab, w: f64, h: f64, scale: Option<f64>) -> Result<(), String>
     })
     .map(|_| ())
     .map_err(|e| e.to_string())
+}
+
+fn act_as_phone(tab: &Tab) {
+    let agent = text(tab, "navigator.userAgent").unwrap_or_default();
+    let version = agent.split("Chrome/").nth(1).and_then(|rest| rest.split('.').next()).unwrap_or("140");
+    let target = tab.get_target_id();
+    crate::pane_link::send(target, "Emulation.setTouchEmulationEnabled", serde_json::json!({"enabled": true, "maxTouchPoints": 5}));
+    crate::pane_link::send(target, "Emulation.setUserAgentOverride", serde_json::json!({
+        "userAgent": format!("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{version}.0.0.0 Mobile Safari/537.36"),
+        "platform": "Linux armv81",
+    }));
+}
+
+const FIND: &str = r#"(() => {
+  const wanted = TEXT;
+  const chosen = getSelection();
+  if (!wanted) return chosen.removeAllRanges(), "";
+  if (RESTART && chosen.rangeCount) chosen.collapse(chosen.getRangeAt(0).startContainer, chosen.getRangeAt(0).startOffset);
+  return window.find(wanted, false, BACK, true, false, true) ? "found" : "";
+})()"#;
+
+fn find_text(tab: &Tab, wanted: &str, back: bool, restart: bool) -> Result<bool, String> {
+    let script = FIND.replace("BACK", &back.to_string()).replace("RESTART", &restart.to_string())
+        .replace("TEXT", &serde_json::json!(wanted).to_string());
+    text(tab, &script).map(|found| found == "found")
+}
+
+#[tauri::command]
+pub async fn pane_find(state: tauri::State<'_, PaneState>, target: String, text: String, back: bool, restart: bool) -> Result<bool, String> {
+    blocking(state.inner(), move |state| tab(state, &target).and_then(|t| find_text(&t, &text, back, restart))).await
 }
 
 #[tauri::command]
@@ -262,17 +292,18 @@ pub async fn pane_stream(
     width: f64,
     height: f64,
     scale: Option<f64>,
+    phone: Option<bool>,
     frames: tauri::ipc::Channel<String>,
 ) -> Result<(u64, Vec<f64>), String> {
     blocking(state.inner(), move |state| {
-        let r = tab(state, &target).and_then(|t| stream(&t, &crate::browser_link::page_url(&target)?, width, height, scale, move |frame| {
+        let r = tab(state, &target).and_then(|t| stream(&t, &crate::browser_link::page_url(&target)?, width, height, scale, phone == Some(true), move |frame| {
             let _ = frames.send(frame);
         }));
         drop_on_error(state, r)
     }).await
 }
 
-fn stream(tab: &Tab, page: &str, width: f64, height: f64, scale: Option<f64>, frame: impl Fn(String) + Send + 'static) -> Result<(u64, Vec<f64>), String> {
+fn stream(tab: &Tab, page: &str, width: f64, height: f64, scale: Option<f64>, phone: bool, frame: impl Fn(String) + Send + 'static) -> Result<(u64, Vec<f64>), String> {
     let target = tab.get_target_id();
     tab.bring_to_front().map_err(|e| e.to_string())?;
     let id = {
@@ -282,7 +313,10 @@ fn stream(tab: &Tab, page: &str, width: f64, height: f64, scale: Option<f64>, fr
         }
         let id = crate::pane_link::start(page, target, frame)?;
         if width >= 200.0 && height >= 200.0 {
-            let _ = set_size(tab, width.round(), height.round(), scale);
+            let _ = set_size(tab, width.round(), height.round(), scale, phone);
+        }
+        if phone {
+            act_as_phone(tab);
         }
         id
     };
@@ -655,7 +689,7 @@ mod tests {
             .build().unwrap();
         let browser = Browser::new(options).unwrap();
         let tab = browser.new_tab().unwrap();
-        set_size(&tab, 500.0, 600.0, Some(2.0)).unwrap();
+        set_size(&tab, 500.0, 600.0, Some(2.0), false).unwrap();
         tab.evaluate(r#"document.body.innerHTML = '<main style="height:3000px;position:relative"><form id="login"><button class="save wide big" style="position:absolute;left:100px;top:1200px;width:200px;height:50px;background:rgb(255,0,0);border:0">Save<input type="password" value="hidden"></button></form></main>'; document.body.style.margin = 0; scrollTo(0, 1000)"#, false).unwrap();
         let small = pick(&tab, 150.0, 210.0, false).unwrap().unwrap();
         assert_eq!((small.name.as_str(), small.x, small.y, small.width), ("button.save.wide", 100.0, 200.0, 200.0));
@@ -669,6 +703,62 @@ mod tests {
         assert!((seen[0].as_f64().unwrap() - 224.0 / 74.0).abs() < 0.05, "{seen}");
         assert_eq!(seen.as_array().unwrap()[1..], [true, true, true, true]);
         assert!(pick(&tab, 5000.0, 5000.0, true).unwrap().is_none());
+    }
+
+    #[test]
+    #[ignore = "requires a local Chromium executable in ALTER_TEST_CHROME"]
+    fn a_phone_sized_page_takes_clicks_and_search_and_goes_back_to_normal() {
+        let options = headless_chrome::LaunchOptions::default_builder()
+            .path(Some(std::env::var_os("ALTER_TEST_CHROME").unwrap().into()))
+            .build().unwrap();
+        let browser = Browser::new(options).unwrap();
+        let tab = browser.new_tab().unwrap();
+        let page = browser.get_ws_url().split("browser/").next().unwrap().to_owned() + "page/" + tab.get_target_id();
+        let read = |script: &str| text(&tab, script).unwrap();
+        let open = |head: &str| {
+            let html = format!("<!doctype html>{head}<body style='margin:0'><button style='position:absolute;left:10%;top:300px;width:40%;height:60px' onclick='document.title=`Saved`'>Save</button><p style='margin-top:4000px'>Second needle</p><p>Third NEEDLE</p>");
+            tab.navigate_to(&format!("data:text/html,{}", urlencoding::encode(&html))).unwrap();
+            assert!((0..100).any(|_| {
+                std::thread::sleep(Duration::from_millis(30));
+                text(&tab, "document.readyState + document.querySelectorAll('p').length").is_ok_and(|seen| seen == "complete2")
+            }));
+        };
+        let (id, _) = stream(&tab, &page, 390., 844., Some(2.), true, |_| {}).unwrap();
+        for (head, wide) in [("<meta name=viewport content='width=device-width'>", 390.), ("", 980.)] {
+            open(head);
+            let size = page_size(&tab);
+            assert_eq!(size[0], wide);
+            assert_eq!(read("[navigator.maxTouchPoints, /Android.*Mobile/.test(navigator.userAgent), matchMedia('(pointer: coarse)').matches].join()"), "5,true,true");
+            let (x, y) = (wide * 0.3, 330.);
+            assert_eq!(pick(&tab, x, y, false).unwrap().unwrap().name, "button");
+            mouse(&tab, "down", x, y, 1, 1).unwrap();
+            mouse(&tab, "up", x, y, 0, 1).unwrap();
+            assert!((0..50).any(|_| {
+                std::thread::sleep(Duration::from_millis(20));
+                read("document.title") == "Saved"
+            }), "No click at {wide}");
+        }
+        let chosen = || read("getSelection().toString() + getSelection().anchorNode?.data?.slice(0, 3)");
+        assert!(find_text(&tab, "need", false, true).unwrap());
+        assert!(find_text(&tab, "needle", false, true).unwrap());
+        assert_eq!(chosen(), "needleSec");
+        assert_eq!(read("String(scrollY > 1000)"), "true");
+        assert!(find_text(&tab, "needle", false, false).unwrap());
+        assert_eq!(chosen(), "NEEDLEThi");
+        assert!(find_text(&tab, "needle", false, false).unwrap());
+        assert_eq!(chosen(), "needleSec");
+        assert!(find_text(&tab, "needle", true, false).unwrap());
+        assert_eq!(chosen(), "NEEDLEThi");
+        assert!(!find_text(&tab, "\"); document.title = (\"", false, true).unwrap());
+        assert_eq!(read("document.title"), "Saved");
+        assert!(!find_text(&tab, "", false, true).unwrap());
+        assert_eq!(read("String(getSelection())"), "");
+        crate::pane_link::stop(Some(id));
+        let (_, size) = stream(&tab, &page, 500., 700., Some(2.), false, |_| {}).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!((size, page_size(&tab)), (vec![500., 700.], vec![500., 700.]));
+        assert_eq!(read("[navigator.maxTouchPoints, /Mobile/.test(navigator.userAgent)].join()"), "0,false");
+        crate::pane_link::stop(None);
     }
 
     #[test]
@@ -741,11 +831,11 @@ mod tests {
         let page = browser.get_ws_url().split("browser/").next().unwrap().to_owned() + "page/" + tab.get_target_id();
         let earlier = Browser::connect(browser.get_ws_url()).unwrap();
         fit_page(&find_tab(&earlier, tab.get_target_id()).unwrap(), Some(400.), Some(600.), None).unwrap();
-        let (first, _) = stream(&find_tab(&earlier, tab.get_target_id()).unwrap(), &page, 420., 700., None, |_| {}).unwrap();
+        let (first, _) = stream(&find_tab(&earlier, tab.get_target_id()).unwrap(), &page, 420., 700., None, false, |_| {}).unwrap();
         drop(earlier);
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(page_size(&tab), vec![420., 700.]);
-        let (id, size) = stream(&tab, &page, 500., 700., Some(2.), move |frame| {
+        let (id, size) = stream(&tab, &page, 500., 700., Some(2.), false, move |frame| {
             assert!(!frame.is_empty());
             *seen.lock().unwrap() += 1;
         }).unwrap();

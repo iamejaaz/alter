@@ -1,5 +1,6 @@
 import ResizablePane from "./ResizablePane";
-import { IconExternal, IconPick, IconPlus, IconReload } from "./Icons";
+import PageFind from "./PageFind";
+import { IconExternal, IconPhone, IconPick, IconPlus, IconReload } from "./Icons";
 import PanelClose from "./PanelClose";
 import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
@@ -52,6 +53,8 @@ const Frame = ({ box, page: [width, height] }: { box: { name: string; x: number;
   );
 };
 
+const PHONE = { width: 390, height: 844 };
+
 const originOf = (url: string) => {
   try { return new URL(url).origin; } catch { return ""; }
 };
@@ -97,6 +100,11 @@ export default function BrowserPane({ onClose, onAttach, first }: { onClose: () 
   const viewRef = useRef<HTMLDivElement>(null);
   const streaming = useRef("");
   const size = useRef<number[] | null>(null);
+  const [phone, setPhone] = useState(false);
+  const [phoneWidth, setPhoneWidth] = useState(PHONE.width);
+  const phoneNow = useRef(phone);
+  phoneNow.current = phone;
+  const [finding, setFinding] = useState(0);
 
   const showLoading = (next: typeof loading) => {
     loadingNow.current = next;
@@ -122,7 +130,7 @@ export default function BrowserPane({ onClose, onAttach, first }: { onClose: () 
         const target = selected.current;
         const done = loaded.current;
         const view = viewRef.current;
-        const s = await invoke<Shot>("pane_snapshot", { selected: target, width: view?.clientWidth, height: view?.clientHeight, scale: window.devicePixelRatio, image: !streaming.current });
+        const s = await invoke<Shot>("pane_snapshot", { selected: target, ...(!phoneNow.current && { width: view?.clientWidth, height: view?.clientHeight }), scale: window.devicePixelRatio, image: !streaming.current });
         if (closed || target !== selected.current) return;
         if (target && target !== s.target) {
           selected.current = null;
@@ -199,16 +207,19 @@ export default function BrowserPane({ onClose, onAttach, first }: { onClose: () 
     let timer: number | undefined;
     const start = () => {
       if (document.hidden) return;
+      setPhoneWidth(Math.min(PHONE.width, view.clientWidth, Math.floor(view.clientHeight * PHONE.width / PHONE.height)));
+      const page = phone ? PHONE : { width: view.clientWidth, height: view.clientHeight };
       const frames = new Channel<string>();
       frames.onmessage = frame => {
         if (closed || !imgRef.current) return;
         streaming.current = target;
         imgRef.current.src = `data:image/jpeg;base64,${frame}`;
       };
-      invoke<[number, number[]]>("pane_stream", { target, width: view.clientWidth, height: view.clientHeight, scale: window.devicePixelRatio, frames })
+      invoke<[number, number[]]>("pane_stream", { target, ...page, phone, scale: window.devicePixelRatio, frames })
         .then(([id, page]) => {
           if (closed || document.hidden) return void invoke("pane_stream_stop", { id }).catch(() => {});
-          size.current = page;
+          size.current = phone ? null : page;
+          afterInput.current?.();
         })
         .catch(() => {});
     };
@@ -238,7 +249,8 @@ export default function BrowserPane({ onClose, onAttach, first }: { onClose: () 
       resized.disconnect();
       void invoke("pane_stream_stop").catch(() => {});
     };
-  }, [target]);
+  }, [target, phone]);
+  useEffect(() => setFinding(0), [target]);
 
   useEffect(() => {
     activeTab.current?.scrollIntoView({ inline: "nearest", block: "nearest" });
@@ -377,7 +389,7 @@ export default function BrowserPane({ onClose, onAttach, first }: { onClose: () 
       const event = queue.shift()!;
       await invoke("pane_mouse", event).catch(() => {});
       if (event.kind === "up") afterInput.current?.();
-      if (event.kind === "move" && !event.buttons && !cursorBusy.current && performance.now() - cursorAt.current > 80) {
+      if (event.kind === "move" && !event.buttons && !phoneNow.current && !cursorBusy.current && performance.now() - cursorAt.current > 80) {
         cursorAt.current = performance.now();
         cursorBusy.current = true;
         void invoke<string>("pane_cursor", { target: event.target, x: event.x, y: event.y }).catch(() => "").then(cursor => {
@@ -421,12 +433,13 @@ export default function BrowserPane({ onClose, onAttach, first }: { onClose: () 
 
   const onShortcut = (e: React.KeyboardEvent) => {
     const key = e.key.toLowerCase();
-    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || !["l", "r", "t", "w"].includes(key)) return;
+    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || !["l", "r", "t", "w", "f"].includes(key)) return;
     e.preventDefault();
     if (state !== "live") return;
     if (key === "l") addressRef.current?.focus();
     else if (key === "r") loadingHere || void act("pane_navigate", { action: "reload" });
     else if (key === "t") void createTab();
+    else if (key === "f") setFinding(asked => asked + 1);
     else if (shot && shot.tabs.length > 1) void closeTab(shot.target);
   };
 
@@ -534,6 +547,13 @@ export default function BrowserPane({ onClose, onAttach, first }: { onClose: () 
           onClick={() => { setActError(null); picker.set(!picking); }} title="Point at a part of the page and add it to your message" aria-label="Point at an element">
           <IconPick />
         </button>
+        <button className={`${nav} aria-pressed:bg-[var(--panel-2)] aria-pressed:text-[var(--txt)]`} disabled={state !== "live"} aria-pressed={phone}
+          onClick={() => {
+            if (imgRef.current) imgRef.current.style.cursor = "";
+            setPhone(!phone);
+          }} title="Show the page at phone size" aria-label="Phone size">
+          <IconPhone />
+        </button>
         <div className="relative ml-1 min-w-0 flex-1">
           <input
             ref={addressRef}
@@ -574,6 +594,10 @@ export default function BrowserPane({ onClose, onAttach, first }: { onClose: () 
             <IconExternal />
           </button>
         </div>
+        {finding > 0 && target && <PageFind key={target} target={target} asked={finding} onFound={() => afterInput.current?.()} onClose={() => {
+          setFinding(0);
+          viewRef.current?.querySelector<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
+        }} />}
       </div>
       <div ref={viewRef} className="relative min-h-0 flex-1 overflow-auto bg-[var(--panel)]">
         {state === "live" && shot && (
@@ -589,7 +613,8 @@ export default function BrowserPane({ onClose, onAttach, first }: { onClose: () 
               picker.clear();
               if (p) void scroll(p.x, p.y, e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? shot.height : 1));
             }}
-            className={`relative outline-none ${focused ? "ring-1 ring-inset ring-[var(--txt-faint)]" : ""}`}
+            style={phone ? { width: phoneWidth } : undefined}
+            className={`relative outline-none ${phone ? "mx-auto" : ""} ${focused ? "ring-1 ring-inset ring-[var(--txt-faint)]" : ""}`}
           >
             <img
               ref={imgRef}
@@ -672,7 +697,7 @@ export default function BrowserPane({ onClose, onAttach, first }: { onClose: () 
         )}
       </div>
       <p className={`shrink-0 border-t border-[var(--bd-soft)] px-3 py-1.5 text-xs ${lineError ? "text-[var(--danger)]" : "text-[var(--txt-faint)]"}`}>
-        {lineError || (picking ? "Click a part of the page to add it to your message. Escape stops." : state === "live" ? "Click the page to type, select or scroll. Shift + Tab returns to the toolbar." : "Live view of the agent browser.")}
+        {lineError || (picking ? "Click a part of the page to add it to your message. Escape stops." : state === "live" && phone ? "Phone size, 390 × 844. Reload if the site has a separate phone version." : state === "live" ? "Click the page to type, select or scroll. Shift + Tab returns to the toolbar." : "Live view of the agent browser.")}
       </p>
     </ResizablePane>
   );
