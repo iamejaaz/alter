@@ -3681,10 +3681,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (activeId) updateConversation(activeId, (c) => ({ ...c, effort: e }));
   };
 
-  const summarizeChat = async (conv: Conversation): Promise<string> => {
+  const summarizeChat = async (conv: Conversation): Promise<{ text: string; factsRoom?: number }> => {
     const conns = settings.connections ?? [];
     const conn = conns.find((k) => k.id === (conv.connectionId ?? settings.activeConnectionId));
     if (!conn) throw new Error("No connection can write the summary.");
+    let factsRoom = conv.messages.filter(m => m.summary).pop()?.factsRoom;
     if (!isLocalAgentUrl(conn.baseUrl)) {
       let tools = conv.messages.some(m => m.tool_calls?.length);
       const chat: Settings = { ...settingsFor(conv.id), mode: "auto" };
@@ -3701,12 +3702,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           text += r.content;
           if (r.finishReason !== "length" || !r.content) break;
         }
-      } catch {}
-      if (text.trim()) return text.trim();
+      } catch (e) {
+        if (tooLong.test(String(e))) factsRoom = textSize(request) / 8;
+      }
+      if (text.trim()) return { text: text.trim(), factsRoom };
     }
     const transcript = transcriptOf(withoutTaskState(conv.messages), isCodexUrl(conn.baseUrl) ? 16000 : 60000, true);
     if (!transcript.trim()) throw new Error("Nothing to compact yet.");
-    if (isCodexUrl(conn.baseUrl)) return transcript;
+    if (isCodexUrl(conn.baseUrl)) return { text: transcript, factsRoom };
     const out = await invoke<string>("complete_once", {
       baseUrl: conn.baseUrl,
       apiKey: conn.apiKey,
@@ -3716,7 +3719,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       prompt: transcript,
     });
     if (!out.trim()) throw new Error("The summary came back empty.");
-    return out.trim();
+    return { text: out.trim(), factsRoom };
   };
   const summaryMessage = (summary: string, facts: string[], state: string, heading = "**Context compacted.** The next turn starts from this summary."): Message => ({
     role: "assistant",
@@ -3786,7 +3789,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const run = abortsRef.current[id];
     if (!codex && !run) setConvInfo(id, "Compacting context · This can take a few minutes");
     try {
-      const summary = await Promise.race([summarizeChat(active),
+      const { text: summary, factsRoom } = await Promise.race([summarizeChat(active),
         new Promise<never>((_, reject) => run?.signal.addEventListener("abort", () => reject(new Error("Stopped"))))]);
       const current = convsRef.current.find(c => c.id === id);
       if (!current || current.messages !== active.messages || abortsRef.current[id] !== run) {
@@ -3796,7 +3799,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const heading = !codex ? undefined : "**Started a fresh Codex session with recent messages from this chat.**" +
         (summary === transcriptOf(withoutTaskState(active.messages), Infinity, true, Infinity) ? "" : " Some older or longer text was left out.");
       const { prose, facts } = codex ? { prose: summary, facts: [] } : splitFacts(summary);
-      updateConversation(id, (c) => ({ ...c, claudeSessionId: undefined, codexThreadId: undefined, lastTokens: undefined, messages: [...c.messages, summaryMessage(prose, keepFacts(facts, c.messages), taskState(c, codex ? "codex" : undefined), heading)] }));
+      updateConversation(id, (c) => ({ ...c, claudeSessionId: undefined, codexThreadId: undefined, lastTokens: undefined, messages: [...c.messages, { ...summaryMessage(prose, keepFacts(facts, c.messages), taskState(c, codex ? "codex" : undefined), heading), factsRoom }] }));
       setConvInfo(id, "");
     } catch (e) {
       setConvInfo(id, run?.signal.aborted ? "Compacting stopped." : `Compact failed: ${errText(e).slice(0, 200)}`);
