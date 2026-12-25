@@ -143,7 +143,7 @@ fn allowed(args: &[String], mode: &str) -> Result<(), String> {
     }
     match sub.as_str() {
         "diff" if diffs_outside_files(rest) => {
-            return Err("a diff of files outside the repository (put -- before a path inside it)".into());
+            return Err("a diff of files outside the repository (for a path inside it, use git diff HEAD -- <path>)".into());
         }
         "push" => return push_ok(rest, push.unwrap_or_default().trim_start_matches('=')),
         "branch" | "tag" if work => {}
