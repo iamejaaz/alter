@@ -318,22 +318,33 @@ export function runsLater(path: string): boolean {
   return RUNS_LATER.test(flat);
 }
 
-const WRITES = /^(?:tee|mv|touch|truncate|dd|Set-Content|Add-Content|Out-File|New-Item|Move-Item)$/i;
-const COPIES = /^(?:cp|ln|install|rsync|scp|Copy-Item)$/i;
-const INTO = /^(?:-[a-zA-Z]*t|--target-directory|-[dD]est\w*)$/;
+const WRITES = /^(?:\/\S*bin\/)?(?:tee|mv|touch|truncate|dd|Set-Content|Add-Content|Out-File|New-Item|Move-Item)$/i;
+const COPIES = /^(?:\/\S*bin\/)?(?:cp|ln|install|rsync|scp|Copy-Item)$/i;
+const INTO = /^(?:-[a-zA-Z]*t|--t[a-z-]*|-[dD][eE][sS]\w*)$/;
+const INTO_JOINED = /^(?:--t[a-z-]*=|-[dD][eE][sS]\w*:|-t)(.+)$/;
 const SAVES_TO = /^(?:-[oO]|--output(?:-document)?)$/;
+const POWERSHELL_VALUE = String.raw`-(?:(?:Literal)?Path|Filter|Include|Exclude|Credential|\w+Session|\w+Action|\w+Variable|ea|ev|wa)`;
+const COPY_VALUES: Record<string, RegExp> = {
+  cp: new RegExp(`^(?:-[a-zA-Z]*S|--suffix|${POWERSHELL_VALUE})$`),
+  ln: /^(?:-[a-zA-Z]*S|--suffix)$/,
+  install: /^(?:-[a-zA-Z]*[mogSBf]|--(?:mode|owner|group|suffix))$/,
+  rsync: /^(?:-[a-zA-Z]*[efTBM]|--(?:rsh|rsync-path|filter|(?:in|ex)clude(?:-from)?|files-from|chmod|chown|bwlimit|port|timeout|suffix|log-file|password-file|(?:link|copy|compare)-dest))$/,
+  scp: /^-[a-zA-Z]*[PiFlocJSDX]$/,
+  "copy-item": new RegExp(`^${POWERSHELL_VALUE}$`, "i"),
+};
 
-function copyTargets(words: string[]): string[] {
-  const into = /^(?:rsync|scp)$/.test(words[0]) ? [] : words.flatMap((word, i) =>
-    INTO.test(words[i - 1] ?? "") ? word : word.match(/^(?:--target-directory=|-[dD]est\w*:|-t)(.+)$/)?.[1] ?? []);
-  return into.length ? into : words.filter((word) => !word.startsWith("-")).slice(-1);
+function copyTargets([command, ...words]: string[]): string[] {
+  const name = command.replace(/^.*\//, "").toLowerCase();
+  const into = /^(?:rsync|scp)$/.test(name) ? [] : words.flatMap((word, i) =>
+    INTO.test(words[i - 1] ?? "") ? word : word.match(INTO_JOINED)?.[1] ?? []);
+  return into.length ? into : words.filter((word, i) => !word.startsWith("-") && !COPY_VALUES[name].test(words[i - 1] ?? "")).slice(-1);
 }
 
 function writesRunLater(cmd: string): boolean {
   let inside = false;
   return cmd.replace(/>[&|]/g, ">").split(/[;&|\n]/).some((part) => {
     const targets: string[] = [];
-    const words = part.replace(/["'()]/g, "").replace(/\d?>+\s*(\S*)/g, (_, to: string) => (targets.push(to), " ")).trim().split(/\s+/);
+    const words = part.replace(/(\brsync\b.*\s(?:-[a-zA-Z]*e|--rsh)[\s=]+)(?:"[^"]*"|'[^']*')/, "$1ssh").replace(/["'()]/g, "").replace(/\d?>+\s*(\S*)/g, (_, to: string) => (targets.push(to), " ")).trim().split(/\s+/);
     if (targets.some(runsLater)) return true;
     const verb = words.findIndex((word) => WRITES.test(word) || COPIES.test(word) || (/^(?:sed|perl)$/.test(word) && words.some((flag) => /^-[\dEalnprsuwz]*i/.test(flag))));
     if (inside && (verb >= 0 || targets.some((to) => !/^(?:\d|\/dev\/.*|\$null)$/.test(to)))) return true;
