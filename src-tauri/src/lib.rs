@@ -496,6 +496,25 @@ impl Drop for LocalTurnCancel<'_> {
     }
 }
 
+async fn prepare_browser<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    mcp: &mut Option<serde_json::Value>,
+    stop: &LocalTurnCancel<'_>,
+    run: &local_runs::Run,
+) {
+    let stopped = async {
+        while !stop.stopped() && !run.interrupt_requested() {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    };
+    tokio::select! {
+        started = agent_browser::prepare(app, mcp) => if let Err(error) = started {
+            run.send(serde_json::json!({ "type": "alter_browser_error", "message": error }).to_string());
+        },
+        _ = stopped => {}
+    }
+}
+
 // One warm, long-lived Claude Code or Codex process per conversation, keyed by conv id.
 // Kept alive between messages so follow-up turns skip the cold start + cache rebuild.
 // Each conversation has its own slot lock, so two chats can stream at the same time
@@ -773,9 +792,7 @@ async fn claude_wake<R: tauri::Runtime>(
         let stop = LocalTurnCancel::new(&cancel, &conv_id, &run_id);
         app.state::<AskReplies>().take(&conv_id);
         let mut mcp = guard.as_ref().and_then(|p| serde_json::from_str(&p.mcp).ok());
-        if let Err(error) = agent_browser::prepare(&app, &mut mcp).await {
-            on_chunk.send(serde_json::json!({ "type": "alter_browser_error", "message": error }).to_string());
-        }
+        prepare_browser(&app, &mut mcp, &stop, &on_chunk).await;
         claude_turn(&app, &mut guard, ClaudeTurn::default(), &conv_id, &run_id, &stop, &on_chunk).await
     }).await
 }
@@ -2375,9 +2392,7 @@ async fn run_codex<R: tauri::Runtime>(
         temp_images.push(file);
     }
 
-    if let Err(error) = agent_browser::prepare(&app, &mut mcp).await {
-        on_chunk.send(serde_json::json!({ "type": "alter_browser_error", "message": error }).to_string());
-    }
+    prepare_browser(&app, &mut mcp, &stop, &on_chunk).await;
     if stop.stopped() {
         return Ok(true);
     }
@@ -3714,9 +3729,7 @@ async fn run_claude<R: tauri::Runtime>(
         "review-auto" | "review-ask" => Some(reviewer_mcp(mcp.as_ref())?),
         _ => mcp,
     };
-    if let Err(error) = agent_browser::prepare(&app, &mut mcp).await {
-        on_chunk.send(serde_json::json!({ "type": "alter_browser_error", "message": error }).to_string());
-    }
+    prepare_browser(&app, &mut mcp, &stop, &on_chunk).await;
     if stop.stopped() {
         return Ok(true);
     }
