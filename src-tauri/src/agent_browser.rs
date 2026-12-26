@@ -384,9 +384,6 @@ pub fn touch() {
 }
 
 pub fn started() -> Result<Arc<Link>, String> {
-    if let Some(link) = link() {
-        return Ok(link);
-    }
     STARTER.get().ok_or("Alter is still starting. Try again.")?()?;
     link().ok_or_else(|| "The agent browser closed. Try again.".into())
 }
@@ -497,7 +494,7 @@ fn agent_browser_start() {
     let profile = tempfile::tempdir().unwrap();
     let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (allowed, folder) = (ready.clone(), profile.path().to_path_buf());
-    let _ = STARTER.set(Box::new(move || if allowed.load(Ordering::SeqCst) { start(&chrome, &folder, false) } else { Err("No browser here.".into()) }));
+    let _ = STARTER.set(Box::new(move || if is_up() { Ok(()) } else if allowed.load(Ordering::SeqCst) { start(&chrome, &folder, false) } else { Err("No browser here.".into()) }));
 
     let [(_, address), (_, header)] = crate::browser_link::connector_env().unwrap();
     let signed = || {
@@ -622,7 +619,7 @@ pub async fn prepare(mcp: &mut Option<serde_json::Value>) -> Result<(), String> 
         return Ok(());
     }
     touch();
-    if tauri::async_runtime::spawn_blocking(chrome_app).await.map_err(|err| err.to_string())?.is_some() {
+    if tauri::async_runtime::spawn_blocking(|| playwright_chromium().or_else(system_chrome).or_else(chrome_app)).await.map_err(|err| err.to_string())?.is_some() {
         return Ok(());
     }
     if let Some(servers) = mcp.as_mut().and_then(|m| m.as_object_mut()) {
