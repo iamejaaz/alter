@@ -57,21 +57,16 @@ const assert = require("node:assert/strict");
     await send("Please fix the page where people sign in");
     await page.getByText("Login Page Fix", { exact: true }).first().waitFor();
     await page.waitForTimeout(500);
-    assert.deepEqual(await asked(), [["codex://local", "gpt-6.1-luna", "title"]]);
+    assert.deepEqual((await asked()).sort(), [["codex://local", "gpt-6.1-luna", "suggestion"], ["codex://local", "gpt-6.1-luna", "title"]]);
 
-    await page.getByRole("button", { name: "Settings", exact: true }).first().click();
-    await page.getByRole("combobox", { name: "Suggest the next message" }).click();
-    await page.getByRole("option", { name: "All chats" }).click();
-    if (process.env.ALTER_SMALL_SHOTS) await page.screenshot({ path: `${process.env.ALTER_SMALL_SHOTS}/general-settings-light.png` });
-    await page.keyboard.press("Escape");
     await send("Go on");
     await page.getByText("Yes, add a test").waitFor();
     if (process.env.ALTER_SMALL_SHOTS) await page.screenshot({ path: `${process.env.ALTER_SMALL_SHOTS}/codex-suggestion-light.png` });
     await box.press("Tab");
     assert.equal(await box.inputValue(), "Yes, add a test");
-    assert.deepEqual((await asked()).slice(1), [["codex://local", "gpt-6.1-luna", "suggestion"]]);
+    assert.deepEqual((await asked()).slice(2), [["codex://local", "gpt-6.1-luna", "suggestion"]]);
     assert.deepEqual(errors, []);
-    console.log("Passed Codex chat titles and the opt in for Codex suggestions, both on the small model.");
+    console.log("Passed Codex chat titles and Codex suggestions, both on the small model.");
   } finally {
     await browser?.close();
     await server.close();

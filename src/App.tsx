@@ -1670,7 +1670,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const all = settings.connections ?? [];
     const conn = all.find((c) => c.id === (conv.connectionId ?? settings.activeConnectionId));
     const codex = !!conn && isCodexUrl(conn.baseUrl);
-    if (!conn || settings.suggestNext === "off" || (codex && settings.suggestNext !== "all") || (!isLocalAgentUrl(conn.baseUrl) && !conn.apiKey)) return;
+    if (!conn || (!isLocalAgentUrl(conn.baseUrl) && !conn.apiKey)) return;
     const claude = isClaudeCodeUrl(conn.baseUrl);
     try {
       const system = "You decide whether to suggest the user's next message in a chat with an AI assistant. Most of the time the answer is NONE. Suggest only when the assistant's reply asks the user a question, offers a choice or a follow-up it can do (for example 'Should I build it?'), or leaves one obvious next action. Then reply with ONLY that message: one short line, under 12 words, written as the user would type it, in the same language and tone. Otherwise reply exactly NONE.";

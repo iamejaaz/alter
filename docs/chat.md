@@ -140,7 +140,7 @@ A new chat gets a short title from its first message. Claude Code chats use Haik
 
 When a chat has moved on to something else, choose **New title** in its row menu or in the command palette. Alter writes one from your first and latest messages, with one short request on the chat's own connection. **Undo** brings the old title back. A chat with a title you asked for or typed keeps it.
 
-After a reply that asks or offers something, Alter can suggest your next message in the empty message field. Press **Tab** to accept it. **Settings → General → Suggest the next message** has **Off**, **All except Codex** (the default) and **All chats**. Each suggestion is one short request on the chat's own connection.
+After a reply that asks or offers something, Alter can suggest your next message in the empty message field. Press **Tab** to accept it. Each suggestion is one short request on the chat's own connection.
 
 ## Side questions
 

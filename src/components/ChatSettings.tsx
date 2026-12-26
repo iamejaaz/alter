@@ -21,22 +21,6 @@ export default function ChatSettings({ value, onChange }: { value: Settings; onC
       }
     />
     <Row
-      title="Suggest the next message"
-      desc="After a reply that asks or offers something, Alter writes a short answer you can accept with Tab. This uses a little of your limit."
-      control={
-        <SelectField
-          title="Suggest the next message"
-          value={value.suggestNext ?? "some"}
-          onChange={next => onChange({ ...value, suggestNext: next === "some" ? undefined : next as Settings["suggestNext"] })}
-          options={[
-            { value: "off", label: "Off" },
-            { value: "some", label: "All except Codex" },
-            { value: "all", label: "All chats" },
-          ]}
-        />
-      }
-    />
-    <Row
       title="Continue after a usage limit"
       desc="When Claude Code or Codex stops at a limit, Alter goes on with the task once after the reset. Keep Alter running for this."
       control={

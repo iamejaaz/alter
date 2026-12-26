@@ -230,7 +230,6 @@ export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface Settings {
   backgroundRoutines?: boolean;
-  suggestNext?: "off" | "all";
   whileRunning?: "send" | "queue";
   archiveAfter?: 7 | 30 | 90;
   resumeAfterLimit?: "off" | "session" | "all";

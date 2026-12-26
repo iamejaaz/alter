@@ -31,7 +31,7 @@ const CHATS = [
   ...Array.from({ length: 240 }, (_, i) => chat(`s${i}`, `Small chat ${i}`, messages(4, 300, `small${i}`), 1790000100000 - i * 1000)),
 ];
 const storage = JSON.parse(fs.readFileSync(path.join(__dirname, "sample/storage.json"), "utf8"));
-storage["alter.settings"] = JSON.stringify({ ...JSON.parse(storage["alter.settings"]), activeConnectionId: "conn-cc", baseUrl: "claude-code://local", apiKey: "", model: "claude-code", suggestNext: "off" });
+storage["alter.settings"] = JSON.stringify({ ...JSON.parse(storage["alter.settings"]), activeConnectionId: "conn-cc", baseUrl: "claude-code://local", apiKey: "", model: "claude-code" });
 storage["alter.scheduled"] = "[]";
 
 const STEADY = { size: 12_000, updates: 400, every: 20 };
