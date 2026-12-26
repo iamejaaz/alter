@@ -32,7 +32,7 @@ pub struct Receipt {
     run_id: String,
     provider: String,
     #[serde(default)]
-    alter_profile: bool,
+    alter_profile: crate::profiles::Profile,
     status: Status,
     started_at: i64,
     #[serde(default, skip_deserializing)]
@@ -397,7 +397,7 @@ impl Registry {
         conv_id: &str,
         run_id: &str,
         provider: &str,
-        alter_profile: bool,
+        alter_profile: crate::profiles::Profile,
         channel: Channel<String>,
     ) -> Result<Arc<Run>, String> {
         if !storage_id(conv_id) || !storage_id(run_id) {
@@ -590,7 +590,7 @@ mod tests {
     async fn dropping_the_first_waiter_does_not_cancel_or_relaunch_the_worker() {
         let dir = tempfile::tempdir().unwrap();
         let registry = Registry::open(dir.path().to_owned());
-        let run = registry.start("c", "r", "claude", false, sink()).unwrap();
+        let run = registry.start("c", "r", "claude", false.into(), sink()).unwrap();
         let (started, ready) = tokio::sync::oneshot::channel();
         let (finish, waiting) = tokio::sync::oneshot::channel();
         let provider = run.clone();
@@ -604,7 +604,7 @@ mod tests {
         ready.await.unwrap();
         wait.abort();
         assert!(registry.running());
-        assert!(registry.start("c", "other", "codex", true, sink()).is_err());
+        assert!(registry.start("c", "other", "codex", true.into(), sink()).is_err());
         assert!(run.attach("wrong", sink()).is_err());
         registry.acknowledge("c", "r").unwrap();
         assert!(registry.running());
@@ -618,7 +618,7 @@ mod tests {
         );
         assert!(!registry.running());
         assert_eq!(registry.list()[0].status, Status::Completed);
-        let next = registry.start("c", "r2", "codex", true, sink()).unwrap();
+        let next = registry.start("c", "r2", "codex", true.into(), sink()).unwrap();
         registry.acknowledge("c", "r").unwrap();
         assert!(registry.running());
         next.complete(Err("provider error".into()));
@@ -631,10 +631,10 @@ mod tests {
     fn cold_start_retains_only_receipts_and_never_claims_a_lost_process_is_alive() {
         let dir = tempfile::tempdir().unwrap();
         let registry = Registry::open(dir.path().to_owned());
-        let active = registry.start("one", "a", "claude", false, sink()).unwrap();
+        let active = registry.start("one", "a", "claude", false.into(), sink()).unwrap();
         active.send("private output".into());
         registry
-            .start("two", "b", "codex", true, sink())
+            .start("two", "b", "codex", true.into(), sink())
             .unwrap()
             .complete(Ok(true));
         let json = std::fs::read_to_string(active.path.clone()).unwrap();
@@ -664,7 +664,7 @@ mod tests {
             let registry = Registry::open(dir.path().to_owned());
             registry.stop("one", Some("first"), Some(provider));
             let run = registry
-                .start("one", "first", provider, false, sink())
+                .start("one", "first", provider, false.into(), sink())
                 .unwrap();
             assert!(run.interrupt_requested());
             let called = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -677,7 +677,7 @@ mod tests {
             .unwrap();
             assert!(!called.load(std::sync::atomic::Ordering::SeqCst));
             let next = registry
-                .start("one", "second", provider, false, sink())
+                .start("one", "second", provider, false.into(), sink())
                 .unwrap();
             assert!(!next.interrupt_requested());
         }
@@ -688,11 +688,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let registry = Registry::open(dir.path().to_owned());
         let first = registry
-            .start("one", "first", "claude", false, sink())
+            .start("one", "first", "claude", false.into(), sink())
             .unwrap();
         first.complete(Ok(true));
         let next = registry
-            .start("one", "next", "claude", false, sink())
+            .start("one", "next", "claude", false.into(), sink())
             .unwrap();
         registry.stop("one", Some("first"), Some("claude"));
         assert!(!next.interrupt_requested());
@@ -705,7 +705,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let registry = Registry::open(dir.path().to_owned());
         let run = registry
-            .start("one", "active", "codex", true, sink())
+            .start("one", "active", "codex", true.into(), sink())
             .unwrap();
         registry.stop("one", Some("old"), None);
         registry.stop("one", None, Some("claude"));
@@ -714,7 +714,7 @@ mod tests {
         registry.stop("one", Some("active"), Some("codex"));
         assert!(registry.running());
         assert_eq!(restart().status, Status::Stopped);
-        assert!(restart().alter_profile);
+        assert!(restart().alter_profile.own());
         run.send(r#"{"method":"turn/completed","params":{"turn":{"status":"completed"}}}"#.into());
         run.complete(Ok(true));
         assert!(!registry.running());
@@ -727,7 +727,7 @@ mod tests {
     fn replay_is_bounded_and_only_outstanding_questions_survive() {
         let dir = tempfile::tempdir().unwrap();
         let registry = Registry::open(dir.path().to_owned());
-        let run = registry.start("c", "r", "claude", false, sink()).unwrap();
+        let run = registry.start("c", "r", "claude", false.into(), sink()).unwrap();
         run.send(r#"{"type":"control_request","request_id":"old"}"#.into());
         registry.answered("c", &serde_json::json!({"response":{"request_id":"old"}}));
         run.send(r#"{"method":"item/commandExecution/requestApproval","id":4}"#.into());

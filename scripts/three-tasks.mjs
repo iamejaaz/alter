@@ -36,7 +36,7 @@ function run() {
     try {
       harness("drive", env, real ? 900 : 120);
       if (!report(provider, dir)) failed = true;
-      if (!real && provider === "codex") harness("codex_stays_open_only_while_idle", env, 120);
+      if (!real && provider === "codex") for (const name of ["codex_stays_open_only_while_idle", "codex_works_until_the_goal_is_met"]) harness(name, env, 120);
     } finally {
       if (args.includes("--keep")) console.log(`  Log: ${join(dir, "log.jsonl")}`);
       else rmSync(dir, { recursive: true, force: true });
@@ -224,6 +224,27 @@ async function agent(name, args) {
   const history = join(process.env.ALTER_CHECK_DIR, "history.jsonl");
   const goal = join(process.env.ALTER_CHECK_DIR, "goal");
   const tellGoal = status => say({ method: "thread/goal/updated", params: { threadId, goal: { threadId, status } } });
+  const ownFile = join(process.env.ALTER_CHECK_DIR, "own-goal");
+  let own = existsSync(ownFile) ? JSON.parse(readFileSync(ownFile, "utf8")) : null;
+  const saveGoal = next => {
+    own = next;
+    writeFileSync(ownFile, JSON.stringify(own));
+    say(own ? { method: "thread/goal/updated", params: { threadId, goal: { threadId, ...own } } } : { method: "thread/goal/cleared", params: { threadId } });
+  };
+  const goalTurns = async () => {
+    while (own?.status === "active") {
+      const turnId = busy = `turn-${process.pid}-${++turns}`;
+      say({ method: "turn/started", params: { threadId, turn: { id: turnId } } });
+      const stopped = await Promise.race([pause(), new Promise(done => { interrupted = done; })]);
+      interrupted = undefined;
+      if (stopped !== undefined) say({ id: stopped, result: {} });
+      const count = own.turns + 1;
+      saveGoal({ ...own, turns: count, status: own.objective === "three turns" && count === 3 ? "complete" : own.status });
+      busy = false;
+      say({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: stopped !== undefined ? "interrupted" : "completed" } } });
+      if (stopped !== undefined) return;
+    }
+  };
   let turns = 0;
   let interrupted;
   let injected = false;
@@ -288,6 +309,17 @@ async function agent(name, args) {
       busy = false;
       say({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: text === "fail" ? "failed" : "completed" } } });
       if (text === "wake up later") setTimeout(() => appendFileSync(history, '{"type":"task_started"}\n'), 300);
+      if (own?.status === "active") {
+        own.turns++;
+        await goalTurns();
+      }
+    } else if (m.method === "thread/goal/set") {
+      saveGoal({ turns: 0, ...(m.params.objective ? {} : own), ...(m.params.objective && { objective: m.params.objective }), status: m.params.status });
+      ok({ goal: own });
+    } else if (m.method === "thread/goal/get") ok({ goal: own });
+    else if (m.method === "thread/goal/clear") {
+      ok({ cleared: !!own });
+      saveGoal(null);
     } else if (m.method === "thread/compact/start") {
       busy = "turn-compact";
       ok({});

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import SelectField from "./SelectField";
+import type { Profile } from "../lib/store";
 
 export type CodexModel = { id: string; displayName?: string; isDefault?: boolean; serviceTiers?: { id: string; name: string; description?: string }[] };
 type Tier = { value: string; label: string; description?: string };
 
-const claudeFast = new Map<boolean, Promise<string[]>>();
-const readClaudeFast = (alterProfile: boolean) => {
+const claudeFast = new Map<Profile, Promise<string[]>>();
+const readClaudeFast = (alterProfile: Profile) => {
   const known = claudeFast.get(alterProfile);
   if (known) return known;
   const read = invoke<string[] | null>("claude_fast_models", { alterProfile }).then(models => models ?? []);
@@ -21,7 +22,7 @@ const codexTiers = (catalog: CodexModel[], model?: string): Tier[] =>
     .map(tier => ({ value: tier.id, label: tier.name, description: tier.description }));
 
 export default function SpeedField({ codex, alterProfile, model, catalog, value, onChange }: {
-  codex: boolean; alterProfile: boolean; model?: string; catalog: CodexModel[]; value?: string; onChange: (speed: string) => void;
+  codex: boolean; alterProfile: Profile; model?: string; catalog: CodexModel[]; value?: string; onChange: (speed: string) => void;
 }) {
   const [fastModels, setFastModels] = useState<string[]>([]);
   useEffect(() => {

@@ -23,11 +23,12 @@ fn own_provider(config: &str) -> bool {
     ["model_provider", "base_url", "oss_provider"].iter().any(|key| config.contains(key))
 }
 
-pub(crate) async fn answer(alter_profile: bool, model: &str, text: String) -> Result<String, String> {
+pub(crate) async fn answer(alter_profile: crate::profiles::Profile, model: &str, text: String) -> Result<String, String> {
     if model.is_empty() || model == "codex" {
         return Err("No small Codex model was chosen.".into());
     }
     let bin = local_cli::find("codex").ok_or("Codex isn't installed.")?;
+    crate::agent_env::ready(true, alter_profile, false).await?;
     let mut command = agent_cmd(&bin);
     local_cli::apply_cli_profile(&mut command, "codex", alter_profile)?;
     if std::fs::read_to_string(codex_home(&command).join("config.toml")).is_ok_and(|config| own_provider(&config)) {

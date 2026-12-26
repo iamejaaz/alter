@@ -7,7 +7,12 @@ const source = readFileSync(new URL("../src/lib/api.ts", import.meta.url), "utf8
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
 });
-const loadApi = new Function("exports", "require", "requestAnimationFrame", outputText);
+const scope = {};
+new Function("exports", "require", ts.transpileModule(readFileSync(new URL("../src/lib/connectorScope.ts", import.meta.url), "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
+}).outputText)(scope, () => ({ connectorKey: name => name.toLowerCase() }));
+const runApi = new Function("exports", "require", "requestAnimationFrame", outputText);
+const loadApi = (api, require, frame) => runApi(api, id => id === "./connectorScope" ? scope : require(id), frame);
 const tools = {};
 const toolSource = readFileSync(new URL("../src/lib/tools.ts", import.meta.url), "utf8");
 const loadTools = new Function("exports", "require", ts.transpileModule(toolSource, {

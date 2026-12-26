@@ -16,6 +16,8 @@ import RunningSend from "./components/RunningSend";
 import CompactHint from "./components/CompactHint";
 import FolderGone from "./components/FolderGone";
 import { baseName, chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
+import { agentEnvs } from "./lib/agentEnv";
+import { setChatProject, setConnectorLimits } from "./lib/connectorScope";
 import NavigationRail from "./components/NavigationRail";
 import { sizeShortcut, subscribeSize } from "./lib/textSize";
 import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "./lib/peerMessages";
@@ -55,6 +57,7 @@ import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
 import { contextWindowFor } from "./lib/models";
 import { addCost, contextUse } from "./lib/context";
+import { GOAL_RESUME, goalLine, goalOf, goalProblem, goalPrompt, goalRunning, parseGoal, type Goal } from "./lib/goal";
 import { ContextPercent, ContextRows } from "./components/ContextUse";
 import { usePromptRecall } from "./lib/promptRecall";
 import { chatAttachment, mentionAt, quoted, useMentions, type Mention, type Peer } from "./lib/mentions";
@@ -109,10 +112,25 @@ const savedUsage = (name: string): UsageReading | undefined => {
   }
 };
 
-function useSavedUsage(name: string) {
-  const [usage, setUsage] = useState(() => savedUsage(name));
-  useEffect(() => { if (usage) localStorage.setItem(`alter.usage.${name}`, JSON.stringify(usage)); }, [usage, name]);
-  return [usage, setUsage] as const;
+function useSavedUsage() {
+  const readings = useRef<Record<string, UsageReading | undefined>>({});
+  const [, redraw] = useState(0);
+  const key = (codex: boolean, profile: Profile) => (codex ? "codex" : "claude") + (profile ? "-alter" : "") + (typeof profile === "number" ? `-${profile}` : "");
+  const get = (codex: boolean, profile: Profile) => {
+    const name = key(codex, profile);
+    if (!(name in readings.current)) readings.current[name] = savedUsage(name);
+    return readings.current[name];
+  };
+  const set = (codex: boolean, profile: Profile, usage?: UsageReading) => {
+    const name = key(codex, profile);
+    readings.current[name] = usage;
+    try {
+      if (usage) localStorage.setItem(`alter.usage.${name}`, JSON.stringify(usage));
+      else localStorage.removeItem(`alter.usage.${name}`);
+    } catch {}
+    redraw((n) => n + 1);
+  };
+  return [get, set] as const;
 }
 
 type TurnOutcome = "finished" | "stopped" | "limited" | "failed";
@@ -352,6 +370,9 @@ import {
   routineProblem,
   taskCommands,
   skillCommands,
+  Profile,
+  profileName,
+  profileOf,
 } from "./lib/store";
 
 import { useBranchPr, usePrMonitor } from "./components/PrChips";
@@ -427,10 +448,7 @@ export default function App() {
   const [pendingSwitch, setPendingSwitch] = useState<{ chat: string; id: string; retry?: Message }>();
   const [showUsage, setShowUsage] = useState<"all" | "chat" | null>(null);
   const [showImport, setShowImport] = useState(false);
-  const [codexUsage, setCodexUsage] = useSavedUsage("codex");
-  const [claudeUsage, setClaudeUsage] = useSavedUsage("claude");
-  const [alterCodexUsage, setAlterCodexUsage] = useSavedUsage("codex-alter");
-  const [alterClaudeUsage, setAlterClaudeUsage] = useSavedUsage("claude-alter");
+  const [accountUsage, setAccountUsage] = useSavedUsage();
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>(() => storage.loadConversations().map(c => {
     const snapshot = c.taskSnapshot;
@@ -1104,7 +1122,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           saved.connection === conn.id && (woke || saved.model === selected.model) && saved.folder === c.folder &&
           (run?.canAttach || mode === saved.mode || (http && [mode, saved.mode].every(m => ["auto", "edits", "ask"].includes(m)))) &&
           (!run || (!http && run.runId === saved.id && run.provider === (isCodexUrl(conn.baseUrl) ? "codex" : "claude") &&
-            !!run.alterProfile === !!conn.alterProfile));
+            (run.alterProfile || false) === (conn.alterProfile || false)));
         if (run?.canAttach && compatible && original && saved) {
           void send({ text: original.content || "(attachment)", targetConvId: id, reattach: run,
             historyOverride: c.messages.slice(0, saved.start), hidden: original.hidden });
@@ -1197,6 +1215,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     const on = settings.agentBrowser !== false;
     let extra = connectorServers(settings.connectors);
+    setConnectorLimits(settings.connectors);
     setSharedBrowser(on);
     setChatMcp(extra);
     let cancelled = false;
@@ -1261,8 +1280,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     void invoke("bridge_sync", { connections: (settings.connections ?? []).filter(c => !c.alterProfile) }).catch(() => {});
   }, [settings.connections]);
   useEffect(() => {
-    void invoke("bridge_set_skills", { skills }).catch(() => {});
+    void invoke("bridge_set_skills", { skills: skills.filter(s => !s.off) }).catch(() => {});
   }, [skills]);
+  useEffect(() => {
+    void invoke("set_agent_env", { setups: agentEnvs(settings.connections) }).catch(() => {});
+  }, [settings.connections]);
+  useEffect(() => {
+    void invoke("set_skills_off", { names: settings.skillsOff ?? [] }).catch(() => {});
+  }, [settings.skillsOff]);
   useEffect(() => {
     void invoke("bridge_set_repro_root", {
       root: settings.reproRoot ?? "",
@@ -1590,10 +1615,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     try {
       const system = "You decide whether to suggest the user's next message in a chat with an AI assistant. Most of the time the answer is NONE. Suggest only when the assistant's reply asks the user a question, offers a choice or a follow-up it can do (for example 'Should I build it?'), or leaves one obvious next action. Then reply with ONLY that message: one short line, under 12 words, written as the user would type it, in the same language and tone. Otherwise reply exactly NONE.";
       const prompt = `User said:\n${(lastUser?.content ?? "").slice(-1500)}\n\nAssistant replied:\n${last.content.slice(-2500)}`;
-      const out = codex ? await askSmallCodex(conn.baseUrl, !!conn.alterProfile, system, prompt) : await invoke<string>("complete_once", {
+      const out = codex ? await askSmallCodex(conn.baseUrl, conn.alterProfile || false, system, prompt) : await invoke<string>("complete_once", {
         baseUrl: conn.baseUrl,
         apiKey: conn.apiKey,
-        alterProfile: !!conn.alterProfile && !conn.apiKey,
+        alterProfile: profileOf(conn),
         model: claude ? "haiku" : conv.model ?? conn.model,
         system,
         prompt,
@@ -1635,9 +1660,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       let title = "";
       if (!conn || (isClaudeCodeUrl(baseUrl) && apiKey)) return;
       if (isClaudeCodeUrl(baseUrl)) {
-        title = await invoke<string>("claude_title", { text: firstMessage, alterProfile: !!conn.alterProfile });
+        title = await invoke<string>("claude_title", { text: firstMessage, alterProfile: conn.alterProfile || false });
       } else if (isCodexUrl(baseUrl)) {
-        title = await askSmallCodex(baseUrl, !!conn.alterProfile, "", titlePrompt);
+        title = await askSmallCodex(baseUrl, conn.alterProfile || false, "", titlePrompt);
       } else if (apiKey) {
         title = await invoke<string>("quick_complete", {
           url: baseUrl.replace(/\/$/, ""),
@@ -1735,7 +1760,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ].join("\n");
     let raw: string;
     try {
-      raw = await invoke<string>("complete_once", { baseUrl, apiKey, model, system, prompt: description, alterProfile: !!conn?.alterProfile && !apiKey });
+      raw = await invoke<string>("complete_once", { baseUrl, apiKey, model, system, prompt: description, alterProfile: (!apiKey && conn?.alterProfile) || false });
     } catch (e) {
       const target = conn ? { ...settings, activeConnectionId: conn.id, baseUrl, apiKey, model: model ?? "" } : settings;
       throw new Error(humanizeError(e instanceof Error ? e.message : String(e), target));
@@ -1800,7 +1825,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const composeText = (raw: string, q: string | null | undefined, expand: boolean, agent = settings) => {
     const command = expand
       ? raw.match(/^\/([\p{L}\p{N}\p{M}_-]+)(?:\s+([\s\S]*))?$/u) : null;
-    const skill = command && skills[commands.indexOf(command[1].toLowerCase().normalize())];
+    const skill = command && skills.map(s => s.off ? undefined : s)[commands.indexOf(command[1].toLowerCase().normalize())];
     const typed = skill
       ? `Use the "${skill.name}" skill. Follow these instructions exactly:\n\n${skill.instructions}\n\nRequest: ${command[2]?.trim() || "(no details given — ask if you need them)"}`
       : raw;
@@ -1823,6 +1848,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const commandProblem = (typed: string) => {
     const [, word, rest] = typed.match(/^\/([\p{L}\p{N}\p{M}_:-]+)(?:\s+([\s\S]*))?$/u) ?? [];
     const name = word?.toLowerCase();
+    if (name === "goal" && !isLocalAgentUrl(settings.baseUrl)) return "Goals work in Claude Code and Codex chats. Send again to send it as a message.";
     if (!name || taskCommands.has(name)) return;
     if (builtInCommands.has(name)) {
       return rest && !(claudeCodeActive && name === "compact")
@@ -1873,7 +1899,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const saved = current.connections?.find((c) => c.id === (wokeRun?.connection ?? (opts?.targetConvId ? undefined : routine?.connectionId)));
     const woken = opts?.woken;
     const wokenConn = woken && [current.connections?.find(c => c.id === current.activeConnectionId), ...(current.connections ?? [])].find(c =>
-      c && isClaudeCodeUrl(c.baseUrl) && !!c.apiKey === woken.apiKey && (!!c.alterProfile && !c.apiKey) === woken.alterProfile);
+      c && isClaudeCodeUrl(c.baseUrl) && !!c.apiKey === woken.apiKey && profileOf(c) === woken.alterProfile);
     if (woken && !wokenConn) return claudeClose(woken.convId);
     if (routine?.connectionId && !opts?.targetConvId && !saved) {
       setError("This routine’s connection was removed. Choose another connection in Routines.");
@@ -1907,12 +1933,44 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       commandWarned.current = "";
       showCommandError(null);
     }
+    const goalChat = opts?.forceNew ? undefined : convsRef.current.find(c => c.id === (opts?.targetConvId ?? activeId));
+    const openGoal = goalOf(goalChat, isCodexUrl(settings.baseUrl));
+    let goalAsk = skill || opts?.reattach || opts?.onPeerReply || opts?.hidden || goalChat?.peer || !isLocalAgentUrl(settings.baseUrl) ? undefined : parseGoal(typed);
+    if (goalAsk) {
+      const say = (text: string) => goalChat ? setConvInfo(goalChat.id, text) : setInfo(text);
+      const done = (text: string) => {
+        if (opts?.text === undefined) setInput("");
+        say(text);
+      };
+      const running = !!goalChat && !!abortsRef.current[goalChat.id] && goalRunning(goalChat);
+      const problem = goalProblem(goalAsk, settings.mode, side);
+      if (problem && goalAsk.action === "set" && opts?.targetConvId && !opts.retry) updateConversation(opts.targetConvId, c => ({
+        ...c, queueHeld: "stopped", queue: [{ text: typed, quote: q ?? undefined, attachments: opts.attachments, mode: opts.mode }, ...(c.queue ?? [])],
+      }));
+      if (problem) return goalChat ? setConvError(goalChat.id, problem) : setError(problem);
+      if (goalAsk.action === "show") return done(goalLine(openGoal, running));
+      if (goalAsk.action !== "set" && !openGoal) return done(goalLine(undefined, false));
+      if (goalAsk.action === "pause") {
+        if (running) interrupt(goalChat!.id);
+        return done(running ? "Goal paused. Send /goal resume to go on." : goalLine(openGoal, false));
+      }
+      if (goalAsk.action === "resume" && running) return done(goalLine(openGoal, true));
+      if (goalAsk.action === "clear" && openGoal!.status === "met") {
+        updateConversation(goalChat!.id, c => ({ ...c, goal: undefined }));
+        return done("Goal cleared.");
+      }
+      if (goalAsk.action === "clear" && running) {
+        updateConversation(goalChat!.id, c => ({ ...c, queue: [{ text: "/goal clear" }, ...(c.queue ?? [])] }));
+        interrupt(goalChat!.id);
+        return done("Stopping the agent, then clearing the goal.");
+      }
+    } else if (openGoal?.status === "open" && isCodexUrl(settings.baseUrl) && (opts?.resumed || opts?.text === RESUME_TEXT)) goalAsk = { action: "resume" };
     const display = skill ? raw : opts?.display;
     const shown = display ?? typed;
     const queued = { text: skill ? raw : typed, quote: q ?? undefined, expand: !!skill || undefined, display: opts?.display };
     const atts = opts?.attachments ?? (opts?.text !== undefined ? [] : attachments);
     if (!typed && atts.length === 0) return;
-    const titleText = shown || atts[0]?.name || "";
+    const titleText = (goalAsk?.action === "set" ? goalAsk.text : shown) || atts[0]?.name || "";
     const clearDraft = () => {
       if (opts?.text !== undefined) return;
       if (draftKeyRef.current !== draftKey) delete draftsRef.current[draftKey];
@@ -2066,7 +2124,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const targetId = opts?.targetConvId ?? (opts?.forceNew ? null : activeId);
     if (!opts?.reattach && targetId && (recovering.includes(targetId) || streamingIds.includes(targetId) || abortsRef.current[targetId])) {
       if (opts?.onPeerReply || woken) return;
-      const later = opts?.text === undefined && (opts?.later ?? settings.whileRunning === "queue");
+      const later = opts?.text === undefined && (!!goalAsk || (opts?.later ?? settings.whileRunning === "queue"));
       if (opts?.text === undefined && editAt) return setConvError(targetId, "Wait for this turn to finish or stop it, then send the edit.");
       if (opts?.text === undefined && targetId === activeId && canFollowUp && liveRun && !later &&
           liveRuns.current[targetId] === liveRun && !interruptsRef.current[targetId]) {
@@ -2140,6 +2198,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!opts?.background) setActiveId(convId);
       else if (opts.text === undefined) setInfo(`Started “${conv.title}” in the background.`);
     }
+    setChatProject(convId, context.projectId);
     const workDir = context.folder ?? null;
     const recordFiles = (paths: string[]) => {
       if (!workDir) return;
@@ -2186,7 +2245,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       replaced: (opts?.redo || putBack) && destination ? beforeRetry(destination, priorMessages.length) : redo ? c.replaced : undefined,
       activeRun: restore || {
         id: runId, start: priorMessages.length, mode: settings.mode ?? "auto",
-        retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, folder: context.folder,
+        retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, folder: context.folder, goal: !!goalAsk || undefined,
       },
       taskSnapshot: restore ? c.taskSnapshot : undefined,
       plan: opts?.hidden ? c.plan : undefined,
@@ -2212,7 +2271,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const proj = projects.find((p) => p.id === context.projectId);
     const projectInstructions = proj?.instructions?.trim();
     const systemContent =
-      buildSystemPrompt(memories, mode, skills, ownClaudeSkills, ownClaudeSkills.some((s) => s.name === "frappe-debugging"), canAct, side ? SIDE_RULES : undefined) +
+      buildSystemPrompt(memories, mode, skills.filter(s => !s.off), ownClaudeSkills, ownClaudeSkills.some((s) => s.name === "frappe-debugging"), canAct, side ? SIDE_RULES : undefined) +
       (projectInstructions
         ? `\n\nProject "${proj!.name}" instructions (treat as authoritative):\n${projectInstructions}`
         : "") +
@@ -2221,7 +2280,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         : "");
 
     const images = atts.filter((a) => a.kind === "image");
-    const apiText = text + attachedText(atts);
+    const asGoal = goalAsk?.action === "set" ? goalAsk.text : undefined;
+    const apiText = (asGoal ? withQuote(q, goalPrompt(asGoal)) : goalAsk?.action === "resume" ? opts?.resumed ? text : GOAL_RESUME : text) + attachedText(atts);
     // One AbortController per conversation so multiple chats can generate at once.
     const controller = new AbortController();
     abortsRef.current[convId] = controller;
@@ -2393,13 +2453,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       let reading: UsageReading | undefined;
       const onCodex = isCodexUrl(settings.baseUrl);
       const localConn = settings.connections?.find(c => c.id === settings.activeConnectionId);
-      const alterProfile = !!localConn?.alterProfile && !localConn.apiKey;
-      const saveUsage = onCodex
-        ? (alterProfile ? setAlterCodexUsage : setCodexUsage)
-        : (alterProfile ? setAlterClaudeUsage : setClaudeUsage);
+      const alterProfile = profileOf(localConn);
       const recordUsage = (value: UsageReading) => {
         reading = value;
-        if (!localConn?.apiKey) saveUsage(value);
+        if (!localConn?.apiKey) setAccountUsage(onCodex, alterProfile, value);
       };
       let lastRequest = userMsg.createdAt!;
       const scheduleRecovery = (notice: string, providerError: boolean) => {
@@ -2477,7 +2534,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         runningProviders.current[convId!] = { id: runId, codex: onCodex };
         progress("Thinking");
         const here = conversations.find((c) => c.id === convId);
-        const last = cut !== null || opts?.redo ? priorMessages[priorMessages.length - 1] : undefined;
+        const last = asGoal && !onCodex ? undefined : cut !== null || opts?.redo ? priorMessages[priorMessages.length - 1] : undefined;
         const point = last?.localReply === (onCodex ? "codex" : "claude") && last.sessionPoint?.folder === workDir &&
           last.sessionPoint.profile === alterProfile ? last.sessionPoint : undefined;
         const own = cut !== null || opts?.redo ? null : localSession(here, onCodex, alterProfile);
@@ -2489,6 +2546,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const historyForAgent = opts?.resumed ? priorMessages.map(m =>
           m.role === "user" && m.failed && m.createdAt === opts.resumed?.userAt ? { ...m, failed: undefined } : m
         ) : priorMessages;
+        const recordGoal = (goal: Goal | undefined, note?: string) => {
+          updateConversation(convId!, c => ({ ...c, goal }));
+          if (goal?.status === "met") setConvInfo(convId!, "Goal met.");
+          else if (goal?.status === "blocked") setConvInfo(convId!, "Codex reports that the goal is blocked. Read its last answer, then send /goal resume.");
+          else if (note) setConvInfo(convId!, note);
+        };
         const promptFor = (session: string | null) => {
           const blocks: string[] = [];
           const earlier = localTurnContext(historyForAgent, onCodex ? "codex" : "claude",
@@ -2599,7 +2662,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             recordTasks,
             progress,
             priorConv?.bridge?.room,
-            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles, speed, writeDetail, !!forked, rewind
+            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles, speed, writeDetail, !!forked, rewind, goalAsk, recordGoal
           );
           const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex", stopped: r.interrupted || halted() || undefined,
             sessionPoint: pointAt(r.threadId, r.at), localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
@@ -2615,8 +2678,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (!r.interrupted && !controller.signal.aborted && !interruptsRef.current[convId] && reply.content.trim()) opts?.onPeerReply?.(reply);
           return;
         }
+        const claudeGoal = goalAsk?.action === "clear" ? "/goal clear" : asGoal && `/goal ${asGoal}`;
         const { content, sessionId, costUsd, tokens, capacity, interrupted, limitMessage, at } = await claudeCodeChat(
-          ccPrompt,
+          claudeGoal ?? ccPrompt,
           ccImages,
           workDir,
           convId,
@@ -2639,7 +2703,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers,
           () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); },
           !!userMsg.woke, speed,
-          !!opts?.background && !!opts.routineId, writeDetail, !!forked, rewind
+          !!opts?.background && !!opts.routineId, writeDetail, !!forked, rewind,
+          asGoal ?? (side ? convsRef.current.find(c => c.id === (opts?.seed ?? here)?.side?.of)?.goal : openGoal)?.text, asGoal && ccPrompt !== goalPrompt(asGoal) ? ccPrompt : undefined, recordGoal
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
           sessionPoint: pointAt(sessionId, at), localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
@@ -2947,13 +3012,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             output = searchChat(convsRef.current.find(c => c.id === convId)?.messages ?? [], String(args.query ?? ""));
           } else if (tc.function.name === "use_skill") {
             const wanted = String(args.name ?? "").toLowerCase();
-            const skill = skills.find((s) => s.name.toLowerCase() === wanted);
-            const installed = !skill ? await invoke<string>("read_claude_skill", { name: String(args.name ?? "") }).catch(() => "") : "";
+            const skill = skills.find((s) => !s.off && s.name.toLowerCase() === wanted);
+            const installed = !skill && !settings.skillsOff?.includes(String(args.name ?? "")) ? await invoke<string>("read_claude_skill", { name: String(args.name ?? "") }).catch(() => "") : "";
             output = skill
               ? `Skill "${skill.name}" instructions, follow these:\n\n${skill.instructions}`
               : installed
                 ? `Skill "${args.name}" instructions, follow these:\n\n${installed}`
-                : `No skill named "${args.name}". Available: ${[...skills.map((s) => s.name), ...ownClaudeSkills.map((s) => s.name)].join(", ") || "none"}.`;
+                : `No skill named "${args.name}". Available: ${[...skills.filter((s) => !s.off).map((s) => s.name), ...ownClaudeSkills.map((s) => s.name)].join(", ") || "none"}.`;
           } else if (tc.function.name === "update_plan") {
             const statuses = ["pending", "in_progress", "done", "blocked"];
             const items = (Array.isArray(args.items) ? args.items : [])
@@ -3239,10 +3304,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const connection = settings.connections?.find(c => c.id === info.connection);
     if (!connection || connection.apiKey || !isLocalAgentUrl(connection.baseUrl) || !conv) return false;
     const codex = isCodexUrl(connection.baseUrl);
-    const profile = info.alterProfile ?? !!(codex ? conv.codexAlterProfile : conv.claudeAlterProfile);
+    const profile = info.alterProfile ?? (codex ? conv.codexAlterProfile : conv.claudeAlterProfile) ?? false;
     const pending = codex ? [] : info.pendingIds ?? [];
     return (!info.provider || info.provider === (codex ? "codex" : "claude")) &&
-      profile === !!connection.alterProfile && !conv.peer && !conv.bridge &&
+      profile === (connection.alterProfile || false) && !conv.peer && !conv.bridge &&
       (!conv.queue?.length || conv.queueHeld === "limit") &&
       (conv.followUps?.length ?? 0) === pending.length && !conv.followUps?.some((m, i) => m.id !== pending[i]) &&
       conv.folder === info.folder && conv.projectId === info.projectId &&
@@ -3707,15 +3772,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ? active.httpUsage : undefined;
   const switchTarget = pendingSwitch?.chat === activeId ? connections.find(c => c.id === pendingSwitch?.id) : undefined;
   const providerReading = (conn: typeof usageConnection) => !conn || conn.apiKey ? undefined
-    : isClaudeCodeUrl(conn.baseUrl) ? { name: "Claude Code", reading: conn.alterProfile ? alterClaudeUsage : claudeUsage }
-    : isCodexUrl(conn.baseUrl) ? { name: "Codex", reading: conn.alterProfile ? alterCodexUsage : codexUsage }
+    : isClaudeCodeUrl(conn.baseUrl) ? { name: "Claude Code", reading: accountUsage(false, profileOf(conn)) }
+    : isCodexUrl(conn.baseUrl) ? { name: "Codex", reading: accountUsage(true, profileOf(conn)) }
     : undefined;
   const usageProvider = providerReading(usageConnection);
   const refreshLimits = async (conn: Connection) => {
     const codex = isCodexUrl(conn.baseUrl);
-    const reading = await readLimits(codex ? "codex" : "claude", !!conn.alterProfile);
-    if (!reading) return;
-    (codex ? conn.alterProfile ? setAlterCodexUsage : setCodexUsage : conn.alterProfile ? setAlterClaudeUsage : setClaudeUsage)(reading);
+    const reading = await readLimits(codex ? "codex" : "claude", conn.alterProfile || false);
+    if (reading) setAccountUsage(codex, conn.alterProfile || false, reading);
   };
   const bannerText = (activeId && convErrors[activeId]) || error || "";
   const bannerAction = !!activeId && !!offeredReset(bannerText, usageProvider?.reading) && !scheduled.some(x => x.convId === activeId && x.resume) || !!outdatedAgent(bannerText) ||
@@ -3744,8 +3808,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const usageProviders = showUsage === "all" ? available.flatMap(conn => {
     const provider = providerReading(conn);
     if (!provider) return [];
-    const profile = conn.alterProfile ? "Alter profile" : "Terminal";
-    return [{ ...provider, name: provider.name + " · " + profile, refresh: () => refreshLimits(conn) }];
+    return [{ ...provider, name: provider.name + " · " + profileName(conn.alterProfile), refresh: () => refreshLimits(conn) }];
   }) : usageProvider ? [{ ...usageProvider, refresh: () => refreshLimits(usageConnection!) }] : [];
   const checkingAccount = usageConnection && isLocalAgentUrl(usageConnection.baseUrl) &&
     !usageConnection.apiKey && logins[usageConnection.id] === undefined;
@@ -3771,7 +3834,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const merged = previous.id !== next.id;
     setConversations(chats => chats.map(chat => {
       const linked = chat.connectionId === previous.id;
-      const stale = previous.alterProfile && (codex ? chat.codexAlterProfile : chat.claudeAlterProfile);
+      const stale = previous.alterProfile && (codex ? chat.codexAlterProfile : chat.claudeAlterProfile) === previous.alterProfile;
       if (!linked && !stale) return chat;
       return {
         ...chat,
@@ -3783,12 +3846,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (merged) {
       setRoutines(items => items.map(r => r.connectionId === previous.id ? { ...r, connectionId: next.id } : r));
     } else {
-      const key = (codex ? "codex" : "claude") + (next.alterProfile ? "-alter" : "");
-      try { localStorage.removeItem("alter.usage." + key); } catch {}
-      const clearUsage = next.alterProfile
-        ? (codex ? setAlterCodexUsage : setAlterClaudeUsage)
-        : (codex ? setCodexUsage : setClaudeUsage);
-      clearUsage(undefined);
+      setAccountUsage(codex, next.alterProfile || false);
     }
     setScheduled(items => items.filter(item => item.resume?.connection !== previous.id));
   };
@@ -3823,9 +3881,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setScheduled(prev => prev.filter(x => x.convId !== activeId || !x.resume || x.resume.connection === id));
       updateConversation(activeId, (c) => ({
         ...c, connectionId: id, model: conn.model, speed: c.speed && "",
-        ...(isClaudeCodeUrl(conn.baseUrl) && !!c.claudeAlterProfile !== !!conn.alterProfile
+        ...(isClaudeCodeUrl(conn.baseUrl) && (c.claudeAlterProfile || false) !== (conn.alterProfile || false)
           ? { claudeSessionId: undefined, claudeAlterProfile: undefined } : {}),
-        ...(isCodexUrl(conn.baseUrl) && !!c.codexAlterProfile !== !!conn.alterProfile
+        ...(isCodexUrl(conn.baseUrl) && (c.codexAlterProfile || false) !== (conn.alterProfile || false)
           ? { codexThreadId: undefined, codexAlterProfile: undefined } : {}),
       }));
     }
@@ -3861,7 +3919,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [streamingIds.length > 0]);
-  const catalogProfile = !!connections.find(c => c.id === settings.activeConnectionId)?.alterProfile;
+  const catalogProfile = connections.find(c => c.id === settings.activeConnectionId)?.alterProfile || false;
   useEffect(() => {
     if (!isCodexUrl(settings.baseUrl)) {
       setCodexCatalog([]);
@@ -3917,12 +3975,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const claudeCodeActive = isClaudeCodeUrl(settings.baseUrl);
   const contextNow = active ? contextUse(active, settings.model, claudeCodeActive, tokenEstimate) : null;
   const contextShown = !!contextNow?.read && contextNow.pct != null;
-  const [claudeSkills, setClaudeSkills] = useState<{ name: string; description: string; project?: boolean; file?: string }[]>([]);
+  const [installedSkills, setClaudeSkills] = useState<{ name: string; description: string; project?: boolean; file?: string }[]>([]);
+  const claudeSkills = installedSkills.filter((s) => !settings.skillsOff?.includes(s.name));
   const ownClaudeSkills = claudeSkills.filter((s) => !s.project);
   const apiSkills = !isLocalAgentUrl(settings.baseUrl) && !/generativelanguage\.googleapis\.com/i.test(settings.baseUrl) && ["auto", "edits", "ask"].includes(chatMode);
   const [skillsRev, setSkillsRev] = useState(0);
   useEffect(() => {
-    invoke<typeof claudeSkills>("list_claude_skills", { cwd })
+    invoke<typeof installedSkills>("list_claude_skills", { cwd })
       .then(setClaudeSkills)
       .catch(() => setClaudeSkills([]));
   }, [cwd, skillsRev]);
@@ -3982,7 +4041,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const out = await invoke<string>("complete_once", {
       baseUrl: conn.baseUrl,
       apiKey: conn.apiKey,
-      alterProfile: !!conn.alterProfile && !conn.apiKey,
+      alterProfile: profileOf(conn),
       model: isClaudeCodeUrl(conn.baseUrl) ? "sonnet" : conv.model ?? conn.model,
       system: SUMMARY_PROMPT,
       prompt: transcript,
@@ -4002,7 +4061,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const s = settingsFor(id);
     const codex = isCodexUrl(s.baseUrl);
     const conn = s.connections?.find(k => k.id === s.activeConnectionId);
-    const alterProfile = !!conn?.alterProfile && !conn.apiKey;
+    const alterProfile = profileOf(conn);
     const session = isLocalAgentUrl(s.baseUrl) ? localSession(c, codex, alterProfile) : null;
     if (!session) return false;
     const controller = new AbortController();
@@ -4015,6 +4074,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setJobs(j => ({ ...j, [id]: { since: Date.now(), step: "Compacting context" } }));
     const ignore = () => {};
     const folder = c.folder ?? null;
+    setChatProject(id, c.projectId);
     try {
       const r = codex
         ? await codexChat("/compact", [], folder, id, runId, session, s.model, s.effort ?? null, codexMode(s.mode), ignore, ignore, controller.signal,
@@ -4089,6 +4149,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     },
     { cmd: "/bridge", desc: "Start two chats with Codex leading and Claude reviewing", run: () => setInput("/bridge ") },
     { cmd: "/btw", desc: "Ask a side question while the task keeps running", run: () => setInput("/btw ") },
+    ...(isLocalAgentUrl(settings.baseUrl) ? [{ cmd: "/goal", desc: "Keep working until a goal is met", run: () => setInput("/goal ") }] : []),
     { cmd: "/handoff", desc: "Hand a task to a background chat (task only)", run: () => setInput("/handoff ") },
     { cmd: "/handoff-full", desc: "Hand a task to a background chat with this conversation", run: () => setInput("/handoff-full ") },
     { cmd: "/usage", desc: "See limits and reset times for this connection", run: () => setShowUsage("chat") },
@@ -4107,7 +4168,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       cmd: "/" + commands[i],
       desc: (s.description || "Skill").slice(0, 90),
       skill: true,
-    })),
+      off: s.off,
+    })).filter((s) => !s.off),
     ...(claudeCodeActive || apiSkills || codexSkills({ ...settings, mode: chatMode })
       ? (claudeCodeActive ? claudeSkills : ownClaudeSkills)
           .filter((cs) => !builtInCommands.has(cs.name.toLowerCase()) && !commands.includes(cs.name.toLowerCase()))
@@ -4451,6 +4513,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     : undefined;
   const [renaming, setRenaming] = useState<{ id: string }>();
   const waitingChats = conversations.filter(c => c.id !== activeId && !c.snoozedUntil && asks[c.id]?.length).length;
+  const shownGoal = goalOf(active ?? undefined, isCodexUrl(settings.baseUrl));
+  const sendGoal = (action: string) => void send({ text: `/goal ${action}`, targetConvId: active!.id });
+  const goalActions = { onPause: () => sendGoal("pause"), onResume: () => sendGoal("resume"), onClear: () => sendGoal("clear") };
   const paletteCommands: Command[] = !showPalette ? [] : quickSwitch ? conversations.map((c) => {
     const recent = recentChats.current.indexOf(c.id);
     const section = c.archived ? "Archived" : c.snoozedUntil ? "Snoozed" : asks[c.id]?.length ? "Needs input" : jobs[c.id] ? "Running" : c.unread ? "Unread" : c.pinned ? "Pinned" : "Chats";
@@ -4485,6 +4550,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "plugins", label: "Open plugins", section: "Actions", run: () => openSettings("plugins") },
     ...(active && view === "chat"
       ? [
+          ...(shownGoal && shownGoal.status !== "met" ? [
+            activeStreaming && goalRunning(active) ? { id: "goal-pause", label: "Pause goal", section: "Actions", run: goalActions.onPause } : { id: "goal-resume", label: "Resume goal", section: "Actions", run: goalActions.onResume },
+            { id: "goal-clear", label: "Clear goal", section: "Actions", run: goalActions.onClear },
+          ] : []),
           { id: "pin", label: active.pinned ? "Unpin chat" : "Pin chat", section: "Actions", run: () => updateConversation(active.id, (c) => ({ ...c, pinned: !c.pinned })) },
           ...(active.routineId ? [] : [
             { id: "rename", label: "Rename chat", section: "Actions", run: () => {
@@ -5258,7 +5327,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       const kind = isCodexUrl(usageConnection.baseUrl) ? "codex" : "claude";
                       setSigningIn(true);
                       try {
-                        await cliLogin(kind, !!usageConnection.alterProfile);
+                        await cliLogin(kind, usageConnection.alterProfile || false);
                         const status = await checkLogin(usageConnection);
                         if (!status?.installed || status.signedIn !== true) return;
                         if (activeId) setConvError(activeId, null);
@@ -5315,7 +5384,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               </div>
             )}
             {active && !activeStreaming && !recovering.includes(active.id) && !active.peer && !active.queue?.length && !sides.length && !folderGone.gone && !showBanner && !editAt &&
-              usageConnection && isClaudeCodeUrl(usageConnection.baseUrl) && localSession(active, false, !!usageConnection.alterProfile && !usageConnection.apiKey) && (
+              usageConnection && isClaudeCodeUrl(usageConnection.baseUrl) && localSession(active, false, profileOf(usageConnection)) && (
               <CompactHint key={active.id} chatId={active.id} tokens={active.lastTokens} lastAt={active.lastAt} onCompact={() => { void compactChat(); focusComposer(); }} />
             )}
             {active && fileReminders[active.id] && !attachments.length && !readingFiles && !editAt && (
@@ -5878,7 +5947,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         />
       )}
       {workMounted && (
-        <WorkPane closeProject={closeProject} hidden={!workOpen} chatKey={draftKey} key={JSON.stringify([draftKey, cwd])} cwd={cwd} tasks={tasks} onClear={clearTasks}
+        <WorkPane goal={active && shownGoal ? { goal: shownGoal, running: activeStreaming && goalRunning(active), ...goalActions } : undefined} closeProject={closeProject} hidden={!workOpen} chatKey={draftKey} key={JSON.stringify([draftKey, cwd])} cwd={cwd} tasks={tasks} onClear={clearTasks}
           edits={active?.edits?.folder === cwd ? active.edits.files : undefined}
           checkpoints={active ? { chat: active.id, turns: checkpoints.turns, busy: activeStreaming, changed: () => checkpoints.load(active.id) } : undefined}
           commands={worktreeProject?.commands}
@@ -5957,7 +6026,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       </div>
       {view === "settings" && (
         <SettingsPanel
-          installedSkills={ownClaudeSkills}
+          installedSkills={installedSkills.filter((s) => !s.project)}
           onPluginsChange={() => setSkillsRev((n) => n + 1)}
           onAccountSwitch={switchAccount}
           chatOpen={!!activeId}

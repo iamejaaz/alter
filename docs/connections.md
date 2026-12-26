@@ -16,19 +16,40 @@ To refresh the same login, open the saved connection and select **Account option
 
 ## API key storage
 
-In **Settings → Connections**, each connection with an API key shows **Alter settings** or **System credential store**. By default the key stays in Alter settings on this device.
+A new API key is saved in the credential store of your computer: macOS Keychain, Windows Credential Manager or the Linux Secret Service. Alter settings only hold a reference to it. **Settings → Connections** shows **System credential store** or **Alter settings** beside each connection with a key. Tokens of connectors work the same way, see [chat.md](chat.md#connectors).
 
-To move a key, open its connection, turn on **Use system credential store** and click **Save**. Alter verifies the new entry in macOS Keychain, Windows Credential Manager or the Linux Secret Service before replacing the saved key with a reference. If the store is locked or unavailable, unlock it and try again. This choice applies to one connection. If you entered the same key separately elsewhere, move each copy.
+Keys from older versions stay in Alter settings until you move them. Click **Move** below the connections to move all of them, or open one connection, turn on **Use system credential store** and click **Save**. Alter writes the entry, reads it back and replaces the saved key only when both are the same and the settings could be saved. If the store is locked, refuses or is missing, nothing changes and you can try again. After a move, an old copy can stay for a while in unused parts of the settings file on disk. Make a new key at your provider if that matters to you.
 
-Protected keys stay in the system account that saved them. An unattended routine may fail if that account’s store is locked. After changing system accounts, re-enter the key if Alter cannot find it. Use the provider’s direct URL because protected requests do not follow redirects. Changing the server, port or protocol requires a fresh key.
+Alter asks the store once for each key and keeps it in memory until you quit. On macOS you may be asked to allow Alter, also after an update, because the free build has no paid Apple signature. Choose **Always Allow** to be asked once per version. If nobody answers, or the store of that account is locked, the message or routine stops with an error after two minutes. For routines that must run while you are away, you can turn the switch off for that connection and enter the key again.
+
+Protected keys stay in the system account that saved them. After changing system accounts, re-enter the key if Alter cannot find it. Use the provider’s direct URL because protected requests do not follow redirects. Changing the server, port or protocol requires a fresh key.
 
 To replace a protected key, enter the new value and save. To return to local settings, turn the switch off and re-enter the key. Duplicates share a reference until you replace a key. Alter removes the old entry when the last connection using it changes or is deleted.
+
+**Going back to an older version of Alter:** versions from 0.2.47 use moved API keys as before. Moved connector values are not known to 0.2.84 and older. Those versions send the reference instead of the token, so the server refuses it. Open the connector there and enter the value again, or turn off **Use system credential store** and enter the values before you go back. The entries stay in the store, so a newer version finds them again as long as you did not change the connector.
+
+The Frappe API key and secret and the MariaDB password for support work stay in Alter settings, because runs hand them to other programs without asking.
 
 ## Separate sign-ins for Alter
 
 Choose **Claude Code** or **Codex**. **Terminal account** shares your command-line sign-in. To keep a separate account just for Alter, choose **Alter profile**, select **Sign in** if needed. An Alter profile keeps its own sign-in but uses your skills, plugins, commands, agents and `CLAUDE.md` from `~/.claude`. Where Windows does not allow links, Alter keeps a copy of `CLAUDE.md` in the profile up to date and leaves a copy you edited alone. You can keep both connections and switch from the model menu. Check the account shown on the connection before you send a message.
 
+You can add as many accounts as you need. When the first Alter profile is in use, **Add connection** offers **Alter profile 2**, then 3 and so on, each with its own sign-in. Rename a connection to tell them apart, for example "Client". When you disconnect an account, its sign-in stays on this computer, and the next account you add with that number finds it again. Use **Switch account** to change it.
+
+**Going back to an older version of Alter:** 0.2.84 and older know one Alter profile for each agent. Remove connections with Alter profile 2 or higher before you go back, because those versions would run them on the first Alter profile or fail to start them.
+
 Switching profiles in a chat starts a new provider session and sends earlier chat context to the selected account. Start a new chat if you want to keep those conversations separate. Each profile has its own usage readings. Terminal sign-in fallback and the browser extension are available only for the shared profiles.
+
+## Environment settings for one connection
+
+Open a Claude Code or Codex connection and expand **Environment settings** to give it its own variables, one `KEY=value` per line. Examples are a proxy, a longer timeout, or a router for Claude Code with `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`. They apply to every run Alter starts for that connection, also routines, titles and the sign-in check. The next message in an open chat uses the new values.
+
+- The values go into the credential store of your computer unless you turn that off for the connection. If the store is locked, the message stops with an explanation. It never runs without your settings, because that could use another account or server.
+- `ANTHROPIC_BASE_URL` needs a token of its own on a connection with a Claude sign-in. Otherwise Claude Code would send your sign-in to that address.
+- Alter sets `PATH`, `HOME`, `USERPROFILE`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and names that start with `GIT_`, `DYLD_` or `LD_` itself, so it refuses them.
+- If two saved connections use the same sign in, or both use a Claude API key, Alter refuses the settings, because both would get them. Keep only one of the two.
+- The browser extension does not use these settings. Versions 0.2.84 and older ignore them.
+- **Switch account** keeps them. Remove a token there if you want the new account to be used.
 
 ## 1. OpenAI compatible endpoint
 
@@ -42,7 +63,7 @@ Under **Custom API**, for **Ollama** (`http://localhost:11434/v1`) or **LM Studi
 
 If you close Settings while editing a connection, return to **Connections** to resume your draft. Unsaved changes stay in memory until you save, cancel or quit Alter. **Cancel**, **All connections** and Escape all ask before they discard your edits.
 
-- Keys are stored only on this device, in the app's web storage.
+- Keys are stored only on this device, see [API key storage](#api-key-storage).
 - Under **Diagnostics**, **Test** sends a short request without streaming. If the server denies access (HTTP 403), check your API key or use **Find models** to choose another ID. Test the new model before saving, since the server may list models your account can't use.
 - **Test stream** sends only `ping` and waits up to 30 seconds for streamed text and a complete response. It sends no chat history, attachments, tools or reasoning effort. A regular reply can pass **Test** while failing **Test stream**. Both tests may use API credits.
 - Gemini models run without tools, because the OpenAI format cannot carry the thought signature Gemini needs for tool round trips.
@@ -110,6 +131,13 @@ Settings, Connections, Delete connection. The question names the routines that w
 ## Usage and limits
 
 Click **Usage** above the command palette to see all connected Claude Code and Codex subscriptions together. Terminal and Alter profiles have separate readings. Type `/usage` to see the latest five-hour and weekly limits for the selected Claude Code or Codex subscription. Reset times use your local clock. When a reset time passes, that percentage disappears until the provider sends a new reading. Alter asks Claude Code or Codex for the current limits each time you open the window, unless the last reading is less than a minute old. This starts the CLI for a moment and uses no model call. When the check fails, for example offline or with an older CLI, the last reading stays with its time. **No reading yet** means the provider hasn’t reported that limit yet. Alter keeps the last reading after a restart and shows when it was read. Some accounts only report a weekly limit.
+
+Expand **Tokens used** in the same window for a chart of the last 7 or 30 days and the tokens of each model. Point at a bar to see that day.
+
+- Alter counts them on your computer from the logs that Claude Code and Codex keep, in your own folders and in all Alter profiles. Work outside Alter counts too. Nothing is sent anywhere.
+- The first count reads every log of the last 30 days and can take a minute with many long chats. It stops when you close the window and goes on from there next time. After that only new lines are read. The counts, without any chat text, are kept in `usage-history.json` in Alter's data folder.
+- A message that is logged more than once counts once. The bars and the total add input and output. Cached input has its own column because it is much larger and much cheaper.
+- API connections are not included, and Alter shows no prices. Chats whose logs were deleted are missing.
 
 For an OpenAI-compatible connection, `/usage` shows input, output and cached input tokens reported for the last completed request in this chat. One turn can include several requests when tools run. The counts cover only the latest request and omit values the server did not report.
 

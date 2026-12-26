@@ -37,7 +37,7 @@ fn fast_models(answer: &Value) -> Vec<String> {
 }
 
 #[tauri::command]
-pub async fn claude_fast_models(alter_profile: bool) -> Result<Vec<String>, String> {
+pub async fn claude_fast_models(alter_profile: crate::profiles::Profile) -> Result<Vec<String>, String> {
     let login = Login { agent: Agent::Claude, alter_profile };
     ask_once(login, "initialize", json!({})).await.map(|answer| fast_models(&answer))
 }

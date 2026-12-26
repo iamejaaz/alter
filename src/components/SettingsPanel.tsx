@@ -8,7 +8,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
-import { storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId, sameMemory } from "../lib/store";
+import { CLAUDE_CODE_URL, CODEX_URL, freeProfile, Profile, profileName, storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId, sameMemory } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
 import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, streamChat, testConnection } from "../lib/api";
 import { IconGlobe, IconBlocks, IconChevronRight, IconClose, IconBookmark, IconClock, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
@@ -16,6 +16,10 @@ import SkillsPage from "./SkillsPage";
 import SelectField from "./SelectField";
 import RoutinesPage from "./RoutinesPage";
 import ConnectorsPage from "./ConnectorsPage";
+import MoveKeys from "./MoveKeys";
+import AgentEnv from "./AgentEnv";
+import { agentEnvs, EnvForm, envForm, envHolders, envProblem, hasOwnKey, savedEnv } from "../lib/agentEnv";
+import { dropKey, dropUnused, isSystemKey } from "../lib/systemKeys";
 import PluginsPage from "./PluginsPage";
 import MemoryImport from "./MemoryImport";
 import ChatSettings from "./ChatSettings";
@@ -35,8 +39,8 @@ function accountLabel(account = "", prefix = "Connected") {
 
 const loginChecks = new Map<string, Promise<CliStatus | null>>();
 
-function checkLogin(kind: "claude" | "codex", profile: boolean, fresh = false) {
-  const key = kind + (profile ? "-profile" : "-terminal");
+function checkLogin(kind: "claude" | "codex", profile: Profile, fresh = false) {
+  const key = `${kind}-${profile}`;
   const pending = loginChecks.get(key);
   if (pending && !fresh) return pending;
   const check = cliStatus(kind, profile, true).catch(() => null);
@@ -48,7 +52,7 @@ function checkLogin(kind: "claude" | "codex", profile: boolean, fresh = false) {
 }
 
 function LoginStatus({ kind, alterProfile = false, context = "saved" }: {
-  alterProfile?: boolean;
+  alterProfile?: Profile;
   kind: "claude" | "codex";
   context?: "saved" | "choice";
 }) {
@@ -90,7 +94,7 @@ function LocalAgentCard({
 }: {
   kind: "claude" | "codex";
   claudeApi: boolean;
-  alterProfile?: boolean;
+  alterProfile?: Profile;
   isNew: boolean;
   busy: boolean;
   existingProfile: boolean;
@@ -128,8 +132,8 @@ function LocalAgentCard({
     window.addEventListener("focus", onFocus);
     let un: (() => void) | undefined;
     let gone = false;
-    void listen<{ kind: string; url: string; alterProfile?: boolean }>("alter://cli-login-url", (e) => {
-      if (e.payload.kind === kind && !!e.payload.alterProfile === (switching.current || alterProfile)) setLoginUrl(e.payload.url);
+    void listen<{ kind: string; url: string; alterProfile?: Profile }>("alter://cli-login-url", (e) => {
+      if (e.payload.kind === kind && (e.payload.alterProfile || false) === (alterProfile || switching.current)) setLoginUrl(e.payload.url);
     }).then((u) => (gone ? u() : (un = u)));
     return () => {
       gone = true;
@@ -158,9 +162,9 @@ function LocalAgentCard({
     setLoginUrl(null);
     try {
       const before = request.current;
-      if (!reuse) await cliLogin(kind, change || alterProfile);
+      if (!reuse) await cliLogin(kind, alterProfile || change);
       if (change) {
-        const next = await checkLogin(kind, true, true);
+        const next = await checkLogin(kind, alterProfile || true, true);
         if (request.current !== before) return;
         if (!next?.installed || next.signedIn !== true) throw new Error(reuse ? "Sign in to the saved Alter profile first." : "Couldn’t verify the new account. Try again.");
         onSwitched();
@@ -205,7 +209,7 @@ function LocalAgentCard({
   return (
     <div className="space-y-1 border-b border-[var(--bd-soft)] py-4">
       <div className="flex items-center gap-6">
-        <p className="flex-1 text-sm text-[var(--txt)]">{claudeApi ? name : alterProfile ? "Alter profile" : "Terminal account"}</p>
+        <p className="flex-1 text-sm text-[var(--txt)]">{claudeApi ? name : alterProfile ? profileName(alterProfile) : "Terminal account"}</p>
         {status && !status.installed && (
           <>
             <button
@@ -346,13 +350,12 @@ const NAV: { heading: string; items: { id: SettingsTab; label: string; icon: Rea
 ];
 
 
-const isSystemKey = (value: string) => value.startsWith("alter-keyring:");
 const keyLocation = (value: string) => isSystemKey(value) ? "System credential store" : "Alter settings";
 function serverOrigin(value: string) {
   try { return new URL(value).origin; } catch { return ""; }
 }
 
-export type ConnectionForm = Connection & { systemKey?: boolean; isNew: boolean; claudeApi: boolean; local: boolean };
+export type ConnectionForm = Connection & { envForm: EnvForm; systemKey?: boolean; isNew: boolean; claudeApi: boolean; local: boolean };
 
 interface Props {
   installedSkills?: { name: string }[];
@@ -397,7 +400,7 @@ const connectionProviders = [
 
 function ConnectionPicker({ connections, applyPreset, addConnection }: {
   connections: Connection[];
-  applyPreset: (name: string) => void;
+  applyPreset: (name: string, profile?: Profile) => void;
   addConnection: () => void;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -420,9 +423,8 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
             const open = expanded === name;
             const saved = "kind" in provider ? connections.filter(c => provider.matches(c.baseUrl)) : [];
             const terminal = saved.some(c => !c.alterProfile && (name === "Codex" || !c.apiKey));
-            const profile = saved.some(c => c.alterProfile);
             const api = saved.some(c => c.apiKey);
-            if (terminal && profile && (name === "Codex" || api)) return null;
+            const free = "kind" in provider ? freeProfile(connections, provider.kind === "codex" ? CODEX_URL : CLAUDE_CODE_URL) : false;
             return (
               <div key={name}>
                 <button className={row + " py-3"} aria-label={name} aria-describedby={"kind" in provider ? provider.kind + "-detail" : "api-detail"} aria-expanded={open} onClick={() => setExpanded(open ? null : name)}>
@@ -440,22 +442,22 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
                       <>
                         <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))]">
                           {[false, true].map(isProfile => {
-                            const added = isProfile ? profile : terminal;
-                            const label = isProfile ? "Alter profile" : "Terminal account";
+                            const added = !isProfile && terminal;
+                            const label = isProfile ? profileName(free) : "Terminal account";
                             const id = isProfile ? "alter-profile" : "terminal-account";
                             return (
                               <button key={label} aria-labelledby={id} aria-describedby={id + "-info"} disabled={added}
                                 className="min-w-0 rounded-lg border border-[var(--bd)] p-3 text-left enabled:hover:bg-[var(--panel-2)] disabled:text-[var(--txt-dim)]"
-                                onClick={() => applyPreset(name + (isProfile ? " (Alter profile)" : " (local)"))}>
+                                onClick={() => applyPreset(name + (isProfile ? " (Alter profile)" : " (local)"), isProfile && free)}>
                                 <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
                                   <span id={id}>{label}</span>
                                   {!isProfile && !added && <span className="rounded-md bg-[var(--panel-2)] px-1.5 py-px text-xs font-normal text-[var(--txt-dim)]">Recommended</span>}
                                 </span>
                                 <span id={id + "-info"} className="block">
                                   <span className="my-1 block text-xs text-[var(--txt-dim)]">
-                                    {isProfile ? "Sign in separately for Alter." : "Use your terminal sign-in."}
+                                    {isProfile ? free === true ? "Sign in separately for Alter." : "Sign in with one more account." : "Use your terminal sign-in."}
                                   </span>
-                                  {added ? <span className="block text-xs">Already added</span> : <LoginStatus kind={provider.kind} alterProfile={isProfile} context="choice" />}
+                                  {added ? <span className="block text-xs">Already added</span> : <LoginStatus kind={provider.kind} alterProfile={isProfile && free} context="choice" />}
                                 </span>
                               </button>
                             );
@@ -736,7 +738,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
   }, [tab]);
   const editConnection = (next: typeof form, remember = true) => {
     setKeyError(null);
-    if (form && next && next.id === form.id && next.systemKey && serverOrigin(next.baseUrl) !== serverOrigin(form.baseUrl)) {
+    if (form && next && next.id === form.id && isSystemKey(next.apiKey) && serverOrigin(next.baseUrl) !== serverOrigin(form.baseUrl)) {
       next = { ...next, apiKey: "" };
     }
     if (next?.id !== form?.id || next?.baseUrl !== form?.baseUrl || next?.apiKey !== form?.apiKey) setFoundModels(null);
@@ -858,21 +860,27 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
     setTestResult(null);
   };
   const openForm = (f: Connection & { systemKey?: boolean }, isNew: boolean) => {
-    editConnection({ ...f, isNew, systemKey: isSystemKey(f.apiKey) || f.systemKey, local: isLocalAgentUrl(f.baseUrl), claudeApi: !f.alterProfile && isClaudeCodeUrl(f.baseUrl) && (!!f.apiKey || f.name === "Claude Code (API)") }, false);
+    editConnection({ ...f, envForm: envForm(f.env), isNew, systemKey: isSystemKey(f.apiKey) || (f.systemKey ?? isNew), local: isLocalAgentUrl(f.baseUrl), claudeApi: !f.alterProfile && isClaudeCodeUrl(f.baseUrl) && (!!f.apiKey || f.name === "Claude Code (API)") }, false);
   };
   const addConnection = () => openForm({ id: newId(), name: "", baseUrl: "", apiKey: "", model: "" }, true);
   const discardKey = async (reference: string) => {
     try {
-      await invoke("delete_api_key", { reference });
+      await dropKey(reference);
     } catch {
       setKeyError("An unused key could not be removed from the system credential store.");
     }
   };
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => { closed.current = true; };
+  }, []);
   const persistConnections = (next: Settings, openChat = false) => {
-    if (!storage.saveSettings(next)) {
+    if (closed.current || !storage.saveSettings(next)) {
       setKeyError("Could not save settings. Your previous connections are unchanged.");
       return false;
     }
+    void invoke("set_agent_env", { setups: agentEnvs(next.connections) }).catch(() => {});
     setDraft(next);
     editConnection(null);
     if (openChat) {
@@ -882,12 +890,14 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
     for (const key of new Set(conns.map(c => c.apiKey))) {
       if (isSystemKey(key) && !next.connections?.some(c => c.apiKey === key)) void discardKey(key);
     }
+    void dropUnused(envHolders(conns), envHolders(next.connections));
     return true;
   };
+  const envChanged = (f: ConnectionForm) => JSON.stringify(f.envForm) !== JSON.stringify(envForm(f.env));
   const saveForm = async () => {
-    if (!form || savingKey || checkingKey || connectionError(form)) return;
+    if (!form || savingKey || checkingKey || connectionError(form) || (form.local && envProblem(form.envForm, form, syncedConnections()))) return;
     setKeyError(null);
-    const conn = { id: form.id, alterProfile: form.alterProfile, name: form.name.trim() || form.model || "Connection", baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: form.model.trim() };
+    const conn = { id: form.id, alterProfile: form.alterProfile, name: form.name.trim() || form.model || "Connection", baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim(), model: form.model.trim(), env: form.env };
     const version = testVersion.current;
     const old = syncedConnections().find((c) => c.id === form.id);
     const changed = form.isNew || old?.apiKey !== conn.apiKey || old?.baseUrl !== conn.baseUrl;
@@ -920,7 +930,19 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
         }
         created = conn.apiKey = reference;
       } catch (error) {
-        if (testVersion.current === version) setKeyError(String(error));
+        if (testVersion.current === version) setKeyError(`${error instanceof Error ? error.message : error} Or turn off Use system credential store.`);
+        return;
+      } finally {
+        setSavingKey(false);
+      }
+    }
+    if (form.local && envChanged(form)) {
+      setSavingKey(true);
+      try {
+        conn.env = await savedEnv(form.envForm, form.env);
+      } catch (error) {
+        setKeyError(`${error instanceof Error ? error.message : error} Or turn off Use system credential store.`);
+        if (created) void discardKey(created);
         return;
       } finally {
         setSavingKey(false);
@@ -937,8 +959,19 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
       ...(firstSetup ? { defaultConnectionId: conn.id } : {}),
     }, firstSetup && (!form.local || !!form.claudeApi));
     if (!saved && created) void discardKey(created);
+    if (!saved) void dropUnused(envHolders([conn]), envHolders(conns));
     if (saved && firstSetup) setJustConnected(true);
   };
+  const whole = { ...draft, connections: syncedConnections() };
+  const latest = useRef(whole);
+  latest.current = whole;
+  const applySettings = (edit: (s: Settings) => Settings) => {
+    const next = edit(latest.current);
+    if (closed.current || !storage.saveSettings(next)) return null;
+    setDraft(next);
+    return next;
+  };
+  const moveKeys = { settings: whole, apply: applySettings };
   const replaceConnection = (id: string, replacement?: Connection) => {
     const synced = syncedConnections();
     const reuse = replacement && id !== replacement.id && synced.some(c => c.id === replacement.id);
@@ -966,12 +999,12 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
   };
   // A preset spins up its own connection (or fills the current empty one) so it
   // never overwrites a configured connection like a gateway or Claude Code.
-  const applyPreset = (name: string) => {
+  const applyPreset = (name: string, profile?: Profile) => {
     const preset = PROVIDER_PRESETS[name];
     if (!preset) return;
     const [baseUrl, model] = [preset.baseUrl, preset.models[0] ?? ""];
-    name = name.replace(/ \(local\)$/, "");
-    openForm({ id: newId(), name, baseUrl, apiKey: "", model, alterProfile: preset.alterProfile }, true);
+    name = profile ? name.replace("Alter profile", profileName(profile)) : name.replace(/ \(local\)$/, "");
+    openForm({ id: newId(), name, baseUrl, apiKey: "", model, alterProfile: profile || preset.alterProfile }, true);
   };
   // Every change lands as it is made: there is no Save to forget and nothing
   // is lost to Esc or a tab switch.
@@ -1199,6 +1232,10 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                   </Row>
                 )}
                 <Row
+                  title="Privacy"
+                  desc="No telemetry, analytics or crash reports. Alter contacts your model providers, GitHub, npm or Homebrew for agent updates, and the sites, tools and connectors that you or an agent use. The help lists them all."
+                />
+                <Row
                   title="Help"
                   desc="Setup, common errors and how each part works. Opens in your browser."
                   control={
@@ -1264,6 +1301,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                       <button onClick={onClose} className="mt-3 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500">Start chat</button>
                     )}
                     <ConnectionPicker connections={firstSetup ? [] : conns} applyPreset={applyPreset} addConnection={addConnection} />
+                    {!firstSetup && <MoveKeys kind="connections" {...moveKeys} />}
                     <AgentVersions kinds={[
                       ...(conns.some((c) => isClaudeCodeUrl(c.baseUrl)) ? ["claude" as const] : []),
                       ...(conns.some((c) => isCodexUrl(c.baseUrl)) ? ["codex" as const] : []),
@@ -1276,25 +1314,26 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
               const discovering = !editing.local && !editing.model.trim();
               const testProblem = connectionError(editing, false);
               const agent = editing.local && !editing.claudeApi;
-              const profile = syncedConnections().find(c => c.alterProfile && c.baseUrl === editing.baseUrl);
+              const profile = syncedConnections().find(c => c.alterProfile === true && c.baseUrl === editing.baseUrl);
               const switchAccount = () => {
                 const provider = isCodexUrl(editing.baseUrl) ? "Codex" : "Claude Code";
                 const name = editing.name === provider ? provider + " (Alter profile)" : editing.name;
                 const next = !editing.alterProfile && profile ? profile : {
-                  id: editing.id, name, baseUrl: editing.baseUrl, apiKey: "", model: editing.model, alterProfile: true,
+                  id: editing.id, name, baseUrl: editing.baseUrl, apiKey: "", model: editing.model, alterProfile: editing.alterProfile || true, env: editing.env,
                 };
                 if (replaceConnection(editing.id, next)) onAccountSwitch(editing, next);
               };
-              const needsLogin = editing.isNew && agent && !agentReady;
+              const envIssue = editing.local ? envProblem(editing.envForm, editing, syncedConnections()) : "";
+              const needsLogin = editing.isNew && agent && !agentReady && !(isClaudeCodeUrl(editing.baseUrl) && hasOwnKey(editing.envForm.env));
               const needsCli = editing.isNew && editing.claudeApi && !agentReady;
               const saved = syncedConnections().find((c) => c.id === editing.id);
               const dirty =
-                editing.isNew || !saved || saved.name !== editing.name || saved.baseUrl !== editing.baseUrl || saved.apiKey !== editing.apiKey || isSystemKey(saved.apiKey) !== !!editing.systemKey || saved.model !== editing.model;
+                editing.isNew || !saved || saved.name !== editing.name || saved.baseUrl !== editing.baseUrl || saved.apiKey !== editing.apiKey || isSystemKey(saved.apiKey) !== !!editing.systemKey || saved.model !== editing.model || envChanged(editing);
               leaveForm.current = async () => {
                 if (connectionDraft.current && dirty && !(await confirmDialog("Discard your changes to this connection?", { confirmLabel: "Discard", destructive: true }))) return;
                 editConnection(null);
               };
-              const canSave = !savingKey && !checkingKey && !testing && !needsLogin && !needsCli && dirty && !problem;
+              const canSave = !savingKey && !checkingKey && !testing && !needsLogin && !needsCli && dirty && !problem && !envIssue;
               return (
                 <div onKeyDown={(e) => {
                   if (e.key !== "Enter" || e.nativeEvent.isComposing || !canSave || !(e.target instanceof HTMLInputElement) || !["connection-name", "connection-url", "connection-key"].includes(e.target.id)) return;
@@ -1342,6 +1381,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                           }
                         />
                       )}
+                      <AgentEnv value={editing.envForm} problem={envIssue} codex={isCodexUrl(editing.baseUrl)} onChange={(env) => editConnection({ ...editing, envForm: env })} />
                     </>
                   ) : (
                     <>
@@ -1408,7 +1448,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                       title="Use system credential store"
                       desc={savingKey ? "Saving and verifying key…" : isSystemKey(editing.apiKey)
                         ? "Saved in the system credential store. Changing servers or turning this off requires re-entering the key."
-                        : editing.systemKey ? "Save to move the key to this account’s credential store."
+                        : editing.systemKey ? editing.isNew ? "The key is saved in the credential store of this computer." : "Save to move the key to this account’s credential store."
                         : "Keys are saved in Alter settings on this device."}
                       control={<Switch title="Use system credential store" on={!!editing.systemKey}
                         onChange={() => editConnection({ ...editing, systemKey: !editing.systemKey, apiKey: isSystemKey(editing.apiKey) ? "" : editing.apiKey })} />}
@@ -1749,13 +1789,17 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
               </div>
             )}
 
-            <SkillsPage active={tab === "skills"} embedded skills={skills} onChange={onSkillsChange} onBack={onClose} onPlugins={() => setTab("plugins")} />
+            <SkillsPage active={tab === "skills"} embedded skills={skills} onChange={onSkillsChange} onBack={onClose} onPlugins={() => setTab("plugins")}
+              off={settings.skillsOff ?? []} onOff={(skillsOff) => void applySettings((s) => ({ ...s, skillsOff }))} />
             <PluginsPage active={tab === "plugins"} onChange={onPluginsChange} />
             <ConnectorsPage
               active={tab === "connectors"}
               connectors={settings.connectors ?? []}
               onChange={(connectors) => setDraft({ ...draft, connectors })}
+              persist={(connectors) => !!applySettings((s) => ({ ...s, connectors }))}
+              moveKeys={moveKeys}
               problems={connectorProblems}
+              projects={projects}
               apps={apps}
               connections={conns}
               onConnections={() => setTab("connections")}

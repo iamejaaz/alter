@@ -50,7 +50,7 @@ impl Agent {
 #[serde(rename_all = "camelCase")]
 pub struct Login {
     pub(crate) agent: Agent,
-    pub(crate) alter_profile: bool,
+    pub(crate) alter_profile: crate::profiles::Profile,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
@@ -190,7 +190,7 @@ fn codex_refused(error: &str) -> String {
 
 fn program(login: Login) -> Result<std::process::Command, String> {
     let kind = if login.agent == Agent::Codex { "codex" } else { "claude" };
-    let bin = crate::local_cli::profile_binary(kind, true).ok_or_else(|| format!("{} is not installed.", login.agent.name()))?;
+    let bin = crate::local_cli::profile_binary(kind, true.into()).ok_or_else(|| format!("{} is not installed.", login.agent.name()))?;
     let mut cmd = crate::own_group(crate::agent_cmd(bin));
     crate::local_cli::apply_cli_profile(&mut cmd, kind, login.alter_profile)?;
     cmd.current_dir(crate::data_dir());
@@ -503,8 +503,8 @@ async fn sign_out<R: Runtime>(app: &AppHandle<R>, mcp: Value, login: Login) -> R
 
 #[tauri::command]
 pub fn codex_config_servers() -> Vec<Value> {
-    let homes = [crate::codex_home(&std::process::Command::new("codex")), crate::data_dir().join("codex-profile")];
-    let configs = homes.iter().filter_map(|home| std::fs::read_to_string(home.join("config.toml")).ok()?.parse::<toml::Table>().ok());
+    let homes = std::iter::once(crate::codex_home(&std::process::Command::new("codex"))).chain(crate::profiles::folders("codex"));
+    let configs = homes.filter_map(|home| std::fs::read_to_string(home.join("config.toml")).ok()?.parse::<toml::Table>().ok());
     configs.flat_map(|config| named_servers(&config)).collect()
 }
 

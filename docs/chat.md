@@ -135,6 +135,18 @@ Type `/btw` and a question to ask something about this chat without disturbing i
 
 Each side question is a separate request and counts towards your usage.
 
+## Goals
+
+In a Claude Code or Codex chat, type `/goal` and what must be true when the work is done, for example `/goal every test passes`. The agent keeps going, turn after turn, until it reports that the goal is met. **Stop** works at any time.
+
+**Work** shows the goal with **Pause**, **Resume** and **Clear**. The command palette has the same actions, and you can type `/goal pause`, `/goal resume`, `/goal clear`, or `/goal` alone to see the current goal.
+
+- A goal needs **Auto**, **Accept edits** or **Ask first**. It never changes the mode, so permission questions still wait for you.
+- A goal can use a lot of your plan, because the agent works without waiting for you between turns.
+- Codex: pausing, stopping or an error pauses the goal. Other messages are normal messages, and only **Resume** continues the goal.
+- Claude Code: Claude checks the goal after each answer. It has no pause of its own, so Pause stops the turn, and your next message works toward the goal again until you clear it. After several failed checks in a row, or when the check itself fails, Claude Code stops by itself and the goal stays open. Use **Resume** to go on.
+- A goal sent while the agent works waits for the running turn. Goals have up to 4,000 characters.
+
 ## Fork a chat
 
 Hover over an answer and select **Fork from here** to continue from that point in a new chat. It has the same folder, connection and model, and the original chat stays as it is. Both chats work on the same files, so a fork does not undo changes.
@@ -264,6 +276,7 @@ Skills live in Settings, under Customize. The command palette (Cmd K, Open skill
 - A command with a typo or extra text stays in the box with a message. Send it again to send it as a normal message. On Claude Code, other commands go straight to the CLI.
 - Built-in commands keep their names. A saved or imported skill called Usage gets `/usage-skill`, leaving `/usage` available for the usage window. Settings shows the command beside the skill if it differs from the name. If two imported skills share a name, the second includes its folder name.
 - Claude Code's own skills in `~/.claude/skills` and `~/.claude/commands` also appear in the slash menu and pass through to the CLI unchanged. In Auto, Accept edits and Ask first, API and Codex chats offer the same skills in the slash menu. API models load them with `use_skill`. For Codex, Alter sends the path of the skill file with your request, and Codex reads it first. Skills and commands in the chat folder's own `.claude` appear in the slash menu for Claude Code only, and HTTP models are not told about them.
+- Each skill in Settings, Skills has a switch. **Skills on this computer** lists the skills Claude Code and Codex find on their own, from `~/.claude`, `~/.agents` and `~/.codex`. A skill that is off is hidden from the slash menu, from Claude Code, Codex and API chats, and from routines. Its file is not changed, so tools outside Alter still use it. A running answer finishes with the old choice, and the next message follows the new one. Requests from the browser extension follow the switch only for skills saved in Alter.
 - **Import skills** in Settings, Skills: from `~/.claude/skills` (copies, originals untouched) or from a SKILL.md file. A skill with the same name is not imported twice. An imported skill starts with a line naming its original folder, so its scripts still resolve. Keep that folder.
 - Alter ships nine skills and installs them into `~/.claude/skills` on start:
   - Kept up to date (refreshed whenever the bundled copy changes, so local edits are overwritten): `frappe-debugging`, `frappe-pr-review`, `frappe-support-diagnosis`, `plain-writing`.
@@ -417,13 +430,16 @@ Settings, Connectors. MCP servers that give Claude Code and Codex chats extra to
   - A connector you added earlier with the same address counts as that app and keeps its name. Click its name to edit it. A new name or address ends the old sign in, after a confirmation, so you sign in again. One with headers keeps using them and has no sign in button.
 - **Browser** is built in, on the same switch as the agent browser above.
 - **Add a connector** with one of: a command Alter starts (command, arguments separated by spaces with quotes around one that has a space, and `KEY=value` lines for environment), or a remote URL with optional `Name: value` headers.
+- Header and environment values go into the credential store of your computer, one entry for each connector. After saving, the form shows the names and hides the values. Write a new value over a hidden one to replace it. A new server address needs the values again. Turn off **Use system credential store** to keep the values of a connector in Alter settings, where you can read them. Connectors from older versions keep their values in Alter settings until you click **Move** below the list. If the store is locked or refuses, the message runs without that connector and says so as a step. More in [API key storage](connections.md#api-key-storage).
 - Names must be unique and `browser` is reserved. The tools show up to the model under the name.
 - When deleting a connector, the confirmation shows its saved name, even if you have typed a new name without saving it.
 - If Claude Code reports that a connector failed or needs a sign-in, Alter says so once and marks it in the list. Codex does not report this.
 - Each connector has an on/off switch. The change applies to the next message in any chat, because a changed connector list restarts that chat's Claude Code process (the session resumes).
-- How they are passed: Claude Code gets a `--mcp-config` file in `mcp` in the app data folder, which only your user can open and which Alter empties each time it starts, Codex gets `-c mcp_servers.<name>...` overrides. Header values and the `KEY=value` lines are handed over in the request that opens the chat, not on the command line. API connections do not use connectors.
+- How they are passed: Claude Code gets a `--mcp-config` file in `mcp` in the app data folder, which only your user can open and which is removed when that chat's process ends or Alter starts again, Codex gets `-c mcp_servers.<name>...` overrides. Header values and the `KEY=value` lines are handed over in the request that opens the chat, not on the command line. API connections do not use connectors.
 - **Already in Claude Code** lists the servers in `~/.claude.json`. Claude Code loads those on its own, so they are shown, not edited. Use `claude mcp` in Terminal for them.
-- Stored in `alter.settings` under `connectors`, environment values included. The last known state of each app is in `alter.appSignins`, without any key.
+  - **Use in Codex too** opens the connector form with the same address or command. Header and environment values are not copied, so type them again. The copy starts as **Codex only**, because Claude Code already loads its own. The button is not there when Codex or Alter has a server with that name, or for older SSE servers, which Codex cannot use.
+- **Projects** in the form of a connector limits it to chats in the projects you pick. Other chats, and chats without a project, run without it. When you delete the last of its projects, it stays off until you choose again. The apps at the top and connectors from Claude Code itself are not limited this way.
+- Stored in `alter.settings` under `connectors`, with a reference in place of each value that is in the credential store. The last known state of each app is in `alter.appSignins`, without any key.
 
 ## Attachments and artifacts
 

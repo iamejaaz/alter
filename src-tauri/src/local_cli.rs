@@ -355,14 +355,15 @@ fn configure_profile(cmd: &mut Command, dir: &std::path::Path) {
     cmd.env("CLAUDE_CONFIG_DIR", dir);
 }
 
-pub fn apply_profile(cmd: &mut Command, alter_profile: bool, api_key: &str) -> Result<(), String> {
-    if !alter_profile {
-        return Ok(());
+pub fn apply_profile(cmd: &mut Command, alter_profile: crate::profiles::Profile, api_key: &str) -> Result<(), String> {
+    let env = |cmd: &mut Command| crate::agent_env::apply(cmd, false, alter_profile, !api_key.is_empty());
+    if !alter_profile.own() {
+        return env(cmd);
     }
     if !api_key.is_empty() {
         return Err("Choose either a Claude sign-in or an API key.".into());
     }
-    let dir = crate::data_dir().join("claude-profile");
+    let dir = alter_profile.folder("claude");
     if !dir.is_absolute() {
         return Err("Cannot find the Alter profile folder.".into());
     }
@@ -371,7 +372,7 @@ pub fn apply_profile(cmd: &mut Command, alter_profile: bool, api_key: &str) -> R
         share_setup(&PathBuf::from(home).join(".claude"), &dir);
     }
     configure_profile(cmd, &dir);
-    Ok(())
+    env(cmd)
 }
 
 fn remove_dangling(path: &std::path::Path) {
@@ -500,8 +501,8 @@ fn a_copied_file_follows_its_source_until_it_is_edited() {
     assert_eq!(text().as_deref(), Some("edited"));
 }
 
-pub(crate) fn profile_binary(name: &str, alter_profile: bool) -> Option<PathBuf> {
-    if alter_profile && name == "claude" {
+pub(crate) fn profile_binary(name: &str, alter_profile: crate::profiles::Profile) -> Option<PathBuf> {
+    if alter_profile.own() && name == "claude" {
         let path = claude_bin();
         return path.is_file().then_some(path);
     }
@@ -513,9 +514,9 @@ fn isolated_claude_profile_is_process_local() {
     let dir = tempfile::tempdir().unwrap();
     let mut cmd = Command::new("claude");
     cmd.env("ANTHROPIC_BASE_URL", "fixture").env("CLAUDE_CONFIG_DIR", "original");
-    apply_profile(&mut cmd, false, "").unwrap();
+    apply_profile(&mut cmd, Default::default(), "").unwrap();
     assert!(cmd.get_envs().any(|(key, value)| key == "CLAUDE_CONFIG_DIR" && value == Some("original".as_ref())));
-    assert!(apply_profile(&mut cmd, true, "fixture").is_err());
+    assert!(apply_profile(&mut cmd, serde_json::from_str("2").unwrap(), "fixture").is_err());
     configure_profile(&mut cmd, dir.path());
     assert!(cmd.get_envs().any(|(key, value)| key == "CLAUDE_CONFIG_DIR" && value == Some(dir.path().as_os_str())));
     assert!(cmd.get_envs().filter(|(key, _)| *key != "CLAUDE_CONFIG_DIR").all(|(_, value)| value.is_none()));
@@ -528,18 +529,18 @@ fn configure_codex_profile(cmd: &mut Command, dir: &std::path::Path) {
     cmd.env("CODEX_HOME", dir).args(["-c", "mcp_oauth_credentials_store=\"file\""]);
 }
 
-pub fn apply_cli_profile(cmd: &mut Command, name: &str, alter_profile: bool) -> Result<(), String> {
+pub fn apply_cli_profile(cmd: &mut Command, name: &str, alter_profile: crate::profiles::Profile) -> Result<(), String> {
     if name != "codex" {
         return apply_profile(cmd, alter_profile, "");
     }
-    if alter_profile {
-        let dir = crate::data_dir().join("codex-profile");
+    if alter_profile.own() {
+        let dir = alter_profile.folder("codex");
         if !dir.is_absolute() {
             return Err("Cannot find the Alter profile folder.".into());
         }
         configure_codex_profile(cmd, &crate::storage_dir(dir)?);
     }
-    Ok(())
+    crate::agent_env::apply(cmd, true, alter_profile, false)
 }
 
 #[test]
@@ -547,7 +548,7 @@ fn isolated_codex_profile_is_process_local() {
     let dir = tempfile::tempdir().unwrap();
     let mut cmd = Command::new("codex");
     cmd.env("OPENAI_BASE_URL", "fixture").env("CODEX_HOME", "original");
-    apply_cli_profile(&mut cmd, "codex", false).unwrap();
+    apply_cli_profile(&mut cmd, "codex", Default::default()).unwrap();
     assert!(cmd.get_envs().any(|(key, value)| key == "CODEX_HOME" && value == Some("original".as_ref())));
     assert_eq!(cmd.get_args().count(), 0);
     configure_codex_profile(&mut cmd, dir.path());
@@ -556,7 +557,7 @@ fn isolated_codex_profile_is_process_local() {
     assert!(cmd.get_envs().filter(|(key, _)| *key != "CODEX_HOME").all(|(_, value)| value.is_none()));
 }
 
-fn profile_output(name: &str, bin: &PathBuf, args: &[&str], alter_profile: bool) -> Option<(bool, String)> {
+fn profile_output(name: &str, bin: &PathBuf, args: &[&str], alter_profile: crate::profiles::Profile) -> Option<(bool, String)> {
     let mut cmd = crate::own_group(Command::new(bin));
     apply_cli_profile(&mut cmd, name, alter_profile).ok()?;
     let o = cmd.args(args).stdin(Stdio::null()).output().ok()?;
@@ -578,15 +579,15 @@ pub struct CliStatus {
 }
 
 #[tauri::command]
-pub async fn cli_status(kind: String, alter_profile: Option<bool>, skip_version: Option<bool>) -> Result<CliStatus, String> {
+pub async fn cli_status(kind: String, alter_profile: Option<crate::profiles::Profile>, skip_version: Option<bool>) -> Result<CliStatus, String> {
     tauri::async_runtime::spawn_blocking(move || read_cli_status(kind, alter_profile, skip_version.unwrap_or(false)))
         .await
         .map_err(|e| e.to_string())
 }
 
-fn read_cli_status(kind: String, alter_profile: Option<bool>, skip_version: bool) -> CliStatus {
+fn read_cli_status(kind: String, alter_profile: Option<crate::profiles::Profile>, skip_version: bool) -> CliStatus {
     let name = if kind == "codex" { "codex" } else { "claude" };
-    let alter_profile = alter_profile.unwrap_or(false);
+    let alter_profile = alter_profile.unwrap_or_default();
     let Some(bin) = profile_binary(name, alter_profile) else {
         return CliStatus {
             kind,
@@ -623,7 +624,7 @@ fn read_cli_status(kind: String, alter_profile: Option<bool>, skip_version: bool
     CliStatus {
         kind,
         installed: true,
-        login_command: if alter_profile { String::new() } else { format!("{} {}", shell_path_arg(&bin), login) },
+        login_command: if alter_profile.own() { String::new() } else { format!("{} {}", shell_path_arg(&bin), login) },
         path: bin.display().to_string(),
         version,
         signed_in,
@@ -842,11 +843,11 @@ fn login_terminal(kind: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn cli_login(app: tauri::AppHandle, kind: String, alter_profile: Option<bool>) -> Result<String, String> {
+pub async fn cli_login(app: tauri::AppHandle, kind: String, alter_profile: Option<crate::profiles::Profile>) -> Result<String, String> {
     use tauri::Emitter;
     use tokio::io::{AsyncBufReadExt, BufReader};
     let name = if kind == "codex" { "codex" } else { "claude" };
-    let alter_profile = alter_profile.unwrap_or(false);
+    let alter_profile = alter_profile.unwrap_or_default();
     let bin = profile_binary(name, alter_profile).ok_or_else(|| format!("The {name} CLI isn't installed."))?;
     let args: &[&str] = if name == "claude" { &["auth", "login", "--claudeai"] } else { &["login"] };
     let mut cmd = Command::new(&bin);
@@ -915,10 +916,11 @@ pub fn signin_hint(msg: &str) -> Option<String> {
 }
 
 #[tauri::command]
-pub async fn codex_check(alter_profile: Option<bool>) -> Result<String, String> {
+pub async fn codex_check(alter_profile: Option<crate::profiles::Profile>) -> Result<String, String> {
     let bin = find("codex").ok_or("Codex isn't installed. Install the Codex app or the codex CLI first.")?;
+    crate::agent_env::ready(true, alter_profile.unwrap_or_default(), false).await?;
     let mut cmd = Command::new(&bin);
-    apply_cli_profile(&mut cmd, "codex", alter_profile.unwrap_or(false))?;
+    apply_cli_profile(&mut cmd, "codex", alter_profile.unwrap_or_default())?;
     let child = tokio::process::Command::from(crate::own_group(cmd)).kill_on_drop(true)
         .args(["exec", "--json", "--skip-git-repo-check", "--ephemeral", "-c", "sandbox_mode=\"read-only\"", "Reply with the single word ok."])
         .current_dir(std::env::temp_dir())
@@ -946,7 +948,7 @@ pub async fn codex_check(alter_profile: Option<bool>) -> Result<String, String> 
             return Err(signin_hint(&msg).unwrap_or(msg));
         }
         if kind == "turn.completed" {
-            let version = profile_output("codex", &bin, &["--version"], alter_profile.unwrap_or(false)).map(|(_, t)| t).unwrap_or_default();
+            let version = profile_output("codex", &bin, &["--version"], alter_profile.unwrap_or_default()).map(|(_, t)| t).unwrap_or_default();
             return Ok(format!("Codex ready · {version} · signed in and answering"));
         }
     }

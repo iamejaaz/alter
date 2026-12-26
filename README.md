@@ -217,7 +217,7 @@ Remove it with `./scripts/uninstall-service.sh`.
 - OpenAI-compatible connections get file tools only: read, search and write inside the attached folder, no shell.
 - Claude Code connections are full agentic sessions and **can run commands**. Auto mode runs them without prompts. Use Ask or Plan mode when you want to approve each step.
 - Browser-triggered agents run under an allowlist: read-only `fr` and `gh`, read-only git (push, config, reset, commit and the like are denied), plus a scoped bench reproduction helper. This is a gate, not a sandbox.
-- Everything (chats, memory, settings, attachments) is stored locally. Nothing leaves your machine except requests to the providers you configured.
+- Alter has no telemetry, analytics or crash reports. Alter contacts your model providers, GitHub, npm or Homebrew for agent updates, and the sites, tools and connectors that you or an agent use. Chats, memory, settings and attachments are stored on this device. [What Alter contacts, and when](docs/setup.md#privacy).
 
 ## Stack
 

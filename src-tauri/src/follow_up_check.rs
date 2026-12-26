@@ -15,6 +15,7 @@ fn var(name: &str) -> Option<String> {
 struct Chat {
     app: tauri::App<MockRuntime>,
     codex: bool,
+    goal: Option<codex_goal::Goal>,
     folder: String,
     model: Option<String>,
     log: Arc<Mutex<std::fs::File>>,
@@ -41,6 +42,7 @@ impl Chat {
         Self {
             app,
             codex,
+            goal: None,
             folder: dir.join("work").display().to_string(),
             model: var("ALTER_CHECK_MODEL"),
             log: Arc::new(Mutex::new(log)),
@@ -77,9 +79,9 @@ impl Chat {
         note(&self.log, json!({ "turn": run }));
         let effort = Some("low".to_string());
         let result = if self.codex {
-            codex_chat(app, prompt, folder, chat, run_id, session, model, effort, None, Some("auto".into()), None, None, None, None, None, None, channel).await
+            codex_chat(app, prompt, folder, chat, run_id, session, model, effort, None, Some("auto".into()), None, None, None, None, None, None, self.goal.clone(), channel).await
         } else {
-            claude_code(app, prompt, folder, chat, run_id, session, model, effort, None, Some("bypassPermissions".into()), None, None, None, None, None, None, None, None, channel).await
+            claude_code(app, prompt, folder, chat, run_id, session, model, effort, None, Some("bypassPermissions".into()), None, None, None, None, None, None, None, None, None, channel).await
         };
         let error = result.err().or(failure.lock().unwrap().take());
         note(&self.log, json!({ "ended": run, "error": error, "session": *self.session.lock().unwrap() }));
@@ -193,4 +195,38 @@ fn three_follow_ups_are_read_while_the_first_task_runs() {
     let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/three-tasks.mjs");
     let out = std::process::Command::new("node").arg(script).env("ALTER_CHECK_BIN", std::env::current_exe().unwrap()).output().unwrap();
     assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "started by scripts/three-tasks.mjs"]
+async fn codex_works_until_the_goal_is_met() {
+    let dir = std::path::PathBuf::from(var("ALTER_CHECK_DIR").expect("run scripts/three-tasks.mjs"));
+    let mut chat = Chat::open(true, &dir);
+    let goal = || serde_json::from_str::<Value>(&std::fs::read_to_string(dir.join("own-goal")).unwrap()).unwrap();
+    chat.goal = Some(codex_goal::Goal::Resume);
+    let none = chat.turn("no-goal", "Continue working toward the goal.".into()).await;
+    assert_eq!(none.as_deref(), Some("Codex has no goal for this chat. Set one with /goal."));
+
+    chat.goal = Some(codex_goal::Goal::Set("three turns".into()));
+    assert_eq!(chat.turn("goal-set", "three turns".into()).await, None);
+    assert_eq!((goal()["status"].as_str(), goal()["turns"].as_u64()), (Some("complete"), Some(3)));
+
+    chat.goal = Some(codex_goal::Goal::Set("never".into()));
+    let stop = async {
+        while goal()["turns"].as_u64() < Some(2) || goal()["objective"] != "never" {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        codex_interrupt(chat.app.state(), "check".into(), "goal-stop".into());
+    };
+    tokio::join!(chat.turn("goal-stop", "never".into()), stop);
+    assert_eq!((goal()["status"].as_str(), goal()["objective"].as_str()), (Some("paused"), Some("never")), "a stopped goal is paused");
+    let turns = goal()["turns"].as_u64();
+
+    chat.goal = None;
+    chat.turn("goal-plain", "ready".into()).await;
+    assert_eq!((goal()["status"].as_str(), goal()["turns"].as_u64()), (Some("paused"), turns), "a normal message leaves it paused");
+
+    chat.goal = Some(codex_goal::Goal::Clear);
+    assert_eq!(chat.turn("goal-clear", "/goal clear".into()).await, None);
+    assert_eq!(goal(), Value::Null);
 }

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import InstalledSkills from "./InstalledSkills";
+import Switch from "./Switch";
 import { useDialogFocus } from "../lib/dialogFocus";
 import { invoke } from "@tauri-apps/api/core";
 import { homeDir, join } from "@tauri-apps/api/path";
@@ -15,6 +17,8 @@ interface Props {
   onChange: (s: Skill[]) => void;
   onBack: () => void;
   onPlugins?: () => void;
+  off: string[];
+  onOff: (names: string[]) => void;
   embedded?: boolean;
 }
 
@@ -45,7 +49,7 @@ export function parseSkillFile(raw: string, fallbackName: string): Found {
 const withFolder = (skill: Found, dir: string): Found =>
   skill.instructions ? { ...skill, instructions: `This skill's folder: ${dir}\n\n${skill.instructions}` } : skill;
 
-export default function SkillsPage({ active, skills, onChange, onBack, onPlugins, embedded }: Props) {
+export default function SkillsPage({ active, skills, onChange, onBack, onPlugins, off, onOff, embedded }: Props) {
   const [kept] = useState(() => heldForm<{ editing: string; now: Found; start: Found }>("skill"));
   const [editing, setEditing] = useState<string | null | "new">(kept?.editing ?? null);
   useEscapeHold(active && editing !== null);
@@ -146,7 +150,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
   const save = () => {
     if (duplicate || !name.trim() || !instructions.trim()) return;
     const id = editing && editing !== "new" ? editing : newId();
-    const skill: Skill = { id, name: name.trim(), description: description.trim(), instructions: instructions.trim() };
+    const skill: Skill = { ...skills.find((s) => s.id === id), id, name: name.trim(), description: description.trim(), instructions: instructions.trim() };
     onChange(skills.some((s) => s.id === id) ? skills.map((s) => (s.id === id ? skill : s)) : [...skills, skill]);
     setEditing(null);
   };
@@ -206,8 +210,10 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
           <button onClick={() => void remove(s)} className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
             Delete
           </button>
+          <Switch on={!s.off} label={`Use ${s.name}`} title={s.off ? "Off. No chat uses this skill" : "On"} onChange={() => onChange(skills.map((x) => x.id === s.id ? { ...x, off: !x.off || undefined } : x))} />
         </div>
       ))}
+      <InstalledSkills off={off} onOff={onOff} />
     </>
   ) : (
     <div className="space-y-4">

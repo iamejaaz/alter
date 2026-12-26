@@ -29,7 +29,22 @@
   };
   SIGNIN.end = endSignin;
   SIGNIN.set = (app, login, state) => signins.set(signinKey(app, login), { state, message: "" });
+  const KEYS = (window.__HARNESS_KEYS__ = { stored: {}, deleted: [], locked: false });
+  const storeKey = async (item) => {
+    await KEYS.answered;
+    if (KEYS.locked) throw "Cannot access the system credential store. Unlock it or check its permissions and try again.";
+    const reference = "alter-keyring:" + crypto.randomUUID();
+    KEYS.stored[reference] = item;
+    return reference;
+  };
   const answers = {
+    store_api_key: storeKey,
+    store_connector_values: storeKey,
+    delete_api_key: ({ reference }) => {
+      KEYS.deleted.push(reference);
+      delete KEYS.stored[reference];
+      return null;
+    },
     codex_config_servers: () => SIGNIN.codex ?? [],
     app_signin_states: ({ mcp, logins }) => logins.flatMap((login) => Object.keys(mcp).map((app) => {
       const row = signins.get(signinKey(app, login)) ?? { state: "checking", message: "" };

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { attachedText, localTurnContext, type UsageReading } from "../lib/api";
 import { localSession } from "../lib/forkChat";
-import { connectionLabel, isCodexUrl, isLocalAgentUrl, type Attachment, type Connection, type Conversation, type Message } from "../lib/store";
+import { connectionLabel, isCodexUrl, isLocalAgentUrl, profileOf, type Attachment, type Connection, type Conversation, type Message } from "../lib/store";
 import { ProviderLimits } from "./UsageDialog";
 
 export { attachedText };
@@ -26,7 +26,7 @@ export default function ProviderSwitch({ target, chat, history, text, files, rea
   }, []);
   const api = !isLocalAgentUrl(target.baseUrl);
   const codex = isCodexUrl(target.baseUrl);
-  const session = localSession(chat, codex, !!target.alterProfile && !target.apiKey);
+  const session = localSession(chat, codex, profileOf(target));
   const earlier = localTurnContext(history, codex ? "codex" : "claude", session,
     target.model, text + attachedText(files), files.filter(f => f.kind === "image").length);
   const previous = history.flatMap(m => m.role === "user" && !m.hidden && !m.peer && !m.peerPrompt && !m.sentTo

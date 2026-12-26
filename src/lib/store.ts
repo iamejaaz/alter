@@ -29,7 +29,7 @@ export interface Message {
   thought?: boolean;
   createdAt?: number;
   localReply?: "codex" | "claude";
-  sessionPoint?: { session: string; at: string; folder: string | null; profile: boolean };
+  sessionPoint?: { session: string; at: string; folder: string | null; profile: Profile };
   localUsage?: { session: string; model: string; used: number; capacity: number };
   role: "user" | "assistant" | "system" | "tool";
   content: string;
@@ -63,7 +63,8 @@ export interface PlanItem {
 
 export interface Conversation {
   worktree?: { source: string; branch: string };
-  activeRun?: { id: string; start: number; mode: Mode; retry: boolean; connection?: string; model: string; folder?: string; checkpointId?: string; waiting?: boolean };
+  activeRun?: { id: string; start: number; mode: Mode; retry: boolean; connection?: string; model: string; folder?: string; checkpointId?: string; waiting?: boolean; goal?: boolean };
+  goal?: import("./goal").Goal;
   checkpoint?: { id: string; folder: string };
   replaced?: { start: number } & Pick<Conversation, "messages" | "folder" | "handoffDone" | "taskSnapshot" | "plan" | "lastTokens" | "httpUsage" |
     "claudeSessionId" | "claudeAlterProfile" | "codexThreadId" | "codexAlterProfile">;
@@ -78,8 +79,8 @@ export interface Conversation {
   createdAt: number;
   claudeSessionId?: string; // Claude Code (local) session, for conversation continuity
   codexThreadId?: string;
-  claudeAlterProfile?: boolean;
-  codexAlterProfile?: boolean;
+  claudeAlterProfile?: Profile;
+  codexAlterProfile?: Profile;
   connectionId?: string; // which connection this chat uses (per-chat, not global)
   model?: string; // resolved model for this chat (e.g. Claude Code sub-model)
   effort?: Effort;
@@ -115,7 +116,7 @@ export interface Conversation {
 export interface Scheduled {
   editDraft?: string;
   createdChat?: boolean;
-  resume?: { weekly?: boolean; pendingIds?: string[]; corrected?: boolean; provider?: "claude" | "codex"; alterProfile?: boolean; folder?: string; projectId?: string | null; connection: string; model: string; userAt: number; mode: Settings["mode"] };
+  resume?: { weekly?: boolean; pendingIds?: string[]; corrected?: boolean; provider?: "claude" | "codex"; alterProfile?: Profile; folder?: string; projectId?: string | null; connection: string; model: string; userAt: number; mode: Settings["mode"] };
   id: string;
   convId: string;
   text: string;
@@ -174,8 +175,20 @@ export const isLocalAgentUrl = (u: string) => isClaudeCodeUrl(u) || isCodexUrl(u
 
 export type Mode = "auto" | "edits" | "ask" | "plan" | "chat";
 
+export type Profile = boolean | number;
+export const profileOf = (c?: { alterProfile?: Profile; apiKey?: string }): Profile => (!c?.apiKey && c?.alterProfile) || false;
+export const profileName = (profile?: Profile) => !profile ? "Terminal" : profile === true ? "Alter profile" : `Alter profile ${profile}`;
+export function freeProfile(connections: Connection[], baseUrl: string): Profile {
+  const used = connections.filter((c) => c.baseUrl === baseUrl).map(profileOf);
+  if (!used.includes(true)) return true;
+  let number = 2;
+  while (used.includes(number)) number++;
+  return number;
+}
+
 export interface Connection {
-  alterProfile?: boolean;
+  alterProfile?: Profile;
+  env?: string;
   id: string;
   name: string;
   baseUrl: string;
@@ -184,7 +197,7 @@ export interface Connection {
 }
 
 function localProviderName(c: Connection) {
-  if (c.alterProfile && !c.apiKey) return isCodexUrl(c.baseUrl) ? "Codex (Alter profile)" : "Claude Code (Alter profile)";
+  if (profileOf(c)) return `${isCodexUrl(c.baseUrl) ? "Codex" : "Claude Code"} (${profileName(c.alterProfile)})`;
   if (isCodexUrl(c.baseUrl)) return "Codex";
   return c.apiKey ? "Claude Code (API)" : "Claude Code";
 }
@@ -234,6 +247,7 @@ export interface Settings {
   userBrowser?: boolean;
   notificationSound?: boolean;
   connectors?: Connector[];
+  skillsOff?: string[];
   prBot?: string; // GitHub account the reviews are posted as
   prRepos?: string; // comma-separated owner/repo to watch for replies; empty = every repo the bot reviewed
 }
@@ -248,11 +262,13 @@ export interface Connector {
   url?: string;
   headers?: string;
   enabled: boolean;
+  projectIds?: string[];
+  codexOnly?: boolean;
 }
 
 export interface Login {
   agent: "claude" | "codex";
-  alterProfile: boolean;
+  alterProfile: Profile;
 }
 
 export interface AppSignin extends Login {
@@ -271,6 +287,11 @@ export function connectorKey(name: string): string {
   return `${key}-${hash.toString(36)}`;
 }
 
+export const connectorLine = {
+  headers: /^\s*([!#$%&'*+.^_`|~\w-]+)\s*:\s*(.+)$/,
+  env: /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/,
+};
+
 export function connectorServers(list: Connector[] | undefined): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const c of list ?? []) {
@@ -280,7 +301,7 @@ export function connectorServers(list: Connector[] | undefined): Record<string, 
     if (c.kind === "url") {
       const headers: Record<string, string> = {};
       for (const line of (c.headers ?? "").split("\n")) {
-        const m = line.match(/^\s*([!#$%&'*+.^_`|~\w-]+)\s*:\s*(.+)$/);
+        const m = line.match(connectorLine.headers);
         if (m) headers[m[1]] = m[2].trim();
       }
       if (c.url?.trim()) out[key] = { type: "http", url: c.url.trim(), ...(Object.keys(headers).length ? { headers } : {}) };
@@ -290,7 +311,7 @@ export function connectorServers(list: Connector[] | undefined): Record<string, 
     const args = (c.args ?? "").match(/"[^"]*"|'[^']*'|\S+/g)?.map((a) => a.replace(/^["']|["']$/g, "")) ?? [];
     const env: Record<string, string> = {};
     for (const line of (c.env ?? "").split("\n")) {
-      const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+      const m = line.match(connectorLine.env);
       if (m) env[m[1]] = m[2].trim();
     }
     out[key] = { command: c.command.trim(), args, ...(Object.keys(env).length ? { env } : {}) };
@@ -372,6 +393,7 @@ export interface Skill {
   name: string;
   description: string;
   instructions: string;
+  off?: boolean;
 }
 
 export function isLoopbackEndpoint(url: string): boolean {
@@ -699,10 +721,10 @@ export const slugify = (s: string) =>
 
 export const builtInCommands = new Set([
   "new", "clear", "delete", "bridge", "btw", "handoff", "handoff-full", "usage", "compact", "auto", "edits",
-  "ask", "plan", "chat", "folder", "attach", "routine", "routines", "settings",
+  "ask", "plan", "chat", "folder", "attach", "routine", "routines", "settings", "goal",
 ]);
 
-export const taskCommands = new Set(["bridge", "btw", "handoff", "handoff-full", "routine"]);
+export const taskCommands = new Set(["bridge", "btw", "goal", "handoff", "handoff-full", "routine"]);
 
 export function nearCommand(name: string) {
   return [...builtInCommands].find((c) => {

@@ -92,6 +92,8 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 
 | Message | Cause | Fix |
 | --- | --- | --- |
+| `... is off for this message. Cannot access the system credential store` | The store is locked, or Alter was refused | Unlock it, or choose **Always Allow** when your system asks, and send again |
+| `Its saved values are missing from the system credential store` | The entry was deleted, or you use another system account | Open the connector and enter the values again |
 | `That name is already used.` | Two connectors would get the same key, or the name is `browser` | Pick another name |
 | Add connector stays disabled | Name empty, or no command, or the URL is still `https://` | Fill them in |
 | The model says it has no such tool | The connector failed to start. Claude Code drops a server that does not answer | Run the command and arguments in Terminal. Check the environment lines. For `npx` or `uvx` make sure the program is installed |
