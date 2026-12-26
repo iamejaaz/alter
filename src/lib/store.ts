@@ -177,6 +177,7 @@ export const isClaudeCodeUrl = (u: string) => u.startsWith("claude-code");
 export const CODEX_URL = "codex://local";
 export const isCodexUrl = (u: string) => u.startsWith("codex://");
 export const isLocalAgentUrl = (u: string) => isClaudeCodeUrl(u) || isCodexUrl(u);
+export const usualEffort = (url: string): Effort | undefined => isLocalAgentUrl(url) ? "medium" : undefined;
 
 export type Mode = "auto" | "edits" | "ask" | "plan" | "chat";
 

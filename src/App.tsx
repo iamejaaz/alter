@@ -155,6 +155,14 @@ const wokenModes: Record<string, Mode> = { bypassPermissions: "auto", default: "
 const modeLabels = { auto: "Auto", edits: "Accept edits", ask: "Ask first", plan: "Plan", chat: "Chat only" };
 
 const RUNS_KEPT = 50;
+const EFFORTS = [
+  { value: "", label: "Default" },
+  { value: "low", label: "Low" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High" },
+  { value: "xhigh", label: "X-High" },
+  { value: "max", label: "Max" },
+];
 const keepRecentRuns = (chats: Conversation[], inUse: (id: string) => boolean) => {
   const runs = new Map<string, Conversation[]>();
   for (const c of chats) {
@@ -368,7 +376,7 @@ import {
   IS_MAC,
   isClaudeCodeUrl,
   isCodexUrl,
-  isLocalAgentUrl,
+  isLocalAgentUrl, usualEffort,
   isLoopbackEndpoint,
   newId,
   sameMemory,
@@ -1061,7 +1069,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         baseUrl: conn.baseUrl,
         apiKey: conn.apiKey,
         model: conv ? conv.model ?? conn.model : conn.model,
-        effort: conv ? conv.effort : s.effort,
+        effort: conv ? conv.effort : usualEffort(conn.baseUrl),
       };
       storage.saveSettings(next);
       return next;
@@ -1375,7 +1383,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         createdAt: Date.now(),
         connectionId: conn?.id ?? settings.activeConnectionId,
         model: conn && isClaudeCodeUrl(conn.baseUrl) && model_ ? model_ : conn?.model ?? settings.model,
-        effort: settings.effort,
+        effort: usualEffort(conn?.baseUrl ?? settings.baseUrl),
         mode: settings.mode,
         projectId: activeProjectId ?? draftProjectId ?? undefined, folder: folder ?? undefined,
       },
@@ -1961,8 +1969,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const routine = opts?.routineId ? routines.find((r) => r.id === opts.routineId) : undefined;
     const own = settingsFor(opts?.targetConvId ?? opts?.parentId ?? (opts?.forceNew ? undefined : activeId ?? undefined));
     const agent = opts?.agent;
+    const fresh = !opts?.targetConvId && !opts?.seed && !!(opts?.parentId || opts?.routineId);
     const selected = agent ? { ...own, activeConnectionId: agent.connection.id, baseUrl: agent.connection.baseUrl, apiKey: agent.connection.apiKey, model: agent.model,
-      effort: agent.connection.id === own.activeConnectionId ? own.effort : undefined } : own;
+      effort: usualEffort(agent.connection.baseUrl) } : fresh ? { ...own, effort: usualEffort(own.baseUrl) } : own;
     const attached = opts?.reattach && convsRef.current.find(c => c.id === opts.targetConvId);
     const originalMode = attached && attached.activeRun?.mode;
     const side = !!(opts?.seed ?? convsRef.current.find(c => c.id === (opts?.targetConvId ?? (opts?.forceNew ? undefined : activeId))))?.side;
@@ -1982,7 +1991,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const settings: Settings = woken && wokenConn
       ? { ...current, activeConnectionId: wokenConn.id, baseUrl: wokenConn.baseUrl, apiKey: wokenConn.apiKey, model: woken.model, effort: (woken.effort || undefined) as Settings["effort"], mode: woken.permissionMode === "default" && current.mode === "edits" ? "edits" : wokenModes[woken.permissionMode] }
       : saved
-      ? { ...current, activeConnectionId: saved.id, baseUrl: saved.baseUrl, apiKey: saved.apiKey, model: wokeRun?.model || routine?.model || saved.model }
+      ? { ...current, activeConnectionId: saved.id, baseUrl: saved.baseUrl, apiKey: saved.apiKey, model: wokeRun?.model || routine?.model || saved.model, ...(fresh && { effort: usualEffort(saved.baseUrl) }) }
       : current;
     if (opts?.reattach && !isLocalAgentUrl(settings.baseUrl)) return;
     if (opts?.text === undefined && (readingFiles || checkingSchedule.current.has(draftKey))) return;
@@ -3631,7 +3640,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const projectId = active ? sidebarProject(active, projects)?.id ?? active.projectId : draftProjectId ?? activeProjectId ?? undefined;
       const task: Conversation = {
         id, title: branch, createdAt: Date.now(), messages: [], projectId,
-        connectionId: settings.activeConnectionId, model: settings.model, effort: settings.effort, mode: chatMode,
+        connectionId: settings.activeConnectionId, model: settings.model, effort: active ? usualEffort(settings.baseUrl) : settings.effort, mode: chatMode,
         folder: path, worktree: { source: active?.worktree?.source ?? worktreeFor ?? cwd, branch },
       };
       setConversations(chats => [task, ...chats]);
@@ -3681,7 +3690,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (tree) trees.push(tree);
         chats.push({
           id: newId(), title: `${name} · ${(raw || files[0]?.name || "").slice(0, 55)}`, titled: true, createdAt: Date.now(), messages: [], projectId,
-          connectionId, model, effort: connectionId === settings.activeConnectionId ? settings.effort : undefined, mode: edits && !tree ? "plan" : chatMode,
+          connectionId, model, effort: connectionId === settings.activeConnectionId ? settings.effort : usualEffort(connection.baseUrl), mode: edits && !tree ? "plan" : chatMode,
           folder: tree?.[0] ?? cwd ?? undefined, worktree: tree && { source: active?.worktree?.source ?? repo!, branch: tree[1] },
           queue: [{ text: raw, quote: quote ?? undefined, expand: true, attachments: files }],
         });
@@ -4068,7 +4077,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setFileReminders(prev => ({ ...prev, [active.id]: true }));
     }
     if (activeId) setConvError(activeId, null);
-    const s = { ...settings, activeConnectionId: id, baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: conn.model };
+    const s = { ...settings, activeConnectionId: id, baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: conn.model, ...(!activeId && { effort: usualEffort(conn.baseUrl) }) };
     setSettings(s);
     storage.saveSettings(s);
     setDraftSpeed(undefined);
@@ -4185,6 +4194,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       .catch(() => setClaudeSkills([]));
   }, [cwd, skillsRev]);
   const speed = active ? active.speed : draftSpeed;
+  const effortName = settings.effort && EFFORTS.find(e => e.value === settings.effort)?.label;
   const setSpeed = (speed: string) => {
     if (activeId) updateConversation(activeId, c => ({ ...c, speed }));
     else setDraftSpeed(speed);
@@ -4410,7 +4420,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const id = newId();
       sideDrafts.current.set(id, text.slice(0, 40));
       setConversations((prev) => [
-        { id, title: text.slice(0, 40), messages: [], createdAt: Date.now(), connectionId: settings.activeConnectionId, model: settings.model, effort: settings.effort, mode: chatMode, ...chatContext(active ?? undefined, draftProjectId, activeProjectId, folder) },
+        { id, title: text.slice(0, 40), messages: [], createdAt: Date.now(), connectionId: settings.activeConnectionId, model: settings.model, effort: usualEffort(settings.baseUrl), mode: chatMode, ...chatContext(active ?? undefined, draftProjectId, activeProjectId, folder) },
         ...prev,
       ]);
       draftsRef.current[id] = { input: "", attachments: [], quote: text };
@@ -6076,8 +6086,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     {setupNeeded}
                   </button>
                 ) : null}
-                {available.length > 0 && !checkingAccount && <ChatPopover label="Model and reasoning" text={contextShown ? `${composerModel}, ${contextNow!.pct}% of context used` : composerModel} position="right" trigger={<>
-                  <span title={composerModel} style={{ minWidth: `min(3.5rem, ${composerModel.length / 2}em)` }} className="max-w-[190px] truncate font-medium">{composerModel}</span><span className="composer-extra flex shrink-0 items-center gap-1.5 empty:hidden">{speed && <span className="text-[var(--txt-faint)]">Fast</span>}
+                {available.length > 0 && !checkingAccount && <ChatPopover label="Model and reasoning" text={[composerModel, effortName && `${effortName} reasoning`, contextShown && `${contextNow!.pct}% of context used`].filter(Boolean).join(", ")} position="right" trigger={<>
+                  <span title={composerModel} style={{ minWidth: `min(3.5rem, ${composerModel.length / 2}em)` }} className="max-w-[190px] truncate font-medium">{composerModel}</span><span className="composer-extra flex shrink-0 items-center gap-1.5 empty:hidden">{effortName && <span className="text-[var(--txt-faint)]">{effortName}</span>}{speed && <span className="text-[var(--txt-faint)]">Fast</span>}
                   {contextShown && <ContextPercent use={contextNow!} />}</span>
                   <Chevron />
                 </>}>
@@ -6143,14 +6153,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 <SelectField variant="composer" className="max-w-[220px]"
                   value={settings.effort ?? ""}
                   onChange={setEffort}
-                  options={[
-                    { value: "", label: "Default" },
-                    { value: "low", label: "Low" },
-                    { value: "medium", label: "Medium" },
-                    { value: "high", label: "High" },
-                    { value: "xhigh", label: "X-High" },
-                    { value: "max", label: "Max" },
-                  ]}
+                  options={EFFORTS}
                   title="Reasoning effort"
                 />
                 </div>

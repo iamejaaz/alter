@@ -111,7 +111,7 @@ On Windows, **Install** and **Sign in from Terminal instead** open Windows Power
 
 ## Switching connection for a chat
 
-Click the model name beside Send, then choose **Connection**. The same menu shows the available models, reasoning effort, context usage and the cost of a Claude Code chat at API prices. It changes that chat only and is remembered on it.
+Click the model name beside Send, then choose **Connection**. The same menu shows the available models, reasoning effort, context usage and the cost of a Claude Code chat at API prices. It changes that chat only and is remembered on it. A new Claude Code or Codex chat starts with **Medium** reasoning, and so do handoffs and routines. The model button names the reasoning effort. **Max** is the slowest: even a short request can take several minutes.
 
 **Speed** appears in the same menu when the selected model has a faster option. For Codex it lists what Codex offers for the model, such as **Fast**. For Claude Code it shows **Fast** when the CLI says the model and the account can use it, which on a subscription needs usage credits. Alter looks again after ten minutes when it was not available. Fast costs more, so it is off in every new chat, applies to that chat only and returns to Default when you change the model or connection. While it is on, the model button says **Fast**. Claude Code connections with an API key do not offer it.
 
