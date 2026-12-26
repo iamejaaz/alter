@@ -4245,7 +4245,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         ? await codexChat("/compact", [], folder, id, runId, session, s.model, s.effort ?? null, codexMode(s.mode), ignore, ignore, controller.signal,
           tid => updateConversation(id, x => ({ ...x, codexThreadId: tid })), undefined, undefined, undefined, undefined, c.bridge?.room, undefined, undefined, false, alterProfile)
         : await claudeCodeChat("/compact", [], folder, id, session, s.model, s.effort ?? null, claudeModes[s.mode ?? "auto"], ignore, ignore, controller.signal,
-          sid => updateConversation(id, x => ({ ...x, claudeSessionId: sid })), undefined, undefined, undefined, conn?.apiKey, undefined, c.bridge?.room, undefined, undefined, runId, false, alterProfile, undefined, undefined, undefined, undefined, undefined, c.speed, false, undefined, false, null, !!conn?.claudeInChrome && !c.routineId);
+          sid => updateConversation(id, x => ({ ...x, claudeSessionId: sid })), undefined, undefined, undefined, conn?.apiKey, undefined, c.bridge?.room, undefined, undefined, runId, false, alterProfile, undefined, undefined, undefined, undefined, undefined, c.speed, false, undefined, false, null, undefined, undefined, undefined, !!conn?.claudeInChrome && !c.routineId);
       const stopped = r.interrupted || controller.signal.aborted || interruptsRef.current[id];
       if (!stopped && !r.content) updateConversation(id, x => ({ ...x, lastTokens: r.tokens ?? undefined }));
       setConvInfo(id, stopped ? "Compacting stopped." : r.content || "Context compacted. This chat continues in the same session.");
