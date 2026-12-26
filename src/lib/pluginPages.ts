@@ -89,6 +89,8 @@ const fieldsOf = (plugin: Plugin) => plugin.page?.sections.flatMap((section) => 
 export const hasPluginValues = (s: Settings, plugin: Plugin) =>
   Object.keys(s.pluginValues?.[plugin.name] ?? {}).length > 0 || fieldsOf(plugin).some((field) => pluginValue(s, plugin.name, field));
 
+export const unsaved = new Map<string, { text: string; error: string }>();
+
 export async function forgetPlugin(apply: ApplySettings, plugin: Plugin) {
   let before: string[] = [];
   const done = apply((s) => {
@@ -97,6 +99,7 @@ export async function forgetPlugin(apply: ApplySettings, plugin: Plugin) {
     const cleared = fieldsOf(plugin).reduce((all, field) => (EARLIER[field.env]?.get(all) ? EARLIER[field.env].clear(all) : all), s);
     return { ...cleared, pluginValues: rest };
   });
+  for (const place of [...unsaved.keys()]) if (place.startsWith(`${plugin.name}/`)) unsaved.delete(place);
   if (done) await Promise.all(before.map(drop));
 }
 

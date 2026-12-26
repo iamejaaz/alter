@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { IS_MAC, type Settings } from "../lib/store";
-import { pluginValue, savePluginValue, type ApplySettings, type Plugin, type PluginField, type PluginSection } from "../lib/pluginPages";
+import { pluginValue, savePluginValue, unsaved, type ApplySettings, type Plugin, type PluginField, type PluginSection } from "../lib/pluginPages";
 import { isSystemKey } from "../lib/systemKeys";
 import { IconClose } from "./Icons";
 import Row, { action, field as input } from "./SettingsRow";
@@ -11,7 +11,7 @@ import Switch from "./Switch";
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-const unsaved = new Map<string, { text: string; error: string }>();
+const shown = new Set<(place: string) => void>();
 
 interface FieldProps {
   id: string;
@@ -33,12 +33,13 @@ function SecretField({ id: place, field, value, unreadable, save }: FieldProps) 
     try {
       await save(next, inSettings);
       unsaved.delete(place);
-      setTyped("");
+      if (!text.current) setTyped("");
       setError("");
     } catch (e) {
       text.current ||= next;
-      unsaved.set(place, { text: next, error: reason(e) });
+      unsaved.set(place, { text: text.current, error: reason(e) });
       setError(reason(e));
+      for (const tell of shown) tell(place);
     }
   };
   const latest = useRef(commit);
@@ -46,6 +47,17 @@ function SecretField({ id: place, field, value, unreadable, save }: FieldProps) 
   failed.current = !!error;
   latest.current = commit;
   useEffect(() => () => { if (!failed.current) void latest.current(); }, []);
+  useEffect(() => {
+    const tell = (at: string) => {
+      const left = at === place && !text.current ? unsaved.get(place) : undefined;
+      if (!left) return;
+      text.current = left.text;
+      setTyped(left.text);
+      setError(left.error);
+    };
+    shown.add(tell);
+    return () => { shown.delete(tell); };
+  }, [place]);
   return (
     <div>
       <label htmlFor={id} className="block text-[0.8125rem] text-[var(--txt-dim)]">{field.label}</label>
