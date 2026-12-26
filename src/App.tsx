@@ -511,9 +511,9 @@ export default function App() {
       workspace.current?.removeAttribute("inert");
     };
   }, [view]);
-  const [settingsRoutineId, setSettingsRoutineId] = useState<string>();
+  const [settingsRoutine, setSettingsRoutine] = useState<{ id: string }>();
   const openSettings = (tab: SettingsTab = "general", routineId?: string) => {
-    setSettingsRoutineId(routineId);
+    setSettingsRoutine(routineId ? { id: routineId } : undefined);
     setSettingsTab(tab);
     setView("settings");
   };
@@ -4834,7 +4834,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         run: () => openChat(c.id),
       };
     }).sort((x, y) => x.rank - y.rank || (x.recent === y.recent ? y.used - x.used : x.recent - y.recent))
-      .map((c, i) => ({ ...c, extra: i >= 8 && c.section !== "Needs attention" || ["Snoozed", "Archived", "Current chat"].includes(c.section) })),
+      .map((c, i, all) => ({ ...c, extra: c.section === "Recents" && all[i - 8]?.section === "Recents" || ["Snoozed", "Archived", "Current chat"].includes(c.section) })),
     ...projects.map((p): Command => ({
       id: `proj-${p.id}`, label: projectLabel(p, projects), detail: p.folder ? baseName(p.folder) : undefined, kind: "project", section: "Projects", extra: true, run: () => selectProject(p.id),
     })),
@@ -6400,7 +6400,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           skills={skills}
           onSkillsChange={setSkills}
           routines={routines}
-          routinesInitialId={settingsRoutineId}
+          routinesInitial={settingsRoutine}
           onRoutinesChange={setRoutines}
           onRunRoutine={(r) => {
             setView("chat");

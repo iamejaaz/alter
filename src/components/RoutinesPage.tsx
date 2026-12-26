@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Routine, Schedule, Connection, Project, newId, routineLabels, routineProblem, scheduleLabel } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
 import { placeLabel, routinePlace, scheduleReader } from "../lib/routinePlace";
@@ -12,7 +12,7 @@ import { confirmDiscard, heldForm, useHeldForm, useReturnFocus } from "../lib/se
 
 interface Props {
   active: boolean;
-  initialId?: string;
+  initial?: { id: string };
   routines: Routine[];
   projects: Project[];
   connections: Connection[];
@@ -72,7 +72,7 @@ function editDraft(r: Routine, connectionId: string): Draft {
 }
 
 export default function RoutinesPage({
-  initialId,
+  initial: asked,
   active,
   routines,
   projects,
@@ -83,7 +83,7 @@ export default function RoutinesPage({
   parseRoutine,
 }: Props) {
   const defaultConnectionId = activeConnectionId ?? connections[0]?.id ?? "";
-  const initial = routines.find(r => r.id === initialId);
+  const initial = routines.find(r => r.id === asked?.id);
   const [kept] = useState(() => initial ? undefined : heldForm<{ draft: Draft; start: Draft; desc: string }>("routine"));
   const [creating, setCreating] = useState(!!initial || !!kept);
   useEscapeHold(active && creating);
@@ -97,7 +97,14 @@ export default function RoutinesPage({
   const [genError, setGenError] = useState("");
 
   const generation = useRef(0);
-  if (!active) return null;
+  const opened = useRef(asked);
+  useEffect(() => {
+    if (!asked || opened.current === asked) return;
+    opened.current = asked;
+    void (async () => {
+      if (initial && (!dirty || await confirmDiscard("routine"))) openEdit(initial);
+    })();
+  }, [asked]);
 
   const invalidateGeneration = () => {
     generation.current++;
@@ -118,6 +125,8 @@ export default function RoutinesPage({
   const leave = async () => {
     if (!dirty || await confirmDiscard("routine")) setCreating(false);
   };
+
+  if (!active) return null;
 
   const problem = problemFor(draft.connectionId);
   const selected = connections.find(c => c.id === draft.connectionId);

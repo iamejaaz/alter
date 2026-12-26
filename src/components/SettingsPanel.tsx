@@ -394,7 +394,7 @@ interface Props {
   skills: Skill[];
   onSkillsChange: (s: Skill[]) => void;
   routines: Routine[];
-  routinesInitialId?: string;
+  routinesInitial?: { id: string };
   onRoutinesChange: (r: Routine[]) => void;
   onRunRoutine: (r: Routine) => void;
   parseRoutine: (description: string, connectionId: string) => Promise<Partial<Routine> | null>;
@@ -558,7 +558,7 @@ function connectionFailure(raw: string, finding: boolean, baseUrl: string) {
 }
 
 export default function SettingsPanel({ connectorProblems, apps, installedSkills, onPluginsChange, plugins, unreadable, applyClosed, openApply, onOpenFolder,
-  connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, worktrees, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitialId, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId, onNewChat }: Props) {
+  connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, worktrees, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitial, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId, onNewChat }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const reviewOn = !!installedSkills?.some((s) => s.name === "frappe-pr-review");
   const supportOn = !!installedSkills?.some((s) => s.name === "frappe-support-diagnosis");
@@ -1777,7 +1777,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
             />
             <RoutinesPage
               active={tab === "routines"}
-              initialId={routinesInitialId}
+              initial={routinesInitial}
               routines={routines}
               projects={projects}
               connections={settings.connections ?? []}

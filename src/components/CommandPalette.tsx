@@ -122,6 +122,7 @@ export default function CommandPalette({ commands, onClose, chatsOnly, title = c
               e.preventDefault();
               let pick: Command | undefined = filtered[idx];
               if (searching && !idx && (tab === "all" || tab === "chat") && (!pick || pick.section === "Messages")) {
+                pick = undefined;
                 for (const chat of chats) {
                   const found = findInside(chat, q);
                   if (found) { pick = found; break; }
