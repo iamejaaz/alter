@@ -158,13 +158,19 @@ globalThis.attachAlterChoice = function (trigger, read, pick) {
     if (rows[next]) highlight(next);
   }
 
+  function keepFocus(event) {
+    if (event.button === 0 && menu.isConnected) event.preventDefault();
+  }
+
   menu.onmousedown = event => event.preventDefault();
+  if (!editable) trigger.addEventListener("mousedown", keepFocus);
   trigger.addEventListener("click", toggle);
   trigger.addEventListener("keydown", keydown);
   trigger.addEventListener("blur", close);
   if (editable) trigger.addEventListener("input", open);
   return () => {
     close();
+    trigger.removeEventListener("mousedown", keepFocus);
     trigger.removeEventListener("click", toggle);
     trigger.removeEventListener("keydown", keydown);
     trigger.removeEventListener("blur", close);
