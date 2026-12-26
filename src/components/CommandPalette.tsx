@@ -1,14 +1,24 @@
-import { startTransition, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { hasWords } from "../lib/chatSearch";
 import type { Conversation } from "../lib/store";
+import { IconClock, IconClose, IconCommand, IconComment, IconFolder } from "./Icons";
 
 export interface Command {
   id: string;
   label: string;
   hint?: string;
   section: string;
+  detail?: string;
+  kind?: "chat" | "project" | "routine" | "action";
+  dot?: boolean;
+  icon?: ReactNode;
+  extra?: boolean;
   run: () => void;
 }
+
+const TABS = [["all", "All"], ["chat", "Chats"], ["project", "Projects"], ["routine", "Routines"], ["action", "Actions"]] as const;
+const ICONS = { chat: <IconComment />, project: <IconFolder />, routine: <IconClock />, action: <IconCommand /> };
+const Key = ({ children }: { children: string }) => <kbd className="ml-1.5 rounded border border-[var(--bd)] px-1 py-px font-sans text-[0.6875rem]">{children}</kbd>;
 
 interface Props {
   commands: Command[];
@@ -22,6 +32,8 @@ interface Props {
 export default function CommandPalette({ commands, onClose, chatsOnly, title = chatsOnly ? "Search chats" : "Command palette", chats, findInside }: Props) {
   const [query, setQuery] = useState("");
   const [idx, setIdx] = useState(0);
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>("all");
+  const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const q = query.trim().toLowerCase();
@@ -44,13 +56,14 @@ export default function CommandPalette({ commands, onClose, chatsOnly, title = c
     return () => clearTimeout(timer);
   }, [chatsOnly, q]);
   const filtered = useMemo(() => {
-    if (!q) return commands;
-    const hits = commands.filter((c) => hasWords(c.label + " " + (c.hint ?? ""), q));
+    const shown = tab === "all" ? commands : commands.filter((c) => c.kind === tab);
+    if (!q) return tab === "all" ? shown.filter((c) => !c.extra) : shown;
+    const hits = shown.filter((c) => hasWords([c.label, c.detail, c.hint].filter(Boolean).join(" "), q));
     const best = hits.find((c) => c.label.trim().toLowerCase() === q);
-    return [...(best ? [{ ...best, section: "Best match" }] : []), ...hits.filter((c) => c !== best), ...inside.hits.filter((c) => !hasWords(c.label, q))];
-  }, [commands, q, inside]);
+    return [...(best ? [{ ...best, section: "Best match" }] : []), ...hits.filter((c) => c !== best), ...(tab === "all" || tab === "chat" ? inside.hits.filter((c) => !hasWords(c.label, q)) : [])];
+  }, [commands, q, inside, tab]);
 
-  useEffect(() => setIdx(0), [q]);
+  useEffect(() => setIdx(0), [q, tab]);
   useEffect(() => setIdx((i) => Math.max(0, Math.min(i, filtered.length - 1))), [filtered]);
   useEffect(() => {
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
@@ -62,10 +75,12 @@ export default function CommandPalette({ commands, onClose, chatsOnly, title = c
     c.run();
   };
 
+  const move = (by: number) => setTab((now) => TABS[(TABS.findIndex(([id]) => id === now) + by + TABS.length) % TABS.length][0]);
+
   let lastSection = "";
 
   return (
-    <div className="fixed inset-0 z-40 flex items-start justify-center bg-black/50 pt-[12vh]" onClick={onClose}>
+    <div className="fixed inset-0 z-40 flex items-start justify-center bg-black/50 px-4 pt-[12vh]" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
@@ -83,10 +98,12 @@ export default function CommandPalette({ commands, onClose, chatsOnly, title = c
             items[(i + (e.shiftKey ? -1 : 1) + items.length) % items.length]?.focus();
           }
         }}
-        className="flex max-h-[76vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[var(--bd)] bg-[var(--modal)] shadow-2xl shadow-black/40"
+        className={`flex max-h-[76vh] w-full ${chatsOnly ? "max-w-2xl" : "max-w-lg"} flex-col overflow-hidden rounded-2xl border border-[var(--bd)] bg-[var(--modal)] shadow-2xl shadow-black/40`}
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="flex shrink-0 items-center pr-2">
         <input
+          ref={input}
           autoFocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -98,12 +115,17 @@ export default function CommandPalette({ commands, onClose, chatsOnly, title = c
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
               setIdx((i) => Math.max(i - 1, 0));
+            } else if (chatsOnly && !query && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+              e.preventDefault();
+              move(e.key === "ArrowLeft" ? -1 : 1);
             } else if (e.key === "Enter") {
               e.preventDefault();
               let pick: Command | undefined = filtered[idx];
-              if (searching && !idx && (!pick || pick.section === "Messages")) {
-                pick = undefined;
-                for (const chat of chats) if ((pick = findInside(chat, q))) break;
+              if (searching && !idx && (tab === "all" || tab === "chat") && (!pick || pick.section === "Messages")) {
+                for (const chat of chats) {
+                  const found = findInside(chat, q);
+                  if (found) { pick = found; break; }
+                }
               }
               run(pick);
             }
@@ -113,10 +135,20 @@ export default function CommandPalette({ commands, onClose, chatsOnly, title = c
           aria-expanded="true"
           aria-controls="palette-list"
           aria-activedescendant={filtered[idx] ? `palette-${idx}` : undefined}
-          placeholder={title === "Command palette" ? "Search chats, models, actions…" : `${title}…`}
-          className="w-full shrink-0 border-b border-[var(--bd-soft)] bg-transparent px-4 py-3 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none"
+          placeholder={chatsOnly ? "Search…" : title === "Command palette" ? "Search chats, models, actions…" : `${title}…`}
+          className="min-w-0 flex-1 bg-transparent px-4 py-3 text-sm text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:outline-none"
         />
-        <div ref={listRef} className={`min-h-0 overflow-y-auto overscroll-contain py-1 ${chatsOnly ? "h-80" : "max-h-80"}`}>
+          <button type="button" aria-label="Close" onClick={onClose} className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"><IconClose /></button>
+        </div>
+        {chatsOnly && (
+          <div role="group" aria-label="Show" className="flex shrink-0 flex-wrap gap-1 px-3 pb-2.5">
+            {TABS.map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); input.current?.focus(); }}
+                className={`h-7 rounded-md px-2.5 text-[0.8125rem] ${tab === id ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:text-[var(--txt)]"}`}>{label}</button>
+            ))}
+          </div>
+        )}
+        <div ref={listRef} className={`min-h-0 overflow-y-auto overscroll-contain border-t border-[var(--bd-soft)] py-1.5 ${chatsOnly ? "h-[26rem]" : "max-h-80"}`}>
           <div role="status">
             {filtered.length === 0 && (
               <p className="px-4 py-6 text-center text-sm text-[var(--txt-faint)]">{searching ? "Searching messages…" : "No matches."}</p>
@@ -141,12 +173,18 @@ export default function CommandPalette({ commands, onClose, chatsOnly, title = c
                     onFocus={() => setIdx(i)}
                     onMouseMove={() => setIdx(i)}
                     onClick={() => run(c)}
-                    className={`flex w-full items-center justify-between gap-3 px-4 py-2 text-left text-sm transition-colors ${
-                      i === idx ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)]"
+                    className={`mx-2 flex w-[calc(100%-1rem)] items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors ${
+                      i === idx ? "bg-[var(--panel-2)] text-[var(--txt)]" : chatsOnly ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"
                     }`}
                   >
-                    <span className="truncate">{c.label}</span>
-                    {c.hint && <span className={`max-w-[45%] shrink-0 truncate text-[0.8125rem] ${i === idx ? "text-[var(--selected-dim)]" : "text-[var(--txt-faint)]"}`}>{c.hint}</span>}
+                    {c.kind && (
+                      <span aria-hidden className="relative grid h-4 w-4 shrink-0 place-items-center text-[var(--txt-dim)]">
+                        {c.icon ?? ICONS[c.kind]}
+                        {c.dot && <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-[var(--txt)]" />}
+                      </span>
+                    )}
+                    <span className="min-w-0 flex-1 truncate">{c.label}{c.detail && <span className={i === idx ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]"}> · {c.detail}</span>}</span>
+                    {c.hint && <span className={`${c.section === "Messages" ? "max-w-[65%]" : "max-w-[45%]"} shrink-0 truncate text-[0.8125rem] ${i === idx ? "text-[var(--selected-dim)]" : "text-[var(--txt-faint)]"}`}>{c.hint}</span>}
                   </button>
                 </div>
               );
@@ -154,7 +192,7 @@ export default function CommandPalette({ commands, onClose, chatsOnly, title = c
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-4 gap-y-1 border-t border-[var(--bd-soft)] px-4 py-2 text-xs text-[var(--txt-dim)]">
-          <span>↑ ↓ Navigate</span><span>↵ Open</span><span>Esc Close</span>
+          <span>Navigate<Key>↑</Key><Key>↓</Key></span>{chatsOnly && !query && <span>Change type<Key>←</Key><Key>→</Key></span>}<span>Open<Key>↵</Key></span><span>Close<Key>Esc</Key></span>
         </div>
       </div>
     </div>

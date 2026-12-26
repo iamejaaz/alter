@@ -28,7 +28,7 @@ import UndoNotice, { useUndo } from "./components/UndoNotice";
 import { shortcutHint, shortcutOf, useShortcuts, type ShortcutId } from "./lib/shortcuts";
 import { dropStashed, putAside, stashed, stashedFiles, stashLabel } from "./lib/stash";
 import { jumpToPrompt } from "./lib/promptJump";
-import { finishedChats } from "./lib/tidyChats";
+import { finishedChats, lastUsed } from "./lib/tidyChats";
 import { routineState } from "./lib/routineState";
 import { agentName, outdatedAgent, updateAgent } from "./lib/agentUpdate";
 import { notify, onNotificationClick } from "./lib/notify";
@@ -79,7 +79,7 @@ import { loadDraftFiles, pastedText, saveDraftFiles } from "./lib/draftFiles";
 import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
-import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconExternal, IconEye, IconFolder, IconGlobe, IconWork, IconPaperclip, IconPencil, IconPlus, IconReload, IconFork } from "./components/Icons";
+import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconExternal, IconEye, IconFolder, IconFolderOpen, IconSettings, IconGlobe, IconWork, IconPaperclip, IconPencil, IconPlus, IconReload, IconFork } from "./components/Icons";
 
 const compactAction = "grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
 
@@ -4788,20 +4788,42 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     id: s.id, label: stashLabel(s), section: "Newest first",
     hint: [s.attachments.length && `${s.attachments.length} ${s.attachments.length === 1 ? "file" : "files"}`, s.from, new Date(s.at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })].filter(Boolean).join(" · "),
     run: () => bringBack(s.id),
-  })) : quickSwitch ? conversations.map((c) => {
-    const recent = recentChats.current.indexOf(c.id);
-    const section = c.archived ? "Archived" : c.snoozedUntil ? "Snoozed" : asks[c.id]?.length ? "Needs input" : jobs[c.id] ? "Running" : c.unread ? "Unread" : c.pinned ? "Pinned" : "Chats";
-    const rank = c.id === activeId ? 7 : ["Needs input", "Running", "Unread", "Pinned", "Chats", "Snoozed", "Archived"].indexOf(section);
-    return {
-      id: c.id,
-      label: c.title,
-      hint: c.id === activeId ? "Current" : jobs[c.id]?.step ?? projects.find((p) => p.id === c.projectId)?.name ?? (c.folder && baseName(c.folder)),
-      section: c.id === activeId ? "Current chat" : section,
-      rank,
-      recent: recent === -1 ? Infinity : recent,
-      run: () => openChat(c.id),
-    };
-  }).sort((a, b) => a.rank - b.rank || a.recent - b.recent) : [
+  })) : quickSwitch ? [
+    ...conversations.map((c): Command & { rank: number; recent: number; used: number } => {
+      const recent = recentChats.current.indexOf(c.id);
+      const current = c.id === activeId;
+      const waits = !!asks[c.id]?.length;
+      const section = current ? "Current chat" : c.archived ? "Archived" : c.snoozedUntil ? "Snoozed" : waits || c.unread ? "Needs attention" : jobs[c.id] ? "Running" : c.pinned ? "Pinned" : "Recents";
+      const pr = c.prs?.filter((key) => !c.prsHidden?.includes(key)).slice(-1)[0]?.match(/\d+$/)?.[0];
+      return {
+        id: c.id,
+        label: c.title,
+        detail: projects.find((p) => p.id === c.projectId)?.name ?? (c.folder ? baseName(c.folder) : undefined),
+        hint: current ? "Current" : waits ? "Needs input" : jobs[c.id]?.step ?? (pr ? `PR #${pr}` : undefined),
+        kind: "chat",
+        dot: !current && (waits || c.unread),
+        section,
+        rank: ["Needs attention", "Running", "Pinned", "Recents", "Snoozed", "Archived", "Current chat"].indexOf(section) - (waits ? 0.5 : 0),
+        recent: recent === -1 ? Infinity : recent,
+        used: lastUsed(c),
+        run: () => openChat(c.id),
+      };
+    }).sort((x, y) => x.rank - y.rank || (x.recent === y.recent ? y.used - x.used : x.recent - y.recent))
+      .map((c, i) => ({ ...c, extra: i >= 8 && c.section !== "Needs attention" || ["Snoozed", "Archived", "Current chat"].includes(c.section) })),
+    ...projects.map((p): Command => ({
+      id: `proj-${p.id}`, label: projectLabel(p, projects), detail: p.folder ? baseName(p.folder) : undefined, kind: "project", section: "Projects", extra: true, run: () => selectProject(p.id),
+    })),
+    ...routines.map((r): Command => ({
+      id: `routine-${r.id}`, label: r.name, hint: r.enabled ? undefined : "Off", kind: "routine", section: "Routines", extra: true, run: () => openSettings("routines", r.id),
+    })),
+    ...([
+      { id: "new", label: "New chat", icon: <IconPencil />, hint: shortcutHint("new"), run: startChat },
+      { id: "new-project", label: "New project", icon: <IconFolder />, run: () => newProject() },
+      { id: "folder", label: "Attach a working folder", icon: <IconFolderOpen />, run: () => void chooseFolder() },
+      { id: "settings", label: "Open settings", icon: <IconSettings />, hint: shortcutHint("settings"), run: () => openSettings() },
+      { id: "commands", label: "All commands", hint: shortcutHint("commands"), run: () => showCommands() },
+    ] as Omit<Command, "section">[]).map((c, i): Command => ({ ...c, kind: "action", section: "Actions", extra: i > 1 })),
+  ] : [
     { id: "switch", label: "Search chats", hint: shortcutHint("search"), section: "Actions", run: () => showCommands(true) },
     ...(active && view === "chat" ? [{ id: "find", label: "Find in chat", hint: shortcutHint("find"), section: "Actions", run: () => setFinding(true) }] : []),
     ...(cwd && view === "chat" ? [{ id: "file", label: "Find a file", hint: shortcutHint("file"), section: "Actions", run: () => findFile.current() }] : []),
@@ -6373,7 +6395,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           chats={conversations}
           findInside={(c, q) => {
             const hint = hasWords(c.title, q) ? "" : messageSnippet(c, q);
-            return hint ? { id: `inside-${c.id}`, label: c.title, hint, section: "Messages", run: () => {
+            return hint ? { id: `inside-${c.id}`, label: c.title, hint, kind: "chat", section: "Messages", run: () => {
               findSeed.current = findTerm(c, q);
               openChat(c.id);
               setFinding(true);

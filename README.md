@@ -34,7 +34,7 @@ All changes are in [Releases](https://github.com/iamejaaz/alter/releases).
 ## Highlights
 
 **Navigation**
-- Search chats and their messages with Cmd P or the search icon on the rail, find text in the open chat with Cmd F, and open commands with Cmd K. Use Ctrl on Windows and Linux. Alter keeps your reading position when you switch chats.
+- Search chats, their messages, projects, routines and actions with Cmd P or the search icon on the rail, find text in the open chat with Cmd F, and open commands with Cmd K. Use Ctrl on Windows and Linux. Alter keeps your reading position when you switch chats.
 
 **Models**
 - Any OpenAI-compatible endpoint. Presets for DeepSeek, Moonshot/Kimi, Gemini and OpenRouter are quick-fills, not an allowlist. Requests go through the Rust backend, so any host works.

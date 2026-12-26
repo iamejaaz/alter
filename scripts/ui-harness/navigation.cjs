@@ -411,7 +411,7 @@ const assert = require("node:assert/strict");
     await button("Close settings").waitFor({ state: "hidden" });
     await open("Settings");
     await button("Search chats", rail).click();
-    await page.getByPlaceholder("Search chats…").waitFor();
+    await page.getByPlaceholder("Search…").waitFor();
     await page.keyboard.press("Escape");
     await button("Close settings").click();
     assert.equal(await box.inputValue(), draft);
