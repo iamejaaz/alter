@@ -39,6 +39,7 @@ import AskCard, { askTitle } from "./components/AskCard";
 import { useApps } from "./lib/apps";
 import SettingsPanel, { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
 import { CopyIconButton, messageAction } from "./components/CopyButton";
+import { isDrawn } from "./lib/drawing";
 import LiveAnswer from "./components/LiveAnswer";
 import { closeLive, forgetLive, withAnswer, writeLive } from "./lib/liveText";
 import ImportChats from "./components/ImportChats";
@@ -84,7 +85,10 @@ function extractArtifacts(content: string) {
   const arts: Pick<ArtifactType, "lang" | "code">[] = [];
   const re = /```(html|svg)\s*\n([\s\S]*?)```/gi;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(content))) arts.push({ lang: m[1].toLowerCase(), code: m[2].trim() });
+  while ((m = re.exec(content))) {
+    const [lang, code] = [m[1].toLowerCase(), m[2].trim()];
+    if (lang !== "svg" || !isDrawn(code)) arts.push({ lang, code });
+  }
   return arts;
 }
 
@@ -1179,7 +1183,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const kept = resume ? chat : undoRetry(chat);
           return { ...kept, activeRun: undefined, checkpoint: undefined, messages: settled(kept.messages),
             queueHeld: chat.queue?.length ? (limited ? "limit" : "stopped") : undefined,
-            queue: resume ? [{ text: RESUME_TEXT, attachments: request.attachments?.filter(a => a.kind === "image"), mode: http && (saved?.mode === "ask" || (saved?.mode === "edits" && mode === "auto")) ? "ask" : undefined }] : chat.queue };
+            queue: resume ? [{ text: RESUME_TEXT, goal: (saved?.goal && !/^\/goal\s+clear$/i.test(request.content)) || undefined, attachments: request.attachments?.filter(a => a.kind === "image"), mode: http && (saved?.mode === "ask" || (saved?.mode === "edits" && mode === "auto")) ? "ask" : undefined }] : chat.queue };
         });
       }
       setRecovering([]);
@@ -1347,7 +1351,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     () => {}
   );
   const bridgeRounds = useRef(new Map<string, BridgeRound>());
-  const sendRef = useRef<(opts: { text: string; autoFixPr?: string; display?: string; retry?: boolean; quote?: string; historyOverride?: Message[]; targetConvId?: string; title?: string; hidden?: boolean; woken?: WokenClaude; attachments?: Attachment[]; mode?: "ask"; forceNew?: boolean; chatId?: string; place?: Place; routineId?: string; background?: boolean }) => unknown>(() => {});
+  const sendRef = useRef<(opts: { text: string; autoFixPr?: string; goal?: boolean; display?: string; retry?: boolean; quote?: string; historyOverride?: Message[]; targetConvId?: string; title?: string; hidden?: boolean; woken?: WokenClaude; attachments?: Attachment[]; mode?: "ask"; forceNew?: boolean; chatId?: string; place?: Place; routineId?: string; background?: boolean }) => unknown>(() => {});
   openSeededRef.current = (prompt: string, title?: string, connectionId?: string, model_?: string) => {
     const conns = (settings.connections ?? []).filter(c => !c.alterProfile);
     // Use the connection the extension picked (its support model); fall back to a
@@ -1946,6 +1950,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     parentId?: string;
     later?: boolean;
     autoFixPr?: string;
+    goal?: boolean;
     seed?: Partial<Conversation>;
   }) => {
     const routine = opts?.routineId ? routines.find((r) => r.id === opts.routineId) : undefined;
@@ -2025,7 +2030,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         interrupt(goalChat!.id);
         return done("Stopping the agent, then clearing the goal.");
       }
-    } else if (openGoal?.status === "open" && isCodexUrl(settings.baseUrl) && (opts?.resumed || opts?.text === RESUME_TEXT)) goalAsk = { action: "resume" };
+    } else if (openGoal?.status === "open" && isCodexUrl(settings.baseUrl) && (opts?.goal || opts?.resumed?.goal) && !goalProblem({ action: "resume" }, settings.mode, side)) goalAsk = { action: "resume" };
     const display = skill ? raw : opts?.display;
     const shown = display ?? typed;
     const queued = { text: skill ? raw : typed, quote: q ?? undefined, expand: !!skill || undefined, display: opts?.display };
@@ -2259,7 +2264,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!opts?.background) setActiveId(convId);
       else if (opts.text === undefined) setInfo(`Started “${conv.title}” in the background.`);
     }
-    setChatProject(convId, context.projectId);
+    setChatProject(convId, sidebarProject(context, projects)?.id);
     const workDir = context.folder ?? null;
     const recordFiles = (paths: string[]) => {
       if (!workDir) return;
@@ -2539,7 +2544,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           .map(m => m.id) : undefined;
         const item: Scheduled = {
           id: newId(), convId: convId!, at, text: "Continue from where you stopped.",
-          resume: { ...context, weekly: weekly || undefined, pendingIds: pendingIds?.length ? pendingIds : undefined, corrected: retry ? true : undefined, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId, model: settings.model, userAt: lastRequest, mode },
+          resume: { ...context, weekly: weekly || undefined, pendingIds: pendingIds?.length ? pendingIds : undefined, corrected: retry ? true : undefined, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId, model: settings.model, userAt: lastRequest, mode, goal: (!!goalAsk && goalAsk.action !== "clear") || undefined },
         };
         setScheduled(prev => prev.some(x => x.convId === item.convId && (x.resume || (x.text === item.text && Math.abs(x.at - at) < 120000)))
           ? prev : [...prev, item].sort((a, b) => a.at - b.at));
@@ -2609,7 +2614,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const historyForAgent = opts?.resumed ? priorMessages.map(m =>
           m.role === "user" && m.failed && m.createdAt === opts.resumed?.userAt ? { ...m, failed: undefined } : m
         ) : priorMessages;
+        const goalKept = !!prior && ((cut === null && !opts?.redo) || priorMessages.some(m => m.role === "user" && parseGoal(m.prompt ?? m.content)?.action === "set"));
+        if (openGoal && !goalAsk && !side && !goalKept) updateConversation(convId, c => ({ ...c, goal: undefined }));
+        const goalHere = side ? convsRef.current.find(c => c.id === (opts?.seed ?? here)?.side?.of)?.goal : goalKept ? openGoal : undefined;
         const recordGoal = (goal: Goal | undefined, note?: string) => {
+          if (side) return;
           updateConversation(convId!, c => ({ ...c, goal }));
           if (goal?.status === "met") setConvInfo(convId!, "Goal met.");
           else if (goal?.status === "blocked") setConvInfo(convId!, "Codex reports that the goal is blocked. Read its last answer, then send /goal resume.");
@@ -2765,7 +2774,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); },
           !!userMsg.woke, speed,
           !!opts?.background && !!opts.routineId, writeDetail, !!forked, rewind,
-          asGoal ?? (side ? convsRef.current.find(c => c.id === (opts?.seed ?? here)?.side?.of)?.goal : openGoal)?.text, asGoal && ccPrompt !== goalPrompt(asGoal) ? ccPrompt : undefined, recordGoal,
+          asGoal ?? (goalHere?.status === "open" ? goalHere.text : undefined), asGoal && ccPrompt !== goalPrompt(asGoal) ? ccPrompt : undefined, recordGoal,
           !!localConn?.claudeInChrome && !opts?.routineId && !priorConv?.routineId && !userMsg.autoFixPr
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
@@ -3442,7 +3451,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       updateConversation(item.convId, (c) => ({ ...c, queue: [...(c.queue ?? []), { text: item.text, quote: item.quote, expand: true }] }));
       return;
     }
-    void send({ text: item.text, quote: item.quote, expand: true, targetConvId: item.convId, resumed: item.resume ? { source: "manual", userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
+    void send({ text: item.text, quote: item.quote, expand: true, targetConvId: item.convId, resumed: item.resume ? { source: "manual", goal: item.resume.goal, userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
   };
 
   const fireDueRef = useRef(() => {});
@@ -3472,7 +3481,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!conv) continue;
       const peer = item.peer ?? conv.peer;
       if (peer) void sendToPeer(conv.id, peer, withQuote(item.quote, item.text));
-      else void send({ text: item.text, quote: item.quote, expand: true, targetConvId: item.convId, resumed: item.resume ? { source: "automatic", corrected: item.resume.corrected, userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
+      else void send({ text: item.text, quote: item.quote, expand: true, targetConvId: item.convId, resumed: item.resume ? { source: "automatic", goal: item.resume.goal, corrected: item.resume.corrected, userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
     }
   };
   const runDueRoutines = useRef(async () => {});
@@ -4239,7 +4248,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setJobs(j => ({ ...j, [id]: { since: Date.now(), step: "Compacting context" } }));
     const ignore = () => {};
     const folder = c.folder ?? null;
-    setChatProject(id, c.projectId);
+    setChatProject(id, sidebarProject(c, projects)?.id);
     try {
       const r = codex
         ? await codexChat("/compact", [], folder, id, runId, session, s.model, s.effort ?? null, codexMode(s.mode), ignore, ignore, controller.signal,
@@ -5032,7 +5041,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             ? { behavior: "allow", updatedInput: ask.input }
             : { behavior: "deny", message: "Denied from paired device." })}
           onClose={() => setSharing(undefined)} />}
-        {hideSidebar && <UndoNotice floating notice={undo.notice} onClose={undo.clear} />}
+        {hideSidebar && <UndoNotice floating low={finding && view === "chat"} notice={undo.notice} onClose={undo.clear} />}
         {finding && active && view === "chat" && <FindInChat key={findSeed.current} initial={findSeed.current} container={scrollRef} onSearch={() => loadEarlier(0)} onClose={() => {
           findSeed.current = "";
           setFinding(false);

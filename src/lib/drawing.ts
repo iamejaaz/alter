@@ -69,6 +69,16 @@ export function readDrawing(code: string) {
   };
 }
 
+const drawn = new Map<string, boolean>();
+export function isDrawn(code: string) {
+  let known = drawn.get(code);
+  if (known === undefined) {
+    if (drawn.size > 200) drawn.clear();
+    drawn.set(code, known = !!readDrawing(code));
+  }
+  return known;
+}
+
 export function showDrawing(code: HTMLElement) {
   const box = code.closest<HTMLElement>(".code-box");
   const drawing = box && !box.closest(".drawing") && readDrawing(code.textContent ?? "");

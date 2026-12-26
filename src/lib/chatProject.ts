@@ -13,7 +13,7 @@ export function projectLabel(project: Project, projects: Project[]) {
   return `${project.name} (${folder}${index})`;
 }
 
-export function sidebarProject(c: Conversation, projects: Project[]) {
+export function sidebarProject(c: Pick<Conversation, "projectId" | "folder">, projects: Project[]) {
   if (c.projectId === null) return undefined;
   return projects.find((p) => p.id === c.projectId) ?? (c.folder ? projects.find((p) => p.folder === c.folder) : undefined);
 }

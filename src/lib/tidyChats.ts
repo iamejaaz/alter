@@ -7,4 +7,4 @@ const lastUsed = (c: Conversation) =>
 
 export const finishedChats = (chats: Conversation[], days: number, inUse: (c: Conversation) => boolean, now = Date.now()) =>
   chats.filter(c => !c.archived && !c.pinned && !c.unread && !c.snoozedUntil && !c.routineId && !c.queue?.length && !c.activeRun &&
-    !c.peer && !(c.side && !c.side.closed) && c.messages.length > 0 && now - lastUsed(c) > days * day && !inUse(c));
+    !c.peer && (!c.goal || c.goal.status === "met") && !(c.side && !c.side.closed) && c.messages.length > 0 && now - lastUsed(c) > days * day && !inUse(c));

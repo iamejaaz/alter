@@ -22,7 +22,7 @@ export interface Attachment {
 }
 
 export interface Message {
-  resume?: { corrected?: boolean; source: "automatic" | "manual"; userAt: number; scheduledAt: number };
+  resume?: { goal?: boolean; corrected?: boolean; source: "automatic" | "manual"; userAt: number; scheduledAt: number };
   limitMessage?: string;
   followUpId?: string;
   localStepId?: string;
@@ -74,7 +74,7 @@ export interface Conversation {
   bridge?: { room: string; other: string };
   followUps?: { id: string; runId: string; text: string; quote?: string; createdAt: number; uncertain?: boolean }[];
   queueHeld?: "limit" | "stopped";
-  queue?: { autoFixPr?: string; after?: boolean; text: string; quote?: string; expand?: boolean; display?: string; attachments?: Attachment[]; mode?: "ask" }[];
+  queue?: { autoFixPr?: string; goal?: boolean; after?: boolean; text: string; quote?: string; expand?: boolean; display?: string; attachments?: Attachment[]; mode?: "ask" }[];
   id: string;
   title: string;
   messages: Message[];
@@ -120,7 +120,7 @@ export interface Conversation {
 export interface Scheduled {
   editDraft?: string;
   createdChat?: boolean;
-  resume?: { weekly?: boolean; pendingIds?: string[]; corrected?: boolean; provider?: "claude" | "codex"; alterProfile?: Profile; folder?: string; projectId?: string | null; connection: string; model: string; userAt: number; mode: Settings["mode"] };
+  resume?: { goal?: boolean; weekly?: boolean; pendingIds?: string[]; corrected?: boolean; provider?: "claude" | "codex"; alterProfile?: Profile; folder?: string; projectId?: string | null; connection: string; model: string; userAt: number; mode: Settings["mode"] };
   id: string;
   convId: string;
   text: string;

@@ -42,7 +42,7 @@ Press `⌘S` (`Ctrl+S` on Windows and Linux) in the message field to put away wh
 
 ## Start from a link
 
-On Mac, a link like `alter://new?prompt=Review%20my%20last%20commit` opens Alter with a ready message, for example from a note or a web page. Alter first shows the whole text and says that it came from a link. **Use as draft** puts it in a new chat with no folder, in your usual mode, and you send it yourself. A link can never send, and it cannot choose a folder, a mode or a model. An optional `source` in the link is shown as a claim, because Alter cannot check it. Hidden characters are removed, and text over 20,000 characters is refused. A message you had started in a new chat is set aside first. Windows and Linux do not open these links yet.
+On Mac, a link like `alter://new?prompt=Review%20my%20last%20commit` opens Alter with a ready message, for example from a note or a web page. Alter first shows the whole text and says that it came from a link. If another window is open in Alter, the message waits until you close it. **Use as draft** puts it in a new chat with no folder, in your usual mode, and you send it yourself. A link can never send, and it cannot choose a folder, a mode or a model. An optional `source` in the link is shown as a claim, because Alter cannot check it. Hidden characters are removed, and text over 20,000 characters is refused. A message you had started in a new chat is set aside first. Windows and Linux do not open these links yet.
 
 ## Mentions
 
@@ -332,7 +332,7 @@ After Archive or Snooze, a message with **Undo** stays for 8 seconds. `⌘Z` or 
 
 **Archive** takes a finished chat out of the list and keeps everything in it. Archived chats sit behind one **Archived** row at the end of the list, and chat search still finds them. Choose **Unarchive** in the same menu to bring one back. A new reply, a scheduled message or a message you send brings it back too. Archiving a chat that is still working asks first and stops it. Routine runs have no Archive.
 
-**Settings → General → Archive finished chats** does this by itself for chats without a new message for 7, 30 or 90 days. It is off until you choose a time. Pinned, unread, snoozed and working chats stay. So do the open chat and chats with a draft, a waiting or scheduled message, a routine or a connected session. Alter does it only while its window is in front, so you see the message with **Undo**. A chat you bring back, wake or unpin stays for the same time again.
+**Settings → General → Archive finished chats** does this by itself for chats without a new message for 7, 30 or 90 days. It is off until you choose a time. Pinned, unread, snoozed and working chats stay. So do the open chat and chats with a draft, a waiting or scheduled message, an unfinished goal, a routine or a connected session. Alter does it only while its window is in front, so you see the message with **Undo**. A chat you bring back, wake or unpin stays for the same time again.
 
 Choose **Work** in a routine chat to open its run history. Closing history returns to the chat’s work.
 
