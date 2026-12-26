@@ -110,20 +110,26 @@ fn kept(root: &Path, skill: &str) -> PathBuf {
 
 fn keep(root: &Path, skill: &str, from: &Path) -> Result<(), String> {
     let to = kept(root, skill);
-    if to.exists() {
+    if to.symlink_metadata().is_ok() {
         std::fs::rename(&to, to.with_file_name(format!("{skill}-{}", uuid::Uuid::new_v4()))).map_err(|e| e.to_string())?;
     }
-    copy(from, &to).map_err(|e| format!("Couldn't keep your own copy of {skill}: {e}"))
+    std::fs::create_dir_all(root.join(".replaced")).and_then(|()| std::fs::rename(from, &to))
+        .map_err(|e| format!("Couldn't keep your own copy of {skill}: {e}"))
 }
 
 fn give_back(root: &Path, home: &Path, skill: &str) -> Result<(), String> {
     let to = home.join(skill);
-    std::fs::remove_dir_all(&to).map_err(|e| e.to_string())?;
     let own = kept(root, skill);
-    if own.exists() {
-        copy(&own, &to).map_err(|e| e.to_string())?;
-        let _ = std::fs::remove_dir_all(own);
+    if own.symlink_metadata().is_err() {
+        return std::fs::remove_dir_all(&to).map_err(|e| e.to_string());
     }
+    let old = own.with_file_name(format!("{skill}-{}", uuid::Uuid::new_v4()));
+    std::fs::rename(&to, &old).map_err(|e| e.to_string())?;
+    if let Err(e) = std::fs::rename(&own, &to) {
+        let _ = std::fs::rename(&old, &to);
+        return Err(format!("Couldn't put your own copy of {skill} back: {e}"));
+    }
+    let _ = std::fs::remove_dir_all(old);
     Ok(())
 }
 
@@ -156,6 +162,7 @@ fn sync(dir: &Path, name: &str, home: &Path) -> Result<(Vec<String>, Vec<String>
             replaced.push(skill.clone());
         }
         let _ = std::fs::remove_dir_all(&to);
+        std::fs::create_dir_all(&to).and_then(|()| std::fs::write(to.join(OWNER), name)).map_err(|e| e.to_string())?;
         copy(&dir.join("skills").join(skill), &to).map_err(|e| format!("Couldn't install the skill {skill}: {e}"))?;
         std::fs::write(to.join(OWNER), name).map_err(|e| e.to_string())?;
     }
@@ -447,6 +454,17 @@ mod tests {
             std::fs::write(folder.join("SKILL.md"), text).unwrap();
         }
         std::fs::write(source_file(&root, "alter-frappe-support"), OFFICIAL[1]).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{symlink, PermissionsExt};
+            symlink(base.join("elsewhere"), own.join("linked")).unwrap();
+            let blocked = support.join("skills").join(ONCE_BUNDLED[1]).join("blocked");
+            std::fs::write(&blocked, "").unwrap();
+            std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0)).unwrap();
+            assert!(sync(&support, "alter-frappe-support", &home).is_err());
+            std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        #[cfg(not(unix))]
         assert_eq!(sync(&support, "alter-frappe-support", &home).unwrap(), (vec![], vec![ONCE_BUNDLED[1].to_string()]));
         assert_eq!(sync(&support, "alter-frappe-support", &home).unwrap(), (vec![], vec![]));
         assert_eq!(std::fs::read_to_string(own.join("SKILL.md")).unwrap(), "new");
@@ -458,6 +476,9 @@ mod tests {
         sync(&support, "alter-frappe-support", &home).unwrap();
         remove(&root, &home, "alter-frappe-support").unwrap();
         assert_eq!(std::fs::read_to_string(own.join("SKILL.md")).unwrap(), "mine");
+        #[cfg(unix)]
+        assert!(own.join("linked").symlink_metadata().is_ok());
+        assert_eq!(std::fs::read_dir(root.join(".replaced")).unwrap().count(), 0);
         std::fs::remove_dir_all(&base).unwrap();
     }
     #[test]
