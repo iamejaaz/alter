@@ -1183,7 +1183,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const kept = resume ? chat : undoRetry(chat);
           return { ...kept, activeRun: undefined, checkpoint: undefined, messages: settled(kept.messages),
             queueHeld: chat.queue?.length ? (limited ? "limit" : "stopped") : undefined,
-            queue: resume ? [{ text: RESUME_TEXT, goal: (saved?.goal && !/^\/goal\s+clear$/i.test(request.content)) || undefined, attachments: request.attachments?.filter(a => a.kind === "image"), mode: http && (saved?.mode === "ask" || (saved?.mode === "edits" && mode === "auto")) ? "ask" : undefined }] : chat.queue };
+            queue: resume ? [{ text: RESUME_TEXT, goal: (saved?.goal && parseGoal(request.content)?.action !== "clear") || undefined, attachments: request.attachments?.filter(a => a.kind === "image"), mode: http && (saved?.mode === "ask" || (saved?.mode === "edits" && mode === "auto")) ? "ask" : undefined }] : chat.queue };
         });
       }
       setRecovering([]);
@@ -2295,7 +2295,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const runId = opts?.reattach?.runId ?? newId();
     const restore = opts?.reattach && destination?.activeRun;
     const autoFixPr = opts?.autoFixPr ?? (opts?.resumed || opts?.text === RESUME_TEXT ? destination?.messages.filter(m => m.role === "user" && !m.hidden).pop()?.autoFixPr : undefined);
-    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, autoFixPr, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden, woke: !!woken || undefined, peerPrompt: !!opts?.onPeerReply || undefined };
+    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, autoFixPr, goal: opts?.goal || opts?.resumed?.goal || undefined, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden, woke: !!woken || undefined, peerPrompt: !!opts?.onPeerReply || undefined };
     const putBack = cut !== null && editAt?.putBack ? editAt.undo?.from : undefined;
     let priorMessages = opts?.historyOverride ?? (conversations.find((c) => c.id === convId)?.messages ?? []).slice(0, cut ?? undefined);
     const redo = !!opts?.redo || (!!destination?.replaced && (!!restore || opts?.text === RESUME_TEXT));
@@ -2544,7 +2544,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           .map(m => m.id) : undefined;
         const item: Scheduled = {
           id: newId(), convId: convId!, at, text: "Continue from where you stopped.",
-          resume: { ...context, weekly: weekly || undefined, pendingIds: pendingIds?.length ? pendingIds : undefined, corrected: retry ? true : undefined, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId, model: settings.model, userAt: lastRequest, mode, goal: (!!goalAsk && goalAsk.action !== "clear") || undefined },
+          resume: { ...context, weekly: weekly || undefined, pendingIds: pendingIds?.length ? pendingIds : undefined, corrected: retry ? true : undefined, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId, model: settings.model, userAt: lastRequest, mode, goal: (goalAsk ? goalAsk.action !== "clear" : !!restore?.goal && parseGoal(userMsg.content)?.action !== "clear") || undefined },
         };
         setScheduled(prev => prev.some(x => x.convId === item.convId && (x.resume || (x.text === item.text && Math.abs(x.at - at) < 120000)))
           ? prev : [...prev, item].sort((a, b) => a.at - b.at));
@@ -2614,8 +2614,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const historyForAgent = opts?.resumed ? priorMessages.map(m =>
           m.role === "user" && m.failed && m.createdAt === opts.resumed?.userAt ? { ...m, failed: undefined } : m
         ) : priorMessages;
-        const goalKept = !!prior && ((cut === null && !opts?.redo) || priorMessages.some(m => m.role === "user" && parseGoal(m.prompt ?? m.content)?.action === "set"));
-        if (openGoal && !goalAsk && !side && !goalKept) updateConversation(convId, c => ({ ...c, goal: undefined }));
+        const goalSet = priorMessages.flatMap(m => {
+          const asked = m.role === "user" ? parseGoal(m.prompt ?? m.content) : undefined;
+          return asked?.action === "set" ? [asked] : [];
+        }).pop();
+        const goalKept = !!prior && ((cut === null && !opts?.redo) || goalSet?.text === openGoal?.text);
+        if (openGoal && !goalAsk && !side && !goalKept && !opts?.reattach) updateConversation(convId, c => ({ ...c, goal: undefined }));
         const goalHere = side ? convsRef.current.find(c => c.id === (opts?.seed ?? here)?.side?.of)?.goal : goalKept ? openGoal : undefined;
         const recordGoal = (goal: Goal | undefined, note?: string) => {
           if (side) return;
@@ -3523,7 +3527,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const retryAnswer = (idx: number) => {
     if (!active || activeStreaming || idx < 0) return;
     const m = active.messages[idx];
-    void send({ text: m.prompt ?? m.content, display: m.prompt ? m.content : undefined, retry: true, redo: true, quote: m.quote, attachments: m.attachments, mode: m.mode, autoFixPr: m.autoFixPr, targetConvId: active.id, historyOverride: active.messages.slice(0, idx) });
+    void send({ text: m.prompt ?? m.content, display: m.prompt ? m.content : undefined, retry: true, redo: true, quote: m.quote, attachments: m.attachments, mode: m.mode, autoFixPr: m.autoFixPr, goal: m.goal, targetConvId: active.id, historyOverride: active.messages.slice(0, idx) });
   };
   const retryFailed = (idx: number) => {
     if (!active || activeStreaming) return;
@@ -3542,7 +3546,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return;
     }
     const before = active.messages.slice(0, idx);
-    void send({ text: m.prompt ?? m.content, display: m.prompt ? m.content : undefined, retry: true, quote: m.quote, attachments: m.attachments, mode: m.mode, autoFixPr: m.autoFixPr, targetConvId: active.id, historyOverride: before });
+    void send({ text: m.prompt ?? m.content, display: m.prompt ? m.content : undefined, retry: true, quote: m.quote, attachments: m.attachments, mode: m.mode, autoFixPr: m.autoFixPr, goal: m.goal, targetConvId: active.id, historyOverride: before });
   };
   const editMessage = (idx: number) => {
     if (!active || activeStreaming) return;
@@ -4039,7 +4043,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const applyConnection = (conn: typeof connections[number], retry?: Message) => {
     const id = conn.id;
     const history = retryHistory(retry);
-    if (active && retry) setTimeout(() => void sendRef.current({ text: retry.prompt ?? retry.content, display: retry.prompt ? retry.content : undefined, retry: true, quote: retry.quote, attachments: retry.attachments, mode: retry.mode, autoFixPr: retry.autoFixPr, targetConvId: active.id, historyOverride: history }), 0);
+    if (active && retry) setTimeout(() => void sendRef.current({ text: retry.prompt ?? retry.content, display: retry.prompt ? retry.content : undefined, retry: true, quote: retry.quote, attachments: retry.attachments, mode: retry.mode, autoFixPr: retry.autoFixPr, goal: retry.goal, targetConvId: active.id, historyOverride: history }), 0);
     if (active && id !== (active.connectionId ?? settings.activeConnectionId) &&
         active.messages.some(m => m.role === "user" && !m.hidden && !m.peer && m.attachments?.some(a => a.comment === undefined))) {
       setFileReminders(prev => ({ ...prev, [active.id]: true }));
