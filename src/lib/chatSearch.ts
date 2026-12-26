@@ -2,7 +2,7 @@ import type { Conversation } from "./store";
 
 type Msg = Conversation["messages"][number];
 const typedText = (m: Msg) => (m.hidden ? "" : (m.content ?? "").replace(/\s+/g, " "));
-const plainText = (m: Msg) => typedText(m).replace(/<[^>]*>/g, " ").replace(/[*_`#]+/g, "").replace(/\s+/g, " ");
+const plainText = (m: Msg) => (m.hidden ? "" : (m.content ?? "").replace(/<[^>]*>/g, " ").replace(/^([\s>]*)#{1,6}\s+/gm, "$1").replace(/[*`]+/g, "").replace(/\b_([^_\s](?:[^_\n]*[^_\s])?)_\b/g, "$1").replace(/\s+/g, " "));
 const visibleText = (m: Msg) => plainText(m).replace(/\B!?\[([^\][]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1");
 
 export const hasWords = (text: string, q: string) => {
