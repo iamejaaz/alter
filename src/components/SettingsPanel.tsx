@@ -19,7 +19,7 @@ import RoutinesPage from "./RoutinesPage";
 import ConnectorsPage from "./ConnectorsPage";
 import MoveKeys from "./MoveKeys";
 import AgentEnv from "./AgentEnv";
-import { agentEnvs, EnvForm, envForm, envHolders, envProblem, hasOwnKey, savedEnv } from "../lib/agentEnv";
+import { agentEnvs, EnvForm, envForm, envHolders, envProblem, hasOwnKey, ownAddress, savedEnv } from "../lib/agentEnv";
 import { dropKey, dropUnused, isSystemKey } from "../lib/systemKeys";
 import PluginsPage from "./PluginsPage";
 import MemoryImport from "./MemoryImport";
@@ -905,7 +905,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
     const version = testVersion.current;
     const old = syncedConnections().find((c) => c.id === form.id);
     const changed = form.isNew || old?.apiKey !== conn.apiKey || old?.baseUrl !== conn.baseUrl;
-    if (changed && (!form.local || form.claudeApi) && !foundModels && !saveAnyway) {
+    if (changed && (!form.local || (form.claudeApi && !ownAddress(form.envForm.env))) && !foundModels && !saveAnyway) {
       setCheckingKey(true);
       setTestResult(null);
       try {
@@ -943,23 +943,30 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
     if (form.local && envChanged(form)) {
       setSavingKey(true);
       try {
-        conn.env = await savedEnv(form.envForm, form.env);
+        const env = await savedEnv(form.envForm, form.env);
+        if (testVersion.current !== version) {
+          void dropUnused(envHolders([{ ...conn, env }]), envHolders(latest.current.connections));
+          if (created) void discardKey(created);
+          return;
+        }
+        conn.env = env;
       } catch (error) {
-        setKeyError(`${error instanceof Error ? error.message : error} Or turn off Use system credential store.`);
+        if (testVersion.current === version) setKeyError(`${error instanceof Error ? error.message : error} Or turn off Use system credential store.`);
         if (created) void discardKey(created);
         return;
       } finally {
         setSavingKey(false);
       }
     }
-    const synced = syncedConnections();
+    const now = latest.current;
+    const synced = now.connections;
     const next = firstSetup ? [conn] : form.isNew ? [...synced, conn] : synced.map((c) => (c.id === conn.id ? { ...c, ...conn } : c));
     const top = firstSetup || conn.id === currentId ? conn : null;
     const sameModel = !firstSetup && form.model === conns.find((c) => c.id === conn.id)?.model;
     const saved = persistConnections({
-      ...draft,
+      ...now,
       connections: next,
-      ...(top ? { activeConnectionId: top.id, baseUrl: top.baseUrl, apiKey: top.apiKey, model: sameModel ? draft.model : top.model } : {}),
+      ...(top ? { activeConnectionId: top.id, baseUrl: top.baseUrl, apiKey: top.apiKey, model: sameModel ? now.model : top.model } : {}),
       ...(firstSetup ? { defaultConnectionId: conn.id } : {}),
     }, firstSetup && (!form.local || !!form.claudeApi));
     if (!saved && created) void discardKey(created);
@@ -1325,11 +1332,12 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
               const testProblem = connectionError(editing, false);
               const agent = editing.local && !editing.claudeApi;
               const profile = syncedConnections().find(c => c.alterProfile === true && c.baseUrl === editing.baseUrl);
-              const switchAccount = () => {
+              const switchAccount = async () => {
+                if (envChanged(editing) && !(await confirmDialog("Switch account without your unsaved environment settings?", { confirmLabel: "Switch" }))) return;
                 const provider = isCodexUrl(editing.baseUrl) ? "Codex" : "Claude Code";
                 const name = editing.name === provider ? provider + " (Alter profile)" : editing.name;
                 const next = !editing.alterProfile && profile ? profile : {
-                  id: editing.id, name, baseUrl: editing.baseUrl, apiKey: "", model: editing.model, alterProfile: editing.alterProfile || true, env: editing.env,
+                  id: editing.id, name, baseUrl: editing.baseUrl, apiKey: "", model: editing.model, alterProfile: editing.alterProfile || true, env: editing.env, claudeInChrome: editing.claudeInChrome,
                 };
                 if (replaceConnection(editing.id, next)) onAccountSwitch(editing, next);
               };

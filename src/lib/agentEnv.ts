@@ -25,6 +25,8 @@ export const hasOwnKey = (env?: string) => {
   return !!(values.ANTHROPIC_AUTH_TOKEN || values.ANTHROPIC_API_KEY);
 };
 
+export const ownAddress = (env?: string) => !!envMap(env).ANTHROPIC_BASE_URL;
+
 const account = (c: Connection) => JSON.stringify([c.baseUrl, profileOf(c), !!c.apiKey]);
 
 export function envProblem(form: EnvForm, c: Connection, all: Connection[] = []) {
