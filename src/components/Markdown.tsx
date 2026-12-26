@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from "r
 import { setupCopyIcon } from "./CopyButton";
 import { githubTarget } from "./LinkPreview";
 import { fileLink, linkedFile, namedFile, refLabel } from "../lib/fileRef";
+import { showDrawing } from "../lib/drawing";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
@@ -186,6 +187,10 @@ function Block({ raw, links, heading, tail }: { raw: string; links: string; head
       });
     });
   }, [html]);
+
+  useLayoutEffect(() => {
+    if (!tail) ref.current?.querySelectorAll<HTMLElement>("code.language-svg").forEach(showDrawing);
+  }, [html, tail]);
 
   return <div ref={ref} className="md-block" data-heading={heading || undefined} dangerouslySetInnerHTML={{ __html: html }} />;
 }

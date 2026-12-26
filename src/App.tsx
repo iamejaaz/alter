@@ -59,7 +59,8 @@ import { closeProjectShells } from "./lib/projectShell";
 import LinkDraftDialog from "./components/LinkDraftDialog";
 import NewRepoDialog from "./components/NewRepoDialog";
 import WorktreeDialog, { type NewWorktree } from "./components/WorktreeDialog";
-import { inFolder, offerWorktreeRemoval } from "./lib/worktrees";
+import SeveralModels, { canEditFiles, hasTools, type SeveralStart } from "./components/SeveralModels";
+import { inFolder, offerWorktreeRemoval, removeWorktree, type WorktreeState } from "./lib/worktrees";
 import MicButton from "./components/MicButton";
 import AttachmentImage from "./components/AttachmentImage";
 import { contextWindowFor } from "./lib/models";
@@ -898,6 +899,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const micStopRef = useRef<(() => void) | null>(null);
+  const micToggleRef = useRef<(() => void) | null>(null);
   const [dictating, setDictating] = useState("");
   const [farFromBottom, setFarFromBottom] = useState(false);
   const atBottomRef = useRef(true);
@@ -907,6 +909,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const [creatingWorktree, setCreatingWorktree] = useState(false);
   const [worktreeFor, setWorktreeFor] = useState<string | null>(null);
+  const [showSeveral, setShowSeveral] = useState(false);
   const worktreeDialog = useRef<string | null>(null);
   worktreeDialog.current = worktreeFor;
   const [taskBranch, setTaskBranch] = useState<{ folder: string; name: string } | null>(null);
@@ -1343,7 +1346,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     () => {}
   );
   const bridgeRounds = useRef(new Map<string, BridgeRound>());
-  const sendRef = useRef<(opts: { text: string; display?: string; retry?: boolean; quote?: string; historyOverride?: Message[]; targetConvId?: string; title?: string; hidden?: boolean; woken?: WokenClaude; attachments?: Attachment[]; mode?: "ask"; forceNew?: boolean; chatId?: string; place?: Place; routineId?: string; background?: boolean }) => unknown>(() => {});
+  const sendRef = useRef<(opts: { text: string; autoFixPr?: string; display?: string; retry?: boolean; quote?: string; historyOverride?: Message[]; targetConvId?: string; title?: string; hidden?: boolean; woken?: WokenClaude; attachments?: Attachment[]; mode?: "ask"; forceNew?: boolean; chatId?: string; place?: Place; routineId?: string; background?: boolean }) => unknown>(() => {});
   openSeededRef.current = (prompt: string, title?: string, connectionId?: string, model_?: string) => {
     const conns = (settings.connections ?? []).filter(c => !c.alterProfile);
     // Use the connection the extension picked (its support model); fall back to a
@@ -1430,7 +1433,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || sizeShortcut(e)) return;
       const hit = shortcutOf(e);
-      if (e.repeat && (hit?.id === "aside" || hit?.id === "archive")) return e.preventDefault();
+      if (e.repeat && (hit?.id === "aside" || hit?.id === "archive" || hit?.id === "dictate")) return e.preventDefault();
       if (hit && runShortcut.current(hit.id, hit.digit)) return e.preventDefault();
       if (e.key === "Escape" && !e.defaultPrevented) {
         if (preview) setPreview(null);
@@ -1938,6 +1941,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     background?: boolean;
     parentId?: string;
     later?: boolean;
+    autoFixPr?: string;
     seed?: Partial<Conversation>;
   }) => {
     const routine = opts?.routineId ? routines.find((r) => r.id === opts.routineId) : undefined;
@@ -2281,7 +2285,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     dismissFileReminder(convId);
     const runId = opts?.reattach?.runId ?? newId();
     const restore = opts?.reattach && destination?.activeRun;
-    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden, woke: !!woken || undefined, peerPrompt: !!opts?.onPeerReply || undefined };
+    const autoFixPr = opts?.autoFixPr ?? (opts?.resumed || opts?.text === RESUME_TEXT ? destination?.messages.filter(m => m.role === "user" && !m.hidden).pop()?.autoFixPr : undefined);
+    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, autoFixPr, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden, woke: !!woken || undefined, peerPrompt: !!opts?.onPeerReply || undefined };
     const putBack = cut !== null && editAt?.putBack ? editAt.undo?.from : undefined;
     let priorMessages = opts?.historyOverride ?? (conversations.find((c) => c.id === convId)?.messages ?? []).slice(0, cut ?? undefined);
     const redo = !!opts?.redo || (!!destination?.replaced && (!!restore || opts?.text === RESUME_TEXT));
@@ -2757,7 +2762,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); },
           !!userMsg.woke, speed,
           !!opts?.background && !!opts.routineId, writeDetail, !!forked, rewind,
-          asGoal ?? (side ? convsRef.current.find(c => c.id === (opts?.seed ?? here)?.side?.of)?.goal : openGoal)?.text, asGoal && ccPrompt !== goalPrompt(asGoal) ? ccPrompt : undefined, recordGoal
+          asGoal ?? (side ? convsRef.current.find(c => c.id === (opts?.seed ?? here)?.side?.of)?.goal : openGoal)?.text, asGoal && ccPrompt !== goalPrompt(asGoal) ? ccPrompt : undefined, recordGoal,
+          !!localConn?.claudeInChrome && !opts?.routineId && !priorConv?.routineId && !userMsg.autoFixPr
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
           sessionPoint: pointAt(sessionId, at), localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
@@ -3508,7 +3514,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const retryAnswer = (idx: number) => {
     if (!active || activeStreaming || idx < 0) return;
     const m = active.messages[idx];
-    void send({ text: m.prompt ?? m.content, display: m.prompt ? m.content : undefined, retry: true, redo: true, quote: m.quote, attachments: m.attachments, mode: m.mode, targetConvId: active.id, historyOverride: active.messages.slice(0, idx) });
+    void send({ text: m.prompt ?? m.content, display: m.prompt ? m.content : undefined, retry: true, redo: true, quote: m.quote, attachments: m.attachments, mode: m.mode, autoFixPr: m.autoFixPr, targetConvId: active.id, historyOverride: active.messages.slice(0, idx) });
   };
   const retryFailed = (idx: number) => {
     if (!active || activeStreaming) return;
@@ -3520,13 +3526,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         display: "Resume interrupted task",
         attachments: m.attachments,
         mode: m.mode,
+        autoFixPr: m.autoFixPr,
         targetConvId: active.id,
         historyOverride,
       });
       return;
     }
     const before = active.messages.slice(0, idx);
-    void send({ text: m.prompt ?? m.content, display: m.prompt ? m.content : undefined, retry: true, quote: m.quote, attachments: m.attachments, mode: m.mode, targetConvId: active.id, historyOverride: before });
+    void send({ text: m.prompt ?? m.content, display: m.prompt ? m.content : undefined, retry: true, quote: m.quote, attachments: m.attachments, mode: m.mode, autoFixPr: m.autoFixPr, targetConvId: active.id, historyOverride: before });
   };
   const editMessage = (idx: number) => {
     if (!active || activeStreaming) return;
@@ -3619,6 +3626,58 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (activeProjectId) selectProject(null);
     newChatIn(project.id, folder);
   };
+  const severalBlocked = editAt ? "Finish or cancel your edit first" : active?.peer ? "Not in a chat with another session"
+    : readingFiles ? "Wait for the files to load" : folderGone.gone ? "This folder is missing" : !input.trim() ? "Type a message first" : "";
+  const openSeveral = () => {
+    const command = input.trim().match(/^\/(\S+)/)?.[1].toLowerCase();
+    if (command && builtInCommands.has(command)) return showCommandError(`/${command} cannot go to several models.`);
+    setShowSeveral(true);
+  };
+  const startSeveral = async ({ picks, repo, setup }: SeveralStart) => {
+    const raw = input.trim();
+    const files = attachments;
+    const targets = picks.map(pick => ({ ...pick, connection: connections.find(c => c.id === pick.id)! }));
+    const cannotOpen = files.some(a => a.kind === "file") && (chatMode === "chat" ? targets[0] : targets.find(t => !hasTools(t.connection)));
+    if (cannotOpen) return chatMode === "chat" ? "Chat only cannot open an attached file or folder. Choose another mode, or remove it." : `${cannotOpen.name} cannot open an attached file or folder. Choose another model, or remove it.`;
+    const projectId = active ? sidebarProject(active, projects)?.id ?? active.projectId : draftProjectId ?? activeProjectId ?? undefined;
+    const trees: [string, string][] = [];
+    const chats: Conversation[] = [];
+    try {
+      for (const { id: connectionId, model, name, connection } of targets) {
+        const edits = canEditFiles(chatMode) && hasTools(connection);
+        const tree = edits && repo ? await invoke<[string, string]>("new_worktree", { cwd: repo }) : undefined;
+        if (tree) trees.push(tree);
+        chats.push({
+          id: newId(), title: `${name} · ${(raw || files[0]?.name || "").slice(0, 55)}`, titled: true, createdAt: Date.now(), messages: [], projectId,
+          connectionId, model, effort: connectionId === settings.activeConnectionId ? settings.effort : undefined, mode: edits && !tree ? "plan" : chatMode,
+          folder: tree?.[0] ?? cwd ?? undefined, worktree: tree && { source: active?.worktree?.source ?? repo!, branch: tree[1] },
+          queue: [{ text: raw, quote: quote ?? undefined, expand: true, attachments: files }],
+        });
+      }
+    } catch (error) {
+      for (const [path] of trees) {
+        const state = await invoke<WorktreeState | null>("worktree_state", { path }).catch(() => null);
+        if (state && !state.changes && !state.commits && !state.problem) await removeWorktree(state.path).catch(() => {});
+      }
+      return `Nothing was sent. Could not create a Git worktree. ${String(error)}`;
+    }
+    setConversations(all => [...chats, ...all]);
+    if (setup) for (const chat of chats) if (chat.worktree) {
+      runInProject(chat.id, chat.folder!, setup);
+      work.set(chat.id, true);
+    }
+    if (draftKeyRef.current !== draftKey) delete draftsRef.current[draftKey];
+    else {
+      if (inputRef.current.trim() === raw) {
+        setInput("");
+        setAttachments([]);
+        setQuote(null);
+      }
+      openChat(chats[0].id);
+    }
+    setShowSeveral(false);
+  };
+
   const chooseFolder = async () => {
     try {
       const dir = await pickFolder();
@@ -3971,7 +4030,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const applyConnection = (conn: typeof connections[number], retry?: Message) => {
     const id = conn.id;
     const history = retryHistory(retry);
-    if (active && retry) setTimeout(() => void sendRef.current({ text: retry.prompt ?? retry.content, display: retry.prompt ? retry.content : undefined, retry: true, quote: retry.quote, attachments: retry.attachments, mode: retry.mode, targetConvId: active.id, historyOverride: history }), 0);
+    if (active && retry) setTimeout(() => void sendRef.current({ text: retry.prompt ?? retry.content, display: retry.prompt ? retry.content : undefined, retry: true, quote: retry.quote, attachments: retry.attachments, mode: retry.mode, autoFixPr: retry.autoFixPr, targetConvId: active.id, historyOverride: history }), 0);
     if (active && id !== (active.connectionId ?? settings.activeConnectionId) &&
         active.messages.some(m => m.role === "user" && !m.hidden && !m.peer && m.attachments?.some(a => a.comment === undefined))) {
       setFileReminders(prev => ({ ...prev, [active.id]: true }));
@@ -4186,7 +4245,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         ? await codexChat("/compact", [], folder, id, runId, session, s.model, s.effort ?? null, codexMode(s.mode), ignore, ignore, controller.signal,
           tid => updateConversation(id, x => ({ ...x, codexThreadId: tid })), undefined, undefined, undefined, undefined, c.bridge?.room, undefined, undefined, false, alterProfile)
         : await claudeCodeChat("/compact", [], folder, id, session, s.model, s.effort ?? null, claudeModes[s.mode ?? "auto"], ignore, ignore, controller.signal,
-          sid => updateConversation(id, x => ({ ...x, claudeSessionId: sid })), undefined, undefined, undefined, conn?.apiKey, undefined, c.bridge?.room, undefined, undefined, runId, false, alterProfile, undefined, undefined, undefined, undefined, undefined, c.speed);
+          sid => updateConversation(id, x => ({ ...x, claudeSessionId: sid })), undefined, undefined, undefined, conn?.apiKey, undefined, c.bridge?.room, undefined, undefined, runId, false, alterProfile, undefined, undefined, undefined, undefined, undefined, c.speed, false, undefined, false, null, !!conn?.claudeInChrome && !c.routineId);
       const stopped = r.interrupted || controller.signal.aborted || interruptsRef.current[id];
       if (!stopped && !r.content) updateConversation(id, x => ({ ...x, lastTokens: r.tokens ?? undefined }));
       setConvInfo(id, stopped ? "Compacting stopped." : r.content || "Context compacted. This chat continues in the same session.");
@@ -4642,7 +4701,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       toggleSidebar();
       return true;
     }
-    if (id === "allow" || id === "deny" || (["find", "file", "model", "archive", "aside"].includes(id) && !inChat) || (id === "find" && (!activeId || showPalette))) return false;
+    if (id === "allow" || id === "deny" || (["find", "file", "model", "archive", "aside", "dictate"].includes(id) && !inChat) || (id === "find" && (!activeId || showPalette))) return false;
+    if (id === "dictate") {
+      micToggleRef.current?.();
+      return true;
+    }
     if (id === "earlier" || id === "later") {
       const field = document.activeElement?.closest<HTMLElement>("input, textarea, [contenteditable=true]");
       if (!inChat || showPalette || !active || (field && (field !== composerRef.current || inputRef.current))) return false;
@@ -4694,6 +4757,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ...(view === "chat" && hasDraft() && !editAt ? [{ id: "aside", label: "Set this message aside", hint: shortcutHint("aside"), section: "Actions", run: asideKey }] : []),
     ...(view === "chat" && stashed().length ? [{ id: "aside-list", label: "Bring back a message you set aside", hint: `${stashed().length}`, section: "Actions", run: () => { showCommands(); setPickAside(true); } }] : []),
     { id: "new", label: "New chat", hint: shortcutHint("new"), section: "Actions", run: startChat },
+    ...(view === "chat" ? [{ id: "dictate", label: "Dictate", hint: shortcutHint("dictate"), section: "Actions", run: () => micToggleRef.current?.() }] : []),
+    ...(view === "chat" && !severalBlocked && available.length ? [{ id: "several", label: "Send to several models…", section: "Actions", run: openSeveral }] : []),
     { id: "settings", label: "Open settings", hint: shortcutHint("settings"), section: "Actions", run: () => openSettings() },
     { id: "sidebar", label: view === "settings" ? "Back to workspace" : hideSidebar ? "Show sidebar" : "Hide sidebar", hint: shortcutHint("sidebar"), section: "Actions", run: toggleSidebar },
     { id: "extension", label: "Browser extension", section: "Actions", run: () => openSettings("extension") },
@@ -5945,6 +6010,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       title={editAt ? "Edits cannot be scheduled" : attachments.length || readingFiles ? "Attachments cannot be scheduled" : !input.trim() ? "Type a message first" : "Send later"}
                       onPick={(at) => { close(); scheduleSend(at); }}
                     />
+                    {available.length > 0 && <button disabled={!!severalBlocked} title={severalBlocked || "One new chat for each model"} onClick={() => { close(); openSeveral(); }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--panel)] disabled:opacity-50 disabled:hover:bg-transparent">
+                      <IconFork /> Send to several models…
+                    </button>}
                   </>}
                 </ChatPopover>
                 {active?.side && chatMode !== "chat" ? <span className="px-2 text-[var(--txt-dim)]" title="A side question can only read. Fork it to continue with your usual mode.">Read only</span>
@@ -6057,6 +6126,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 <MicButton
                   key={draftKey}
                   stopRef={micStopRef}
+                  toggleRef={micToggleRef}
+                  words={settings.dictationWords}
                   onStart={() => composerRef.current?.focus()}
                   onInterim={setDictating}
                   onText={(t) => {
@@ -6297,6 +6368,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       <LinkPreview />
       <LinkDraftDialog mode={modeLabels[settings.mode ?? "auto"]} onUse={takeLinkDraft} onOpen={() => setShowPalette(false)} />
       {repoDialog && <NewRepoDialog clone={repoDialog === "clone"} near={active?.worktree?.source ?? cwd ?? undefined} onReady={openRepo} onClose={() => setRepoDialog(null)} />}
+      {showSeveral && <SeveralModels message={input.trim()} connections={available} labels={labels} claudeModels={CLAUDE_MODELS} mode={chatMode} cwd={cwd} setup={worktreeProject?.setup?.trim()}
+        current={missingConnection || !settings.activeConnectionId ? undefined : { id: settings.activeConnectionId, model: settings.model }} onStart={startSeveral} onClose={() => setShowSeveral(false)} />}
       {worktreeFor && <WorktreeDialog key={worktreeFor} cwd={worktreeFor} setup={worktreeProject?.setup?.trim()} onCreate={newWorktreeChat} onClose={() => setWorktreeFor(null)} />}
       <ConfirmHost />
 

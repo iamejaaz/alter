@@ -9,7 +9,7 @@ import type { Turn } from "./Checkpoints";
 import { Chevron, IconChevronRight, IconExternal, IconEye, IconReload } from "./Icons";
 import type { PickedCode } from "./CommentBar";
 import { baseName, folderName, type FileRef } from "../lib/fileRef";
-import { patchLines, patchPlace } from "../lib/patch";
+import { patchLines, patchPlace, sideBySide } from "../lib/patch";
 import { repoOf, type RepoGroup } from "../lib/repoGroups";
 import { shipLabel, type Ship, type ShipPlace } from "../lib/shipPrompt";
 
@@ -38,10 +38,12 @@ interface Props {
 const MANY = 20;
 const PAGE = 200;
 const spaceKey = "alter.hideWhitespace";
+const columnKey = "alter.oneColumnDiff";
+const WIDE = 760;
 const menu = "relative h-8 shrink-0 rounded-lg pl-2 pr-5 text-[0.8125rem] font-medium text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:bg-[var(--panel-2)]";
 
-function FileChanges({ cwd, file, source, from, folded, onFold, hideSpace, stamp, scroller, queue, picked, onPick, onOpen, onError }: Pick<Props, "cwd" | "picked" | "onPick" | "onOpen" | "onError"> & {
-  file: string; source?: Source; from: string; folded: boolean; onFold: () => void; hideSpace: boolean; stamp: number; scroller: RefObject<HTMLDivElement>; queue: { current: Promise<unknown> };
+function FileChanges({ cwd, file, source, from, folded, onFold, hideSpace, split, stamp, scroller, queue, picked, onPick, onOpen, onError }: Pick<Props, "cwd" | "picked" | "onPick" | "onOpen" | "onError"> & {
+  file: string; source?: Source; from: string; folded: boolean; onFold: () => void; hideSpace: boolean; split: boolean; stamp: number; scroller: RefObject<HTMLDivElement>; queue: { current: Promise<unknown> };
 }) {
   const root = useRef<HTMLElement>(null);
   const [near, setNear] = useState(false);
@@ -69,6 +71,7 @@ function FileChanges({ cwd, file, source, from, folded, onFold, hideSpace, stamp
     return () => { closed = true; };
   }, [cwd, file, wanted, hideSpace, stamp]);
   const { rows, added, removed, cut } = useMemo(() => patchLines(patch ?? "", file), [patch, file]);
+  const lines = useMemo(() => split && added && removed ? sideBySide(rows) : rows, [rows, split]);
   const box = useRef<HTMLDivElement>(null);
   const height = useRef(0);
   useEffect(() => {
@@ -76,7 +79,7 @@ function FileChanges({ cwd, file, source, from, folded, onFold, hideSpace, stamp
     const now = box.current?.offsetHeight ?? 0;
     if (above && height.current && !folded) scroller.current!.scrollTop += now - height.current;
     height.current = now;
-  }, [rows, folded]);
+  }, [lines, folded]);
   const line = rows.find(row => row.kind === "add")?.after ?? rows.find(row => row.after)?.after;
   const gone = !!patch && !added && removed > 0 && !rows.some(row => row.after);
   return (
@@ -95,7 +98,7 @@ function FileChanges({ cwd, file, source, from, folded, onFold, hideSpace, stamp
         {patch === undefined ? <p className="h-40 px-3 py-2 text-sm text-[var(--txt-faint)]">Reading changes…</p>
           : error || !rows.length ? <p className="px-3 pb-3 pt-1 text-sm text-[var(--txt-dim)]">{error || (hideSpace ? "Only whitespace changes" : "No text changes")}</p>
           : <div className="overflow-x-auto overflow-y-hidden bg-[var(--code-bg)]">
-            <CodeView label={`Changes in ${file}`} lines={rows} picked={picked?.view === "changes" && picked.file === file && picked.source === from ? picked.range : undefined}
+            <CodeView label={`Changes in ${file}`} lines={lines} picked={picked?.view === "changes" && picked.file === file && picked.source === from ? picked.range : undefined}
               onPick={(range, focus) => onPick({ view: "changes", source: from, file, range, ...patchPlace(rows, range, file) }, focus)} />
           </div>}
         {cut && <p className="px-3 py-2 text-sm text-[var(--txt-dim)]">Preview limited to 5,000 lines.</p>}
@@ -117,7 +120,14 @@ export default function DiffView({ cwd, file, scope: edited, chat, turns = [], b
   const fresh = useRef(false);
   const scope = source ? undefined : edited;
   const [hideSpace, setHideSpace] = useState(() => localStorage.getItem(spaceKey) === "1");
+  const [oneColumn, setOneColumn] = useState(() => localStorage.getItem(columnKey) === "1");
+  const [wide, setWide] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const observer = new ResizeObserver(([{ contentRect: { width } }]) => { if (width) setWide(width >= WIDE); });
+    observer.observe(scroller.current!);
+    return () => observer.disconnect();
+  }, []);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const started = useRef(false);
   const ended = useRef(busy);
@@ -169,10 +179,15 @@ export default function DiffView({ cwd, file, scope: edited, chat, turns = [], b
           setSource(next);
         }} />
         <p className="min-w-0 flex-1 truncate pl-1 text-xs text-[var(--txt-faint)]">{!error && counted}</p>
-        {!!files?.length && <ActionMenu label="View changes as" title="Fold files or hide whitespace changes" className={menu}
-          options={[{ value: "fold", label: allFolded ? "Unfold all files" : "Fold all files" }, { value: "space", label: hideSpace ? "Show whitespace changes" : "Hide whitespace changes" }]}
+        {!!files?.length && <ActionMenu label="View changes as" title="Fold files, hide whitespace changes or change the columns" className={menu}
+          options={[{ value: "fold", label: allFolded ? "Unfold all files" : "Fold all files" }, { value: "space", label: hideSpace ? "Show whitespace changes" : "Hide whitespace changes" },
+            ...(wide ? [{ value: "columns", label: oneColumn ? "Show side by side" : "Show in one column" }] : [])]}
           onPick={value => {
             if (value === "fold") return setFolded(new Set(allFolded ? [] : files));
+            if (value === "columns") {
+              localStorage.setItem(columnKey, oneColumn ? "0" : "1");
+              return setOneColumn(!oneColumn);
+            }
             localStorage.setItem(spaceKey, hideSpace ? "0" : "1");
             setHideSpace(!hideSpace);
           }}>View<Chevron /></ActionMenu>}
@@ -191,7 +206,7 @@ export default function DiffView({ cwd, file, scope: edited, chat, turns = [], b
       {cut && <p className="px-3 pt-2 text-sm text-[var(--txt-dim)]">This folder has many repositories, so some may be missing here. Attach one of them to see it.</p>}
       {file && !source && all && !all.includes(file) && <p className="px-3 py-2 text-sm text-[var(--txt-dim)]">No changes left in {file}</p>}
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-        {(scope ? files : files?.slice(0, most))?.map(name => <FileChanges key={from + ":" + name} cwd={cwd} file={name} source={source} from={from} folded={folded.has(name)} hideSpace={hideSpace} stamp={stamp} scroller={scroller} queue={queue}
+        {(scope ? files : files?.slice(0, most))?.map(name => <FileChanges key={from + ":" + name} cwd={cwd} file={name} source={source} from={from} folded={folded.has(name)} hideSpace={hideSpace} split={wide && !oneColumn} stamp={stamp} scroller={scroller} queue={queue}
           onFold={() => setFolded(old => {
             const next = new Set(old);
             if (!next.delete(name)) next.add(name);

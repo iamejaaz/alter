@@ -37,6 +37,7 @@ export interface Message {
   undo?: string;
   skillText?: string;
   mode?: "ask";
+  autoFixPr?: string;
   tool_calls?: ToolCall[];
   tool_call_id?: string;
   toolResults?: { id: string; name: string; output: string }[];
@@ -191,6 +192,7 @@ export function freeProfile(connections: Connection[], baseUrl: string): Profile
 export interface Connection {
   alterProfile?: Profile;
   env?: string;
+  claudeInChrome?: boolean;
   id: string;
   name: string;
   baseUrl: string;
@@ -249,6 +251,7 @@ export interface Settings {
   activity?: "open" | "hidden";
   userBrowser?: boolean;
   notificationSound?: boolean;
+  dictationWords?: string;
   connectors?: Connector[];
   skillsOff?: string[];
   prBot?: string; // GitHub account the reviews are posted as

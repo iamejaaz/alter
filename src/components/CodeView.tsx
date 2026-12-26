@@ -4,6 +4,7 @@ export interface CodeLine {
   html: string;
   number: string;
   kind?: "add" | "del" | "note";
+  place?: { row: number; side?: "left" | "right"; other?: string };
 }
 
 export type LineRange = [from: number, to: number];
@@ -21,12 +22,19 @@ const mark = (root: HTMLElement, name: string, range?: LineRange) => {
   return () => { for (const line of [...root.getElementsByClassName(name)]) line.classList.remove(name); };
 };
 
+const row = ({ html, number, kind, place }: CodeLine, i: number) => {
+  if (!place) return `<div class="code-line ${kind ?? ""}" data-i="${i}" data-n="${number}">${html}</div>`;
+  const inside = place.other === undefined ? html : `<div class="half" data-n="${number}">${html}</div><div class="half right" data-n="${place.other}">${html}</div>`;
+  return `<div class="code-line ${kind ?? ""} ${place.side ? `half ${place.side}` : "both"}" style="grid-row:${place.row}" data-i="${i}" data-n="${number}">${inside}</div>`;
+};
+
 export default function CodeView({ label, lines, picked, shown, onPick }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const start = useRef(0);
   const html = useMemo(() => ({
-    __html: lines.map(({ html, number, kind = "" }, i) => `<div class="code-line ${kind}" data-i="${i}" data-n="${number}">${html}</div>`).join(""),
+    __html: lines.map(row).join(""),
   }), [lines]);
+  const split = !!lines[0]?.place;
   useLayoutEffect(() => mark(root.current!, "picked", picked), [html, picked?.[0], picked?.[1]]);
   useLayoutEffect(() => mark(root.current!, "shown", shown), [html, shown]);
 
@@ -42,12 +50,14 @@ export default function CodeView({ label, lines, picked, shown, onPick }: Props)
     if (from <= end) onPick([from, end], focus);
   };
   const inNumbers = (event: MouseEvent) => {
-    const first = root.current!.firstElementChild;
-    return !!first && event.clientX - root.current!.parentElement!.getBoundingClientRect().left < parseFloat(getComputedStyle(first, "::before").width);
+    const half = split && (event.target as Element).closest(".half");
+    const first = half || root.current!.firstElementChild;
+    return !!first && event.clientX - (half || root.current!.parentElement!).getBoundingClientRect().left < parseFloat(getComputedStyle(first, "::before").width);
   };
   const down = (event: MouseEvent) => {
     const line = at(event.target);
     if (event.button || line === undefined) return;
+    if (split) root.current!.dataset.side = (event.target as Element).closest(".right") ? "right" : "left";
     if (event.shiftKey) event.preventDefault();
     if (!inNumbers(event)) return;
     event.preventDefault();
@@ -90,6 +100,6 @@ export default function CodeView({ label, lines, picked, shown, onPick }: Props)
   };
   return (
     <div ref={root} role="group" tabIndex={0} aria-label={`${label}. Press Enter to choose a line, arrow keys to move, and Enter again to comment.`}
-      className="code-lines hljs min-w-max focus-visible:outline-none" onMouseDown={down} onClick={click} onKeyDown={key} dangerouslySetInnerHTML={html} />
+      className={`code-lines hljs focus-visible:outline-none ${split ? "split" : "min-w-max"}`} onMouseDown={down} onClick={click} onKeyDown={key} dangerouslySetInnerHTML={html} />
   );
 }

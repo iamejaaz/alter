@@ -94,6 +94,7 @@ const providers = {
       if (name === "api") assert.ok(first.body.includes(moved));
       else assert.equal(first.cwd, moved);
       await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "hidden" });
+      await page.getByText("Answer ready", { exact: true }).waitFor({ state: "attached" });
 
       await page.evaluate(path => { window.gone.push(path); }, moved);
       await box.fill("Run them again");

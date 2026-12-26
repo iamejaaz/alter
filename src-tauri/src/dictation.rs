@@ -2,6 +2,35 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use tokio::io::AsyncWriteExt;
 
+#[cfg(target_os = "macos")]
+pub unsafe fn expect_words(request: *mut objc2::runtime::AnyObject, words: &[String]) {
+    use objc2::{class, msg_send, runtime::AnyObject};
+    objc2::rc::autoreleasepool(|_| {
+        let list: *mut AnyObject = msg_send![class!(NSMutableArray), array];
+        for word in words {
+            let word = std::ffi::CString::new(word.replace('\0', "")).unwrap_or_default();
+            let word: *mut AnyObject =
+                msg_send![class!(NSString), stringWithUTF8String: word.as_ptr()];
+            let _: () = msg_send![list, addObject: word];
+        }
+        let _: () = msg_send![request, setContextualStrings: list];
+    });
+}
+
+static WORDS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(not(target_os = "macos"))]
+pub fn set_words(words: Vec<String>) {
+    *WORDS.lock().unwrap_or_else(|e| e.into_inner()) = words;
+}
+
+fn prompt_args(words: &[String]) -> Vec<String> {
+    if words.is_empty() {
+        return Vec::new();
+    }
+    vec!["--prompt".into(), format!("{}.", words.join(", "))]
+}
+
 pub fn recognizer() -> Result<(PathBuf, PathBuf), String> {
     let exe = crate::local_cli::find("whisper-cli")
         .filter(|p| {
@@ -32,6 +61,9 @@ pub async fn transcribe_dictation(request: tauri::ipc::Request<'_>) -> Result<St
     cmd.arg("-m")
         .arg(model)
         .args(["-l", "auto", "-nt", "-np", "-f", "-"])
+        .args(prompt_args(
+            &WORDS.lock().unwrap_or_else(|e| e.into_inner()),
+        ))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -69,4 +101,35 @@ pub async fn transcribe_dictation(request: tauri::ipc::Request<'_>) -> Result<St
         return Err("No speech detected. Try again.".into());
     }
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn words_reach_whisper_as_one_argument() {
+        assert!(super::prompt_args(&[]).is_empty());
+        assert_eq!(
+            super::prompt_args(&["frappe bench".into(), "-f".into()]),
+            ["--prompt", "frappe bench, -f."]
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn words_reach_the_mac_recognizer() {
+        use objc2::{class, msg_send, runtime::AnyObject};
+        unsafe {
+            let request: *mut AnyObject =
+                msg_send![class!(SFSpeechAudioBufferRecognitionRequest), new];
+            super::expect_words(request, &["frappe bench".into(), "Zoë".into()]);
+            let list: *mut AnyObject = msg_send![request, contextualStrings];
+            let count: usize = msg_send![list, count];
+            assert_eq!(count, 2);
+            assert_eq!(
+                crate::speech_text(msg_send![list, objectAtIndex: 1usize]),
+                "Zoë"
+            );
+            objc2::ffi::objc_release(request);
+        }
+    }
 }

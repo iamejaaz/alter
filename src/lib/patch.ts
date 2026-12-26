@@ -46,6 +46,25 @@ export function patchLines(patch: string, file: string) {
   return { rows, added, removed, cut: all.length > MOST };
 }
 
+export function sideBySide(rows: PatchLine[]): PatchLine[] {
+  const width = Math.max(3, ...rows.map(row => String(row.after ?? row.before ?? "").length));
+  const column = (n?: number) => String(n ?? "").padStart(width);
+  let top = 1, left = 1, right = 1, last: PatchLine["kind"];
+  return rows.map(row => {
+    const kind = row.kind === "note" && row.text.startsWith("\\") && last ? last : row.kind;
+    if (kind === "del" || kind === "add") {
+      if (last === "add" && kind === "del") top = left = right = Math.max(left, right);
+      last = kind;
+      const number = row.kind === "note" ? "" : kind === "del" ? `${column(row.before)} -` : `${column(row.after)} +`;
+      return { ...row, number, place: { row: kind === "del" ? left++ : right++, side: kind === "del" ? "left" : "right" } };
+    }
+    last = undefined;
+    top = Math.max(top, left, right);
+    left = right = top + 1;
+    return { ...row, number: row.kind ? "" : `${column(row.before)}  `, place: { row: top++, other: row.kind ? undefined : `${column(row.after)}  ` } };
+  });
+}
+
 export function patchPlace(rows: PatchLine[], [from, to]: LineRange, file: string) {
   const chosen = rows.slice(from, to + 1).filter(row => row.kind !== "note");
   const side = chosen.some(row => row.after) ? "after" : "before";

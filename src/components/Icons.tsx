@@ -36,6 +36,12 @@ export const IconPick = () => (
     <path d="M20 10V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M12 12l3.2 8.5 1.8-3.5 3.5-1.8z" />
   </svg>
 );
+export const IconPhone = () => (
+  <svg viewBox="0 0 24 24" className="h-4 w-4" {...s} strokeWidth={1.8}>
+    <rect x="7" y="2.5" width="10" height="19" rx="2.5" />
+    <path d="M11 18.5h2" />
+  </svg>
+);
 export const IconComment = () => (
   <svg viewBox="0 0 24 24" className="h-4 w-4" {...s} strokeWidth={1.8}>
     <path d="M20 4H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3v3.5L11.5 17H20a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1z" />

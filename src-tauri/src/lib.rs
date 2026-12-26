@@ -667,6 +667,7 @@ struct ClaudeProc {
     cwd: String,
     effort: String,
     fast: bool,
+    chrome: bool,
     perm: String,
     mcp: String,
     api_key: String,
@@ -1412,7 +1413,7 @@ fn speech_authorized() -> bool {
 }
 
 #[tauri::command]
-async fn dictation_start(app: tauri::AppHandle, sample_rate: f64) -> Result<(), String> {
+async fn dictation_start(app: tauri::AppHandle, sample_rate: f64, words: Vec<String>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         if !tokio::task::spawn_blocking(speech_authorized).await.map_err(|e| e.to_string())? {
@@ -1443,6 +1444,7 @@ async fn dictation_start(app: tauri::AppHandle, sample_rate: f64) -> Result<(), 
             }
             let request: *mut AnyObject = msg_send![class!(SFSpeechAudioBufferRecognitionRequest), new];
             let _: () = msg_send![request, setShouldReportPartialResults: Bool::YES];
+            dictation::expect_words(request, &words);
             let fmt_alloc: *mut AnyObject = msg_send![class!(AVAudioFormat), alloc];
             let format: *mut AnyObject = msg_send![fmt_alloc, initStandardFormatWithSampleRate: sample_rate, channels: 1u32];
             let handler = RcBlock::new(move |result: *mut AnyObject, error: *mut AnyObject| {
@@ -1467,6 +1469,7 @@ async fn dictation_start(app: tauri::AppHandle, sample_rate: f64) -> Result<(), 
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (app, sample_rate);
+        dictation::set_words(words);
         dictation::recognizer().map(|_| ())
     }
 }
@@ -2572,6 +2575,7 @@ async fn run_codex<R: tauri::Runtime>(
             cwd: dir.clone(),
             effort: effort.unwrap_or_default().into(),
             fast: false,
+            chrome: false,
             perm: sandbox.into(),
             mcp: String::new(),
             api_key: String::new(),
@@ -3299,6 +3303,19 @@ mod local_turn_tests {
     }
 
     #[test]
+    fn the_own_browser_stays_off_where_nobody_decides() {
+        for perm in ["default", "acceptEdits", "bypassPermissions"] {
+            assert!(may_use_chrome(true, perm, "", false));
+            assert!(!may_use_chrome(false, perm, "", false));
+            assert!(!may_use_chrome(true, perm, "", true));
+            assert!(!may_use_chrome(true, perm, "sk-test", false));
+        }
+        for perm in ["plan", "chat", "review-auto", "review-ask", "review-plan"] {
+            assert!(!may_use_chrome(true, perm, "", false));
+        }
+    }
+
+    #[test]
     fn model_progress_resets_the_deadline_but_heartbeats_do_not() {
         for line in [": ping", "data: {}", r#"data: {"type":"ping"}"#,
             r#"data: {"choices":[{"delta":{"content":""},"finish_reason":null}]}"#] {
@@ -3857,6 +3874,10 @@ fn project_settings_need_trust_once_per_folder() {
     assert!(!folder_listed(&[repo.join("src")], &repo));
 }
 
+fn may_use_chrome(wanted: bool, perm: &str, api_key: &str, unattended: bool) -> bool {
+    wanted && !unattended && api_key.is_empty() && matches!(perm, "default" | "acceptEdits" | "bypassPermissions")
+}
+
 fn reviewer_args(mode: &str) -> Vec<&'static str> {
     let mut args = vec![
         "--permission-mode", "default", "--restricted", "--disable-slash-commands",
@@ -3899,11 +3920,12 @@ async fn claude_code<R: tauri::Runtime>(
     fork: Option<bool>,
     rewind: Option<rewind::Rewind>,
     background: Option<String>,
+    own_browser: Option<bool>,
     on_chunk: tauri::ipc::Channel<String>,
 ) -> Result<bool, String> {
     let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "claude", alter_profile.unwrap_or_default(), on_chunk)?;
     let on_chunk = run.clone();
-    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or_default(), unattended.unwrap_or(false), fork.unwrap_or(false), rewind, background, on_chunk)).await
+    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or_default(), unattended.unwrap_or(false), fork.unwrap_or(false), rewind, background, own_browser.unwrap_or(false), on_chunk)).await
 }
 
 const CLAUDE_THINKING: &str = r#"{"type":"control_request","request_id":"alter-thinking","request":{"subtype":"set_max_thinking_tokens","max_thinking_tokens":null,"thinking_display":"summarized"}}"#;
@@ -3928,6 +3950,7 @@ async fn run_claude<R: tauri::Runtime>(
     fork: bool,
     rewind: Option<rewind::Rewind>,
     background: Option<String>,
+    own_browser: bool,
     on_chunk: std::sync::Arc<local_runs::Run>,
 ) -> Result<bool, String> {
     let _awake = awake::job();
@@ -3984,6 +4007,7 @@ async fn run_claude<R: tauri::Runtime>(
             session_id = None;
         }
     }
+    let chrome = may_use_chrome(own_browser, &perm, &api_key, unattended);
     let slot = procs.slot(&conv_id).await;
     let mut guard = slot.lock().await;
     let signins = procs.signins(false, alter_profile);
@@ -3994,7 +4018,7 @@ async fn run_claude<R: tauri::Runtime>(
         Some(p) => {
             let alive = matches!(p.child.try_wait(), Ok(None));
             !fork && back_to.is_none() && alive && (prompt != "/compact" || !p.woke()) && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
-                && p.model == model && p.cwd == cwd && p.effort == effort && p.fast == fast && p.perm == perm && p.mcp == mcp_key && p.api_key == api_key && p.alter_profile == alter_profile
+                && p.model == model && p.cwd == cwd && p.effort == effort && p.fast == fast && p.perm == perm && p.chrome == chrome && p.mcp == mcp_key && p.api_key == api_key && p.alter_profile == alter_profile
                 && p.signins == signins
                 && !(p.untrusted && trusted_now(&cwd))
         }
@@ -4021,6 +4045,7 @@ async fn run_claude<R: tauri::Runtime>(
         } else {
             cmd.arg("--permission-mode").arg(&perm);
         }
+        cmd.arg(if chrome { "--chrome" } else { "--no-chrome" });
         let mut untrusted = false;
         let mut config = None;
         if !perm.starts_with("review-") && !cwd.is_empty() {
@@ -4063,7 +4088,7 @@ async fn run_claude<R: tauri::Runtime>(
         if matches!(effort.as_str(), "low" | "medium" | "high" | "xhigh" | "max") {
             cmd.arg("--effort").arg(&effort);
         }
-        if let Some(settings) = skills_off::claude_settings(fast) {
+        if let Some(settings) = skills_off::claude_settings(fast, chrome && perm != "bypassPermissions") {
             cmd.arg("--settings").arg(settings);
         }
         // Resume prior context when respawning (model switch / returning to a chat).
@@ -4111,6 +4136,7 @@ async fn run_claude<R: tauri::Runtime>(
             cwd: cwd.clone(),
             effort: effort.clone(),
             fast,
+            chrome,
             perm: perm.clone(),
             mcp: mcp_key.clone(),
             api_key: api_key.clone(),
@@ -5289,6 +5315,7 @@ mod command_tests {
             cwd: String::new(),
             effort: String::new(),
             fast: false,
+            chrome: false,
             perm: String::new(),
             mcp: String::new(),
             api_key: String::new(),
@@ -5329,6 +5356,7 @@ mod command_tests {
             cwd: String::new(),
             effort: String::new(),
             fast: false,
+            chrome: false,
             perm: String::new(),
             mcp: String::new(),
             api_key: String::new(),
@@ -5954,6 +5982,7 @@ pub fn run() {
             project_terminal::terminal_chat,
             project_terminal::terminal_close,
             browser_pane::pane_snapshot,
+            browser_pane::pane_find,
             browser_pane::pane_new_tab,
             browser_pane::pane_close_tab,
             browser_pane::pane_icon,

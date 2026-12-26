@@ -37,14 +37,17 @@ pub fn key() -> String {
     off().join("\n")
 }
 
-pub fn claude_settings(fast: bool) -> Option<String> {
-    settings(fast, &off())
+pub fn claude_settings(fast: bool, ask_chrome: bool) -> Option<String> {
+    settings(fast, ask_chrome, &off())
 }
 
-fn settings(fast: bool, off: &[String]) -> Option<String> {
+fn settings(fast: bool, ask_chrome: bool, off: &[String]) -> Option<String> {
     let mut settings = Map::new();
     if fast {
         settings.insert("fastMode".into(), true.into());
+    }
+    if ask_chrome {
+        settings.insert("permissions".into(), json!({ "ask": ["mcp__claude-in-chrome"] }));
     }
     if !off.is_empty() {
         settings.insert("skillOverrides".into(), off.iter().map(|name| (name.clone(), json!("off"))).collect::<Map<_, _>>().into());
@@ -61,10 +64,10 @@ pub fn codex_config(config: &mut Value) {
 
 #[test]
 fn skills_that_are_off_reach_claude_and_leave_other_settings_alone() {
-    assert_eq!(settings(false, &[]), None);
-    assert_eq!(settings(true, &[]).unwrap(), r#"{"fastMode":true}"#);
-    let both: Value = serde_json::from_str(&settings(true, &["a \"b\"".into()]).unwrap()).unwrap();
-    assert_eq!(both, json!({ "fastMode": true, "skillOverrides": { "a \"b\"": "off" } }));
+    assert_eq!(settings(false, false, &[]), None);
+    assert_eq!(settings(true, false, &[]).unwrap(), r#"{"fastMode":true}"#);
+    let both: Value = serde_json::from_str(&settings(true, true, &["a \"b\"".into()]).unwrap()).unwrap();
+    assert_eq!(both, json!({ "fastMode": true, "permissions": { "ask": ["mcp__claude-in-chrome"] }, "skillOverrides": { "a \"b\"": "off" } }));
 }
 
 #[test]
