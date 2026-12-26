@@ -1,3 +1,4 @@
+import { shortcutOf } from "../lib/shortcuts";
 import ResizablePane from "./ResizablePane";
 import PageFind from "./PageFind";
 import { IconExternal, IconPhone, IconPick, IconPlus, IconReload } from "./Icons";
@@ -444,6 +445,7 @@ export default function BrowserPane({ onClose, onAttach, first }: { onClose: () 
   };
 
   const onKey = async (e: React.KeyboardEvent) => {
+    if ((e.key === "Tab" && (e.metaKey || e.ctrlKey)) || ["next", "previous"].includes(shortcutOf(e.nativeEvent)?.id ?? "")) return;
     if (loadingNow.current && loadingNow.current.target === shot?.target) {
       if (e.key === "Tab" || e.metaKey || e.ctrlKey) return;
       e.preventDefault();

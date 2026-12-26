@@ -125,7 +125,7 @@ const editing = IS_MAC ? /^(mod|alt)\+(shift\+)?arrow(left|right)$|^mod\+(shift\
 export function shortcutProblem(id: ShortcutId, keys: string) {
   const plain = !/^(mod|ctrl|alt)\+/.test(keys) && !/^(shift\+)?f\d+$/.test(keys);
   if (plain || /^alt\+(shift\+)?.$/.test(keys)) return `Add ${IS_MAC ? "⌘ or ⌃" : "Ctrl"} so that typing still works.`;
-  if (taken.has(keys) || editing.test(keys)) return `${keysLabel(keys)} already has a fixed use.`;
+  if (taken.has(keys) || editing.test(keys) || /^(mod\+|ctrl\+|alt\+)+enter$/.test(keys)) return `${keysLabel(keys)} already has a fixed use.`;
   if (id === "jump" && !/[1-9]$/.test(keys)) return "Press the keys you want together with a number from 1 to 9.";
   const own = (other: ShortcutId) => other === "jump" ? active.jump && /[1-9]$/.test(keys) && keys.slice(0, -1) === active.jump.slice(0, -1)
     : id === "jump" ? /[1-9]$/.test(active[other]) && active[other].slice(0, -1) === keys.slice(0, -1) : active[other] === keys;
