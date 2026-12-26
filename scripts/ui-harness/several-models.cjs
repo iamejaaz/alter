@@ -119,7 +119,7 @@ const assert = require("node:assert/strict");
       await context.close();
     }
     {
-      const { page, context, calls, message } = await start(`if (cmd === "codex_chat") await new Promise(r => setTimeout(r, 50));`);
+      const { page, context, calls, message } = await start(`if (cmd === "codex_chat") await new Promise(r => window.reply = r);`);
       await page.getByLabel("Chat sidebar").getByText("Fix the login redirect", { exact: true }).click();
       await message.fill("/handoff @nobody Fix the tests");
       await message.press("Enter");
@@ -145,7 +145,10 @@ const assert = require("node:assert/strict");
       assert.match(JSON.stringify(codex), /Fix the tests/);
       assert.doesNotMatch(JSON.stringify(codex), /@codex/);
       assert.equal((await calls("claude_code")).length + (await calls("stream_chat")).length, 0);
-      await page.getByText("Handed off to Codex, GPT-6.1 Astra: Fix the tests", { exact: false }).waitFor();
+      const handed = page.getByText("Handed off to Codex, GPT-6.1 Astra: Fix the tests", { exact: false });
+      await handed.waitFor();
+      await page.evaluate(() => window.reply());
+      await handed.waitFor({ state: "detached" });
       assert.equal(page.failed, undefined);
       await context.close();
     }
