@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { codexModels } from "../lib/api";
 import { useDialogFocus } from "../lib/dialogFocus";
-import { isClaudeCodeUrl, isCodexUrl, profileOf, PROVIDER_PRESETS, type Connection, type Conversation } from "../lib/store";
+import { codexOptions, defaultModel, modelOptions } from "../lib/handoffModel";
+import { isCodexUrl, profileOf, type Connection, type Conversation } from "../lib/store";
 import { IconClose, IconPlus } from "./Icons";
 import SelectField from "./SelectField";
 import { cancelAction } from "./SettingsRow";
@@ -50,15 +51,8 @@ export default function SeveralModels({ message, connections, labels, current, c
   const [error, setError] = useState("");
   const nextKey = useRef(0);
   const byId = (id: string) => connections.find(c => c.id === id);
-  const modelOf = (c: Connection) => c.model || (isClaudeCodeUrl(c.baseUrl) ? "claude-code" : isCodexUrl(c.baseUrl) ? "codex" : "");
-  const optionsFor = (c: Connection, chosen: string): Option[] => {
-    const preset = Object.values(PROVIDER_PRESETS).find(p => p.baseUrl.replace(/\/$/, "") === c.baseUrl.replace(/\/$/, ""))?.models ?? [];
-    const list = isClaudeCodeUrl(c.baseUrl) ? claudeModels.map(m => ({ value: m.id, label: m.label }))
-      : isCodexUrl(c.baseUrl) ? [{ value: "codex", label: "Default" }, ...(codex[codexKey(c)] ?? [])]
-      : preset.map(model => ({ value: model, label: model }));
-    const extra = [c.model, chosen].filter(model => model && !list.some(option => option.value === model));
-    return [...list, ...[...new Set(extra)].map(model => ({ value: model, label: model }))];
-  };
+  const modelOf = defaultModel;
+  const optionsFor = (c: Connection, chosen: string) => modelOptions(c, claudeModels, codex[codexKey(c)], chosen);
   const [choices, setChoices] = useState<Choice[]>(() => {
     const saved = lastPicks().filter(p => byId(p.id));
     const own = current && byId(current.id) ? [current] : [];
@@ -71,7 +65,7 @@ export default function SeveralModels({ message, connections, labels, current, c
     let live = true;
     for (const key of wanted.split(",").filter(k => k && !codex[k])) {
       void codexModels(profileOf(connections.find(c => isCodexUrl(c.baseUrl) && codexKey(c) === key)!)).then(models => {
-        if (live) setCodex(all => ({ ...all, [key]: models.filter(m => m.id).map(m => ({ value: m.id, label: m.displayName || m.id })) }));
+        if (live) setCodex(all => ({ ...all, [key]: codexOptions(models) }));
       }).catch(() => {});
     }
     return () => { live = false; };

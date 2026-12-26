@@ -2,11 +2,12 @@ import { Fragment } from "react";
 import { baseName } from "../lib/chatProject";
 import type { Mention } from "../lib/mentions";
 
-const headings = { session: "Claude Code sessions", file: "Files", chat: "Chats", project: "Projects" };
+const headings = { model: "Hand the task to", session: "Claude Code sessions", file: "Files", chat: "Chats", project: "Projects" };
 const shortFolder = (path: string) => path.replace(/^\/Users\/[^/]+/, "~");
 
 function row(m: Mention) {
   if (m.kind === "session") return { key: `s${m.peer.pid}`, name: m.peer.name || `session ${m.peer.pid}`, detail: shortFolder(m.peer.cwd) };
+  if (m.kind === "model") return { key: `m${m.model.name}`, name: m.model.name.includes(":") ? `${m.model.label} · ${m.model.detail}` : m.model.label, detail: `@${m.model.name}` };
   if (m.kind === "chat") return { key: `c${m.chat.id}`, name: m.chat.title, detail: m.chat.folder ? baseName(m.chat.folder) : "" };
   if (m.kind === "project") return { key: `p${m.project.id}`, name: m.project.name, detail: shortFolder(m.project.folder ?? "") };
   const folder = m.path.endsWith("/");

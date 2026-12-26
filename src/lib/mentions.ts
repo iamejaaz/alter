@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { transcriptOf, withoutTaskState } from "./api";
+import type { HandoffModel } from "./handoffModel";
 import type { Attachment, Conversation, Project } from "./store";
 
 export type Peer = { pid: number; routeId?: string; name: string; status: string; cwd: string };
 
 export type Mention =
   | { kind: "session"; peer: Peer }
+  | { kind: "model"; model: HandoffModel }
   | { kind: "file"; path: string }
   | { kind: "chat"; chat: Conversation }
   | { kind: "project"; project: Project };

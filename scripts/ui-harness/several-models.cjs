@@ -119,6 +119,37 @@ const assert = require("node:assert/strict");
       await context.close();
     }
     {
+      const { page, context, calls, message } = await start(`if (cmd === "codex_chat") await new Promise(r => setTimeout(r, 50));`);
+      await page.getByLabel("Chat sidebar").getByText("Fix the login redirect", { exact: true }).click();
+      await message.fill("/handoff @nobody Fix the tests");
+      await message.press("Enter");
+      await page.getByText("No model is called @nobody.", { exact: false }).waitFor();
+      assert.equal(await message.inputValue(), "/handoff @nobody Fix the tests");
+      await message.fill("/handoff @codex");
+      await message.press("Enter");
+      await message.press("Enter");
+      await page.getByText("Describe the task after @codex.").waitFor();
+      await message.fill("");
+      await message.pressSequentially("/handoff @astra");
+      const list = page.getByRole("listbox", { name: "Mentions" });
+      await list.getByRole("option", { name: /GPT-6.1 Astra/ }).waitFor();
+      if (process.env.ALTER_SHOTS) await page.screenshot({ path: `${process.env.ALTER_SHOTS}/handoff-model.png` });
+      await message.press("Enter");
+      assert.equal(await message.inputValue(), "/handoff @codex:gpt-6.1-astra ");
+      await message.pressSequentially("Fix the tests");
+      await message.press("Enter");
+      await page.waitForFunction(() => window.calls.some(c => c[0] === "codex_chat"));
+      const [codex] = await calls("codex_chat");
+      assert.equal(codex.model, "gpt-6.1-astra");
+      assert.equal(codex.cwd, "/Users/example/projects/demo");
+      assert.match(JSON.stringify(codex), /Fix the tests/);
+      assert.doesNotMatch(JSON.stringify(codex), /@codex/);
+      assert.equal((await calls("claude_code")).length + (await calls("stream_chat")).length, 0);
+      await page.getByText("Handed off to Codex, GPT-6.1 Astra: Fix the tests", { exact: false }).waitFor();
+      assert.equal(page.failed, undefined);
+      await context.close();
+    }
+    {
       const { page, context, button, calls, open } = await start(`if (cmd === "project_repos") return [];`);
       await page.getByLabel("Chat sidebar").getByText("Fix the login redirect", { exact: true }).click();
       const dialog = await open("Explain this folder");

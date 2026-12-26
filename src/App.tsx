@@ -17,6 +17,7 @@ import CompactHint from "./components/CompactHint";
 import FolderGone from "./components/FolderGone";
 import { matchCommands } from "./lib/slashMatch";
 import { baseName, chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
+import { codexOptions, findHandoff, handoffModels, handoffQuery, modelOptions, searchHandoff, type HandoffModel } from "./lib/handoffModel";
 import { agentEnvs } from "./lib/agentEnv";
 import { setChatProject, setConnectorLimits } from "./lib/connectorScope";
 import NavigationRail from "./components/NavigationRail";
@@ -1925,6 +1926,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return `No command called /${word}.${near ? ` Did you mean /${near}?` : ""} Send again to send it as a message.`;
   };
 
+  const [handoffCodex, setHandoffCodex] = useState<Record<string, { value: string; label: string }[]>>({});
   const checkingSchedule = useRef(new Set<string>());
   const send = async (opts?: {
     text?: string;
@@ -1949,13 +1951,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     chatId?: string;
     background?: boolean;
     parentId?: string;
+    agent?: HandoffModel;
     later?: boolean;
     autoFixPr?: string;
     goal?: boolean;
     seed?: Partial<Conversation>;
   }) => {
     const routine = opts?.routineId ? routines.find((r) => r.id === opts.routineId) : undefined;
-    const selected = settingsFor(opts?.targetConvId ?? opts?.parentId ?? (opts?.forceNew ? undefined : activeId ?? undefined));
+    const own = settingsFor(opts?.targetConvId ?? opts?.parentId ?? (opts?.forceNew ? undefined : activeId ?? undefined));
+    const agent = opts?.agent;
+    const selected = agent ? { ...own, activeConnectionId: agent.connection.id, baseUrl: agent.connection.baseUrl, apiKey: agent.connection.apiKey, model: agent.model,
+      effort: agent.connection.id === own.activeConnectionId ? own.effort : undefined } : own;
     const attached = opts?.reattach && convsRef.current.find(c => c.id === opts.targetConvId);
     const originalMode = attached && attached.activeRun?.mode;
     const side = !!(opts?.seed ?? convsRef.current.find(c => c.id === (opts?.targetConvId ?? (opts?.forceNew ? undefined : activeId))))?.side;
@@ -2093,8 +2099,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return setError(active ? "Describe the task after /handoff." : "Use /handoff inside a chat. It reports back there.");
     const hand = !opts?.text ? text.match(/^\/handoff(-full)?\s+([\s\S]+)$/i) : null;
     if (hand && active) {
+      const asked = hand[2].match(/^@(\S+)\s*([\s\S]*)$/);
+      const found = asked && findHandoff(handoffList(), asked[1]);
+      if (asked && Array.isArray(found)) {
+        const names = (found.length ? found : handoffList().filter(m => !m.name.includes(":"))).slice(0, 6).map(m => "@" + m.name).join(", ");
+        return setError(found.length ? `@${asked[1]} fits more than one model: ${names}.` : `No model is called @${asked[1]}. ${names ? `Try ${names}.` : "Add a connection in Settings."}`);
+      }
+      const agent = asked ? found as HandoffModel : undefined;
+      const task = (asked ? asked[2] : hand[2]).trim();
+      if (!task) return setError(`Describe the task after @${asked![1]}.`);
+      if (agent && !hasTools(agent.connection) && atts.some(a => a.kind === "file")) return setError(`${agent.label} cannot open an attached file or folder. Choose another model, or remove it.`);
       clearDraft();
-      const task = hand[2].trim();
       const transcript = hand[1]
         ? active.messages
             .filter((m) => (m.role === "user" || m.role === "assistant") && m.content && !m.peer && !m.peerPrompt && !m.sentTo && !m.hidden)
@@ -2103,7 +2118,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             .join("\n\n")
             .slice(-9000)
         : "";
-      setConvInfo(active.id, `Handed off: ${task.slice(0, 60)}. It runs in the background and reports back here.`);
+      setConvInfo(active.id, `Handed off${agent ? ` to ${agent.name.includes(":") ? `${agent.label}, ${agent.detail}` : agent.label}` : ""}: ${task.slice(0, 60)}. It runs in the background and reports back here.`);
       return send({
         text:
           `This task was handed off from the chat "${active.title}". Do it fully on your own, then end with a short summary of what you found or did.\n\nTask: ${task}` +
@@ -2114,6 +2129,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         title: `↳ ${task.slice(0, 38)}`,
         background: true,
         parentId: active.id,
+        agent,
       });
     }
 
@@ -4151,6 +4167,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       .map((id) => ({ id, label: modelLabel(id) })),
     ...(FAMILIES.includes(settings.model) ? [{ id: settings.model, label: `${settings.model[0].toUpperCase()}${settings.model.slice(1)}` }] : []),
   ];
+  const handoffList = () => handoffModels(available, labels, c => modelOptions(c, CLAUDE_MODELS, handoffCodex[String(profileOf(c))]));
+
   const claudeCodeActive = isClaudeCodeUrl(settings.baseUrl);
   const contextNow = active ? contextUse(active, settings.model, claudeCodeActive, tokenEstimate) : null;
   const contextShown = !!contextNow?.read && contextNow.pct != null;
@@ -4329,7 +4347,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { cmd: "/bridge", desc: "Start two chats with Codex leading and Claude reviewing", run: () => setInput("/bridge ") },
     { cmd: "/btw", desc: "Ask a side question while the task keeps running", run: () => setInput("/btw ") },
     ...(isLocalAgentUrl(settings.baseUrl) ? [{ cmd: "/goal", desc: "Keep working until a goal is met", run: () => setInput("/goal ") }] : []),
-    { cmd: "/handoff", desc: "Hand a task to a background chat (task only)", run: () => setInput("/handoff ") },
+    { cmd: "/handoff", desc: "Hand a task to a background chat. Add @ to pick the model", run: () => setInput("/handoff ") },
     { cmd: "/handoff-full", desc: "Hand a task to a background chat with this conversation", run: () => setInput("/handoff-full ") },
     { cmd: "/usage", desc: "See limits and reset times for this connection", run: () => setShowUsage("chat") },
     { cmd: "/compact", desc: "Summarize this chat and continue from the summary", run: () => void compactChat() },
@@ -4507,7 +4525,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         .join(" ")
         .slice(0, 280);
       const parentId = c.parentId;
-      if (convInfos[parentId]?.startsWith("Handed off:")) setConvInfo(parentId, null);
+      if (convInfos[parentId]?.startsWith("Handed off")) setConvInfo(parentId, null);
       updateConversation(c.id, (x) => ({ ...x, handoffDone: true }));
       const card: Message = { role: "tool", content: "", handoff: { id: c.id, title: c.title, summary, failed: !!failure } };
       updateConversation(parentId, (p) => ({
@@ -4625,10 +4643,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ? matchCommands(slashCommands.filter(c => (!slashStart && caret === input.length) || c.skill), slash, !slashStart || input[slashStart - 1] === "\n")
     : [];
   const mention = !pickerDismissed && !recalled ? mentionAt(input, caret) : undefined;
+  const handing = mention && active ? handoffQuery(input, caret) : undefined;
   const mentions: Mention[] = [
+    ...(handing === undefined ? [] : searchHandoff(handoffList(), handing).map((model): Mention => ({ kind: "model", model }))),
     ...peerMatches.map((peer): Mention => ({ kind: "session", peer })),
     ...useMentions(mention?.query, cwd, conversations, projects, activeId),
   ];
+  const wantedCodex = !/^\/handoff(-full)?\s+@/i.test(input) ? "" : [...new Set(available.filter(c => isCodexUrl(c.baseUrl)).map(c => String(profileOf(c))))].join();
+  useEffect(() => {
+    for (const key of wantedCodex.split(",").filter(k => k && !handoffCodex[k])) {
+      const profile = profileOf(available.find(c => isCodexUrl(c.baseUrl) && String(profileOf(c)) === key)!);
+      void codexModels(profile).then(models => setHandoffCodex(all => ({ ...all, [key]: codexOptions(models) }))).catch(() => {});
+    }
+  }, [wantedCodex]);
   const showMentions = mentions.length > 0 || (showPeers && !!mention);
   const mentionPick = mentions.length ? mentionIdx % mentions.length : 0;
   const pickMention = (m: Mention) => {
@@ -4638,7 +4665,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const shared = m.kind === "chat" ? chatAttachment(m.chat) : undefined;
     if (m.kind === "chat" && !shared) return setInfo("That chat has no text to share yet.");
     if (shared) setAttachments(prev => [...prev.filter(a => a.id !== shared.id), shared]);
-    const text = m.kind === "file" ? quoted(m.path) : m.kind === "project" ? quoted(m.project.folder!) : `"${shared!.name}"`;
+    const text = m.kind === "model" ? "@" + m.model.name : m.kind === "file" ? quoted(m.path) : m.kind === "project" ? quoted(m.project.folder!) : `"${shared!.name}"`;
     const after = input.slice(caret);
     const start = input.slice(0, mention.start) + text + " ";
     setInput(start + after.replace(/^ /, ""));

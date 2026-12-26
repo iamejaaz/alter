@@ -148,3 +148,24 @@ test("a slash command is found by any part of its name, closest first", () => {
   assert.deepEqual(find("/su", false), ["/support-ticket", "/frappe-support-diagnosis"]);
   assert.equal(find("/").length, 6);
 });
+
+test("a handoff name finds one model, and an unclear one finds none or several", () => {
+  const { handoffModels, findHandoff, handoffQuery } = load("handoffModel", { require: () => bridgeStore });
+  const connections = [
+    { id: "a", name: "Claude Code", baseUrl: "claude-code://local", model: "claude-code" },
+    { id: "b", name: "Codex", baseUrl: "codex://local", model: "codex" },
+    { id: "c", name: "My API", baseUrl: "https://api.example.com/v1", model: "sample/large" },
+    { id: "d", name: "my-api", baseUrl: "https://api.example.com/v2", model: "small" },
+  ];
+  const options = { a: [["claude-code", "Default"], ["claude-opus-5-5", "Opus 5.5"]], b: [["codex", "Default"], ["gpt-sample", "Sample"]], c: [["sample/large", "Large"]], d: [["small", "small"]] };
+  const models = handoffModels(connections, new Map(connections.map(c => [c.id, c.name])), c => options[c.id].map(([value, label]) => ({ value, label })));
+  assert.equal(new Set(models.map(m => m.name)).size, models.length);
+  for (const m of models) assert.equal(findHandoff(models, m.name), m);
+  assert.equal(findHandoff(models, "codex").model, "codex");
+  assert.equal(findHandoff(models, "opus").model, "claude-opus-5-5");
+  assert.deepEqual([findHandoff(models, "my-api").connection.id, findHandoff(models, "my-api-2").connection.id], ["c", "d"]);
+  assert.equal(findHandoff(models, "c").length, 2);
+  assert.equal(findHandoff(models, "src/app.ts").length, 0);
+  assert.equal(handoffQuery("/handoff @co", 12), "co");
+  assert.equal(handoffQuery("/handoff fix @co", 16), undefined);
+});
