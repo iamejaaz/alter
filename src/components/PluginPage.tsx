@@ -11,6 +11,8 @@ import Switch from "./Switch";
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+const turns = new Map<string, number>();
+const saving = new Map<string, Promise<void>>();
 const shown = new Set<(place: string) => void>();
 
 interface FieldProps {
@@ -30,12 +32,18 @@ function SecretField({ id: place, field, value, unreadable, save }: FieldProps) 
     const next = text.current.trim();
     if (!next) return;
     text.current = "";
+    const turn = (turns.get(place) ?? 0) + 1;
+    turns.set(place, turn);
+    const done = (saving.get(place) ?? Promise.resolve()).then(() => save(next, inSettings));
+    saving.set(place, done.catch(() => {}));
     try {
-      await save(next, inSettings);
+      await done;
+      if (turns.get(place) !== turn) return;
       unsaved.delete(place);
       if (!text.current) setTyped("");
       setError("");
     } catch (e) {
+      if (turns.get(place) !== turn) return;
       text.current ||= next;
       unsaved.set(place, { text: text.current, error: reason(e) });
       setError(reason(e));
