@@ -12,7 +12,11 @@ new Function("exports", "require", ts.transpileModule(readFileSync(new URL("../s
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
 }).outputText)(scope, () => ({ connectorKey: name => name.toLowerCase() }));
 const runApi = new Function("exports", "require", "requestAnimationFrame", outputText);
-const loadApi = (api, require, frame) => runApi(api, id => id === "./connectorScope" ? scope : require(id), frame);
+const activity = {};
+new Function("exports", ts.transpileModule(readFileSync(new URL("../src/lib/activity.ts", import.meta.url), "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
+}).outputText)(activity);
+const loadApi = (api, require, frame) => runApi(api, id => id === "./connectorScope" ? scope : id === "./activity" ? activity : require(id), frame);
 const tools = {};
 const toolSource = readFileSync(new URL("../src/lib/tools.ts", import.meta.url), "utf8");
 const loadTools = new Function("exports", "require", ts.transpileModule(toolSource, {
@@ -214,6 +218,12 @@ check("claude", "partial tool input updates status without creating extra steps"
     event("content_block_delta", { delta: { type: "input_json_delta", partial_json } })),
   event("content_block_stop"), claude, result,
 ], "Hello", { phases: ["Thinking", "Preparing command", "Preparing command"], steps: ["Bash: node bench.cjs"] });
+
+test("the live status takes the last finished sentence of a thought", () => {
+  assert.equal(activity.thinkingNow("I'm comparing"), "");
+  assert.equal(activity.thinkingNow("I'm reading asset.js against the main branch. More"), "I'm reading asset.js against the main branch");
+  assert.equal(activity.thinkingNow("The first thought is done.\n\n**Checking replies**\n\nThe earlier replies"), "The first thought is done");
+});
 
 check("claude", "background commands are not extra agents", [
   { type: "system", subtype: "task_started", task_id: "b", task_type: "local_bash", description: "cd /tmp/project/perf && node\nbench.mjs" },
