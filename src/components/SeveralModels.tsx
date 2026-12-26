@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { codexModels } from "../lib/api";
 import { useDialogFocus } from "../lib/dialogFocus";
-import { isClaudeCodeUrl, isCodexUrl, PROVIDER_PRESETS, type Connection, type Conversation } from "../lib/store";
+import { isClaudeCodeUrl, isCodexUrl, profileOf, PROVIDER_PRESETS, type Connection, type Conversation } from "../lib/store";
 import { IconClose, IconPlus } from "./Icons";
 import SelectField from "./SelectField";
 import { cancelAction } from "./SettingsRow";
@@ -17,7 +17,7 @@ const storageKey = "alter.severalModels";
 const most = 4;
 export const canEditFiles = (mode: Conversation["mode"]) => ["auto", "edits", "ask"].includes(mode ?? "auto");
 export const hasTools = (c: Pick<Connection, "baseUrl">) => !/generativelanguage\.googleapis\.com/i.test(c.baseUrl);
-const codexKey = (c: Connection) => c.alterProfile ? "own" : "shared";
+const codexKey = (c: Connection) => String(profileOf(c));
 const lastPicks = (): { id: string; model: string }[] => {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
@@ -70,7 +70,7 @@ export default function SeveralModels({ message, connections, labels, current, c
   useEffect(() => {
     let live = true;
     for (const key of wanted.split(",").filter(k => k && !codex[k])) {
-      void codexModels(key === "own").then(models => {
+      void codexModels(profileOf(connections.find(c => isCodexUrl(c.baseUrl) && codexKey(c) === key)!)).then(models => {
         if (live) setCodex(all => ({ ...all, [key]: models.filter(m => m.id).map(m => ({ value: m.id, label: m.displayName || m.id })) }));
       }).catch(() => {});
     }
@@ -112,7 +112,7 @@ export default function SeveralModels({ message, connections, labels, current, c
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60" onClick={close}>
       <form ref={box} role="dialog" aria-modal="true" aria-label="Send to several models" onClick={event => event.stopPropagation()}
         onSubmit={event => { event.preventDefault(); void start(); }}
-        className="flex max-h-[85vh] w-[480px] max-w-[92vw] flex-col rounded-2xl border border-[var(--bd)] bg-[var(--modal)] shadow-2xl animate-fade-up">
+        className="flex max-h-[85vh] w-[540px] max-w-[92vw] flex-col rounded-2xl border border-[var(--bd)] bg-[var(--modal)] shadow-2xl animate-fade-up">
         <div className="min-h-0 space-y-4 overflow-y-auto p-5">
           <div>
             <h2 className="text-sm font-semibold text-[var(--txt)]">Send to several models</h2>
@@ -123,7 +123,7 @@ export default function SeveralModels({ message, connections, labels, current, c
             {choices.map((choice, at) => {
               const connection = byId(choice.id)!;
               return (
-                <div key={choice.key} role="group" aria-label={`Model ${at + 1}`} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_1.75rem] items-center gap-2">
+                <div key={choice.key} role="group" aria-label={`Model ${at + 1}`} className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_1.75rem] items-center gap-2">
                   <SelectField title={`Connection ${at + 1}`} value={choice.id} options={connections.map(c => ({ value: c.id, label: labels.get(c.id) ?? c.name }))}
                     onChange={id => change(choice.key, { id, model: modelOf(byId(id)!) })} />
                   <SelectField title={`Model ${at + 1}`} value={choice.model} options={optionsFor(connection, choice.model)} onChange={model => change(choice.key, { model })} />
