@@ -222,6 +222,9 @@ check("claude", "partial tool input updates status without creating extra steps"
 test("the live status takes the last finished sentence of a thought", () => {
   assert.equal(activity.thinkingNow("I'm comparing"), "");
   assert.equal(activity.thinkingNow("I'm reading asset.js against the main branch. More"), "I'm reading asset.js against the main branch");
+  assert.equal(activity.thinkingNow("I'm reading api.ts first. The callback looks fine. Now I'm"), "The callback looks fine");
+  const long = "The first part is settled now. ".repeat(80) + "The last part is done. ";
+  for (const more of ["", "a", "a longer", "a longer unfinished thought"]) assert.equal(activity.thinkingNow(long + more), "The last part is done");
   assert.equal(activity.thinkingNow("The first thought is done.\n\n**Checking replies**\n\nThe earlier replies"), "The first thought is done");
 });
 

@@ -41,11 +41,8 @@ export function liveLabel(line: string, note?: string) {
 }
 
 export function thinkingNow(text: string) {
-  for (const part of text.slice(-2000).replace(/\*\*/g, "").split(/\n+/).reverse()) {
-    const sentence = part.trim().match(/^.{12,}?[.!?](?=\s|$)/)?.[0];
-    if (sentence) return sentence.replace(/[.!?]$/, "");
-  }
-  return "";
+  const recent = text.length > 2000 ? text.slice(-2000).replace(/^[^\n]*?(?:[.!?]\s|\n)/, "") : text;
+  return recent.replace(/\*\*/g, "").match(/[^\n]{11,}?[.!?](?=\s)/g)?.pop()?.trim().slice(0, -1) ?? "";
 }
 
 export function stepSummary(lines: string[]) {
