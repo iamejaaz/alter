@@ -51,8 +51,6 @@ const queue = askQueue({
 const CONTINUE_REVIEW =
   "You were stopped part-way through this review because the user sent a message. First answer that message in a sentence or two, above the result. Then carry on with the review from where you stopped, without redoing the steps you already ran, and finish with the full output.";
 
-let botLogin = "";
-
 const REVIEW_STORE = "alter_reviews";
 async function savedReview(key) {
   try {
@@ -194,67 +192,25 @@ async function autoRecord(key, runId) {
   }
 }
 
-function markSent() {
-  const d = parseDraft(extractDraft(session.review));
-  const { replies, resolve } = threadsOf(session.review);
-  session.sent ||= new Map();
-  [serializeDraft(d), ...replies, ...resolve].map(threadKey).forEach((k) => k && session.sent.set(k, "bot"));
-}
-
-const sentNote = (sent) => (sent ? ` Sent to ${sent.by} ${ago(sent.at)}.` : "");
-
-chrome.storage.onChanged.addListener(async (c) => {
-  if (!c.auto_reviews || !session || !session.review || !session.autoRunId || session.autoSent) return;
-  const s = session;
-  const { sent } = await autoRecord(prKey(s.parts), s.autoRunId);
-  if (!sent || session !== s || s.autoSent) return;
-  s.autoSent = sent;
-  markSent();
-  const note = appendBlock("assistant");
-  note.textContent = sentNote(sent).trim();
-  if (s.syncPreview) s.syncPreview();
-  await keepReview();
-});
-
 function keepReview(s = session) {
-  const { parts, head, review, connectionId, model, autoSent, draft, replies, resolve, sent } = s;
+  const { parts, head, review, connectionId, model, draft, sent } = s;
   s.doneAt ||= new Date().toISOString();
-  const posted = sent && sent.size ? { draft, replies, resolve, sent: [...sent] } : null;
-  return saveReview(prKey(parts), { at: s.doneAt, head, review, connectionId, model, sent: autoSent, posted });
+  const posted = sent && sent.size ? { draft, sent: [...sent] } : null;
+  return saveReview(prKey(parts), { at: s.doneAt, head, review, connectionId, model, posted });
 }
 
 function restorePosted(saved) {
   if (saved && saved.posted) Object.assign(session, saved.posted, { sent: new Map(saved.posted.sent) });
-  if (session.review && session.autoSent) markSent();
-}
-
-function loadThreads(s = session) {
-  const { replies, resolve } = threadsOf(s.review);
-  if (s.loadingThreads || !(replies.length || resolve.length)) return;
-  s.loadingThreads = send({ type: "pr-threads", repo: `${s.parts.owner}/${s.parts.repo}`, num: s.parts.num }).then((r) => {
-    if (!r || !r.ok || !Array.isArray(r.data)) return (s.loadingThreads = null);
-    s.threads = r.data;
-    if (session === s && s.showThreads) s.showThreads();
-  });
 }
 
 async function reviewDone(raw) {
-  Object.assign(session, { review: raw, draft: null, replies: null, resolve: null, sent: null, threads: null, loadingThreads: null });
-  loadThreads();
-  if (raw && session.autoRunId && !session.autoSent) {
-    const s = session;
-    const { sent } = await autoRecord(prKey(s.parts), s.autoRunId);
-    if (session !== s) return;
-    s.autoSent = sent;
-  }
-  if (raw && session.autoSent) markSent();
+  Object.assign(session, { review: raw, draft: null, sent: null });
   if (raw) await keepReview();
   renderFooter();
-  loadBot();
 }
 
 async function continueReview(q) {
-  session.autoRunId = session.autoSent = session.doneAt = null;
+  session.doneAt = null;
   session.resumeReview = false;
   const p = session.parts;
   const block = appendBlock("assistant");
@@ -275,13 +231,12 @@ async function continueReview(q) {
 
 async function showSaved(parts, saved) {
   openPanel();
-  session = { parts, author: prAuthor(), head: saved.head, connectionId: saved.connectionId, model: saved.model, review: saved.review, draft: null, transcript: [], autoSent: saved.sent, doneAt: saved.at };
+  session = { parts, author: prAuthor(), head: saved.head, connectionId: saved.connectionId, model: saved.model, review: saved.review, draft: null, transcript: [], doneAt: saved.at };
   restorePosted(saved);
-  loadThreads();
   clearBody();
   const note = document.createElement("div");
   note.className = "alter-step alter-step-say";
-  note.innerHTML = `Reviewed ${escapeHtml(ago(saved.at) + "." + sentNote(saved.sent))} <button class="alter-link">Run again</button>`;
+  note.innerHTML = `Reviewed ${escapeHtml(ago(saved.at) + ".")} <button class="alter-link">Run again</button>`;
   onAction(note.querySelector("button"), "click", () => run(true));
   document.querySelector("#alter-panel-body").appendChild(note);
   const ans = appendBlock("assistant");
@@ -289,7 +244,7 @@ async function showSaved(parts, saved) {
   renderFooter();
   const state = await send({ type: "pr-reviewed", repo: `${parts.owner}/${parts.repo}`, num: parts.num });
   const now = state && state.ok && state.data ? state.data.head : "";
-  if (now && saved.head && now !== saved.head && note.isConnected) note.firstChild.textContent = `Reviewed ${ago(saved.at)}, and the PR has new commits since.${sentNote(saved.sent)} `;
+  if (now && saved.head && now !== saved.head && note.isConnected) note.firstChild.textContent = `Reviewed ${ago(saved.at)}, and the PR has new commits since. `;
 }
 
 const RUN_INTENT = /\b(verify|reproduce|repro|bench|console|run (?:it|this|that|the tests?|tests)|try it|execute)\b/i;
@@ -881,14 +836,13 @@ async function reconnectIfActive(asked) {
   if (isIssue) document.querySelector("#alter-panel-title").textContent = "Alter — Fix issue";
   clearBody();
   const auto = isReview ? await autoRecord(key, rec.runId) : {};
-  Object.assign(session, { autoRunId: rec.auto && rec.runId, autoSent: auto.sent || (saved && saved.sent), doneAt: auto.doneAt || (saved && saved.at) });
+  Object.assign(session, { doneAt: auto.doneAt || (saved && saved.at) });
   restorePosted(saved);
-  loadThreads();
   if (rec.question) appendBlock("user").textContent = rec.question;
   const note = document.createElement("div");
   note.className = "alter-step alter-step-say";
   note.textContent = r.data.done
-    ? `${isReview ? "Review" : "This run"} finished${auto.doneAt ? " " + ago(auto.doneAt) : ""}.${sentNote(auto.sent)}`
+    ? `${isReview ? "Review" : "This run"} finished${auto.doneAt ? " " + ago(auto.doneAt) : ""}.`
     : `Reconnected to a ${isReview ? "review" : "run"} in progress…`;
   document.querySelector("#alter-panel-body").appendChild(note);
   renderFooter();
@@ -930,15 +884,6 @@ function showStop(on) {
   if (x) x.title = on ? "Stop and close" : "Close";
 }
 
-// The button answers the first question a reviewer has: has this PR been
-// reviewed already, and when. Asked once per PR page, and again after a run.
-async function loadBot() {
-  const parts = prParts();
-  if (!parts) return;
-  const r = await send({ type: "pr-reviewed", repo: `${parts.owner}/${parts.repo}`, num: parts.num });
-  if (r && r.ok && r.data) botLogin = r.data.bot || "";
-}
-
 let reviewOff = false;
 let fixOff = false;
 function checkPlugin() {
@@ -962,7 +907,6 @@ function ensureButton() {
   onAction(b, "click", () => (isIssue ? runIssueFix() : run()));
   wrap.appendChild(b);
   document.body.appendChild(wrap);
-  loadBot();
 }
 
 async function runIssueFix() {
@@ -1201,23 +1145,10 @@ function fit(ta) {
   ta.style.height = ta.scrollHeight + "px";
 }
 
-function threadsOf(review) {
-  const j = reviewJson(review);
-  return {
-    replies: (j && Array.isArray(j.replies) ? j.replies : []).filter((x) => x && typeof x.in_reply_to === "number" && (x.body || "").trim()).map((x) => ({ in_reply_to: x.in_reply_to, body: x.body })),
-    resolve: window.ALTER.resolveIds(j),
-  };
-}
-
 function renderPostPreview(text, suggested) {
   const foot = document.querySelector("#alter-panel-foot");
   const ev = suggested || (session && extractEvent(session.review)) || "comment";
   const d = parseDraft(text);
-  if (botLogin && session && !session.replies) {
-    Object.assign(session, threadsOf(session.review));
-  }
-  d.replies = (session && session.replies) || [];
-  d.resolve = (session && session.resolve) || [];
   const sent = (session.sent ||= new Map());
   foot.innerHTML = `
     <div id="alter-cards"></div>
@@ -1227,7 +1158,6 @@ function renderPostPreview(text, suggested) {
       <button data-ev="comment" class="${ev === "comment" ? "alter-primary" : ""}">Comment</button>
     </div>
     <div id="alter-foot-btns2">
-      ${botLogin ? `<button id="alter-post-bot">Post as ${escapeHtml(botLogin)}</button>` : ""}
       <button id="alter-back" class="alter-ghost">Back</button>
     </div>
     <div id="alter-foot-note"></div>`;
@@ -1250,14 +1180,6 @@ function renderPostPreview(text, suggested) {
       btn(key).disabled = !!sentBy || (key === "comment" && empty);
       btn(key).textContent = sentBy === key ? "Posted" : label;
     }
-    const unsent = unsentThreads(d, sent);
-    const threads = unsent.replies.length + unsent.resolve.length;
-    const bot = foot.querySelector("#alter-post-bot");
-    if (bot) {
-      bot.disabled = !threads && (!!sentBy || (empty && sent.size > 0));
-      const byBot = sentBy === "bot" || [...d.replies, ...d.resolve].some((x) => sent.has(threadKey(x)));
-      bot.textContent = bot.disabled && byBot ? `Sent to ${botLogin}` : `Post as ${botLogin}`;
-    }
     btn("approve").classList.toggle("alter-primary", !asks && !empty && !sentBy);
     btn("request_changes").classList.toggle("alter-primary", asks && !sentBy);
     btn("comment").classList.remove("alter-primary");
@@ -1265,35 +1187,10 @@ function renderPostPreview(text, suggested) {
     const dest = `${session.parts.owner}/${session.parts.repo}#${session.parts.num}`;
     const n = d.comments.length;
     noteEl.textContent = sentBy
-      ? `${sentBy === "bot" ? `Sent to ${botLogin}` : `Posted to ${dest}`}. ${threads ? `Post as ${botLogin} sends only the thread replies and resolves.` : "Edit the text to post again."}`
-      : empty && threads
-      ? `Nothing to post as you. Post as ${botLogin} sends the thread replies and resolves shown above to ${dest}.`
+      ? `Posted to ${dest}. Edit the text to post again.`
       : empty
       ? "Nothing to post yet. Write the review body above, or ask for a draft comment."
       : `Goes to ${dest} as a public review${n ? ` with ${n} inline comment${n > 1 ? "s" : ""}` : ""}. The text above is exactly what posts.`;
-  };
-  const threadOf = (id) => (session.threads || []).find((x) => x.id === id || x.comment === id);
-  const threadHead = (verb, id) => {
-    const t = threadOf(id);
-    const comment = t ? t.comment : typeof id === "number" ? id : null;
-    const at = t && t.path ? `${t.path.split("/").pop()}${t.line ? ":" + t.line : ""}` : `thread ${String(id).slice(-8)}`;
-    const text = escapeHtml(`${verb}: ${at}`);
-    const { owner, repo, num } = session.parts;
-    return comment
-      ? `<a class="alter-card-anchor" href="/${owner}/${repo}/pull/${num}#discussion_r${Number(comment)}" target="_blank" title="${escapeHtml((t && t.path) || "")}">${text}</a>`
-      : `<span class="alter-card-anchor">${text}</span>`;
-  };
-  const threadQuote = (id) => {
-    const text = escapeHtml((threadOf(id) || {}).text || "");
-    return text || !session.threads ? `<div class="alter-card-quote" title="${text}">${text || "&nbsp;"}</div>` : "";
-  };
-  session.showThreads = () => {
-    cards.querySelectorAll("[data-thread]").forEach((el) => {
-      const id = el.dataset.verb === "Reply" ? Number(el.dataset.thread) : el.dataset.thread;
-      el.querySelector(".alter-card-anchor").outerHTML = threadHead(el.dataset.verb, id);
-      const quote = el.querySelector(".alter-card-quote");
-      if (quote) quote.title = quote.textContent = (threadOf(id) || {}).text || "\u00a0";
-    });
   };
   const draw = () => {
     cards.innerHTML = "";
@@ -1338,40 +1235,9 @@ function renderPostPreview(text, suggested) {
       });
       cards.appendChild(bodyCard);
     }
-    d.replies.forEach((r, i) => {
-      const card = document.createElement("div");
-      card.className = "alter-card";
-      Object.assign(card.dataset, { verb: "Reply", thread: r.in_reply_to });
-      card.innerHTML = `<div class="alter-card-head">${threadHead("Reply", r.in_reply_to)}<span class="alter-card-hint">only with Post as ${escapeHtml(botLogin)}</span><button class="alter-card-x" title="Drop this reply">×</button></div>${threadQuote(r.in_reply_to)}<textarea class="alter-post-text" rows="1"></textarea>`;
-      const ta = card.querySelector("textarea");
-      ta.value = r.body || "";
-      ta.addEventListener("input", () => {
-        r.body = ta.value;
-        fit(ta);
-        syncEvents();
-      });
-      onAction(card.querySelector(".alter-card-x"), "click", () => {
-        d.replies.splice(i, 1);
-        draw();
-      });
-      cards.appendChild(card);
-    });
-    d.resolve.forEach((id, i) => {
-      const card = document.createElement("div");
-      card.className = "alter-card";
-      Object.assign(card.dataset, { verb: "Resolve", thread: id });
-      card.innerHTML = `<div class="alter-card-head">${threadHead("Resolve", id)}<span class="alter-card-hint">only with Post as ${escapeHtml(botLogin)}</span><button class="alter-card-x" title="Keep this thread open">×</button></div>${threadQuote(id)}`;
-      onAction(card.querySelector(".alter-card-x"), "click", () => {
-        d.resolve.splice(i, 1);
-        draw();
-      });
-      cards.appendChild(card);
-    });
     cards.querySelectorAll("textarea").forEach(fit);
     syncEvents();
   };
-  session.syncPreview = syncEvents;
-  loadThreads();
   const s = session;
   const onSent = (by) => (keys) => {
     keys.forEach((k) => sent.set(k, by));
@@ -1383,44 +1249,6 @@ function renderPostPreview(text, suggested) {
   foot.querySelectorAll("#alter-foot-btns button[data-ev]").forEach((b) =>
     onAction(b, "click", () => postToGh(b.dataset.ev, current(), b, onSent(b.dataset.ev)))
   );
-  const bot = foot.querySelector("#alter-post-bot");
-  if (bot) onAction(bot, "click", () => postAsBot(current(), bot, d, onSent("bot")));
-}
-
-// Same text, posted by the bot: the bridge dispatches the repo's post-review
-// workflow, which posts a COMMENT review under the bot account. Never as you.
-const threadKey = (x) => (typeof x === "string" ? x : JSON.stringify([x.in_reply_to, x.body]));
-const unsentThreads = (d, sent) => ({
-  replies: d.replies.filter((x) => (x.body || "").trim() && !sent.has(threadKey(x))),
-  resolve: d.resolve.filter((x) => !sent.has(x)),
-});
-
-async function postAsBot(text, btn, shown, onSent) {
-  if (!session || !botLogin) return;
-  const note = document.querySelector("#alter-foot-note");
-  const { sent } = session;
-  const { body, comments } = parseDraft(sent.has(text) ? "" : text);
-  const { replies, resolve } = unsentThreads(shown, sent);
-  const keys = [text, ...replies, ...resolve].map(threadKey);
-  const asks = comments.length > 0 || (!!body && !/^no changes requested\.?/i.test(body));
-  if (!body && !comments.length && !replies.length && !resolve.length) {
-    if (note) note.innerHTML = `<span class="alter-err">Nothing to post — the comment is empty.</span>`;
-    return;
-  }
-  const label = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = "Dispatching…";
-  const r = await send({
-    type: "gh-bot",
-    repo: `${session.parts.owner}/${session.parts.repo}`,
-    num: session.parts.num,
-    review: { event: asks ? window.ALTER.botEvent(reviewJson(session.review || "")) : "COMMENT", body, comments: comments.map((c) => ({ path: c.path, line: c.line, side: "RIGHT", body: c.body })), replies, resolve },
-    head: session.head,
-  });
-  btn.disabled = false;
-  btn.textContent = label;
-  if (r && r.ok) onSent(keys.filter((k) => k && !sent.has(k)));
-  showPostResult(r, `✓ Dispatched. The bot posts within a minute.${r && r.note ? " " + escapeHtml(r.note) : ""}`);
 }
 
 // GitHub is an SPA: the URL changes without reloading. If the PR under an open

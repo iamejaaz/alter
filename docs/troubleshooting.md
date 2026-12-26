@@ -120,7 +120,6 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | No Review with Alter button on a PR | The page is not `github.com/<owner>/<repo>/pull/<n>`, or the extension is not loaded | Reload the extension, refresh the page |
 | No Summarize and Diagnose buttons on a ticket | The site is not `support.frappe.io` and no helpdesk site is set, or the URL is not `/helpdesk/tickets/<id>` | Set the helpdesk site in the extension settings and grant the site permission |
 | Panel cannot be moved or resized | Extension older than the grab zone fix | Reload the extension, refresh the page. Drag by the header, resize at any edge or corner, double click the header to reset |
-| `Bot` posting option missing | No bot account in Alter settings, or the repo has no `post-review.yml` workflow | Set Review bot in Alter, Settings, Browser extension, and add the workflow to the repo |
 
 ## Browser agents
 

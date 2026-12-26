@@ -34,10 +34,9 @@ function setChoices(button, options, preferred, save) {
 }
 
 async function loadConnections() {
-  const stored = await chrome.storage.local.get(["token", "models", "claudeModel", "helpdeskSite", "grammarEverywhere", "autoReview", "autoReviewPost"]);
+  const stored = await chrome.storage.local.get(["token", "models", "claudeModel", "helpdeskSite", "grammarEverywhere", "autoReview"]);
   $("token").value = stored.token || "";
   $("auto-review").checked = !!stored.autoReview;
-  $("auto-review-post").checked = stored.autoReviewPost !== false;
   $("helpdesk-site").value = stored.helpdeskSite || "";
   $("grammar-everywhere").checked = stored.grammarEverywhere !== false;
   const alias = { fable: "claude-fable-5-1", opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-4-5-20251001" };
@@ -89,9 +88,6 @@ $("save").addEventListener("click", async () => {
 
 loadConnections();
 
-$("auto-review-post").addEventListener("change", async () => {
-  await chrome.storage.local.set({ autoReviewPost: $("auto-review-post").checked });
-});
 $("auto-review").addEventListener("change", async () => {
   await chrome.storage.local.set({ autoReview: $("auto-review").checked, autoReviewSince: Date.now() - 3600 * 1000 });
 });

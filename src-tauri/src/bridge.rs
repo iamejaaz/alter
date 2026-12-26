@@ -440,40 +440,6 @@ fn pr_push_allowed_tools() -> String {
 
 // Where browser-triggered agents run: Alter → Settings → Agent working folder
 // (exported as ALTER_AGENT_WORKDIR), else the home directory.
-// Who posts the reviews, and where to look for replies. Both are settings, not
-// constants: another user runs a different bot account on different repos, and
-// an empty bot means this install only ever posts as the signed-in user.
-fn pr_bot() -> String {
-    std::env::var("ALTER_PR_BOT").unwrap_or_default().trim().to_string()
-}
-
-fn repo_bot(repo: &str) -> String {
-    static READY: std::sync::OnceLock<Mutex<std::collections::HashMap<String, bool>>> = std::sync::OnceLock::new();
-    let bot = pr_bot();
-    if bot.is_empty() {
-        return bot;
-    }
-    let cache = READY.get_or_init(Default::default);
-    let known = cache.lock().unwrap_or_else(|e| e.into_inner()).get(repo).copied();
-    let ready = known.unwrap_or_else(|| {
-        let ok = crate::run_within(std::process::Command::new("gh").args(["api", &format!("repos/{repo}/actions/workflows/post-review.yml"), "--jq", ".state"]), CLI_SECS)
-            .map(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "active")
-            .unwrap_or(false);
-        cache.lock().unwrap_or_else(|e| e.into_inner()).insert(repo.to_string(), ok);
-        ok
-    });
-    if ready { bot } else { String::new() }
-}
-
-fn followup_repos() -> Vec<String> {
-    std::env::var("ALTER_PR_REPOS")
-        .unwrap_or_default()
-        .split(',')
-        .map(|r| r.trim().to_string())
-        .filter(|r| r.contains('/'))
-        .collect()
-}
-
 fn agent_workdir() -> String {
     std::env::var("ALTER_AGENT_WORKDIR")
         .ok()
@@ -544,37 +510,6 @@ fn stale_review() -> (u16, String) {
         })
         .to_string(),
     )
-}
-
-fn diff_lines(repo: &str, num: &str) -> Option<std::collections::HashMap<String, std::collections::HashSet<u64>>> {
-    let o = crate::run_within(std::process::Command::new("gh").args(["pr", "diff", num, "-R", repo]), CLI_SECS).ok()?;
-    if !o.status.success() {
-        return None;
-    }
-    let mut map: std::collections::HashMap<String, std::collections::HashSet<u64>> = Default::default();
-    let mut path: Option<String> = None;
-    let mut n = 0u64;
-    for l in String::from_utf8_lossy(&o.stdout).lines() {
-        if l.starts_with("diff --git") {
-            path = None;
-        } else if let Some(p) = l.strip_prefix("+++ ") {
-            path = p.strip_prefix("b/").map(str::to_string);
-        } else if l.starts_with("--- ") && path.is_none() {
-        } else if let Some(rest) = l.strip_prefix("@@ ") {
-            n = rest
-                .split_whitespace()
-                .find_map(|t| t.strip_prefix('+'))
-                .and_then(|t| t.split(',').next())
-                .and_then(|t| t.parse().ok())
-                .unwrap_or(0);
-        } else if let Some(p) = &path {
-            if l.starts_with('+') || l.starts_with(' ') {
-                map.entry(p.clone()).or_default().insert(n);
-                n += 1;
-            }
-        }
-    }
-    Some(map)
 }
 
 pub fn base64_decode(input: &str) -> Option<Vec<u8>> {
@@ -1235,8 +1170,6 @@ pub fn bridge_set_repro_root(
     #[allow(non_snake_case)] frappeApiKey: String,
     #[allow(non_snake_case)] frappeApiSecret: String,
     #[allow(non_snake_case)] agentWorkdir: String,
-    #[allow(non_snake_case)] prBot: String,
-    #[allow(non_snake_case)] prRepos: String,
 ) {
     // Set every repro var on the whole process env so in-process spawns (Alter
     // chat's claude_code, the bridge's agents) inherit them for free. The
@@ -1275,8 +1208,6 @@ pub fn bridge_set_repro_root(
     set("FRAPPE_SITE", &frappeSite);
     set("FRAPPE_API_KEY", &frappeApiKey);
     set("FRAPPE_API_SECRET", &frappeApiSecret);
-    set("ALTER_PR_BOT", prBot.trim());
-    set("ALTER_PR_REPOS", prRepos.trim());
     if agentWorkdir.trim().is_empty() {
         std::env::remove_var("ALTER_AGENT_WORKDIR");
     } else {
@@ -1729,10 +1660,6 @@ fn serve(mut req: tiny_http::Request, app: AppHandle) {
     let _ = req.respond(out);
 }
 
-fn trusted_association(association: &str) -> bool {
-    matches!(association, "OWNER" | "MEMBER" | "COLLABORATOR")
-}
-
 fn hmac_hex(key: &str, parts: &[&str]) -> String {
     use sha2::{Digest, Sha256};
     let mut block = [0u8; 64];
@@ -1986,7 +1913,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             let configured = has_root || !versions.is_empty();
             let skills = std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".claude/skills")).unwrap_or_default();
             (200, serde_json::json!({
-                "configured": configured, "versions": versions, "bot": pr_bot(),
+                "configured": configured, "versions": versions,
                 "support": skill_dir().is_some_and(|d| d.join("prompts.json").is_file()),
                 "review": skills.join("frappe-pr-review/SKILL.md").is_file(),
             }).to_string())
@@ -2194,101 +2121,6 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Err(e) => (500, serde_json::json!({ "error": format!("can't run gh: {e}") }).to_string()),
             }
         }
-        (tiny_http::Method::Get, "/bot-replies") => {
-            // Threads on open PRs the review bot reviewed, where the last word is a
-            // human's, not the bot's or mine: each is a reply the bot still owes.
-            // The search spans every repo the bot reviewed unless Settings names some.
-            let bot = pr_bot();
-            if bot.is_empty() {
-                return (200, "[]".into());
-            }
-            let me = crate::run_within(std::process::Command::new("gh").args(["api", "user", "--jq", ".login"]), CLI_SECS)
-                .ok()
-                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                .unwrap_or_default();
-            let mut args: Vec<String> = ["search", "prs"].iter().map(|s| s.to_string()).collect();
-            for repo in followup_repos() {
-                args.push("--repo".into());
-                args.push(repo);
-            }
-            for a in ["--state", "open", "--reviewed-by", &bot, "--limit", "50", "--json", "number,title,url,repository", "--jq", ".[]"] {
-                args.push(a.to_string());
-            }
-            let prs = crate::run_within(std::process::Command::new("gh").args(&args), CLI_SECS)
-                .ok()
-                .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
-                .unwrap_or_default();
-            let query = "query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ pullRequest(number:$n){ reviewThreads(first:100){ nodes{ isResolved path line originalLine comments(first:100){ nodes{ databaseId author{login} authorAssociation createdAt url } } } } } } }";
-            let mut out = Vec::new();
-            for line in prs.lines() {
-                let pr: serde_json::Value = match serde_json::from_str(line) { Ok(v) => v, Err(_) => continue };
-                let num = match pr.get("number").and_then(|n| n.as_u64()) { Some(n) => n, None => continue };
-                let full = pr.pointer("/repository/nameWithOwner").and_then(|r| r.as_str()).unwrap_or("").to_string();
-                let (owner, name) = match full.split_once('/') { Some(p) => p, None => continue };
-                let res = crate::run_within(std::process::Command::new("gh").args(["api", "graphql", "-f", &format!("o={owner}"), "-f", &format!("r={name}"), "-F", &format!("n={num}"), "-f", &format!("query={query}"), "--jq", ".data.repository.pullRequest.reviewThreads.nodes"]), CLI_SECS);
-                let threads: Vec<serde_json::Value> = res.ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or_default();
-                let mut pending = Vec::new();
-                for t in threads {
-                    if t.get("isResolved").and_then(|x| x.as_bool()).unwrap_or(false) {
-                        continue;
-                    }
-                    let comments = t.get("comments").and_then(|c| c.get("nodes")).and_then(|n| n.as_array()).cloned().unwrap_or_default();
-                    let bot_in = comments.iter().any(|c| c.pointer("/author/login").and_then(|a| a.as_str()) == Some(bot.as_str()));
-                    let last = match comments.last() { Some(c) => c, None => continue };
-                    let last_author = last.pointer("/author/login").and_then(|a| a.as_str()).unwrap_or("");
-                    if !bot_in || last_author == bot || last_author == me || last_author.ends_with("[bot]") || last_author == "greptile-apps" {
-                        continue;
-                    }
-                    pending.push(serde_json::json!({
-                        "commentId": last.get("databaseId"),
-                        "author": last_author,
-                        "trusted": trusted_association(last.get("authorAssociation").and_then(|a| a.as_str()).unwrap_or("")),
-                        "at": last.get("createdAt"),
-                        "url": last.get("url"),
-                        "path": t.get("path"),
-                        "line": t.get("line").filter(|l| !l.is_null()).or_else(|| t.get("originalLine")),
-                    }));
-                }
-                // Pushback also arrives as a plain conversation comment that @-mentions
-                // the bot; those have no review thread, so collect them separately.
-                let convo = crate::run_within(std::process::Command::new("gh").args(["api", &format!("repos/{full}/issues/{num}/comments"), "--paginate", "--jq", ".[] | {id, author: .user.login, association: .author_association, at: .created_at, url: .html_url, body}"]), CLI_SECS)
-                    .ok()
-                    .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
-                    .unwrap_or_default();
-                let convo: Vec<serde_json::Value> = convo.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
-                let bot_last = convo
-                    .iter()
-                    .filter(|c| c.get("author").and_then(|a| a.as_str()) == Some(bot.as_str()))
-                    .filter_map(|c| c.get("at").and_then(|a| a.as_str()))
-                    .max()
-                    .unwrap_or("")
-                    .to_string();
-                let mention = format!("@{bot}");
-                for c in &convo {
-                    let author = c.get("author").and_then(|a| a.as_str()).unwrap_or("");
-                    let at = c.get("at").and_then(|a| a.as_str()).unwrap_or("");
-                    let body = c.get("body").and_then(|b| b.as_str()).unwrap_or("");
-                    if author == bot || author == me || author.ends_with("[bot]") || author == "greptile-apps" {
-                        continue;
-                    }
-                    if !body.contains(&mention) || at <= bot_last.as_str() {
-                        continue;
-                    }
-                    pending.push(serde_json::json!({
-                        "commentId": c.get("id"),
-                        "author": author,
-                        "trusted": trusted_association(c.get("association").and_then(|a| a.as_str()).unwrap_or("")),
-                        "at": at,
-                        "url": c.get("url"),
-                        "kind": "conversation",
-                    }));
-                }
-                if !pending.is_empty() {
-                    out.push(serde_json::json!({ "repo": full, "num": num, "title": pr.get("title"), "url": pr.get("url"), "threads": pending }));
-                }
-            }
-            (200, serde_json::json!(out).to_string())
-        }
         (tiny_http::Method::Post, "/pr-reviewed") => {
             #[derive(serde::Deserialize)]
             struct Q {
@@ -2320,7 +2152,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                             rs.iter()
                                 .filter(|r| {
                                     let a = r.get("a").and_then(|x| x.as_str()).unwrap_or("");
-                                    a == me || (!pr_bot().is_empty() && a == pr_bot())
+                                    a == me
                                 })
                                 .filter_map(|r| r.get("at").and_then(|x| x.as_str()).map(str::to_string))
                                 .max()
@@ -2341,42 +2173,11 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                         .filter_map(|e| e.get("at").and_then(|x| x.as_str()).map(str::to_string))
                         .max()
                         .unwrap_or_default();
-                    let association = crate::run_within(std::process::Command::new("gh").args(["api", &format!("repos/{}/pulls/{}", req.repo, req.num), "--jq", ".author_association"]), CLI_SECS)
-                        .ok()
-                        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                        .unwrap_or_default();
-                    let author_trusted = trusted_association(&association);
                     let reviewed = if last_request.is_empty() { !last_review.is_empty() && last_review.as_str() >= last } else { last_review >= last_request };
-                    (200, serde_json::json!({ "reviewed": reviewed, "own": !me.is_empty() && author == me, "open": open, "author": author, "head": v.get("head").and_then(|x| x.as_str()).unwrap_or(""), "bot": repo_bot(&req.repo), "lastRequest": last_request, "lastReview": last_review, "authorTrusted": author_trusted }).to_string())
+                    (200, serde_json::json!({ "reviewed": reviewed, "own": !me.is_empty() && author == me, "open": open, "author": author, "head": v.get("head").and_then(|x| x.as_str()).unwrap_or(""), "lastRequest": last_request, "lastReview": last_review }).to_string())
                 }
                 Ok(o) => (502, serde_json::json!({ "error": String::from_utf8_lossy(&o.stderr).trim() }).to_string()),
                 Err(e) => (500, serde_json::json!({ "error": format!("can't run gh: {e}") }).to_string()),
-            }
-        }
-        (tiny_http::Method::Post, "/pr-threads") => {
-            #[derive(serde::Deserialize)]
-            struct T {
-                repo: String,
-                num: String,
-            }
-            let req: T = match serde_json::from_str(body) {
-                Ok(r) => r,
-                Err(_) => return (400, "{\"error\":\"bad request\"}".into()),
-            };
-            if !valid_pr(&req.repo, &req.num) {
-                return bad_pr();
-            }
-            let (owner, name) = req.repo.split_once('/').unwrap_or_default();
-            let query = "query($o:String!,$r:String!,$n:Int!,$endCursor:String){ repository(owner:$o,name:$r){ pullRequest(number:$n){ reviewThreads(first:100,after:$endCursor){ pageInfo{ hasNextPage endCursor } nodes{ id path line originalLine comments(first:1){ nodes{ databaseId bodyText } } } } } } }";
-            let jq = ".data.repository.pullRequest.reviewThreads.nodes[] | {id, path, line: (.line // .originalLine), comment: .comments.nodes[0].databaseId, text: ((.comments.nodes[0].bodyText // \"\") | gsub(\"\\\\s+\"; \" \") | .[0:160])}";
-            let out = crate::run_within(std::process::Command::new("gh").args(["api", "graphql", "--paginate", "-f", &format!("o={owner}"), "-f", &format!("r={name}"), "-F", &format!("n={}", req.num), "-f", &format!("query={query}"), "--jq", jq]), CLI_SECS);
-            match out {
-                Ok(o) if o.status.success() => {
-                    let threads: Vec<serde_json::Value> = String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
-                    (200, serde_json::json!(threads).to_string())
-                }
-                Ok(o) => (502, serde_json::json!({ "error": String::from_utf8_lossy(&o.stderr).trim() }).to_string()),
-                Err(e) => (502, serde_json::json!({ "error": format!("can't run gh: {e}") }).to_string()),
             }
         }
         (tiny_http::Method::Post, "/gh-checks") => {
@@ -2491,74 +2292,6 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             match run_gh(&args, None) {
                 Ok(output) => (200, serde_json::json!({ "ok": true, "output": output }).to_string()),
                 Err(e) => (502, serde_json::json!({ "error": e }).to_string()),
-            }
-        }
-        (tiny_http::Method::Post, "/gh-bot") => {
-            #[derive(serde::Deserialize)]
-            struct B {
-                repo: String,
-                num: String,
-                review_b64: String,
-                #[serde(default)]
-                head: String,
-            }
-            let req: B = match serde_json::from_str(body) {
-                Ok(r) => r,
-                Err(_) => return (400, "{\"error\":\"bad request\"}".into()),
-            };
-            if !valid_pr(&req.repo, &req.num) {
-                return bad_pr();
-            }
-            if pr_bot().is_empty() {
-                return (400, "{\"error\":\"no review bot configured — set one in Alter → Settings → Agents\"}".into());
-            }
-            if pr_moved(&req.repo, &req.num, &req.head) {
-                return stale_review();
-            }
-            let mut review_b64 = req.review_b64.clone();
-            let mut note = String::new();
-            let parsed = base64_decode(&req.review_b64).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
-            if let Some(mut review) = parsed {
-                let comments = review.get("comments").and_then(|c| c.as_array()).cloned().unwrap_or_default();
-                if !comments.is_empty() {
-                    if let Some(lines) = diff_lines(&req.repo, &req.num) {
-                        let fits = |c: &serde_json::Value| {
-                            let path = c.get("path").and_then(|x| x.as_str()).unwrap_or("");
-                            let line = c.get("line").and_then(|x| x.as_u64()).unwrap_or(0);
-                            lines.get(path).is_some_and(|set| set.contains(&line))
-                        };
-                        let (keep, off): (Vec<_>, Vec<_>) = comments.into_iter().partition(|c| fits(c));
-                        if !off.is_empty() {
-                            let mut folded = String::new();
-                            for c in &off {
-                                folded.push_str(&format!(
-                                    "`{}:{}` {}\n\n",
-                                    c.get("path").and_then(|x| x.as_str()).unwrap_or(""),
-                                    c.get("line").and_then(|x| x.as_u64()).unwrap_or(0),
-                                    c.get("body").and_then(|x| x.as_str()).unwrap_or("")
-                                ));
-                            }
-                            folded.push_str(review.get("body").and_then(|x| x.as_str()).unwrap_or(""));
-                            review["body"] = serde_json::Value::String(folded.trim().to_string());
-                            review["comments"] = serde_json::Value::Array(keep);
-                            review_b64 = base64_encode(review.to_string().as_bytes());
-                            note = format!(
-                                "{} comment{} pointed at lines outside the diff, so they went into the review body.",
-                                off.len(),
-                                if off.len() == 1 { "" } else { "s" }
-                            );
-                        }
-                    }
-                }
-            }
-            if review_b64.len() > 60_000 {
-                return (400, "{\"error\":\"review too large for workflow_dispatch; shorten it\"}".into());
-            }
-            let out = crate::run_within(std::process::Command::new("gh").args(["workflow", "run", "post-review.yml", "-R", &req.repo, "-f", &format!("pr={}", req.num), "-f", &format!("review={}", review_b64)]), CLI_SECS);
-            match out {
-                Ok(o) if o.status.success() => (200, serde_json::json!({ "ok": true, "note": note }).to_string()),
-                Ok(o) => (502, serde_json::json!({ "error": String::from_utf8_lossy(&o.stderr).trim() }).to_string()),
-                Err(e) => (502, serde_json::json!({ "error": format!("can't run gh: {e}") }).to_string()),
             }
         }
         (tiny_http::Method::Post, "/agent-start") => {

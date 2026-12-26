@@ -205,7 +205,7 @@ async function permitted(msg, sender) {
   if (msg.type === "run") return !msg.agent && !msg.includeMemory && !msg.model && !msg.runId;
   const common = ["agent-start", "agent-poll", "cancel", "support-start", "open-chat", "feedback", "feedback-remove"];
   if (origin === "https://github.com") {
-    return common.includes(msg.type) || ["gh", "gh-bot", "gh-checks", "pr-reviewed", "pr-threads", "open-options", "cli-update", "repro-info"].includes(msg.type);
+    return common.includes(msg.type) || ["gh", "gh-checks", "pr-reviewed", "open-options", "cli-update", "repro-info"].includes(msg.type);
   }
   if (!common.includes(msg.type) && !["ticket-context", "support-prompt", "assistant", "fr-write"].includes(msg.type)) return false;
   if (origin === "https://support.frappe.io") return true;
@@ -251,9 +251,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "pr-reviewed") {
         const r = await bridge("/pr-reviewed", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo: msg.repo, num: String(msg.num) }) });
         sendResponse(r.ok ? { ok: true, data: r.body } : { ok: false, error: hint(r) });
-      } else if (msg.type === "pr-threads") {
-        const r = await bridge("/pr-threads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo: msg.repo, num: String(msg.num) }) });
-        sendResponse(r.ok ? { ok: true, data: r.body } : { ok: false, error: hint(r) });
       } else if (msg.type === "open-options") {
         chrome.runtime.openOptionsPage();
         sendResponse({ ok: true });
@@ -276,15 +273,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ repo: msg.repo, num: msg.num, body: msg.body, event: msg.event, comments: msg.comments || [], head: msg.head || "" }),
-        });
-        sendResponse(r.ok ? { ok: true, note: r.body.note || "" } : { ok: false, stale: !!r.body.stale, error: r.body.error || hint(r) });
-      } else if (msg.type === "gh-bot") {
-        const json = JSON.stringify(msg.review || {});
-        const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(json)));
-        const r = await bridge("/gh-bot", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ repo: msg.repo, num: msg.num, review_b64: b64, head: msg.head || "" }),
         });
         sendResponse(r.ok ? { ok: true, note: r.body.note || "" } : { ok: false, stale: !!r.body.stale, error: r.body.error || hint(r) });
       } else if (msg.type === "run") {
@@ -439,8 +427,7 @@ chrome.storage.onChanged.addListener((c) => {
 
 // Auto-review: a "review requested" / "assigned" entry in the GitHub notifications
 // feed starts the same review the panel would, keeps its runId under the PR key
-// so opening the PR page reconnects to it, and posts the result as the review bot
-// (or only notifies when auto-post is off).
+// so opening the PR page reconnects to it, and notifies when the review is ready.
 const AUTO_ALARM = "alter-auto-review";
 const AUTO_POLL = "alter-auto-poll";
 const AUTO_STORE = "auto_reviews";
@@ -459,13 +446,12 @@ function patchStore(name, change) {
 const readStore = async (name) => (await chrome.storage.local.get(name))[name] || {};
 
 async function syncAutoReview() {
+  chrome.alarms.clear("alter-auto-replies");
   const { autoReview } = await chrome.storage.local.get("autoReview");
   if (autoReview) {
     chrome.alarms.create(AUTO_ALARM, { periodInMinutes: 1, delayInMinutes: 0.1 });
-    chrome.alarms.create(REPLY_ALARM, { periodInMinutes: 5, delayInMinutes: 0.5 });
   } else {
     chrome.alarms.clear(AUTO_ALARM);
-    chrome.alarms.clear(REPLY_ALARM);
     chrome.alarms.clear(AUTO_POLL);
   }
 }
@@ -520,7 +506,7 @@ async function autoReviewTick() {
       s[key] = { key, runId, connectionId, model: claudeModel || undefined, label: "review", head: chk.body.head || "", auto: true };
     });
     await patchStore(AUTO_STORE, (s) => {
-      s[key] = { runId, url: pr.url, title: pr.title, ts: Date.now(), updated: Date.parse(pr.updated), lastRequest: chk.body.lastRequest, head: chk.body.head || "", trusted: !!chk.body.authorTrusted, notified: false };
+      s[key] = { runId, url: pr.url, title: pr.title, ts: Date.now(), updated: Date.parse(pr.updated), lastRequest: chk.body.lastRequest, head: chk.body.head || "", notified: false };
     });
     notify("start-" + runId, `Reviewing #${pr.num} (${pr.reason === "assign" ? "assigned" : "review requested"})`, pr.title, pr.url);
     started++;
@@ -566,92 +552,21 @@ async function autoPollOnce() {
     if (p.error === "run not found") {
       await patchStore(AUTO_STORE, (s) => {
         if (!s[key] || s[key].runId !== rec.runId) return;
-        if (rec.kind === "reply") delete s[key];
-        else Object.assign(s[key], { runId: null, updated: 0 });
+        Object.assign(s[key], { runId: null, updated: 0 });
       });
-      notify("lost-" + rec.runId, `${rec.kind === "reply" ? "Reply" : "Review"} for #${num} was interrupted`, "Alter restarted during the run. It starts again on the next check.", rec.url);
+      notify("lost-" + rec.runId, `Review for #${num} was interrupted`, "Alter restarted during the run. It starts again on the next check.", rec.url);
       continue;
     }
     if (p.error) notify("done-" + rec.runId, `Review failed for #${num}`, p.error.slice(0, 120), rec.url);
     else {
       const verdict = ((p.text || "").split("\n").find((l) => l.trim()) || "Review ready").replace(/[*_`#]/g, "").slice(0, 120);
-      const { autoReviewPost } = await chrome.storage.local.get("autoReviewPost");
-      // Auto-posting needs a bot account; with none set the review is yours to
-      // post by hand, so don't dispatch a workflow that would just fail.
-      const info = await bridge("/repro-info");
-      const hasBot = !!(info.ok && info.body && info.body.bot);
-      const held = !rec.trusted;
-      const j = autoReviewPost !== false && hasBot && !held ? ALTER.reviewJson(p.text) : null;
-      const replies = (j && Array.isArray(j.replies) ? j.replies : []).filter((x) => x && typeof x.in_reply_to === "number" && (x.body || "").trim());
-      const discussion = (j && Array.isArray(j.discussion) ? j.discussion : []).filter((x) => typeof x === "string" && x.trim());
-      if (j && (j.comments.length || (j.body || "").trim() || replies.length || discussion.length || ALTER.resolveIds(j).length)) {
-        const [repo, prNum] = key.split("#");
-        const review = { event: ALTER.botEvent(j), body: j.body || "", comments: j.comments.map((c) => ({ path: c.path, line: c.line, side: "RIGHT", body: c.body })), replies, discussion, resolve: ALTER.resolveIds(j) };
-        const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(review))));
-        const post = await bridge("/gh-bot", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo, num: prNum, review_b64: b64, head: rec.head || "" }) });
-        if (!post.ok && post.body && post.body.stale) {
-          notify("stale-" + rec.runId, `#${num} changed during the review`, "New commits landed while it was being reviewed, so nothing was posted. It will be reviewed again.", rec.url);
-          await patchStore(AUTO_STORE, (s) => {
-            if (s[key] && s[key].runId === rec.runId) Object.assign(s[key], { runId: null, updated: 0 });
-          });
-          continue;
-        }
-        if (post.ok) {
-          await patchStore(AUTO_STORE, (s) => {
-            if (s[key] && s[key].runId === rec.runId) s[key].sent = { at: new Date().toISOString(), by: info.body.bot };
-          });
-        }
-        notify("done-" + rec.runId, post.ok ? `${rec.kind === "reply" ? "Reply" : "Review"} sent to the review bot for #${num}` : `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}, bot post failed`, post.ok ? verdict : (post.body.error || "").slice(0, 120), rec.url);
-      } else notify("done-" + rec.runId, `${rec.kind === "reply" ? "Reply" : "Review"} ready for #${num}${held && autoReviewPost !== false && hasBot ? (rec.kind === "reply" ? ", not posted" : ", post it from the PR page") : ""}`, verdict, rec.url);
+      notify("done-" + rec.runId, `Review ready for #${num}`, verdict, rec.url);
     }
   }
   if (!pending) chrome.alarms.clear(AUTO_POLL);
 }
 
-// A human answered one of the bot's asks: read the thread, judge it, answer in
-// the thread. One reply per comment, never to the bot's or the user's own.
-const REPLY_ALARM = "alter-auto-replies";
-async function autoReplyTick() {
-  const { models, claudeModel, autoReview, autoReviewPost } = await chrome.storage.local.get(["models", "claudeModel", "autoReview", "autoReviewPost"]);
-  const connectionId = models && models.prReview;
-  if (!autoReview || !connectionId || autoReviewPost === false) return;
-  const r = await bridge("/bot-replies", { signal: AbortSignal.timeout(170_000) });
-  if (!r.ok || !Array.isArray(r.body)) return;
-  let started = 0;
-  for (const pr of r.body) {
-    for (const t of pr.threads || []) {
-      const key = `${pr.repo}#${pr.num}#c${t.commentId}`;
-      if ((await readStore(AUTO_STORE))[key]) continue;
-      if (!t.trusted) {
-        await patchStore(AUTO_STORE, (s) => {
-          s[key] = { url: t.url, title: pr.title, ts: Date.now(), notified: true, kind: "reply" };
-        });
-        notify("reply-" + t.commentId, `${t.author} answered on #${pr.num}`, "Not an owner, member or collaborator, so no automatic answer. Open the comment to answer it.", t.url);
-        continue;
-      }
-      const runId = crypto.randomUUID();
-      const where = t.kind === "conversation"
-        ? `conversation comment ${t.commentId} on ${pr.repo}#${pr.num} (by ${t.author}, ${t.url}), which has no review thread — put your answer in \`discussion\` as one plain comment, and if it disputes an inline ask of yours that they are right about, resolve that thread too`
-        : `thread ${t.commentId} on ${pr.repo}#${pr.num} (${t.path}:${t.line}, answered by ${t.author}) — answer in \`replies\``;
-      const prompt = `Reply to ${where}, with section 8 of the frappe-pr-review skill.\n\n`;
-      const s = await bridge("/agent-start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ connectionId, system: ALTER.REVIEW_SYSTEM, prompt, includeMemory: true, model: claudeModel || undefined, runId, label: `Reply on ${pr.repo}#${pr.num}`, url: t.url || "", kind: "reply", mode: "auto" }),
-      });
-      if (!s.ok) continue;
-      await patchStore(AUTO_STORE, (s) => {
-        s[key] = { runId, url: t.url, title: pr.title, ts: Date.now(), trusted: !!t.trusted, notified: false, kind: "reply" };
-      });
-      notify("start-" + runId, `Reading a reply on #${pr.num}`, t.kind === "conversation" ? `${t.author} answered in the conversation` : `${t.author} answered at ${t.path}:${t.line}`, t.url);
-      started++;
-    }
-  }
-  if (started) chrome.alarms.create(AUTO_POLL, { periodInMinutes: 0.5 });
-}
-
 chrome.alarms.onAlarm.addListener((a) => {
-  if (a.name === REPLY_ALARM) autoReplyTick().catch(() => {});
   if (a.name === AUTO_ALARM) autoReviewTick().catch(() => {});
   if (a.name === AUTO_POLL) autoPollTick().catch(() => {});
 });

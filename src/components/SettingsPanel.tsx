@@ -1702,25 +1702,6 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                 ) : (
                   <Row title="Pair the extension" desc="The bridge only runs inside the desktop app." />
                 )}
-                {reviewOn && <Row
-                  title="Review bot"
-                  desc="Reviews can also be posted by a bot account through the repo's post-review workflow. Leave it empty to post only as yourself."
-                >
-                  <label className="block text-[0.8125rem] text-[var(--txt-dim)]">GitHub account</label>
-                  <input
-                    value={draft.prBot ?? ""}
-                    onChange={(e) => setDraft({ ...draft, prBot: e.target.value })}
-                    placeholder="frappe-pr-bot"
-                    className={`${field} mt-1 font-mono`}
-                  />
-                  <label className="mt-2 block text-[0.8125rem] text-[var(--txt-dim)]">Repos to watch for replies to the bot</label>
-                  <input
-                    value={draft.prRepos ?? ""}
-                    onChange={(e) => setDraft({ ...draft, prRepos: e.target.value })}
-                    placeholder="empty = every repo the bot reviewed"
-                    className={`${field} mt-1 font-mono`}
-                  />
-                </Row>}
               </div>
             )}
 

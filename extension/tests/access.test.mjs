@@ -36,7 +36,6 @@ test("review, helpdesk and extension pages have distinct privileges", async () =
   assert.equal(await allowed("https://github.com/a/b/pull/1", "fr-write"), false);
   for (const site of ["https://support.frappe.io", "https://tickets.example.org"]) {
     assert.equal(await allowed(site + "/helpdesk/tickets/12", "fr-write"), true);
-    assert.equal(await allowed(site, "gh-bot"), false);
   }
   assert.equal(await allowed(getURL("popup.html"), "update"), true);
   assert.equal(await allowed(getURL("options.html"), "connections"), true);
