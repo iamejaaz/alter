@@ -60,7 +60,7 @@ The agent browser starts when the browser connector or a browser tool first conn
 | --- | --- |
 | Chats | One file per chat in `~/Library/Application Support/com.ejaaz.alter/chats/<id>.json`, plus `_order.json`. Read and written by `chat_store.rs`, only the chats that changed. While a turn runs, `<id>.tail.json` holds just the messages and fields that changed since the last full save. |
 | Settings, connections, projects, routines, skills, memories | WebKit local storage, keys starting with `alter.` (`alter.settings`, ...). |
-| Working folder | Each chat's own `folder`. It is the cwd for its tools, Claude Code and Codex, and the header chip shows it. `alter.folder` is only the default for the next new chat, and follows the last chat opened. |
+| Working folder | Each chat's own `folder`. It is the cwd for its tools, Claude Code and Codex, and the folder button in the message box shows it. `alter.folder` is only the default for the next new chat, and follows the last chat opened. |
 | Bridge token, update log, installed version, tracked processes | `bridge.token`, `update.log`, `installed-commit`, `children.txt` in the same app data folder. `instance.lock` and `sweep.lock` sit there too. |
 | Files attached by path | `attached-files/<id>/` in the app data folder, one copy each. `delete_attachments` keeps a copy that was changed or has new files next to it. |
 | Undo points | `undo/<chat>/<point>/` in the app data folder: `point.json` with the files before and after a turn, and `objects/` with their contents. `checkpoint.rs` runs Git in the user's folder with its own index and object folder, so nothing is written to the user's `.git`. A turn in a folder with several repositories has one point for each, joined by `turn`. |

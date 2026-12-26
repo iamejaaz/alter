@@ -109,7 +109,7 @@ const path = require("node:path");
       assert.equal(asked.length, 1);
       assert.equal(asked[0].id, "two");
       assert.equal(asked[0].file, undefined);
-      await page.getByRole("button", { name: "Chat folder and project" }).click();
+      await page.getByRole("button", { name: /Chat folder and project$/ }).click();
       const toggle = page.getByRole("switch", { name: "Undo file changes" });
       assert.equal(await toggle.getAttribute("aria-checked"), "true");
       await shot(page, "undo-switch-" + scheme);
@@ -197,7 +197,7 @@ const path = require("node:path");
       assert.equal((await calls("checkpoint_start")).length, scenario === "slow" ? 1 : 2);
       assert.deepEqual(await calls("checkpoint_finish"), []);
       if (scenario === "plain") {
-        await page.getByRole("button", { name: "Chat folder and project" }).click();
+        await page.getByRole("button", { name: /Chat folder and project$/ }).click();
         const toggle = page.getByRole("switch", { name: "Undo file changes" });
         await page.getByText("Needs Git", { exact: true }).waitFor();
         assert(await toggle.isDisabled());

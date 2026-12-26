@@ -219,12 +219,8 @@ const assert = require("node:assert/strict");
     await find("login redirect");
     await chat.waitFor();
     assert.equal(await project.getAttribute("aria-expanded"), "true");
-    const folderLabel = page.locator("main header").getByText("demo", { exact: true });
-    assert.equal(await folderLabel.count(), 0);
-    await button("Hide sidebar", rail).click();
-    await folderLabel.waitFor();
-    await button("Show sidebar", rail).click();
-    assert.equal(await folderLabel.count(), 0);
+    await button("demo, Chat folder and project").waitFor();
+    assert.equal(await page.locator("main header").getByText("demo", { exact: true }).count(), 0);
     const checkDropdown = async (control) => {
       const { left, right, offset } = await control.evaluate((el) => {
         const rect = el.getBoundingClientRect();
@@ -243,7 +239,7 @@ const assert = require("node:assert/strict");
     const header = button(/Chat folder and project$/);
     const bar = await page.locator("main header").boundingBox();
     assert.equal(bar.height, 38);
-    const titleBounds = await header.boundingBox();
+    const titleBounds = await page.locator("main header span").first().boundingBox();
     assert.ok(Math.abs(titleBounds.y + titleBounds.height / 2 - bar.y - bar.height / 2) <= 1);
     await checkDropdown(header);
     await header.click();

@@ -16,7 +16,7 @@ import RunningSend from "./components/RunningSend";
 import CompactHint from "./components/CompactHint";
 import FolderGone from "./components/FolderGone";
 import { matchCommands } from "./lib/slashMatch";
-import { baseName, chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
+import { baseName, chatContext, projectLabel, sidebarProject } from "./lib/chatProject";
 import { codexOptions, findHandoff, handoffModels, handoffQuery, modelOptions, searchHandoff, type HandoffModel } from "./lib/handoffModel";
 import { agentEnvs } from "./lib/agentEnv";
 import { setChatProject, setConnectorLimits } from "./lib/connectorScope";
@@ -920,8 +920,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const worktreeDialog = useRef<string | null>(null);
   worktreeDialog.current = worktreeFor;
   const [taskBranch, setTaskBranch] = useState<{ folder: string; name: string } | null>(null);
+  const folderName = !cwd ? "Choose folder" : active?.worktree ? (taskBranch?.folder === cwd ? taskBranch.name : active.worktree.branch) : baseName(cwd) || cwd;
   const folderProject = cwd && projects.find(project => project.folder === cwd);
-  const folderInSidebar = !hideSidebar && sidebarShowsFolder(active, projects, activeProjectId, cwd);
   const activeStreaming = !!activeId && streamingIds.includes(activeId);
   const chatMode = active?.mode ?? settings.mode ?? "auto";
   const folderGone = useFolderGone(cwd, activeStreaming);
@@ -4977,54 +4977,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           data-tauri-drag-region
           className={`flex items-center gap-2 h-[var(--header-height)] border-b border-[var(--bd-soft)] pr-3 shrink-0 ${hideSidebar ? "pl-10" : "pl-2"}`}
         >
-          <ChatPopover key={activeId} label="Chat folder and project" text={active?.title || "New chat"} position="below" trigger={
-            <span className="truncate text-[length:var(--type-ui)] font-medium text-[var(--txt)]">{active?.title || "New chat"}<Chevron /></span>
-          }>
-            {(close) => <>
-              <button onClick={() => { close(); void chooseFolder(); }} title={cwd ?? "Attach a working folder"} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
-                <IconFolder /><span className="truncate">{cwd ? "Change folder" : "Attach folder"}</span>
-              </button>
-              {cwd && <OpenIn cwd={cwd} onPick={close} onError={message => message && setError(message)} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
-                <IconExternal /><span>Open folder in…</span>
-              </OpenIn>}
-              {cwd && <UndoSwitch folder={cwd} on={checkpoints.on(cwd)} onChange={on => checkpoints.set(cwd, on)} />}
-              {cwd && <button disabled={creatingWorktree} onClick={() => { close(); setWorktreeFor(cwd); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)] disabled:opacity-60">
-                <IconPlus /><span>{creatingWorktree ? "Creating worktree…" : "New chat in worktree…"}</span>
-              </button>}
-              {cwd && <button onClick={() => { clearFolder(); close(); }} title={cwd} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
-                <IconClose /><span className="truncate">Detach {baseName(cwd)}</span>
-              </button>}
-              {active && <label className="flex items-center justify-between gap-1 border-t border-[var(--bd-soft)] px-2 py-2">
-                Project
-                <SelectField variant="compact" value={folderProject && active.projectId === undefined ? "__folder__" : active.projectId ?? ""} title="Project for this chat" className="max-w-[65%]"
-                  options={[
-                    { value: "", label: "No project" },
-                    ...(folderProject ? [{ value: "__folder__", label: `By folder · ${projectLabel(folderProject, projects)}` }] : []),
-                    ...projects.map(project => ({ value: project.id, label: projectLabel(project, projects) })),
-                    { value: "__new__", label: "＋ New project…", action: true },
-                  ]}
-                  onChange={value => {
-                    close();
-                    if (value === "__new__") return newProject(active.id);
-                    updateConversation(active.id, c => ({ ...c, projectId: value === "__folder__" ? undefined : value || null }));
-                  }}
-                />
-              </label>}
-            </>}
-          </ChatPopover>
-          {cwd && (active?.worktree || (!compactSplit && !folderInSidebar)) && (
-            <button
-              type="button"
-              onClick={clearFolder}
-              title={`Detach folder · ${cwd}`}
-              aria-label={`Detach folder ${baseName(cwd) || cwd}`}
-              className={`flex h-8 min-w-0 max-w-[30%] items-center gap-1.5 rounded-lg px-2 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)] ${active?.worktree ? "" : "max-[900px]:hidden"}`}
-            >
-              <IconFolder />
-              <span className="truncate">{active?.worktree ? (taskBranch?.folder === cwd ? taskBranch.name : active.worktree.branch) : baseName(cwd) || cwd}</span>
-              <IconClose />
-            </button>
-          )}
+          <span data-tauri-drag-region title={active?.title} className="truncate px-2 text-[length:var(--type-ui)] font-medium text-[var(--txt)]">{active?.title || "New chat"}</span>
           <div className="flex-1" />
           {settings.agentBrowser !== false && (
             <button
@@ -5113,7 +5066,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               <Logo size={32} />
               <h1 className="mt-5 max-w-full [overflow-wrap:anywhere] text-[1.75rem] font-semibold tracking-tight text-[var(--txt)]">{cwd ? `Work in ${baseName(cwd)}` : "What would you like to work on?"}</h1>
               <p className="mt-2 text-sm text-[var(--txt-faint)] max-w-md [overflow-wrap:anywhere] leading-relaxed">
-                {setupNeeded ? setupMessage : cwd ? cwd : "Attach a folder to work with local files, or start a chat below."}
+                {setupNeeded ? setupMessage : cwd ? cwd : "Choose a folder below to work with local files, or just start a chat."}
               </p>
               {!setupNeeded ? (
                 <div className="mt-7 flex flex-wrap justify-center gap-2 max-w-lg">
@@ -5860,7 +5813,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               <div ref={pickerRef} className="relative">
                 {showMentions && (
                   <MentionMenu options={mentions} selected={mentionPick} onHover={setMentionIdx} onPick={pickMention}
-                    empty={mention?.query ? "Nothing matches that name." : "Nothing to mention yet. Attach a folder to mention its files."} />
+                    empty={mention?.query ? "Nothing matches that name." : "Nothing to mention yet. Choose a folder to mention its files."} />
                 )}
                 {slashMatches.length > 0 && (
                   <div id="composer-commands" role="listbox" aria-label="Commands" className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(18rem,42vh)] overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] shadow-xl">
@@ -6072,6 +6025,47 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   note={active ? "For this chat only" : "Also the default for new chats"}
                   title="How Alter uses tools / permissions"
                 />}
+
+                {!cwd && !active ? (
+                  <button type="button" title="Choose the folder Alter works in" onClick={() => void chooseFolder()}
+                    className="flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 font-medium text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
+                    <IconFolder /><span className="truncate">Choose folder</span>
+                  </button>
+                ) : <ChatPopover key={`folder-${activeId}`} label="Chat folder and project" text={folderName} position="left" trigger={<>
+                  <IconFolder /><span title={cwd ?? undefined} className="max-w-[180px] truncate font-medium">{folderName}</span><Chevron />
+                </>}>
+                  {(close) => <>
+                    <button onClick={() => { close(); void chooseFolder(); }} title={cwd ?? "Choose a working folder"} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
+                      <IconFolder /><span className="truncate">{cwd ? "Change folder" : "Choose folder"}</span>
+                    </button>
+                    {cwd && <OpenIn cwd={cwd} onPick={close} onError={message => message && setError(message)} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
+                      <IconExternal /><span>Open folder in…</span>
+                    </OpenIn>}
+                    {cwd && <UndoSwitch folder={cwd} on={checkpoints.on(cwd)} onChange={on => checkpoints.set(cwd, on)} />}
+                    {cwd && <button disabled={creatingWorktree} onClick={() => { close(); setWorktreeFor(cwd); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)] disabled:opacity-60">
+                      <IconPlus /><span>{creatingWorktree ? "Creating worktree…" : "New chat in worktree…"}</span>
+                    </button>}
+                    {cwd && <button onClick={() => { clearFolder(); close(); }} title={cwd} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
+                      <IconClose /><span className="truncate">Detach {baseName(cwd)}</span>
+                    </button>}
+                    {active && <label className="flex items-center justify-between gap-1 border-t border-[var(--bd-soft)] px-2 py-2">
+                      Project
+                      <SelectField variant="compact" value={folderProject && active.projectId === undefined ? "__folder__" : active.projectId ?? ""} title="Project for this chat" className="max-w-[65%]"
+                        options={[
+                          { value: "", label: "No project" },
+                          ...(folderProject ? [{ value: "__folder__", label: `By folder · ${projectLabel(folderProject, projects)}` }] : []),
+                          ...projects.map(project => ({ value: project.id, label: projectLabel(project, projects) })),
+                          { value: "__new__", label: "＋ New project…", action: true },
+                        ]}
+                        onChange={value => {
+                          close();
+                          if (value === "__new__") return newProject(active.id);
+                          updateConversation(active.id, c => ({ ...c, projectId: value === "__folder__" ? undefined : value || null }));
+                        }}
+                      />
+                    </label>}
+                  </>}
+                </ChatPopover>}
 
                 <div className="flex-1" />
 

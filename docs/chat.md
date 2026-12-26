@@ -369,7 +369,7 @@ In a folder that uses Git, Alter remembers the files before each turn. Open **Wo
 
 It cannot undo anything outside the attached folder, files that Git ignores, submodules and other repositories inside a repository, or effects such as an installed package or a sent request. Files over 10 MB are left out, and one turn saves up to 64 MB. Alter shows how many files a turn left out. Files that go through a program set up in that repository, such as Git LFS, are left out too. Files come back with the line endings the repository asks for, so a file that mixed them can get one kind.
 
-To switch it off for a folder, open the chat title menu and choose **Undo file changes**. Alter remembers the choice. Alter does not search your home folder for repositories. Attach a project folder inside it instead. A folder without Git, in it or in the folders below, shows **Needs Git** there, and chats work in it as usual without undo. If a folder takes more than a few seconds to read, or has more than 1,000 new files that Git does not ignore, Alter still sends your message and saves less or switches undo off for that folder, and says so. When you switch it on yourself, Alter takes up to a minute and does not send a message it cannot undo.
+To switch it off for a folder, open the folder menu in the message box and choose **Undo file changes**. Alter remembers the choice. Alter does not search your home folder for repositories. Attach a project folder inside it instead. A folder without Git, in it or in the folders below, shows **Needs Git** there, and chats work in it as usual without undo. If a folder takes more than a few seconds to read, or has more than 1,000 new files that Git does not ignore, Alter still sends your message and saves less or switches undo off for that folder, and says so. When you switch it on yourself, Alter takes up to a minute and does not send a message it cannot undo.
 
 Alter keeps this on disk in its own data folder, so it is still there after a restart. It writes nothing into your repository. It keeps the last 30 turns of each chat for up to 30 days, and 1 GB in total. Deleting a chat deletes them. These copies can include uncommitted files from the folder.
 
@@ -381,7 +381,7 @@ In Auto, Accept edits and Ask first, each chat gets its own [Git worktree](#sepa
 
 ## Separate Git worktrees
 
-Attach a folder in a Git checkout, open the chat title menu and choose **New chat in worktree…**. Choose how it starts, then **Create worktree**. Alter opens a new chat in the matching tracked folder on its own branch. Repeat the action for each parallel task. The header shows the branch. Hover over it for the path.
+Attach a folder in a Git checkout, open the folder menu in the message box and choose **New chat in worktree…**. Choose how it starts, then **Create worktree**. Alter opens a new chat in the matching tracked folder on its own branch. Repeat the action for each parallel task. The folder button in the message box shows the branch. Hover over it for the path.
 
 - **Repository** shows in a folder with several repositories. The worktree and the chat are for the one you pick.
 - **Start from** is the current commit, the newest main branch of a remote, such as **Newest upstream/develop**, or another branch. Alter fetches a remote branch first, and stops with the reason if that fails. It remembers your choice for the folder.

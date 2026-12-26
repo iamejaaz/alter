@@ -11,7 +11,7 @@ function load(name, globals = {}) {
   return result;
 }
 
-const { chatContext, sidebarProject, sidebarShowsFolder } = load("chatProject");
+const { chatContext, sidebarProject } = load("chatProject");
 const erp = { id: "erp", folder: "/erp" };
 const other = { id: "other", folder: "/other" };
 
@@ -32,17 +32,6 @@ test("folder groups and filters agree, explicit membership wins", () => {
   assert.equal(sidebarProject(detached, [erp, other]), undefined);
   assert.deepEqual(chatContext(detached, erp.id, erp.id, other.folder), detached);
   assert.equal(sidebarProject({ projectId: other.id, folder: erp.folder }, [erp, other]), other);
-});
-
-test("only suppress a folder already represented by the project or folder group", () => {
-  const chat = { projectId: erp.id, folder: erp.folder };
-  const shown = (c, filter = null) => sidebarShowsFolder(c, [erp, other], filter, c.folder);
-  assert.equal(shown(chat), true);
-  assert.equal(shown({ folder: "/unlisted" }), true);
-  assert.equal(shown({ ...chat, folder: "/different" }), false);
-  assert.equal(shown({ ...chat, pinned: true }), false);
-  assert.equal(shown({ ...chat, routineId: "daily" }), false);
-  assert.equal(shown({ ...chat, pinned: true }, erp.id), true);
 });
 
 test("text size restores on launch, respects limits and resets", () => {

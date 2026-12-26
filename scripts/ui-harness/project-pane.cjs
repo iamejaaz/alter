@@ -76,7 +76,7 @@ const assert = require("node:assert/strict");
     assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(window.openedIn))), { cwd: "/projects/first test", file: "app.js", line: 20, editor: "vscode" });
     await menu("Open folder in", "Zed");
     await page.getByRole("alert").getByText("Zed did not open.").waitFor();
-    await button("Fix the login redirect, Chat folder and project").click();
+    await button(/Chat folder and project$/).click();
     await page.getByRole("group", { name: "Chat folder and project" }).getByText("Open folder in…").click();
     await page.getByRole("option").last().click();
     assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(window.openedIn))), { cwd: "/projects/first test" });

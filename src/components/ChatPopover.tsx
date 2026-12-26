@@ -4,7 +4,7 @@ interface Props {
   label: string;
   text?: string;
   trigger: ReactNode;
-  position: "left" | "right" | "below";
+  position: "left" | "right";
   children: (close: () => void) => ReactNode;
 }
 
@@ -21,7 +21,7 @@ export default function ChatPopover({ label, text, trigger, position, children }
   useLayoutEffect(() => {
     const el = panel.current;
     const anchor = el?.offsetParent;
-    if (!open || !el || !anchor || position === "below") return;
+    if (!open || !el || !anchor) return;
     const fit = () => {
       el.style.maxHeight = `min(70vh, ${anchor.getBoundingClientRect().top - 24}px)`;
     };
@@ -49,20 +49,20 @@ export default function ChatPopover({ label, text, trigger, position, children }
     };
   }, [open]);
   return (
-    <div ref={root} className={position === "below" ? "relative min-w-0" : position === "left" ? "shrink-0" : "min-w-0"} onKeyDown={(event) => {
+    <div ref={root} className={position === "left" && !text ? "shrink-0" : "min-w-0"} onKeyDown={(event) => {
       if (event.key !== "Escape" || !open) return;
       event.preventDefault();
       event.stopPropagation();
       close();
     }}>
       <button ref={button} type="button" aria-expanded={open} aria-label={text ? `${text}, ${label}` : label} title={label}
-        className={`relative flex h-8 ${position === "left" ? "w-8" : "pl-2 pr-5"} max-w-full items-center justify-center gap-1 rounded-lg text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:bg-[var(--panel-2)]`}
+        className={`relative flex h-8 ${position === "left" && !text ? "w-8" : "pl-2 pr-5"} max-w-full items-center justify-center gap-1 rounded-lg text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:bg-[var(--panel-2)]`}
         onClick={(event) => { keyboardOpen.current = event.detail === 0; setOpen(!open); }}>
         {trigger}
       </button>
       {open && (
         <div role="group" aria-label={label} ref={panel} tabIndex={-1}
-          className={`absolute z-40 outline-none max-h-[55vh] overflow-y-auto rounded-2xl border border-[var(--bd)] bg-[var(--modal)] p-1.5 text-sm text-[var(--txt)] shadow-xl ${position === "below" ? "top-full left-0 mt-1 w-60" : position === "left" ? "bottom-full left-0 mb-2 w-80 max-w-full" : "bottom-full right-0 mb-2 w-80 max-w-full"}`}>
+          className={`absolute z-40 outline-none max-h-[55vh] overflow-y-auto rounded-2xl border border-[var(--bd)] bg-[var(--modal)] p-1.5 text-sm text-[var(--txt)] shadow-xl ${position === "left" ? "bottom-full left-0 mb-2 w-80 max-w-full" : "bottom-full right-0 mb-2 w-80 max-w-full"}`}>
           {children(close)}
         </div>
       )}
