@@ -376,7 +376,7 @@ import {
   IS_MAC,
   isClaudeCodeUrl,
   isCodexUrl,
-  isLocalAgentUrl, usualEffort,
+  isLocalAgentUrl, usualEffort, effortAfterSwitch,
   isLoopbackEndpoint,
   newId,
   sameMemory,
@@ -2290,6 +2290,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setConversations((prev) => [conv, ...prev]);
       if (!opts?.background) setActiveId(convId);
       else if (opts.text === undefined) setInfo(`Started “${conv.title}” in the background.`);
+      if (useDraft && opts?.background && !activeId) setSettings(s => {
+        const next = { ...s, effort: usualEffort(s.baseUrl) };
+        storage.saveSettings(next);
+        return next;
+      });
     }
     setChatProject(convId, sidebarProject(context, projects)?.id);
     const workDir = context.folder ?? null;
@@ -3690,7 +3695,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (tree) trees.push(tree);
         chats.push({
           id: newId(), title: `${name} · ${(raw || files[0]?.name || "").slice(0, 55)}`, titled: true, createdAt: Date.now(), messages: [], projectId,
-          connectionId, model, effort: connectionId === settings.activeConnectionId ? settings.effort : usualEffort(connection.baseUrl), mode: edits && !tree ? "plan" : chatMode,
+          connectionId, model, effort: !active && connectionId === settings.activeConnectionId ? settings.effort : usualEffort(connection.baseUrl), mode: edits && !tree ? "plan" : chatMode,
           folder: tree?.[0] ?? cwd ?? undefined, worktree: tree && { source: active?.worktree?.source ?? repo!, branch: tree[1] },
           queue: [{ text: raw, quote: quote ?? undefined, expand: true, attachments: files }],
         });
@@ -4077,7 +4082,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setFileReminders(prev => ({ ...prev, [active.id]: true }));
     }
     if (activeId) setConvError(activeId, null);
-    const s = { ...settings, activeConnectionId: id, baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: conn.model, ...(!activeId && { effort: usualEffort(conn.baseUrl) }) };
+    const s = { ...settings, activeConnectionId: id, baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: conn.model, effort: activeId ? effortAfterSwitch(settings.effort, settings.baseUrl, conn.baseUrl) : usualEffort(conn.baseUrl) };
     setSettings(s);
     storage.saveSettings(s);
     setDraftSpeed(undefined);
@@ -4086,7 +4091,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         setConvInfo(activeId, "Automatic retry cancelled because you changed connections.");
       setScheduled(prev => prev.filter(x => x.convId !== activeId || !x.resume || x.resume.connection === id));
       updateConversation(activeId, (c) => ({
-        ...c, connectionId: id, model: conn.model, speed: c.speed && "",
+        ...c, connectionId: id, model: conn.model, effort: effortAfterSwitch(c.effort, settings.baseUrl, conn.baseUrl), speed: c.speed && "",
         ...(isClaudeCodeUrl(conn.baseUrl) && (c.claudeAlterProfile || false) !== (conn.alterProfile || false)
           ? { claudeSessionId: undefined, claudeAlterProfile: undefined } : {}),
         ...(isCodexUrl(conn.baseUrl) && (c.codexAlterProfile || false) !== (conn.alterProfile || false)
@@ -6331,8 +6336,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             const model = s.connections?.find((c) => c.id === id)?.model;
             if (active && model && model !== settings.connections?.find((c) => c.id === id)?.model)
               updateConversation(active.id, (c) => ({ ...c, model }));
-            setSettings(s);
-            storage.saveSettings(s);
+            const next = !active && s.baseUrl !== settings.baseUrl ? { ...s, effort: usualEffort(s.baseUrl) } : s;
+            setSettings(next);
+            storage.saveSettings(next);
           }}
           onDeleteMemory={(id) => setMemories((prev) => prev.filter((m) => m.id !== id))}
           onAddMemory={(text) => setMemories((prev) => [...prev, { id: newId(), text, createdAt: Date.now() }])}
