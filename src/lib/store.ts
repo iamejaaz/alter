@@ -87,8 +87,10 @@ export interface Conversation {
   speed?: string;
   mode?: Mode;
   pinned?: boolean;
+  pinOrder?: number;
   snoozedUntil?: number;
   archived?: boolean;
+  keptAt?: number;
   cost?: import("./context").ChatCost;
   side?: { of: string; closed?: boolean };
   fork?: import("./forkChat").Fork;
@@ -224,6 +226,7 @@ export interface Settings {
   backgroundRoutines?: boolean;
   suggestNext?: "off" | "all";
   whileRunning?: "send" | "queue";
+  archiveAfter?: 7 | 30 | 90;
   resumeAfterLimit?: "off" | "session" | "all";
   baseUrl: string;
   apiKey: string;

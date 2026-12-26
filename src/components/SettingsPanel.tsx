@@ -11,7 +11,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { CLAUDE_CODE_URL, CODEX_URL, freeProfile, Profile, profileName, storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId, sameMemory } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
 import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, streamChat, testConnection } from "../lib/api";
-import { IconGlobe, IconBlocks, IconChevronRight, IconClose, IconBookmark, IconClock, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
+import { IconGlobe, IconBlocks, IconChevronRight, IconClose, IconBookmark, IconClock, IconCommand, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
+import ShortcutsPage from "./ShortcutsPage";
 import SkillsPage from "./SkillsPage";
 import SelectField from "./SelectField";
 import RoutinesPage from "./RoutinesPage";
@@ -319,7 +320,7 @@ function LocalAgentCard({
 
 export type Theme = "system" | "light" | "dark";
 
-export type SettingsTab = "general" | "connections" | "projects" | "memory" | "support" | "extension" | "skills" | "routines" | "connectors" | "plugins";
+export type SettingsTab = "general" | "connections" | "projects" | "memory" | "shortcuts" | "support" | "extension" | "skills" | "routines" | "connectors" | "plugins";
 
 const NAV: { heading: string; items: { id: SettingsTab; label: string; icon: React.ReactNode }[] }[] = [
   {
@@ -329,6 +330,7 @@ const NAV: { heading: string; items: { id: SettingsTab; label: string; icon: Rea
       { id: "connections", label: "Connections", icon: <IconPlug /> },
       { id: "projects", label: "Projects", icon: <IconFolder /> },
       { id: "memory", label: "Memory", icon: <IconBookmark /> },
+      { id: "shortcuts", label: "Shortcuts", icon: <IconCommand /> },
     ],
   },
   {
@@ -1248,6 +1250,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
               </div>
             )}
 
+            {tab === "shortcuts" && <ShortcutsPage />}
             {tab === "projects" && (
               <div>
                 <ProjectsEditor key={projectsInitialId} projects={projects} onChange={onProjectsChange} initialSelectedId={projectsInitialId} onNewChat={onNewChat} />

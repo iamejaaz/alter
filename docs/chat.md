@@ -36,6 +36,14 @@ Unsent text is saved on this device and comes back after a reload or restart, in
 
 When you send a follow-up during a Claude or Codex run, Alter starts saving it immediately. If the window reloads before the agent confirms receipt, Alter checks the original run for confirmation and avoids sending the same instruction twice.
 
+## Set a message aside
+
+Press `⌘S` (`Ctrl+S` on Windows and Linux) in the message field to put away what you were writing, with its attachments and quote, and ask something else first. Press it again in an empty field to bring the message back, in any chat. When more than one is set aside, a list opens. The command palette has the same two actions. A message set aside stays after a restart, and Alter keeps up to 50. When a message cannot be saved, it stays in the field. Bringing one back while you are writing sets the current text aside first. While you edit an earlier message, send or cancel the edit first.
+
+## Start from a link
+
+On Mac, a link like `alter://new?prompt=Review%20my%20last%20commit` opens Alter with a ready message, for example from a note or a web page. Alter first shows the whole text and says that it came from a link. **Use as draft** puts it in a new chat with no folder, in your usual mode, and you send it yourself. A link can never send, and it cannot choose a folder, a mode or a model. An optional `source` in the link is shown as a claim, because Alter cannot check it. Hidden characters are removed, and text over 20,000 characters is refused. A message you had started in a new chat is set aside first. Windows and Linux do not open these links yet.
+
 ## Mentions
 
 Type `@` at the start of a message or after a space, then part of a name. Use the arrow keys and Enter or Tab to pick, and Escape to close the list.
@@ -50,6 +58,8 @@ Type `@` at the start of a message or after a space, then part of a name. Use th
 In a confirmation dialog, Tab and Shift+Tab switch between the two buttons. Enter activates the focused button and Escape cancels.
 
 On Windows and Linux, press `Ctrl+N` to start a new chat and `Ctrl+\` to toggle the sidebar. On Mac, use `⌘N` and `⌘\`, and `⌘,` to open Settings.
+
+**Settings → Shortcuts** lists every shortcut. Select the keys of an action and press new ones to change it. Backspace removes a shortcut, Escape cancels, and **Reset** brings the first keys back. Alter refuses keys that another action or typing needs. The changes stay on this device. The command palette has **Keyboard shortcuts** too.
 
 In **Settings → General → Theme**, choose System, Light or Dark. System follows your computer.
 
@@ -72,6 +82,10 @@ Hover over the last answer and choose **Retry answer** to ask the same question 
 ## Navigate chats
 
 Use **Cmd P** to switch chats. Chats waiting for your input appear first. Type to filter, then use the arrow keys and Enter. Returning to a chat restores your reading position while Alter is open.
+
+Press `Ctrl+Tab` and `Ctrl+Shift+Tab` for the next and previous chat in the sidebar, and `⌘1` to `⌘9` (`Ctrl+1` to `Ctrl+9`) for the first nine. They follow the list as you see it, also when it is hidden, and leave out folded groups.
+
+Press `⌥↑` and `⌥↓` (`Alt+↑` and `Alt+↓`) to go to your previous and next message in a long chat, when the message field is empty or not in use. Older messages load as you go, and after your last message it goes to the end.
 
 Use **Cmd F** to find text in the current chat. Enter moves forward, Shift Enter moves back and Escape closes search. **Cmd K** opens commands, including Export. On Windows and Linux, use Ctrl in place of Cmd.
 
@@ -119,6 +133,8 @@ Select text in an answer to start a side chat. The reply preview fits on one lin
 ## Titles and suggested messages
 
 A new chat gets a short title from its first message. Claude Code chats use Haiku and Codex chats use a small Codex model with no tools and no saved session. When Codex offers no small model, or your Codex config names its own provider, the first words of the message stay as the title.
+
+When a chat has moved on to something else, choose **New title** in its row menu or in the command palette. Alter writes one from your first and latest messages, with one short request on the chat's own connection. **Undo** brings the old title back. A chat with a title you asked for or typed keeps it.
 
 After a reply that asks or offers something, Alter can suggest your next message in the empty message field. Press **Tab** to accept it. **Settings → General → Suggest the next message** has **Off**, **All except Codex** (the default) and **All chats**. Each suggestion is one short request on the chat's own connection.
 
@@ -258,7 +274,7 @@ If the provider says the context is too long, Alter learns the smaller size for 
 
 ## Sidebar groups
 
-The project filter sits at the top of the sidebar. Pinned chats and routines appear above projects. Routines stay folded to one line and open when a run needs input or has a new result. Click **Routines** to open or fold them yourself. Chats and projects are ordered by your latest message in them. Long chat titles stay on one line and end with an ellipsis, even when selected. Hover over a shortened title to read it in full. Click a folder to collapse or expand its chats. A dot on a collapsed group means a chat is running, and a number shows how many chats have new replies. Search shows matching chats across collapsed groups.
+The project filter sits at the top of the sidebar. Pinned chats and routines appear above projects. Routines stay folded to one line and open when a run needs input or has a new result. Click **Routines** to open or fold them yourself. Chats and projects are ordered by your latest message in them. Drag a pinned chat to put pinned chats in your own order, or press `⌥⇧↑` and `⌥⇧↓` (`Alt+Shift` on Windows and Linux) on it. A chat you pin later goes on top. Long chat titles stay on one line and end with an ellipsis, even when selected. Hover over a shortened title to read it in full. Click a folder to collapse or expand its chats. A dot on a collapsed group means a chat is running, and a number shows how many chats have new replies. Search shows matching chats across collapsed groups.
 
 ## Memory
 
@@ -297,15 +313,22 @@ Settings, Customize, Plugins adds skills on demand from a Git repository.
 
 - A project has a name, a working folder and instructions. Only chats assigned to the project use its instructions. **New chat** started from a chat shown under a project is assigned to that project. Switching to a chat outside the selected filter clears the filter. Matching folders also appear in the filtered list without inheriting instructions.
 - Selecting a project in the sidebar dropdown filters the sidebar to it, sets the working folder and starts new chats inside it. The open chat stays open when it belongs to the project you choose, and always when you choose **All chats**. Select **New chat in this project** in the project’s settings to start its first chat. A new project you leave without a name, folder, instructions or chats is not kept.
+- To start with code from somewhere else, open the command palette and choose **Clone a repository**. Paste a link, or type `owner/name` for GitHub, and choose where the folder goes. **Create a repository** makes an empty one. Alter then adds a project for the folder and opens a new chat in it. It uses your own Git sign-in, never asks for a password, leaves submodules out and never writes into a folder that exists. **Stop** ends a clone and removes what it copied.
 - When a chat’s folder was moved or deleted, the chat pauses. A message you send stays in the box, or is marked as failed with **Retry** when the folder went missing after you opened the chat. Select **Choose folder** above the message field, or put the folder back and select **Check again**. When other chats used the same missing folder, Alter asks whether to use the new one there too. Claude Code, Codex and API chats never start in another folder instead. Queued messages wait too.
 - Handoffs keep the parent chat’s project and folder. A routine run uses the project or folder set in the routine, never the one of an unrelated chat. Every new chat records the folder it started in. The sidebar groups chats by project, then by folder name, then "Other chats". Clicking a group name folds it, the + on a group starts a chat there.
 - Old chats were sorted once by the first project folder path mentioned inside them (`alter.folderBackfill`). Use the row menu, Move to project, to correct one.
 
 ## Sidebar row menu
 
-Each chat row has a ⋮ menu, also on right click: Pin, Rename, Snooze, Mute notifications, Move to project, Archive, Delete. Delete asks first.
+Each chat row has a ⋮ menu, also on right click: Pin, Rename, New title, Select, Snooze, Mute notifications, Move to project, Archive, Delete. Delete asks first.
+
+To act on several chats, hold `⌘` on Mac or `Ctrl` on Windows and Linux and click each one. Hold Shift and click to take all chats in between. **Archive** and **Delete** show at the end of the list. Right click a selected chat to snooze or move them all. Only chats you can see are included, so folding a group leaves its chats out. Escape or a normal click clears the selection.
+
+After Archive or Snooze, a message with **Undo** stays for 8 seconds. `⌘Z` or `Ctrl+Z` does the same while it shows, unless you typed something after it. A task that was stopped by Archive does not start again. Delete has no undo.
 
 **Archive** takes a finished chat out of the list and keeps everything in it. Archived chats sit behind one **Archived** row at the end of the list, and chat search still finds them. Choose **Unarchive** in the same menu to bring one back. A new reply, a scheduled message or a message you send brings it back too. Archiving a chat that is still working asks first and stops it. Routine runs have no Archive.
+
+**Settings → General → Archive finished chats** does this by itself for chats without a new message for 7, 30 or 90 days. It is off until you choose a time. Pinned, unread, snoozed and working chats stay. So do the open chat and chats with a draft, a waiting or scheduled message, a routine or a connected session. Alter does it only while its window is in front, so you see the message with **Undo**. A chat you bring back, wake or unpin stays for the same time again.
 
 Choose **Work** in a routine chat to open its run history. Closing history returns to the chat’s work.
 

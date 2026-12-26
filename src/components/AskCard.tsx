@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { IS_MAC } from "../lib/store";
+import { isShortcut, shortcutHint } from "../lib/shortcuts";
 import { ToolAsk } from "../lib/api";
 import { deletesFiles, forcePushes } from "../lib/tools";
 import Markdown from "./Markdown";
@@ -217,17 +217,18 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
     if (!keys) return;
     const ready = Date.now() + 800;
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat || e.isComposing || !e.shiftKey || e.altKey || !(IS_MAC ? e.metaKey : e.ctrlKey) || !["Enter", "Backspace"].includes(e.key)) return;
+      const allow = isShortcut(e, "allow");
+      if (e.repeat || e.isComposing || (!allow && !isShortcut(e, "deny"))) return;
       if (document.querySelector('[aria-modal="true"]')) return;
       e.preventDefault();
       e.stopPropagation();
       if (Date.now() < ready) return;
-      answer.current(e.key === "Enter" ? { behavior: "allow", updatedInput: ask.input } : { behavior: "deny", message: "The user denied this action." });
+      answer.current(allow ? { behavior: "allow", updatedInput: ask.input } : { behavior: "deny", message: "The user denied this action." });
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [keys, ask]);
-  const hint = (key: string) => keys ? `${IS_MAC ? "⌘⇧" : "Ctrl+Shift+"}${key}` : undefined;
+  const hint = (id: "allow" | "deny") => keys ? shortcutHint(id) : undefined;
   const edits = ["Edit", "MultiEdit", "Write", "NotebookEdit"].includes(ask.tool);
   const diff = editDiff(ask);
   const plan = ask.tool === "ExitPlanMode";
@@ -305,7 +306,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
             <button className={plain} onClick={() => setChanges(undefined)}>Back</button>
           </>
         ) : <>
-        <button className={primary} title={hint(IS_MAC ? "↩" : "Enter")} onClick={() => onAnswer({ behavior: "allow", updatedInput: ask.input })}>
+        <button className={primary} title={hint("allow")} onClick={() => onAnswer({ behavior: "allow", updatedInput: ask.input })}>
           {plan ? "Start" : "Allow once"}
         </button>
         {plan && <button className={plain} onClick={() => setChanges("")}>Ask for changes</button>}
@@ -319,7 +320,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
             {RULE_LABEL[str(s.type)]}
           </button>
         ))}
-        <button className={plain} title={hint(IS_MAC ? "⌫" : "Backspace")} onClick={() => onAnswer({ behavior: "deny", message: "The user denied this action." })}>
+        <button className={plain} title={hint("deny")} onClick={() => onAnswer({ behavior: "deny", message: "The user denied this action." })}>
           {plan ? "Reject" : "Deny"}
         </button>
         </>}

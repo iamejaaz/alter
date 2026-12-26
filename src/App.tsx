@@ -22,6 +22,11 @@ import NavigationRail from "./components/NavigationRail";
 import { sizeShortcut, subscribeSize } from "./lib/textSize";
 import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "./lib/peerMessages";
 import FindInChat from "./components/FindInChat";
+import UndoNotice, { useUndo } from "./components/UndoNotice";
+import { shortcutHint, shortcutOf, useShortcuts, type ShortcutId } from "./lib/shortcuts";
+import { dropStashed, putAside, stashed, stashedFiles, stashLabel } from "./lib/stash";
+import { jumpToPrompt } from "./lib/promptJump";
+import { finishedChats } from "./lib/tidyChats";
 import { routineState } from "./lib/routineState";
 import { agentName, outdatedAgent, updateAgent } from "./lib/agentUpdate";
 import { notify, onNotificationClick } from "./lib/notify";
@@ -51,6 +56,8 @@ import AttachmentLabel from "./components/AttachmentLabel";
 import WorkPane, { openProjectFile, runInProject, useWorkPanels } from "./components/WorkPane";
 import { linkedFile, namedFile, type FileRef } from "./lib/fileRef";
 import { closeProjectShells } from "./lib/projectShell";
+import LinkDraftDialog from "./components/LinkDraftDialog";
+import NewRepoDialog from "./components/NewRepoDialog";
 import WorktreeDialog, { type NewWorktree } from "./components/WorktreeDialog";
 import { inFolder, offerWorktreeRemoval } from "./lib/worktrees";
 import MicButton from "./components/MicButton";
@@ -701,6 +708,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return next;
     });
   const [info, setInfo] = useState<string | null>(null);
+  const undo = useUndo();
   type Draft = { input: string; attachments: Attachment[]; quote: string | null };
   const [editAt, setEditAt] = useState<{ idx: number; original: Draft; undo?: PutBackPlan; putBack?: boolean } | null>(null);
   useEffect(() => {
@@ -865,9 +873,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const recentChats = useRef<string[]>([]);
   const showCommands = (chatsOnly = false) => {
     setQuickSwitch(chatsOnly);
+    setPickAside(false);
     setShowPalette(true);
     setFinding(false);
   };
+  const [pickAside, setPickAside] = useState(false);
   const [theme, setTheme] = useState<"system" | "light" | "dark">(
     () => (localStorage.getItem("alter.theme") as "system" | "light" | "dark") || "system"
   );
@@ -947,6 +957,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (anchor?.isConnected && top !== undefined && !atBottomRef.current) {
       el.scrollTop += anchor.getBoundingClientRect().top - top;
     }
+  };
+  const jumpPrompt = (step: 1 | -1) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    jumpToPrompt(el, step, () => {
+      let at = historyStart - 1;
+      for (let item = renderItems[at]; at >= 0 && !(item.kind === "msg" && item.m.role === "user"); item = renderItems[at]) at--;
+      if (at < 0) return false;
+      loadEarlier(Math.max(0, Math.min(at, historyStart - historyPageSize)));
+      return true;
+    });
+    atBottomRef.current = el.scrollHeight - el.clientHeight - el.scrollTop < 50;
   };
   useEffect(() => {
     if (active && activeProjectId && sidebarProject(active, projects)?.id !== activeProjectId) {
@@ -1402,44 +1424,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       uns.forEach((u) => u());
     };
   }, []);
+  useShortcuts();
+  const runShortcut = useRef<(id: ShortcutId, digit?: number) => boolean>(() => false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || sizeShortcut(e)) return;
-      const mod = IS_MAC ? e.metaKey : e.ctrlKey;
-      if (mod && e.key === "p") {
-        e.preventDefault();
-        if (showPalette && quickSwitch) setShowPalette(false);
-        else showCommands(true);
-      }
-      if (mod && e.shiftKey && e.key.toLowerCase() === "p" && view === "chat") {
-        e.preventDefault();
-        setShowPalette(false);
-        findFile.current();
-      }
-      if (mod && e.key === "f" && view === "chat" && activeId && !showPalette) {
-        e.preventDefault();
-        setFinding(true);
-        scrollRef.current?.parentElement?.querySelector<HTMLInputElement>('input[aria-label="Find in chat"]')?.select();
-      }
-      if (mod && e.key === "n") {
-        e.preventDefault();
-        setShowPalette(false);
-        startChat();
-      }
-      if (IS_MAC && mod && e.key === ",") {
-        e.preventDefault();
-        setShowPalette(false);
-        openSettings();
-      }
-      if (mod && e.key === "\\") {
-        e.preventDefault();
-        toggleSidebar();
-      }
-      if (mod && e.key === "k") {
-        e.preventDefault();
-        if (showPalette && !quickSwitch) setShowPalette(false);
-        else showCommands();
-      }
+      const hit = shortcutOf(e);
+      if (e.repeat && (hit?.id === "aside" || hit?.id === "archive")) return e.preventDefault();
+      if (hit && runShortcut.current(hit.id, hit.digit)) return e.preventDefault();
       if (e.key === "Escape" && !e.defaultPrevented) {
         if (preview) setPreview(null);
         else if (showPalette) setShowPalette(false);
@@ -1511,6 +1503,52 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return () => window.removeEventListener("pagehide", saveDrafts);
   }, []);
   useEffect(() => { queueDraftSave(); }, [inputRevision, attachments, draftKey, conversations.length]);
+  const setAside = () => {
+    if (editAt) return { problem: "Send or cancel the edit first." };
+    if (readingFiles) return { problem: "Wait until the attachments are read." };
+    const kept = putAside({ input: inputRef.current, attachments, quote, from: active?.title });
+    if ("id" in kept) restoreDraft();
+    return kept;
+  };
+  const hasDraft = () => !!(inputRef.current.trim() || attachments.length || quote);
+  const bringBack = (id: string) => {
+    const saved = stashed().find(s => s.id === id);
+    if (!saved) return;
+    const kept = hasDraft() || editAt || readingFiles ? setAside() : undefined;
+    if (kept && "problem" in kept) return undo.show({ text: kept.problem });
+    dropStashed(id);
+    restoreDraft(saved);
+    setTimeout(() => focusComposer(), 0);
+    if (kept) undo.show({ text: "The message you were writing is set aside now." });
+  };
+  const bringBackNow = useRef(bringBack);
+  bringBackNow.current = bringBack;
+  const asideKey = () => {
+    if (hasDraft() || editAt || readingFiles) {
+      const kept = setAside();
+      if ("problem" in kept) return undo.show({ text: kept.problem });
+      return undo.show({ text: `Set aside. ${shortcutHint("aside") ?? "The command palette"} brings it back.`, undo: () => bringBackNow.current(kept.id) });
+    }
+    const list = stashed();
+    if (!list.length) return undo.show({ text: "Nothing is set aside." });
+    if (list.length === 1) return bringBack(list[0].id);
+    showCommands();
+    setPickAside(true);
+  };
+  const takeLinkDraft = (text: string) => {
+    const draft = draftKeyRef.current === "new:" ? { ...liveDraftRef.current, input: inputRef.current } : draftsRef.current["new:"];
+    if (draftKeyRef.current === "new:" ? readingFiles : fileReads["new:"]) return "Wait until the attachments of your new chat are read.";
+    if (draft && (draft.input.trim() || draft.attachments.length || draft.quote)) {
+      const kept = putAside({ input: draft.input, attachments: draft.attachments, quote: draft.quote });
+      if ("problem" in kept) return kept.problem;
+      undo.show({ text: "Your unsent message for a new chat is set aside now." });
+    }
+    const next = { input: text, attachments: [], quote: null };
+    if (draftKeyRef.current === "new:") restoreDraft(next);
+    else draftsRef.current["new:"] = next;
+    selectProject(null);
+    openChat(null);
+  };
   const paletteWasOpen = useRef(false);
   useLayoutEffect(() => {
     if (showPalette) paletteWasOpen.current = true;
@@ -1645,7 +1683,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [streamingIds]);
 
-  const generateTitle = async (cid: string, firstMessage: string, connectionId?: string) => {
+  const generateTitle = async (cid: string, firstMessage: string, connectionId?: string, again = false) => {
     try {
       // Resolve the chat's OWN connection (per-chat model), not the global default.
       // A just-created chat isn't in `conversations` yet, so the caller passes its id.
@@ -1656,14 +1694,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const baseUrl = conn?.baseUrl ?? settings.baseUrl;
       const apiKey = conn?.apiKey ?? settings.apiKey;
       const model = conn?.model ?? settings.model;
-      const titlePrompt = `Generate a 3-6 word title in Title Case (no quotes, no trailing punctuation) for a chat that starts with this message. Reply with ONLY the title.\n\nMessage: ${firstMessage.slice(0, 500)}`;
+      const titlePrompt = `Generate a 3-6 word title in Title Case (no quotes, no trailing punctuation) for a chat ${again ? "with these messages from the user" : "that starts with this message"}. Reply with ONLY the title.\n\nMessage: ${firstMessage.slice(0, again ? 1600 : 500)}`;
       let title = "";
-      if (!conn || (isClaudeCodeUrl(baseUrl) && apiKey)) return;
-      if (isClaudeCodeUrl(baseUrl)) {
+      if (!conn || (isClaudeCodeUrl(baseUrl) && apiKey && !again)) return;
+      if (again && isClaudeCodeUrl(baseUrl)) {
+        title = await invoke<string>("complete_once", { baseUrl, apiKey, alterProfile: !apiKey && conn.alterProfile || false, model: "haiku", system: "", prompt: titlePrompt });
+      } else if (isClaudeCodeUrl(baseUrl)) {
         title = await invoke<string>("claude_title", { text: firstMessage, alterProfile: conn.alterProfile || false });
       } else if (isCodexUrl(baseUrl)) {
         title = await askSmallCodex(baseUrl, conn.alterProfile || false, "", titlePrompt);
-      } else if (apiKey) {
+      } else if (apiKey || (again && isLoopbackEndpoint(baseUrl))) {
         title = await invoke<string>("quick_complete", {
           url: baseUrl.replace(/\/$/, ""),
           apiKey,
@@ -1678,10 +1718,23 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         .replace(/^["']|["'.]$/g, "")
         .trim()
         .slice(0, 60);
+      if (again) return title;
       if (title) updateConversation(cid, (c) => (c.titled ? c : { ...c, title }));
     } catch {
       /* keep the fallback title */
     }
+  };
+  const newTitle = async (id: string) => {
+    const old = conversations.find(c => c.id === id);
+    const asked = old?.messages.filter(m => m.role === "user" && !m.hidden && !m.peerPrompt && m.content.trim()).map(m => m.content.trim()) ?? [];
+    if (!old || !asked.length) return undo.show({ text: "Send a message first, then make a title." });
+    undo.show({ text: "Making a new title…", wait: true });
+    const text = [asked[0].slice(0, 400), ...asked.slice(1).slice(-3).map(m => m.slice(0, 400))].join("\n---\n");
+    const title = await generateTitle(id, text, undefined, true);
+    if (convsRef.current.find(c => c.id === id)?.title !== old.title) return undo.clear();
+    if (!title) return undo.show({ text: `Could not make a new title${old.connectionId ? " on the connection of this chat" : ""}. Use Rename instead.` });
+    updateConversation(id, c => ({ ...c, title, titled: true }));
+    undo.show({ text: `New title: "${title}".`, late: true, undo: () => updateConversation(id, c => ({ ...c, title: old.title, titled: old.titled })) });
   };
 
   const isRetryable = (msg: string) =>
@@ -3131,18 +3184,61 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const stop = () => { if (activeId) stopChat(activeId); };
-  const archiveChat = async (id: string, on: boolean) => {
-    if (on && (streamingIds.includes(id) || asks[id]?.length)) {
-      const title = conversations.find(c => c.id === id)?.title;
-      if (!(await confirmDialog(`Archive "${title}"? It is still working and will be stopped.`, { confirmLabel: "Stop and archive" }))) return false;
-      archiving.current.add(id);
-      stopChat(id);
-    } else {
-      updateConversation(id, c => ({ ...c, archived: on || undefined, unread: false, snoozedUntil: undefined }));
-      if (on) offerCleanup(id, false);
+  const undoArchive = (chats: Conversation[]) => {
+    const before = new Map(chats.map(c => [c.id, c]));
+    before.forEach((_, id) => archiving.current.delete(id));
+    setConversations(prev => prev.map(c => {
+      const old = before.get(c.id);
+      return old ? { ...c, archived: undefined, keptAt: Date.now(), unread: old.unread || c.unread, snoozedUntil: old.snoozedUntil && old.snoozedUntil > Date.now() ? old.snoozedUntil : undefined } : c;
+    }));
+  };
+  const archiveChats = async (ids: string[], on: boolean) => {
+    const chats = conversations.filter(c => ids.includes(c.id) && !!c.archived !== on);
+    const working = on ? chats.filter(c => streamingIds.includes(c.id) || asks[c.id]?.length) : [];
+    if (working.length) {
+      const question = chats.length === 1 ? `Archive "${chats[0].title}"? It is still working and will be stopped.`
+        : `Archive ${chats.length} chats? ${working.length} ${working.length === 1 ? "is" : "are"} still working and will be stopped.`;
+      if (!(await confirmDialog(question, { confirmLabel: "Stop and archive" }))) return false;
+      for (const c of working) {
+        archiving.current.add(c.id);
+        stopChat(c.id);
+      }
     }
-    if (on && id === activeId) startChat();
+    const idle = new Set(chats.filter(c => !working.includes(c)).map(c => c.id));
+    setConversations(prev => prev.map(c => idle.has(c.id) ? { ...c, archived: on || undefined, keptAt: on ? c.keptAt : Date.now(), unread: false, snoozedUntil: undefined } : c));
+    if (!on) return true;
+    const open = chats.find(c => c.id === activeId)?.id;
+    if (open) startChat();
+    if (chats.length) undo.show({ text: chats.length === 1 ? `Archived "${chats[0].title}".` : `Archived ${chats.length} chats.`, undo: () => {
+      undoArchive(chats);
+      if (open && !activeIdRef.current && convsRef.current.some(c => c.id === open)) openChat(open);
+    } });
+    if (chats.length === 1 && idle.size) offerCleanup(chats[0].id, false);
     return true;
+  };
+  const tidiedAt = useRef(0);
+  const tidyChats = useRef(() => {});
+  tidyChats.current = () => {
+    const days = settings.archiveAfter;
+    if (!days || view !== "chat" || recovering.length || !document.hasFocus() || Date.now() - tidiedAt.current < 600_000) return;
+    tidiedAt.current = Date.now();
+    const chats = finishedChats(conversations, days, c => chatInUse(c.id) || archiving.current.has(c.id) || !!asks[c.id]?.length || !!fileReads[c.id]);
+    if (!chats.length) return;
+    const ids = new Set(chats.map(c => c.id));
+    setConversations(prev => prev.map(c => ids.has(c.id) ? { ...c, archived: true } : c));
+    undo.show({ text: `Archived ${chats.length === 1 ? `"${chats[0].title}"` : `${chats.length} chats`}, not used for ${days} days.`, late: true, undo: () => undoArchive(chats) });
+  };
+  const snoozeChats = (ids: string[], until?: number) => {
+    const before = conversations.filter(c => ids.includes(c.id));
+    for (const id of ids) {
+      if (until) asks[id]?.forEach(ask => snoozedAsks.current.add(ask));
+      if (until && convErrors[id]) snoozedErrors.current.set(id, convErrors[id]);
+      else snoozedErrors.current.delete(id);
+      updateConversation(id, c => ({ ...c, snoozedUntil: until, keptAt: until ? c.keptAt : Date.now() }));
+    }
+    if (until) undo.show({ text: `Snoozed ${before.length === 1 ? `"${before[0].title}"` : `${before.length} chats`} until ${whenLabel(until)}.`, undo: () => {
+      for (const c of before) updateConversation(c.id, x => ({ ...x, snoozedUntil: c.snoozedUntil }));
+    } });
   };
   const deleteActive = async () => {
     if (active && (await confirmDialog(`Delete "${active.title}"?${streamingIds.includes(active.id) ? " It is still working and will be stopped." : ""} This can't be undone.`, { destructive: true, confirmLabel: "Delete" }))) deleteConversation(active.id);
@@ -3377,6 +3473,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     const tick = () => {
       fireDueRef.current();
+      tidyChats.current();
       void runDueRoutines.current();
     };
     const timer = setInterval(tick, 5000);
@@ -3514,6 +3611,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   };
 
+  const [repoDialog, setRepoDialog] = useState<"clone" | "create" | null>(null);
+  const openRepo = (folder: string, name: string) => {
+    const project: Project = { id: newId(), name, folder };
+    setProjects(prev => [...prev, project]);
+    setRepoDialog(null);
+    if (activeProjectId) selectProject(null);
+    newChatIn(project.id, folder);
+  };
   const chooseFolder = async () => {
     try {
       const dir = await pickFolder();
@@ -3642,7 +3747,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!removed?.stored) return;
     const has = (list?: Attachment[]) => !!list?.some((a) => a.id === id);
     const kept = conversations.some((c) => [...c.messages, ...(c.queue ?? [])].some((m) => has(m.attachments))) ||
-      has(editAt?.original.attachments) ||
+      has(editAt?.original.attachments) || has(stashedFiles()) ||
       Object.values(draftsRef.current).some((d) => has(d.attachments) || has(d.editAt?.original.attachments));
     if (!kept && !storage.unreadChats().size) void invoke("delete_attachments", { ids: [id] }).catch(() => {});
   };
@@ -3726,11 +3831,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const chat = conversations.find(c => c.id === id);
     if (!chat?.worktree || !chat.folder || storage.unreadChats().size) return;
     const free = (path: string) => !convsRef.current.some(c => c.id !== id && !(c.side?.of === id && c.archived) && inFolder(c.folder, path)) && !scheduled.some(item => item.convId === id && !deleted);
-    void offerWorktreeRemoval(chat.folder, deleted, free, () => { releaseWorktree(chat.folder!); }).then(note => { if (note) setInfo(note); });
+    void offerWorktreeRemoval(chat.folder, deleted, free, () => { undo.clear(); releaseWorktree(chat.folder!); }).then(note => { if (note) setInfo(note); });
   };
 
-  const deleteConversation = (id: string) => {
-    offerCleanup(id, true);
+  const deleteConversation = (id: string, also: string[] = []) => {
+    const folder = conversations.find(c => c.id === id && c.worktree)?.folder;
+    if (!also.slice(0, also.indexOf(id)).some(other => conversations.some(c => c.id === other && c.worktree && c.folder === folder))) offerCleanup(id, true);
     sideDrafts.current.delete(id);
     dismissFileReminder(id);
     cancelAutoReply(id);
@@ -3746,10 +3852,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       .flatMap((m) => m.attachments ?? [])
       .filter((a) => a.stored)
       .map((a) => a.id);
-    const retained = new Set(conversations.filter((c) => c.id !== id).flatMap(filesIn));
+    const retained = new Set(conversations.filter((c) => c.id !== id && !also.includes(c.id)).flatMap(filesIn));
     const drafts = Object.entries({ ...draftsRef.current, [draftKeyRef.current]: liveDraftRef.current })
-      .map(([key, draft]) => ({ own: key === id, files: [...draft.attachments, ...draft.editAt?.original.attachments ?? []] }));
-    for (const file of drafts.flatMap(d => d.own ? [] : d.files)) retained.add(file.id);
+      .map(([key, draft]) => ({ own: key === id || also.includes(key), files: [...draft.attachments, ...draft.editAt?.original.attachments ?? []] }));
+    for (const file of [...drafts.flatMap(d => d.own ? [] : d.files), ...stashedFiles()]) retained.add(file.id);
     const unused = [...conversations.filter((c) => c.id === id).flatMap(filesIn), ...drafts.flatMap(d => d.own ? d.files : []).filter(a => a.stored).map(a => a.id)]
       .filter((key) => !retained.has(key));
     if (unused.length && !storage.unreadChats().size) void invoke("delete_attachments", { ids: [...new Set(unused)] }).catch(() => {});
@@ -4421,9 +4527,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   }, [conversations, streamingIds, autoBusy]);
   const nextHint = active && !input && !activeStreaming && !dictating ? nextHints[active.id] ?? "" : "";
+  const syncedField = useRef<HTMLTextAreaElement | null>(null);
   useLayoutEffect(() => {
     const field = composerRef.current;
-    if (field && field.value !== inputRef.current) field.value = inputRef.current;
+    if (field && (field !== syncedField.current || field.value !== inputRef.current)) field.value = inputRef.current;
+    syncedField.current = field;
     resizeComposer();
   }, [resizeComposer, inputRevision, dictating, nextHint, view]);
   const slashAt = (text: string, pos: number) => {
@@ -4516,7 +4624,53 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const shownGoal = goalOf(active ?? undefined, isCodexUrl(settings.baseUrl));
   const sendGoal = (action: string) => void send({ text: `/goal ${action}`, targetConvId: active!.id });
   const goalActions = { onPause: () => sendGoal("pause"), onResume: () => sendGoal("resume"), onClear: () => sendGoal("clear") };
-  const paletteCommands: Command[] = !showPalette ? [] : quickSwitch ? conversations.map((c) => {
+  const openListed = (step: number, digit?: number) => {
+    const ids = Array.from(document.querySelectorAll<HTMLElement>('[aria-label="Chat sidebar"] [data-chat]'), el => el.dataset.chat!);
+    const at = ids.indexOf(activeId ?? "");
+    const id = digit ? ids[digit - 1] : at < 0 ? ids[step > 0 ? 0 : ids.length - 1] : ids[(at + step + ids.length) % ids.length];
+    if (id) openChat(id);
+  };
+  runShortcut.current = (id, digit) => {
+    if (!showPalette && document.querySelector('[aria-modal="true"], dialog[open]')) return false;
+    const inChat = view === "chat";
+    if (id === "search" || id === "commands") {
+      if (showPalette && quickSwitch === (id === "search")) setShowPalette(false);
+      else showCommands(id === "search");
+      return true;
+    }
+    if (id === "sidebar") {
+      toggleSidebar();
+      return true;
+    }
+    if (id === "allow" || id === "deny" || (["find", "file", "model", "archive", "aside"].includes(id) && !inChat) || (id === "find" && (!activeId || showPalette))) return false;
+    if (id === "earlier" || id === "later") {
+      const field = document.activeElement?.closest<HTMLElement>("input, textarea, [contenteditable=true]");
+      if (!inChat || showPalette || !active || (field && (field !== composerRef.current || inputRef.current))) return false;
+      jumpPrompt(id === "earlier" ? -1 : 1);
+      return true;
+    }
+    setShowPalette(false);
+    if (id === "new") startChat();
+    else if (id === "settings") openSettings();
+    else if (id === "next" || id === "previous") openListed(id === "next" ? 1 : -1);
+    else if (id === "jump") openListed(1, digit);
+    else if (id === "file") findFile.current();
+    else if (id === "model") document.querySelector<HTMLElement>('button[title="Model and reasoning"]')?.click();
+    else if (id === "aside") {
+      if (!showPalette && [composerRef.current, document.body].includes(document.activeElement as HTMLTextAreaElement)) asideKey();
+    } else if (id === "archive") {
+      if (active && !active.routineId) void archiveChats([active.id], !active.archived);
+    } else if (id === "find") {
+      setFinding(true);
+      scrollRef.current?.parentElement?.querySelector<HTMLInputElement>('input[aria-label="Find in chat"]')?.select();
+    }
+    return true;
+  };
+  const paletteCommands: Command[] = !showPalette ? [] : pickAside ? stashed().map(s => ({
+    id: s.id, label: stashLabel(s), section: "Newest first",
+    hint: [s.attachments.length && `${s.attachments.length} ${s.attachments.length === 1 ? "file" : "files"}`, s.from, new Date(s.at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })].filter(Boolean).join(" · "),
+    run: () => bringBack(s.id),
+  })) : quickSwitch ? conversations.map((c) => {
     const recent = recentChats.current.indexOf(c.id);
     const section = c.archived ? "Archived" : c.snoozedUntil ? "Snoozed" : asks[c.id]?.length ? "Needs input" : jobs[c.id] ? "Running" : c.unread ? "Unread" : c.pinned ? "Pinned" : "Chats";
     const rank = c.id === activeId ? 7 : ["Needs input", "Running", "Unread", "Pinned", "Chats", "Snoozed", "Archived"].indexOf(section);
@@ -4530,12 +4684,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       run: () => openChat(c.id),
     };
   }).sort((a, b) => a.rank - b.rank || a.recent - b.recent) : [
-    { id: "switch", label: "Search chats", hint: IS_MAC ? "⌘P" : "Ctrl+P", section: "Actions", run: () => showCommands(true) },
-    ...(active && view === "chat" ? [{ id: "find", label: "Find in chat", hint: IS_MAC ? "⌘F" : "Ctrl+F", section: "Actions", run: () => setFinding(true) }] : []),
-    ...(cwd && view === "chat" ? [{ id: "file", label: "Find a file", hint: IS_MAC ? "⇧⌘P" : "Ctrl+Shift+P", section: "Actions", run: () => findFile.current() }] : []),
-    { id: "new", label: "New chat", hint: IS_MAC ? "⌘N" : "Ctrl+N", section: "Actions", run: startChat },
-    { id: "settings", label: "Open settings", section: "Actions", run: () => openSettings() },
-    { id: "sidebar", label: view === "settings" ? "Back to workspace" : hideSidebar ? "Show sidebar" : "Hide sidebar", hint: IS_MAC ? "⌘\\" : "Ctrl+\\", section: "Actions", run: toggleSidebar },
+    { id: "switch", label: "Search chats", hint: shortcutHint("search"), section: "Actions", run: () => showCommands(true) },
+    ...(active && view === "chat" ? [{ id: "find", label: "Find in chat", hint: shortcutHint("find"), section: "Actions", run: () => setFinding(true) }] : []),
+    ...(cwd && view === "chat" ? [{ id: "file", label: "Find a file", hint: shortcutHint("file"), section: "Actions", run: () => findFile.current() }] : []),
+    ...(view === "chat" && active?.messages.some(m => m.role === "user" && !m.hidden) ? [
+      { id: "earlier", label: "Go to your previous message", hint: shortcutHint("earlier"), section: "Actions", run: () => jumpPrompt(-1) },
+      { id: "later", label: "Go to your next message", hint: shortcutHint("later"), section: "Actions", run: () => jumpPrompt(1) },
+    ] : []),
+    ...(view === "chat" && hasDraft() && !editAt ? [{ id: "aside", label: "Set this message aside", hint: shortcutHint("aside"), section: "Actions", run: asideKey }] : []),
+    ...(view === "chat" && stashed().length ? [{ id: "aside-list", label: "Bring back a message you set aside", hint: `${stashed().length}`, section: "Actions", run: () => { showCommands(); setPickAside(true); } }] : []),
+    { id: "new", label: "New chat", hint: shortcutHint("new"), section: "Actions", run: startChat },
+    { id: "settings", label: "Open settings", hint: shortcutHint("settings"), section: "Actions", run: () => openSettings() },
+    { id: "sidebar", label: view === "settings" ? "Back to workspace" : hideSidebar ? "Show sidebar" : "Hide sidebar", hint: shortcutHint("sidebar"), section: "Actions", run: toggleSidebar },
     { id: "extension", label: "Browser extension", section: "Actions", run: () => openSettings("extension") },
     { id: "import-chats", label: "Import Claude Code or Codex chats…", section: "Actions", run: () => setShowImport(true) },
     { id: "routines", label: "Open routines", section: "Actions", run: () => openSettings("routines") },
@@ -4544,8 +4704,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "usage", label: "Usage", section: "Actions", run: () => setShowUsage("all") },
     { id: "projects", label: "Manage projects", section: "Actions", run: () => openProjectSettings() },
     { id: "new-project", label: "New project", section: "Actions", run: () => newProject() },
+    { id: "clone-repo", label: "Clone a repository…", section: "Actions", run: () => setRepoDialog("clone") },
+    { id: "create-repo", label: "Create a repository…", section: "Actions", run: () => setRepoDialog("create") },
     { id: "folder", label: "Attach a working folder", section: "Actions", run: () => void chooseFolder() },
     { id: "connections", label: "Open connections", section: "Actions", run: () => openSettings("connections") },
+    { id: "shortcuts", label: "Keyboard shortcuts", section: "Actions", run: () => openSettings("shortcuts") },
     { id: "help", label: "Open help", section: "Actions", run: () => void invoke("open_external", { url: helpUrl }).catch(() => {}) },
     { id: "plugins", label: "Open plugins", section: "Actions", run: () => openSettings("plugins") },
     ...(active && view === "chat"
@@ -4554,13 +4717,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             activeStreaming && goalRunning(active) ? { id: "goal-pause", label: "Pause goal", section: "Actions", run: goalActions.onPause } : { id: "goal-resume", label: "Resume goal", section: "Actions", run: goalActions.onResume },
             { id: "goal-clear", label: "Clear goal", section: "Actions", run: goalActions.onClear },
           ] : []),
-          { id: "pin", label: active.pinned ? "Unpin chat" : "Pin chat", section: "Actions", run: () => updateConversation(active.id, (c) => ({ ...c, pinned: !c.pinned })) },
+          { id: "pin", label: active.pinned ? "Unpin chat" : "Pin chat", section: "Actions", run: () => updateConversation(active.id, (c) => ({ ...c, pinned: !c.pinned, pinOrder: undefined, keptAt: Date.now() })) },
           ...(active.routineId ? [] : [
             { id: "rename", label: "Rename chat", section: "Actions", run: () => {
               if (hideSidebar) toggleSidebar();
               setRenaming({ id: active.id });
             } },
-            { id: "archive", label: active.archived ? "Unarchive chat" : "Archive chat", section: "Actions", run: () => void archiveChat(active.id, !active.archived) },
+            { id: "new-title", label: "New title for this chat", section: "Actions", run: () => void newTitle(active.id) },
+            { id: "archive", label: active.archived ? "Unarchive chat" : "Archive chat", hint: shortcutHint("archive"), section: "Actions", run: () => void archiveChats([active.id], !active.archived) },
           ]),
           { id: "delete", label: "Delete chat…", section: "Actions", run: () => void deleteActive() },
         ]
@@ -4646,17 +4810,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         onMoveToProject={(id, projectId) => updateConversation(id, (c) => ({ ...c, projectId }))}
         onSelect={openChat}
         onNewIn={newChatIn}
-        onDelete={deleteConversation}
-        onArchive={archiveChat}
+        onDelete={ids => ids.forEach(id => deleteConversation(id, ids))}
+        onArchive={archiveChats}
+        notice={hideSidebar ? undefined : <UndoNotice notice={undo.notice} onClose={undo.clear} />}
         renaming={renaming}
         onRename={(id, title) => updateConversation(id, (c) => ({ ...c, title, titled: true }))}
-        onSnooze={(id, until) => {
-          if (until) asks[id]?.forEach(ask => snoozedAsks.current.add(ask));
-          if (until && convErrors[id]) snoozedErrors.current.set(id, convErrors[id]);
-          else snoozedErrors.current.delete(id);
-          updateConversation(id, c => ({ ...c, snoozedUntil: until }));
-        }}
-        onTogglePin={(id) => updateConversation(id, (c) => ({ ...c, pinned: !c.pinned }))}
+        onNewTitle={id => void newTitle(id)}
+        onSnooze={snoozeChats}
+        onTogglePin={(id) => updateConversation(id, (c) => ({ ...c, pinned: !c.pinned, pinOrder: undefined, keptAt: Date.now() }))}
+        onOrderPins={ids => setConversations(prev => prev.map(c => ids.includes(c.id) ? { ...c, pinOrder: ids.indexOf(c.id) } : c))}
         onToggleMute={(id) => updateConversation(id, (c) => ({ ...c, muted: !c.muted }))}
         onOpenRuns={(id) => {
           if (runsRoutineId === id) return setRunsRoutineId(null);
@@ -4804,6 +4966,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             ? { behavior: "allow", updatedInput: ask.input }
             : { behavior: "deny", message: "Denied from paired device." })}
           onClose={() => setSharing(undefined)} />}
+        {hideSidebar && <UndoNotice floating notice={undo.notice} onClose={undo.clear} />}
         {finding && active && view === "chat" && <FindInChat key={findSeed.current} initial={findSeed.current} container={scrollRef} onSearch={() => loadEarlier(0)} onClose={() => {
           findSeed.current = "";
           setFinding(false);
@@ -6090,7 +6253,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
       {showPalette && (
         <CommandPalette
-          key={quickSwitch ? "chats" : "all"}
+          key={pickAside ? "aside" : quickSwitch ? "chats" : "all"}
+          title={pickAside ? "Messages set aside" : undefined}
           chatsOnly={quickSwitch}
           chats={conversations}
           findInside={(c, q) => {
@@ -6131,6 +6295,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         openChat(chats[0].id);
       }} />}
       <LinkPreview />
+      <LinkDraftDialog mode={modeLabels[settings.mode ?? "auto"]} onUse={takeLinkDraft} onOpen={() => setShowPalette(false)} />
+      {repoDialog && <NewRepoDialog clone={repoDialog === "clone"} near={active?.worktree?.source ?? cwd ?? undefined} onReady={openRepo} onClose={() => setRepoDialog(null)} />}
       {worktreeFor && <WorktreeDialog key={worktreeFor} cwd={worktreeFor} setup={worktreeProject?.setup?.trim()} onCreate={newWorktreeChat} onClose={() => setWorktreeFor(null)} />}
       <ConfirmHost />
 

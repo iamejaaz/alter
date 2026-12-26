@@ -6,5 +6,18 @@
   <string>Alter uses the microphone when you dictate a message.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
   <string>Alter turns your dictation into text.</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>com.ejaaz.alter</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>alter</string>
+      </array>
+    </dict>
+  </array>
 </dict>
 </plist>

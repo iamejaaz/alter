@@ -125,6 +125,12 @@ export const IconPlug = () => (
   </svg>
 );
 
+export const IconCommand = () => (
+  <svg viewBox="0 0 24 24" className="h-4 w-4" {...s}>
+    <path d="M9 9H6a3 3 0 1 1 3-3v12a3 3 0 1 1-3-3h12a3 3 0 1 1-3 3V6a3 3 0 1 1 3 3H9Z" />
+  </svg>
+);
+
 export const IconBookmark = () => (
   <svg viewBox="0 0 24 24" className="h-4 w-4" {...s}>
     <path d="M6 3h12v18l-6-4-6 4z" />
