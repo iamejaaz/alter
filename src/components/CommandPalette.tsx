@@ -18,7 +18,7 @@ export interface Command {
 
 const TABS = [["all", "All"], ["chat", "Chats"], ["project", "Projects"], ["routine", "Routines"], ["action", "Actions"]] as const;
 const ICONS = { chat: <IconComment />, project: <IconFolder />, routine: <IconClock />, action: <IconCommand /> };
-const Key = ({ children }: { children: string }) => <kbd className="ml-1.5 rounded border border-[var(--bd)] px-1 py-px font-sans text-[0.6875rem]">{children}</kbd>;
+const Key = ({ children }: { children: string }) => <kbd className="ml-1.5 inline-flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded border border-[var(--bd)] px-1 align-middle font-sans text-[0.6875rem] leading-none">{children}</kbd>;
 
 interface Props {
   commands: Command[];
