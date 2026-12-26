@@ -4703,6 +4703,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     if (id === "allow" || id === "deny" || (["find", "file", "model", "archive", "aside", "dictate"].includes(id) && !inChat) || (id === "find" && (!activeId || showPalette))) return false;
     if (id === "dictate") {
+      if (showPalette) return false;
       micToggleRef.current?.();
       return true;
     }
