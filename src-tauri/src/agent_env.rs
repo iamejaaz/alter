@@ -39,6 +39,7 @@ pub fn key(codex: bool, alter_profile: Profile, api_key: bool) -> String {
 }
 
 pub async fn ready(codex: bool, alter_profile: Profile, api_key: bool) -> Result<(), String> {
+    crate::plugin_page::ready().await;
     let env = saved(codex, alter_profile, api_key);
     crate::credentials::in_time(move || crate::credentials::fill_env(env)).await.map(|_| ())
 }

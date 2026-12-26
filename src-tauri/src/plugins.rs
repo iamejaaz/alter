@@ -12,6 +12,8 @@ pub struct Plugin {
     source: String,
     skills: Vec<String>,
     skipped: Vec<String>,
+    replaced: Vec<String>,
+    page: Option<crate::plugin_page::Page>,
 }
 
 const OFFICIAL: [&str; 2] = ["https://github.com/iamejaaz/alter-frappe", "https://github.com/iamejaaz/alter-frappe-support"];
@@ -102,6 +104,29 @@ fn owned(skill: &Path, plugin: &str) -> bool {
     std::fs::read_to_string(skill.join(OWNER)).is_ok_and(|owner| owner.trim() == plugin)
 }
 
+fn kept(root: &Path, skill: &str) -> PathBuf {
+    root.join(".replaced").join(skill)
+}
+
+fn keep(root: &Path, skill: &str, from: &Path) -> Result<(), String> {
+    let to = kept(root, skill);
+    if to.exists() {
+        std::fs::rename(&to, to.with_file_name(format!("{skill}-{}", uuid::Uuid::new_v4()))).map_err(|e| e.to_string())?;
+    }
+    copy(from, &to).map_err(|e| format!("Couldn't keep your own copy of {skill}: {e}"))
+}
+
+fn give_back(root: &Path, home: &Path, skill: &str) -> Result<(), String> {
+    let to = home.join(skill);
+    std::fs::remove_dir_all(&to).map_err(|e| e.to_string())?;
+    let own = kept(root, skill);
+    if own.exists() {
+        copy(&own, &to).map_err(|e| e.to_string())?;
+        let _ = std::fs::remove_dir_all(own);
+    }
+    Ok(())
+}
+
 fn sync(dir: &Path, name: &str, home: &Path) -> Result<(Vec<String>, Vec<String>), String> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(dir.join("skills")).into_iter().flatten().flatten() {
@@ -113,26 +138,32 @@ fn sync(dir: &Path, name: &str, home: &Path) -> Result<(Vec<String>, Vec<String>
     for entry in std::fs::read_dir(home).into_iter().flatten().flatten() {
         let skill = entry.file_name().to_string_lossy().into_owned();
         if owned(&entry.path(), name) && !found.contains(&skill) {
-            let _ = std::fs::remove_dir_all(entry.path());
+            if let Some(root) = dir.parent() {
+                give_back(root, home, &skill)?;
+            }
         }
     }
     let mut skipped = Vec::new();
+    let mut replaced = Vec::new();
     for skill in &found {
         let to = home.join(skill);
         if to.exists() && !owned(&to, name) && (to.join(OWNER).exists() || !ONCE_BUNDLED.contains(&skill.as_str()) || !dir.parent().is_some_and(|root| official(root, name))) {
             skipped.push(skill.clone());
             continue;
         }
+        if let Some(root) = dir.parent().filter(|_| to.exists() && !owned(&to, name)) {
+            keep(root, skill, &to)?;
+            replaced.push(skill.clone());
+        }
         let _ = std::fs::remove_dir_all(&to);
         copy(&dir.join("skills").join(skill), &to).map_err(|e| format!("Couldn't install the skill {skill}: {e}"))?;
         std::fs::write(to.join(OWNER), name).map_err(|e| e.to_string())?;
     }
-    found.retain(|skill| !skipped.contains(skill));
-    Ok((found, skipped))
+    Ok((skipped, replaced))
 }
 
 fn describe(dir: &Path, name: &str, home: &Path) -> Plugin {
-    let manifest = [".claude-plugin/plugin.json", "plugin.json"].iter()
+    let manifest: serde_json::Value = [".claude-plugin/plugin.json", "plugin.json"].iter()
         .find_map(|file| std::fs::read_to_string(dir.join(file)).ok())
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         .unwrap_or_default();
@@ -142,15 +173,96 @@ fn describe(dir: &Path, name: &str, home: &Path) -> Plugin {
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     skills.sort();
+    let title = Some(field("name")).filter(|title| !title.is_empty()).unwrap_or_else(|| name.to_string());
     Plugin {
         name: name.to_string(),
-        title: Some(field("name")).filter(|title| !title.is_empty()).unwrap_or_else(|| name.to_string()),
+        page: crate::plugin_page::read(&manifest, name, &title, dir.parent().is_some_and(|root| official(root, name))),
+        title,
         description: field("description"),
         version: field("version"),
         source: dir.parent().map(|root| source(root, name)).unwrap_or_default(),
         skills,
         skipped: Vec::new(),
+        replaced: Vec::new(),
     }
+}
+
+fn same_place(source: &str) -> String {
+    source.trim().trim_end_matches('/').trim_end_matches(".git").to_string()
+}
+
+fn installed_from(root: &Path, name: &str) -> Option<String> {
+    let dir = root.join(name);
+    if !dir.exists() {
+        return None;
+    }
+    let saved = source(root, name);
+    Some(if saved.is_empty() && dir.join(".git").exists() { git(&dir, &["remote", "get-url", "origin"]).unwrap_or_default() } else { saved })
+}
+
+fn take_folder(root: &Path, name: &str, from: &Path) -> Result<(), String> {
+    if !real_dir(&from.join("skills")) {
+        return Err(if from.is_dir() { "This folder has no skills folder, so it is not a plugin.".into() } else { format!("The folder {} was not found.", from.display()) });
+    }
+    let (fresh, old, dir) = (root.join(format!(".{name}.new")), root.join(format!(".{name}.old")), root.join(name));
+    let _ = std::fs::remove_dir_all(&fresh);
+    let _ = std::fs::remove_dir_all(&old);
+    let copied = (|| {
+        copy(&from.join("skills"), &fresh.join("skills"))?;
+        if real_dir(&from.join(".claude-plugin")) {
+            copy(&from.join(".claude-plugin"), &fresh.join(".claude-plugin"))?;
+        }
+        if from.join("plugin.json").symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+            std::fs::copy(from.join("plugin.json"), fresh.join("plugin.json"))?;
+        }
+        if dir.exists() {
+            std::fs::rename(&dir, &old)?;
+        }
+        std::fs::rename(&fresh, &dir).inspect_err(|_| {
+            let _ = std::fs::rename(&old, &dir);
+        })
+    })();
+    let _ = std::fs::remove_dir_all(&fresh);
+    copied.map_err(|e| format!("Couldn't copy this folder: {e}"))?;
+    let _ = std::fs::remove_dir_all(&old);
+    Ok(())
+}
+
+fn slug(title: &str) -> String {
+    let dashed: String = title.trim().chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
+    dashed.split('-').filter(|part| !part.is_empty()).collect::<Vec<_>>().join("-").chars().take(40).collect::<String>().trim_end_matches('-').to_string()
+}
+
+fn create(base: &Path, title: &str) -> Result<PathBuf, String> {
+    let title = title.trim();
+    let name = slug(title);
+    if name.is_empty() {
+        return Err("Use a name with English letters or digits.".into());
+    }
+    let dir = base.join(&name);
+    if dir.exists() {
+        return Err(format!("{} already exists. Paste this path in Add a plugin to install it.", dir.display()));
+    }
+    let manifest = serde_json::json!({
+        "name": title, "description": "What this plugin helps with", "version": "0.1.0",
+        "settings": { "title": title, "sections": [{ "title": "Account", "fields": [
+            { "key": "site", "label": "Site", "type": "text", "placeholder": "https://example.com" },
+            { "key": "token", "label": "Token", "type": "secret" },
+        ] }] },
+    });
+    let (site, token) = (crate::plugin_page::env_name(&name, "site"), crate::plugin_page::env_name(&name, "token"));
+    let skill = format!("---\nname: {name}\ndescription: {}\n---\n\nWrite here what the agent should do.\n\nThe settings page of this plugin gives scripts these environment variables: `{site}` and `{token}`. Never print a secret.\n", serde_json::json!(format!("Use for tasks about {title}.")));
+    let readme = format!("# {title}\n\nA plugin for Alter.\n\n- `.claude-plugin/plugin.json` holds the name and the settings page.\n- `skills/{name}/SKILL.md` tells the agent what to do.\n\nField types: `text`, `secret`, `folder`, `switch` and `choice`. A choice needs `options`, each with a `value` and a `label`.\n\nA field with the key `site` reaches scripts as `{site}`.\n\nAfter a change, open Settings, Plugins and choose Update to see it.\n");
+    let write = |file: &str, text: String| {
+        let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap_or(&dir))?;
+        std::fs::write(path, text)
+    };
+    write(".claude-plugin/plugin.json", format!("{manifest:#}\n"))
+        .and_then(|_| write(&format!("skills/{name}/SKILL.md"), skill))
+        .and_then(|_| write("README.md", readme))
+        .map_err(|e| e.to_string())?;
+    Ok(dir)
 }
 
 fn install(root: &Path, home: &Path, source: &str) -> Result<Plugin, String> {
@@ -161,10 +273,12 @@ fn install(root: &Path, home: &Path, source: &str) -> Result<Plugin, String> {
     let name = folder_name(source)?;
     let dir = root.join(&name);
     std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
-    if dir.join(".git").exists() {
-        if git(&dir, &["remote", "get-url", "origin"])?.trim_end_matches('/').trim_end_matches(".git") != source.trim_end_matches('/').trim_end_matches(".git") {
-            return Err(format!("Another plugin named {name} is already installed. Remove it first."));
-        }
+    if installed_from(root, &name).is_some_and(|from| same_place(&from) != same_place(source)) {
+        return Err(format!("Another plugin named {name} is already installed. Remove it first."));
+    }
+    if Path::new(source).is_absolute() {
+        take_folder(root, &name, Path::new(source))?;
+    } else if dir.join(".git").exists() {
         git(&dir, &["fetch", "--depth", "1", "origin"])?;
         git(&dir, &["reset", "--hard", "FETCH_HEAD"])?;
     } else {
@@ -176,15 +290,15 @@ fn install(root: &Path, home: &Path, source: &str) -> Result<Plugin, String> {
         return Err("This repository has no skills folder, so it is not a plugin.".into());
     }
     std::fs::write(source_file(root, &name), source).map_err(|e| e.to_string())?;
-    let (_, skipped) = sync(&dir, &name, home)?;
-    Ok(Plugin { skipped, ..describe(&dir, &name, home) })
+    let (skipped, replaced) = sync(&dir, &name, home)?;
+    Ok(Plugin { skipped, replaced, ..describe(&dir, &name, home) })
 }
 
 fn remove(root: &Path, home: &Path, name: &str) -> Result<(), String> {
     let name = folder_name(name)?;
     for entry in std::fs::read_dir(home).into_iter().flatten().flatten() {
         if owned(&entry.path(), &name) {
-            std::fs::remove_dir_all(entry.path()).map_err(|e| e.to_string())?;
+            give_back(root, home, &entry.file_name().to_string_lossy())?;
         }
     }
     let _ = std::fs::remove_file(source_file(root, &name));
@@ -202,6 +316,16 @@ pub async fn plugin_install(source: String) -> Result<Plugin, String> {
 #[tauri::command]
 pub async fn plugin_remove(name: String) -> Result<(), String> {
     remove(&root(), &skills_home()?, &name)
+}
+
+#[tauri::command]
+pub async fn plugin_create(title: String) -> Result<String, String> {
+    let home = std::env::var_os("HOME").ok_or("No home folder.")?;
+    create(&PathBuf::from(home).join("Alter plugins"), &title).map(|dir| dir.to_string_lossy().into_owned())
+}
+
+pub fn pages() -> std::collections::BTreeMap<String, crate::plugin_page::Page> {
+    plugin_list().into_iter().filter_map(|plugin| Some((plugin.name, plugin.page?))).collect()
 }
 
 #[tauri::command]
@@ -253,6 +377,9 @@ mod tests {
         std::fs::write(source_file(&root, "example-plugin"), format!("{}.git", OFFICIAL[0])).unwrap();
         assert!(trusted_in(&root, &home, "one"));
 
+        assert!(install(&root, &home, repo.to_str().unwrap()).is_err());
+        std::fs::write(source_file(&root, "example-plugin"), repo.to_str().unwrap()).unwrap();
+
         std::fs::remove_dir_all(repo.join("skills/one")).unwrap();
         std::fs::create_dir_all(repo.join("skills/three")).unwrap();
         std::fs::write(repo.join("skills/three/SKILL.md"), "three").unwrap();
@@ -260,6 +387,9 @@ mod tests {
         git(&repo, &["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "two"]).unwrap();
         assert_eq!(install(&root, &home, repo.to_str().unwrap()).unwrap().skills, vec!["three".to_string()]);
         assert!(!home.join("one").exists());
+        std::fs::rename(&repo, base.join("moved")).unwrap();
+        assert!(install(&root, &home, repo.to_str().unwrap()).is_err());
+        assert!(root.join("example-plugin/skills/three").exists());
 
         remove(&root, &home, "example-plugin").unwrap();
         assert!(!home.join("three").exists() && !root.join("example-plugin").exists());
@@ -296,6 +426,38 @@ mod tests {
         git(&repo, &["add", "-A"]).unwrap();
         git(&repo, &["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "two"]).unwrap();
         assert!(install(&root, &home, repo.to_str().unwrap()).is_err());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+    #[test]
+    fn a_new_plugin_installs_with_its_page_and_gives_back_a_replaced_skill() {
+        let base = std::env::temp_dir().join(format!("alter-plugin-new-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (root, home) = (base.join("plugins"), base.join("skills"));
+        assert!(create(&base, "  ").is_err());
+        let dir = create(&base, "My \"first\" plugin").unwrap();
+        assert!(dir.ends_with("my-first-plugin") && create(&base, "my first plugin").is_err());
+        let plugin = install(&root, &home, dir.to_str().unwrap()).unwrap();
+        assert_eq!((plugin.title.as_str(), plugin.skills), ("My \"first\" plugin", vec!["my-first-plugin".to_string()]));
+        assert_eq!(plugin.page.unwrap().sections[0].fields[1].env, "PLUGIN_MY_FIRST_PLUGIN_TOKEN");
+
+        let support = root.join("alter-frappe-support");
+        let own = home.join(ONCE_BUNDLED[1]);
+        for (folder, text) in [(support.join("skills").join(ONCE_BUNDLED[1]), "new"), (own.clone(), "mine")] {
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("SKILL.md"), text).unwrap();
+        }
+        std::fs::write(source_file(&root, "alter-frappe-support"), OFFICIAL[1]).unwrap();
+        assert_eq!(sync(&support, "alter-frappe-support", &home).unwrap(), (vec![], vec![ONCE_BUNDLED[1].to_string()]));
+        assert_eq!(sync(&support, "alter-frappe-support", &home).unwrap(), (vec![], vec![]));
+        assert_eq!(std::fs::read_to_string(own.join("SKILL.md")).unwrap(), "new");
+        let shipped = support.join("skills").join(ONCE_BUNDLED[1]);
+        std::fs::rename(&shipped, base.join("dropped")).unwrap();
+        sync(&support, "alter-frappe-support", &home).unwrap();
+        assert_eq!(std::fs::read_to_string(own.join("SKILL.md")).unwrap(), "mine");
+        std::fs::rename(base.join("dropped"), &shipped).unwrap();
+        sync(&support, "alter-frappe-support", &home).unwrap();
+        remove(&root, &home, "alter-frappe-support").unwrap();
+        assert_eq!(std::fs::read_to_string(own.join("SKILL.md")).unwrap(), "mine");
         std::fs::remove_dir_all(&base).unwrap();
     }
     #[test]

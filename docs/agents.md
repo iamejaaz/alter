@@ -4,14 +4,14 @@ Runs started from the extension are one shot `claude -p` or `codex exec` process
 
 ## Settings the agents depend on
 
-All in the desktop app, Settings.
+All in the desktop app, Settings. **Frappe Support** is the page of the [Frappe Support plugin](https://github.com/iamejaaz/alter-frappe-support).
 
 | Setting | Env the agent gets | Used for |
 | --- | --- | --- |
 | General, Working folder for browser agents | `ALTER_AGENT_WORKDIR` | Where every run starts. Set it to your bench. Empty falls back to the develop repro bench, then home |
-| Support agent, Repro benches (develop, version-16, version-15) | `ALTER_REPRO_ROOT` and the per version folders | `repro.sh` runs a reproduction script on these throwaway benches |
-| Support agent, MariaDB root password | `MYSQL_ROOT_PASSWORD` | Lets the agent create a missing repro site |
-| Support agent, Frappe credentials (site, key, secret) | `FRAPPE_SITE`, `FRAPPE_API_KEY`, `FRAPPE_API_SECRET` | `fr` reads these instead of the macOS keychain, which would prompt on every run. **Import from fr** copies them from the frappectl config |
+| Frappe Support, Repro benches (develop, version-16, version-15) | `ALTER_REPRO_ROOT` and the per version folders | `repro.sh` runs a reproduction script on these throwaway benches |
+| Frappe Support, MariaDB root password | `MYSQL_ROOT_PASSWORD` | Lets the agent create a missing repro site |
+| Frappe Support, Frappe credentials (site, key, secret) | `FRAPPE_SITE`, `FRAPPE_API_KEY`, `FRAPPE_API_SECRET` | `fr` reads these instead of the macOS keychain, which would prompt on every run. **Import from fr** copies them from the frappectl config |
 
 Also needed on PATH: `claude` or `codex` signed in, `gh` signed in, `fr`.
 

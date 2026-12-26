@@ -27,7 +27,7 @@ if "alter.settings" in storage:
     for c in settings.get("connections", []):
         c["apiKey"] = "sk-harness" if c.get("apiKey") else ""
         c.pop("env", None)
-    for key in ("mariadbRootPassword", "frappeApiKey", "frappeApiSecret"):
+    for key in ("mariadbRootPassword", "frappeApiKey", "frappeApiSecret", "pluginValues"):
         settings.pop(key, None)
     for c in settings.get("connectors", []):
         c.pop("headers", None)

@@ -90,9 +90,9 @@ Alter ships without anything specific to one framework. Add what you need from *
 | Plugin | What it adds |
 | --- | --- |
 | [Frappe](https://github.com/iamejaaz/alter-frappe) | Set up a bench, debug a local site, contribute, backport and review pull requests in Frappe apps, plus the `frappectl` command line. |
-| [Frappe Support](https://github.com/iamejaaz/alter-frappe-support) | Diagnose helpdesk tickets, reproduce them on a bench and draft the customer reply. Turns on the Support agent page and the helpdesk panel. |
+| [Frappe Support](https://github.com/iamejaaz/alter-frappe-support) | Diagnose helpdesk tickets, reproduce them on a bench and draft the customer reply. Adds its own settings page and turns on the helpdesk panel. |
 
-A plugin is a Git repository with a `skills` folder, the same layout as a Claude Code plugin, so your own repository works too.
+A plugin is a Git repository with a `skills` folder, the same layout as a Claude Code plugin, so your own repository works too. It can add its own page to Settings, and **Create plugin** makes a starter for you.
 
 ## Try the prototype
 

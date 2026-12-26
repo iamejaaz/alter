@@ -156,6 +156,14 @@ pub fn fill_env(mut env: BTreeMap<String, String>) -> Result<BTreeMap<String, St
     Ok(env)
 }
 
+pub fn is_reference(value: &str) -> bool {
+    value.starts_with(PREFIX)
+}
+
+pub fn plugin_value(reference: &str, place: &str) -> Result<String, String> {
+    connector_values(reference, COMMAND)?.remove(place).ok_or_else(|| MISSING_VALUES.into())
+}
+
 fn fill(server: &mut serde_json::Value) -> Result<(), String> {
     let place = connector_place(server["url"].as_str());
     for field in ["headers", "env"] {

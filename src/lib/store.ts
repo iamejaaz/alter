@@ -249,6 +249,7 @@ export interface Settings {
   frappeSite?: string;
   frappeApiKey?: string;
   frappeApiSecret?: string;
+  pluginValues?: Record<string, Record<string, string>>;
   agentWorkdir?: string; // where browser-triggered agents run (e.g. your bench folder)
   agentBrowser?: boolean;
   activity?: "open" | "hidden";

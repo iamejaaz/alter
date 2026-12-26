@@ -137,6 +137,7 @@ impl Drop for Terminal {
 
 #[tauri::command]
 pub async fn terminal_start(cwd: String, cols: u16, rows: u16) -> Result<String, String> {
+    crate::plugin_page::ready().await;
     tauri::async_runtime::spawn_blocking(move || {
         let shell = Terminal::open(Path::new(&cwd), cols, rows)?;
         let id = uuid::Uuid::new_v4().to_string();

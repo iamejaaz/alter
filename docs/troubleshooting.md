@@ -127,11 +127,11 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | --- | --- | --- |
 | `can't run fr: …` | `fr` (frappectl) is not installed or not in PATH for the app | Install frappectl. Alter looks in PATH and the usual bin folders |
 | `can't run gh: …` | `gh` missing or not signed in | `gh auth login` |
-| `fr` prompts for a keychain password during a run, or the run hangs | Frappe credentials are empty, so `fr` uses the keychain | Settings, Support agent, Frappe credentials. Import from fr or fill them in |
+| `fr` prompts for a keychain password during a run, or the run hangs | Frappe credentials are empty, so `fr` uses the keychain | Settings, Frappe Support, Frappe credentials. Import from fr or fill them in |
 | `Profile '<name>' not found in frappectl config.` or `Couldn't parse frappectl config` | Import from fr could not read `~/.frappectl` | Run `fr` once by hand to create the profile, then import again |
 | `context script not installed` | `~/.claude/skills/frappe-support-diagnosis/scripts/context.py` is missing | Install or update the Frappe Support plugin in **Settings → Plugins** |
 | `Unknown JSON field` from `gh pr view` in a review step | Your `gh` is older than a field the skill asked for | Update the Frappe plugin in **Settings → Plugins**, or `brew upgrade gh` |
-| `no bench for '<version>'` from `repro.sh` | That repro bench is not configured | Settings, Support agent, Repro benches |
+| `no bench for '<version>'` from `repro.sh` | That repro bench is not configured | Settings, Frappe Support, Repro benches |
 | `The agent stopped without an answer (it may have been stopped or hit the session limit).` | The CLI exited with nothing, often the Claude cap | See the session limit row above |
 | `run not found` | Polling a run id the bridge no longer has | The app restarted. Run again |
 | `The PR changed after this review was drafted, so its comments may point at old code.` | New commits since the review | Run again before posting |

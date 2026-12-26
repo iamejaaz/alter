@@ -2,17 +2,9 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmDialog } from "../lib/confirm";
 import { focusNear } from "../lib/focusNear";
+import type { Plugin } from "../lib/pluginPages";
+import OpenIn from "./OpenIn";
 import Row, { action, field, SettingsHeading } from "./SettingsRow";
-
-interface Plugin {
-  name: string;
-  title: string;
-  description: string;
-  version: string;
-  source: string;
-  skills: string[];
-  skipped: string[];
-}
 
 const count = (n: number) => `${n} skill${n === 1 ? "" : "s"}`;
 
@@ -21,10 +13,22 @@ const AVAILABLE = [
   { name: "alter-frappe-support", title: "Frappe Support", description: "Diagnose helpdesk tickets, reproduce them on a bench and draft the reply.", source: "https://github.com/iamejaaz/alter-frappe-support" },
 ];
 
-export default function PluginsPage({ active, onChange }: { active: boolean; onChange?: () => void }) {
+interface Props {
+  active: boolean;
+  onChange?: () => void;
+  hasValues: (plugin: Plugin) => boolean;
+  onForget: (plugin: Plugin) => Promise<void>;
+  onSettings: (name: string) => void;
+  onOpenFolder: (dir: string) => void;
+}
+
+export default function PluginsPage({ active, onChange, hasValues, onForget, onSettings, onOpenFolder }: Props) {
   const [plugins, setPlugins] = useState<Plugin[]>([]);
   const [source, setSource] = useState("");
   const [busy, setBusy] = useState("");
+  const [name, setName] = useState("");
+  const [made, setMade] = useState("");
+  const [createError, setCreateError] = useState("");
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const load = () => invoke<Plugin[]>("plugin_list").then(setPlugins).catch(() => {});
   useEffect(() => {
@@ -38,7 +42,8 @@ export default function PluginsPage({ active, onChange }: { active: boolean; onC
     try {
       const plugin = await invoke<Plugin>("plugin_install", { source: from });
       const kept = plugin.skipped.length ? ` Not installed because you already have your own: ${plugin.skipped.join(", ")}.` : "";
-      setNote({ ok: true, text: `${plugin.title} is installed with ${count(plugin.skills.length)}.${kept}` });
+      const replaced = plugin.replaced?.length ? ` It replaced your own ${plugin.replaced.join(", ")}. Your copy comes back when you remove the plugin.` : "";
+      setNote({ ok: true, text: `${plugin.title} is installed with ${count(plugin.skills.length)}.${kept}${replaced}` });
       if (key === "new") setSource("");
     } catch (e) {
       setNote({ ok: false, text: String(e).replace(/^Error:\s*/, "") });
@@ -47,13 +52,29 @@ export default function PluginsPage({ active, onChange }: { active: boolean; onC
     onChange?.();
     setBusy("");
   };
+  const create = async () => {
+    setBusy("create");
+    setNote(null);
+    setMade("");
+    setCreateError("");
+    try {
+      const dir = await invoke<string>("plugin_create", { title: name.trim() });
+      setMade(dir);
+      setName("");
+      await install(dir, "create");
+    } catch (e) {
+      setCreateError(String(e).replace(/^Error:\s*/, ""));
+      setBusy("");
+    }
+  };
   const remove = async (plugin: Plugin, button: Element) => {
     const refocus = focusNear(button);
-    if (!await confirmDialog(`Remove the plugin "${plugin.title}" and its ${count(plugin.skills.length)}?`, { confirmLabel: "Remove", destructive: true })) return;
+    if (!await confirmDialog(`Remove the plugin "${plugin.title}" and its ${count(plugin.skills.length)}?${hasValues(plugin) ? " Its saved settings and secrets are deleted too." : ""}`, { confirmLabel: "Remove", destructive: true })) return;
     setBusy(plugin.name);
     setNote(null);
     try {
       await invoke("plugin_remove", { name: plugin.name });
+      await onForget(plugin);
     } catch (e) {
       setNote({ ok: false, text: String(e).replace(/^Error:\s*/, "") });
     }
@@ -67,10 +88,10 @@ export default function PluginsPage({ active, onChange }: { active: boolean; onC
   return (
     <div>
       <div className="mb-2"><SettingsHeading>Plugins</SettingsHeading></div>
-      <p className="text-[0.8125rem] text-[var(--txt-dim)]">A plugin is a Git repository with a skills folder. Alter copies its skills to this computer, where Claude Code, Codex and API models can all use them.</p>
+      <p className="text-[0.8125rem] text-[var(--txt-dim)]">A plugin is a folder or Git repository with skills and, if it needs one, its own settings page. Alter copies its skills to this computer, where Claude Code, Codex and API models can all use them.</p>
       <Row
         title={<label htmlFor="plugin-source">Add a plugin</label>}
-        desc="Paste the repository link. A private repository uses your own Git sign-in."
+        desc="Paste a repository link or a folder path. A private repository uses your own Git sign-in."
       >
         <form
           className="flex gap-2"
@@ -84,6 +105,29 @@ export default function PluginsPage({ active, onChange }: { active: boolean; onC
         </form>
         {note && <p role="status" className={`mt-2 text-[0.8125rem] ${note.ok ? "text-[var(--txt-dim)]" : "text-[var(--danger)]"}`}>{note.text}</p>}
       </Row>
+      <Row
+        title={<label htmlFor="plugin-name">Create a plugin</label>}
+        desc="Makes a folder with a starter skill and its own settings page. Then ask an agent to shape it, or edit the files yourself."
+      >
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name.trim() && !busy) void create();
+          }}
+        >
+          <input id="plugin-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="My plugin" className={`${field} min-w-0 flex-1`} />
+          <button type="submit" disabled={!name.trim() || !!busy} className={action}>{busy === "create" ? "Creating…" : "Create plugin"}</button>
+        </form>
+        {createError && <p role="alert" className="mt-2 text-[0.8125rem] text-[var(--danger)]">{createError}</p>}
+        {made && (
+          <div role="status" className="mt-2 flex flex-wrap items-center gap-2 text-[0.8125rem] text-[var(--txt-dim)]">
+            <span className="min-w-0 flex-[1_1_14rem] [overflow-wrap:anywhere]">Made in {made}. After a change, choose Update here to see it.</span>
+            <button onClick={() => onOpenFolder(made)} className={action}>Open in a chat</button>
+            <OpenIn cwd={made} onError={setCreateError} className={action}>Open folder</OpenIn>
+          </div>
+        )}
+      </Row>
       {plugins.map((plugin) => (
         <Row
           key={plugin.name}
@@ -91,6 +135,7 @@ export default function PluginsPage({ active, onChange }: { active: boolean; onC
           desc={[plugin.description, plugin.skills.length ? `Skills: ${plugin.skills.join(", ")}` : "No skills installed"].filter(Boolean).join(" · ")}
           control={
             <div className="flex gap-2">
+              {plugin.page && <button onClick={() => onSettings(plugin.name)} className={action} aria-label={`Settings of ${plugin.title}`}>Settings</button>}
               <button disabled={!!busy || !plugin.source} onClick={() => void install(plugin.source, plugin.name)} className={action} aria-label={`Update ${plugin.title}`}>{busy === plugin.name ? "Working…" : "Update"}</button>
               <button disabled={!!busy} onClick={event => void remove(plugin, event.currentTarget)} className={action} aria-label={`Remove ${plugin.title}`}>Remove</button>
             </div>

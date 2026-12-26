@@ -435,6 +435,7 @@ mod checkpoint;
 mod rewind;
 mod previews;
 mod plugins;
+mod plugin_page;
 pub mod git_guard;
 #[cfg(unix)]
 mod children;
@@ -2540,7 +2541,7 @@ async fn run_codex<R: tauri::Runtime>(
     }
     let setup = codex_setup_changes(&cmd, &bin, &dir);
     let signins = procs.signins(true, alter_profile);
-    let key = format!("{:?}", (&dir, policy, sandbox, &model, effort, &identity, &mcp, alter_profile, &token, setup, signins, skills_off::key() + &agent_env::key(true, alter_profile, false)));
+    let key = format!("{:?}", (&dir, policy, sandbox, &model, effort, &identity, &mcp, alter_profile, &token, setup, signins, skills_off::key() + &plugin_page::key() + &agent_env::key(true, alter_profile, false)));
     let slot = procs.slot(&conv_id).await;
     let mut guard = slot.lock().await;
     let reuse = !fork && rewind.is_none() && guard.as_mut().is_some_and(|p| {
@@ -3996,7 +3997,7 @@ async fn run_claude<R: tauri::Runtime>(
     let api_key = api_key.map(|k| k.trim().to_string()).unwrap_or_default();
     let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
     agent_env::ready(false, alter_profile, !api_key.is_empty()).await?;
-    let setup_key = skills_off::key() + &agent_env::key(false, alter_profile, !api_key.is_empty());
+    let setup_key = skills_off::key() + &plugin_page::key() + &agent_env::key(false, alter_profile, !api_key.is_empty());
     let (mut prompt, mut session_id, mut back_to) = (prompt, session_id, None);
     if let Some(back) = rewind {
         let mut command = agent_cmd(crate::local_cli::claude_bin());
@@ -5247,6 +5248,7 @@ async fn run_command(
     on_progress: tauri::ipc::Channel<usize>,
 ) -> Result<String, String> {
     require_folder(cwd.as_deref().unwrap_or_default())?;
+    plugin_page::ready().await;
     let _awake = awake::job();
     #[cfg(target_os = "macos")]
     let mut cmd = own_group(agent_cmd("/bin/zsh"));
@@ -5718,6 +5720,7 @@ pub fn install_bundled_skills() {
     let root = std::path::Path::new(&home).join(".claude/skills");
     let managed: &[(&str, &str, &str, bool)] = &[
         ("plain-writing", "SKILL.md", include_str!("../../skills/plain-writing/SKILL.md"), false),
+        ("alter-plugin", "SKILL.md", include_str!("../../skills/alter-plugin/SKILL.md"), false),
     ];
     let starter: &[(&str, &str, &str, bool)] = &[
         ("fix-issue", "SKILL.md", include_str!("../../skills/fix-issue/SKILL.md"), false),
@@ -5994,6 +5997,7 @@ pub fn run() {
             plugins::plugin_install,
             plugins::plugin_remove,
             plugins::plugin_list,
+            plugins::plugin_create,
             browser_pane::pane_stream,
             browser_pane::pane_stream_stop,
             browser_pane::pane_mouse,

@@ -267,7 +267,7 @@ async function runFollowUp(q) {
   const info = await send({ type: "repro-info" });
   const block = appendBlock("assistant");
   if (!(info && info.ok && info.data && info.data.configured)) {
-    block.innerHTML = "No repro bench is set yet. In Alter, open <b>Settings, Support agent, Repro benches</b> and choose your bench folder. Then ask again.";
+    block.innerHTML = "No repro bench is set yet. In Alter, open <b>Settings, Frappe Support, Repro benches</b> and choose your bench folder. Then ask again.";
     return;
   }
   const a = await streamAgent(block, {
@@ -1093,7 +1093,7 @@ function renderFooter() {
       if (!(info && info.ok && info.data && info.data.configured)) {
         appendBlock("user").textContent = "Verify on bench";
         appendBlock("assistant").innerHTML = info && info.ok
-          ? "No repro bench is set yet. In Alter, open <b>Settings, Support agent, Repro benches</b> and choose your bench folder for develop (and v16 or v15 if you have them). Then click Verify on bench again."
+          ? "No repro bench is set yet. In Alter, open <b>Settings, Frappe Support, Repro benches</b> and choose your bench folder for develop (and v16 or v15 if you have them). Then click Verify on bench again."
           : `<span class="alter-err">${escapeHtml((info && info.error) || "Couldn't reach Alter. Is the app running?")}</span>`;
         if (btn.isConnected) btn.disabled = false;
         return;

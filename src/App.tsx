@@ -354,6 +354,7 @@ import { describeToolCall, executeTool, pickFolder, setSharedBrowser, toolsFor }
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
+import { moveEarlierValues, type ApplySettings, type Plugin } from "./lib/pluginPages";
 import { homeDir } from "@tauri-apps/api/path";
 import { extractPdfText } from "./lib/pdf";
 import { confirmDialog } from "./lib/confirm";
@@ -1329,8 +1330,29 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     void invoke("set_skills_off", { names: settings.skillsOff ?? [] }).catch(() => {});
   }, [settings.skillsOff]);
+  const [skillsRev, setSkillsRev] = useState(0);
+  const [plugins, setPlugins] = useState<Plugin[] | null>(null);
+  const [unreadable, setUnreadable] = useState<string[]>([]);
   useEffect(() => {
-    void invoke("bridge_set_repro_root", {
+    void invoke<Plugin[]>("plugin_list").then((list) => setPlugins(list ?? [])).catch(() => {});
+  }, [skillsRev]);
+  const openApply = useRef<ApplySettings | null>(null);
+  const settingsOpen = useRef(false);
+  settingsOpen.current = view === "settings";
+  const applySettings = (edit: (s: Settings) => Settings) => {
+    const next = edit(settingsRef.current);
+    if (!storage.saveSettings(next)) return null;
+    settingsRef.current = next;
+    setSettings(next);
+    return next;
+  };
+  useEffect(() => {
+    if (plugins && view !== "settings") void moveEarlierValues(() => settingsRef.current, plugins, (edit) => (settingsOpen.current ? null : applySettings(edit)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plugins, view]);
+  useEffect(() => {
+    let live = true;
+    void invoke<string[]>("bridge_set_repro_root", {
       root: settings.reproRoot ?? "",
       benches: settings.reproBenches ?? {},
       mariadbPassword: settings.mariadbRootPassword ?? "",
@@ -1338,8 +1360,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       agentWorkdir: settings.agentWorkdir ?? "",
       frappeApiKey: settings.frappeApiKey ?? "",
       frappeApiSecret: settings.frappeApiSecret ?? "",
-    }).catch(() => {});
+      plugins: settings.pluginValues ?? {},
+    }).then((failed) => { if (live) setUnreadable(Array.isArray(failed) ? failed : []); }).catch(() => {});
+    return () => { live = false; };
   }, [
+    settings.pluginValues,
+    plugins,
     settings.reproRoot,
     settings.reproBenches,
     settings.mariadbRootPassword,
@@ -4188,7 +4214,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const claudeSkills = installedSkills.filter((s) => !settings.skillsOff?.includes(s.name));
   const ownClaudeSkills = claudeSkills.filter((s) => !s.project);
   const apiSkills = !isLocalAgentUrl(settings.baseUrl) && !/generativelanguage\.googleapis\.com/i.test(settings.baseUrl) && ["auto", "edits", "ask"].includes(chatMode);
-  const [skillsRev, setSkillsRev] = useState(0);
   useEffect(() => {
     invoke<typeof installedSkills>("list_claude_skills", { cwd })
       .then(setClaudeSkills)
@@ -6326,6 +6351,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         <SettingsPanel
           installedSkills={installedSkills.filter((s) => !s.project)}
           onPluginsChange={() => setSkillsRev((n) => n + 1)}
+          plugins={plugins}
+          unreadable={unreadable}
+          applyClosed={(edit) => (openApply.current ?? applySettings)(edit)}
+          openApply={openApply}
+          onOpenFolder={(dir) => {
+            setView("chat");
+            newChatIn(null, dir);
+          }}
           onAccountSwitch={switchAccount}
           chatOpen={!!activeId}
           theme={theme}

@@ -46,9 +46,6 @@ pub struct BridgeState {
     // Folder of per-version repro benches (Alter → Settings → Repro benches),
     // exposed to agents as ALTER_REPRO_ROOT so they can reproduce a bug.
     pub repro_root: Mutex<String>,
-    // Shell `export …` lines for the repro env vars, prepended to the fr-assistant
-    // Terminal launch (a fresh login shell that doesn't inherit the app env).
-    pub repro_env: Mutex<String>,
 }
 
 #[derive(Default, Clone, serde::Serialize)]
@@ -862,6 +859,7 @@ fn spawn_agent_run(
     push_to: Option<String>,
     pasted: Pasted,
 ) {
+    crate::plugin_page::wait();
     let unattended = mode.as_deref() == Some("auto");
     let prompt = if unattended {
         format!("{prompt}\n\nNobody started this run by hand, so the repro helper is not available. Do not call it. Say the reproduction was not run.")
@@ -1161,60 +1159,31 @@ fn alter_skills_index() -> String {
 }
 
 #[tauri::command]
-pub fn bridge_set_repro_root(
-    state: State<BridgeState>,
+pub async fn bridge_set_repro_root(
+    state: State<'_, BridgeState>,
     root: String,
-    benches: std::collections::HashMap<String, String>,
+    benches: std::collections::BTreeMap<String, String>,
     #[allow(non_snake_case)] mariadbPassword: String,
     #[allow(non_snake_case)] frappeSite: String,
     #[allow(non_snake_case)] frappeApiKey: String,
     #[allow(non_snake_case)] frappeApiSecret: String,
     #[allow(non_snake_case)] agentWorkdir: String,
-) {
-    // Set every repro var on the whole process env so in-process spawns (Alter
-    // chat's claude_code, the bridge's agents) inherit them for free. The
-    // fr-assistant Terminal launch (a fresh login shell) exports them from the
-    // `repro_env` string below.
-    let mut exports = String::new();
-    static BEFORE: Mutex<std::collections::BTreeMap<String, Option<std::ffi::OsString>>> = Mutex::new(std::collections::BTreeMap::new());
-    let mut before = BEFORE.lock().unwrap_or_else(|e| e.into_inner());
-    let mut set = |k: &str, v: &str| {
-        if v.is_empty() {
-            match before.remove(k) {
-                Some(Some(old)) => std::env::set_var(k, old),
-                Some(None) => std::env::remove_var(k),
-                None => {}
-            }
-        } else {
-            before.entry(k.to_string()).or_insert_with(|| std::env::var_os(k));
-            std::env::set_var(k, v);
-            exports.push_str(&format!("export {}='{}'\n", k, v.replace('\'', "'\\''")));
-        }
-    };
-    set("ALTER_REPRO_ROOT", &root);
-    for ver in ["develop", "version-16", "version-15"] {
-        if !benches.contains_key(ver) {
-            set(&format!("ALTER_REPRO_{}", ver.to_uppercase().replace('-', "_")), "");
-        }
-    }
-    for (ver, path) in &benches {
-        if !ver.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
-            continue;
-        }
-        let key = format!("ALTER_REPRO_{}", ver.to_uppercase().replace('-', "_"));
-        set(&key, path);
-    }
-    set("MYSQL_ROOT_PASSWORD", &mariadbPassword);
-    set("FRAPPE_SITE", &frappeSite);
-    set("FRAPPE_API_KEY", &frappeApiKey);
-    set("FRAPPE_API_SECRET", &frappeApiSecret);
-    if agentWorkdir.trim().is_empty() {
-        std::env::remove_var("ALTER_AGENT_WORKDIR");
-    } else {
-        set("ALTER_AGENT_WORKDIR", agentWorkdir.trim());
-    }
+    plugins: crate::plugin_page::Values,
+) -> Result<Vec<String>, String> {
+    let mut own: std::collections::BTreeMap<String, String> = benches.into_iter()
+        .filter(|(version, _)| version.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
+        .map(|(version, path)| (format!("ALTER_REPRO_{}", version.to_uppercase().replace('-', "_")), path))
+        .collect();
+    own.extend([
+        ("ALTER_REPRO_ROOT", root.clone()),
+        ("MYSQL_ROOT_PASSWORD", mariadbPassword),
+        ("FRAPPE_SITE", frappeSite),
+        ("FRAPPE_API_KEY", frappeApiKey),
+        ("FRAPPE_API_SECRET", frappeApiSecret),
+        ("ALTER_AGENT_WORKDIR", agentWorkdir.trim().to_string()),
+    ].map(|(name, value)| (name.to_string(), value)));
     *state.repro_root.lock().unwrap_or_else(|e| e.into_inner()) = root;
-    *state.repro_env.lock().unwrap_or_else(|e| e.into_inner()) = exports;
+    Ok(crate::plugin_page::set(crate::plugin_page::turn(), crate::plugins::pages(), plugins, own).await)
 }
 
 // Reasoning models (e.g. laguna) wrap their thinking in <think>…</think>; the
@@ -1756,7 +1725,7 @@ fn repro_benches() -> Vec<(&'static str, String)> {
 fn repro_benches_block() -> String {
     let lines: Vec<String> = repro_benches().into_iter().map(|(v, path)| format!("{v} → {path}")).collect();
     if lines.is_empty() {
-        "(no repro benches configured. Tell the user to set them in Alter, Settings, Support agent, Repro benches, then stop)".to_string()
+        "(no repro benches configured. Tell the user to set them in Alter, Settings, Frappe Support, Repro benches, then stop)".to_string()
     } else {
         lines.join("; ")
     }
@@ -1811,6 +1780,7 @@ fn ticket_context(ticket: &str, fresh: bool) -> Result<String, String> {
     if !script.is_file() {
         return Err("context script not installed".into());
     }
+    crate::plugin_page::wait();
     let out = crate::run_within(std::process::Command::new("python3").arg(&script).arg(ticket).arg("--json").current_dir(agent_workdir()), CLI_SECS)
         .map_err(|e| e.to_string())?;
     if !out.status.success() {
@@ -2465,8 +2435,8 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             if task.is_empty() {
                 return (400, "{\"error\":\"empty task\"}".into());
             }
-            let repro_env = state.repro_env.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            match launch_fr_assistant(task, &repro_env) {
+            crate::plugin_page::wait();
+            match launch_fr_assistant(task, &crate::plugin_page::exports()) {
                 Ok(_) => (200, "{\"ok\":true}".into()),
                 Err(e) => (500, serde_json::json!({ "error": e }).to_string()),
             }
