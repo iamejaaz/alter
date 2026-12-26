@@ -139,7 +139,7 @@ test("a slash command is found by any part of its name, closest first", () => {
 });
 
 test("a handoff name finds one model, and an unclear one finds none or several", () => {
-  const { handoffModels, findHandoff, handoffQuery } = load("handoffModel", { require: () => bridgeStore });
+  const { handoffModels, findHandoff, searchHandoff, handoffQuery } = load("handoffModel", { require: () => bridgeStore });
   const connections = [
     { id: "a", name: "Claude Code", baseUrl: "claude-code://local", model: "claude-code" },
     { id: "b", name: "Codex", baseUrl: "codex://local", model: "codex" },
@@ -155,6 +155,7 @@ test("a handoff name finds one model, and an unclear one finds none or several",
   assert.deepEqual([findHandoff(models, "my-api").connection.id, findHandoff(models, "my-api-2").connection.id], ["c", "d"]);
   assert.equal(findHandoff(models, "c").length, 2);
   assert.equal(findHandoff(models, "src/app.ts").length, 0);
+  assert.deepEqual(searchHandoff(models, "cod").slice(0, 3).map(m => m.name), ["codex", "codex:gpt-sample", "claude-code"]);
   assert.equal(handoffQuery("/handoff @co", 12), "co");
   assert.equal(handoffQuery("/handoff fix @co", 16), undefined);
 });

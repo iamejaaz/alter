@@ -38,7 +38,8 @@ export const handoffQuery = (text: string, caret: number) => /^\/handoff(?:-full
 export function searchHandoff(models: HandoffModel[], query: string) {
   const wanted = query.toLowerCase();
   const found = models.filter(m => `${m.name} ${m.label} ${m.detail}`.toLowerCase().includes(wanted));
-  return found.sort((a, b) => +a.name.includes(":") - +b.name.includes(":")).slice(0, 30);
+  const rank = (m: HandoffModel) => (m.name.startsWith(wanted) ? 0 : 2) + +m.name.includes(":");
+  return found.sort((a, b) => rank(a) - rank(b)).slice(0, 30);
 }
 
 export function findHandoff(models: HandoffModel[], name: string): HandoffModel | HandoffModel[] {
