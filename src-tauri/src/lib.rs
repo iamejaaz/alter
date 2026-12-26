@@ -670,6 +670,7 @@ struct ClaudeProc {
     chrome: bool,
     perm: String,
     mcp: String,
+    setup: String,
     api_key: String,
     alter_profile: profiles::Profile,
     untrusted: bool,
@@ -2578,6 +2579,7 @@ async fn run_codex<R: tauri::Runtime>(
             chrome: false,
             perm: sandbox.into(),
             mcp: String::new(),
+            setup: String::new(),
             api_key: String::new(),
             alter_profile,
             untrusted: false,
@@ -3991,11 +3993,11 @@ async fn run_claude<R: tauri::Runtime>(
     if stop.stopped() {
         return Ok(true);
     }
-    let mcp_key = mcp.as_ref().map(|m| m.to_string()).unwrap_or_default() + &skills_off::key();
+    let mcp_key = mcp.as_ref().map(|m| m.to_string()).unwrap_or_default();
     let api_key = api_key.map(|k| k.trim().to_string()).unwrap_or_default();
     let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
     agent_env::ready(false, alter_profile, !api_key.is_empty()).await?;
-    let mcp_key = mcp_key + &agent_env::key(false, alter_profile, !api_key.is_empty());
+    let setup_key = skills_off::key() + &agent_env::key(false, alter_profile, !api_key.is_empty());
     let (mut prompt, mut session_id, mut back_to) = (prompt, session_id, None);
     if let Some(back) = rewind {
         let mut command = agent_cmd(crate::local_cli::claude_bin());
@@ -4018,7 +4020,7 @@ async fn run_claude<R: tauri::Runtime>(
         Some(p) => {
             let alive = matches!(p.child.try_wait(), Ok(None));
             !fork && back_to.is_none() && alive && (prompt != "/compact" || !p.woke()) && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
-                && p.model == model && p.cwd == cwd && p.effort == effort && p.fast == fast && p.perm == perm && p.chrome == chrome && p.mcp == mcp_key && p.api_key == api_key && p.alter_profile == alter_profile
+                && p.model == model && p.cwd == cwd && p.effort == effort && p.fast == fast && p.perm == perm && p.chrome == chrome && p.mcp == mcp_key && p.setup == setup_key && p.api_key == api_key && p.alter_profile == alter_profile
                 && p.signins == signins
                 && !(p.untrusted && trusted_now(&cwd))
         }
@@ -4139,6 +4141,7 @@ async fn run_claude<R: tauri::Runtime>(
             chrome,
             perm: perm.clone(),
             mcp: mcp_key.clone(),
+            setup: setup_key.clone(),
             api_key: api_key.clone(),
             alter_profile,
             untrusted,
@@ -5318,6 +5321,7 @@ mod command_tests {
             chrome: false,
             perm: String::new(),
             mcp: String::new(),
+            setup: String::new(),
             api_key: String::new(),
             alter_profile: Default::default(),
             untrusted: false,
@@ -5359,6 +5363,7 @@ mod command_tests {
             chrome: false,
             perm: String::new(),
             mcp: String::new(),
+            setup: String::new(),
             api_key: String::new(),
             alter_profile: Default::default(),
             untrusted: false,
