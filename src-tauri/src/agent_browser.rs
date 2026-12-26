@@ -8,7 +8,8 @@ use crate::browser_link::Link;
 
 const PLAYWRIGHT_MCP: &str = "@playwright/mcp@0.0.83";
 const IDLE_SECS: u64 = 120;
-static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+type Starter = Box<dyn Fn() -> Result<(), String> + Send + Sync>;
+static STARTER: std::sync::OnceLock<Starter> = std::sync::OnceLock::new();
 const NO_BROWSER: &str = "No Chromium based browser found (Brave, Chrome, Edge, Chromium, Vivaldi, Opera or Arc). Safari and Firefox can't be driven. Install one of those to use the agent browser.";
 static LAST_USE: AtomicU64 = AtomicU64::new(0);
 
@@ -354,7 +355,8 @@ pub fn agent_browser_close(app: tauri::AppHandle) {
 }
 
 pub fn start_reaper(app: tauri::AppHandle) {
-    let _ = APP.set(app.clone());
+    let starting = app.clone();
+    let _ = STARTER.set(Box::new(move || ensure(&starting, false)));
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(60));
         crate::browser::close_idle(&app.state::<crate::browser::BrowserState>());
@@ -385,7 +387,7 @@ pub fn started() -> Result<Arc<Link>, String> {
     if let Some(link) = link() {
         return Ok(link);
     }
-    ensure(APP.get().ok_or("Alter is still starting. Try again.")?, false)?;
+    STARTER.get().ok_or("Alter is still starting. Try again.")?()?;
     link().ok_or_else(|| "The agent browser closed. Try again.".into())
 }
 
@@ -493,11 +495,23 @@ fn launch(exe: &std::path::Path, profile: &std::path::Path, front: bool, sandbox
 fn agent_browser_start() {
     let chrome = PathBuf::from(std::env::var_os("ALTER_TEST_CHROME").expect("set ALTER_TEST_CHROME to the browser's executable"));
     let profile = tempfile::tempdir().unwrap();
-    start(&chrome, profile.path(), false).unwrap();
-    let link = link().unwrap();
-    let pid = owned().as_ref().unwrap().pid;
+    let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (allowed, folder) = (ready.clone(), profile.path().to_path_buf());
+    let _ = STARTER.set(Box::new(move || if allowed.load(Ordering::SeqCst) { start(&chrome, &folder, false) } else { Err("No browser here.".into()) }));
 
-    let [(_, address), _] = crate::browser_link::connector_env().unwrap();
+    let [(_, address), (_, header)] = crate::browser_link::connector_env().unwrap();
+    let signed = || {
+        let mut stream = std::net::TcpStream::connect(address.trim_start_matches("ws://")).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+        let ask = format!("GET / HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n{header}\r\n\r\n");
+        std::io::Write::write_all(&mut stream, ask.as_bytes()).unwrap();
+        let mut answer = [0; 600];
+        let read = std::io::Read::read(&mut stream, &mut answer).unwrap();
+        (String::from_utf8_lossy(&answer[..read]).into_owned(), stream)
+    };
+    let failed = signed().0;
+    assert!(failed.contains("503") && failed.contains("No browser here."), "{failed}");
+    ready.store(true, Ordering::SeqCst);
     let connect = |url: &str| {
         let stream = std::net::TcpStream::connect(address.trim_start_matches("ws://")).unwrap();
         stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
@@ -505,6 +519,12 @@ fn agent_browser_start() {
     };
     let refused = connect(&address).unwrap_err().to_string();
     assert!(refused.contains("403"), "{refused}");
+    assert!(link().is_none());
+
+    let (answer, _connector) = signed();
+    assert!(answer.contains("101"), "{answer}");
+    let link = link().unwrap();
+    let pid = owned().as_ref().unwrap().pid;
 
     let page = serde_json::json!({ "url": "data:text/html,<title>Alter test page</title>" });
     let opened = link.call("Target.createTarget", page, Duration::from_secs(10)).unwrap();
