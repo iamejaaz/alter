@@ -20,17 +20,25 @@ export default function LinkDraftDialog({ mode, onUse, onOpen }: { mode: string;
   useDialogFocus(box, !!draft, close);
   useEffect(() => {
     let live = true;
-    const take = () => live && invoke<LinkDraft | null>("take_link_draft").then(next => {
+    let waiting: number | undefined;
+    const take = (): unknown => {
+      window.clearTimeout(waiting);
+      if (!live) return;
+      if ([...document.querySelectorAll('[aria-modal="true"], dialog[open]')].some(el => el !== box.current && !el.matches("[data-palette]")))
+        return waiting = window.setTimeout(take, 400);
+      return invoke<LinkDraft | null>("take_link_draft").then(next => {
       if (!next || shown.current) return;
       shown.current = true;
       opened.current();
       setError(next.problem ?? "");
       setDraft(next);
     }, () => {});
+    };
     const stop = listen("alter://link-draft", take);
     void take();
     return () => {
       live = false;
+      window.clearTimeout(waiting);
       void stop.then(off => off());
     };
   }, []);

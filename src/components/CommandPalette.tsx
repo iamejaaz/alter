@@ -69,6 +69,7 @@ export default function CommandPalette({ commands, onClose, chatsOnly, title = c
       <div
         role="dialog"
         aria-modal="true"
+        data-palette
         aria-label={title}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;

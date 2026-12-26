@@ -1,15 +1,20 @@
 import { RefObject, useEffect, useRef } from "react";
 import { shortcutOf } from "./shortcuts";
 
+const opened: object[] = [];
+
 export function useDialogFocus(box: RefObject<HTMLElement>, open: boolean, onClose: () => void) {
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
     if (!open) return;
+    const self = {};
+    opened.push(self);
     const previous = document.activeElement;
     const fields = () => [...(box.current?.querySelectorAll<HTMLElement>("button:not(:disabled), textarea, input:not(:disabled)") ?? [])];
     (box.current?.querySelector<HTMLElement>("textarea, input:not(:disabled)") ?? fields()[0])?.focus();
     const onKey = (e: KeyboardEvent) => {
+      if (opened[opened.length - 1] !== self) return;
       if (shortcutOf(e) || ((e.metaKey || e.ctrlKey) && ["n", "k", "p"].includes(e.key.toLowerCase()))) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -32,6 +37,7 @@ export function useDialogFocus(box: RefObject<HTMLElement>, open: boolean, onClo
     window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("keydown", onKey, true);
+      opened.splice(opened.indexOf(self), 1);
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
   }, [open]);
