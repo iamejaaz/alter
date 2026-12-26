@@ -52,7 +52,7 @@ HTTP streams must end with `[DONE]`, a finish reason, or a complete chat message
 
 The text of a running reply lives in `src/lib/liveText.ts`, and only `LiveAnswer`, in the chat and in a side answer, redraws for each piece of it. `conversations` gets the text when an answer starts, then at most every half second, before any other change to that chat, and when the window closes. Write streamed text with `writeAnswer`, change a chat with `updateConversation`, and never put work that runs for every piece in `App`. `lexBlocks` in `src/lib/markdownBlocks.ts` splits only the last three blocks again when a reply grows, and `scripts/markdown-blocks.test.mjs` checks it against a full split.
 
-The agent browser is started only when a chat's MCP config includes it (`needs_browser`).
+The agent browser starts when the browser connector or a browser tool first connects (`agent_browser::started`), never at the start of a turn. A turn only checks that a browser is installed.
 
 ## Where state lives
 

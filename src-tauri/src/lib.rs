@@ -623,8 +623,7 @@ impl Drop for LocalTurnCancel<'_> {
     }
 }
 
-async fn prepare_browser<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
+async fn prepare_browser(
     mcp: &mut Option<serde_json::Value>,
     stop: &LocalTurnCancel<'_>,
     run: &local_runs::Run,
@@ -640,7 +639,7 @@ async fn prepare_browser<R: tauri::Runtime>(
             for error in failed {
                 run.send(serde_json::json!({ "type": "alter_connector_error", "message": error }).to_string());
             }
-            if let Err(error) = agent_browser::prepare(app, mcp).await {
+            if let Err(error) = agent_browser::prepare(mcp).await {
                 run.send(serde_json::json!({ "type": "alter_browser_error", "message": error }).to_string());
             }
         } => {}
@@ -947,7 +946,7 @@ async fn claude_wake<R: tauri::Runtime>(
         let stop = LocalTurnCancel::new(&cancel, &conv_id, &run_id);
         app.state::<AskReplies>().take(&conv_id);
         let mut mcp = guard.as_ref().and_then(|p| serde_json::from_str(&p.mcp).ok());
-        prepare_browser(&app, &mut mcp, &stop, &on_chunk).await;
+        prepare_browser(&mut mcp, &stop, &on_chunk).await;
         claude_turn(&app, &mut guard, ClaudeTurn::default(), &conv_id, &run_id, &stop, &on_chunk).await
     }).await
 }
@@ -2522,7 +2521,7 @@ async fn run_codex<R: tauri::Runtime>(
         temp_images.push(file);
     }
 
-    prepare_browser(&app, &mut mcp, &stop, &on_chunk).await;
+    prepare_browser(&mut mcp, &stop, &on_chunk).await;
     if stop.stopped() {
         return Ok(true);
     }
@@ -3989,7 +3988,7 @@ async fn run_claude<R: tauri::Runtime>(
         "review-auto" | "review-ask" => Some(reviewer_mcp(mcp.as_ref())?),
         _ => mcp,
     };
-    prepare_browser(&app, &mut mcp, &stop, &on_chunk).await;
+    prepare_browser(&mut mcp, &stop, &on_chunk).await;
     if stop.stopped() {
         return Ok(true);
     }

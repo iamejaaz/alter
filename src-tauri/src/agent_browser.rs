@@ -8,6 +8,8 @@ use crate::browser_link::Link;
 
 const PLAYWRIGHT_MCP: &str = "@playwright/mcp@0.0.83";
 const IDLE_SECS: u64 = 120;
+static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+const NO_BROWSER: &str = "No Chromium based browser found (Brave, Chrome, Edge, Chromium, Vivaldi, Opera or Arc). Safari and Firefox can't be driven. Install one of those to use the agent browser.";
 static LAST_USE: AtomicU64 = AtomicU64::new(0);
 
 fn now() -> u64 {
@@ -352,6 +354,7 @@ pub fn agent_browser_close(app: tauri::AppHandle) {
 }
 
 pub fn start_reaper(app: tauri::AppHandle) {
+    let _ = APP.set(app.clone());
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(60));
         crate::browser::close_idle(&app.state::<crate::browser::BrowserState>());
@@ -378,16 +381,17 @@ pub fn touch() {
     LAST_USE.store(now(), Ordering::SeqCst);
 }
 
-pub fn ensure<R: tauri::Runtime>(app: &tauri::AppHandle<R>, front: bool) -> Result<(), String> {
-    ensure_while(app, front, || true)
+pub fn started() -> Result<Arc<Link>, String> {
+    if let Some(link) = link() {
+        return Ok(link);
+    }
+    ensure(APP.get().ok_or("Alter is still starting. Try again.")?, false)?;
+    link().ok_or_else(|| "The agent browser closed. Try again.".into())
 }
 
-fn ensure_while<R: tauri::Runtime>(app: &tauri::AppHandle<R>, front: bool, wanted: impl Fn() -> bool) -> Result<(), String> {
+pub fn ensure<R: tauri::Runtime>(app: &tauri::AppHandle<R>, front: bool) -> Result<(), String> {
     static START: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _lock = START.lock().unwrap_or_else(|err| err.into_inner());
-    if !wanted() {
-        return Ok(());
-    }
     touch();
     if is_up() {
         if !front {
@@ -412,7 +416,7 @@ fn ensure_while<R: tauri::Runtime>(app: &tauri::AppHandle<R>, front: bool, wante
     if !stop_running(&profile) {
         return Err("An earlier agent browser is still open and did not close. Close its window and try again.".into());
     }
-    let chrome = chrome_app().ok_or("No Chromium based browser found (Brave, Chrome, Edge, Chromium, Vivaldi, Opera or Arc). Safari and Firefox can't be driven. Install one of those to use the agent browser.")?;
+    let chrome = chrome_app().ok_or(NO_BROWSER)?;
     #[cfg(target_os = "macos")]
     let exe = chrome.join("Contents/MacOS").join(chrome.file_stem().unwrap_or_default());
     #[cfg(not(target_os = "macos"))]
@@ -593,21 +597,18 @@ fn needs_browser(mcp: &Option<serde_json::Value>) -> bool {
     mcp.as_ref().map(|m| m.get("browser").is_some()).unwrap_or(false)
 }
 
-pub async fn prepare<R: tauri::Runtime>(app: &tauri::AppHandle<R>, mcp: &mut Option<serde_json::Value>) -> Result<(), String> {
+pub async fn prepare(mcp: &mut Option<serde_json::Value>) -> Result<(), String> {
     if !needs_browser(mcp) {
         return Ok(());
     }
-    let app = app.clone();
-    let waiting = Arc::new(());
-    let turn = Arc::downgrade(&waiting);
-    let started = tauri::async_runtime::spawn_blocking(move || ensure_while(&app, false, || turn.strong_count() > 0)).await.map_err(|err| err.to_string()).and_then(|r| r);
-    drop(waiting);
-    if started.is_err() {
-        if let Some(servers) = mcp.as_mut().and_then(|m| m.as_object_mut()) {
-            servers.remove("browser");
-        }
+    touch();
+    if tauri::async_runtime::spawn_blocking(chrome_app).await.map_err(|err| err.to_string())?.is_some() {
+        return Ok(());
     }
-    started
+    if let Some(servers) = mcp.as_mut().and_then(|m| m.as_object_mut()) {
+        servers.remove("browser");
+    }
+    Err(NO_BROWSER.into())
 }
 
 pub fn config_dir() -> PathBuf {

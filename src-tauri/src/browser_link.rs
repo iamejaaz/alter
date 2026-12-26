@@ -350,30 +350,30 @@ fn server() -> Result<&'static Server, String> {
 
 fn accept(stream: TcpStream) -> Option<()> {
     let server = server().ok()?;
-    let link = (0..100).find_map(|_| {
-        let link = crate::agent_browser::link();
-        if link.is_none() {
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        link
-    })?;
     stream.set_nodelay(true).ok()?;
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
     let mut target = None;
+    let mut link = None;
     let check = |request: &Request, response: Response| -> Result<Response, ErrorResponse> {
         let signed = request.headers().get("authorization").is_some_and(|v| v.as_bytes() == format!("Bearer {}", server.token).as_bytes());
         let path = request.uri().path().strip_prefix(&format!("/{}/", server.token));
         target = path.and_then(|path| path.strip_prefix("page/")).map(String::from);
-        if signed || target.is_some() || path == Some(link.key.as_str()) {
-            return Ok(response);
-        }
-        let mut refused = ErrorResponse::new(None);
-        *refused.status_mut() = tungstenite::http::StatusCode::FORBIDDEN;
+        let found = if signed { crate::agent_browser::started() } else { crate::agent_browser::link().ok_or_else(|| "The agent browser is closed.".into()) };
+        let (status, problem) = match found {
+            Ok(open) if signed || target.is_some() || path == Some(open.key.as_str()) => {
+                link = Some(open);
+                return Ok(response);
+            }
+            Err(problem) if signed => (tungstenite::http::StatusCode::SERVICE_UNAVAILABLE, Some(problem)),
+            _ => (tungstenite::http::StatusCode::FORBIDDEN, None),
+        };
+        let mut refused = ErrorResponse::new(problem);
+        *refused.status_mut() = status;
         Err(refused)
     };
     let stream = tungstenite::accept_hdr_with_config(stream, check, Some(limits())).ok()?.into_inner();
     stream.set_read_timeout(None).ok()?;
-    link.serve(stream, target.as_deref())
+    link?.serve(stream, target.as_deref())
 }
 
 pub fn browser_url(link: &Link) -> Option<String> {
