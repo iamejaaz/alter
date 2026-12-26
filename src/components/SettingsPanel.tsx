@@ -172,6 +172,7 @@ function LocalAgentCard({
         if (request.current !== before) return;
         if (!next?.installed || next.signedIn !== true) throw new Error(reuse ? "Sign in to the saved Alter profile first." : "Couldn’t verify the new account. Try again.");
         switched.current();
+        void load(true);
         return;
       }
       if (before !== request.current) return;
