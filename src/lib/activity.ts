@@ -40,6 +40,14 @@ export function liveLabel(line: string, note?: string) {
   return activityLabel(line);
 }
 
+export function thinkingNow(text: string) {
+  for (const part of text.slice(-2000).replace(/\*\*/g, "").split(/\n+/).reverse()) {
+    const sentence = part.trim().match(/^.{12,}?[.!?](?=\s|$)/)?.[0];
+    if (sentence) return sentence.replace(/[.!?]$/, "");
+  }
+  return "";
+}
+
 export function stepSummary(lines: string[]) {
   const counts = new Map<typeof actions[number], number>();
   let other = 0;

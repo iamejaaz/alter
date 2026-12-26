@@ -1,3 +1,4 @@
+import { thinkingNow } from "./activity";
 import { allowedServers } from "./connectorScope";
 import type { CodexModel } from "../components/SpeedField";
 import { invoke, Channel } from "@tauri-apps/api/core";
@@ -1489,7 +1490,7 @@ export async function claudeCodeChat(
   onAgents?: (agents: AgentRun[]) => void,
   onAsk?: (ask: ToolAsk | null, cancelledId?: string) => void,
   apiKey?: string,
-  onProgress?: (phase: string) => void,
+  onProgress?: (phase: string, count?: boolean, note?: string) => void,
   room?: string,
   onUsage?: (reading: UsageReading) => void,
   onFollowUp?: (id: string) => void,
@@ -1790,7 +1791,7 @@ export async function claudeCodeChat(
           if (d.partial_json) onProgress?.(pending.name === "Bash" ? "Preparing command" : `Preparing ${pending.name}`);
         } else if (d?.type === "thinking_delta" && d.thinking) {
           thinking += d.thinking;
-          onProgress?.("Thinking");
+          onProgress?.("Thinking", false, thinkingNow(thinking));
         }
         return;
       }
