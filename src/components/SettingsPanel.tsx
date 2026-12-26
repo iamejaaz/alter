@@ -109,6 +109,8 @@ function LocalAgentCard({
   const [checkFailed, setCheckFailed] = useState(false);
   const connected = useRef(onConnected);
   connected.current = onConnected;
+  const switched = useRef(onSwitched);
+  switched.current = onSwitched;
   const [signing, setSigning] = useState(false);
   const [switchError, setSwitchError] = useState(false);
   const [loginUrl, setLoginUrl] = useState<string | null>(null);
@@ -169,7 +171,7 @@ function LocalAgentCard({
         const next = await checkLogin(kind, alterProfile || true, true);
         if (request.current !== before) return;
         if (!next?.installed || next.signedIn !== true) throw new Error(reuse ? "Sign in to the saved Alter profile first." : "Couldn’t verify the new account. Try again.");
-        onSwitched();
+        switched.current();
         return;
       }
       if (before !== request.current) return;
@@ -1333,13 +1335,17 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
               const agent = editing.local && !editing.claudeApi;
               const profile = syncedConnections().find(c => c.alterProfile === true && c.baseUrl === editing.baseUrl);
               const switchAccount = async () => {
-                if (envChanged(editing) && !(await confirmDialog("Switch account without your unsaved environment settings?", { confirmLabel: "Switch" }))) return;
+                const unsaved = envChanged(editing);
+                const reuse = !editing.alterProfile && !!profile;
+                if (unsaved && reuse && !(await confirmDialog("Switch account without your unsaved environment settings?", { confirmLabel: "Switch" }))) return;
                 const provider = isCodexUrl(editing.baseUrl) ? "Codex" : "Claude Code";
                 const name = editing.name === provider ? provider + " (Alter profile)" : editing.name;
                 const next = !editing.alterProfile && profile ? profile : {
                   id: editing.id, name, baseUrl: editing.baseUrl, apiKey: "", model: editing.model, alterProfile: editing.alterProfile || true, env: editing.env, claudeInChrome: editing.claudeInChrome,
                 };
-                if (replaceConnection(editing.id, next)) onAccountSwitch(editing, next);
+                if (!replaceConnection(editing.id, next)) return;
+                onAccountSwitch(editing, next);
+                if (unsaved && !reuse) editConnection({ ...editing, ...next, claudeApi: false });
               };
               const envIssue = editing.local ? envProblem(editing.envForm, editing, syncedConnections()) : "";
               const needsLogin = editing.isNew && agent && !agentReady && !(isClaudeCodeUrl(editing.baseUrl) && hasOwnKey(editing.envForm.env));
