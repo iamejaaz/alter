@@ -50,6 +50,8 @@ Reject the entire response before dispatch if any tool is missing from the adver
 
 HTTP streams must end with `[DONE]`, a finish reason, or a complete chat message. A broken stream, provider error, or incomplete tool call fails the step before any tools run. HTTP comments and keepalives do not reset the three-minute wait for data. An unsupported reasoning effort is omitted for the rest of that turn. Claude Code tracks background tasks and approval requests by ID. Codex matches turn completions and interrupts to the active turn. Claude Code and Codex must report the turn result unless the user stopped it. Keep streamed text on errors and flush pending text when the command returns, since hidden windows can suspend animation frames indefinitely.
 
+The text of a running reply lives in `src/lib/liveText.ts`, and only `LiveAnswer`, in the chat and in a side answer, redraws for each piece of it. `conversations` gets the text when an answer starts, then at most every half second, before any other change to that chat, and when the window closes. Write streamed text with `writeAnswer`, change a chat with `updateConversation`, and never put work that runs for every piece in `App`. `lexBlocks` in `src/lib/markdownBlocks.ts` splits only the last three blocks again when a reply grows, and `scripts/markdown-blocks.test.mjs` checks it against a full split.
+
 The agent browser is started only when a chat's MCP config includes it (`needs_browser`).
 
 ## Where state lives
@@ -94,6 +96,7 @@ npx tsc --noEmit -p .              # front end types
 node --test scripts/*.test.mjs extension/tests/access.test.mjs # streams, peers, routines and extension access
 (cd src-tauri && cargo check)      # Rust
 npx vite build                     # when you touched Tailwind classes or imports
+node scripts/start-size.mjs        # after the build: fails when the code loaded at start grows past its limit
 ```
 
 `node scripts/three-tasks.mjs` starts a six step task through the Rust chat commands, sends three follow-ups while it runs, and prints for Claude Code and Codex how many were read inside the running turn, how many new turns and processes started, the seconds from send to read, whether the first task finished, where the time of the next message went, and whether the session and the note about waiting messages survive a compaction. It uses stand-ins for both CLIs, needs no account, and also runs as part of `cargo test`. With `--real` it uses your installed CLIs and your own sign in, so it spends usage. Add `claude` or `codex` to run one, `--keep` to keep the event log, and set `ALTER_CHECK_MODEL` to pick a model.
@@ -182,6 +185,10 @@ Run `node scripts/ui-harness/project-pane.cjs` for diff comments, terminal input
 Run `node scripts/ui-harness/chat-drafts.cjs` to check chat switching, edit cancellation, queued attachments and scheduled messages. The test holds the sample reply open until the queued attachment is visible and the user has switched chats.
 
 Run `node scripts/ui-harness/long-history.cjs` in WebKit for a 1,000-message sample with code blocks. It measures opening and typing, checks scrolling during a streamed answer, then checks paging and full-history search.
+
+Run `node scripts/ui-harness/live-text.cjs` in WebKit and Chromium to check that streamed text is complete after a step, a chat switch, Stop and a closed window, and that the app does not redraw for each piece.
+
+Run `npm run bench` to measure speed on a fixed sample of 302 chats with a production build in WebKit and Chromium: first paint, chat switch, typing in a long chat and while a reply streams, screen updates and main thread time per second of streaming, a very fast reply from Claude Code and from an API connection, scrolling and memory after 60 chats. Every number is the median of five runs, with the lowest and highest. Pass the folder of another checkout to compare both with alternating runs, for example `npm run bench -- ../alter-before`. Set `RUNS` to change the number of runs, `ONLY` to pick parts (`start,switch,typing,stream,fast,scroll,memory`) and `ALTER_BENCH_OUT` to save every run as JSON. Main thread time is processor time, so other work on the computer changes it less than the waiting times.
 
 Run `node scripts/ui-harness/long-session.cjs` with `playwright-core` and WebKit installed to simulate 125 file reads, an interrupted reply and repeated provider failures. It verifies that recovery keeps the partial answer, avoids extra reads, opens the browser pane on an API browser call and shows an error after ten tries, with a simulated clock for the waits. The test uses disposable sample data.
 

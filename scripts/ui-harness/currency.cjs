@@ -18,15 +18,22 @@ const assert = require("node:assert/strict");
       const page = await browser.newPage();
       const prices = "Basic costs $5 and Plus costs $12.50. The range is $10–$20.";
       const content = [prices, "Save $3 with $x^2$ or $2 + 2 = 4$. Pay $20.", "$$y=4$$", "`$code$`"].join("\n\n");
+      const tall = "$$y=4$$\n\n".repeat(15);
       await page.route("**/@harness/boot.js", async route => {
         const response = await route.fetch();
         const body = (await response.text()).replace("const CHATS =", () => `
-          window.__HARNESS_CHATS__[0].messages = [{role: "assistant", content: ${JSON.stringify(content)}}];
+          window.__HARNESS_CHATS__[1].messages = [{role: "assistant", content: ${JSON.stringify(content)}}];
+          window.__HARNESS_CHATS__[0].messages = [{role: "assistant", content: "Row\\n\\n".repeat(60) + ${JSON.stringify(tall)}}];
           const CHATS =`);
         await route.fulfill({ response, body });
       });
       await page.goto(server.resolvedUrls.local[0], { timeout: 60000 });
-      await page.getByLabel("Chat sidebar").getByText("Fix the login redirect", { exact: true }).click();
+      await page.locator(".katex-display").last().waitFor();
+      await page.waitForFunction(() => {
+        const el = document.querySelector(".chat-flow").closest(".overflow-y-auto");
+        return el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop < 2;
+      });
+      await page.getByLabel("Chat sidebar").getByText("Weekly report draft", { exact: true }).click();
       const reply = page.locator(".prose-alter").first();
       await reply.locator(".katex-display").waitFor();
       assert.equal(await reply.locator("p").first().textContent(), prices);

@@ -35,8 +35,9 @@ export default function BootScreen({ chat }: { chat?: Conversation }) {
   const scroll = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const hidden = localStorage.getItem("alter.sidebarHidden") === "1";
+  const [toEnd] = useState(() => () => scroll.current?.scrollTo(0, scroll.current.scrollHeight));
   useLayoutEffect(() => {
-    scroll.current?.scrollTo(0, scroll.current.scrollHeight);
+    toEnd();
     box.current?.focus({ preventScroll: true });
   }, []);
   const write = (value: string) => {
@@ -69,7 +70,7 @@ export default function BootScreen({ chat }: { chat?: Conversation }) {
                   <div className="chat-bubble max-w-[80%] whitespace-pre-wrap [overflow-wrap:anywhere]"><FoldedText text={item.m.content} /></div>
                 </div>
               ) : (
-                <div key={item.i} data-chat-message="assistant" className="pb-[1.625rem]"><Markdown text={item.m.content} /></div>
+                <div key={item.i} data-chat-message="assistant" className="pb-[1.625rem]"><Markdown text={item.m.content} onGrow={toEnd} /></div>
               )))}
           </div>
         </div>

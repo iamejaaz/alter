@@ -1,13 +1,12 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { setupCopyIcon } from "./CopyButton";
 import { githubTarget } from "./LinkPreview";
+import { lexBlocks, type Lexed } from "../lib/markdownBlocks";
 import { fileLink, linkedFile, namedFile, refLabel } from "../lib/fileRef";
 import { showDrawing } from "../lib/drawing";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
-import renderMathInElement from "katex/contrib/auto-render";
-import "katex/dist/katex.min.css";
 
 marked.setOptions({ breaks: true, gfm: true });
 
@@ -37,6 +36,9 @@ function nameLink(link: HTMLAnchorElement) {
   else link.title = link.title ? `${link.title}\n${url}` : url;
 }
 
+let drawMath: typeof import("../lib/math").drawMath | undefined;
+const loadMath = async () => { ({ drawMath } = await import("../lib/math")); };
+
 const parsed = new Map<string, string>();
 const measures: (() => () => void)[] = [];
 
@@ -45,7 +47,7 @@ function measureLater(read: () => () => void) {
   requestAnimationFrame(() => measures.splice(0).map(run => run()).forEach(write => write()));
 }
 
-function Block({ raw, links, heading, tail }: { raw: string; links: string; heading: boolean; tail: boolean }) {
+function Block({ raw, links, heading, tail, onGrow }: { raw: string; links: string; heading: boolean; tail: boolean; onGrow?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const expanded = useRef<Set<number>>(new Set());
   const long = useRef<Set<number>>(new Set());
@@ -123,26 +125,20 @@ function Block({ raw, links, heading, tail }: { raw: string; links: string; head
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
-    if (/\$|\\[([]/.test(raw)) try {
-      const textNodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      for (let node = textNodes.nextNode(); node; node = textNodes.nextNode()) {
-        const value = node.nodeValue;
-        if (!value?.includes("$") || node.parentElement?.closest("pre, code, .katex")) continue;
-        const math = value.replace(/\$\$[\s\S]*?\$\$|\$\$|\$(?!\s)([^$\n]*[^\s$])\$(?!\d)/g,
-          (match, inline) => inline ? "\\(" + inline + "\\)" : match);
-        if (math !== value) node.nodeValue = math;
-      }
-      renderMathInElement(root, {
-        delimiters: [
-          { left: "$$", right: "$$", display: true },
-          { left: "\\(", right: "\\)", display: false },
-          { left: "\\[", right: "\\]", display: true },
-        ],
-        throwOnError: false,
-      });
-    } catch {
-      /* ignore math errors */
-    }
+    if (!/\$|\\[([]/.test(raw)) return;
+    if (drawMath) return drawMath(root);
+    let current = true;
+    void loadMath().then(() => {
+      if (!current) return;
+      drawMath?.(root);
+      onGrow?.();
+    }, () => {});
+    return () => { current = false; };
+  }, [html]);
+
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root) return;
     root.querySelectorAll("pre code").forEach((block, idx) => {
       const el = block as HTMLElement;
       if (el.dataset.highlighted) return;
@@ -206,8 +202,11 @@ function Markdown({ text: latest, live, onGrow }: { text: string; live?: boolean
   const [tick, redraw] = useReducer((count: number) => count + 1, 0);
   if (!live || performance.now() >= due.current || !latest.startsWith(drawn.current)) drawn.current = latest;
   const text = drawn.current;
+  const lexed = useRef<Lexed>();
   const { blocks, links } = useMemo(() => {
-    const tokens = marked.lexer(text);
+    const next = lexBlocks(text, lexed.current);
+    lexed.current = live ? next : undefined;
+    const { tokens, links } = next;
     const blocks: { raw: string; heading: boolean }[] = [];
     let depth = 0;
     for (const token of tokens) {
@@ -216,7 +215,7 @@ function Markdown({ text: latest, live, onGrow }: { text: string; live?: boolean
       else continue;
       if (token.type === "html" || (depth && token.type !== "code")) depth = Math.max(0, depth + detailsCount(token.raw, opening) - detailsCount(token.raw, closing));
     }
-    return { blocks, links: JSON.stringify(tokens.links) };
+    return { blocks, links: JSON.stringify(links) };
   }, [text]);
   useLayoutEffect(() => {
     if (!live) return;
@@ -230,7 +229,7 @@ function Markdown({ text: latest, live, onGrow }: { text: string; live?: boolean
   }, [text, latest, tick]);
   return (
     <div className="prose-alter [&_pre]:text-[length:var(--type-meta)] [&_pre]:leading-[1.55] break-words [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-[var(--code-bg)] [&_pre]:p-3 [&_code]:font-mono [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-[var(--input)] [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-px [&_:not(pre)>code]:text-[0.86em] [&_a]:text-[var(--link)] [&_a]:underline [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:list-decimal [&_ol]:pl-6 [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:text-[1.0625rem] [&_h2]:font-semibold [&_h3]:text-[1rem] [&_h3]:font-semibold [&_table]:block [&_table]:overflow-x-auto [&_th]:border [&_th]:border-[var(--bd)] [&_th]:px-2 [&_th]:py-1 [&_td]:border [&_td]:border-[var(--bd)] [&_td]:px-2 [&_td]:py-1 [&_blockquote]:border-l-2 [&_blockquote]:border-[var(--bd)] [&_blockquote]:pl-3 [&_blockquote]:text-[var(--txt-dim)] [&_details]:my-2 [&_details]:rounded-lg [&_details]:border [&_details]:border-[var(--bd)] [&_details]:bg-[var(--panel)] [&_summary]:cursor-pointer [&_summary]:select-none [&_summary]:px-3 [&_summary]:py-1.5 [&_summary]:text-[0.8125rem] [&_summary]:text-[var(--txt-dim)] [&_summary]:marker:text-[var(--txt-faint)] [&_details[open]>summary]:border-b [&_details[open]>summary]:border-[var(--bd)] [&_details[open]>summary]:text-[var(--txt)] [&_details>*:not(summary)]:px-3 [&_details>*:not(summary)]:py-1">
-      {blocks.map((block, index) => <MemoBlock key={index} raw={block.raw} links={links} heading={block.heading} tail={!!live && index === blocks.length - 1} />)}
+      {blocks.map((block, index) => <MemoBlock key={index} raw={block.raw} links={links} heading={block.heading} tail={!!live && index === blocks.length - 1} onGrow={onGrow} />)}
     </div>
   );
 }

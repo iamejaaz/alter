@@ -719,7 +719,7 @@ function makeSmoother(render: (text: string) => void) {
   const tick = () => {
     const gap = target.length - shown;
     if (gap > 0) {
-      const step = Math.min(40, Math.max(2, Math.ceil(gap / 8))); // catch up fast, stay smooth
+      const step = Math.max(2, Math.ceil(gap / 8)); // catch up fast, stay smooth
       shown = Math.min(target.length, shown + step);
       render(target.slice(0, shown));
     }
