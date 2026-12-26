@@ -60,7 +60,7 @@ const originOf = (url: string) => {
   try { return new URL(url).origin; } catch { return ""; }
 };
 
-export default function BrowserPane({ onClose, onAttach, first }: { onClose: () => void; onAttach: (files: File[]) => void; first: { current?: string } }) {
+export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { onClose: () => void; onAttach: (files: File[]) => void; first: { current?: string }; agentUsed: { current: number } }) {
   const [shot, setShot] = useState<Shot | null>(null);
   const [icons, setIcons] = useState<Record<string, string>>({});
   const asked = useRef(new Set<string>());
@@ -157,7 +157,7 @@ export default function BrowserPane({ onClose, onAttach, first }: { onClose: () 
         if (msg.includes("not_running")) {
           setShot(null);
           setAddress("");
-          setState("off");
+          setState(Date.now() - agentUsed.current < 20000 ? "loading" : "off");
         }
         else if (msg.includes("no_open_tab")) {
           selected.current = null;

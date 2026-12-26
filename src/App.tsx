@@ -812,6 +812,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const compactSplit = narrowSplit && !!(artifact || browserPane || selectedRoutine || workOpen);
   const hideSidebar = sidebarHidden || compactSplit;
   const paneDismissed = useRef(false);
+  const browserUsed = useRef(0);
   const closeProject = useRef<(() => void) | null>(null);
   const closeSharing = useRef<(() => void) | null>(null);
   const closeBrowserPane = () => {
@@ -2525,6 +2526,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ] as unknown as Message[];
 
     const showBrowser = () => {
+      browserUsed.current = Date.now();
       if (settings.agentBrowser === false || convId !== activeIdRef.current || paneDismissed.current) return;
       setArtifact(null);
       setRunsRoutineId(null);
@@ -6285,7 +6287,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         panelToggle.current?.focus();
       }} />}
       {browserPane && !artifact && (
-        <BrowserPane first={firstPage} onAttach={files => {
+        <BrowserPane first={firstPage} agentUsed={browserUsed} onAttach={files => {
           void onFiles(files);
           composerRef.current?.focus();
         }} onClose={() => {
