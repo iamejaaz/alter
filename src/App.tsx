@@ -15,6 +15,7 @@ import SpeedField, { type CodexModel } from "./components/SpeedField";
 import RunningSend from "./components/RunningSend";
 import CompactHint from "./components/CompactHint";
 import FolderGone from "./components/FolderGone";
+import { matchCommands } from "./lib/slashMatch";
 import { baseName, chatContext, projectLabel, sidebarProject, sidebarShowsFolder } from "./lib/chatProject";
 import { agentEnvs } from "./lib/agentEnv";
 import { setChatProject, setConnectorLimits } from "./lib/connectorScope";
@@ -4621,7 +4622,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const slash = slashAt(input, caret);
   const slashStart = caret - (slash?.length ?? 0);
   const slashMatches = !pickerDismissed && !recalled && slash
-    ? slashCommands.filter(c => ((!slashStart && caret === input.length) || c.skill) && c.cmd.toLowerCase().normalize().startsWith(slash.toLowerCase().normalize()))
+    ? matchCommands(slashCommands.filter(c => (!slashStart && caret === input.length) || c.skill), slash, !slashStart || input[slashStart - 1] === "\n")
     : [];
   const mention = !pickerDismissed && !recalled ? mentionAt(input, caret) : undefined;
   const mentions: Mention[] = [

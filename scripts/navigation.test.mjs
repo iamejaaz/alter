@@ -135,3 +135,16 @@ test("late bridge messages wake each side once per sequence within a bounded exc
   assert.equal(bridgePair([{...chats[0], connectionId: "api"}, chats[1]], settings, room), undefined);
   assert.equal(bridgePair([{...chats[0], queue: [{ text: "waiting" }]}, chats[1]], settings, room), undefined);
 });
+
+test("a slash command is found by any part of its name, closest first", () => {
+  const { matchCommands } = load("slashMatch");
+  const find = (typed, anywhere) => matchCommands(["/code-review", "/frappe-support-diagnosis", "/support-ticket", "/web-fetch", "/ask", "/ask-more"].map(cmd => ({ cmd })), typed, anywhere).map(c => c.cmd);
+  assert.deepEqual(find("/su"), ["/support-ticket", "/frappe-support-diagnosis"]);
+  assert.deepEqual(find("/Support-D"), ["/frappe-support-diagnosis"]);
+  assert.deepEqual(find("/ask"), ["/ask", "/ask-more"]);
+  assert.deepEqual(find("/port"), ["/frappe-support-diagnosis", "/support-ticket"]);
+  assert.deepEqual(find("/etc"), ["/web-fetch"]);
+  assert.deepEqual(find("/etc", false), []);
+  assert.deepEqual(find("/su", false), ["/support-ticket", "/frappe-support-diagnosis"]);
+  assert.equal(find("/").length, 6);
+});
