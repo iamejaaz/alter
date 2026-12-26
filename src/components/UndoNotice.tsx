@@ -24,7 +24,7 @@ export function useUndo() {
     const onKey = (e: KeyboardEvent) => {
       if (!notice.undo || e.isComposing || e.shiftKey || e.altKey || !(IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey) || e.key.toLowerCase() !== "z") return;
       const inField = e.target instanceof HTMLElement && e.target.matches("input, textarea, [contenteditable], .xterm *");
-      const inPage = e.target instanceof HTMLElement && !inField && !!e.target.closest(".browser-pane");
+      const inPage = e.target instanceof HTMLElement && e.target.matches('[aria-label="Interactive browser page"]');
       if (inPage || (inField && typed.current) || document.querySelector('[aria-modal="true"]')) return;
       e.preventDefault();
       e.stopPropagation();
