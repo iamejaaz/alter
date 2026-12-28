@@ -7,10 +7,11 @@ Opus / Sonnet / Haiku picker for the Claude Code ones.
 
 ## Install
 
-In the Alter app: **Settings → Browser extension → Set up**, then follow the three
-steps there. To work on the extension, load this folder on `chrome://extensions`
-with **Developer mode** on and **Load unpacked**. A page opens and asks Alter to
-connect: check the code and click **Allow** in Alter.
+In the Alter app: **Settings → Browser extension → Set up**, then follow the
+steps there. A page opens and asks Alter to connect: check the code, click **Allow**
+in Alter, then **Connect** on that page. To work on the extension, load this folder
+on `chrome://extensions` with **Developer mode** on and **Load unpacked**, and
+connect it with the token.
 
 More in [Bridge and extension](../docs/bridge-and-extension.md#install-the-extension).
 The Chrome Web Store text is in [STORE.md](STORE.md).

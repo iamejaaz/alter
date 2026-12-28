@@ -107,8 +107,11 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| `Not connected to Alter. Open the Alter extension settings and click Connect.` | The extension was never connected to this app | Open the extension settings, **Connect**, then **Allow** in Alter |
-| `The Alter extension is not connected` in a chat | No browser with the extension is open, the extension is off, or it was never connected | Click **Set up** in the notice above the message box. If the extension is installed, open that browser |
+| `Not connected to Alter. Open the Alter extension settings and click Connect.` | The extension was never connected to this app | Open the extension settings, **Connect**, then **Allow** in Alter, then **Connect** on that page |
+| `The Alter extension is not connected` in a chat | No browser with the extension is open, the extension is off, or it was never connected | Click **Set up the extension** in the notice above the message box, or **Use Alter’s browser**. If the extension is installed, open that browser |
+| `The Alter extension is not connected in Brave.` and names another browser | You named a browser that has no connected extension | Add it to that browser under Settings, Browser extension, or tell the chat to use the other one |
+| `You chose not to allow this browser.` | You clicked **Don’t allow** in the last 5 minutes | Settings, Browser extension, **Set up** |
+| `Only the extension that Alter ships can ask to connect.` | The extension was loaded from a checkout or another folder | Add it from Settings, Browser extension, or connect it with the token |
 | `Alter is already asking about another browser.` | Another connection request is open | Answer it in Alter, or wait two minutes |
 | `Alter was asked too many times.` | More than 6 connection requests in 5 minutes | Wait five minutes, then click **Connect** again |
 | The browser turned the extension off after an update | Developer mode is off in the browser. Browsers turn off extensions loaded from a folder without it | Turn on Developer mode on the extensions page and turn Alter on again |

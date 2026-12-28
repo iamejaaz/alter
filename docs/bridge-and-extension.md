@@ -43,18 +43,20 @@ It works in Brave, Chrome, Edge, Arc, Vivaldi, Opera and Chromium.
 1. In Alter, open **Settings → Browser extension**, pick your browser and click **Set up**. Alter copies the extension to `browser-extension/Alter` in the app data folder, shows that folder and opens the browser. On a Mac the extensions page opens too. On Windows and Linux browsers do not let another app open it, so go to `chrome://extensions`.
 2. On the extensions page turn on Developer mode, and leave it on: browsers turn off an extension loaded from a folder when it is off. If an older Alter is listed, remove it first. Two copies would both answer the same chats.
 3. Click **Load unpacked** and pick the folder.
-4. A page of the extension opens and shows a code. Alter shows the same code. Click **Allow** in Alter.
+4. A page of the extension opens and shows a code. Alter shows the same code. Click **Allow** in Alter, then **Connect** on that page.
 5. Pick a connection per action, and a Claude Code model for the ones that use Claude Code.
 
-When a chat needs your browser and the extension is not connected, a notice above the message box offers **Set up**, which opens the same page.
+The setup page ticks each step when Alter sees that it is done, and names the browsers that are connected. **If this does not work** under a step says what to try.
+
+When a chat needs your browser and the extension is not connected, the chat gives these steps, and a notice above the message box offers **Set up the extension** and **Use Alter’s browser**. The second one carries on in the [agent browser](chat.md#agent-browser), which does not have your sign ins.
 
 **Connect with a token instead**, on both pages, is the way by hand: copy the token in Alter and paste it in the extension settings.
 
-If you work on the extension itself, load the `extension/` folder of your checkout instead.
+If you work on the extension itself, load the `extension/` folder of your checkout instead and connect it with the token. That copy has another extension id, so it cannot ask to connect.
 
 ### How connecting works
 
-The extension sends `POST /pair` with the name of the browser. Alter answers with an id and a 6 digit code, comes to the front and asks you. The page asks `POST /pair/status` every second and gets the token once, after you click **Allow**. The code matters because any extension can send such a request: allow only the code you see on the Alter page. Alter accepts a request only with a `chrome-extension://` origin, keeps one open at a time, drops it after 2 minutes, gives the token only to the extension and id that asked, and takes at most 6 requests in 5 minutes. The code is in `src-tauri/src/extension.rs`.
+The extension sends `POST /pair` with the name of the browser. Alter answers with an id and a 6 digit code, comes to the front and asks you. The page asks `POST /pair/status` every second and gets the token once, after you click **Allow**. The page keeps it only after you click **Connect** there, so another program on that port cannot connect itself. Allow only the code you see on the Alter page. Alter accepts a request only from the extension it ships: the copy carries a fixed `key`, which gives it the same id on every computer. It keeps one open at a time, drops it after 2 minutes, gives the token only to the extension and id that asked, and takes at most 6 requests in 5 minutes. After **Don’t allow** it asks nothing more for 5 minutes, unless you click **Set up** again. The code is in `src-tauri/src/extension.rs`.
 
 ### Updates
 
@@ -113,7 +115,7 @@ The panel reads `bridge_run` from the bridge's in memory list, so a run is gone 
 
 ## Popup
 
-The popup says **Connected**, that Alter is not open, or offers **Connect**.
+The popup says **Connected**, that Alter is not open, or offers **Connect**. While a chat works in the browser the extension button shows **On**, and the popup has **Stop**.
 
 **Update** shows only for an extension loaded from a checkout. It runs `git pull --ff-only` in Alter's own repo through the bridge (`POST /update`), lists the new commits, and reloads the extension when files under `extension/` changed. Refresh open GitHub and helpdesk tabs after that. The same button is in the app, Settings, General, Update Alter. A copy of Alter installed from a release has no repo, so the button tells you to download the newest extension instead.
 
@@ -121,25 +123,35 @@ It also shows runs in progress with Stop, and runs finished in the last 12 hours
 
 ## Browser tools
 
+Which browser a chat uses depends on what you ask:
+
+| You say | Browser |
+| --- | --- |
+| "open this", "check it in the browser", a web address, "test this page" | Alter’s [agent browser](chat.md#agent-browser), at once |
+| "in Brave", "in Chrome", "in my browser", "where I am signed in", "this tab" | Your own, through the Alter extension |
+| The same, but the extension is not connected | The chat gives the setup steps, offers Alter’s browser and waits |
+
+Routines that run while nobody watches never use your own browser.
+
 Claude Code, Codex and API chats get these tools while **Settings → General → Your browser** is on. They work in Brave, Chrome, Edge and other Chromium browsers. API chats reach them through one tool, `user_browser`, and get text only, no pictures.
 
 | Tools | What they do |
 | --- | --- |
-| `tabs_list`, `tab_open`, `tab_close`, `navigate` | List, open, close and move tabs. A chat can only close tabs it opened. `navigate` and `tab_close` stop when the page holds typed text that is not saved, unless the chat passes `force` |
+| `tabs_list`, `tab_open`, `tab_close`, `navigate` | List, open, close and move tabs. With `browser` the chat picks one of several connected browsers by name. A chat can use tabs it opened and tabs you shared, and can only close tabs it opened. `navigate` and `tab_close` stop when the page holds typed text that is not saved, unless the chat passes `force` |
 | `read_page`, `page_text`, `find` | Read the page with a `[ref]` for each control, its plain text, or search it. Frames inside the page are read when their site is allowed |
-| `click`, `hover`, `drag`, `scroll`, `scroll_to` | Act on a ref, or on a point of the last screenshot |
+| `click`, `hover`, `drag`, `scroll`, `scroll_to` | Act on a ref, or on a point of the last screenshot. A ref that is covered, disabled or now shows something else is refused with the reason |
 | `type`, `press_key`, `set_value` | Type, press key combinations, and set lists, checkboxes, dates and sliders. Copy, cut and paste keys are refused so your clipboard is left alone |
-| `upload_file` | Put files into a file field. Only files in the chat folder or attached to a chat, up to 20 MB. In Auto also other files, never ones that hold keys or passwords |
+| `upload_file` | Put files into a file field. Only files in the chat folder or attached to a chat, up to 20 MB. In Auto also other files, never ones that hold keys or passwords, hidden files in your home folder, or files that apps keep in `Library` |
 | `screenshot`, `resize`, `wait` | A picture of the page, a part of it or all of it, another page size, and a pause |
-| `console_messages`, `network_requests` | What the page logged and requested since the chat began to use the tab. Keys, cookies and tokens are hidden where Alter recognises them |
+| `console_messages`, `network_requests` | What the page logged and requested since the chat began to use the tab. Keys, cookies, tokens and passwords in forms are hidden where Alter recognises them. For a site you did not allow, only the method, status, type and site are shown |
 | `run_script` | Run JavaScript in the page |
 | `batch` | Several of these in one call. It stops at the first error |
 
-- `run_script` and `upload_file` show a card each time, except in Auto. There is no "always allow" for them.
+- `run_script` and `upload_file` show a card each time, except in Auto. There is no "always allow" for them. The card names the site, and the step is refused when the tab has moved to another site by then.
 - While a chat works in a tab, the page has a grey border and a bar that says **Alter is using this tab**. **Stop** ends the step, and the chat cannot use the browser again until you write to it. Closing the browser's own debugging bar does the same. The bar is left out of screenshots.
-- Two chats can work at the same time. Each has its own last tab and refs.
+- Two chats can work at the same time. Each has its own last tab and refs, and cannot use a tab the other one opened.
 - Every call answers within 50 seconds. When the extension has not been seen for 75 seconds, the chat is told within 5 seconds that the Alter extension is not connected.
-- A chat stays in the browser it started in. When that browser is closed, the chat moves to another connected one after about 30 seconds.
+- A chat stays in the browser it started in. When that browser is closed, the chat moves to another connected one after about 30 seconds, unless you named the browser.
 - Browser pages such as `chrome://` and the extension stores cannot be used.
 
 ## Related

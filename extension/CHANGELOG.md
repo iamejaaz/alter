@@ -5,7 +5,10 @@
 - **Chats can do more in your browser**: click by point, hover, drag, set lists and dates, upload files, read frames, the console and requests, run several steps in one call, and run a script after you allow it.
 - **Two chats can use your browser at the same time**, each in its own tabs.
 - **A bar shows when Alter is using a tab**, with **Stop**.
-- **Connect with one click**: the extension comes with the app, and connects after you check a code and click Allow. The token is still there under a fold.
+- **Clicks and typing land where the chat meant**: a covered, disabled or changed control is refused with the reason, and a page that moved to another site gets no input.
+- **After a click the chat sees what changed**, also on long pages and in dialogs. `find` takes plain phrases and names the row, and links show where they go.
+- **The button shows On while a chat works**, with **Stop** in the popup.
+- **Connect without a token**: the extension comes with the app, and connects after you check a code and click Allow in Alter and Connect in the browser. The token is still there under a fold.
 - **It updates itself** when Alter does.
 - **The buttons on pull requests, issues and tickets now come from the Frappe plugins.** Install Frappe and Frappe Support in Settings, Plugins, or update them if you have them. Other plugins can add their own buttons on GitHub.
 - **One panel everywhere**: the question box takes several lines and pasted screenshots on pull requests and issues too, and tickets get Retry and the model choice after an error.
