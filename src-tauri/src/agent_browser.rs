@@ -33,7 +33,7 @@ const CHROMIUM: [(&str, &str); 7] = [
 ];
 
 #[cfg(target_os = "macos")]
-fn default_browser_id() -> Option<String> {
+pub fn default_browser_id() -> Option<String> {
     let out = std::process::Command::new("defaults")
         .args(["read", "com.apple.LaunchServices/com.apple.launchservices.secure", "LSHandlers"])
         .output()
@@ -56,7 +56,7 @@ fn default_browser_id() -> Option<String> {
 }
 
 #[cfg(target_os = "macos")]
-fn app_path(name: &str) -> Option<PathBuf> {
+pub fn app_path(name: &str) -> Option<PathBuf> {
     [PathBuf::from("/Applications").join(name), home().join("Applications").join(name)].into_iter().find(|p| p.is_dir())
 }
 

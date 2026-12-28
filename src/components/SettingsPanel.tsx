@@ -3,7 +3,6 @@ import PanelClose from "./PanelClose";
 import TextSize from "./TextSize";
 import BrowserFiles from "./BrowserFiles";
 import Worktrees from "./Worktrees";
-import CopyButton from "./CopyButton";
 import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
@@ -27,6 +26,8 @@ import PluginsPage from "./PluginsPage";
 import MemoryImport from "./MemoryImport";
 import ChatSettings from "./ChatSettings";
 import Row, { action, cancelAction, field, SettingsHeading } from "./SettingsRow";
+import ExtensionPage from "./ExtensionPage";
+import { useExtensionLinked } from "../lib/extension";
 import AgentVersions from "./AgentVersions";
 import ProjectsEditor from "./ProjectsEditor";
 import Switch from "./Switch";
@@ -601,7 +602,6 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
   const [justConnected, setJustConnected] = useState(false);
   const leaveForm = useRef(async () => {});
   useEscapeHold(form !== null && tab === "connections", () => void leaveForm.current());
-  const [bridge, setBridge] = useState<{ port: number; token: string } | null>(null);
   const [memoryNote, setMemoryNote] = useState<{ id: string; text: string } | null>(null);
   const duplicateMemory = memories.some((m) => sameMemory(m.text, newMemory));
   const [memoryImport, setMemoryImport] = useState(false);
@@ -705,21 +705,11 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
       setUpdating(false);
     }
   };
-  const [tabsLinked, setTabsLinked] = useState(false);
-  useEffect(() => {
-    const check = () => void invoke<{ connected: boolean }>("tab_control_status").then((s) => setTabsLinked(s.connected)).catch(() => {});
-    check();
-    const t = window.setInterval(check, 5000);
-    return () => window.clearInterval(t);
-  }, []);
+  const tabsLinked = useExtensionLinked();
   useEffect(() => {
     void invoke<{ browser: string | null }>("agent_browser_status")
       .then((s) => setBrowserApp(s.browser))
       .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    void invoke<{ port: number; token: string }>("bridge_info").then(setBridge).catch(() => {});
   }, []);
 
   const testVersion = useRef(0);
@@ -1199,7 +1189,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                   title="Your browser"
                   desc={
                     <>
-                      Lets Claude and Codex chats read and click pages in your own Brave or Chrome, where you are already signed in. They only use tabs in the "Alter" tab group: tabs they open, or a tab you share from the Alter extension button.
+                      Lets Claude and Codex chats read and click pages in your own Brave, Chrome, Edge or other Chromium browser, where you are already signed in. They only use tabs in the "Alter" tab group: tabs they open, or a tab you share from the Alter extension button.
                       <span className={`mt-1 block ${tabsLinked ? "text-[var(--ok)]" : "text-[var(--txt-faint)]"}`}>
                         {tabsLinked ? "Extension connected." : "Extension not connected."}
                         {!tabsLinked && <button onClick={() => setTab("extension")} className="ml-1 text-[var(--txt)] underline">Set up the extension</button>}
@@ -1617,41 +1607,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
 
             {pagePlugin && <PluginPage key={pagePlugin.name} plugin={pagePlugin} settings={draft} apply={applyAlways} unreadable={unreadable} />}
 
-            {tab === "extension" && (
-              <div>
-                <p className="pb-1 text-[0.8125rem] text-[var(--txt-dim)]">
-                  The extension lets chats use tabs you share and adds Alter to web pages. It talks to this app over 127.0.0.1 with a pairing token, so no keys ever reach the browser.
-                </p>
-                <p role="status" className={`pt-1 text-[0.8125rem] ${tabsLinked ? "text-[var(--ok)]" : "text-[var(--txt-dim)]"}`}>
-                  {tabsLinked ? "Extension connected." : "Extension not connected."}
-                </p>
-                {bridge ? (
-                  <Row
-                    title="Pair the extension"
-                    desc={`Bridge on localhost:${bridge.port}.`}
-                  >
-                    <ol className="mb-3 list-decimal space-y-1.5 pl-5 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">
-                      <li>Download <button onClick={() => void invoke("open_external", { url: "https://github.com/iamejaaz/alter/archive/refs/heads/master.zip" })} className="text-[var(--txt)] underline">Alter from GitHub</button> and unzip it.</li>
-                      <li>
-                        <span className="flex flex-wrap items-center gap-2">
-                          In Brave or Chrome, open <code className="select-all">chrome://extensions</code>
-                          <CopyButton text="chrome://extensions" label="Copy address" className="text-[var(--txt)] underline" />
-                        </span>
-                      </li>
-                      <li>Turn on Developer mode, choose Load unpacked and pick the extension folder.</li>
-                      <li>Open the extension’s settings from its toolbar icon.</li>
-                      <li>Paste this token there and save.</li>
-                    </ol>
-                    <div className="flex items-center gap-2">
-                      <code className="min-w-0 flex-1 select-all truncate rounded-lg border border-transparent bg-[var(--input)] px-2.5 py-1.5 font-mono text-xs leading-5 text-[var(--txt-dim)]">{bridge.token}</code>
-                      <CopyButton text={bridge.token} label="Copy" className={action} />
-                    </div>
-                  </Row>
-                ) : (
-                  <Row title="Pair the extension" desc="The bridge only runs inside the desktop app." />
-                )}
-              </div>
-            )}
+            {tab === "extension" && <ExtensionPage linked={tabsLinked} />}
 
             {tab === "memory" && (
               <div>

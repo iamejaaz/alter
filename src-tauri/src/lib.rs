@@ -408,6 +408,7 @@ mod browser;
 mod agent_browser;
 mod browser_link;
 mod tab_control;
+mod extension;
 mod task_state;
 mod mentions;
 mod attached_files;
@@ -6013,6 +6014,10 @@ pub fn run() {
             tab_control::tab_control_mcp,
             tab_control::tab_control_status,
             tab_control::tab_control_enabled,
+            extension::extension_browsers,
+            extension::extension_set_up,
+            extension::extension_pair_pending,
+            extension::extension_pair_answer,
             agent_browser::agent_browser_mcp
         ])
         .setup(|app| {
@@ -6091,6 +6096,8 @@ pub fn run() {
                     let _ = ticker.emit("alter://tick", ());
                 }
             });
+            let started = app.handle().clone();
+            std::thread::spawn(move || extension::refresh(&started));
             bridge::start(app.handle().clone());
             peers::start(app.handle().clone());
             updater::start(app.handle().clone());

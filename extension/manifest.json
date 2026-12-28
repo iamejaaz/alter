@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Alter",
-  "version": "0.1.0",
-  "description": "Use your Alter models on any page \u2014 review PRs, fix grammar, and more. No API keys in the browser.",
+  "version": "0.2.93",
+  "description": "Let chats in the Alter desktop app use tabs in your browser, and use your Alter models on any page. Needs the Alter app.",
   "permissions": [
     "storage",
     "activeTab",
