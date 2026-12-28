@@ -25,6 +25,9 @@ const has = (text: string, query: string) => text.toLowerCase().includes(query.t
 export function useMentions(query: string | undefined, folder: string | null, chats: Conversation[], projects: Project[], activeId: string | null, sessions: Peer[]): Mention[] {
   const [files, setFiles] = useState<string[]>([]);
   const [answers, setAnswers] = useState(0);
+  const [answered, setAnswered] = useState("");
+  const shown = useRef<Mention[]>([]);
+  const search = query === undefined || !folder ? "" : `${folder}\n${query}`;
   const listed = useRef<string | null>(null);
   const searching = useRef(false);
   const wanted = useRef({ query, folder });
@@ -44,10 +47,17 @@ export function useMentions(query: string | undefined, folder: string | null, ch
       const now = wanted.current;
       if (now.query !== undefined && now.folder === folder) setFiles(found);
       if (now.query !== query || now.folder !== folder) setAnswers(n => n + 1);
+      else setAnswered(`${folder}\n${query}`);
     };
     void invoke<string[]>("mention_files", { folder, query, fresh }).then(show, () => show([]));
   }, [query, folder, answers]);
-  if (query === undefined) return [];
+  useEffect(() => {
+    if (!search) return setAnswered("");
+    const timer = setTimeout(() => setAnswered(search), 100);
+    return () => clearTimeout(timer);
+  }, [search]);
+  if (query === undefined) return shown.current = [];
+  if (answered !== search) return shown.current;
   const starts = (name: string) => !!query && name.toLowerCase().startsWith(query.toLowerCase());
   const groups = [
     sessions.filter(p => p.sessionId && has(p.name, query))
@@ -58,7 +68,7 @@ export function useMentions(query: string | undefined, folder: string | null, ch
       .map(project => ({ first: starts(project.name), option: { kind: "project", project } as Mention })),
   ].map(found => ({ first: found.some(f => f.first), options: found.sort((a, b) => +b.first - +a.first).slice(0, 5).map(f => f.option) }));
   const named = (first: boolean) => groups.filter(g => g.first === first).flatMap(g => g.options);
-  return [
+  return shown.current = [
     ...named(true),
     ...files.filter(path => has(path, query.replace(/^\.\//, ""))).slice(0, groups.some(g => g.options.length) ? 5 : 12)
       .map((path): Mention => ({ kind: "file", path })),

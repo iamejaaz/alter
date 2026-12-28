@@ -4721,11 +4721,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   }, [wantedCodex]);
   const showMentions = mentions.length > 0 || (showPeers && !!mention);
-  const mentionTop = useRef({ query: "", key: "" });
-  const mentionQuery = mention ? `${mention.start}:${mention.query}` : "";
-  if (mentionTop.current.query !== mentionQuery) mentionTop.current = { query: mentionQuery, key: "" };
-  const mentionPick = Math.max(0, mentions.findIndex(m => mentionKey(m) === (mentionPicked || mentionTop.current.key)));
-  if (mentions.length) mentionTop.current.key = mentionKey(mentions[Math.max(0, mentions.findIndex(m => mentionKey(m) === mentionTop.current.key))]);
+  const mentionPick = Math.max(0, mentions.findIndex(m => mentionKey(m) === mentionPicked));
   const pickMention = (m: Mention) => {
     setMentionPicked("");
     if (m.kind === "session" && !peerInside) return bindPeer(m.peer);
