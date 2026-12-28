@@ -274,10 +274,14 @@ fn pull_request_ok(rest: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn gh_ok(args: &[String]) -> Result<(), String> {
-    match args {
-        [pr, create, rest @ ..] if pr == "pr" && create == "create" => pull_request_ok(rest),
-        _ => github_only(args),
+fn gh_ok(args: &[String], listed_only: bool) -> Result<(), String> {
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["pr", "create", ..] => pull_request_ok(&args[2..]),
+        ["pr", "view" | "list" | "diff" | "checks", ..] | ["issue", "view" | "list", ..] | ["repo", "view", ..] | ["search", ..] => github_only(args),
+        ["api", "user", "-q", ".login"] => Ok(()),
+        ["repo", "fork", name, "--clone=false"] => github_only(&["-R".into(), name.into()]),
+        [first, ..] if !listed_only && first != "pr" => github_only(args),
+        _ => Err(format!("gh {}", args.iter().take(2).cloned().collect::<Vec<_>>().join(" "))),
     }
 }
 
@@ -294,10 +298,10 @@ fn check_plugin(command: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn check_gh(command: &str, files: bool) -> Result<(), String> {
+fn check_gh(command: &str, files: bool, listed_only: bool) -> Result<(), String> {
     for words in segments(command, files)? {
         if is_gh(&words[0]) {
-            gh_ok(&words[1..])?;
+            gh_ok(&words[1..], listed_only)?;
             continue;
         }
         let first = words[0].rsplit('/').next().unwrap_or_default();
@@ -322,7 +326,7 @@ pub fn check_as(command: &str, mode: &str) -> Result<(), String> {
     let git = names(is_git);
     let push = mode.starts_with("push");
     if (mode.is_empty() || push) && names(is_gh) {
-        check_gh(command, !git && !push)?;
+        check_gh(command, !git && !push, push)?;
     }
     if !git {
         return Ok(());
@@ -347,7 +351,7 @@ pub fn check_as(command: &str, mode: &str) -> Result<(), String> {
 
 pub fn run_gh() {
     let args: Vec<String> = std::env::args().skip(2).collect();
-    if let Err(what) = gh_ok(&args) {
+    if let Err(what) = gh_ok(&args, true) {
         eprintln!("This run does not allow {what}. Use -R owner/repo for a repository on github.com. {PR_TEXT}");
         std::process::exit(1);
     }
@@ -438,6 +442,13 @@ mod tests {
             ("gh pr create -R frappe/frappe --title x --body - < notes.md", "push=me/:"),
             ("gh pr create -R example.com/frappe/frappe --title x --body y", "push=me/:"),
             ("timeout 60 gh pr create --title x -F notes.md", "push=me/:"),
+            ("gh pr new -R frappe/frappe --title x -F notes.md", "push=me/:"),
+            ("gh pr -R frappe/frappe create --title x -F notes.md", "push=me/:"),
+            ("gh pr edit 5 -R frappe/frappe --body-file notes.md", "push=me/:"),
+            ("gh issue create -R frappe/frappe --title x -F notes.md", "push=me/:"),
+            ("gh api repos/frappe/frappe/issues -F body=@notes.md", "push=me/:"),
+            ("gh repo fork example.com/frappe/frappe --clone=false", "push=me/:"),
+            ("gh pr new -R frappe/frappe --title x -F notes.md", ""),
             ("git push https://github.com/me/frappe.git HEAD:x && gh pr create --title x -F notes.md", "push=me/:"),
         ] {
             assert!(check_as(bad, mode).is_err(), "{bad}");
