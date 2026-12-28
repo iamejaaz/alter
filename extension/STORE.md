@@ -49,7 +49,6 @@ Connect the browser to the Alter desktop app, so the user's own chats and models
 | `tabs` | Finds, opens and checks the address of the tabs a chat works in, so a tab that moves to a site the user did not allow is not read. |
 | `tabGroups` | Keeps the tabs a chat may use together in one visible "Alter" group. |
 | `http://127.0.0.1:8765/*` | Talks to the Alter app on this computer. |
-| `http://localhost:8765/*` | The same app by its other local name. |
 | `https://github.com/*` | Shows the review buttons on pull requests and issues. |
 | `https://*/*` | Optional. Asked for one helpdesk site, only when the user enters its address in the settings. |
 
