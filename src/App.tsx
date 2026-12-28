@@ -1164,13 +1164,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const saved = c.activeRun;
         const run = runs?.find(r => r.convId === id);
         const selected = settingsFor(id);
-        const woke = saved && c.messages[saved.start]?.woke;
-        const conn = selected.connections?.find(x => x.id === (woke ? saved.connection : c.connectionId));
+        const own = run?.canAttach || (saved && c.messages[saved.start]?.woke);
+        const conn = selected.connections?.find(x => x.id === (own ? saved?.connection : c.connectionId));
         const http = !!conn && !isLocalAgentUrl(conn.baseUrl);
         const original = saved && (http ? c.messages.filter(m => m.role === "user").pop() : c.messages[saved.start]);
         const mode = selected.mode ?? "auto";
         const compatible = saved && conn && original?.role === "user" &&
-          saved.connection === conn.id && (woke || saved.model === selected.model) && saved.folder === c.folder &&
+          saved.connection === conn.id && (own || saved.model === selected.model) && (run?.canAttach || saved.folder === c.folder) &&
           (run?.canAttach || mode === saved.mode || (http && [mode, saved.mode].every(m => ["auto", "edits", "ask"].includes(m)))) &&
           (!run || (!http && run.runId === saved.id && run.provider === (isCodexUrl(conn.baseUrl) ? "codex" : "claude") &&
             (run.alterProfile || false) === (conn.alterProfile || false)));
@@ -1967,13 +1967,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const selected = agent ? { ...own, activeConnectionId: agent.connection.id, baseUrl: agent.connection.baseUrl, apiKey: agent.connection.apiKey, model: agent.model,
       effort: usualEffort(agent.connection.baseUrl) } : fresh ? { ...own, effort: usualEffort(own.baseUrl) } : own;
     const attached = opts?.reattach && convsRef.current.find(c => c.id === opts.targetConvId);
-    const originalMode = attached && attached.activeRun?.mode;
     const side = !!(opts?.seed ?? convsRef.current.find(c => c.id === (opts?.targetConvId ?? (opts?.forceNew ? undefined : activeId))))?.side;
-    const wokeRun = attached && attached.activeRun && attached.messages[attached.activeRun.start]?.woke ? attached.activeRun : undefined;
-    const current = originalMode ? { ...selected, mode: originalMode } : side && selected.mode !== "chat" ? { ...selected, mode: selected.mode === "ask" && !isLocalAgentUrl(selected.baseUrl) ? "chat" as const : "plan" as const } : opts?.onPeerReply ? { ...selected, mode: "chat" as const }
+    const ownRun = attached && attached.activeRun;
+    const current = ownRun ? { ...selected, mode: ownRun.mode } : side && selected.mode !== "chat" ? { ...selected, mode: selected.mode === "ask" && !isLocalAgentUrl(selected.baseUrl) ? "chat" as const : "plan" as const } : opts?.onPeerReply ? { ...selected, mode: "chat" as const }
       : routine ? { ...selected, mode: routine.mode ?? "ask" as const }
       : opts?.mode && ["auto", "edits"].includes(selected.mode ?? "auto") ? { ...selected, mode: opts.mode } : selected;
-    const saved = current.connections?.find((c) => c.id === (wokeRun?.connection ?? (opts?.targetConvId ? undefined : routine?.connectionId)));
+    const saved = current.connections?.find((c) => c.id === (ownRun?.connection ?? (opts?.targetConvId ? undefined : routine?.connectionId)));
     const woken = opts?.woken;
     const wokenConn = woken && [current.connections?.find(c => c.id === current.activeConnectionId), ...(current.connections ?? [])].find(c =>
       c && isClaudeCodeUrl(c.baseUrl) && !!c.apiKey === woken.apiKey && profileOf(c) === woken.alterProfile);
@@ -1985,7 +1984,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const settings: Settings = woken && wokenConn
       ? { ...current, activeConnectionId: wokenConn.id, baseUrl: wokenConn.baseUrl, apiKey: wokenConn.apiKey, model: woken.model, effort: (woken.effort || undefined) as Settings["effort"], mode: woken.permissionMode === "default" && current.mode === "edits" ? "edits" : wokenModes[woken.permissionMode] }
       : saved
-      ? { ...current, activeConnectionId: saved.id, baseUrl: saved.baseUrl, apiKey: saved.apiKey, model: wokeRun?.model || routine?.model || saved.model, ...(fresh && { effort: usualEffort(saved.baseUrl) }) }
+      ? { ...current, activeConnectionId: saved.id, baseUrl: saved.baseUrl, apiKey: saved.apiKey, model: ownRun?.model || routine?.model || saved.model, ...(fresh && { effort: usualEffort(saved.baseUrl) }) }
       : current;
     if (opts?.reattach && !isLocalAgentUrl(settings.baseUrl)) return;
     if (opts?.text === undefined && (readingFiles || checkingSchedule.current.has(draftKey))) return;
@@ -2237,7 +2236,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return;
     }
     const destination = conversations.find((c) => c.id === targetId);
-    if (!woken && !wokeRun && destination?.connectionId && !settings.connections?.some((conn) => conn.id === destination.connectionId)) {
+    if (!woken && !ownRun && destination?.connectionId && !settings.connections?.some((conn) => conn.id === destination.connectionId)) {
       setConvError(destination.id, "This chat’s connection was removed. Choose another connection in the composer.");
       if (opts?.targetConvId && !opts.onPeerReply) updateConversation(destination.id, (c) => ({ ...c, queue: [...(c.queue ?? []), { ...queued, attachments: atts, mode: opts.mode }] }));
       return;
@@ -2260,7 +2259,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     let convId = targetId;
     const parent = opts?.parentId ? conversations.find((c) => c.id === opts.parentId) : undefined;
     const useDraft = !targetId && !opts?.parentId && !opts?.routineId;
-    const context = chatContext(useDraft ? undefined : destination ?? parent ?? opts?.place ?? {}, draftProjectId, activeProjectId, folder);
+    const context = { ...chatContext(useDraft ? undefined : destination ?? parent ?? opts?.place ?? {}, draftProjectId, activeProjectId, folder), ...(ownRun && { folder: ownRun.folder }) };
     const speed = useDraft ? draftSpeed : (destination ?? opts?.seed)?.speed;
     const freshConv = !convId;
     if (!convId) {
