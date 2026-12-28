@@ -640,6 +640,16 @@ textarea.composer-text {
   }
 }
 
+@container (max-width: 22rem) {
+  .composer-name,
+  .chevron:not([role="group"] *) {
+    display: none;
+  }
+  button:has(> .chevron):not([role="group"] *) {
+    padding-right: 0.5rem;
+  }
+}
+
 .chat-flow {
   max-width: var(--chat-width);
   padding: var(--space-5);

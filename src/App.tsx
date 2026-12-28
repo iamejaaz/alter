@@ -6118,11 +6118,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
                 {!cwd && !active ? (
                   <button type="button" title="Choose the folder Alter works in" onClick={() => void chooseFolder()}
-                    className="flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 font-medium text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
+                    className="flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 font-medium [&>svg]:shrink-0 text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
                     <IconFolder /><span className="truncate">Choose folder</span>
                   </button>
                 ) : <ChatPopover key={`folder-${activeId}`} label="Chat folder and project" text={folderName} position="left" trigger={<>
-                  <IconFolder /><span title={cwd ?? undefined} className={`max-w-[180px] truncate font-medium ${queueButton && !compactSplit ? "composer-extra" : ""}`}>{folderName}</span><Chevron />
+                  <IconFolder /><span title={cwd ?? undefined} className={`max-w-[180px] truncate font-medium ${queueButton && !compactSplit ? "composer-extra" : "composer-name"}`}>{folderName}</span><Chevron />
                 </>}>
                   {(close) => <>
                     <button onClick={() => { close(); void chooseFolder(); }} title={cwd ?? "Choose a working folder"} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
