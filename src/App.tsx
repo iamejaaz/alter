@@ -923,6 +923,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const atBottomRef = useRef(true);
   const pinnedHeight = useRef(0);
 
+  const seenHeight = useRef(0);
+  const pinLatest = () => {
+    const el = scrollRef.current;
+    if (!el || !atBottomRef.current) return;
+    el.scrollTop = el.scrollHeight;
+    seenHeight.current = el.scrollHeight;
+  };
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const [creatingWorktree, setCreatingWorktree] = useState(false);
@@ -1634,15 +1641,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     atBottomRef.current = top === undefined;
     const el = scrollRef.current;
     if (el) {
-      el.scrollTop = top ?? el.scrollHeight;
+      if (top === undefined) pinLatest();
+      else el.scrollTop = top;
       setFarFromBottom(el.scrollHeight - el.clientHeight - el.scrollTop >= 50);
     }
   }, [draftKey]);
   const keepLatest = useCallback(() => {
-    requestAnimationFrame(() => {
-      const el = scrollRef.current;
-      if (el && atBottomRef.current) el.scrollTop = el.scrollHeight;
-    });
+    requestAnimationFrame(pinLatest);
   }, []);
   useLayoutEffect(() => {
     if (atBottomRef.current && !finding && historyPage) setHistoryPage(undefined);
@@ -1653,11 +1658,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!el) return;
     const observer = new ResizeObserver(() => {
       pinnedHeight.current = el.clientHeight;
-      if (atBottomRef.current) el.scrollTop = el.scrollHeight;
+      pinLatest();
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
+  }, [draftKey, !active?.messages.length]);
 
   const updateConversation = (id: string, fn: (c: Conversation) => Conversation) => {
     const text = closeLive(id);
@@ -5139,6 +5145,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           className="flex-1 overflow-y-auto overflow-x-hidden"
         >
           {!active || (active.messages.length === 0 && !scheduled.some((x) => x.convId === active.id)) ? (
+            if (atBottomRef.current && !finding && el.scrollHeight !== seenHeight.current) pinLatest();
+            seenHeight.current = el.scrollHeight;
             <div className="min-h-full flex flex-col items-center justify-center text-center px-8 py-4">
               <Logo size={32} />
               <h1 className="mt-5 max-w-full [overflow-wrap:anywhere] text-[1.75rem] font-semibold tracking-tight text-[var(--txt)]">{cwd ? `Work in ${baseName(cwd)}` : "What would you like to work on?"}</h1>

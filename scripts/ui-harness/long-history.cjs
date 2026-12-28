@@ -24,6 +24,11 @@ const assert = require("node:assert/strict");
           { role: "user", content: "Inspect file number " + i },
           { role: "assistant", content: "**Review " + i + "**\\n\\n- Found two paths.\\n- Checked both branches.\\n\\n\x60\x60\x60ts\\nconst status = true;\\n\x60\x60\x60" },
         ]).flat();
+        window.__HARNESS_CHATS__.push({ ...window.__HARNESS_CHATS__[0], id: "chat-report", title: "Long report", messages: [
+          { role: "user", content: "Check everything" + "\\n- one more part to check".repeat(90) },
+          ...Array.from({ length: 28 }, (_, i) => [{ role: "assistant", content: "Checked part " + i + ". ".padEnd(160, "word ") }, { role: "tool", content: "Read file " + i }]).flat(),
+          { role: "assistant", content: Array.from({ length: 40 }, (_, i) => "### Finding " + i + "\\n\\n- " + "detail ".repeat(30)).join("\\n\\n") + "\\n\\n## Summary\\n\\nAll parts work." },
+        ] });
         const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
           if (cmd === "stream_chat") window.sentHistory = JSON.parse(args.body).messages;
@@ -35,6 +40,11 @@ const assert = require("node:assert/strict");
     const box = page.getByLabel("Message Alter", { exact: true });
     const rows = page.locator("[data-chat-message]");
     await chat.waitFor();
+    await page.getByLabel("Chat sidebar").getByText("Long report", { exact: true }).click();
+    await page.getByText("Checked part 27").waitFor();
+    await page.waitForTimeout(400);
+    const ending = await page.getByText("All parts work.", { exact: true }).boundingBox();
+    assert.ok(ending && ending.y > 0 && ending.y < 820, "the end of a long report is in view");
     const start = Date.now();
     await chat.click();
     await page.getByText("Review 499", { exact: true }).waitFor();
