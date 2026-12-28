@@ -11,7 +11,7 @@ Opus / Sonnet / Haiku picker for the Claude Code ones.
 2. Open `brave://extensions` (or `chrome://extensions`), enable **Developer mode**.
 3. **Load unpacked** → select this `extension/` folder.
 4. Click the Alter toolbar icon → paste the **pairing token** from
-   Alter → Settings → *Browser bridge* → **Save**.
+   Alter → Settings → *Browser extension* → **Save**.
 5. Pick a model per action (PR review, grammar, support, page summary) and, for
    Claude Code, a sub-model. Done.
 
@@ -66,9 +66,7 @@ folder. The settings page lists what was left out of a panel and why.
 
 ## Pairing
 
-Alter → Settings → Browser bridge shows the pairing token. Paste it into the extension's settings page.
-
-![Browser bridge settings](../docs/settings-bridge.png)
+Alter → Settings → Browser extension shows the pairing token. Paste it into the extension's settings page.
 
 ## Prerequisites
 
