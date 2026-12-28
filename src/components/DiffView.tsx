@@ -27,6 +27,7 @@ interface Props {
   scope?: string[];
   chat?: string;
   turns?: Turn[];
+  hidden: boolean;
   busy: boolean;
   picked?: PickedCode;
   onPick: (picked: PickedCode, focus: boolean) => void;
@@ -107,7 +108,7 @@ function FileChanges({ cwd, file, source, from, folded, onFold, hideSpace, split
   );
 }
 
-export default function DiffView({ cwd, file, scope: edited, chat, turns = [], busy, picked, onPick, onOpen, onShip, onError }: Props) {
+export default function DiffView({ cwd, file, scope: edited, chat, turns = [], hidden, busy, picked, onPick, onOpen, onShip, onError }: Props) {
   const [source, setSource] = useState<Source>();
   const [repo, setRepo] = useState<string>();
   const [groups, setGroups] = useState<RepoGroup[]>([]);
@@ -130,11 +131,11 @@ export default function DiffView({ cwd, file, scope: edited, chat, turns = [], b
   }, []);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const started = useRef(false);
-  const ended = useRef(busy);
+  const before = useRef({ hidden, busy });
   useEffect(() => {
-    if (ended.current && !busy) setStamp(n => n + 1);
-    ended.current = busy;
-  }, [busy]);
+    if (!hidden && (before.current.hidden || before.current.busy && !busy)) setStamp(n => n + 1);
+    before.current = { hidden, busy };
+  }, [hidden, busy]);
   useEffect(() => {
     let closed = false;
     void invoke<Changes>("project_diff", { cwd, scope: scope ?? null, source, fresh: fresh.current }).then(result => {
@@ -167,7 +168,7 @@ export default function DiffView({ cwd, file, scope: edited, chat, turns = [], b
   const counted = !files?.length ? "" : files.length === 1 ? "1 changed file" : `${files.length} changed files`;
   const allFolded = !!files?.length && files.every(f => folded.has(f));
   return (
-    <>
+    <div className={hidden ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
       <div className="flex items-center gap-1 px-2 pt-2">
         <SourceField chat={chat} turns={turns} value={source} base={base} onChange={next => {
           started.current = false;
@@ -217,6 +218,6 @@ export default function DiffView({ cwd, file, scope: edited, chat, turns = [], b
           Show {Math.min(PAGE, files.length - most)} more files
         </button>}
       </div>
-    </>
+    </div>
   );
 }

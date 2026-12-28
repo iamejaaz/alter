@@ -54,6 +54,9 @@ export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, 
   useEffect(() => { tabs.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [shell, files]);
   const [filesUsed, useFiles] = useState(files);
   if (files && !filesUsed) useFiles(true);
+  const changes = !shell && !files;
+  const [changesUsed, useChanges] = useState(changes);
+  if (changes && !changesUsed) useChanges(true);
   useEffect(() => { setShell(projectShells(chatKey).find(s => s.shown)); }, [view]);
   const openFile = (target: FileRef) => {
     setError("");
@@ -84,7 +87,7 @@ export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, 
           <span className="rotate-180"><IconChevronRight /></span>
         </button>}
         <div ref={tabs} role="group" aria-label="Project views" className="flex min-w-0 items-center gap-1 overflow-x-auto">
-          <button autoFocus={focus} className={action} aria-pressed={!shell && !files} onClick={() => { show(); onView({ ...view, files: false }); }}>Changes</button>
+          <button autoFocus={focus} className={action} aria-pressed={changes} onClick={() => { show(); onView({ ...view, files: false }); }}>Changes</button>
           <button className={action} aria-pressed={files} onClick={() => { show(); onView({ ...view, files: true }); }}>Files</button>
           {!shells.length && <button className={action} aria-pressed={false} onClick={() => open()}>Terminal</button>}
           {shells.map(item => {
@@ -109,7 +112,7 @@ export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, 
       </div>
       {error && <p role="alert" className="px-3 py-2 text-sm text-[var(--danger)]">{error}</p>}
       <ProjectCommands chatKey={chatKey} cwd={cwd} commands={commands} onRun={show} />
-      {!shell && !files && <DiffView cwd={cwd} chat={chat} turns={turns} file={view.file} scope={scope} busy={busy} picked={comment.draft.picked} onPick={comment.pick} onShip={onShip} onError={setError} onOpen={openFile} />}
+      {changesUsed && <DiffView hidden={hidden || !changes} cwd={cwd} chat={chat} turns={turns} file={view.file} scope={scope} busy={busy} picked={comment.draft.picked} onPick={comment.pick} onShip={onShip} onError={setError} onOpen={openFile} />}
       {filesUsed && <FileView cwd={cwd} target={view.target} hidden={hidden || !files} busy={busy} find={!!view.find} onFind={() => onView({ ...view, find: undefined })} picked={comment.draft.picked} onPick={comment.pick} onError={setError} onOpen={openFile} />}
       {!shell && <CommentBar {...comment} onAdd={({ place, code }, text) => onComment({
         name: place, comment: text, text: code.slice(0, LONGEST) + (text && `\n\nComment: ${text}`),
