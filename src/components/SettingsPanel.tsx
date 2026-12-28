@@ -30,7 +30,7 @@ import Row, { action, cancelAction, field, SettingsHeading } from "./SettingsRow
 import AgentVersions from "./AgentVersions";
 import ProjectsEditor from "./ProjectsEditor";
 import Switch from "./Switch";
-import { confirmDialog } from "../lib/confirm";
+import { confirmDialog, stopsText } from "../lib/confirm";
 import { keepAllLive } from "../lib/liveText";
 import type { Apps } from "../lib/apps";
 import { focusNear } from "../lib/focusNear";
@@ -1020,10 +1020,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
     const verb = agent ? "Disconnect" : "Delete";
     const message = agent ? 'Disconnect "' + connection.name + '" from Alter? Your chats and terminal login stay intact.'
       : 'Delete the connection "' + connection.name + '"? Chats that used it keep their history.';
-    const affected = routines.filter(r => r.enabled && r.connectionId === connection.id).map(r => `"${r.name}"`);
-    const shown = affected.length > 3 ? [...affected.slice(0, 2), `${affected.length - 2} more`] : affected;
-    const one = affected.length === 1;
-    const stops = affected.length ? ` ${one ? "The routine" : "The routines"} ${[shown.slice(0, -1).join(", "), ...shown.slice(-1)].filter(Boolean).join(" and ")} will stop until you choose another connection for ${one ? "it" : "them"}.` : "";
+    const stops = stopsText("routine", routines.filter(r => r.enabled && r.connectionId === connection.id).map(r => r.name), "connection");
     const next = connection.id === activeId && conns.find(c => c.id !== connection.id);
     const moves = next ? ` New chats will use "${next.name}".` : "";
     if (await confirmDialog(message + stops + moves, { confirmLabel: verb, destructive: true })) replaceConnection(connection.id);
@@ -1287,7 +1284,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
             {tab === "shortcuts" && <ShortcutsPage />}
             {tab === "projects" && (
               <div>
-                <ProjectsEditor key={projectsInitialId} projects={projects} onChange={onProjectsChange} initialSelectedId={projectsInitialId} onNewChat={onNewChat} />
+                <ProjectsEditor key={projectsInitialId} projects={projects} routines={routines} connectors={settings.connectors ?? []} onChange={onProjectsChange} initialSelectedId={projectsInitialId} onNewChat={onNewChat} />
         </div>
             )}
 

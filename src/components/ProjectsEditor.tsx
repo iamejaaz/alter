@@ -1,19 +1,21 @@
 import { useState } from "react";
 import { IconChevronRight, IconClose } from "./Icons";
 import { panelAction } from "./PanelClose";
-import { Project, ProjectCommand, newId } from "../lib/store";
+import { Connector, Project, ProjectCommand, Routine, newId } from "../lib/store";
 import { pickFolder } from "../lib/tools";
-import { confirmDialog } from "../lib/confirm";
+import { confirmDialog, stopsText } from "../lib/confirm";
 import Row, { action, field } from "./SettingsRow";
 
 interface Props {
   projects: Project[];
+  routines: Routine[];
+  connectors: Connector[];
   onChange: (projects: Project[]) => void;
   initialSelectedId?: string | null;
   onNewChat: (project: Project) => void;
 }
 
-export default function ProjectsEditor({ projects, onChange, initialSelectedId, onNewChat }: Props) {
+export default function ProjectsEditor({ projects, routines, connectors, onChange, initialSelectedId, onNewChat }: Props) {
   const [openId, setOpenId] = useState<string | null>(initialSelectedId ?? null);
   const editing = projects.find((p) => p.id === openId) ?? null;
 
@@ -26,8 +28,13 @@ export default function ProjectsEditor({ projects, onChange, initialSelectedId, 
     setOpenId(p.id);
   };
   const remove = async (p: Project) => {
-    if (!(await confirmDialog(`Delete the project "${p.name}"? Its chats are kept.`))) return;
-    onChange(projects.filter((x) => x.id !== p.id));
+    const left = projects.filter((x) => x.id !== p.id);
+    const lost = [p.instructions && "instructions", (p.setup || p.commands?.length) && "commands"].filter(Boolean).join(" and ");
+    const message = `Delete the project "${p.name}"? Its chats are kept.${lost && ` Its ${lost} are deleted.`}`
+      + stopsText("routine", routines.filter((r) => r.enabled && r.projectId === p.id).map((r) => r.name), "place")
+      + stopsText("connector", connectors.filter((c) => c.enabled && c.projectIds?.includes(p.id) && !left.some((x) => c.projectIds!.includes(x.id))).map((c) => c.name), "project");
+    if (!(await confirmDialog(message, { confirmLabel: "Delete", destructive: true }))) return;
+    onChange(left);
     setOpenId(null);
   };
 
