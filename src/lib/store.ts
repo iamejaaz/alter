@@ -699,17 +699,6 @@ export function newId(): string {
 
 const STARTER_SKILLS: Omit<Skill, "id">[] = [
   {
-    name: "PR description",
-    description: "Write a short, clean PR description",
-    instructions: [
-      "Write a short PR description — no long paragraphs, no fluff, no preamble.",
-      "Title needs a type prefix: feat: / fix: / refactor: / chore: etc.",
-      "Never add AI/Claude attribution or Co-Authored-By footers.",
-      "Keep exploit/vuln specifics out of public descriptions.",
-      "Lead with the what and why in 1-2 lines; bullet the changes if needed. Link issues/PRs plainly.",
-    ].join("\n"),
-  },
-  {
     name: "Commit message",
     description: "Terse conventional commit messages",
     instructions: [
