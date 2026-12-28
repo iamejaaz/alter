@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { APPS, App, appConnector, Apps, hasHeaders, localLogins, loginKey, NamedLogin } from "../lib/apps";
 import { cliStatus } from "../lib/api";
@@ -60,6 +60,8 @@ function AppRow({ app, connector, logins, apps, problem, onToggle, onEdit }: {
     refocus.current?.();
     refocus.current = undefined;
   }, [leaving]);
+  const pressed = useRef("");
+  const buttons = useRef<Record<string, HTMLButtonElement | null>>({});
   const [only] = logins.length === 1 ? logins : [];
   const status = (login: NamedLogin) => {
     const row = apps.signin(app, login);
@@ -88,9 +90,13 @@ function AppRow({ app, connector, logins, apps, problem, onToggle, onEdit }: {
     return (
       <button
         key={loginKey(login)}
+        ref={(el) => { buttons.current[loginKey(login)] = el; }}
         disabled={leaving}
         aria-label={`${label}, ${app.name}${only || label !== name ? "" : `, ${login.label}`}`}
-        onClick={() => void (state === "waiting" ? apps.cancel : again ? apps.checkAgain : apps.signIn)(app, login)}
+        onClick={() => {
+          pressed.current = loginKey(login);
+          void (state === "waiting" ? apps.cancel : again ? apps.checkAgain : apps.signIn)(app, login);
+        }}
         className={action}
       >
         {label}
@@ -99,6 +105,9 @@ function AppRow({ app, connector, logins, apps, problem, onToggle, onEdit }: {
   };
   const busy = logins.filter((login) => status(login).text !== "Not connected");
   const short = !connector && logins.length > 1 && busy.length < 2;
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) buttons.current[pressed.current]?.focus();
+  }, [short]);
   const named = connector && (own || connector.name !== app.name);
   return (
     <Row
