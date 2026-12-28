@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Chats can do more in your browser**: click by point, hover, drag, set lists and dates, upload files, read frames, the console and requests, run several steps in one call, and run a script after you allow it.
+- **Two chats can use your browser at the same time**, each in its own tabs.
+- **A bar shows when Alter is using a tab**, with **Stop**.
 - **The buttons on pull requests, issues and tickets now come from the Frappe plugins.** Install Frappe and Frappe Support in Settings, Plugins, or update them if you have them. Other plugins can add their own buttons on GitHub.
 - **One panel everywhere**: the question box takes several lines and pasted screenshots on pull requests and issues too, and tickets get Retry and the model choice after an error.
 - **Stop cancels every run in flight**, not just the newest. Sending a second follow-up before the first finished used to leave the first one running with nothing able to reach it.

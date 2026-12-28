@@ -1,65 +1,101 @@
 const TABS_ALARM = "alter-tabs";
 const GROUP_TITLE = "Alter";
-const CDP = "1.3";
-const INTERACTIVE = new Set([
-  "button", "link", "textbox", "searchbox", "combobox", "checkbox", "radio", "switch", "slider", "spinbutton",
-  "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "option", "listbox", "treeitem",
-]);
-const SKIP = new Set(["generic", "none", "presentation", "InlineTextBox", "LineBreak", "group", "paragraph", "Section"]);
+const SITES = "tabOrigins";
+const SITE_ASKS = "tabSiteAsks";
+const TAB_STATE = "tabState";
+const TAB_IDLE = 5 * 60_000;
+const STOPPED = "The user pressed Stop in their browser. Do not use the browser again until they write to you. Say what you did and what is left.";
 
-const attached = new Set();
-const refs = new Map();
-let lastTab = null;
+importScripts("tabs-attach.js", "tabs-page.js", "tabs-input.js", "tabs-watch.js", "tabs-tools.js");
+
+let chats = {};
+let opened = {};
+let browserId = "";
 let tabPolling = false;
+const running = new Map();
+const lines = new Map();
 
-chrome.debugger.onDetach.addListener((src) => {
-  attached.delete(src.tabId);
-  refs.delete(src.tabId);
-});
-chrome.tabs.onRemoved.addListener((id) => {
-  attached.delete(id);
-  refs.delete(id);
-  if (lastTab === id) lastTab = null;
-});
+const tabsReady = (async () => {
+  const kept = (await chrome.storage.session.get(TAB_STATE))[TAB_STATE] || {};
+  chats = kept.chats || {};
+  opened = kept.opened || {};
+  loadRefs(kept.refs || []);
+  browserId = (await chrome.storage.local.get("browserId")).browserId || crypto.randomUUID();
+  await chrome.storage.local.set({ browserId });
+  await releaseLeftTabs();
+  for (const id of kept.running || []) {
+    await sendResult({ id, ok: false, error: "Alter's browser extension restarted while it did this, so it may be half done. Read the page to see where it is, then go on." });
+  }
+})();
 
-const dialogs = [];
-let busy = null;
-function claimTab(args, tabId) {
-  if (busy && busy.args === args) busy.tab = tabId;
+function saveTabState() {
+  return chrome.storage.session.set({ [TAB_STATE]: { chats, opened, refs: keptRefs(), running: [...running.keys()] } });
 }
-chrome.debugger.onEvent.addListener((src, method, params) => {
-  if (method !== "Page.javascriptDialogOpening" || !busy || busy.tab !== src.tabId) return;
-  const accept = params.type === "alert" || params.type === "beforeunload";
-  dialogs.push(`The page in tab ${src.tabId} opened a ${params.type} dialog, which was ${accept ? "closed" : "cancelled"}: ${String(params.message || "").slice(0, 300)}`);
-  chrome.debugger.sendCommand({ tabId: src.tabId }, "Page.handleJavaScriptDialog", { accept }).catch(() => {});
-});
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const chatOf = (ctx) => (chats[ctx.chat] ||= {});
 
-async function alterGroup() {
-  const [g] = await chrome.tabGroups.query({ title: GROUP_TITLE });
-  return g ? g.id : null;
+function endCommand(ctx, message) {
+  if (ctx.ended) return;
+  ctx.ended = new Error(message);
+  ctx.abort(ctx.ended);
+}
+
+function endOnTab(tabId, message) {
+  for (const ctx of running.values()) if (ctx.tab === tabId && !ctx.closing) endCommand(ctx, message);
+}
+
+function checkOpen(ctx) {
+  if (ctx.ended) throw ctx.ended;
+}
+
+const during = (ctx, work) => Promise.race([work, ctx.aborted]);
+
+async function sleep(ctx, ms) {
+  checkOpen(ctx);
+  await during(ctx, new Promise((r) => setTimeout(r, ms)));
+}
+
+function stopChats(tabId) {
+  const names = Object.keys(chats).filter((chat) => tabId == null || chats[chat].last === tabId || opened[tabId] === chat);
+  for (const ctx of running.values()) if (tabId == null || ctx.tab === tabId) names.push(ctx.chat);
+  for (const chat of new Set(names)) {
+    const live = [...running.values()].filter((ctx) => ctx.chat === chat);
+    (chats[chat] ||= {}).stopped = { turn: live.length ? live[0].turn : chats[chat].turn, at: Date.now() };
+    for (const ctx of live) endCommand(ctx, STOPPED);
+  }
+  void saveTabState();
+}
+
+function requireGoing(ctx) {
+  const { stopped } = chatOf(ctx);
+  if (stopped && stopped.turn === ctx.turn && (ctx.turn || Date.now() - stopped.at < TAB_IDLE)) throw new Error(STOPPED);
+  delete chatOf(ctx).stopped;
+  chatOf(ctx).turn = ctx.turn;
+}
+
+async function alterGroups() {
+  return chrome.tabGroups.query({ title: GROUP_TITLE });
 }
 
 async function alterTabs() {
-  const group = await alterGroup();
-  return group == null ? [] : chrome.tabs.query({ groupId: group });
+  const groups = await alterGroups();
+  return (await Promise.all(groups.map((g) => chrome.tabs.query({ groupId: g.id })))).flat();
 }
 
-async function addToGroup(tabId) {
-  const tab = await chrome.tabs.get(tabId);
-  const group = await alterGroup();
-  if (group != null && tab.windowId === (await chrome.tabGroups.get(group)).windowId) {
-    await chrome.tabs.group({ groupId: group, tabIds: [tabId] });
-  } else {
-    const id = await chrome.tabs.group({ tabIds: [tabId] });
+let grouping = Promise.resolve();
+function addToGroup(tabId) {
+  const work = grouping.then(async () => {
+    const { windowId, groupId } = await chrome.tabs.get(tabId);
+    const groups = await alterGroups();
+    if (groups.some((g) => g.id === groupId)) return;
+    const here = groups.find((g) => g.windowId === windowId);
+    if (here) return chrome.tabs.group({ groupId: here.id, tabIds: [tabId] });
+    const id = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
     await chrome.tabGroups.update(id, { title: GROUP_TITLE, color: "grey" });
-  }
-  lastTab = tabId;
+  });
+  grouping = work.catch(() => {});
+  return work;
 }
-
-const SITES = "tabOrigins";
-const SITE_ASKS = "tabSiteAsks";
 
 function siteOf(url) {
   try {
@@ -84,7 +120,7 @@ async function siteAllowed(url) {
   return !!origin && (await allowedSites()).includes(origin);
 }
 
-async function askSite(origin) {
+async function askSite(ctx, origin) {
   const asks = (await chrome.storage.session.get(SITE_ASKS))[SITE_ASKS] || {};
   const ask = asks[origin] || {};
   if (ask.denied && Date.now() - ask.denied < 600_000) return "deny";
@@ -95,7 +131,7 @@ async function askSite(origin) {
     await chrome.storage.session.set({ [SITE_ASKS]: asks });
   }
   for (let i = 0; i < 50; i++) {
-    await sleep(500);
+    await sleep(ctx, 500);
     if ((await allowedSites()).includes(origin)) return "allow";
     const now = ((await chrome.storage.session.get(SITE_ASKS))[SITE_ASKS] || {})[origin] || {};
     if (now.denied) return "deny";
@@ -104,14 +140,20 @@ async function askSite(origin) {
   return "waiting";
 }
 
-async function requireSite(url) {
+async function requireSite(ctx, url) {
   const origin = siteOf(url);
-  if (!origin) throw new Error(`Alter can only use http and https pages, not ${String(url).slice(0, 80)}.`);
+  if (!origin) throw new Error(`Alter can only use http and https pages, not ${String(url).slice(0, 80)}. Use navigate with a web address.`);
   if ((await allowedSites()).includes(origin)) return;
-  const answer = await askSite(origin);
+  const answer = await askSite(ctx, origin);
   if (answer === "allow") return;
   if (answer === "deny") throw new Error(`The user did not allow Alter to use ${origin}. Do not try this site again unless the user asks for it.`);
   throw new Error(`The user has not allowed ${origin} yet. A window in their browser asks them to allow it. Ask the user to answer it, then try again.`);
+}
+
+async function movedAway(ctx) {
+  const { url } = await chrome.tabs.get(ctx.tab);
+  if (await siteAllowed(url)) return null;
+  return { text: `Tab ${ctx.tab} is now on ${siteOf(url) || String(url).slice(0, 80)}, which the user has not allowed Alter to use. The next command on this tab asks them.` };
 }
 
 async function shareTab(tabId) {
@@ -121,250 +163,88 @@ async function shareTab(tabId) {
   pollTabs();
 }
 
-async function pickTab(args, { anySite, act } = {}) {
+async function useTab(ctx, { anySite, act } = {}) {
+  const { args } = ctx;
   const tabs = await alterTabs();
-  const want = args.tab != null ? Number(args.tab) : lastTab;
+  const last = chatOf(ctx).last;
+  const want = args.tab != null ? Number(args.tab) : last;
   let tab = tabs.find((t) => t.id === want);
   if (!tab && args.tab != null) throw new Error(`Tab ${args.tab} is closed or no longer shared with Alter. Call tabs_list.`);
-  if (!tab && act && tabs.length) throw new Error("The tab you used last is closed or no longer shared with Alter. Call tabs_list, read the page you want, then try again with its tab id.");
-  tab = tab || tabs.find((t) => t.active) || tabs[0];
-  if (!tab) throw new Error("No tab is shared with Alter yet. Use tab_open with a URL, or ask the user to click the Alter extension button on a tab and choose \"Let Alter use this tab\".");
-  if (!anySite) await requireSite(tab.url);
-  lastTab = tab.id;
-  claimTab(args, tab.id);
-  return tab.id;
-}
-
-async function cdp(tabId, method, params = {}) {
-  if (!attached.has(tabId)) {
-    await chrome.debugger.attach({ tabId }, CDP);
-    attached.add(tabId);
-    await chrome.debugger.sendCommand({ tabId }, "Page.enable").catch(() => {});
+  const mine = tabs.filter((t) => opened[t.id] === ctx.chat || !opened[t.id]);
+  if (!tab && act && mine.length) {
+    throw new Error(last == null
+      ? "Say which tab to use. Call tabs_list, read the page you want, then try again with its tab id."
+      : "The tab you used last is closed or no longer shared with Alter. Call tabs_list, read the page you want, then try again with its tab id.");
   }
-  return chrome.debugger.sendCommand({ tabId }, method, params);
+  tab = tab || mine.find((t) => t.active) || mine[0];
+  if (!tab) throw new Error("No tab is shared with this chat yet. Use tab_open with a URL, or ask the user to click the Alter extension button on a tab and choose \"Let Alter use this tab\".");
+  ctx.tab = tab.id;
+  if (!anySite) {
+    if (crashed.has(tab.id)) throw new Error(`The page in tab ${tab.id} crashed. Use navigate to load it again.`);
+    await requireSite(ctx, tab.url);
+    if (tab.discarded || tab.status === "unloaded") {
+      await chrome.tabs.reload(tab.id);
+      await settle(ctx);
+    }
+  }
+  chatOf(ctx).last = tab.id;
+  showSign(tab.id);
+  return tab;
 }
 
-async function settle(tabId) {
+async function settle(ctx) {
   for (let i = 0; i < 40; i++) {
-    const tab = await chrome.tabs.get(tabId);
-    if (tab.status === "complete") break;
-    await sleep(250);
+    if ((await chrome.tabs.get(ctx.tab)).status === "complete") break;
+    await sleep(ctx, 250);
   }
-  await sleep(300);
+  await sleep(ctx, 300);
 }
 
-function line(n) {
-  const role = n.role?.value || "";
-  const name = (n.name?.value || "").replace(/\s+/g, " ").trim().slice(0, 200);
-  const value = n.value?.value != null ? String(n.value.value).replace(/\s+/g, " ").slice(0, 200) : "";
-  return { role, name, value };
+async function runCommand(ctx, cmd) {
+  checkOpen(ctx);
+  requireGoing(ctx);
+  const tool = Object.hasOwn(TOOLS, cmd.tool) ? TOOLS[cmd.tool] : null;
+  if (!tool) throw new Error(`Unknown browser tool ${cmd.tool}.`);
+  return tool(ctx);
 }
 
-async function movedAway(tabId) {
-  const { url } = await chrome.tabs.get(tabId);
-  if (await siteAllowed(url)) return null;
-  return { text: `Tab ${tabId} is now on ${siteOf(url) || String(url).slice(0, 80)}, which the user has not allowed Alter to use. The next command on this tab asks them.` };
+function withNotes(ctx, text) {
+  return [...ctx.notes, text].filter(Boolean).join("\n\n");
 }
 
-async function snapshot(tabId) {
-  const before = await movedAway(tabId);
-  if (before) return before;
-  await cdp(tabId, "Accessibility.enable");
-  const { nodes } = await cdp(tabId, "Accessibility.getFullAXTree");
-  const moved = await movedAway(tabId);
-  if (moved) return moved;
-  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
-  const map = new Map();
-  const out = [];
-  let count = 0;
-  let chars = 0;
-  const walk = (id, depth, parentName = "") => {
-    const n = byId.get(id);
-    if (!n || chars > 60000) return;
-    const { role, name, value } = line(n);
-    if (role === "InlineTextBox" || (role === "StaticText" && name === parentName)) return;
-    let next = depth;
-    const states = (n.properties || []).filter((p) => ["checked", "selected", "expanded", "disabled", "focused"].includes(p.name) && p.value?.value).map((p) => p.name);
-    if (!n.ignored && !(SKIP.has(role) && !name) && role !== "RootWebArea" && !(role === "StaticText" && !name)) {
-      let text;
-      if (INTERACTIVE.has(role) && n.backendDOMNodeId) {
-        count += 1;
-        map.set(count, n.backendDOMNodeId);
-        text = `[${count}] ${role}${name ? ` "${name}"` : ""}${value ? ` value="${value}"` : ""}`;
-      } else {
-        text = role === "StaticText" ? name : `${role}${name ? ` "${name}"` : ""}`;
-      }
-      if (states.length) text += ` (${states.join(", ")})`;
-      out.push("  ".repeat(Math.min(depth, 12)) + text);
-      chars += text.length + depth * 2;
-      next = depth + 1;
-    }
-    for (const c of n.childIds || []) walk(c, next, name || parentName);
-  };
-  const root = nodes.find((n) => !n.parentId) || nodes[0];
-  if (root) walk(root.nodeId, 0);
-  refs.set(tabId, map);
-  const tab = await chrome.tabs.get(tabId);
-  const cut = chars > 60000 ? "\n(snapshot cut at 60000 characters)" : "";
-  return { text: `Tab ${tabId}: ${tab.title}\n${tab.url}\n\n${out.join("\n")}${cut}` };
+async function serveCommand(cmd) {
+  const ack = await postBridge("/browser/result", { id: cmd.id, started: true, browser: browserId });
+  if (!ack?.ok || !ack.body.ok || running.has(cmd.id)) return;
+  const ctx = { id: cmd.id, chat: String(cmd.chat || ""), turn: String(cmd.turn || ""), args: cmd.args || {}, files: cmd.files, tab: null, notes: [], popups: [], ended: null };
+  ctx.aborted = new Promise((_, fail) => (ctx.abort = fail));
+  ctx.aborted.catch(() => {});
+  ctx.deadline = Date.now() + Math.min(Number(cmd.limit) || 40_000, 46_000);
+  const timer = setTimeout(() => endCommand(ctx, "The browser did not finish this in time. The page may be slow, or a question from Alter may be open in the user's browser. Read the page to see where it is before you try again."), ctx.deadline - Date.now());
+  running.set(cmd.id, ctx);
+  await saveTabState();
+  const before = lines.get(ctx.chat) || Promise.resolve();
+  const work = before.then(() => during(ctx, runCommand(ctx, cmd)));
+  const settled = work.catch(() => {});
+  lines.set(ctx.chat, settled);
+  const out = await during(ctx, work).then(
+    (result) => ({ ok: true, result: { ...result, text: withNotes(ctx, result.text) } }),
+    (e) => ({ ok: false, error: withNotes(ctx, plainError(e)) }),
+  );
+  clearTimeout(timer);
+  running.delete(cmd.id);
+  endCommand(ctx, "This command is over.");
+  if (lines.get(ctx.chat) === settled) lines.delete(ctx.chat);
+  if (ctx.tab != null) lastUse.set(ctx.tab, Date.now());
+  await saveTabState();
+  await sendResult({ id: cmd.id, ...out });
 }
 
-function nodeFor(tabId, ref) {
-  const id = refs.get(tabId)?.get(Number(ref));
-  if (!id) throw new Error(`No element [${ref}] in the latest snapshot. Call read_page again.`);
-  return id;
+function postBridge(path, body) {
+  return bridge(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) }).catch(() => null);
 }
 
-async function center(tabId, backendNodeId) {
-  await cdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId }).catch(() => {});
-  const { model } = await cdp(tabId, "DOM.getBoxModel", { backendNodeId });
-  const q = model.border;
-  return { x: (q[0] + q[2] + q[4] + q[6]) / 4, y: (q[1] + q[3] + q[5] + q[7]) / 4 };
-}
-
-async function mouseClick(tabId, x, y) {
-  for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
-    await cdp(tabId, "Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: type === "mouseMoved" ? 0 : 1 });
-  }
-}
-
-const KEYS = {
-  Enter: { code: "Enter", keyCode: 13, text: "\r" },
-  Tab: { code: "Tab", keyCode: 9 },
-  Escape: { code: "Escape", keyCode: 27 },
-  Backspace: { code: "Backspace", keyCode: 8 },
-  Delete: { code: "Delete", keyCode: 46 },
-  ArrowUp: { code: "ArrowUp", keyCode: 38 },
-  ArrowDown: { code: "ArrowDown", keyCode: 40 },
-  ArrowLeft: { code: "ArrowLeft", keyCode: 37 },
-  ArrowRight: { code: "ArrowRight", keyCode: 39 },
-  Home: { code: "Home", keyCode: 36 },
-  End: { code: "End", keyCode: 35 },
-  PageUp: { code: "PageUp", keyCode: 33 },
-  PageDown: { code: "PageDown", keyCode: 34 },
-  Space: { code: "Space", keyCode: 32, text: " ", key: " " },
-};
-
-async function pressKey(tabId, name) {
-  const k = KEYS[name] || (name.length === 1 ? { code: "", keyCode: name.toUpperCase().charCodeAt(0), text: name } : null);
-  if (!k) throw new Error(`Unknown key ${name}. Use one of ${Object.keys(KEYS).join(", ")} or a single character.`);
-  const base = { key: k.key || name, code: k.code, windowsVirtualKeyCode: k.keyCode, nativeVirtualKeyCode: k.keyCode };
-  await cdp(tabId, "Input.dispatchKeyEvent", { type: k.text ? "keyDown" : "rawKeyDown", ...base, text: k.text });
-  await cdp(tabId, "Input.dispatchKeyEvent", { type: "keyUp", ...base });
-}
-
-async function clearField(tabId, backendNodeId) {
-  const { object } = await cdp(tabId, "DOM.resolveNode", { backendNodeId });
-  await cdp(tabId, "Runtime.callFunctionOn", {
-    objectId: object.objectId,
-    functionDeclaration: "function(){this.focus();if('value' in this){this.value='';this.dispatchEvent(new Event('input',{bubbles:true}))}else if(this.isContentEditable){document.execCommand('selectAll');document.execCommand('delete')}}",
-  });
-}
-
-async function after(tabId, note) {
-  await settle(tabId);
-  const snap = await snapshot(tabId);
-  return { text: `${note}\n\n${snap.text}` };
-}
-
-const TOOLS = {
-  async tabs_list() {
-    const tabs = await alterTabs();
-    if (!tabs.length) return { text: "No tabs are shared with Alter. Use tab_open with a URL to open one in the user's browser." };
-    return { text: tabs.map((t) => `${t.id}${t.id === lastTab ? " (last used)" : ""}: ${t.title}\n  ${t.url}`).join("\n") };
-  },
-  async tab_open(args) {
-    const { url } = args;
-    await requireSite(url);
-    const group = await alterGroup();
-    let windowId;
-    if (group != null) windowId = (await chrome.tabGroups.get(group)).windowId;
-    const tab = await chrome.tabs.create({ url, active: false, ...(windowId ? { windowId } : {}) });
-    claimTab(args, tab.id);
-    await addToGroup(tab.id);
-    return after(tab.id, `Opened tab ${tab.id}.`);
-  },
-  async navigate(args) {
-    const step = args.url === "back" || args.url === "forward";
-    if (!step) await requireSite(args.url);
-    const tabId = await pickTab(args, { anySite: !step, act: true });
-    if (args.url === "back") await chrome.tabs.goBack(tabId);
-    else if (args.url === "forward") await chrome.tabs.goForward(tabId);
-    else await chrome.tabs.update(tabId, { url: args.url });
-    await sleep(400);
-    return after(tabId, `Went to ${args.url}.`);
-  },
-  async read_page(args) {
-    return snapshot(await pickTab(args));
-  },
-  async click(args) {
-    const tabId = await pickTab(args, { act: true });
-    const p = await center(tabId, nodeFor(tabId, args.ref));
-    await mouseClick(tabId, p.x, p.y);
-    await sleep(500);
-    return after(tabId, `Clicked [${args.ref}].`);
-  },
-  async type(args) {
-    const tabId = await pickTab(args, { act: true });
-    if (args.ref != null) {
-      const id = nodeFor(tabId, args.ref);
-      if (args.clear) await clearField(tabId, id);
-      else {
-        const p = await center(tabId, id);
-        await mouseClick(tabId, p.x, p.y);
-      }
-    }
-    await cdp(tabId, "Input.insertText", { text: String(args.text ?? "") });
-    if (args.submit) {
-      await pressKey(tabId, "Enter");
-      await sleep(800);
-      return after(tabId, "Typed and pressed Enter.");
-    }
-    return { text: "Typed." };
-  },
-  async press_key(args) {
-    const tabId = await pickTab(args, { act: true });
-    await pressKey(tabId, String(args.key || ""));
-    await sleep(400);
-    return after(tabId, `Pressed ${args.key}.`);
-  },
-  async scroll(args) {
-    const tabId = await pickTab(args);
-    const dy = args.direction === "up" ? -600 : 600;
-    await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseWheel", x: 400, y: 300, deltaX: 0, deltaY: dy });
-    await sleep(400);
-    return { text: `Scrolled ${args.direction === "up" ? "up" : "down"}.` };
-  },
-  async screenshot(args) {
-    const tabId = await pickTab(args);
-    const before = await movedAway(tabId);
-    if (before) return before;
-    const { data } = await cdp(tabId, "Page.captureScreenshot", { format: "jpeg", quality: 70 });
-    return (await movedAway(tabId)) || { text: `Screenshot of tab ${tabId}.`, image: data };
-  },
-  async wait(args) {
-    const tabId = await pickTab(args);
-    await sleep(Math.min(Math.max(Number(args.seconds) || 2, 0), 10) * 1000);
-    return snapshot(tabId);
-  },
-};
-
-async function runTabCommand(cmd) {
-  const fn = TOOLS[cmd.tool];
-  if (!fn) throw new Error(`Unknown browser tool ${cmd.tool}.`);
-  dialogs.length = 0;
-  const args = cmd.args || {};
-  busy = { args, tab: null };
-  const out = await fn(args);
-  return dialogs.length ? { ...out, text: `${dialogs.splice(0).join("\n")}\n\n${out.text || ""}` } : out;
-}
-
-function withLimit(work, ms) {
-  let timer;
-  const late = new Promise((_, fail) => {
-    timer = setTimeout(() => fail(new Error("The browser did not finish this in time. A dialog or a question from Alter may be open in the user's browser. Ask the user to look, then try again.")), ms);
-  });
-  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+async function sendResult(result) {
+  for (let i = 0; i < 2; i++) if (await postBridge("/browser/result", result)) return;
 }
 
 async function pollTabs() {
@@ -372,17 +252,11 @@ async function pollTabs() {
   tabPolling = true;
   const keep = setInterval(() => chrome.runtime.getPlatformInfo(() => {}), 20000);
   try {
+    await tabsReady;
     for (;;) {
-      const r = await bridge("/browser/next", { signal: AbortSignal.timeout(30000) }).catch(() => null);
+      const r = await postBridge("/browser/next", { browser: browserId });
       if (!r || !r.ok) break;
-      const cmd = r.body;
-      if (!cmd || !cmd.id) continue;
-      const out = await withLimit(runTabCommand(cmd), cmd.tool === "wait" ? 14000 : 40000).then(
-        (result) => ({ id: cmd.id, ok: true, result }),
-        (e) => ({ id: cmd.id, ok: false, error: String((e && e.message) || e) }),
-      );
-      busy = null;
-      await bridge("/browser/result", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(out) }).catch(() => {});
+      if (r.body?.id) void serveCommand(r.body);
     }
   } finally {
     clearInterval(keep);
@@ -390,9 +264,43 @@ async function pollTabs() {
   }
 }
 
+chrome.tabs.onRemoved.addListener(async (id) => {
+  await tabsReady;
+  endOnTab(id, `Tab ${id} was closed.`);
+  forgetTab(id);
+  delete opened[id];
+  for (const chat of Object.values(chats)) if (chat.last === id) chat.last = -1;
+  void saveTabState();
+});
+chrome.tabs.onReplaced.addListener(async (now, was) => {
+  await tabsReady;
+  if (opened[was] !== undefined) opened[now] = opened[was];
+  delete opened[was];
+  for (const chat of Object.values(chats)) if (chat.last === was) chat.last = now;
+  forgetTab(was);
+  void saveTabState();
+});
+chrome.tabs.onCreated.addListener((tab) => {
+  for (const ctx of running.values()) {
+    if (!(ctx.opensUntil > Date.now())) continue;
+    ctx.opensUntil = 0;
+    opened[tab.id] = ctx.chat;
+    ctx.notes.push(`The page opened a new tab, ${tab.id}. Use tab: ${tab.id} to work in it.`);
+    ctx.popups.push(addToGroup(tab.id).catch(() => {}));
+  }
+});
+chrome.tabs.onUpdated.addListener((id, change) => {
+  if (change.status === "complete" && [...running.values()].some((ctx) => ctx.tab === id)) showSign(id);
+});
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg?.type === "tabs-stop" && sender.id === chrome.runtime.id) stopChats(sender.tab ? sender.tab.id : null);
+});
+
 chrome.alarms.create(TABS_ALARM, { periodInMinutes: 0.5, delayInMinutes: 0.1 });
 chrome.alarms.onAlarm.addListener((a) => {
-  if (a.name === TABS_ALARM) pollTabs();
+  if (a.name !== TABS_ALARM) return;
+  pollTabs();
+  releaseIdleTabs();
 });
 chrome.runtime.onStartup.addListener(() => pollTabs());
 chrome.runtime.onInstalled.addListener(() => pollTabs());

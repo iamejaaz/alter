@@ -48,6 +48,16 @@
   "content_scripts": [
     {
       "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "acting.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
         "https://github.com/*"
       ],
       "js": [
