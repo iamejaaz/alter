@@ -1,9 +1,3 @@
-// extension/shared.js — helpers + reply voice shared by the Alter content
-// scripts: support.js (support.frappe.io) and content.js (GitHub PRs). Loaded
-// FIRST in both content_script entries. Everything hangs off window.ALTER so it
-// never clashes with grammar.js (which runs on every page). Keep the common
-// bits here — do not copy escapeHtml / humanizeErr / mini / the voice into the
-// page scripts again.
 globalThis.ALTER = globalThis.ALTER || (() => {
   function escapeHtml(s) {
     return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -296,42 +290,8 @@ globalThis.ALTER = globalThis.ALTER || (() => {
     return s.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[+i]);
   }
 
-  // How to write a message the user can paste — plain, short, human, in THEIR
-  // voice. Voice comes from the user's own standing preferences (memory /
-  // ~/.claude/CLAUDE.md, injected as authoritative), so it reads correctly for
-  // whoever installs Alter — never hardcode one person's name here.
-  // Dashes are the clearest tell of machine-written text, and the user never uses
-  // them. Every surface that produces text a person will read shares this.
   const NO_DASH =
     "Never use a dash as punctuation: no em dash, no en dash, no spaced hyphen joining two clauses. It reads as machine-written. Start a new sentence, or use a comma or a colon instead. A hyphen inside a compound word (well-known, re-run, read-only) is fine, and dashes already in the user's own text stay as they are.";
-
-  const REPLY_VOICE = [
-    "This is a message to a customer. Follow the `plain-writing` skill for how to write it; when its text is not already in front of you, load it with the Skill tool first.",
-    NO_DASH,
-    "Output ONLY the message text, paste-ready, nothing else.",
-  ].join(" ");
-
-  // Continuing a chat about work you ALREADY produced (a ticket diagnosis or a
-  // PR review): answer normally, don't re-run the whole thing. Voice still comes
-  // from the user's own memory.
-  const FOLLOWUP_SYSTEM = [
-    "You are continuing a conversation about work you ALREADY produced — a support-ticket diagnosis or a PR review — which is in the transcript above.",
-    "Answer the user's follow-up like a normal chat: short, plain, direct, in the user's own voice (their standing preferences from memory are authoritative).",
-    "Do NOT re-run the analysis. Do NOT dump a fresh verdict, version triage, evidence block, or full review unless they explicitly ask for it. Just answer the actual question in a few sentences.",
-    "Use your read tools ONLY if you genuinely need a fact you don't already have from the transcript — otherwise just answer from what you know.",
-    "No preamble, no restating the question, no bulleted essay for something simple. You may NOT change live data (writes are blocked).",
-  ].join(" ");
-
-  // A follow-up that's really asking for a message to send (not more analysis).
-  const REPLY_INTENT = /\b(draft|reply|respond|response|message|write (?:back|a|the)|reply to|customer|internal team)\b/i;
-
-  // Build {system,label,wantsReply} for a conversational follow-up. domainNote
-  // lets each surface add a one-line context hint (ticket vs PR) if it wants.
-  function followupParams(q, domainNote) {
-    const wantsReply = REPLY_INTENT.test(q);
-    const system = (domainNote ? domainNote + " " : "") + FOLLOWUP_SYSTEM + (wantsReply ? " " + REPLY_VOICE : "");
-    return { wantsReply, system, label: wantsReply ? "Draft reply" : "Follow-up" };
-  }
 
   // Sticky scroll: only auto-scroll a feed to the bottom if the user is ALREADY
   // near the bottom. If they scrolled up to read, streaming content must NOT yank
@@ -349,35 +309,6 @@ globalThis.ALTER = globalThis.ALTER || (() => {
     mutate();
     if (was) stickBottom(el);
   }
-
-  const REVIEW_SYSTEM = [
-    "You are reviewing ONE GitHub pull request for the user (GitHub iamejaaz). Load the `frappe-pr-review` skill with the Skill tool and follow it in full; it is the only source of what to check and how to write the comments. Never post anything.",
-    "Bridge limits: `gh pr diff`, `gh pr view`, `gh pr checks`, `gh issue view` and read-only git are allowed; `gh api` is not, so skip the merge-base check and say so. Reproduce only through the support skill's repro helper: write the script into YOUR SCRATCHPAD DIRECTORY (the path in your system prompt), then run `{skill}/scripts/repro.sh develop <that path>` (absolute path exactly as written; a `~` path is denied); `bench` called any other way is denied, so skip reproduction rather than fight it. The helper opens a bench console, which is a full Python shell with every installed library on its path (pypika, requests, redis, …), so a claim about a library reproduces there with a plain import and no site data — use it before writing `Reproduced: no`.",
-    "On a PR you have reviewed before, run the skill's `scripts/pr-threads.sh <owner/repo> <pr>` first (it is allowed, by absolute path under `~/.claude/skills/frappe-pr-review/scripts/`) and follow section 7's re-review rule: close your own threads that are now addressed through `resolve`, and never repeat an ask that is already an open thread.",
-    "Output: the skill's section 6 result, in exactly its Markdown layout, then its section 7 JSON inside a ```json fence, nothing after it. The JSON `event` follows the skill: REQUEST_CHANGES for NEEDS CHANGES, otherwise COMMENT.",
-  ].join(" ");
-
-  // The JSON is the last fence in the review, and comment bodies carry their own
-  // ```suggestion fences, so try the greedy match (last closing fence) first.
-  function reviewJson(review) {
-    for (const re of [/```json\s*([\s\S]*)```/i, /```json\s*([\s\S]*?)```/i]) {
-      const m = (review || "").match(re);
-      if (!m) continue;
-      try {
-        const j = JSON.parse(m[1]);
-        if (j && Array.isArray(j.comments)) return j;
-      } catch {}
-    }
-    return null;
-  }
-
-  // The voice every PR comment surface shares: the panel's Draft comment, a
-  // follow-up that asks for a comment, and the review skill's own rules. Keep the
-  // wording here only — content.js must not restate it.
-  const COMMENT_VOICE =
-    "You are opening a discussion, not handing down a decision. State what you saw as fact, then put the change as a question or an option: 'Should we …?', 'Would it be better to …?', 'Could we …?', 'One option is …'. Never a bare imperative ('drop this', 'use that'), and never the same opener twice in one comment set — vary it; 'Could you please …' is one option among several, not the house opener. Where more than one shape is reasonable, name the options and what each buys, then leave the choice to the author. Where the point rests on an assumption about their intent, say so and ask. " +
-    "If the author has already pushed back on this point, assume they may be right: they wrote the code and know the intent, you read a diff. Re-check their claim against the code itself, not against your earlier reasoning, and hold the point only if you can name a concrete fact their reply does not account for — a line, a call site, a test, a repro. If the strongest thing you have is that you still think so, say plainly that they are right and drop it. " +
-    "Do NOT @-mention the PR author: the comment sits on their PR and already reaches them, and an @ reads as pushy. Use an @handle only to pull in a third person who would not otherwise see it. NEVER write the literal word `@author`. No preamble, no praise-fluff, no meta, no politeness padding ('would help to see…').";
 
   const ICON_COPY = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
   const ICON_CHECK = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
@@ -422,8 +353,9 @@ globalThis.ALTER = globalThis.ALTER || (() => {
   function confirmIn(note, summary, yes) {
     if (!note) return Promise.resolve(false);
     return new Promise((resolve) => {
-      note.innerHTML = `<div class="alter-confirm"><div>${summary}</div><div class="alter-confirm-btns"><button class="alter-confirm-yes">${yes}</button><button class="alter-confirm-no">Cancel</button></div></div>`;
+      note.innerHTML = `<div class="alter-confirm"><div>${summary}</div><div class="alter-confirm-btns"><button class="alter-confirm-yes"></button><button class="alter-confirm-no">Cancel</button></div></div>`;
       const box = note.firstChild;
+      note.querySelector(".alter-confirm-yes").textContent = yes;
       note.scrollIntoView({ block: "nearest" });
       const done = (v) => {
         clearInterval(gone);
@@ -441,5 +373,5 @@ globalThis.ALTER = globalThis.ALTER || (() => {
     setTimeout(() => (btn.innerHTML = ICON_COPY), 1500);
   }
 
-  return { onAction, RELOADED, ICON_COPY, ICON_WRONG, feedbackBox, copiedFlash, escapeHtml, humanizeErr, mini, REVIEW_SYSTEM, COMMENT_VOICE, NO_DASH, reviewJson, REPLY_VOICE, FOLLOWUP_SYSTEM, REPLY_INTENT, followupParams, nearBottom, stickBottom, pinToBottom, send, askQueue, floating, foldSteps, ago, confirmIn };
+  return { onAction, RELOADED, ICON_COPY, ICON_WRONG, feedbackBox, copiedFlash, escapeHtml, humanizeErr, mini, NO_DASH, nearBottom, stickBottom, pinToBottom, send, askQueue, floating, foldSteps, ago, confirmIn };
 })();

@@ -32,7 +32,7 @@ Search [troubleshooting.md](troubleshooting.md) for the exact text first. The se
 ```
 src/            React front end (App.tsx is the main screen, components/ the panels, lib/ the API and storage code)
 src-tauri/src/  Rust backend: lib.rs (commands), bridge.rs (local HTTP bridge), local_cli.rs (claude and codex), peers.rs, browser.rs
-extension/      MV3 browser extension: background.js, shared.js, content.js (GitHub), support.js (Helpdesk), popup, options
+extension/      MV3 browser extension: background.js, shared.js, panel.js (draws every panel), review.js (GitHub reviews), ticket.js (Helpdesk), popup, options
 skills/         Skills bundled with the app and installed into ~/.claude/skills at start
 scripts/        Background service install and uninstall
 docs/           These pages and screenshots

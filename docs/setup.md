@@ -64,7 +64,7 @@ For Mac builds installed from source, **Settings → General → Update** checks
 | Settings, memories, routines, skills, projects, scheduled messages | The app's web storage, keys prefixed `alter.` (`alter.settings`, `alter.conversations`, `alter.memories`, `alter.routines`, `alter.skills`, `alter.projects`, `alter.scheduled`, `alter.theme`, `alter.folder`, `alter.activeProject`) |
 | Bridge pairing token | `~/Library/Application Support/com.ejaaz.alter/bridge.token` (dev builds use the `alter` identifier) |
 | Image attachments, snapshots, routine schedules | `~/Library/Application Support/com.ejaaz.alter/attachments`, `snapshots`, `state.json`, `runs.json` |
-| Bundled skills | Installed into `~/.claude/skills/frappe-support-diagnosis`, `~/.claude/skills/frappe-pr-review`, `~/.claude/skills/plain-writing` on every start, refreshed when the bundled copy changed |
+| Bundled skills | `plain-writing` and `alter-plugin` are installed into `~/.claude/skills` on every start, and refreshed when the bundled copy changed. The skills `frappe-pr-review` and `frappe-support-diagnosis` come from the Frappe and Frappe Support plugins in **Settings → Plugins** |
 | Approved memories | Saved locally in Alter and included in future chats and scheduled runs |
 | Extension settings | The extension's own storage: `token`, `models`, `claudeModel`, `helpdeskSite`, `grammarEverywhere`, `autoReview`, `autoReviewPost` |
 | Panel size and position | The page's local storage on github.com and the helpdesk site: `alter_panel_box`, `alter_sup_box` |

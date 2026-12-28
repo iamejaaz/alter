@@ -44,7 +44,7 @@ pub struct Page {
     pub sections: Vec<Section>,
 }
 
-fn text(value: &serde_json::Value, max: usize) -> String {
+pub(crate) fn text(value: &serde_json::Value, max: usize) -> String {
     value.as_str().unwrap_or_default().trim().chars().filter(|c| !c.is_control()).take(max).collect()
 }
 
@@ -56,7 +56,7 @@ fn capitals(name: &str) -> String {
     name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect()
 }
 
-fn valid_key(key: &str) -> bool {
+pub(crate) fn valid_key(key: &str) -> bool {
     key.len() <= 40 && key.starts_with(|c: char| c.is_ascii_lowercase()) && key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
@@ -163,6 +163,15 @@ fn show(shown: &mut Shown, next: BTreeMap<String, String>) {
 
 pub fn exports() -> String {
     shown().now.iter().map(|(name, value)| format!("export {name}='{}'\n", value.replace('\'', "'\\''"))).collect()
+}
+
+pub fn hide(cmd: &mut std::process::Command) {
+    for name in SHARED {
+        cmd.env_remove(name);
+    }
+    for (name, _) in std::env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("PLUGIN_")) {
+        cmd.env_remove(name);
+    }
 }
 
 pub fn key() -> String {
@@ -292,6 +301,13 @@ mod tests {
         run.block_on(set(turn(), pages.clone(), saved, own));
         assert_eq!(key(), changed);
         run.block_on(ready());
+        let mut child = std::process::Command::new("agent");
+        child.env("FRAPPE_API_KEY", "placeholder").env("ALTER_KEPT", "1");
+        hide(&mut child);
+        let given: BTreeMap<_, _> = child.get_envs().collect();
+        assert_eq!(given.get(std::ffi::OsStr::new("PLUGIN_PAGE_TEST_TOKEN")), Some(&None));
+        assert_eq!(given.get(std::ffi::OsStr::new("FRAPPE_API_KEY")), Some(&None));
+        assert!(given[std::ffi::OsStr::new("ALTER_KEPT")].is_some());
 
         run.block_on(set(turn(), BTreeMap::new(), Values::new(), BTreeMap::new()));
         assert_eq!((env("SITE").as_deref(), env("TOKEN"), env("OWN")), (Some("earlier"), None, None));

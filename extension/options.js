@@ -84,6 +84,7 @@ $("save").addEventListener("click", async () => {
   await chrome.storage.local.set({ token: $("token").value.trim() });
   setStatus("Saved. Checking…");
   loadConnections();
+  drawPanels();
 });
 
 loadConnections();
@@ -116,8 +117,28 @@ $("helpdesk-save").addEventListener("click", async () => {
     return;
   }
   await chrome.storage.local.set({ helpdeskSite: origin });
-  setStatus("Support panel enabled on " + origin + " — reload that tab.", "ok", "helpdesk-status");
+  setStatus("Support panel enabled on " + origin + ". Reload that tab.", "ok", "helpdesk-status");
 });
+
+async function drawPanels() {
+  const r = await send({ type: "panels" });
+  const { panels } = await chrome.storage.local.get("panels");
+  const { missing = [], dropped = [] } = panels || {};
+  const lines = [
+    ...(r?.old ? [[r.error, "err"]] : []),
+    ...missing.map((x) => [`${x.do === "update" ? "Update" : "Install"} ${x.name} in Alter, Settings, Plugins to get the browser buttons back.`, ""]),
+    ...dropped.map((x) => [`Left out: ${x}`, "hint"]),
+  ];
+  const card = $("panels");
+  card.querySelectorAll("p").forEach((p) => p.remove());
+  card.hidden = !lines.length;
+  for (const [text, cls] of lines) {
+    const p = document.createElement("p");
+    p.textContent = text;
+    p.className = cls;
+    card.append(p);
+  }
+}
 
 async function drawTabSites() {
   const { tabOrigins = [] } = await chrome.storage.local.get("tabOrigins");
@@ -146,6 +167,7 @@ async function drawTabSites() {
   }
 }
 drawTabSites();
+drawPanels();
 chrome.storage.onChanged.addListener((c) => {
   if (c.tabOrigins) drawTabSites();
 });

@@ -436,6 +436,7 @@ mod rewind;
 mod previews;
 mod plugins;
 mod plugin_page;
+mod panels;
 pub mod git_guard;
 #[cfg(unix)]
 mod children;

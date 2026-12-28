@@ -17,20 +17,24 @@ Opus / Sonnet / Haiku picker for the Claude Code ones.
 
 ## PR review (GitHub)
 
-Open any pull request → **Review with Alter** (bottom-right). It runs the
-`frappe-pr-review` Claude Code skill (`~/.claude/skills/frappe-pr-review`), the
-same rules the daily review digest uses — verdict, findings, and comments in
-your voice — streaming each step live as it reads code and checks `gh`. Then:
+The buttons come from the **Frappe** plugin. Install it in Alter → Settings →
+*Plugins*. The buttons for issues and tickets come from **Frappe Support**.
 
-- **Draft comment** — a terse, ready-to-paste review comment.
-- **Post** — *Post as comment* / *Request changes* open an editable preview of the
-  exact text; nothing posts until you confirm. Posting uses your own `gh` auth.
+Open any pull request → **Review with Alter** (bottom right). It runs the
+`frappe-pr-review` skill and shows each step live as it reads code and checks
+`gh`: verdict, findings, and comments in your voice. Then:
+
+- **Preview comments** shows the exact text, one card per comment, and you can
+  edit it. *Approve*, *Request changes* or *Comment* posts it with your own `gh` login.
+- **Verify on bench** runs the pull request on your repro bench.
+- **Fix this PR** prepares a commit, and **Push to PR** pushes it after you confirm.
+  Both need the Frappe Support plugin too.
 - Ask follow-ups; reload the tab and it re-attaches to a review still running.
 
 ## Frappe Helpdesk support agent
 
-On a `support.frappe.io` ticket → **Summarize / Diagnose / Draft reply**. A
-Claude Code agent reads the ticket via `frappectl`, traces the issue in the frappe
+On a `support.frappe.io` ticket → **Summarize / Diagnose**. Ask for a reply in
+the question box to get one you can paste. An agent reads the ticket via `frappectl`, traces the issue in the frappe
 code at the customer's version, and checks `gh` — steps stream live. It reads
 freely but can't mutate the site; any data change it proposes appears as an
 **Approve & run** card. **Continue in… ▾** hands the ticket off to:
@@ -42,6 +46,11 @@ freely but can't mutate the site; any data change it proposes appears as an
 
 Reload the tab mid-run and the panel re-attaches to the job.
 
+## Panels from other plugins
+
+A plugin can add its own buttons on GitHub with a `panel.json` in its skill
+folder. The settings page lists what was left out of a panel and why.
+
 ## Elsewhere
 
 - **Fix grammar** — right-click any editable text → *Fix grammar with Alter*.
@@ -50,8 +59,7 @@ Reload the tab mid-run and the panel re-attaches to the job.
 ## Notes
 
 - The bridge is token-gated and localhost-only; the extension holds no keys.
-- Private repos work — the diff is fetched with your GitHub session.
-- Large diffs are truncated to 60k chars (noted in the prompt).
+- Private repos work: the pull request is read with your own `gh` login.
 - Data an agent reads is sent to your model provider (e.g. Anthropic), same as
   any chat. The support agent is network-gated (can't write the site); the
   handoffs are more powerful — Alter chat is autonomous, fr assistant prompts.

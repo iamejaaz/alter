@@ -117,8 +117,12 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | `unknown_connection` | The connection id the extension saved no longer exists in Alter | The extension repairs stale ids to the Claude Code connection on load. Reopen the extension settings and pick again |
 | `No response — check the Alter app is running.` | Empty answer from the bridge | Start Alter, run again |
 | Popup says `Connected · 0 models` | Paired, but Alter has no connections | Add one in Alter |
-| No Review with Alter button on a PR | The page is not `github.com/<owner>/<repo>/pull/<n>`, or the extension is not loaded | Reload the extension, refresh the page |
-| No Summarize and Diagnose buttons on a ticket | The site is not `support.frappe.io` and no helpdesk site is set, or the URL is not `/helpdesk/tickets/<id>` | Set the helpdesk site in the extension settings and grant the site permission |
+| No Review with Alter button on a PR | The Frappe plugin is not installed or is older than 0.3.0, the page is not `github.com/<owner>/<repo>/pull/<n>`, or the extension is not loaded | Install or update **Frappe** in **Settings → Plugins**. Then reload the extension, refresh the page |
+| No Fix this PR button under a review | The Frappe Support plugin is not installed. The button is also hidden when the verdict is READY or a fix is already prepared | Install **Frappe Support** in **Settings → Plugins** |
+| No Summarize and Diagnose buttons on a ticket, or no Fix with Alter button on a GitHub issue | The Frappe Support plugin is not installed or is older than 0.3.0. On a ticket also: the site is not `support.frappe.io` and no helpdesk site is set, or the URL is not `/helpdesk/tickets/<id>` | Install or update **Frappe Support** in **Settings → Plugins**. Set the helpdesk site in the extension settings and grant the site permission |
+| `This page changed. Open the panel again.` | The page moved to another ticket or pull request before the run started | Open the panel again on the page you want |
+| `This panel is not installed. Install its plugin in Alter, Settings, Plugins.` | The plugin was removed, or the action needs a second plugin | Install the plugin again and refresh the page |
+| `This conversation is too long. Start the action again.` | More than 50 turns, or one text over 100,000 letters | Close the panel and start the action again |
 | Panel cannot be moved or resized | Extension older than the grab zone fix | Reload the extension, refresh the page. Drag by the header, resize at any edge or corner, double click the header to reset |
 
 ## Browser agents

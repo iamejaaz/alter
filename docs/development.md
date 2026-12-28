@@ -31,7 +31,7 @@ A macOS desktop chat app built with Tauri 2: a Rust backend (`src-tauri/`) and a
 | `src-tauri/src/children.rs` | Tracks every long lived process Alter starts so they die with it. |
 | `src-tauri/src/main.rs` | Entry point. Handles the `--alter-run-disclaimed` relaunch so macOS privacy prompts name the tool that asked, not Alter. |
 | `src-tauri/build.rs` | Stamps the git commit into the binary (`ALTER_BUILD_COMMIT`). |
-| `extension/` | MV3 extension. `shared.js` holds code shared by `content.js` (GitHub) and `support.js` (Helpdesk); put shared UX there once, never copy it. |
+| `extension/` | MV3 extension. `panel.js` draws every panel from the description in a plugin, `review.js` holds the GitHub review cards, `ticket.js` the Helpdesk cards and `shared.js` the parts they all use; put shared UX there once, never copy it. |
 | `skills/` | Skills shipped with the app. `install_bundled_skills` in `lib.rs` copies them into `~/.claude/skills` on start; a new skill file must be added to its list. |
 | `docs/` | User and agent docs. Update the page that covers your change in the same commit. |
 | `scripts/` | Build cache guard (`trim-build-cache.sh`, runs before `npm run dev`) and the optional background service. |
@@ -93,7 +93,7 @@ At the end of development or release work, clean each Alter checkout you built, 
 
 ```sh
 npx tsc --noEmit -p .              # front end types
-node --test scripts/*.test.mjs extension/tests/access.test.mjs # streams, peers, routines and extension access
+node --test scripts/*.test.mjs extension/tests/*.test.mjs # streams, peers, routines and the extension
 (cd src-tauri && cargo check)      # Rust
 npx vite build                     # when you touched Tailwind classes or imports
 node scripts/start-size.mjs        # after the build: fails when the code loaded at start grows past its limit

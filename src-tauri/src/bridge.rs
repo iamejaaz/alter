@@ -326,6 +326,10 @@ fn agent_allowed_tools(unattended: bool) -> String {
     t.join(" ")
 }
 
+fn plugin_allowed_tools() -> String {
+    "Read Grep Glob Bash(gh pr view:*) Bash(gh pr list:*) Bash(gh pr diff:*) Bash(gh pr checks:*) Bash(gh issue view:*) Bash(gh issue list:*)".into()
+}
+
 // `git:*` is allowed broadly (see above), so deny every subcommand that writes,
 // pushes, or can execute code (`git -c alias…`, `git config`). Deny rules win.
 fn git_write_denies() -> Vec<String> {
@@ -471,7 +475,7 @@ fn bad_pr() -> (u16, String) {
     (400, "{\"error\":\"bad repo or number\"}".into())
 }
 
-fn push_target(verb: &str, issue: &str) -> Option<String> {
+fn push_target(pull: Option<&str>) -> Option<String> {
     let gh = |args: &[&str]| {
         crate::run_within(std::process::Command::new("gh").args(args), CLI_SECS)
             .ok()
@@ -479,12 +483,46 @@ fn push_target(verb: &str, issue: &str) -> Option<String> {
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
             .filter(|s| !s.is_empty())
     };
-    if verb == "prfix_push" {
-        let (repo, num) = issue.split_once('#').filter(|(repo, num)| valid_pr(repo, num))?;
+    if let Some(pull) = pull {
+        let (repo, num) = pull.split_once('#').filter(|(repo, num)| valid_pr(repo, num))?;
         gh(&["pr", "view", num, "-R", repo, "--json", "headRepositoryOwner,headRepository,headRefName", "--jq", "\"\\(.headRepositoryOwner.login)/\\(.headRepository.name):\\(.headRefName)\""])
     } else {
         gh(&["api", "user", "--jq", ".login"]).map(|login| format!("{login}/:"))
     }
+}
+
+fn no_push_target() -> (u16, String) {
+    (502, "{\"error\":\"GitHub did not say where this push should go. Check that gh is signed in with gh auth status, then try again.\"}".into())
+}
+
+fn gh_text(args: &[&str]) -> String {
+    crate::run_within(std::process::Command::new("gh").args(args), CLI_SECS)
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+fn pr_checks(repo: &str, num: &str) -> String {
+    gh_text(&["pr", "checks", num, "-R", repo])
+}
+
+fn page_text(url: &str, gh: impl Fn(&[&str]) -> String) -> Option<String> {
+    let parts: Vec<&str> = url.strip_prefix("https://github.com/").unwrap_or_default().split('/').collect();
+    let [owner, name, kind @ ("pull" | "issues"), num, ..] = parts[..] else { return Some(String::new()) };
+    let repo = format!("github.com/{owner}/{name}");
+    if !valid_pr(&format!("{owner}/{name}"), num) {
+        return Some(String::new());
+    }
+    let reads: &[&[&str]] = if kind == "pull" { &[&["pr", "view"], &["pr", "view", "--comments"], &["pr", "checks"], &["pr", "diff"]] } else { &[&["issue", "view"], &["issue", "view", "--comments"]] };
+    let mut out = "\n\nThis run cannot use gh or the network. What gh shows for this page is below.".to_string();
+    for (i, read) in reads.iter().enumerate() {
+        let said = gh(&[*read, &[num, "-R", &repo]].concat());
+        if i == 0 && said.is_empty() {
+            return None;
+        }
+        let text: String = said.chars().take(100_000).collect();
+        out.push_str(&format!("\n\n## gh {}\n{text}{}", read.join(" "), if text.len() < said.len() { "\n(cut here, the rest is not shown)" } else { "" }));
+    }
+    Some(out)
 }
 
 fn pr_head(repo: &str, num: &str) -> Option<String> {
@@ -872,14 +910,15 @@ fn spawn_agent_run(
     let is_pr = mode.as_deref() == Some("pr");
     let is_pr_push = mode.as_deref() == Some("pr-push");
     let is_verify = mode.as_deref() == Some("verify");
+    let is_plugin = mode.as_deref() == Some("plugin");
     progress.lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.clone(), AgentProgress::default());
     let session_id = if resume.as_ref().map(|s| !s.is_empty()).unwrap_or(false) { None } else { Some(gen_uuid()) };
-    let scratch = session_id.as_deref().and_then(agent_scratchpad);
+    let scratch = session_id.as_deref().filter(|_| !is_plugin).and_then(agent_scratchpad);
     let prompt = match &scratch {
         Some(dir) => format!("{prompt}\n\nSCRATCHPAD: write any script or temp file ONLY under `{}` — it is the one writable place; /tmp, the bench and your memory folder are not.", dir.display()),
         None => prompt,
     };
-    let full = format!("{}{}", if system.is_empty() { prompt } else { format!("{system}\n\n{prompt}") }, alter_skills_index());
+    let full = format!("{}{}", if system.is_empty() { prompt } else { format!("{system}\n\n{prompt}") }, if is_plugin { String::new() } else { alter_skills_index() });
     let mut cmd = crate::agent_cmd(crate::local_cli::claude_bin());
     cmd.arg("-p");
     if let Some(sid) = &session_id {
@@ -921,14 +960,18 @@ fn spawn_agent_run(
             }
         }
     } else {
-        cmd.arg("--allowedTools").arg(agent_allowed_tools(unattended));
-        cmd.arg("--disallowedTools").arg(agent_disallowed_tools());
-        match git_guard_settings("") {
+        if is_plugin {
+            cmd.args(["--restricted", "--disable-slash-commands", "--strict-mcp-config", "--tools", "Read,Grep,Glob,Bash"]);
+            crate::plugin_page::hide(&mut cmd);
+        }
+        cmd.arg("--allowedTools").arg(if is_plugin { plugin_allowed_tools() } else { agent_allowed_tools(unattended) });
+        cmd.arg("--disallowedTools").arg(if is_plugin { format!("{} Bash(git:*)", agent_disallowed_tools()) } else { agent_disallowed_tools() });
+        match git_guard_settings(if is_plugin { "plugin" } else { "" }) {
             Some(settings) => {
                 cmd.arg("--settings").arg(settings);
             }
             None => {
-                cmd.arg("--disallowedTools").arg("Bash(git:*)");
+                cmd.arg("--disallowedTools").arg(if is_plugin { "Bash" } else { "Bash(git:*)" });
             }
         }
     }
@@ -1098,6 +1141,17 @@ fn resolve_conn(state: &BridgeState, id: &str, needs_agent: bool) -> Result<Brid
         "The model picked for this action was removed from Alter. Open the Alter extension settings and pick a model again."
     };
     Err((404, serde_json::json!({ "error": msg, "code": "unknown_connection" }).to_string()))
+}
+
+fn agent_conn(state: &BridgeState, id: &str, model: Option<&str>) -> Result<BridgeConn, (u16, String)> {
+    let mut conn = resolve_conn(state, id, true)?;
+    if !conn.is_agent() {
+        return Err((400, "{\"error\":\"this action needs an agent connection (Claude Code or Codex) because it uses tools\"}".into()));
+    }
+    if let Some(m) = model.filter(|m| !m.is_empty() && conn.is_claude_code()) {
+        conn.model = m.to_string();
+    }
+    Ok(conn)
 }
 
 #[tauri::command]
@@ -1500,6 +1554,32 @@ mod bridge_file_tests {
     }
 
     #[test]
+    fn a_panel_from_another_plugin_only_reads() {
+        let (name, rules, sandbox) = codex_mode(Some("plugin"), None);
+        assert_eq!((name, sandbox), ("plugin", "read-only"));
+        assert!(!rules.contains("\"allow\""), "{rules}");
+        for tool in ["repro.sh", "context.py", ".sh", "Bash(fr", "WebFetch", "search", "Skill", "Edit", "Write", "git"] {
+            assert!(!plugin_allowed_tools().contains(tool), "{tool}");
+        }
+        assert!(plugin_allowed_tools().contains("Bash(gh pr diff:*)"));
+        assert!(rules.contains("prefix_rule(pattern=[\"git\", \"push\"], decision=\"forbidden\")"));
+        assert_eq!(codex_mode(None, None).0, "agent");
+    }
+
+    #[test]
+    fn a_run_without_gh_gets_the_text_of_its_page() {
+        let gh = |args: &[&str]| if args[1] == "diff" { "é".repeat(100_001) } else { args.join(" ") };
+        let pull = page_text("https://github.com/o/r/pull/7/files", gh).unwrap();
+        for part in ["## gh pr view\npr view 7 -R github.com/o/r", "## gh pr view --comments\n", "## gh pr checks\n", "é\n(cut here"] {
+            assert!(pull.contains(part), "{part}");
+        }
+        let issue = page_text("https://github.com/o/r/issues/5", gh).unwrap();
+        assert!(issue.contains("issue view --comments 5 -R github.com/o/r") && !issue.contains("cut here"));
+        assert_eq!(page_text("https://github.com/o/r", gh).as_deref(), Some(""));
+        assert!(page_text("https://github.com/o/r/pull/7", |_| String::new()).is_none());
+    }
+
+    #[test]
     fn token_permissions_are_repaired_without_changing_pairing() {
         let path = std::env::temp_dir().join(format!("alter-token-test-{}", gen_token()));
         let token = pairing_token(&path).unwrap();
@@ -1748,7 +1828,7 @@ fn load_prompts() -> Result<serde_json::Value, String> {
     serde_json::from_str(&raw).map_err(|e| format!("prompts.json invalid: {e}"))
 }
 
-fn join_lines(v: &serde_json::Value) -> String {
+pub(crate) fn join_lines(v: &serde_json::Value) -> String {
     match v {
         serde_json::Value::Array(a) => a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(" "),
         serde_json::Value::String(s) => s.clone(),
@@ -1789,6 +1869,105 @@ fn ticket_context(ticket: &str, fresh: bool) -> Result<String, String> {
     let json = String::from_utf8_lossy(&out.stdout).to_string();
     cache.lock().unwrap_or_else(|e| e.into_inner()).insert(ticket.to_string(), (std::time::Instant::now(), json.clone()));
     Ok(json)
+}
+
+fn attach_images(prompt: &mut String, images: &[String]) -> Pasted {
+    let pasted = save_pasted_images(images);
+    if !pasted.0.is_empty() {
+        prompt.push_str("\n\nATTACHED SCREENSHOTS (pasted by the user just now — Read each path to see it before answering):");
+        for path in &pasted.0 {
+            prompt.push_str(&format!("\n- Read `{path}`"));
+        }
+    }
+    pasted
+}
+
+fn attach_ticket(prompt: &mut String, ticket: &str, header: &str, skip: &str) {
+    let bundle = ticket_context(ticket, false).ok().and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok()).unwrap_or_default();
+    if let Some(md) = bundle["markdown"].as_str() {
+        let md = if skip.is_empty() { md.to_string() } else { without_section(md, skip) };
+        prompt.push_str(&format!("\n\n{header}{md}"));
+    }
+}
+
+fn bench_set() -> bool {
+    std::env::var("ALTER_REPRO_ROOT").is_ok_and(|root| !root.is_empty()) || !repro_benches().is_empty()
+}
+
+fn open_chat(app: &AppHandle, prompt: &str, title: Option<&str>, connection_id: Option<&str>, model: Option<&str>) -> (u16, String) {
+    use tauri::Emitter;
+    let _ = app.emit("alter://open-chat", serde_json::json!({ "prompt": prompt, "title": title, "connectionId": connection_id, "model": model }));
+    if let Some(w) = app
+        .get_webview_window("main")
+        .or_else(|| app.webview_windows().into_values().next())
+    {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    (200, "{\"ok\":true}".into())
+}
+
+fn open_assistant(task: &str) -> (u16, String) {
+    crate::plugin_page::wait();
+    match launch_fr_assistant(task, &crate::plugin_page::exports()) {
+        Ok(_) => (200, "{\"ok\":true}".into()),
+        Err(e) => (500, serde_json::json!({ "error": e }).to_string()),
+    }
+}
+
+fn panel_run(app: &AppHandle, state: &BridgeState, body: &str) -> (u16, String) {
+    let ask: crate::panels::Ask = match serde_json::from_str(body) {
+        Ok(ask) => ask,
+        Err(e) => return (400, serde_json::json!({ "error": format!("bad request: {e}") }).to_string()),
+    };
+    crate::plugin_page::wait();
+    let mut run = match crate::panels::run(&ask, &|name, value| match name {
+        "voice" => reply_voice(value),
+        "benches" => repro_benches_block(),
+        _ => value.split_once('#').filter(|(repo, num)| valid_pr(repo, num)).map(|(repo, num)| pr_checks(repo, num)).unwrap_or_default(),
+    }) {
+        Ok(run) => run,
+        Err(e) => return e,
+    };
+    match run.opens.as_str() {
+        "chat" => return open_chat(app, &run.prompt, run.chat_title.as_deref(), Some(&ask.connection_id), ask.model.as_deref()),
+        "fr-assistant" => return open_assistant(run.prompt.trim()),
+        _ => {}
+    }
+    if run.mode == Some("verify") && !bench_set() {
+        return (400, serde_json::json!({ "error": "No repro bench is set yet. In Alter, open Settings, Frappe Support, Repro benches and choose your bench folder for develop (and v16 or v15 if you have them). Then try again." }).to_string());
+    }
+    let conn = match agent_conn(state, &ask.connection_id, if run.fast { Some("sonnet") } else { ask.model.as_deref() }) {
+        Ok(conn) => conn,
+        Err(e) => return e,
+    };
+    let push_to = if run.mode == Some("pr-push") {
+        match push_target(run.push_pr.as_deref()) {
+            Some(to) => Some(to),
+            None => return no_push_target(),
+        }
+    } else {
+        None
+    };
+    if run.mode == Some("plugin") && conn.is_codex() && run.resume.is_none() {
+        match page_text(&run.url, gh_text) {
+            Some(text) => run.prompt.push_str(&text),
+            None => return (502, "{\"error\":\"GitHub did not show this page. Check that gh is signed in with gh auth status, then try again.\"}".into()),
+        }
+    }
+    let pasted = attach_images(&mut run.prompt, if run.official { &ask.images } else { &[] });
+    if let Some(context) = &run.context {
+        attach_ticket(&mut run.prompt, &context.ticket, &context.header, &context.skip);
+    }
+    let system = if run.short { String::new() } else { build_system(true, Some(&run.system)) };
+    let system = if run.resume.is_some() { system } else { with_lessons(system, &run.prompt) };
+    let run_id = ask.run_id.unwrap_or_else(gen_token);
+    prune_progress(&mut state.progress.lock().unwrap_or_else(|e| e.into_inner()));
+    let repro_root = state.repro_root.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    spawn_agent_run(conn, system, run.prompt, run_id.clone(), run.mode.map(str::to_string), repro_root, state.running.clone(), state.progress.clone(), run.turns, run.resume, push_to, pasted);
+    tag_run(state, &run_id, run.label, run.url, run.kind.into());
+    (200, serde_json::json!({ "ok": true, "runId": run_id }).to_string())
 }
 
 fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -> (u16, String) {
@@ -1879,15 +2058,15 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             // Which repro benches are configured (so the extension can gate the
             // Verify-on-bench action). Read the same env the agents get.
             let versions: Vec<&str> = repro_benches().into_iter().map(|(v, _)| v).collect();
-            let has_root = std::env::var("ALTER_REPRO_ROOT").map(|s| !s.is_empty()).unwrap_or(false);
-            let configured = has_root || !versions.is_empty();
             let skills = std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".claude/skills")).unwrap_or_default();
             (200, serde_json::json!({
-                "configured": configured, "versions": versions,
+                "configured": bench_set(), "versions": versions,
                 "support": skill_dir().is_some_and(|d| d.join("prompts.json").is_file()),
                 "review": skills.join("frappe-pr-review/SKILL.md").is_file(),
             }).to_string())
         }
+        (tiny_http::Method::Get, "/panels") => (200, crate::panels::all().to_string()),
+        (tiny_http::Method::Post, "/panel-run") => panel_run(app, &state, body),
         (tiny_http::Method::Post, "/ticket-context") => {
             #[derive(serde::Deserialize)]
             struct C {
@@ -1982,46 +2161,27 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 return (500, "{\"error\":\"prompt missing in prompts.json\"}".into());
             }
             // Attach the context bundle to the read verbs (deepen/pr carry the transcript instead).
-            let pasted = save_pasted_images(&req.images);
-            if !pasted.0.is_empty() {
-                prompt.push_str("\n\nATTACHED SCREENSHOTS (pasted by the user just now — Read each path to see it before answering):");
-                for path in &pasted.0 {
-                    prompt.push_str(&format!("\n- Read `{path}`"));
-                }
-            }
+            let pasted = attach_images(&mut prompt, &req.images);
             if !resuming && matches!(req.verb.as_str(), "summarize" | "diagnose" | "draft" | "deepen" | "followup" | "pr_reply") {
-                if let Ok(json) = ticket_context(&ticket, false) {
-                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&json) {
-                        if let Some(md) = v["markdown"].as_str() {
-                            let header = prompts["context_header"].as_str().unwrap_or("TICKET CONTEXT:\n");
-                            let md = if req.verb == "diagnose" { without_section(md, "## Bot output") } else { md.to_string() };
-                            prompt = format!("{prompt}\n\n{header}{md}");
-                        }
-                    }
-                }
+                let header = prompts["context_header"].as_str().unwrap_or("TICKET CONTEXT:\n");
+                attach_ticket(&mut prompt, &ticket, header, if req.verb == "diagnose" { "## Bot output" } else { "" });
             }
             if req.render_only {
                 return (200, serde_json::json!({ "system": system, "prompt": prompt }).to_string());
             }
-            let mut conn = match resolve_conn(&state, &req.connection_id, true) {
+            let conn = match agent_conn(&state, &req.connection_id, req.model.as_deref()) {
                 Ok(c) => c,
                 Err(e) => return e,
             };
-            if !conn.is_agent() {
-                return (400, "{\"error\":\"this action needs an agent connection (Claude Code or Codex) because it uses tools\"}".into());
-            }
-            if let Some(m) = req.model.as_deref().filter(|m| !m.is_empty() && conn.is_claude_code()) {
-                conn.model = m.to_string();
-            }
             let system = if resuming { String::new() } else { with_lessons(build_system(req.include_memory, Some(&system)), &prompt) };
             let run_id = req.run_id.clone().unwrap_or_else(gen_token);
             prune_progress(&mut state.progress.lock().unwrap_or_else(|e| e.into_inner()));
             let repro_root = state.repro_root.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let max_turns = prompts["budgets"][req.verb.as_str()].as_u64().map(|n| n as u32);
             let push_to = if mode.as_deref() == Some("pr-push") {
-                match push_target(&req.verb, &req.issue) {
+                match push_target((req.verb == "prfix_push").then_some(req.issue.as_str())) {
                     Some(to) => Some(to),
-                    None => return (502, "{\"error\":\"GitHub did not say where this push should go. Check that gh is signed in with gh auth status, then try again.\"}".into()),
+                    None => return no_push_target(),
                 }
             } else {
                 None
@@ -2164,14 +2324,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 return bad_pr();
             }
             // `gh pr checks` exits non-zero when checks fail/pending — capture stdout regardless.
-            match crate::run_within(std::process::Command::new("gh").args(["pr", "checks", &req.num, "-R", &req.repo]), CLI_SECS)
-            {
-                Ok(out) => {
-                    let text = String::from_utf8_lossy(&out.stdout);
-                    (200, serde_json::json!({ "output": text.trim() }).to_string())
-                }
-                Err(_) => (200, serde_json::json!({ "output": "" }).to_string()),
-            }
+            (200, serde_json::json!({ "output": pr_checks(&req.repo, &req.num) }).to_string())
         }
         (tiny_http::Method::Post, "/gh") => {
             #[derive(serde::Deserialize, Clone)]
@@ -2269,16 +2422,13 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Ok(r) => r,
                 Err(e) => return (400, format!("{{\"error\":\"bad request: {e}\"}}")),
             };
-            let mut conn = match resolve_conn(&state, &req.connection_id, true) {
+            if matches!(req.mode.as_deref(), Some("pr" | "pr-push")) {
+                return (400, "{\"error\":\"This extension is older than Alter. Update the extension, then try again.\"}".into());
+            }
+            let conn = match agent_conn(&state, &req.connection_id, req.model.as_deref()) {
                 Ok(c) => c,
                 Err(e) => return e,
             };
-            if !conn.is_agent() {
-                return (400, "{\"error\":\"this action needs an agent connection (Claude Code or Codex) because it uses tools\"}".into());
-            }
-            if let Some(m) = req.model.as_deref().filter(|m| !m.is_empty() && conn.is_claude_code()) {
-                conn.model = m.to_string();
-            }
             let skill = skill_dir().map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
             let benches = repro_benches_block();
             let system = build_system(req.include_memory, req.system.as_deref()).replace("{skill}", &skill).replace("{benches}", &benches);
@@ -2407,20 +2557,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Ok(r) => r,
                 Err(e) => return (400, format!("{{\"error\":\"bad request: {e}\"}}")),
             };
-            use tauri::Emitter;
-            let _ = app.emit(
-                "alter://open-chat",
-                serde_json::json!({ "prompt": req.prompt, "title": req.title, "connectionId": req.connection_id, "model": req.model }),
-            );
-            if let Some(w) = app
-                .get_webview_window("main")
-                .or_else(|| app.webview_windows().into_values().next())
-            {
-                let _ = w.unminimize();
-                let _ = w.show();
-                let _ = w.set_focus();
-            }
-            (200, "{\"ok\":true}".into())
+            open_chat(app, &req.prompt, req.title.as_deref(), req.connection_id.as_deref(), req.model.as_deref())
         }
         (tiny_http::Method::Post, "/assistant") => {
             #[derive(serde::Deserialize)]
@@ -2435,11 +2572,7 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             if task.is_empty() {
                 return (400, "{\"error\":\"empty task\"}".into());
             }
-            crate::plugin_page::wait();
-            match launch_fr_assistant(task, &crate::plugin_page::exports()) {
-                Ok(_) => (200, "{\"ok\":true}".into()),
-                Err(e) => (500, serde_json::json!({ "error": e }).to_string()),
-            }
+            open_assistant(task)
         }
         _ => (404, "{\"error\":\"not found\"}".into()),
     }
@@ -2770,6 +2903,25 @@ fn output_label(out: &str, failed: bool) -> String {
     format!("{}{head}{}", if failed { "error: " } else { "" }, if more > 0 { format!(" (+{more} lines)") } else { String::new() })
 }
 
+fn codex_mode(mode: Option<&str>, push_to: Option<&str>) -> (&'static str, String, &'static str) {
+    let name = match mode {
+        Some("pr") => "pr",
+        Some("pr-push") => "pr-push",
+        Some("verify") => "verify",
+        Some("auto") => "auto",
+        Some("plugin") => "plugin",
+        _ => "agent",
+    };
+    let (rules, sandbox) = match name {
+        "pr" => (codex_rules(&pr_allowed_tools(), &pr_disallowed_tools(), false), "workspace-write"),
+        "pr-push" => (codex_push_rules(push_to), "read-only"),
+        "verify" => (codex_rules(&verify_allowed_tools(), "", false), "read-only"),
+        "plugin" => (codex_rules("", &agent_disallowed_tools(), true), "read-only"),
+        _ => (codex_rules(&agent_allowed_tools(name == "auto"), &agent_disallowed_tools(), true), "read-only"),
+    };
+    (name, rules, sandbox)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn spawn_codex_run(
     conn: BridgeConn,
@@ -2785,20 +2937,8 @@ fn spawn_codex_run(
     pasted: Pasted,
 ) {
     progress.lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.clone(), AgentProgress::default());
-    let mode_name = match mode.as_deref() {
-        Some("pr") => "pr",
-        Some("pr-push") => "pr-push",
-        Some("verify") => "verify",
-        Some("auto") => "auto",
-        _ => "agent",
-    };
-    let (rules, sandbox) = match mode_name {
-        "pr" => (codex_rules(&pr_allowed_tools(), &pr_disallowed_tools(), false), "workspace-write"),
-        "pr-push" => (codex_push_rules(push_to.as_deref()), "read-only"),
-        "verify" => (codex_rules(&verify_allowed_tools(), "", false), "read-only"),
-        _ => (codex_rules(&agent_allowed_tools(mode_name == "auto"), &agent_disallowed_tools(), true), "read-only"),
-    };
-    let home = match codex_home(mode_name, &rules, true) {
+    let (mode_name, rules, sandbox) = codex_mode(mode.as_deref(), push_to.as_deref());
+    let home = match codex_home(mode_name, &rules, mode_name != "plugin") {
         Ok(h) => h,
         Err(e) => return finish_progress(&progress, &run_id, None, Some(format!("can't prepare the Codex folder: {e}"))),
     };
@@ -2806,7 +2946,7 @@ fn spawn_codex_run(
         return finish_progress(&progress, &run_id, None, Some("Codex is not installed. Install it in Alter, Settings, Connections, Codex.".into()));
     };
     let resuming = resume.as_ref().filter(|s| !s.is_empty()).cloned();
-    let note = if mode_name == "auto" {
+    let note = if matches!(mode_name, "auto" | "plugin") {
         "\n\nYou cannot create or edit files in this run."
     } else if sandbox == "read-only" {
         "\n\nYou cannot create or edit files in this run. Pipe any script to the repro helper on stdin with `-` instead of writing a file."
@@ -2832,11 +2972,17 @@ fn spawn_codex_run(
     if mode_name != "pr-push" {
         cmd.arg("-c").arg("shell_environment_policy.set={GIT_CONFIG_COUNT=\"1\",GIT_CONFIG_KEY_0=\"url.blocked://alter-no-push/.pushInsteadOf\",GIT_CONFIG_VALUE_0=\"\"}");
     }
+    if mode_name == "plugin" {
+        cmd.arg("-c").arg("web_search=\"disabled\"");
+    }
     if !conn.model.is_empty() && conn.model != "codex" {
         cmd.arg("-m").arg(&conn.model);
     }
     cmd.arg("-");
     cmd.env("CODEX_HOME", &home);
+    if mode_name == "plugin" {
+        crate::plugin_page::hide(&mut cmd);
+    }
     if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
         cmd.current_dir(&dir);
     }

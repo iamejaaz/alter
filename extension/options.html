@@ -44,6 +44,7 @@
       .err { color: #f87171; }
       .hint { color: #a1a1aa; }
       .site { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 4px 0; font-size: 12px; }
+      #panels p { margin: 0 0 6px; font-size: 12px; }
       .site button { padding: 4px 10px; }
     </style>
   </head>
@@ -62,6 +63,10 @@
         <div class="status" id="status" role="status"></div>
         <label>Claude Code model <span class="hint">(when an action uses Claude Code)</span></label>
         <button type="button" id="claude-model" aria-label="Claude Code model" class="alter-choice-trigger" disabled>—</button>
+      </div>
+
+      <div class="card" id="panels" hidden>
+        <h2>Browser buttons</h2>
       </div>
 
       <div class="card">

@@ -105,6 +105,10 @@ fn is_git(word: &str) -> bool {
     word == "git" || word.ends_with("/git")
 }
 
+fn plain(part: &str) -> bool {
+    !matches!(part, "" | "." | "..") && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
 fn bad_option(sub: &str, arg: &str) -> bool {
     let name = arg.split('=').next().unwrap_or_default();
     let shortened = name.len() > 2 && name.starts_with("--") && name != "--text" && BAD_ARGS.iter().any(|b| b.starts_with(name));
@@ -181,12 +185,11 @@ fn push_ok(rest: &[String], target: &str) -> Result<(), String> {
     if src.is_empty() || dst.is_empty() || src.starts_with('+') || dst.contains(':') {
         return Err("a forced or deleting push".into());
     }
-    let part = |p: &str| !matches!(p, "" | "." | "..") && p.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
     let repo = dest
         .strip_prefix("https://github.com/")
         .map(|r| r.strip_suffix('/').unwrap_or(r))
         .and_then(|r| r.strip_suffix(".git").unwrap_or(r).split_once('/'))
-        .filter(|(owner, name)| part(owner) && part(name));
+        .filter(|(owner, name)| plain(owner) && plain(name));
     let fits = match (repo, target.split_once(':')) {
         (Some((owner, name)), Some((want, branch))) => {
             let (want_owner, want_name) = want.split_once('/').unwrap_or((want, ""));
@@ -201,11 +204,49 @@ fn push_ok(rest: &[String], target: &str) -> Result<(), String> {
     if fits { Ok(()) } else { Err("a push to any other place or branch".into()) }
 }
 
+fn github_only(args: &[String]) -> Result<(), String> {
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let repo = match arg.strip_prefix("--") {
+            Some(long) => long.strip_prefix("repo").filter(|rest| rest.is_empty() || rest.starts_with('=')),
+            None => arg.strip_prefix('-').and_then(|short| short.split_once('R')).map(|(_, rest)| rest),
+        };
+        let github = match repo {
+            Some(rest) => {
+                let name = if rest.is_empty() { args.next().map_or("", String::as_str) } else { rest.trim_start_matches('=') };
+                let name = name.strip_prefix("https://").unwrap_or(name);
+                name.strip_prefix("github.com/").unwrap_or(name).split_once('/').is_some_and(|(owner, repo)| plain(owner) && plain(repo))
+            }
+            None => arg.matches("://").count() == usize::from(arg.starts_with("https://github.com/")),
+        };
+        if !github {
+            return Err("gh for a place other than a repository on github.com".into());
+        }
+    }
+    Ok(())
+}
+
+fn check_plugin(command: &str) -> Result<(), String> {
+    let program = |word: &String| word.rsplit('/').next().unwrap_or_default().to_ascii_lowercase();
+    for words in segments(command)? {
+        let first = program(&words[0]);
+        if first == "gh" {
+            github_only(&words[1..])?;
+        } else if WRAPPERS.contains(&first.as_str()) || words[0].contains('=') || words.iter().any(|w| w.starts_with("GH_") || matches!(program(w).as_str(), "git" | "gh")) {
+            return Err(if first == "git" { "git".into() } else { "a command that starts or changes another one".into() });
+        }
+    }
+    Ok(())
+}
+
 pub fn check(command: &str) -> Result<(), String> {
     check_as(command, "")
 }
 
 pub fn check_as(command: &str, mode: &str) -> Result<(), String> {
+    if mode == "plugin" {
+        return check_plugin(command);
+    }
     if !command.split(|c: char| !(c.is_alphanumeric() || c == '/' || c == '_' || c == '-' || c == '.')).any(is_git) {
         return Ok(());
     }
@@ -241,6 +282,7 @@ pub fn run() {
     if let Err(what) = verdict {
         let reason = match mode.as_str() {
             "" => format!("This run is read only. It does not allow {what}. Use plain git read commands such as git -C <folder> show, log, diff, blame or grep."),
+            "plugin" => format!("This run only reads. It does not allow {what}. Read GitHub with gh pr view, gh pr diff or gh issue view and -R owner/repo, and files with Read, Grep and Glob."),
             m if m.starts_with("push") => {
                 let (repo, branch) = m.strip_prefix("push=").and_then(|to| to.split_once(':')).filter(|(_, branch)| !branch.is_empty()).unwrap_or(("<owner>/<repo>", "<branch>"));
                 format!("This step only pushes the prepared commit to its own branch on GitHub. It does not allow {what}. Use git push https://github.com/{repo}.git HEAD:{branch} with no other option.")
@@ -293,6 +335,51 @@ mod tests {
             ("git commit -m x", "push"),
         ] {
             assert!(check_as(bad, mode).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_plugin_panel_reads_github_and_nothing_else() {
+        for ok in [
+            "gh pr view 7 -R o/r.js --json title,body --jq '.title'",
+            "gh pr diff 7 --repo=o/r | head -200",
+            "gh pr view https://github.com/o/r/pull/7 --comments",
+            "gh issue view 5 -cR https://github.com/o/r; gh pr checks 7 -R=github.com/o/r 2>/dev/null",
+            "gh pr list -R cli/gh --search 'is:open label:bug'",
+            "ls docs && cat docs/README.md | head -20",
+        ] {
+            assert_eq!(check_as(ok, "plugin"), Ok(()), "{ok}");
+        }
+        for bad in [
+            "gh issue view https://example.com/o/r/issues/1",
+            "gh issue view HTTPS://example.com/o/r/issues/1",
+            "gh issue view 'ht'tps:\\//example.com/o/r/issues/1",
+            "gh issue view https://github.com@example.com/o/r/issues/1",
+            "gh issue view https://github.com.example.com/o/r/issues/1",
+            "gh issue view 1 -R example.com/o/r",
+            "gh issue view 1 -Rexample.com/o/r",
+            "gh issue view 1 -R=example.com/o/r",
+            "gh issue view 1 -cR example.com/o/r",
+            "gh issue view 1 -R o/r -R example.com/o/r",
+            "gh issue view 1 --repo example.com/o/r",
+            "gh issue view 1 --repo=https://example.com/o/r",
+            "gh issue view 1 -R git@example.com:o/r",
+            "gh issue view 1 -R",
+            "GH_HOST=example.com gh issue view 1 -R o/r",
+            "export GH_REPO=example.com/o/r; gh issue view 1",
+            "env GH_HOST=example.com gh issue view 1",
+            "timeout 9 gh issue view 1 -R example.com/o/r",
+            "echo 1 | xargs gh issue view -R example.com/o/r",
+            "/opt/homebrew/bin/gh issue view 1 -R example.com/o/r",
+            "gh issue view 1 -R $HOST/o/r",
+            "git log",
+            "git -C notes/history show",
+            "cd notes/history && git show",
+            "/usr/bin/git -C notes/history show",
+            "Git -C notes/history show",
+            "g\\it -C notes/history show",
+        ] {
+            assert!(check_as(bad, "plugin").is_err(), "{bad}");
         }
     }
 

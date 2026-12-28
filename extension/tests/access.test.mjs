@@ -11,7 +11,7 @@ const chrome = {
   alarms: { onAlarm: event },
   contextMenus: { onClicked: event },
   notifications: { onClicked: event },
-  storage: { onChanged: event, local: { get: async () => ({ helpdeskSite: "https://tickets.example.org" }) } },
+  storage: { onChanged: event, local: { get: async () => ({ helpdeskSite: "https://tickets.example.org", panels: { panels: [{ sites: ["https://example.org"] }] } }) } },
 };
 const context = vm.createContext({ URL, chrome, importScripts() {} });
 for (const file of ["shared.js", "background.js"]) {
@@ -26,7 +26,7 @@ test("ordinary pages can only request text completion", async () => {
   for (const fields of [{ agent: true }, { includeMemory: true }, { model: "override" }]) {
     assert.equal(await allowed(url, "run", fields), false);
   }
-  for (const type of ["diff", "agent-start", "fr-write", "gh", "update", "runs", "ticket-context"]) {
+  for (const type of ["diff", "agent-start", "fr-write", "gh", "update", "runs", "ticket-context", "panels", "panel-run", "agent-poll", "feedback", "cli-update"]) {
     assert.equal(await allowed(url, type), false);
   }
 });
@@ -43,6 +43,16 @@ test("review, helpdesk and extension pages have distinct privileges", async () =
   assert.equal(await allowed("https://github.com", "gh", {}, { id: "other" }), false);
   assert.equal(await allowed("https://github.com", "gh", {}, { frameId: 7 }), false);
   assert.equal(await allowed("https://github.com", "gh", {}, { origin: "null" }), false);
+});
+
+test("panel pages can run panels and no older action", async () => {
+  const pages = ["https://github.com/a/b/pull/1", "https://support.frappe.io/helpdesk/tickets/12", "https://tickets.example.org/helpdesk/tickets/12"];
+  for (const url of pages) {
+    for (const type of ["panels", "panel-run", "agent-poll", "cancel", "open-options", "cli-update", "feedback", "feedback-remove"]) assert.equal(await allowed(url, type), true, url + type);
+    for (const type of ["agent-start", "support-start", "support-prompt", "open-chat", "assistant", "repro-info", "gh-checks", "connections", "runs"]) assert.equal(await allowed(url, type), false, url + type);
+  }
+  assert.equal(await allowed(pages[0], "ticket-context"), false);
+  assert.equal(await allowed(pages[1], "gh"), false);
 });
 
 test("panel actions ignore synthetic input", () => {

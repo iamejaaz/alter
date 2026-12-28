@@ -8,7 +8,7 @@ Ordinary web pages have the grammar action. GitHub and the configured helpdesk h
 
 On Unix, Alter creates the token, pasted screenshots and Terminal handoff scripts with owner-only permissions. Existing token permissions are repaired on startup. Pasted screenshots are deleted when their run finishes with an answer. Those from a stopped or failed run stay so a follow-up can still read them. Once they are an hour old, they are deleted at the next pasted screenshot or when Alter next starts. The Terminal script removes itself before it exports the repro environment. Alter removes a failed handoff or a script that has not started after one minute.
 
-Run `node --test extension/tests/access.test.mjs` and `cargo test --offline --manifest-path src-tauri/Cargo.toml --lib bridge_file_tests` for the offline access and file checks.
+Run `node --test extension/tests/access.test.mjs extension/tests/panel.test.mjs` and `cargo test --offline --manifest-path src-tauri/Cargo.toml --lib bridge_file_tests` for the offline access, panel and file checks.
 
 - **Token:** minted on first start and stored in `bridge.token` in the app data folder (`~/Library/Application Support/com.ejaaz.alter/`). Settings, Browser extension shows it with a Copy button, the pairing steps and whether the extension is connected. If the extension is not connected, **Settings → General → Your browser → Set up the extension** opens the same page. Turning **Your browser** off stops Alter from sending any command to your browser tabs until you turn it on again.
 - **Port:** fixed at 8765. If another process holds it the bridge does not start and the app log shows `bridge: failed to bind 127.0.0.1:8765`.
@@ -21,16 +21,16 @@ Run `node --test extension/tests/access.test.mjs` and `cargo test --offline --ma
 | --- | --- |
 | `GET /connections` | The connections the extension may pick, with an `isClaudeCode` flag |
 | `GET /runs`, `POST /dismiss`, `POST /cancel` | The run list shown in the popup and the app sidebar, remove one or all, stop one |
-| `POST /support` | Start a ticket run: `{ticket, verb, connectionId, ...}`. The bridge renders the skill's prompts and attaches the ticket context |
+| `GET /panels` | The browser panels of the installed plugins, the official plugins that are missing or too old, and what was left out of a panel and why |
+| `POST /panel-run` | Run one action of a panel: `{key, action, ref, url, connectionId, ...}`. The app fills the plugin's prompt, picks the tools and refuses a run when the page changed. The extension worker sets `url` from the tab |
 | `POST /ticket-context` | The gathered ticket bundle |
-| `POST /agent-start`, `POST /agent-poll` | Start a PR review or other agent run and poll its steps and text |
+| `POST /agent-poll` | The steps and the text of a run |
 | `POST /pr-reviewed` | Whether you already reviewed a PR, its newest commit and who opened it |
-| `POST /gh`, `POST /gh-checks` | Post a review as you, read CI checks |
+| `POST /gh` | Post a review as you |
 | `GET /review-requests` | PRs waiting for your review |
 | `POST /fr-write` | A site write the agent proposed, run only after you approve it in the panel |
-| `POST /open-chat`, `POST /assistant` | Hand off into an Alter chat or into `fr assistant` in Terminal |
 | `POST /update` | `git pull --ff-only` in Alter's repo, returns the new commits and which parts changed |
-| `GET /repro-info` | Which repro benches are configured |
+| `POST /support`, `POST /agent-start`, `POST /open-chat`, `POST /assistant`, `POST /gh-checks`, `GET /repro-info` | Used only by an extension that was not updated yet |
 
 ## Install the extension
 
@@ -52,22 +52,30 @@ After pulling new extension code: reload it on the extensions page, then refresh
 | Claude Code model | `claudeModel` | Opus, Sonnet or Haiku for the Claude Code actions |
 | Helpdesk site | `helpdeskSite` | Your own helpdesk origin. `support.frappe.io` is built in. A custom origin registers the support panel on it after you grant the site permission |
 | Grammar everywhere | `grammarEverywhere` | Show the grammar pill on every editable field, not only GitHub and helpdesk |
-| Auto review | `autoReview` | Every minute, review PRs where you were requested as reviewer. When a review is ready you get a notification, and you post it from the PR page. A PR page that is already open shows the automatic review as it runs, and **Review with Alter** opens a review that is running or waiting instead of starting a second one |
+| Auto review | `autoReview` | Every minute, review PRs where you were requested as reviewer. It needs the Frappe plugin. When a review is ready you get a notification, and you post it from the PR page. A PR page that is already open shows the automatic review as it runs, and **Review with Alter** opens a review that is running or waiting instead of starting a second one |
+| Browser buttons | `panels` | Shown only when something needs your attention: a plugin to install or update to get the buttons back, or a part of a panel that was left out and why. The last list from the app is kept, so the buttons stay while Alter is closed |
 | Your browser | `tabOrigins` | Sites that Claude and Codex chats may open and use in your own browser. A site is added when you share a tab (**Let Alter use this tab**) or click **Allow this site** in the window that opens the first time a chat asks for it. Only http and https pages can be used. When a tab moves to a site that is not on the list, the chat gets no page content until you allow it. **Remove** takes a site off the list |
 
 ## Panels
 
-GitHub pull requests get **Review with Alter**. Helpdesk tickets get **Summarize** and **Diagnose**. Both open a panel that:
+The buttons come from plugins. The Frappe plugin adds **Review with Alter** to GitHub pull requests. The Frappe Support plugin adds **Fix with Alter** to GitHub issues, and **Summarize** and **Diagnose** to helpdesk tickets. Install or update them in Alter, Settings, Plugins. A button shows within a minute after its plugin is installed and goes away within a minute after it is removed.
+
+Another plugin can add its own buttons on GitHub with a `panel.json` in its skill folder. Its runs can read files and pull requests, and cannot change anything. When two panels fit one page, both get buttons and one panel is open at a time.
+
+Every button opens a panel that:
 
 - streams the agent's steps, folded away once the run finishes, with a toggle to open them
 - can be dragged by its header and resized from any edge or corner, the size and position are remembered per site, double click the header to reset
 - keeps its run going when you open another PR or ticket, and comes back to it when you return
-- takes follow up questions while a run is going: the message queues, **Send now** interrupts the run and continues it after answering
-- shows **Copy** (on a ticket it copies the newest answer), **Report a mistake** (thumbs down), minimise and close in the header. A mistake you report is saved in `feedback/pr.json` or `feedback/support.json` in the app data folder, and the last 20 go into every later PR review or ticket diagnosis as corrections to learn the general lesson from. **Undo** right after saving removes it, and you can edit the file by hand. If an edit leaves it unreadable, Alter says so and saves nothing until you fix it
+- takes follow up questions while a run is going: the message queues, **Send now** interrupts the run and continues it after answering. Enter sends and Shift+Enter starts a new line. The Frappe panels also take pasted screenshots, 6 at most
+- offers **Retry** after an error, and **Update Claude Code** or another Claude model when that is the reason. Actions that always run on Sonnet offer only **Retry**
+- shows **Copy** (the comments while you preview them, else the review, else the newest answer), **Report a mistake** (thumbs down), minimise and close in the header. A mistake you report is saved in `feedback/pr.json` or `feedback/support.json` in the app data folder, and the last 20 go into every later PR review or ticket diagnosis as corrections to learn the general lesson from. **Undo** right after saving removes it, and you can edit the file by hand. If an edit leaves it unreadable, Alter says so and saves nothing until you fix it
 
-PR panel extras: **Copy**, **Preview comments** and **Post review** (the preview is the confirmation: one click on Comment, Request changes or Approve posts what the cards show, and the note under the buttons names the PR; what you edit or drop stays that way after **Back**, until a new review; after a good post the button says Posted and the same text cannot be sent twice, also after you close the panel or reload the page), **Fix this PR** (hidden when the verdict is READY) and **Push to PR**, **Verify on bench** (always shown; with no repro bench set it says where to set one), **Continue in Alter** (opens an Alter chat carrying the review and the follow-ups; when Alter is set to Auto, this first turn runs in Ask first mode, so edits and commands wait for your approval, also when you retry it). A follow-up that asks to verify, reproduce, or run something on the bench or console runs on the repro bench with the Verify on bench permissions.
+PR panel extras: **Preview comments** and posting (the preview is the confirmation: one click on Comment, Request changes or Approve posts what the cards show, and the note under the buttons names the PR; what you edit or drop stays that way after **Back**, until a new review; after a good post the button says Posted and the same text cannot be sent twice, also after you close the panel or reload the page), **Fix this PR** (hidden when the verdict is READY) and **Push to PR** (both need the Frappe Support plugin too), **Verify on bench** (with no repro bench set it says where to set one), **Continue in Alter** (opens an Alter chat carrying the review and the follow-ups; when Alter is set to Auto, this first turn runs in Ask first mode, so edits and commands wait for your approval, also when you retry it). A follow-up that asks to verify, reproduce, or run something on the bench or console runs on the repro bench with the Verify on bench permissions.
 
 Ticket panel extras: the last answers of **Summarize** and **Diagnose** on a ticket, with the follow ups, stay in the browser for 3 days (20 newest). The buttons open them with **Run again**. **Diagnose** gives a first take, then checks it on the bench. Reloading the page during either step keeps both answers and carries on. If the first take finished while the page was closed, the panel says it is not checked yet and offers **Confirm on bench**. **Continue in** Alter chat, fr assistant, or Prepare fix. **Push & open PR** shows only when the newest **Prepare fix** finished, also after you reload the page or come back to the ticket, and asks before it pushes. **Approve & run** cards for any site write the agent proposes.
+
+Issue panel extras: **Fix with Alter** prepares a fix on a local branch. **Push & open PR** then shows until a pull request is open, and asks before it pushes.
 
 What the agents behind these panels are allowed to do is in [agents.md](agents.md).
 

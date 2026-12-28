@@ -5,6 +5,7 @@
 importScripts("shared.js");
 
 const BRIDGE = "http://127.0.0.1:8765";
+const TOO_OLD = "Alter is older than this extension. Update Alter.";
 
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 async function sign(token, parts) {
@@ -35,7 +36,7 @@ async function bridge(path, opts = {}) {
   try {
     body = JSON.parse(text);
   } catch {}
-  if (res.status === 404 && body.error === "not found") body.error = "Alter is older than this extension. Update Alter.";
+  if (res.status === 404 && body.error === "not found") body.error = TOO_OLD;
   return { ok: res.ok, status: res.status, body };
 }
 
@@ -203,11 +204,9 @@ async function permitted(msg, sender) {
   const { origin, protocol } = new URL(sender.url);
   if (!["https:", "http:"].includes(protocol) || (sender.origin && sender.origin !== origin)) return false;
   if (msg.type === "run") return !msg.agent && !msg.includeMemory && !msg.model && !msg.runId;
-  const common = ["agent-start", "agent-poll", "cancel", "support-start", "open-chat", "feedback", "feedback-remove"];
-  if (origin === "https://github.com") {
-    return common.includes(msg.type) || ["gh", "gh-checks", "pr-reviewed", "open-options", "cli-update", "repro-info"].includes(msg.type);
-  }
-  if (!common.includes(msg.type) && !["ticket-context", "support-prompt", "assistant", "fr-write"].includes(msg.type)) return false;
+  const common = ["panels", "panel-run", "agent-poll", "cancel", "open-options", "cli-update", "feedback", "feedback-remove"];
+  if (origin === "https://github.com") return common.includes(msg.type) || ["gh", "pr-reviewed"].includes(msg.type);
+  if (!common.includes(msg.type) && !["ticket-context", "fr-write"].includes(msg.type)) return false;
   if (origin === "https://support.frappe.io") return true;
   const { helpdeskSite } = await chrome.storage.local.get("helpdeskSite");
   return protocol === "https:" && origin === helpdeskSite;
@@ -233,18 +232,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           await shareTab(tab.id);
           sendResponse({ ok: true });
         }
-      } else if (msg.type === "support-start" || msg.type === "support-prompt") {
-        const r = await bridge("/support", {
+      } else if (msg.type === "panels") {
+        const { list, error } = await loadPanels();
+        const { origin } = new URL(sender.url);
+        const { helpdeskSite } = await chrome.storage.local.get("helpdeskSite");
+        const here = (p) => p.sites.includes(origin) || (p.helpdesk && origin === helpdeskSite);
+        sendResponse(list ? { ok: true, data: list.panels.filter(here) } : { ok: false, error, old: error === TOO_OLD });
+      } else if (msg.type === "panel-run") {
+        const { key, action, ref, connectionId, model, runId, start, answer, turns, question, interrupted, images, resume, author, prLink } = msg;
+        const r = await bridge("/panel-run", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ticket: msg.ticket, verb: msg.verb, connectionId: msg.connectionId, site: msg.site, voice: msg.voice,
-            transcript: msg.transcript, question: msg.question, resume: msg.resume, images: msg.images, issue: msg.issue, model: msg.model, runId: msg.runId, includeMemory: msg.includeMemory,
-            renderOnly: msg.type === "support-prompt",
-            url: (sender.tab && sender.tab.url) || "",
-          }),
+          body: JSON.stringify({ key, action, ref, connectionId, model, runId, start, answer, turns, question, interrupted, images, resume, author, prLink, url: (sender.tab && sender.tab.url) || "" }),
         });
-        sendResponse(r.ok ? { ok: true, runId: r.body.runId, prompt: r.body.prompt, system: r.body.system } : { ok: false, error: r.body.error || hint(r) });
+        sendResponse(r.ok ? { ok: true, runId: r.body.runId } : { ok: false, error: r.body.error || hint(r) });
       } else if (msg.type === "ticket-context") {
         const r = await bridge("/ticket-context", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticket: msg.ticket }) });
         sendResponse(r.ok ? { ok: true, data: r.body } : { ok: false, error: r.body && r.body.error ? r.body.error : hint(r) });
@@ -254,20 +255,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "open-options") {
         chrome.runtime.openOptionsPage();
         sendResponse({ ok: true });
-      } else if (msg.type === "repro-info") {
-        const r = await bridge("/repro-info");
-        sendResponse(r.ok ? { ok: true, data: r.body } : { ok: false, error: hint(r) });
       } else if (msg.type === "connections") {
         const r = await bridge("/connections");
         if (r.ok) await repairModels(r.body);
         sendResponse(r.ok ? { ok: true, data: r.body } : { ok: false, error: hint(r) });
-      } else if (msg.type === "gh-checks") {
-        const r = await bridge("/gh-checks", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ repo: msg.repo, num: msg.num }),
-        });
-        sendResponse(r.ok ? { ok: true, text: r.body.output || "" } : { ok: false, error: hint(r) });
       } else if (msg.type === "gh") {
         const r = await bridge("/gh", {
           method: "POST",
@@ -290,25 +281,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           }),
         });
         sendResponse(r.ok ? { ok: true, data: r.body } : { ok: false, error: r.body.error || hint(r) });
-      } else if (msg.type === "agent-start") {
-        const r = await bridge("/agent-start", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            connectionId: msg.connectionId,
-            system: msg.system,
-            prompt: msg.prompt,
-            includeMemory: msg.includeMemory,
-            model: msg.model,
-            runId: msg.runId,
-            mode: msg.mode,
-            resume: msg.resume,
-            label: msg.runLabel || "",
-            url: (sender.tab && sender.tab.url) || "",
-            kind: msg.kind || "",
-          }),
-        });
-        sendResponse(r.ok ? { ok: true, runId: r.body.runId } : { ok: false, error: r.body.error || hint(r) });
       } else if (msg.type === "agent-poll") {
         const r = await bridge("/agent-poll", {
           method: "POST",
@@ -316,20 +288,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           body: JSON.stringify({ runId: msg.runId }),
         });
         sendResponse(r.ok ? { ok: true, data: r.body } : { ok: false, error: hint(r) });
-      } else if (msg.type === "open-chat") {
-        const r = await bridge("/open-chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: msg.prompt, title: msg.title, connectionId: msg.connectionId, model: msg.model }),
-        });
-        sendResponse(r.ok ? { ok: true } : { ok: false, error: r.body.error || hint(r) });
-      } else if (msg.type === "assistant") {
-        const r = await bridge("/assistant", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ task: msg.task }),
-        });
-        sendResponse(r.ok ? { ok: true } : { ok: false, error: r.body.error || hint(r) });
       } else if (msg.type === "runs") {
         const r = await bridge("/runs");
         sendResponse(r.ok && Array.isArray(r.body) ? { ok: true, data: r.body } : { ok: false, error: hint(r) });
@@ -385,6 +343,13 @@ function hint(r) {
   return (r.body && r.body.error) || "Bridge error " + r.status;
 }
 
+async function loadPanels() {
+  const r = await bridge("/panels").catch(() => null);
+  if (r && r.ok && Array.isArray(r.body.panels)) await chrome.storage.local.set({ panels: r.body });
+  const { panels } = await chrome.storage.local.get("panels");
+  return { list: panels, error: r ? hint(r) : "Can't reach Alter. Is the app running?" };
+}
+
 async function repairModels(conns) {
   const { models } = await chrome.storage.local.get("models");
   if (!models || !Array.isArray(conns) || !conns.length) return;
@@ -416,7 +381,7 @@ async function registerHelpdesk() {
   const granted = await chrome.permissions.contains({ origins: [origin + "/*"] });
   if (!granted) return;
   await chrome.scripting.registerContentScripts([
-    { id, matches: [origin + "/*"], js: ["shared.js", "support.js"], css: ["support.css"], runAt: "document_idle" },
+    { id, matches: [origin + "/*"], js: ["shared.js", "choice.js", "review.js", "ticket.js", "panel.js"], css: ["choice.css", "panel.css"], runAt: "document_idle" },
   ]);
 }
 chrome.runtime.onInstalled.addListener(() => void registerHelpdesk());
@@ -470,7 +435,9 @@ chrome.notifications.onClicked.addListener(async (id) => {
 
 async function autoReviewTick() {
   const { models, claudeModel, autoReviewSince } = await chrome.storage.local.get(["models", "claudeModel", "autoReviewSince"]);
-  const connectionId = models && models.prReview;
+  const { list } = await loadPanels();
+  const panel = list && list.panels.find((p) => p.auto && p.sites.includes("https://github.com"));
+  const connectionId = panel && models && models[panel.connection];
   if (!connectionId) return;
   const r = await bridge("/review-requests");
   if (!r.ok || !Array.isArray(r.body)) return;
@@ -495,15 +462,14 @@ async function autoReviewTick() {
       continue;
     }
     const runId = crypto.randomUUID();
-    const prompt = `Review ${key} with the frappe-pr-review skill.\n\nRead the PR author's GitHub handle from \`gh pr view\` and address them by it.\n\n`;
-    const s = await bridge("/agent-start", {
+    const s = await bridge("/panel-run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ connectionId, system: ALTER.REVIEW_SYSTEM, prompt, includeMemory: true, model: claudeModel || undefined, runId, label: `Auto review ${key}`, url: pr.url, kind: "review", mode: "auto" }),
+      body: JSON.stringify({ key: panel.key, action: panel.auto, ref: key, url: pr.url, connectionId, model: claudeModel || undefined, runId }),
     });
     if (!s.ok) continue;
     await patchStore("pr_active_runs", (s) => {
-      s[key] = { key, runId, connectionId, model: claudeModel || undefined, label: "review", head: chk.body.head || "", auto: true };
+      s[key] = { panel: panel.key, action: panel.start[0], start: panel.start[0], runId, connectionId, model: claudeModel || undefined, head: chk.body.head || "", auto: true };
     });
     await patchStore(AUTO_STORE, (s) => {
       s[key] = { runId, url: pr.url, title: pr.title, ts: Date.now(), updated: Date.parse(pr.updated), lastRequest: chk.body.lastRequest, head: chk.body.head || "", notified: false };

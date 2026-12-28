@@ -19,7 +19,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: node --test scripts/*.test.mjs extension/tests/access.test.mjs
+      - run: node --test scripts/*.test.mjs extension/tests/access.test.mjs extension/tests/panel.test.mjs
       - run: npm run build
       - run: node scripts/start-size.mjs
 

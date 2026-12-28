@@ -53,11 +53,13 @@
       "js": [
         "shared.js",
         "choice.js",
-        "content.js"
+        "review.js",
+        "ticket.js",
+        "panel.js"
       ],
       "css": [
         "choice.css",
-        "content.css"
+        "panel.css"
       ],
       "run_at": "document_idle"
     },
@@ -81,10 +83,14 @@
       ],
       "js": [
         "shared.js",
-        "support.js"
+        "choice.js",
+        "review.js",
+        "ticket.js",
+        "panel.js"
       ],
       "css": [
-        "support.css"
+        "choice.css",
+        "panel.css"
       ],
       "run_at": "document_idle"
     }

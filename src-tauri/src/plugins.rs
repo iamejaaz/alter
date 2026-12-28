@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-const OWNER: &str = ".alter-plugin";
+pub(crate) const OWNER: &str = ".alter-plugin";
 const ONCE_BUNDLED: [&str; 3] = ["frappe-debugging", "frappe-support-diagnosis", "frappe-pr-review"];
 
 #[derive(serde::Serialize, Default)]
@@ -41,11 +41,19 @@ pub fn trusted(skill: &str) -> bool {
     skills_home().is_ok_and(|home| trusted_in(&root(), &home, skill))
 }
 
+fn panel_trusted_in(root: &Path, home: &Path, skill: &str) -> bool {
+    trusted_in(root, home, skill) && (ONCE_BUNDLED.contains(&skill) || home.join(skill).join(OWNER).is_file())
+}
+
+pub fn panel_trusted(skill: &str) -> bool {
+    skills_home().is_ok_and(|home| panel_trusted_in(&root(), &home, skill))
+}
+
 fn root() -> PathBuf {
     crate::bridge::alter_skills_dir().with_file_name("plugins")
 }
 
-fn skills_home() -> Result<PathBuf, String> {
+pub(crate) fn skills_home() -> Result<PathBuf, String> {
     std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".claude/skills")).ok_or_else(|| "No home folder.".into())
 }
 
@@ -379,10 +387,11 @@ mod tests {
         assert_eq!(std::fs::read_to_string(home.join("two/SKILL.md")).unwrap(), "mine");
         assert!(!home.join("notes").exists());
         assert!(!trusted_in(&root, &home, "one") && trusted_in(&root, &home, "two"));
+        assert!(!panel_trusted_in(&root, &home, "one") && !panel_trusted_in(&root, &home, "two") && panel_trusted_in(&root, &home, ONCE_BUNDLED[2]));
         std::fs::write(root.join("example-plugin/.alter-source"), OFFICIAL[0]).unwrap();
         assert!(!trusted_in(&root, &home, "one"));
         std::fs::write(source_file(&root, "example-plugin"), format!("{}.git", OFFICIAL[0])).unwrap();
-        assert!(trusted_in(&root, &home, "one"));
+        assert!(trusted_in(&root, &home, "one") && panel_trusted_in(&root, &home, "one"));
 
         assert!(install(&root, &home, repo.to_str().unwrap()).is_err());
         std::fs::write(source_file(&root, "example-plugin"), repo.to_str().unwrap()).unwrap();

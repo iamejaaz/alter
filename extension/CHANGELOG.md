@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The buttons on pull requests, issues and tickets now come from the Frappe plugins.** Install Frappe and Frappe Support in Settings, Plugins, or update them if you have them. Other plugins can add their own buttons on GitHub.
+- **One panel everywhere**: the question box takes several lines and pasted screenshots on pull requests and issues too, and tickets get Retry and the model choice after an error.
 - **Stop cancels every run in flight**, not just the newest. Sending a second follow-up before the first finished used to leave the first one running with nothing able to reach it.
 - **No dashes in generated text** — grammar fixes and drafted replies never introduce an em dash, en dash or spaced hyphen, which is the clearest tell of machine-written text.
 - **Grammar fix shows a “Fixing…” badge** over the selection while it runs, so a slow model no longer looks like a dead click.
