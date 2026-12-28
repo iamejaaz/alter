@@ -640,6 +640,22 @@ textarea.composer-text {
   }
 }
 
+@container not (max-width: 440px) {
+  .composer-narrow {
+    display: none;
+  }
+}
+
+@container (max-width: 22rem) {
+  .composer-name,
+  .chevron:not([role="group"] *) {
+    display: none;
+  }
+  button:has(> .chevron):not([role="group"] *) {
+    padding-right: 0.5rem;
+  }
+}
+
 .chat-flow {
   max-width: var(--chat-width);
   padding: var(--space-5);
@@ -723,6 +739,15 @@ textarea.composer-text {
 .prose-alter li + li,
 .prose-alter li > :is(ol, ul) {
   margin-block-start: 0.5rem;
+}
+
+.prose-alter ul > li:has(> [role="img"], > p:first-child > [role="img"]) {
+  list-style: none;
+}
+
+.prose-alter li [role="img"] {
+  font-size: 1.25em;
+  line-height: 1;
 }
 
 .prose-alter :is(li, blockquote) > p + p {

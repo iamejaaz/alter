@@ -81,7 +81,7 @@ import { loadDraftFiles, pastedText, saveDraftFiles } from "./lib/draftFiles";
 import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
-import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconExternal, IconEye, IconFolder, IconFolderOpen, IconSettings, IconGlobe, IconWork, IconPaperclip, IconPencil, IconPlus, IconReload, IconFork } from "./components/Icons";
+import { Chevron, IconArrowUp, IconChevronRight, IconClock, IconClose, IconExternal, IconEye, IconFolder, IconFolderOpen, IconSettings, IconGlobe, IconWork, IconPaperclip, IconPencil, IconPlus, IconReload, IconFork } from "./components/Icons";
 
 const compactAction = "grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
 
@@ -118,7 +118,7 @@ const assistantMessage = (content: string, createdAt = Date.now()): Message => (
 const unreadBridgeNotice = "A bridge message is still unread.";
 
 
-type RenderItem = { kind: "tools"; steps: Step[]; key: string; live: boolean; start?: number; end?: number } | { kind: "msg"; m: Message; i: number } | { kind: "stopped"; key: string; index: number; partial?: boolean; begun?: boolean };
+type RenderItem = { kind: "tools"; steps: Step[]; key: string; live: boolean; start?: number; end?: number } | { kind: "msg"; m: Message; i: number } | { kind: "stopped"; key: string; index: number; partial?: boolean; begun?: boolean } | { kind: "failed"; key: string; index: number };
 
 const savedUsage = (name: string): UsageReading | undefined => {
   try {
@@ -217,10 +217,16 @@ export function groupMessages(messages: Message[], streaming = false): RenderIte
     worked = false;
   };
   let asked = -1;
+  let askedEnd = 0;
+  const closeFailed = () => {
+    if (messages[asked]?.failed && askedEnd && items.length > askedEnd) items.push({ kind: "failed", key: `f${asked}`, index: asked });
+    askedEnd = 0;
+  };
   const markStopped = (m: Message, i: number) => {
     if (m.stopped && asked >= 0) items.push({ kind: "stopped", key: `p${i}`, index: asked, partial: true });
   };
   messages.forEach((m, i) => {
+    if (m.role === "user" && !m.peer) closeFailed();
     if (m.role === "user" && !m.peer && !m.hidden) asked = i;
     if (m.role === "user" && !m.peer) {
       if (!m.followUpId || waiting === null) closeTurn();
@@ -269,9 +275,11 @@ export function groupMessages(messages: Message[], streaming = false): RenderIte
       return;
     }
     items.push({ kind: "msg", m, i });
+    if (i === asked) askedEnd = items.length;
     markStopped(m, i);
   });
   if (!streaming) { finishTurn(); closeTurn(); }
+  closeFailed();
   if (streaming && activity) activity.live = true;
   return items;
 }
@@ -982,16 +990,25 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const historyStart = filling ? firstStart : Math.min(latestStart, historyPage?.chat === draftKey
     ? historyPage.start : scrollPositions.current.get(draftKey)?.start ?? latestStart);
   const earlierRef = useRef<HTMLButtonElement>(null);
-  const loadEarlier = (start: number) => {
+  const loadEarlier = (start: number, anchor: Element | null | undefined = earlierRef.current?.nextElementSibling) => {
     const el = scrollRef.current;
     if (!el || historyStart === start) return;
-    const anchor = earlierRef.current?.nextElementSibling;
     const top = anchor?.getBoundingClientRect().top;
     atBottomRef.current = el.scrollHeight - el.clientHeight - el.scrollTop < 50;
     flushSync(() => setHistoryPage({ chat: draftKey, start }));
     if (anchor?.isConnected && top !== undefined && !atBottomRef.current) {
       el.scrollTop += anchor.getBoundingClientRect().top - top;
     }
+  };
+  const closeFind = () => {
+    findSeed.current = "";
+    const el = scrollRef.current;
+    const top = el?.getBoundingClientRect().top ?? 0;
+    const reading = Array.from(el?.querySelectorAll<HTMLElement>("[data-chat-message]") ?? []).find(m => m.getBoundingClientRect().bottom > top);
+    const at = renderItems.findIndex(item => item.kind === "msg" && String(item.i) === reading?.dataset.index);
+    loadEarlier(Math.max(historyStart, at - historyPageSize), reading);
+    setFinding(false);
+    composerRef.current?.focus({ preventScroll: true });
   };
   const jumpPrompt = (step: 1 | -1) => {
     const el = scrollRef.current;
@@ -1160,27 +1177,28 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }).catch(() => {});
   }, [conversations]);
   useEffect(() => {
-    if (!recovering.length) return;
     let disposed = false;
     void listLocalRuns().catch(() => null).then(runs => {
       if (disposed) return;
+      const reconnected = new Set<string>();
       for (const id of recovering) {
         const c = convsRef.current.find(chat => chat.id === id);
         if (!c || abortsRef.current[id]) continue;
         const saved = c.activeRun;
         const run = runs?.find(r => r.convId === id);
         const selected = settingsFor(id);
-        const woke = saved && c.messages[saved.start]?.woke;
-        const conn = selected.connections?.find(x => x.id === (woke ? saved.connection : c.connectionId));
+        const own = run?.canAttach || (saved && c.messages[saved.start]?.woke);
+        const conn = selected.connections?.find(x => x.id === (own ? saved?.connection : c.connectionId));
         const http = !!conn && !isLocalAgentUrl(conn.baseUrl);
         const original = saved && (http ? c.messages.filter(m => m.role === "user").pop() : c.messages[saved.start]);
         const mode = selected.mode ?? "auto";
         const compatible = saved && conn && original?.role === "user" &&
-          saved.connection === conn.id && (woke || saved.model === selected.model) && saved.folder === c.folder &&
+          saved.connection === conn.id && (own || saved.model === selected.model) && (run?.canAttach || saved.folder === c.folder) &&
           (run?.canAttach || mode === saved.mode || (http && [mode, saved.mode].every(m => ["auto", "edits", "ask"].includes(m)))) &&
           (!run || (!http && run.runId === saved.id && run.provider === (isCodexUrl(conn.baseUrl) ? "codex" : "claude") &&
             (run.alterProfile || false) === (conn.alterProfile || false)));
         if (run?.canAttach && compatible && original && saved) {
+          reconnected.add(id);
           void send({ text: original.content || "(attachment)", targetConvId: id, reattach: run,
             historyOverride: c.messages.slice(0, saved.start), hidden: original.hidden });
           continue;
@@ -1192,7 +1210,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (run && !run.canAttach && saved?.id === run.runId) receipts.current.set(id, run.runId);
         const answered = c.messages.filter(m => m.role === "user" || m.content || m.tool_calls?.length);
         const stuck = answered.length >= 3 && answered.slice(-3).every(m => m.role === "user" && m.content === RESUME_TEXT);
-        const uncertain = saved && !stopped && (!compatible || (http ? c.replaced : run?.status !== "interrupted") ||
+        const uncertain = !saved ? run?.status === "running" : !stopped && (!compatible || (http ? c.replaced : run?.status !== "interrupted") ||
           saved.waiting || stuck || original?.hidden || original?.peerPrompt || c.bridge || c.routineId || c.followUps?.length);
         const limited = scheduled.some(item => item.convId === id && item.resume);
         const unverified = !saved && !run;
@@ -1213,7 +1231,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             queue: resume ? [{ text: RESUME_TEXT, goal: (saved?.goal && parseGoal(request.content)?.action !== "clear") || undefined, attachments: request.attachments?.filter(a => a.kind === "image"), mode: http && (saved?.mode === "ask" || (saved?.mode === "edits" && mode === "auto")) ? "ask" : undefined }] : chat.queue };
         });
       }
-      setRecovering([]);
+      for (const { convId, runId, status } of runs ?? []) {
+        if (status !== "running" || reconnected.has(convId) || runningProviders.current[convId]?.id === runId || !convsRef.current.some(c => c.id === convId)) continue;
+        void invoke("cancel_chat", { id: convId, runId }).catch(() => {});
+        if (!recovering.includes(convId)) setConvInfo(convId, "Compacting stopped because the window reloaded. Run /compact again.");
+      }
+      if (recovering.length) setRecovering([]);
     });
     return () => { disposed = true; };
   }, []);
@@ -1618,6 +1641,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setFarFromBottom(el.scrollHeight - el.clientHeight - el.scrollTop >= 50);
     }
   }, [draftKey]);
+  const question = activeId && asks[activeId]?.length === 1 && asks[activeId][0].questions?.length === 1 ? asks[activeId][0] : undefined;
+  const answerable = useRef(new WeakSet<ToolAsk>());
+  const allSelected = useRef(false);
+  useLayoutEffect(() => {
+    if (question && !inputRef.current.trim()) answerable.current.add(question);
+  }, [question, input]);
+  const answersQuestion = !!question && (!input.trim() || answerable.current.has(question)) && !attachments.length && !quote && !editAt && !input.trimStart().startsWith("/");
   const keepLatest = useCallback(() => {
     requestAnimationFrame(pinLatest);
   }, []);
@@ -1663,10 +1693,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   // instead of using the raw first 40 characters.
   const suggestNext = async (cid: string) => {
     const conv = convsRef.current.find((c) => c.id === cid);
-    if (!conv || conv.peer || conv.routineId) return;
+    if (!conv || conv.peer || conv.routineId || conv.side) return;
     const visible = conv.messages.filter((m) => !m.hidden && (m.role === "user" || m.role === "assistant") && m.content);
     const last = visible[visible.length - 1];
-    if (!last || last.role !== "assistant" || last.failed) return;
+    if (!last || last.role !== "assistant" || last.failed || last.stopped) return;
     const lastUser = [...visible].reverse().find((m) => m.role === "user");
     const all = settings.connections ?? [];
     const conn = all.find((c) => c.id === (conv.connectionId ?? settings.activeConnectionId));
@@ -1817,14 +1847,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   // Turn a natural-language description into a routine (name + prompt + schedule)
   // via a one-shot completion on the active connection. Returns null if it isn't
   // a scheduling request.
-  const parseRoutine = async (description: string, connectionId?: string): Promise<Partial<Routine> | null> => {
+  const parseRoutine = async (description: string, connectionId?: string, quick = false): Promise<Partial<Routine> | null> => {
     const conns = settings.connections ?? [];
     const conn = conns.find((c) => c.id === (connectionId ?? settings.activeConnectionId));
     if (connectionId !== undefined && !conn) return null;
     const baseUrl = conn?.baseUrl ?? settings.baseUrl;
     const apiKey = conn?.apiKey ?? settings.apiKey;
     if (isCodexUrl(baseUrl)) return null;
-    const model = connectionId !== undefined ? conn?.model : settings.model || conn?.model;
+    const model = quick && isClaudeCodeUrl(baseUrl) ? "haiku" : connectionId !== undefined ? conn?.model : settings.model || conn?.model;
     const system = [
       "You convert a natural-language routine request into JSON for a scheduler. Output ONLY a JSON object — no prose, no code fences.",
       'Shape: {"name": string, "prompt": string, "schedule": Schedule} where Schedule is one of:',
@@ -1974,13 +2004,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const selected = agent ? { ...own, activeConnectionId: agent.connection.id, baseUrl: agent.connection.baseUrl, apiKey: agent.connection.apiKey, model: agent.model,
       effort: usualEffort(agent.connection.baseUrl) } : fresh ? { ...own, effort: usualEffort(own.baseUrl) } : own;
     const attached = opts?.reattach && convsRef.current.find(c => c.id === opts.targetConvId);
-    const originalMode = attached && attached.activeRun?.mode;
     const side = !!(opts?.seed ?? convsRef.current.find(c => c.id === (opts?.targetConvId ?? (opts?.forceNew ? undefined : activeId))))?.side;
-    const wokeRun = attached && attached.activeRun && attached.messages[attached.activeRun.start]?.woke ? attached.activeRun : undefined;
-    const current = originalMode ? { ...selected, mode: originalMode } : side && selected.mode !== "chat" ? { ...selected, mode: selected.mode === "ask" && !isLocalAgentUrl(selected.baseUrl) ? "chat" as const : "plan" as const } : opts?.onPeerReply ? { ...selected, mode: "chat" as const }
+    const ownRun = attached && attached.activeRun;
+    const current = ownRun ? { ...selected, mode: ownRun.mode } : side && selected.mode !== "chat" ? { ...selected, mode: selected.mode === "ask" && !isLocalAgentUrl(selected.baseUrl) ? "chat" as const : "plan" as const } : opts?.onPeerReply ? { ...selected, mode: "chat" as const }
       : routine ? { ...selected, mode: routine.mode ?? "ask" as const }
       : opts?.mode && ["auto", "edits"].includes(selected.mode ?? "auto") ? { ...selected, mode: opts.mode } : selected;
-    const saved = current.connections?.find((c) => c.id === (wokeRun?.connection ?? (opts?.targetConvId ? undefined : routine?.connectionId)));
+    const saved = current.connections?.find((c) => c.id === (ownRun?.connection ?? (opts?.targetConvId ? undefined : routine?.connectionId)));
     const woken = opts?.woken;
     const wokenConn = woken && [current.connections?.find(c => c.id === current.activeConnectionId), ...(current.connections ?? [])].find(c =>
       c && isClaudeCodeUrl(c.baseUrl) && !!c.apiKey === woken.apiKey && profileOf(c) === woken.alterProfile);
@@ -1992,7 +2021,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const settings: Settings = woken && wokenConn
       ? { ...current, activeConnectionId: wokenConn.id, baseUrl: wokenConn.baseUrl, apiKey: wokenConn.apiKey, model: woken.model, effort: (woken.effort || undefined) as Settings["effort"], mode: woken.permissionMode === "default" && current.mode === "edits" ? "edits" : wokenModes[woken.permissionMode] }
       : saved
-      ? { ...current, activeConnectionId: saved.id, baseUrl: saved.baseUrl, apiKey: saved.apiKey, model: wokeRun?.model || routine?.model || saved.model, ...(fresh && { effort: usualEffort(saved.baseUrl) }) }
+      ? { ...current, activeConnectionId: saved.id, baseUrl: saved.baseUrl, apiKey: saved.apiKey, model: ownRun?.model || routine?.model || saved.model, ...(fresh && { effort: usualEffort(saved.baseUrl) }) }
       : current;
     if (opts?.reattach && !isLocalAgentUrl(settings.baseUrl)) return;
     if (opts?.text === undefined && (readingFiles || checkingSchedule.current.has(draftKey))) return;
@@ -2099,10 +2128,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return activeId ? setConvError(activeId, problem) : setError(problem);
     }
 
-    const waitingAsk = opts?.text === undefined && activeId && asks[activeId]?.length === 1 ? asks[activeId][0] : undefined;
-    if (activeId && waitingAsk?.questions?.length === 1 && !atts.length && !q && !editAt && !typed.startsWith("/")) {
+    if (opts?.text === undefined && activeId && question && answersQuestion) {
       clearDraft();
-      respondOnce(activeId, waitingAsk, { behavior: "allow", updatedInput: { ...waitingAsk.input, answers: { [waitingAsk.questions[0].question]: typed } } });
+      respondOnce(activeId, question, { behavior: "allow", updatedInput: { ...question.input, answers: { [question.questions![0].question]: typed } } });
       return;
     }
 
@@ -2160,10 +2188,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     // schedule-shaped message (confirmed before it turns into a routine).
     if (!skill && !opts?.text && !atts.length) {
       const slash = /^\/routine\b/i.test(text);
-      const scheduley =
-        /\b(every|each|daily|weekly|hourly|remind me|schedule|routine)\b/i.test(text) &&
-        /\b(day|morning|evening|night|hour|minute|week|weekday|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday|noon|midnight|\d\s*(am|pm)|\d{1,2}:\d{2})\b/i.test(text);
-      if (slash || (scheduley && text.length < 240)) {
+      const unit = "(days?|mornings?|evenings?|nights?|hours?|minutes?|weeks?|weekdays?|weekends?|(mon|tues|wednes|thurs|fri|satur|sun)days?|noon|midnight)";
+      const clock = "(\\d\\s*(am|pm)|\\d{1,2}:\\d{2})";
+      const scheduley = new RegExp(`^(remind me|schedule)\\b.*\\b(${unit}|${clock})\\b|^(every|each)\\s+(\\d+\\s+|other\\s+)?${unit}\\b`, "is").test(text) ||
+        /\b(every|daily|weekly)\b/i.test(text) && new RegExp(`${clock}\\b`, "i").test(text);
+      if (slash || (scheduley && !activeStreaming && text.length < 240)) {
         const desc = slash ? text.replace(/^\/routine\b/i, "").trim() : text;
         if (slash && !desc) {
           setInput("");
@@ -2180,7 +2209,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         note(reader ? `${reader.name} is reading the schedule…` : "Checking for a schedule…");
         let parsed: Partial<Routine> | null = null;
         try {
-          parsed = await parseRoutine(desc, reader?.id);
+          parsed = await (slash ? parseRoutine(desc, reader?.id)
+            : Promise.race([parseRoutine(desc, undefined, true), new Promise<null>(done => setTimeout(done, 3000, null))]));
         } catch (e) {
           if (slash) {
             const message = e instanceof Error ? e.message : String(e);
@@ -2244,7 +2274,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return;
     }
     const destination = conversations.find((c) => c.id === targetId);
-    if (!woken && !wokeRun && destination?.connectionId && !settings.connections?.some((conn) => conn.id === destination.connectionId)) {
+    if (!woken && !ownRun && destination?.connectionId && !settings.connections?.some((conn) => conn.id === destination.connectionId)) {
       setConvError(destination.id, "This chat’s connection was removed. Choose another connection in the composer.");
       if (opts?.targetConvId && !opts.onPeerReply) updateConversation(destination.id, (c) => ({ ...c, queue: [...(c.queue ?? []), { ...queued, attachments: atts, mode: opts.mode }] }));
       return;
@@ -2267,7 +2297,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     let convId = targetId;
     const parent = opts?.parentId ? conversations.find((c) => c.id === opts.parentId) : undefined;
     const useDraft = !targetId && !opts?.parentId && !opts?.routineId;
-    const context = chatContext(useDraft ? undefined : destination ?? parent ?? opts?.place ?? {}, draftProjectId, activeProjectId, folder);
+    const context = { ...chatContext(useDraft ? undefined : destination ?? parent ?? opts?.place ?? {}, draftProjectId, activeProjectId, folder), ...(ownRun && { folder: ownRun.folder }) };
     const speed = useDraft ? draftSpeed : (destination ?? opts?.seed)?.speed;
     const freshConv = !convId;
     if (!convId) {
@@ -2509,7 +2539,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       }
     }
     if (workDir && !side && !opts?.reattach && (canAct || isLocalAgentUrl(settings.baseUrl)) && !controller.signal.aborted) {
-      const started = await checkpoints.start(convId, workDir, titleText);
+      const started = await checkpoints.start(convId, workDir, titleText, controller.signal);
       if (started.id) {
         checkpointId = started.id;
         const at = priorMessages.length;
@@ -3902,8 +3932,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!items) return;
     const { files, folders } = splitFolders(items);
     const text = e.clipboardData.getData("text/plain");
-    const answering = !!activeId && asks[activeId]?.length === 1 && asks[activeId][0].questions?.length === 1;
-    const pasted = files.length || folders.length || active?.peer || answering || /^\/(?:bridge|routine)\b/i.test(inputRef.current) ? undefined : pastedText(text, attachments);
+    const pasted = files.length || folders.length || active?.peer || answersQuestion || /^\/(?:bridge|routine)\b/i.test(inputRef.current) ? undefined : pastedText(text, attachments);
     if (pasted) {
       e.preventDefault();
       setAttachments((prev) => [...prev, pasted]);
@@ -4055,6 +4084,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const liveStatus = liveAsk ? (liveAsk.questions ? "Waiting for your answer" : "Waiting for approval") : liveJob?.step || "Thinking";
   const liveSeconds = Math.max(0, Math.floor((now - (liveJob?.since ?? now)) / 1000));
   const liveTime = liveSeconds < 60 ? `${liveSeconds}s` : `${Math.floor(liveSeconds / 60)}m ${String(liveSeconds % 60).padStart(2, "0")}s`;
+  const failedLine = (m: Message, i: number, place: string) => (
+    <p className={`flex items-start gap-2 text-[var(--danger)] ${place}`}>
+      <span className="min-w-0 [overflow-wrap:anywhere]">Failed · {m.failed}</span>
+      {m === lastAsked && /in Settings/.test(m.failed!) && (
+        <button onClick={() => openSettings("connections")} className="shrink-0 underline hover:opacity-80">Open connections</button>
+      )}
+      {!activeStreaming && m === lastAsked && (
+        <button onClick={() => retryFailed(i)} className="shrink-0 underline hover:opacity-80">
+          {active!.messages.slice(i + 1).some(x => !x.thought) ? "Resume" : "Retry"}
+        </button>
+      )}
+    </p>
+  );
   const showBanner = !!bannerText && (bannerAction || lastAsked?.failed !== bannerText);
   const usageProviders = showUsage === "all" ? available.flatMap(conn => {
     const provider = providerReading(conn);
@@ -4706,11 +4748,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [listingPeers]);
   const handing = mention && active ? handoffQuery(input, caret) : undefined;
   const peerInside = !!mention && handing === undefined && (mention.start > 0 || (!peerMatches.length && !!input.slice(caret).trim()));
+  const { found: foundMentions, pending, searching } = useMentions(mention?.query, cwd, conversations, projects, activeId, peerInside ? peers : []);
   const mentions: Mention[] = [
     ...(handing === undefined ? [] : searchHandoff(handoffList(), handing).map((model): Mention => ({ kind: "model", model }))),
     ...peerMatches.map((peer): Mention => ({ kind: "session", peer })),
-    ...useMentions(mention?.query, cwd, conversations, projects, activeId, peerInside ? peers : []),
+    ...foundMentions,
   ];
+  const mentionPending = pending || (searching && !mentions.length);
   const wantedCodex = !/^\/handoff(-full)?\s+@/i.test(input) ? "" : [...new Set(available.filter(c => isCodexUrl(c.baseUrl)).map(c => String(profileOf(c))))].join();
   useEffect(() => {
     for (const key of wantedCodex.split(",").filter(k => k && !handoffCodex[k])) {
@@ -4719,11 +4763,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   }, [wantedCodex]);
   const showMentions = mentions.length > 0 || (showPeers && !!mention);
-  const mentionTop = useRef({ query: "", key: "" });
-  const mentionQuery = mention ? `${mention.start}:${mention.query}` : "";
-  if (mentionTop.current.query !== mentionQuery) mentionTop.current = { query: mentionQuery, key: "" };
-  const mentionPick = Math.max(0, mentions.findIndex(m => mentionKey(m) === (mentionPicked || mentionTop.current.key)));
-  if (mentions.length) mentionTop.current.key = mentionKey(mentions[Math.max(0, mentions.findIndex(m => mentionKey(m) === mentionTop.current.key))]);
+  const mentionPick = Math.max(0, mentions.findIndex(m => mentionKey(m) === mentionPicked));
   const pickMention = (m: Mention) => {
     setMentionPicked("");
     if (m.kind === "session" && !peerInside) return bindPeer(m.peer);
@@ -4739,6 +4779,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setSlashCaret(start.length);
     pendingCaret.current = start.length;
   };
+  const sendWithEnter = (withKey: boolean) => send(!withKey ? undefined : !activeId ? { background: true, forceNew: true }
+    : activeStreaming && canSendNow ? { later: settings.whileRunning !== "queue" } : undefined);
+  const heldKey = useRef<{ input: string; enter: boolean; withKey: boolean }>(undefined);
+  useEffect(() => {
+    const held = heldKey.current;
+    if (!held || mentionPending) return;
+    heldKey.current = undefined;
+    if (!mention || held.input !== input) return;
+    if (mentions.length) pickMention(mentions[mentionPick]);
+    else if (held.enter) void sendWithEnter(held.withKey);
+  }, [mentionPending, input]);
   useEffect(() => {
     document.getElementById(`composer-command-${slashIdx % slashMatches.length}`)?.scrollIntoView({ block: "nearest" });
   }, [slashIdx, slash]);
@@ -4769,7 +4820,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     c.run?.();
   };
   const queueButton = activeStreaming && !readingFiles && (input.trim() || attachments.length > 0) && (
-    <RunningSend canSend={canSendNow} queueFirst={settings.whileRunning === "queue"} onSend={later => void send({ later })} />
+    <RunningSend answers={answersQuestion} canSend={canSendNow} queueFirst={settings.whileRunning === "queue"} onSend={later => void send({ later })} />
   );
   const composerModel = missingConnection ? "Choose connection"
     : settings.model === "claude-code" ? "Claude Code"
@@ -5119,11 +5170,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             : { behavior: "deny", message: "Denied from paired device." })}
           onClose={() => setSharing(undefined)} />}
         {hideSidebar && <UndoNotice floating low={finding && view === "chat"} notice={undo.notice} onClose={undo.clear} />}
-        {finding && active && view === "chat" && <FindInChat key={findSeed.current} initial={findSeed.current} container={scrollRef} onSearch={() => loadEarlier(0)} onClose={() => {
-          findSeed.current = "";
-          setFinding(false);
-          composerRef.current?.focus({ preventScroll: true });
-        }} />}
+        {finding && active && view === "chat" && <FindInChat key={findSeed.current} initial={findSeed.current} container={scrollRef} onSearch={() => loadEarlier(0)} onClose={closeFind} />}
         <div
           ref={scrollRef}
           onWheel={(e) => {
@@ -5221,6 +5268,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       <button type="button" className="underline hover:text-[var(--txt)]" onClick={() => retryFailed(item.index)}>Resume</button>
                     )}
                   </p>
+                ) : item.kind === "failed" ? (
+                  <div key={item.key}>{failedLine(active.messages[item.index], item.index, "text-[0.8125rem]")}</div>
                 ) : ((m, i) =>
                   m.handoff ? (
                   <div key={i} className={`flex justify-center ${fadeIn(i)}`}>
@@ -5234,7 +5283,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     </button>
                   </div>
                   ) : m.role === "user" ? (
-                  <div key={i} data-chat-message="user" className={`group flex justify-end ${fadeIn(i)}`}>
+                  <div key={i} data-chat-message="user" data-index={i} className={`group flex justify-end ${fadeIn(i)}`}>
                     <div className="max-w-[80%] [transform:translateZ(0)]">
                       <h2 className="sr-only select-none">You</h2>
                       {m.attachments && m.attachments.length > 0 && (
@@ -5272,19 +5321,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           → {m.peer.name}{m.peer.status ? ` · ${m.peer.status}` : ""}
                         </p>
                       )}
-                      {m.failed && (
-                        <p className="mt-1 flex justify-end gap-2 text-right text-xs text-[var(--danger)]">
-                          <span className="min-w-0">Failed · {m.failed}</span>
-                          {m === lastAsked && /in Settings/.test(m.failed) && (
-                            <button onClick={() => openSettings("connections")} className="shrink-0 underline hover:opacity-80">Open connections</button>
-                          )}
-                          {!activeStreaming && i === active.messages.map((x) => x.role === "user" && !x.hidden).lastIndexOf(true) && (
-                            <button onClick={() => retryFailed(i)} className="shrink-0 underline hover:opacity-80">
-                              {active.messages.slice(i + 1).some(x => !x.thought) ? "Resume" : "Retry"}
-                            </button>
-                          )}
-                        </p>
-                      )}
+                      {m.failed && !renderItems.some(x => x.kind === "failed" && x.index === i) && failedLine(m, i, "mt-1 justify-end text-right text-xs")}
                       <div className="flex items-center justify-end gap-1">
                         <MessageTime at={m.createdAt} />
                         {m.content && <CopyIconButton text={m.content} />}
@@ -5302,7 +5339,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     </div>
                   </div>
                 ) : (
-                  <div key={i} className={`group [transform:translateZ(0)] ${fadeIn(i)}`} data-role="assistant" data-chat-message="assistant">
+                  <div key={i} className={`group [transform:translateZ(0)] ${fadeIn(i)}`} data-role="assistant" data-chat-message="assistant" data-index={i}>
                     <div className="min-w-0">
                       <h2 className="sr-only select-none">{m.peer?.name ?? "Alter"}</h2>
                       {m.peer && <p className="mb-1 text-xs text-[var(--txt-faint)]">From {m.peer.name}</p>}
@@ -5959,21 +5996,26 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       )}
                     </div>
                   )}
+                  {nextHint && <p id="composer-hint" className="sr-only">Suggested: {nextHint}. Press Tab to use it.</p>}
                   <textarea
                   ref={composerRef}
                   defaultValue={input}
                   style={dictating ? { caretColor: "transparent" } : undefined}
                   onSelect={(e) => {
                     const field = e.currentTarget;
+                    allSelected.current = !!field.value && field.selectionStart === 0 && field.selectionEnd === field.value.length;
                     const pos = field.selectionStart === field.selectionEnd ? field.selectionStart : 0;
                     if (slash || mention || slashAt(field.value, pos) || mentionAt(field.value, pos)) setSlashCaret(pos);
                   }}
                   onChange={(e) => {
                     const { value, selectionStart } = e.currentTarget;
                     const previous = inputRef.current;
+                    const retyped = !!question && allSelected.current;
+                    if (retyped) answerable.current.add(question);
+                    allSelected.current = false;
                     const peersChanged = peerQuery(value) !== showPeers ||
                       (showPeers && (peerMatches.length > 0 || matchingPeers(value).length > 0));
-                    if (dictating || pendingSwitch || peersChanged || slash || mention || slashAt(value, selectionStart) || mentionAt(value, selectionStart) ||
+                    if (retyped || dictating || pendingSwitch || peersChanged || slash || mention || slashAt(value, selectionStart) || mentionAt(value, selectionStart) ||
                         !previous !== !value || !previous.trim() !== !value.trim()) {
                       setSlashCaret(selectionStart);
                       setInput(value);
@@ -5998,6 +6040,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     if (e.key === "Enter" && e.altKey) {
                       e.preventDefault();
                       document.execCommand("insertText", false, "\n");
+                      return;
+                    }
+                    heldKey.current = undefined;
+                    const withKey = IS_MAC ? e.metaKey : e.ctrlKey;
+                    if (mentionPending && !mentionPicked && (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey))) {
+                      e.preventDefault();
+                      heldKey.current = { input, enter: e.key === "Enter", withKey };
                       return;
                     }
                     if (showMentions) {
@@ -6068,16 +6117,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     }
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
-                      const withKey = IS_MAC ? e.metaKey : e.ctrlKey;
-                      send(!withKey ? undefined : !activeId ? { background: true, forceNew: true }
-                        : activeStreaming && canSendNow ? { later: settings.whileRunning !== "queue" } : undefined);
+                      void sendWithEnter(withKey);
                     }
                   }}
                   rows={1}
                   autoCorrect="off"
                   autoCapitalize="off"
-                  placeholder={dictating || nextHint ? "" : active?.peer ? `Message ${active.peer.name}` : activeId && asks[activeId]?.length === 1 && asks[activeId][0].questions?.length === 1 ? "Type your answer…" : activeStreaming ? "Add a follow-up…" : "Ask Alter anything…"}
+                  placeholder={dictating || nextHint ? "" : active?.peer ? `Message ${active.peer.name}` : question ? "Type your answer…" : activeStreaming ? "Add a follow-up…" : "Ask Alter anything…"}
                   aria-label="Message Alter"
+                  aria-describedby={nextHint ? "composer-hint" : undefined}
                   {...(pickerOpen ? {
                     role: "combobox", "aria-expanded": true, "aria-haspopup": "listbox" as const,
                     "aria-controls": showMentions ? "composer-mentions" : "composer-commands",
@@ -6100,6 +6148,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--panel)]">
                       <IconFolder /> Attach a folder
                     </button>
+                    {queueButton && !compactSplit && canSendNow && !answersQuestion && <button onClick={() => { close(); void send({ later: settings.whileRunning !== "queue" }); }}
+                      className="composer-narrow flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--panel)]">
+                      {settings.whileRunning === "queue" ? <><IconArrowUp /> Send without stopping work</> : <><IconClock /> Queue for after the task</>}
+                    </button>}
                     <SendLater
                       disabled={!!editAt || !input.trim() || attachments.length > 0 || !!readingFiles}
                       title={editAt ? "Edits cannot be scheduled" : attachments.length || readingFiles ? "Attachments cannot be scheduled" : !input.trim() ? "Type a message first" : "Send later"}
@@ -6128,11 +6180,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
                 {!cwd && !active ? (
                   <button type="button" title="Choose the folder Alter works in" onClick={() => void chooseFolder()}
-                    className="flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 font-medium text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
+                    className="flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 font-medium [&>svg]:shrink-0 text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
                     <IconFolder /><span className="truncate">Choose folder</span>
                   </button>
                 ) : <ChatPopover key={`folder-${activeId}`} label="Chat folder and project" text={folderName} position="left" trigger={<>
-                  <IconFolder /><span title={cwd ?? undefined} className="max-w-[180px] truncate font-medium">{folderName}</span><Chevron />
+                  <IconFolder /><span title={cwd ?? undefined} className={`max-w-[180px] truncate font-medium ${queueButton && !compactSplit ? "composer-extra" : "composer-name"}`}>{folderName}</span><Chevron />
                 </>}>
                   {(close) => <>
                     <button onClick={() => { close(); void chooseFolder(); }} title={cwd ?? "Choose a working folder"} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">

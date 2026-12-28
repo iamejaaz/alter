@@ -9,7 +9,7 @@ const commandStep = (codex, id, command) => codex
       {type:"stream_event",event:{type:"content_block_stop"}},
     ];
 
-async function reloadDuringCommand(browser, url, provider) {
+async function reloadDuringCommand(browser, url, provider, change) {
   const page = await browser.newPage();
   page.setDefaultTimeout(10000);
   const codex = provider === "codex";
@@ -57,7 +57,7 @@ async function reloadDuringCommand(browser, url, provider) {
         }
         chat.folder = "/sample";
         chat.worktree = {source:"/original", branch:"alter/task-test"};
-        if (sessionStorage.saved) Object.assign(chat, JSON.parse(sessionStorage.saved));
+        if (sessionStorage.saved) Object.assign(chat, JSON.parse(sessionStorage.saved), ${JSON.stringify(change ?? {})});
         window.addEventListener("pagehide", e => e.stopImmediatePropagation(), true);
         const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
@@ -134,6 +134,7 @@ async function reloadDuringCommand(browser, url, provider) {
     assert.equal(followUps[0].runId,starts[0].runId);
     assert.equal(saved.activeRun,undefined);
     assert.equal(saved.followUps.length,0);
+    for (const [key, value] of Object.entries(change ?? {})) assert.equal(saved[key], value, key);
     for (const content of ["Run the check.", "Include the result.", "Command finished.", "▸ Bash: node check.js"]) {
       assert.equal(saved.messages.filter(m => m.content === content).length,1,content);
     }
@@ -141,7 +142,7 @@ async function reloadDuringCommand(browser, url, provider) {
     assert.deepEqual(completed, checkpoints);
     await page.getByText("Run 0", {exact:true}).click();
     await page.getByText("src/report.ts", {exact:true}).waitFor();
-    if (!codex) {
+    if (!codex && !change) {
       await page.evaluate(() => { window.runningAgain = true; });
       await box.fill("Run again.");
       await box.press("Enter");
@@ -150,7 +151,7 @@ async function reloadDuringCommand(browser, url, provider) {
       assert.deepEqual(completed, checkpoints);
     }
     assert.deepEqual(errors,[]);
-    console.log(provider,"reload during command passed");
+    console.log(provider,"reload during command passed",change ? "after a change of " + Object.keys(change).join(" and ") : "");
   } finally {
     child?.stdin.end();
     await finished;
@@ -170,7 +171,9 @@ async function reloadDuringCommand(browser, url, provider) {
   try {
     await server.listen();
     browser = await chromium.launch();
-    for (const provider of ["claude", "codex"]) await reloadDuringCommand(browser, server.resolvedUrls.local[0], provider);
+    const url = server.resolvedUrls.local[0];
+    for (const provider of ["claude", "codex"]) for (const change of [undefined, { model: "other-model" }, { connectionId: "conn-api", model: "example-model" }, { folder: "/other" }])
+      await reloadDuringCommand(browser, url, provider, change);
     const authCases = {
       github: ["GitHub returned 401. Sign in to continue.", "GitHub needs authentication."],
       unknown: ["401 Unauthorized", "Authentication failed."],

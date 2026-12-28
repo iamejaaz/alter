@@ -49,14 +49,14 @@ export default function ChatPopover({ label, text, trigger, position, children }
     };
   }, [open]);
   return (
-    <div ref={root} className={position === "left" && !text ? "shrink-0" : "min-w-0"} onKeyDown={(event) => {
+    <div ref={root} className={position === "left" && !text ? "shrink-0" : position === "left" ? "min-w-11" : "min-w-0"} onKeyDown={(event) => {
       if (event.key !== "Escape" || !open) return;
       event.preventDefault();
       event.stopPropagation();
       close();
     }}>
       <button ref={button} type="button" aria-expanded={open} aria-label={text ? `${text}, ${label}` : label} title={label}
-        className={`relative flex h-8 ${position === "left" && !text ? "w-8" : "pl-2 pr-5"} max-w-full items-center justify-center gap-1 rounded-lg text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:bg-[var(--panel-2)]`}
+        className={`relative flex h-8 ${position === "left" && !text ? "w-8" : "pl-2 pr-5 [&>svg]:shrink-0"} max-w-full items-center justify-center gap-1 rounded-lg text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)] aria-expanded:bg-[var(--panel-2)]`}
         onClick={(event) => { keyboardOpen.current = event.detail === 0; setOpen(!open); }}>
         {trigger}
       </button>

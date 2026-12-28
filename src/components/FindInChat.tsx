@@ -61,14 +61,23 @@ export default function FindInChat({ container, onSearch, onClose, initial = "" 
     const find = () => {
       const next = term ? Array.from(root.querySelectorAll<HTMLElement>("[data-chat-message]"))
         .flatMap(el => messageMatch(el, term)) : [];
-      setMatches(next);
+      setMatches((old) => next.length || old.length ? next : old);
       setIndex((i) => Math.min(i, Math.max(0, next.length - 1)));
     };
     find();
     if (!term) return;
-    const observer = new MutationObserver(find);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const observer = new MutationObserver(() => {
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        find();
+      }, 500);
+    });
     observer.observe(root, { childList: true, subtree: true, characterData: true });
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    };
   }, [container, term]);
   useLayoutEffect(() => {
     const root = container.current;

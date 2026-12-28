@@ -10,7 +10,7 @@ export const Chevron = ({ field = false }: { field?: boolean }) => (
   <svg
     viewBox="0 0 12 12"
     aria-hidden="true"
-    className={`pointer-events-none absolute ${field ? "right-2" : "right-1.5"} top-1/2 -translate-y-1/2 h-2.5 w-2.5 text-[var(--txt-faint)]`}
+    className={`chevron pointer-events-none absolute ${field ? "right-2" : "right-1.5"} top-1/2 -translate-y-1/2 h-2.5 w-2.5 text-[var(--txt-faint)]`}
   >
     <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" />
   </svg>

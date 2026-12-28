@@ -8,6 +8,8 @@ A scheduled run is a normal chat that starts by itself. It works on Claude Code,
 
 Codex cannot turn a sentence into a schedule itself. With `/routine` in a Codex chat, or **Fill in** for a routine that runs on Codex, Alter lets Claude Code read the sentence, or an API connection if you have no Claude Code. The routine still runs on Codex.
 
+A message in a Claude Code or API chat can become a routine too. When it starts with “remind me”, “schedule” or “every” and names a time, or says “every”, “daily” or “weekly” with a clock time, Alter offers to create the routine. It checks for at most three seconds, never while a task runs in the chat, and then sends the message as usual.
+
 Set **Project or folder** when the task works with files. Each run then starts in that folder. With a project, the run also gets the project's instructions and uses the folder the project has at that moment. If the project was removed or the folder cannot be opened, the routine does not run. It shows the reason in **Routines** and notifies you once. A routine you create from a chat uses that chat's project or folder.
 
 A scheduled run never stops to ask if you trust a folder. In a folder with its own Claude Code settings that you have not trusted yet, it runs with your own settings only. Open the run to trust the folder.
