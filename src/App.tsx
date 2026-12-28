@@ -73,8 +73,9 @@ import { addCost, contextUse } from "./lib/context";
 import { GOAL_RESUME, goalLine, goalOf, goalProblem, goalPrompt, goalRunning, parseGoal, type Goal } from "./lib/goal";
 import { ContextPercent, ContextRows } from "./components/ContextUse";
 import { usePromptRecall } from "./lib/promptRecall";
-import { chatAttachment, mentionAt, quoted, useMentions, type Mention, type Peer } from "./lib/mentions";
-import MentionMenu from "./components/MentionMenu";
+import { mouseMoved } from "./lib/mouse";
+import { chatAttachment, mentionAt, quoted, sessionAttachment, useMentions, type Mention, type Peer } from "./lib/mentions";
+import MentionMenu, { mentionKey } from "./components/MentionMenu";
 import { copyFile, dataUrlOf, folderAttachment, isPhoto, smallerImage, splitFolders } from "./lib/attachFiles";
 import { loadDraftFiles, pastedText, saveDraftFiles } from "./lib/draftFiles";
 import Logo from "./components/Logo";
@@ -882,7 +883,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [slashIdx, setSlashIdx] = useState(0);
   const [slashCaret, setSlashCaret] = useState<number | null>(null);
   const [peers, setPeers] = useState<Peer[]>([]);
-  const [mentionIdx, setMentionIdx] = useState(0);
+  const [mentionPicked, setMentionPicked] = useState("");
   const [showPalette, setShowPalette] = useState(false);
   const [quickSwitch, setQuickSwitch] = useState(false);
   const [finding, setFinding] = useState(false);
@@ -922,7 +923,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [farFromBottom, setFarFromBottom] = useState(false);
   const atBottomRef = useRef(true);
   const pinnedHeight = useRef(0);
-
   const seenHeight = useRef(0);
   const pinLatest = () => {
     const el = scrollRef.current;
@@ -930,6 +930,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     el.scrollTop = el.scrollHeight;
     seenHeight.current = el.scrollHeight;
   };
+
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const [creatingWorktree, setCreatingWorktree] = useState(false);
@@ -1661,8 +1662,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       pinLatest();
     });
     observer.observe(el);
-    return () => observer.disconnect();
     if (el.firstElementChild) observer.observe(el.firstElementChild);
+    return () => observer.disconnect();
   }, [draftKey, !active?.messages.length]);
 
   const updateConversation = (id: string, fn: (c: Conversation) => Conversation) => {
@@ -3792,23 +3793,23 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     localStorage.removeItem("alter.folder");
   };
 
-  const onFiles = async (files: FileList | File[] | null, folders: string[] = []) => {
-    if (!files) return;
+  const addAttachments = async (read: (report: (message: string) => void) => Promise<Attachment[]>, failed: (e: unknown) => string) => {
     const destination = draftKey;
+    const add = (old: Attachment[], next: Attachment[]) => [...old.filter(a => !next.some(n => n.id === a.id)), ...next];
     const report = (message: string) => {
       if (activeId) setConvError(activeId, message);
       else if (draftKeyRef.current === destination) setError(message);
     };
     setFileReads(counts => ({ ...counts, [destination]: (counts[destination] ?? 0) + 1 }));
     try {
-      const next = await readFiles(Array.from(files), folders, report);
-      if (draftKeyRef.current === destination) setAttachments((prev) => [...prev, ...next]);
+      const next = await read(report);
+      if (draftKeyRef.current === destination) setAttachments(prev => add(prev, next));
       else {
         const draft = draftsRef.current[destination] ?? { input: "", attachments: [], quote: null };
-        draftsRef.current[destination] = { ...draft, attachments: [...draft.attachments, ...next] };
+        draftsRef.current[destination] = { ...draft, attachments: add(draft.attachments, next) };
       }
-    } catch {
-      report("Couldn’t read the attachment. Attach it again before sending.");
+    } catch (e) {
+      report(failed(e));
     } finally {
       setFileReads(counts => {
         const next = { ...counts };
@@ -3816,6 +3817,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         return next;
       });
     }
+  };
+
+  const onFiles = async (files: FileList | File[] | null, folders: string[] = []) => {
+    if (!files) return;
+    const picked = Array.from(files);
+    await addAttachments(report => readFiles(picked, folders, report), () => "Couldn’t read the attachment. Attach it again before sending.");
   };
 
   const readFiles = async (files: File[], folders: string[], report: (message: string) => void) => {
@@ -4502,10 +4509,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const recall = usePromptRecall(draftKey, active?.messages ?? noMessages);
   const recalled = recall.shows(input);
   const showPeers = !pickerDismissed && !recalled && peerQuery(input);
-  useEffect(() => {
-    if (!showPeers) return;
-    void invoke<Peer[]>("peers_list").then(setPeers).catch(() => setPeers([]));
-  }, [showPeers]);
   const matchingPeers = (text: string) => {
     const query = text.slice(1).trim().toLowerCase();
     return peers.filter(p => p.name.toLowerCase().includes(query));
@@ -4704,11 +4707,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ? matchCommands(slashCommands.filter(c => (!slashStart && caret === input.length) || c.skill), slash, !slashStart || input[slashStart - 1] === "\n")
     : [];
   const mention = !pickerDismissed && !recalled ? mentionAt(input, caret) : undefined;
+  const listingPeers = showPeers || !!mention;
+  useEffect(() => {
+    if (!listingPeers) return;
+    void invoke<Peer[]>("peers_list").then(list => setPeers(list.map(p => ({ ...p, name: p.name || `session ${p.pid}` })))).catch(() => setPeers([]));
+  }, [listingPeers]);
   const handing = mention && active ? handoffQuery(input, caret) : undefined;
+  const peerInside = !!mention && handing === undefined && (mention.start > 0 || (!peerMatches.length && !!input.slice(caret).trim()));
   const mentions: Mention[] = [
     ...(handing === undefined ? [] : searchHandoff(handoffList(), handing).map((model): Mention => ({ kind: "model", model }))),
     ...peerMatches.map((peer): Mention => ({ kind: "session", peer })),
-    ...useMentions(mention?.query, cwd, conversations, projects, activeId),
+    ...useMentions(mention?.query, cwd, conversations, projects, activeId, peerInside ? peers : []),
   ];
   const wantedCodex = !/^\/handoff(-full)?\s+@/i.test(input) ? "" : [...new Set(available.filter(c => isCodexUrl(c.baseUrl)).map(c => String(profileOf(c))))].join();
   useEffect(() => {
@@ -4718,21 +4727,29 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   }, [wantedCodex]);
   const showMentions = mentions.length > 0 || (showPeers && !!mention);
-  const mentionPick = mentions.length ? mentionIdx % mentions.length : 0;
+  const mentionTop = useRef({ query: "", key: "" });
+  const mentionQuery = mention ? `${mention.start}:${mention.query}` : "";
+  if (mentionTop.current.query !== mentionQuery) mentionTop.current = { query: mentionQuery, key: "" };
+  const mentionPick = Math.max(0, mentions.findIndex(m => mentionKey(m) === (mentionPicked || mentionTop.current.key)));
+  if (mentions.length) mentionTop.current.key = mentionKey(mentions[Math.max(0, mentions.findIndex(m => mentionKey(m) === mentionTop.current.key))]);
   const pickMention = (m: Mention) => {
-    setMentionIdx(0);
-    if (m.kind === "session") return bindPeer(m.peer);
+    setMentionPicked("");
+    if (m.kind === "session" && !peerInside) return bindPeer(m.peer);
     if (!mention) return;
+    if (m.kind === "session") void addAttachments(async () => [await sessionAttachment(m.peer)], e => typeof e === "string" ? e : "Couldn’t read that session.");
     const shared = m.kind === "chat" ? chatAttachment(m.chat) : undefined;
     if (m.kind === "chat" && !shared) return setInfo("That chat has no text to share yet.");
     if (shared) setAttachments(prev => [...prev.filter(a => a.id !== shared.id), shared]);
-    const text = m.kind === "model" ? "@" + m.model.name : m.kind === "file" ? quoted(m.path) : m.kind === "project" ? quoted(m.project.folder!) : `"${shared!.name}"`;
+    const text = m.kind === "model" ? "@" + m.model.name : m.kind === "file" ? quoted(m.path) : m.kind === "project" ? quoted(m.project.folder!) : `"${m.kind === "session" ? m.peer.name : shared!.name}"`;
     const after = input.slice(caret);
     const start = input.slice(0, mention.start) + text + " ";
     setInput(start + after.replace(/^ /, ""));
     setSlashCaret(start.length);
     pendingCaret.current = start.length;
   };
+  useEffect(() => {
+    document.getElementById(`composer-command-${slashIdx % slashMatches.length}`)?.scrollIntoView({ block: "nearest" });
+  }, [slashIdx, slash]);
   const pickerRef = useRef<HTMLDivElement>(null);
   const pickerOpen = showMentions || slashMatches.length > 0;
   useEffect(() => {
@@ -5128,6 +5145,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             const el = scrollRef.current;
             if (!el) return;
             if (selMenu) setSelMenu(null);
+            if (atBottomRef.current && !finding && el.scrollHeight !== seenHeight.current) pinLatest();
+            seenHeight.current = el.scrollHeight;
             const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
             atBottomRef.current = gap < 50 || (atBottomRef.current && el.clientHeight !== pinnedHeight.current);
             if (activeId) {
@@ -5145,8 +5164,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           className="flex-1 overflow-y-auto overflow-x-hidden"
         >
           {!active || (active.messages.length === 0 && !scheduled.some((x) => x.convId === active.id)) ? (
-            if (atBottomRef.current && !finding && el.scrollHeight !== seenHeight.current) pinLatest();
-            seenHeight.current = el.scrollHeight;
             <div className="min-h-full flex flex-col items-center justify-center text-center px-8 py-4">
               <Logo size={32} />
               <h1 className="mt-5 max-w-full [overflow-wrap:anywhere] text-[1.75rem] font-semibold tracking-tight text-[var(--txt)]">{cwd ? `Work in ${baseName(cwd)}` : "What would you like to work on?"}</h1>
@@ -5902,7 +5919,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               />
               <div ref={pickerRef} className="relative">
                 {showMentions && (
-                  <MentionMenu options={mentions} selected={mentionPick} onHover={setMentionIdx} onPick={pickMention}
+                  <MentionMenu options={mentions} selected={mentionPick} onHover={setMentionPicked} onPick={pickMention}
                     empty={mention?.query ? "Nothing matches that name." : "Nothing to mention yet. Choose a folder to mention its files."} />
                 )}
                 {slashMatches.length > 0 && (
@@ -5913,10 +5930,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         id={`composer-command-${k}`}
                         role="option"
                         aria-selected={k === slashIdx % slashMatches.length}
-                        ref={(el) => {
-                          if (el && k === slashIdx % slashMatches.length) el.scrollIntoView({ block: "nearest" });
-                        }}
-                        onMouseEnter={() => setSlashIdx(k)}
+                        onMouseMove={() => { if (mouseMoved()) setSlashIdx(k); }}
                         onClick={() => runSlash(c)}
                         className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors ${
                           k === slashIdx % slashMatches.length ? "bg-[var(--panel-2)]" : "hover:bg-[var(--panel)]"
@@ -5968,7 +5982,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       setSlashCaret(selectionStart);
                       setInput(value);
                       setSlashIdx(0);
-                      setMentionIdx(0);
+                      setMentionPicked("");
                     } else {
                       inputRef.current = value;
                       liveDraftRef.current.input = value;
@@ -5993,8 +6007,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     if (showMentions) {
                       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                         e.preventDefault();
-                        const n = Math.max(mentions.length, 1);
-                        setMentionIdx((i) => (e.key === "ArrowDown" ? i + 1 : i - 1 + n) % n);
+                        const n = mentions.length;
+                        if (n) setMentionPicked(mentionKey(mentions[(mentionPick + (e.key === "ArrowDown" ? 1 : n - 1)) % n]));
                         return;
                       }
                       if ((e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) && mentions.length) {

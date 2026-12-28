@@ -50,10 +50,12 @@ On Mac, a link like `alter://new?prompt=Review%20my%20last%20commit` opens Alter
 
 Type `@` at the start of a message or after a space, then part of a name. Use the arrow keys and Enter or Tab to pick, and Escape to close the list.
 
-- **Files** and folders come from the chat's folder. Alter puts the path in your message. In a Git project the list leaves out ignored files. In other folders it leaves out hidden files, `node_modules` and `target`. The list stops at 100,000 files.
+- **Files** and folders come from the chat's folder. Alter puts the path in your message. In a Git project the list leaves out ignored files. In other folders it leaves out hidden files, `node_modules`, `target`, Python's compiled files and what is inside a virtual environment. The list stops at 100,000 files.
 - **Chats** adds the title to your message and attaches the text of that chat, so any model can read it. A long chat is shortened to about 60,000 bytes and the attachment says **Part of this chat**. Tool output, hidden prompts and messages with Claude Code sessions stay out. Remove the attachment to send only the title.
 - **Projects** adds the path of the project folder.
-- **Claude Code sessions** show only when `@` is the first character. See [Handoff and sessions](#handoff-and-sessions).
+- **Claude Code sessions** running on this computer. Inside a message, picking one adds its title and attaches the latest part of its text, the same way as a chat. When `@` is the first character, picking one links this chat to that session instead. See [Handoff and sessions](#handoff-and-sessions).
+
+Chats, sessions and projects whose name starts with what you typed come before the files.
 
 ## Charts and diagrams
 

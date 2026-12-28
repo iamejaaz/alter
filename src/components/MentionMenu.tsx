@@ -1,12 +1,13 @@
-import { Fragment } from "react";
+import { Fragment, useEffect } from "react";
 import { baseName } from "../lib/chatProject";
 import type { Mention } from "../lib/mentions";
+import { mouseMoved } from "../lib/mouse";
 
 const headings = { model: "Hand the task to", session: "Claude Code sessions", file: "Files", chat: "Chats", project: "Projects" };
 const shortFolder = (path: string) => path.replace(/^\/Users\/[^/]+/, "~");
 
 function row(m: Mention) {
-  if (m.kind === "session") return { key: `s${m.peer.pid}`, name: m.peer.name || `session ${m.peer.pid}`, detail: shortFolder(m.peer.cwd) };
+  if (m.kind === "session") return { key: `s${m.peer.pid}`, name: m.peer.name, detail: shortFolder(m.peer.cwd) };
   if (m.kind === "model") return { key: `m${m.model.name}`, name: m.model.name.includes(":") ? `${m.model.label} · ${m.model.detail}` : m.model.label, detail: `@${m.model.name}` };
   if (m.kind === "chat") return { key: `c${m.chat.id}`, name: m.chat.title, detail: m.chat.folder ? baseName(m.chat.folder) : "" };
   if (m.kind === "project") return { key: `p${m.project.id}`, name: m.project.name, detail: shortFolder(m.project.folder ?? "") };
@@ -15,13 +16,19 @@ function row(m: Mention) {
   return { key: `f${m.path}`, name: folder ? name + "/" : name, detail: m.path.slice(0, m.path.length - name.length - (folder ? 1 : 0)).replace(/\/$/, "") };
 }
 
+export const mentionKey = (m: Mention) => row(m).key;
+
 export default function MentionMenu({ options, selected, empty, onHover, onPick }: {
   options: Mention[];
   selected: number;
   empty: string;
-  onHover: (index: number) => void;
+  onHover: (key: string) => void;
   onPick: (mention: Mention) => void;
 }) {
+  const highlighted = options[selected] && mentionKey(options[selected]);
+  useEffect(() => {
+    document.getElementById(`composer-mention-${selected}`)?.scrollIntoView({ block: "nearest" });
+  }, [selected, highlighted]);
   return (
     <div id="composer-mentions" role="listbox" aria-label="Mentions" className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(18rem,42vh)] overflow-y-auto rounded-xl border border-[var(--bd)] bg-[var(--modal)] py-1 shadow-xl">
       {options.map((m, k) => {
@@ -35,8 +42,7 @@ export default function MentionMenu({ options, selected, empty, onHover, onPick 
               id={`composer-mention-${k}`}
               role="option"
               aria-selected={k === selected}
-              ref={(el) => { if (el && k === selected) el.scrollIntoView({ block: "nearest" }); }}
-              onMouseEnter={() => onHover(k)}
+              onMouseMove={() => { if (mouseMoved() && k !== selected) onHover(key); }}
               onClick={() => onPick(m)}
               className={`flex w-full items-center gap-3 px-3 py-1.5 text-left transition-colors ${k === selected ? "bg-[var(--panel-2)]" : "hover:bg-[var(--panel)]"}`}
             >

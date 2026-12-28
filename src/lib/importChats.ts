@@ -23,8 +23,15 @@ export function sessionConnection(agent: SavedSession["agent"], settings: Settin
   return own.find((c) => !c.apiKey) ?? own[0];
 }
 
+export async function savedMessages(agent: SavedSession["agent"], id: string) {
+  const entries = await invoke<Entry[]>("import_session", { agent, id });
+  return entries.map(({ role, content, createdAt }): Message => ({
+    role, content, ...(createdAt && { createdAt }), ...(role === "assistant" && { localReply: agent }),
+  }));
+}
+
 export async function importSession(session: SavedSession, settings: Settings): Promise<Conversation> {
-  const messages = await invoke<Entry[]>("import_session", { agent: session.agent, id: session.id });
+  const messages = await savedMessages(session.agent, session.id);
   const conn = sessionConnection(session.agent, settings);
   const resume = conn && session.folderExists ? `fork:${session.id}` : undefined;
   const fallback = conn ?? settings.connections?.find((c) => c.id === settings.defaultConnectionId);
@@ -41,8 +48,6 @@ export async function importSession(session: SavedSession, settings: Settings): 
     mode: settings.mode ?? "auto",
     folder: session.folderExists ? session.folder : undefined,
     ...(session.agent === "claude" ? { claudeSessionId: resume } : { codexThreadId: resume }),
-    messages: messages.map(({ role, content, createdAt }): Message => ({
-      role, content, ...(createdAt && { createdAt }), ...(role === "assistant" && { localReply: session.agent }),
-    })),
+    messages,
   };
 }

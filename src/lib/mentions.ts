@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { transcriptOf, withoutTaskState } from "./api";
 import type { HandoffModel } from "./handoffModel";
+import { savedMessages } from "./importChats";
 import type { Attachment, Conversation, Project } from "./store";
 
-export type Peer = { pid: number; routeId?: string; name: string; status: string; cwd: string };
+export type Peer = { pid: number; routeId?: string; sessionId?: string; name: string; status: string; cwd: string };
 
 export type Mention =
   | { kind: "session"; peer: Peer }
@@ -21,7 +22,7 @@ export function mentionAt(text: string, pos: number) {
 
 const has = (text: string, query: string) => text.toLowerCase().includes(query.toLowerCase());
 
-export function useMentions(query: string | undefined, folder: string | null, chats: Conversation[], projects: Project[], activeId: string | null): Mention[] {
+export function useMentions(query: string | undefined, folder: string | null, chats: Conversation[], projects: Project[], activeId: string | null, sessions: Peer[]): Mention[] {
   const [files, setFiles] = useState<string[]>([]);
   const [answers, setAnswers] = useState(0);
   const listed = useRef<string | null>(null);
@@ -47,11 +48,21 @@ export function useMentions(query: string | undefined, folder: string | null, ch
     void invoke<string[]>("mention_files", { folder, query, fresh }).then(show, () => show([]));
   }, [query, folder, answers]);
   if (query === undefined) return [];
+  const starts = (name: string) => !!query && name.toLowerCase().startsWith(query.toLowerCase());
+  const groups = [
+    sessions.filter(p => p.sessionId && has(p.name, query))
+      .map(peer => ({ first: starts(peer.name), option: { kind: "session", peer } as Mention })),
+    chats.filter(c => c.id !== activeId && !c.archived && !c.peer && c.messages.length && has(c.title, query))
+      .map(chat => ({ first: starts(chat.title), option: { kind: "chat", chat } as Mention })),
+    projects.filter(p => p.folder && has(p.name, query))
+      .map(project => ({ first: starts(project.name), option: { kind: "project", project } as Mention })),
+  ].map(found => ({ first: found.some(f => f.first), options: found.sort((a, b) => +b.first - +a.first).slice(0, 5).map(f => f.option) }));
+  const named = (first: boolean) => groups.filter(g => g.first === first).flatMap(g => g.options);
   return [
-    ...files.filter(path => has(path, query.replace(/^\.\//, ""))).slice(0, 12).map((path): Mention => ({ kind: "file", path })),
-    ...chats.filter(c => c.id !== activeId && !c.archived && !c.peer && c.messages.length && has(c.title, query)).slice(0, 5)
-      .map((chat): Mention => ({ kind: "chat", chat })),
-    ...projects.filter(p => p.folder && has(p.name, query)).slice(0, 5).map((project): Mention => ({ kind: "project", project })),
+    ...named(true),
+    ...files.filter(path => has(path, query.replace(/^\.\//, ""))).slice(0, groups.some(g => g.options.length) ? 5 : 12)
+      .map((path): Mention => ({ kind: "file", path })),
+    ...named(false),
   ];
 }
 
@@ -64,5 +75,17 @@ export function chatAttachment(chat: Conversation): Attachment | undefined {
   return {
     id: `chat-${chat.id}`, kind: "text", name: chat.title, text,
     excerpt: text === transcriptOf(messages, Infinity, false) ? "Text of this chat" : "Part of this chat",
+  };
+}
+
+export async function sessionAttachment(peer: Peer): Promise<Attachment> {
+  const messages = await savedMessages("claude", peer.sessionId!).catch(e => {
+    throw typeof e === "string" && e.startsWith("This conversation ") ? "That session has no saved text to share yet." : e;
+  });
+  const text = transcriptOf(messages, 60000, false);
+  if (!text.trim()) throw "That session has no saved text to share yet.";
+  return {
+    id: `session-${peer.sessionId}`, kind: "text", name: peer.name, text,
+    excerpt: "Latest part of this Claude Code session",
   };
 }
