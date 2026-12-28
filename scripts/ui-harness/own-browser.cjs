@@ -52,13 +52,14 @@ const assert = require("node:assert/strict");
           const send = callbacks.get(args.onChunk.id);
           send({ index: 0, message: JSON.stringify({ type: "system", subtype: "init", session_id: "s1" }) });
           if (window.askBrowser) {
-            send({ index: 1, message: JSON.stringify({ type: "control_request", request_id: "q1", request: { subtype: "can_use_tool", tool_name: "mcp__claude-in-chrome__navigate", input: { url: "https://example.com/orders", tabId: 4 } } }) });
+            send({ index: 1, message: JSON.stringify({ type: "control_request", request_id: "q1", request: { subtype: "can_use_tool", tool_name: "mcp__claude-in-chrome__navigate", input: { url: "https://example.com/orders", tabId: 4 }, ...window.askBrowser } }) });
             await new Promise(resolve => { window.answered = resolve; });
           }
           await new Promise(resolve => setTimeout(resolve, 100));
           send({ index: window.askBrowser ? 2 : 1, message: JSON.stringify({ type: "result", subtype: "success", result: "Done.", session_id: "s1" }) });
           return null;
         }
+        if (cmd === "tab_site") return args.input.tab === 7 ? "https://mail.example.com" : null;
         if (cmd === "local_runs" && sessionStorage.getItem("cut")) return [{ convId: window.__HARNESS_CHATS__[0].id, runId: "old", provider: "claude", status: "interrupted", canAttach: false, alterProfile: false, startedAt: Date.now() }];
         if (cmd === "agent_reply") { window.answers.push(args); window.answered?.(); return null; }
       `);
@@ -124,6 +125,21 @@ const assert = require("node:assert/strict");
     await button("Deny").click();
     await page.waitForFunction(() => window.answers.length === 1);
     assert.match(JSON.stringify(await page.evaluate(() => window.answers[0])), /deny/);
+
+    for (const [tool_name, input, title, caption] of [
+      ["mcp__tabs__run_script", { code: "document.title", tab: 7 }, "Run this script on mail.example.com?", "It can do anything you can do on that page."],
+      ["mcp__tabs__run_script", { code: "document.title", tab: 8 }, "Run this script in your browser?", "Alter could not check which site this is for. It is tab 8."],
+      ["mcp__tabs__upload_file", { paths: ["/sample/demo/report.csv"], ref: 1, tab: 7 }, "Upload these files to mail.example.com?", "/sample/demo/report.csv"],
+    ]) {
+      const n = await page.evaluate(ask => { window.askBrowser = ask; return window.answers.length; }, { tool_name, input });
+      await say("Go on");
+      await page.getByText(title, { exact: true }).waitFor();
+      await page.getByText(caption, { exact: false }).first().waitFor();
+      await shot("ask-" + input.tab + tool_name.slice(11));
+      await button("Deny").click();
+      await page.waitForFunction(n => window.answers.length === n + 1, n);
+    }
+    await page.evaluate(() => { window.askBrowser = true; });
 
     for (const [cut, own] of [["own", true], ["fix", false]]) {
       await page.evaluate(kind => sessionStorage.setItem("cut", kind), cut);
