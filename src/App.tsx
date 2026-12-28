@@ -4719,10 +4719,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [listingPeers]);
   const handing = mention && active ? handoffQuery(input, caret) : undefined;
   const peerInside = !!mention && handing === undefined && (mention.start > 0 || (!peerMatches.length && !!input.slice(caret).trim()));
+  const { found: foundMentions, pending: mentionPending } = useMentions(mention?.query, cwd, conversations, projects, activeId, peerInside ? peers : []);
   const mentions: Mention[] = [
     ...(handing === undefined ? [] : searchHandoff(handoffList(), handing).map((model): Mention => ({ kind: "model", model }))),
     ...peerMatches.map((peer): Mention => ({ kind: "session", peer })),
-    ...useMentions(mention?.query, cwd, conversations, projects, activeId, peerInside ? peers : []),
+    ...foundMentions,
   ];
   const wantedCodex = !/^\/handoff(-full)?\s+@/i.test(input) ? "" : [...new Set(available.filter(c => isCodexUrl(c.baseUrl)).map(c => String(profileOf(c))))].join();
   useEffect(() => {
@@ -4748,6 +4749,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setSlashCaret(start.length);
     pendingCaret.current = start.length;
   };
+  const sendWithEnter = (withKey: boolean) => send(!withKey ? undefined : !activeId ? { background: true, forceNew: true }
+    : activeStreaming && canSendNow ? { later: settings.whileRunning !== "queue" } : undefined);
+  const heldKey = useRef<{ input: string; enter: boolean; withKey: boolean }>(undefined);
+  useEffect(() => {
+    const held = heldKey.current;
+    if (!held || mentionPending) return;
+    heldKey.current = undefined;
+    if (!mention || held.input !== input) return;
+    if (mentions.length) pickMention(mentions[mentionPick]);
+    else if (held.enter) void sendWithEnter(held.withKey);
+  }, [mentionPending, input]);
   useEffect(() => {
     document.getElementById(`composer-command-${slashIdx % slashMatches.length}`)?.scrollIntoView({ block: "nearest" });
   }, [slashIdx, slash]);
@@ -5992,6 +6004,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       document.execCommand("insertText", false, "\n");
                       return;
                     }
+                    heldKey.current = undefined;
+                    const withKey = IS_MAC ? e.metaKey : e.ctrlKey;
+                    if (mentionPending && !mentionPicked && (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey))) {
+                      e.preventDefault();
+                      heldKey.current = { input, enter: e.key === "Enter", withKey };
+                      return;
+                    }
                     if (showMentions) {
                       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                         e.preventDefault();
@@ -6060,9 +6079,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     }
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
-                      const withKey = IS_MAC ? e.metaKey : e.ctrlKey;
-                      send(!withKey ? undefined : !activeId ? { background: true, forceNew: true }
-                        : activeStreaming && canSendNow ? { later: settings.whileRunning !== "queue" } : undefined);
+                      void sendWithEnter(withKey);
                     }
                   }}
                   rows={1}

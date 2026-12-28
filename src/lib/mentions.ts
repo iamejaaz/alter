@@ -22,7 +22,7 @@ export function mentionAt(text: string, pos: number) {
 
 const has = (text: string, query: string) => text.toLowerCase().includes(query.toLowerCase());
 
-export function useMentions(query: string | undefined, folder: string | null, chats: Conversation[], projects: Project[], activeId: string | null, sessions: Peer[]): Mention[] {
+export function useMentions(query: string | undefined, folder: string | null, chats: Conversation[], projects: Project[], activeId: string | null, sessions: Peer[]): { found: Mention[]; pending: boolean } {
   const [files, setFiles] = useState<string[]>([]);
   const [answers, setAnswers] = useState(0);
   const [answered, setAnswered] = useState("");
@@ -56,8 +56,8 @@ export function useMentions(query: string | undefined, folder: string | null, ch
     const timer = setTimeout(() => setAnswered(search), 100);
     return () => clearTimeout(timer);
   }, [search]);
-  if (query === undefined) return shown.current = [];
-  if (answered !== search) return shown.current;
+  if (query === undefined) return { found: shown.current = [], pending: false };
+  if (answered !== search) return { found: shown.current, pending: true };
   const starts = (name: string) => !!query && name.toLowerCase().startsWith(query.toLowerCase());
   const groups = [
     sessions.filter(p => p.sessionId && has(p.name, query))
@@ -68,12 +68,13 @@ export function useMentions(query: string | undefined, folder: string | null, ch
       .map(project => ({ first: starts(project.name), option: { kind: "project", project } as Mention })),
   ].map(found => ({ first: found.some(f => f.first), options: found.sort((a, b) => +b.first - +a.first).slice(0, 5).map(f => f.option) }));
   const named = (first: boolean) => groups.filter(g => g.first === first).flatMap(g => g.options);
-  return shown.current = [
+  shown.current = [
     ...named(true),
     ...files.filter(path => has(path, query.replace(/^\.\//, ""))).slice(0, groups.some(g => g.options.length) ? 5 : 12)
       .map((path): Mention => ({ kind: "file", path })),
     ...named(false),
   ];
+  return { found: shown.current, pending: false };
 }
 
 export const quoted = (path: string) => /\s/.test(path) ? `"${path}"` : path;
