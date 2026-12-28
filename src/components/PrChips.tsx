@@ -39,6 +39,7 @@ interface Watch {
 }
 
 const MAX_PASSES = 3;
+const POLL = 45000;
 
 const MERGE_LABEL: Record<string, string> = { squash: "Squash and merge", merge: "Merge", rebase: "Rebase and merge" };
 
@@ -101,13 +102,17 @@ export function usePrMonitor(
   const callbacks = useRef({ enqueue, dismiss, passed, owners, keys });
   callbacks.current = { enqueue, dismiss, passed, owners, keys };
   const green = useRef(new Map<string, string>());
+  const states = useRef(new Map<string, string>());
   const refs = [...new Set([...owners.keys(), ...keys])];
   useEffect(() => {
     let live = true;
     let timer: number;
-    const poll = async () => {
-      for (let i = 0; live && i < refs.length; i += 12) {
-        const batch = refs.slice(i, i + 12);
+    let seen = 0;
+    const open = (key: string) => (states.current.get(key) ?? "OPEN") === "OPEN";
+    const poll = async (list: string[]) => {
+      if (!document.hidden) seen = Date.now();
+      for (let i = 0; live && i < list.length; i += 12) {
+        const batch = list.slice(i, i + 12);
         const rows = await invoke<PrMeta[]>("pr_meta", { refs: batch }).catch(() => null);
         if (!live || !rows) continue;
         setMetas(old => {
@@ -115,6 +120,7 @@ export function usePrMonitor(
           return refs.flatMap(key => byKey.get(key) ?? []);
         });
         for (const p of rows) {
+          states.current.set(p.key, p.state);
           const w = ref.current[p.key];
           if (!w) continue;
           const current = callbacks.current;
@@ -142,12 +148,20 @@ export function usePrMonitor(
           setFlag(p.key, { chatId: owner, handled });
         }
       }
-      if (live && refs.length) timer = window.setTimeout(poll, 45000);
     };
-    void poll();
+    const next = () => {
+      if (!live || !refs.length) return;
+      timer = window.setTimeout(() => void poll(refs.filter(key => owners.has(key) || ref.current[key]?.autoArchive || !document.hidden && open(key))).then(next), POLL);
+    };
+    void poll(refs).then(next);
+    const shown = () => {
+      if (!document.hidden && Date.now() - seen >= POLL) void poll(refs.filter(key => !owners.has(key)));
+    };
+    document.addEventListener("visibilitychange", shown);
     return () => {
       live = false;
       window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", shown);
     };
   }, [refs.join(","), [...owners.keys()].join(",")]);
   return { metas, watch, setFlag, chatId, owners };
