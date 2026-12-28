@@ -5947,6 +5947,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       )}
                     </div>
                   )}
+                  {nextHint && <p id="composer-hint" className="sr-only">Suggested: {nextHint}. Press Tab to use it.</p>}
                   <textarea
                   ref={composerRef}
                   defaultValue={input}
@@ -6066,6 +6067,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   autoCapitalize="off"
                   placeholder={dictating || nextHint ? "" : active?.peer ? `Message ${active.peer.name}` : question ? "Type your answer…" : activeStreaming ? "Add a follow-up…" : "Ask Alter anything…"}
                   aria-label="Message Alter"
+                  aria-describedby={nextHint ? "composer-hint" : undefined}
                   {...(pickerOpen ? {
                     role: "combobox", "aria-expanded": true, "aria-haspopup": "listbox" as const,
                     "aria-controls": showMentions ? "composer-mentions" : "composer-commands",
