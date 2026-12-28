@@ -30,6 +30,9 @@ Run `node --test extension/tests/access.test.mjs extension/tests/panel.test.mjs`
 | `GET /review-requests` | PRs waiting for your review |
 | `POST /fr-write` | A site write the agent proposed, run only after you approve it in the panel |
 | `POST /update` | `git pull --ff-only` in Alter's repo, returns the new commits and which parts changed |
+| `POST /browser/next` | The next browser command for the extension, `{browser}`. It waits up to 20 seconds |
+| `POST /browser/result` | `{id, started: true, browser}` when the extension begins, then `{id, ok, result}` or `{id, ok: false, error}` |
+| `POST /mcp/<chat>` | The browser tools for Claude Code and Codex. The chat id in the address keeps the tabs of each chat apart |
 | `POST /support`, `POST /agent-start`, `POST /open-chat`, `POST /assistant`, `POST /gh-checks`, `GET /repro-info` | Used only by an extension that was not updated yet |
 
 ## Install the extension
@@ -95,6 +98,29 @@ The panel reads `bridge_run` from the bridge's in memory list, so a run is gone 
 **Update** runs `git pull --ff-only` in Alter's own repo through the bridge (`POST /update`), lists the new commits, and reloads the extension when files under `extension/` changed. Refresh open GitHub and helpdesk tabs after that. The same button is in the app, Settings, General, Update Alter. A copy of Alter installed from a release has no repo, so the button tells you to download the newest extension instead.
 
 Shows connection status, runs in progress with Stop, and runs finished in the last 12 hours with × and Clear. **Describe this page** summarises the active tab.
+
+## Browser tools
+
+Claude Code, Codex and API chats get these tools while **Settings → General → Your browser** is on. They work in Brave, Chrome, Edge and other Chromium browsers. API chats reach them through one tool, `user_browser`, and get text only, no pictures.
+
+| Tools | What they do |
+| --- | --- |
+| `tabs_list`, `tab_open`, `tab_close`, `navigate` | List, open, close and move tabs. A chat can only close tabs it opened. `navigate` and `tab_close` stop when the page holds typed text that is not saved, unless the chat passes `force` |
+| `read_page`, `page_text`, `find` | Read the page with a `[ref]` for each control, its plain text, or search it. Frames inside the page are read when their site is allowed |
+| `click`, `hover`, `drag`, `scroll`, `scroll_to` | Act on a ref, or on a point of the last screenshot |
+| `type`, `press_key`, `set_value` | Type, press key combinations, and set lists, checkboxes, dates and sliders. Copy, cut and paste keys are refused so your clipboard is left alone |
+| `upload_file` | Put files into a file field. Only files in the chat folder or attached to a chat, up to 20 MB. In Auto also other files, never ones that hold keys or passwords |
+| `screenshot`, `resize`, `wait` | A picture of the page, a part of it or all of it, another page size, and a pause |
+| `console_messages`, `network_requests` | What the page logged and requested since the chat began to use the tab. Keys, cookies and tokens are hidden where Alter recognises them |
+| `run_script` | Run JavaScript in the page |
+| `batch` | Several of these in one call. It stops at the first error |
+
+- `run_script` and `upload_file` show a card each time, except in Auto. There is no "always allow" for them.
+- While a chat works in a tab, the page has a grey border and a bar that says **Alter is using this tab**. **Stop** ends the step, and the chat cannot use the browser again until you write to it. Closing the browser's own debugging bar does the same. The bar is left out of screenshots.
+- Two chats can work at the same time. Each has its own last tab and refs.
+- Every call answers within 50 seconds. When the extension has not been seen for 75 seconds, the chat is told within 5 seconds that the Alter extension is not connected.
+- A chat stays in the browser it started in. When that browser is closed, the chat moves to another connected one after about 30 seconds.
+- Browser pages such as `chrome://` and the extension stores cannot be used.
 
 ## Related
 
