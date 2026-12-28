@@ -404,6 +404,8 @@ import {
 import { useBranchPr, usePrMonitor } from "./components/PrChips";
 import ConfirmHost from "./components/ConfirmHost";
 import PairPrompt from "./components/PairPrompt";
+import ExtensionNotice from "./components/ExtensionNotice";
+import { extensionMissing } from "./lib/extension";
 import ProviderSwitch, { attachedText } from "./components/ProviderSwitch";
 import SideAnswers from "./components/SideAnswers";
 import { forkAt, forkSession, localSession, sideOf, SIDE_NOTE, SIDE_RULES } from "./lib/forkChat";
@@ -706,6 +708,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   // error never shows under the chat you're viewing and survives switching chats.
   const [convErrors, setConvErrors] = useState<Record<string, string>>({});
   const [convInfos, setConvInfos] = useState<Record<string, string>>({});
+  const [extensionAsks, setExtensionAsks] = useState<Record<string, boolean>>({});
   const [fileReminders, setFileReminders] = useState<Record<string, boolean>>({});
   const dismissFileReminder = (id: string) => setFileReminders(current => {
     if (!current[id]) return current;
@@ -2779,7 +2782,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               messages: c.messages.map(m => m === step ? { ...m, content: `▸ Failed · ${label}` } : m),
             }));
           };
-        const writeDetail = (id: string, text: string, thought?: boolean) => updateTranscript(c => ({ ...c, messages: (thought ? withThought : withOutput)(c.messages, id, text) }));
+        const writeDetail = (id: string, text: string, thought?: boolean) => {
+          if (!thought && extensionMissing(text)) setExtensionAsks(asks => ({ ...asks, [convId]: true }));
+          updateTranscript(c => ({ ...c, messages: (thought ? withThought : withOutput)(c.messages, id, text) }));
+        };
         if (onCodex) {
           const r = await codexChat(
             ccPrompt,
@@ -5717,6 +5723,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             {active && !activeStreaming && !recovering.includes(active.id) && !active.peer && !active.queue?.length && !sides.length && !folderGone.gone && !showBanner && !editAt &&
               usageConnection && isClaudeCodeUrl(usageConnection.baseUrl) && localSession(active, false, profileOf(usageConnection)) && (
               <CompactHint key={active.id} chatId={active.id} percent={contextNow?.read ? contextNow.pct : null} lastAt={active.lastAt} onCompact={() => { void compactChat(); focusComposer(); }} />
+            )}
+            {active && extensionAsks[active.id] && (
+              <ExtensionNotice onSetUp={() => openSettings("extension")} onClose={() => setExtensionAsks(asks => ({ ...asks, [active.id]: false }))} />
             )}
             {active && fileReminders[active.id] && !attachments.length && !readingFiles && !editAt && (
               <div className="mb-2 flex items-center gap-2 rounded-lg bg-[var(--panel)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
