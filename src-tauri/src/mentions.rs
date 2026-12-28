@@ -36,17 +36,18 @@ fn plain_files(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     while let Some(folder) = folders.pop_front() {
         let Ok(entries) = std::fs::read_dir(root.join(&folder)) else { continue };
+        let venv = root.join(&folder).join("pyvenv.cfg").exists();
         for entry in entries.flatten() {
             if out.len() >= MOST || Instant::now() > deadline {
                 return out;
             }
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') || name == "node_modules" || name == "target" {
+            if name.starts_with('.') || name == "node_modules" || name == "target" || name == "__pycache__" || name.ends_with(".pyc") {
                 continue;
             }
             let path = format!("{folder}{name}");
             if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                if !home {
+                if !home && !(venv && matches!(name.as_str(), "bin" | "include" | "Include" | "lib" | "Lib" | "lib64" | "Scripts" | "share")) {
                     folders.push_back(path.clone() + "/");
                 }
                 out.push(path + "/");
@@ -128,6 +129,15 @@ fn finds_project_files_and_folders_by_name_and_path() {
     }
     let find = |query: &str| mention_files(root.display().to_string(), query.into(), true);
     assert!(find("api").contains(&"build/api.js".to_string()));
+    for path in ["env/pyvenv.cfg", "env/lib/venv_only.py", "src/__pycache__/users.pyc", "src/loose.pyc"] {
+        std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+        std::fs::write(root.join(path), "").unwrap();
+    }
+    assert!(find("venv_only").is_empty() && find("pyc").is_empty());
+    assert_eq!(find("env")[0], "env/");
+    std::fs::remove_dir_all(root.join("env")).unwrap();
+    std::fs::remove_dir_all(root.join("src/__pycache__")).unwrap();
+    std::fs::remove_file(root.join("src/loose.pyc")).unwrap();
     assert!(crate::run_within(std::process::Command::new("git").current_dir(root).args(["init", "-q"]), 10).unwrap().status.success());
     assert_eq!(find("API"), ["src/api/", "src/lib/api.ts", "docs/My api notes.md", "src/api/users.ts"]);
     assert_eq!(find("./src/lib"), ["src/lib/", "src/lib/api.ts"]);
