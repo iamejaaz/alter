@@ -29,7 +29,7 @@
       #link h2 { margin-bottom: 4px; }
       #link p { margin: 0; color: var(--txt-dim); }
       #code { margin: 16px 0 4px; padding: 14px; border-radius: 8px; background: var(--input); text-align: center; font: 28px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; }
-      #connect { margin-top: 14px; }
+      #connect, #different { margin-top: 14px; }
       details { margin-top: 16px; }
       summary { cursor: pointer; color: var(--txt-dim); }
       details .row { margin-top: 10px; }
@@ -49,6 +49,7 @@
           <div id="code" hidden></div>
         </div>
         <button type="button" id="connect" hidden>Connect</button>
+        <button type="button" id="different" class="ghost" hidden>The codes are different</button>
         <details id="by-hand" hidden>
           <summary>Connect with a token instead</summary>
           <div class="row">

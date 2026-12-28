@@ -12,8 +12,10 @@ function setStatus(text, cls) {
 
 const LINK = {
   connected: ["Connected to Alter", "Chats in Alter can now use tabs in this browser. They ask you before they use a new site. You can close this page."],
-  waiting: ["Allow this browser in Alter", "Alter shows a code. If it is the same as this one, click Allow there."],
-  closed: ["Alter is not open", "Open the Alter app on this computer. This page goes on by itself."],
+  waiting: ["Allow this browser in Alter", "Alter shows a code. If it is the same as this one, click Allow there. Then come back to this page."],
+  check: ["Is this the code Alter showed?", "Click Connect only if Alter showed this same code when you clicked Allow."],
+  different: ["This browser is not connected", "The codes were not the same, so nothing was connected. Another program may have answered. Close it, open Alter, then try again."],
+  closed: ["Alter is not open", "Open the Alter app on this computer, then click Connect."],
   unpaired: ["Not connected", "Connect this browser, so chats in Alter can use its tabs."],
   mismatch: ["This browser is no longer connected", "Connect it to Alter again."],
   denied: ["Alter did not allow this browser", "If you want to connect it, click Connect and then Allow in Alter."],
@@ -27,19 +29,21 @@ function showLink({ state, code, error }) {
   const [title, text] = LINK[state];
   $("link-title").textContent = title;
   $("link-text").textContent = error || text;
-  $("code").hidden = state !== "waiting";
-  $("code").textContent = state === "waiting" ? code : "";
-  $("connect").hidden = ["connected", "waiting", "closed"].includes(state);
-  $("by-hand").hidden = ["connected", "closed"].includes(state);
+  $("code").hidden = !code;
+  $("code").textContent = code || "";
+  $("connect").hidden = ["connected", "waiting"].includes(state);
+  $("different").hidden = state !== "check";
+  $("connect").dataset.end = state === "check" ? "yes" : "";
+  $("by-hand").hidden = ["connected", "closed", "check"].includes(state);
 }
 
-async function link(type, asking) {
+async function link(type, more) {
   clearTimeout(watching);
-  const now = await send({ type });
+  const now = await send({ type, ...more });
   showLink(now);
   if (now.state === "connected") return loadSettings();
-  if (now.state === "waiting") watching = setTimeout(link, 1000, "pair-state", true);
-  if (now.state === "closed") watching = setTimeout(link, 2000, asking ? "pair" : "pair-state", asking);
+  if (now.state === "waiting") watching = setTimeout(link, 1000, "pair-state");
+  if (now.state === "closed" && (await chrome.storage.local.get("token")).token) watching = setTimeout(link, 2000, "pair-state");
 }
 
 const modelOptions = [
@@ -116,12 +120,15 @@ $("save").addEventListener("click", async () => {
   $("token").value = "";
   link("pair-state");
 });
-$("connect").addEventListener("click", () => link("pair", true));
+$("connect").addEventListener("click", (e) => {
+  if (e.isTrusted) link(...($("connect").dataset.end ? ["pair-end", { same: true }] : ["pair"]));
+});
+$("different").addEventListener("click", () => link("pair-end", { same: false }));
 
 const first = location.hash === "#welcome";
 if (first) history.replaceState(null, "", location.pathname);
 loadSettings();
-link(first ? "pair" : "pair-state", first);
+link(first ? "pair" : "pair-state");
 
 $("auto-review").addEventListener("change", async () => {
   await chrome.storage.local.set({ autoReview: $("auto-review").checked, autoReviewSince: Date.now() - 3600 * 1000 });

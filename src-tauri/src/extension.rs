@@ -79,6 +79,9 @@ fn files(root: &Path, inside: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) -> std::
     Ok(())
 }
 
+const KEY: &str = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjLZAElpRkpwRcd63Z3x73HLe+ocN4cp2wiRplvyFcJmXblPARIbBmB4tR9dofMcCCz7xEdenuJAy03ZuNes+M4EXWe/9vivJIYn/h7lz2HK/WXi7XRc4ihDdvUFSMtF/y4gAavtWAw9JxEKijadVxuaYJlzc7uZVR+f5tFXZlMSX1eKzgFGgxt9BMcuUKkpm8c9HDsq65LF+l1xaFq6aG2XMiGh6pb5zobT3Vw8uegbl5am7dDWTYLjofFZVfF2SLFD/z2qdFLJr/LNBc71W1jArrCgTdzC23UHqgIgBmtKo1mzEAnIIt3vzlpUvzhNxaxavi3/9e0nnaIlmrIPKhQIDAQAB";
+const OWN: [&str; 1] = ["kamggjplhgplmfaimomkobdidmppoenc"];
+
 fn beside(target: &Path, end: &str) -> PathBuf {
     target.with_extension(end)
 }
@@ -96,6 +99,7 @@ fn copy(source: &Path, target: &Path) -> std::io::Result<()> {
     let mark: String = hash.finalize().iter().take(4).map(|b| format!("{b:02x}")).collect();
     let manifest = all.iter_mut().find(|(name, _)| name == Path::new("manifest.json")).ok_or(std::io::ErrorKind::NotFound)?;
     let mut json: serde_json::Value = serde_json::from_slice(&manifest.1)?;
+    json["key"] = KEY.into();
     json["version_name"] = format!("{} ({mark})", json["version"].as_str().unwrap_or_default()).into();
     manifest.1 = serde_json::to_vec_pretty(&json)?;
     if all.iter().all(|(name, bytes)| std::fs::read(target.join(name)).is_ok_and(|now| now == *bytes)) {
@@ -150,6 +154,7 @@ pub fn extension_set_up(app: AppHandle, browser: String) -> Result<String, Strin
     let browser = BROWSERS.iter().find(|b| b.id == browser).ok_or("Alter does not know this browser.")?;
     let target = folder(&app)?;
     copy(&shipped(&app)?, &target).map_err(|e| format!("The extension could not be copied: {e}"))?;
+    *pairing() = Pairing::new();
     let path = target.to_string_lossy().into_owned();
     crate::agent_browser::media_reveal(path.clone())?;
     open_browser(browser)?;
@@ -172,13 +177,20 @@ struct Request {
 struct Pairing {
     open: Option<Request>,
     asked: VecDeque<Instant>,
+    refused: Option<Instant>,
+    asking: bool,
+    given: bool,
 }
 
-static PAIRING: Mutex<Pairing> = Mutex::new(Pairing { open: None, asked: VecDeque::new() });
+static PAIRING: Mutex<Pairing> = Mutex::new(Pairing::new());
 
 type Answer = (u16, serde_json::Value);
 
 impl Pairing {
+    const fn new() -> Self {
+        Pairing { open: None, asked: VecDeque::new(), refused: None, asking: false, given: false }
+    }
+
     fn expire(&mut self, now: Instant) {
         if self.open.as_ref().is_some_and(|r| now.duration_since(r.at) >= LIFE) {
             self.open = None;
@@ -190,11 +202,15 @@ impl Pairing {
         if self.open.as_ref().is_some_and(|r| r.allowed.is_none()) {
             return (409, serde_json::json!({ "error": "Alter is already asking about another browser. Answer that first, or wait two minutes." }));
         }
+        if self.refused.is_some_and(|at| now.duration_since(at) < ASKS_WITHIN) {
+            return (429, serde_json::json!({ "error": "You chose not to allow this browser. To connect it now, open Settings, Browser extension in Alter and click Set up. Or wait five minutes and try again." }));
+        }
         self.asked.retain(|at| now.duration_since(*at) < ASKS_WITHIN);
         if self.asked.len() >= ASKS {
             return (429, serde_json::json!({ "error": "Alter was asked too many times. Wait five minutes, then try again." }));
         }
         self.asked.push_back(now);
+        self.asking = true;
         let number = u32::from_str_radix(&crate::bridge::gen_token()[..8], 16).unwrap_or(0) % 1_000_000;
         let request = Request {
             id: crate::bridge::gen_token(),
@@ -216,6 +232,7 @@ impl Pairing {
         };
         let Some(allowed) = request.allowed else { return (200, serde_json::json!({ "state": "waiting" })) };
         self.open = None;
+        self.given |= allowed;
         (200, if allowed { serde_json::json!({ "state": "allowed", "token": token }) } else { serde_json::json!({ "state": "denied" }) })
     }
 
@@ -230,6 +247,7 @@ impl Pairing {
         self.expire(now);
         let Some(request) = self.open.as_mut().filter(|r| r.id == id && r.allowed.is_none()) else { return false };
         request.allowed = Some(allow);
+        self.refused = (!allow).then_some(now);
         true
     }
 }
@@ -238,13 +256,18 @@ fn pairing() -> std::sync::MutexGuard<'static, Pairing> {
     PAIRING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+pub fn progress() -> (bool, bool) {
+    let p = pairing();
+    (p.asking, p.given)
+}
+
 fn from_extension(origin: &str) -> bool {
-    origin.strip_prefix("chrome-extension://").is_some_and(|id| id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b)))
+    origin.strip_prefix("chrome-extension://").is_some_and(|id| OWN.contains(&id))
 }
 
 pub fn pair(app: &AppHandle, path: &str, origin: &str, body: &str, token: &str) -> (u16, String) {
     if !from_extension(origin) || token.is_empty() {
-        return (403, r#"{"error":"Only a browser extension can ask to connect."}"#.into());
+        return (403, r#"{"error":"Only the extension that Alter ships can ask to connect. Add it from Settings, Browser extension in Alter, or use the token there."}"#.into());
     }
     let body: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
     let text = |key: &str| body[key].as_str().unwrap_or_default();
@@ -280,7 +303,7 @@ mod tests {
     const TWO: &str = "chrome-extension://ponmlkjihgfedcbaponmlkjihgfedcba";
 
     fn fresh() -> Pairing {
-        Pairing { open: None, asked: VecDeque::new() }
+        Pairing::new()
     }
 
     fn id(answer: &Answer) -> String {
@@ -289,8 +312,11 @@ mod tests {
 
     #[test]
     fn only_extension_pages_may_ask() {
-        assert!(from_extension(ONE));
-        for origin in ["", "null", "https://example.com", "http://127.0.0.1:8765", "chrome-extension://", "chrome-extension://abc", "https://example.com/chrome-extension://abcdefghijklmnopabcdefghijklmnop"] {
+        assert!(from_extension(&format!("chrome-extension://{}", OWN[0])));
+        let der = crate::bridge::base64_decode(KEY).unwrap();
+        let id: String = Sha256::digest(der).iter().take(16).flat_map(|b| [b >> 4, b & 15]).map(|n| (b'a' + n) as char).collect();
+        assert_eq!(id, OWN[0]);
+        for origin in [ONE, "", "null", "https://example.com", "http://127.0.0.1:8765", "chrome-extension://", "chrome-extension://abc", "https://example.com/chrome-extension://abcdefghijklmnopabcdefghijklmnop"] {
             assert!(!from_extension(origin), "{origin}");
         }
     }
@@ -324,6 +350,8 @@ mod tests {
         assert_eq!(p.ask(TWO, "", now).0, 409);
         assert!(p.answer(&first, false, now));
         assert_eq!(p.status(ONE, &first, "secret", now).1, serde_json::json!({ "state": "denied" }));
+        assert_eq!(p.ask(ONE, "", now).0, 429);
+        p.refused = None;
         let second = id(&p.ask(ONE, "", now));
         assert!(p.answer(&second, true, now));
         assert_eq!(p.status(ONE, &second, "secret", now + LIFE).1, serde_json::json!({ "state": "gone" }));
@@ -336,7 +364,7 @@ mod tests {
         let (mut p, now) = (fresh(), Instant::now());
         for _ in 0..ASKS {
             let id = id(&p.ask(ONE, "", now));
-            p.answer(&id, false, now);
+            p.answer(&id, true, now);
         }
         assert_eq!(p.ask(TWO, "", now).0, 429);
         assert_eq!(p.ask(ONE, "", now + ASKS_WITHIN).0, 200);

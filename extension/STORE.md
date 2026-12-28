@@ -1,6 +1,6 @@
 # Chrome Web Store listing
 
-Make the file to upload with `node scripts/pack-extension.mjs`. It writes `dist/alter-extension-<version>.zip`. Uploading it, and the account it needs, is a step for the owner of the store account.
+Make the file to upload with `node scripts/pack-extension.mjs`. It writes `dist/alter-extension-<version>.zip`. The store gives the extension its own id at the first upload. Add that id to `OWN` in `src-tauri/src/extension.rs`, or the store copy cannot ask to connect. Uploading it, and the account it needs, is a step for the owner of the store account.
 
 ## Listing
 

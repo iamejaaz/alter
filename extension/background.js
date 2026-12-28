@@ -66,7 +66,7 @@ function browserName() {
 
 async function askPair() {
   const now = await pairState();
-  if (["connected", "waiting", "closed"].includes(now.state)) return now;
+  if (["connected", "waiting", "check", "closed"].includes(now.state)) return now;
   const r = await pairPost("/pair", { browser: browserName() }).catch(() => null);
   if (!r) return linked("closed");
   if (r.status === 401) return linked("old");
@@ -78,6 +78,11 @@ async function askPair() {
 
 async function pairState() {
   const { [PAIR]: open } = await chrome.storage.session.get(PAIR);
+  if (open?.token) {
+    if (Date.now() < open.until) return linked("check", { code: open.code });
+    await chrome.storage.session.remove(PAIR);
+    return linked("expired");
+  }
   if (!open) {
     const r = await bridge("/connections").catch(() => null);
     return linked(!r ? "closed" : r.ok ? "connected" : r.unpaired ? "unpaired" : "mismatch");
@@ -88,7 +93,17 @@ async function pairState() {
   if (!r) return linked("closed");
   if (r.body.state === "denied") return linked("denied");
   if (!r.body.token) return Date.now() < open.until ? askPair() : linked("expired");
-  await chrome.storage.local.set({ token: r.body.token });
+  await chrome.storage.session.set({ [PAIR]: { ...open, token: r.body.token } });
+  return linked("check", { code: open.code });
+}
+
+async function endPair(same) {
+  const now = await pairState();
+  if (now.state !== "check") return now;
+  const { token } = (await chrome.storage.session.get(PAIR))[PAIR];
+  await chrome.storage.session.remove(PAIR);
+  if (!same) return linked("different");
+  await chrome.storage.local.set({ token });
   pollTabs();
   return linked("connected");
 }
@@ -289,7 +304,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: false, error: "This page cannot use that Alter action." });
         return;
       }
-      if (!["update", "agent-poll", "cancel", "pair", "pair-state", "welcome"].includes(msg.type) && (await stale())) {
+      if (!["update", "agent-poll", "cancel", "pair", "pair-state", "pair-end", "welcome"].includes(msg.type) && (await stale())) {
         sendResponse({ ok: false, error: "Alter's extension just got new code and is reloading. Refresh this page, then try again." });
         setTimeout(() => chrome.runtime.reload(), 300);
         return;
@@ -323,6 +338,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse(r.ok ? { ok: true, data: r.body } : { ok: false, error: hint(r) });
       } else if (msg.type === "pair" || msg.type === "pair-state") {
         sendResponse(await (msg.type === "pair" ? askPair() : pairState()));
+      } else if (msg.type === "pair-end") {
+        sendResponse(await endPair(msg.same === true));
       } else if (msg.type === "welcome") {
         openWelcome();
         sendResponse({ ok: true });
