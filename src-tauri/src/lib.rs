@@ -5730,7 +5730,6 @@ pub fn install_bundled_skills() {
         ("demo-video", "README.md", include_str!("../../skills/demo-video/README.md"), false),
         ("demo-video", "capture_template.py", include_str!("../../skills/demo-video/capture_template.py"), false),
         ("demo-video", "compositor.py", include_str!("../../skills/demo-video/compositor.py"), false),
-        ("demo-video", "example-multicase.py", include_str!("../../skills/demo-video/example-multicase.py"), false),
     ];
     let repo = (cfg!(debug_assertions) || !updater::use_releases()).then(|| bridge::repo_root().join("skills"));
     let write = |skill: &str, rel: &str, body: &str, exec: bool| {

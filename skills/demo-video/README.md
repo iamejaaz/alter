@@ -20,18 +20,6 @@ https://github.com/user-attachments/assets/c242145c-ecb9-4edc-9891-8852d5e1a8fa
 
 
 
-The multi-case "tile" pattern from `example-multicase.py`, showcasing five drag-reorder behaviors of [Frappe Builder](https://github.com/frappe/builder) in one take:
-
-
-
-
-https://github.com/user-attachments/assets/d1ae9ce6-27a1-4517-80f8-65e37682e152
-
-
-
-
-
-
 ## Install
 
 ```sh
@@ -52,7 +40,6 @@ Then ask Claude Code to "make a demo video of ..." and it picks the skill up aut
 | `SKILL.md` | The skill itself: pipeline, cinematography principles, gotchas |
 | `capture_template.py` | Copy-and-edit Playwright capture harness (camera + mouse timeline) |
 | `compositor.py` | Multiprocess Pillow renderer, streams frames into one ffmpeg process |
-| `example-multicase.py` | Complete working example of the multi-case "tile" pattern |
 | `examples/feedback-form/` | Self-contained runnable demo (fixture page + capture script), no app server needed |
 
 ## Using it without Claude Code

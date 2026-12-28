@@ -109,8 +109,7 @@ labeled **tiles**, each a minimal example of one case, sized so they ALL fit in 
 viewport — the compositor can only zoom into pixels that were captured, so off-screen
 content can't be revealed. Then one **beat per tile**: `frame_tile(sel)` → `hold` to settle
 → perform the real interaction → `hold`, then move on. Give each tile a text label so the
-case is self-explanatory, and linger on the finale. `example-multicase.py` is a complete
-working instance (a canvas block-reorder demo: 5 layout tiles + a center-drop finale).
+case is self-explanatory, and linger on the finale.
 
 ## Gotchas learned the hard way
 
@@ -143,8 +142,7 @@ working instance (a canvas block-reorder demo: 5 layout tiles + a center-drop fi
 
 0. **Gather inputs** (Step 0 above): target URL, login, flow, fixture policy, output prefs —
    ask the user in one batch rather than discovering them.
-1. **Copy the scripts** next to a scratch workdir: `capture_template.py`, `compositor.py`
-   (and `example-multicase.py` if doing a tile demo).
+1. **Copy the scripts** next to a scratch workdir: `capture_template.py`, `compositor.py`.
 2. **Edit `capture_template.py` CONFIG** — `BASE`, `START_URL`, optional `LOGIN`, `VIEWPORT`
    (bigger = more zoom headroom), `DSF` (2). For app demos, seed a fixture (see above).
 3. **Write the STORYLINE** with the harness verbs (below), pointing at a **live dev server**.
