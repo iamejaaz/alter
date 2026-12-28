@@ -141,6 +141,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
         }
         if (streaming.current === s.target && s.streaming === false) restream.current?.();
         setShot(s);
+        if (!startingNow.current) first.current = undefined;
         const page = s.url + "\n" + s.title;
         setActError(error => {
           if (!error?.address || error.load !== done) return error;
@@ -580,6 +581,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
                 if (state === "off") first.current = undefined;
                 e.currentTarget.blur();
               } else if (e.key === "Enter" && address.trim() && state === "off") {
+                first.current = address.trim();
                 e.currentTarget.blur();
                 void start();
               } else if (e.key === "Enter" && address.trim()) {
