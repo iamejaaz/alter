@@ -984,16 +984,25 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const historyStart = filling ? firstStart : Math.min(latestStart, historyPage?.chat === draftKey
     ? historyPage.start : scrollPositions.current.get(draftKey)?.start ?? latestStart);
   const earlierRef = useRef<HTMLButtonElement>(null);
-  const loadEarlier = (start: number) => {
+  const loadEarlier = (start: number, anchor: Element | null | undefined = earlierRef.current?.nextElementSibling) => {
     const el = scrollRef.current;
     if (!el || historyStart === start) return;
-    const anchor = earlierRef.current?.nextElementSibling;
     const top = anchor?.getBoundingClientRect().top;
     atBottomRef.current = el.scrollHeight - el.clientHeight - el.scrollTop < 50;
     flushSync(() => setHistoryPage({ chat: draftKey, start }));
     if (anchor?.isConnected && top !== undefined && !atBottomRef.current) {
       el.scrollTop += anchor.getBoundingClientRect().top - top;
     }
+  };
+  const closeFind = () => {
+    findSeed.current = "";
+    const el = scrollRef.current;
+    const top = el?.getBoundingClientRect().top ?? 0;
+    const reading = Array.from(el?.querySelectorAll<HTMLElement>("[data-chat-message]") ?? []).find(m => m.getBoundingClientRect().bottom > top);
+    const at = renderItems.findIndex(item => item.kind === "msg" && String(item.i) === reading?.dataset.index);
+    loadEarlier(Math.max(historyStart, at - historyPageSize), reading);
+    setFinding(false);
+    composerRef.current?.focus({ preventScroll: true });
   };
   const jumpPrompt = (step: 1 | -1) => {
     const el = scrollRef.current;
@@ -5119,11 +5128,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             : { behavior: "deny", message: "Denied from paired device." })}
           onClose={() => setSharing(undefined)} />}
         {hideSidebar && <UndoNotice floating low={finding && view === "chat"} notice={undo.notice} onClose={undo.clear} />}
-        {finding && active && view === "chat" && <FindInChat key={findSeed.current} initial={findSeed.current} container={scrollRef} onSearch={() => loadEarlier(0)} onClose={() => {
-          findSeed.current = "";
-          setFinding(false);
-          composerRef.current?.focus({ preventScroll: true });
-        }} />}
+        {finding && active && view === "chat" && <FindInChat key={findSeed.current} initial={findSeed.current} container={scrollRef} onSearch={() => loadEarlier(0)} onClose={closeFind} />}
         <div
           ref={scrollRef}
           onWheel={(e) => {
@@ -5236,7 +5241,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     </button>
                   </div>
                   ) : m.role === "user" ? (
-                  <div key={i} data-chat-message="user" className={`group flex justify-end ${fadeIn(i)}`}>
+                  <div key={i} data-chat-message="user" data-index={i} className={`group flex justify-end ${fadeIn(i)}`}>
                     <div className="max-w-[80%] [transform:translateZ(0)]">
                       <h2 className="sr-only select-none">You</h2>
                       {m.attachments && m.attachments.length > 0 && (
@@ -5292,7 +5297,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     </div>
                   </div>
                 ) : (
-                  <div key={i} className={`group [transform:translateZ(0)] ${fadeIn(i)}`} data-role="assistant" data-chat-message="assistant">
+                  <div key={i} className={`group [transform:translateZ(0)] ${fadeIn(i)}`} data-role="assistant" data-chat-message="assistant" data-index={i}>
                     <div className="min-w-0">
                       <h2 className="sr-only select-none">{m.peer?.name ?? "Alter"}</h2>
                       {m.peer && <p className="mb-1 text-xs text-[var(--txt-faint)]">From {m.peer.name}</p>}
