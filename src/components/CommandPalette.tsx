@@ -79,6 +79,8 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
   }, [idx]);
 
+  const drawn = Math.max(most, idx + PAGE / 2);
+
   const run = (c?: Command) => {
     if (!c) return;
     onClose();
@@ -159,14 +161,14 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
             ))}
           </div>
         )}
-        <div ref={listRef} onScroll={({ currentTarget: box }) => { if (most < filtered.length && box.scrollTop + box.clientHeight * 2 > box.scrollHeight) setMost(most + PAGE); }} className={`min-h-0 overflow-y-auto overscroll-contain border-t border-[var(--bd-soft)] py-1.5 ${chatsOnly ? "h-[26rem]" : "max-h-80"}`}>
+        <div ref={listRef} onScroll={({ currentTarget: box }) => { if (drawn < filtered.length && box.scrollTop + box.clientHeight * 2 > box.scrollHeight) setMost(drawn + PAGE); }} className={`min-h-0 overflow-y-auto overscroll-contain border-t border-[var(--bd-soft)] py-1.5 ${chatsOnly ? "h-[26rem]" : "max-h-80"}`}>
           <div role="status">
             {filtered.length === 0 && (
               <p className="px-4 py-6 text-center text-sm text-[var(--txt-faint)]">{searching ? "Searching messages…" : "No matches."}</p>
             )}
           </div>
           <div id="palette-list" role="listbox" aria-label="Results">
-            {filtered.slice(0, Math.max(most, idx + PAGE / 2)).map((c, i) => {
+            {filtered.slice(0, drawn).map((c, i) => {
               const header = c.section !== lastSection ? c.section : null;
               lastSection = c.section;
               return (
