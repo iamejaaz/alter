@@ -1204,7 +1204,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (run && !run.canAttach && saved?.id === run.runId) receipts.current.set(id, run.runId);
         const answered = c.messages.filter(m => m.role === "user" || m.content || m.tool_calls?.length);
         const stuck = answered.length >= 3 && answered.slice(-3).every(m => m.role === "user" && m.content === RESUME_TEXT);
-        const uncertain = saved && !stopped && (!compatible || (http ? c.replaced : run?.status !== "interrupted") ||
+        const uncertain = !saved ? run?.status === "running" : !stopped && (!compatible || (http ? c.replaced : run?.status !== "interrupted") ||
           saved.waiting || stuck || original?.hidden || original?.peerPrompt || c.bridge || c.routineId || c.followUps?.length);
         const limited = scheduled.some(item => item.convId === id && item.resume);
         const unverified = !saved && !run;
