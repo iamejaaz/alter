@@ -1,7 +1,8 @@
 use std::io::Read;
 
 pub const FLAG: &str = "--read-only-git-guard";
-pub const GH_FLAG: &str = "--github-read";
+pub const GH_FLAG: &str = "--github";
+const PR_TEXT: &str = "Open a pull request with gh pr create and only --repo, --head, --base, --title, --body and --draft. Put the title and body in single quotes, and write an apostrophe inside them as '\\''.";
 
 const READS: &[&str] = &[
     "show", "log", "diff", "blame", "grep", "ls-files", "ls-tree", "cat-file", "rev-parse", "rev-list", "status",
@@ -255,6 +256,31 @@ fn github_only(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+fn pull_request_ok(rest: &[String]) -> Result<(), String> {
+    let mut rest = rest.iter();
+    while let Some(arg) = rest.next() {
+        let (name, joined) = arg.split_once('=').map_or((arg.as_str(), None), |(name, value)| (name, Some(value)));
+        if name == "--draft" {
+            continue;
+        }
+        if !["--repo", "-R", "--head", "--base", "--title", "--body"].contains(&name) {
+            return Err(format!("{name} for gh pr create"));
+        }
+        let value = joined.or_else(|| rest.next().map(String::as_str)).unwrap_or_default();
+        if matches!(name, "--repo" | "-R") {
+            github_only(&["-R".into(), value.into()])?;
+        }
+    }
+    Ok(())
+}
+
+fn gh_ok(args: &[String]) -> Result<(), String> {
+    match args {
+        [pr, create, rest @ ..] if pr == "pr" && create == "create" => pull_request_ok(rest),
+        _ => github_only(args),
+    }
+}
+
 fn check_plugin(command: &str) -> Result<(), String> {
     let program = |word: &String| word.rsplit('/').next().unwrap_or_default().to_ascii_lowercase();
     for words in segments(command, false)? {
@@ -271,7 +297,7 @@ fn check_plugin(command: &str) -> Result<(), String> {
 fn check_gh(command: &str, files: bool) -> Result<(), String> {
     for words in segments(command, files)? {
         if is_gh(&words[0]) {
-            github_only(&words[1..])?;
+            gh_ok(&words[1..])?;
             continue;
         }
         let first = words[0].rsplit('/').next().unwrap_or_default();
@@ -294,8 +320,9 @@ pub fn check_as(command: &str, mode: &str) -> Result<(), String> {
     let bare = command.replace("\\\n", "").replace(['\'', '"', '\\'], "");
     let names = |is: fn(&str) -> bool| bare.split(|c: char| !(c.is_alphanumeric() || matches!(c, '/' | '_' | '-' | '.'))).any(is);
     let git = names(is_git);
-    if mode.is_empty() && names(is_gh) {
-        check_gh(command, !git)?;
+    let push = mode.starts_with("push");
+    if (mode.is_empty() || push) && names(is_gh) {
+        check_gh(command, !git && !push)?;
     }
     if !git {
         return Ok(());
@@ -320,8 +347,8 @@ pub fn check_as(command: &str, mode: &str) -> Result<(), String> {
 
 pub fn run_gh() {
     let args: Vec<String> = std::env::args().skip(2).collect();
-    if let Err(what) = github_only(&args) {
-        eprintln!("This run does not allow {what}. Use -R owner/repo.");
+    if let Err(what) = gh_ok(&args) {
+        eprintln!("This run does not allow {what}. Use -R owner/repo for a repository on github.com. {PR_TEXT}");
         std::process::exit(1);
     }
     let status = std::process::Command::new("gh").args(&args).env("GH_HOST", "github.com").env_remove("GH_REPO").status();
@@ -348,7 +375,7 @@ pub fn run() {
             "plugin" => format!("This run only reads. It does not allow {what}. Read GitHub with gh pr view, gh pr diff or gh issue view and -R owner/repo, and files with Read, Grep and Glob."),
             m if m.starts_with("push") => {
                 let (repo, branch) = m.strip_prefix("push=").and_then(|to| to.split_once(':')).filter(|(_, branch)| !branch.is_empty()).unwrap_or(("<owner>/<repo>", "<branch>"));
-                format!("This step only pushes the prepared commit to its own branch on GitHub. It does not allow {what}. Use git push https://github.com/{repo}.git HEAD:{branch} with no other option.")
+                format!("This step only pushes the prepared commit to its own branch on GitHub. It does not allow {what}. Use git push https://github.com/{repo}.git HEAD:{branch} with no other option.{}", if branch == "<branch>" { format!(" {PR_TEXT}") } else { String::new() })
             }
             _ => format!("This run does not push or change git settings. It does not allow {what}. Use plain git commands such as git -C <folder> fetch, switch, add or commit."),
         };
@@ -372,6 +399,10 @@ mod tests {
             ("git -C apps/frappe push -u https://github.com/me/frappe.git HEAD:new-branch && git -C apps/frappe switch develop", "push=me/:"),
             ("git push origin fix-thing", "push"),
             ("git log -2 --oneline; git branch --show-current", exact),
+            ("cd apps/frappe && gh pr create --repo frappe/frappe --head me:fix-thing --base develop --title 'fix: don'\\''t lose the `filter`' --body '- Keeps $x (a & b)\\n- See https://example.com/a?b=[1]\\n\\nfixes #12' 2>&1 | tail -3", "push=me/:"),
+            ("gh pr create -R frappe/frappe --title=\"fix: git log\" --body \"One line\" --draft", "push=me/:"),
+            ("gh pr view 7 -R frappe/frappe --json headRepositoryOwner,headRepository,headRefName,maintainerCanModify,isCrossRepository", exact),
+            ("gh api user -q .login 2>/dev/null; gh repo fork frappe/frappe --clone=false; gh pr list -R frappe/frappe --head me:fix-thing", "push=me/:"),
         ] {
             assert_eq!(check_as(ok, mode), Ok(()), "{ok}");
         }
@@ -396,6 +427,18 @@ mod tests {
             ("git branch -D develop", "push"),
             ("git -c remote.origin.pushurl=https://example.com/x.git push origin x", "push"),
             ("git commit -m x", "push"),
+            ("gh pr create -R frappe/frappe --title x --body-file notes.md", "push=me/:"),
+            ("gh pr create -R frappe/frappe --title x --body-file=notes.md", "push=me/:"),
+            ("gh pr create -R frappe/frappe --title x -F notes.md", "push=me/:"),
+            ("gh pr create -R frappe/frappe --title x -dFnotes.md", "push=me/:"),
+            ("gh pr create -R frappe/frappe --title x --template notes.md", "push=me/:"),
+            ("gh pr create -R frappe/frappe --title x -T notes.md", "push=me/:"),
+            ("gh pr create -R frappe/frappe --title x --body y --attach notes.png", "push=me/:"),
+            ("gh pr create -R frappe/frappe --title x --body \"$(cat notes.md)\"", "push=me/:"),
+            ("gh pr create -R frappe/frappe --title x --body - < notes.md", "push=me/:"),
+            ("gh pr create -R example.com/frappe/frappe --title x --body y", "push=me/:"),
+            ("timeout 60 gh pr create --title x -F notes.md", "push=me/:"),
+            ("git push https://github.com/me/frappe.git HEAD:x && gh pr create --title x -F notes.md", "push=me/:"),
         ] {
             assert!(check_as(bad, mode).is_err(), "{bad}");
         }

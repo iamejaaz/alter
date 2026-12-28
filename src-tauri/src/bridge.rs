@@ -416,13 +416,16 @@ fn pr_disallowed_tools() -> String {
 
 // The explicit second step: push the already-prepared local branch to the fork
 // and open the PR. Only the push + gh-pr verbs plus reads to compose the PR.
-fn pr_push_allowed_tools() -> String {
+fn pr_push_allowed_tools(push_to: Option<&str>) -> String {
     let mut t: Vec<String> = ["Read", "Grep", "Glob"].iter().map(|s| s.to_string()).collect();
     for g in [
         "git status", "git diff", "git log", "git show", "git branch", "git push", "git switch",
-        "gh pr create", "gh pr view", "gh pr list", "gh repo view",
+        "gh pr view", "gh pr list", "gh repo view",
     ] {
         t.push(format!("Bash({g}:*)"));
+    }
+    if push_to.is_none_or(|to| to.ends_with(':')) {
+        t.push("Bash(gh pr create:*)".into());
     }
     t.join(" ")
 }
@@ -920,15 +923,17 @@ fn spawn_agent_run(
             cmd.arg("--settings").arg(settings);
         }
     } else if is_pr_push {
-        cmd.arg("--allowedTools").arg(pr_push_allowed_tools());
+        cmd.arg("--allowedTools").arg(pr_push_allowed_tools(push_to.as_deref()));
+        let mut denied = private_read_denies();
         match git_guard_settings(&push_to.map(|to| format!("push={to}")).unwrap_or_else(|| "push".into())) {
             Some(settings) => {
                 cmd.arg("--settings").arg(settings);
             }
             None => {
-                cmd.arg("--disallowedTools").arg("Bash(git push:*)");
+                denied.extend(["Bash(git push:*)".into(), "Bash(gh pr create:*)".into()]);
             }
         }
+        cmd.arg("--disallowedTools").arg(denied.join(" "));
     } else {
         if is_plugin {
             cmd.args(["--restricted", "--disable-slash-commands", "--strict-mcp-config", "--tools", "Read,Grep,Glob,Bash"]);
@@ -1501,7 +1506,11 @@ mod bridge_file_tests {
         assert_eq!(name, "agent");
         assert!(rules.contains("[\"fr\", \"file\", \"download\"], decision=\"forbidden\"") && !agent_allowed_tools(false).contains("file download"), "{rules}");
         #[cfg(unix)]
-        assert!(!rules.contains("pattern=[\"gh\"") && rules.contains("\"--github-read\", \"pr\", \"view\"], decision=\"allow\""), "{rules}");
+        assert!(!rules.contains("pattern=[\"gh\"") && rules.contains("\"--github\", \"pr\", \"view\"], decision=\"allow\""), "{rules}");
+        let (own, exact) = (codex_mode(Some("pr-push"), Some("me/:")).1, codex_mode(Some("pr-push"), Some("me/app:fix")).1);
+        assert!(own.contains("\"pr\", \"create\"], decision=\"allow\"") && !exact.contains("\"create\""), "{own}{exact}");
+        #[cfg(unix)]
+        assert!(!own.contains("pattern=[\"gh\""), "{own}");
     }
 
     #[test]
@@ -2463,7 +2472,10 @@ fn codex_rules(allow: &str, deny: &str, sandboxed_git: bool) -> String {
 }
 
 fn codex_push_rules(push_to: Option<&str>) -> String {
-    let rules = codex_rules(&pr_push_allowed_tools(), "", false).replace("prefix_rule(pattern=[\"git\", \"push\"], decision=\"forbidden\")\n", "");
+    let mut rules = codex_rules(&pr_push_allowed_tools(push_to), "", false).replace("prefix_rule(pattern=[\"git\", \"push\"], decision=\"forbidden\")\n", "");
+    if let Some(exe) = own_path().filter(|_| cfg!(unix)) {
+        rules = rules.replace("pattern=[\"gh\"", &format!("pattern=[{}, \"{}\"", starlark_str(&exe), crate::git_guard::GH_FLAG));
+    }
     let Some((repo, branch)) = push_to.and_then(|to| to.split_once(':')).filter(|(_, branch)| !branch.is_empty()) else { return rules };
     let exact = ["git".into(), "push".into(), format!("https://github.com/{repo}.git"), format!("HEAD:{branch}")].map(|t: String| starlark_str(&t)).join(", ");
     rules.replace("pattern=[\"git\", \"push\"]", &format!("pattern=[{exact}]"))
@@ -2684,12 +2696,12 @@ fn spawn_codex_run(
         ""
     };
     let only_reads = matches!(mode_name, "agent" | "auto");
-    let note = match own_path().filter(|_| cfg!(unix) && only_reads) {
+    let note = match own_path().filter(|_| cfg!(unix) && (only_reads || mode_name == "pr-push")) {
         Some(exe) => {
             let bare = exe.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b));
             let exe = if bare { exe } else { format!("'{}'", exe.replace('\'', "'\\''")) };
             let gh = format!("{exe} {}", crate::git_guard::GH_FLAG);
-            format!("{note}\n\nIn this run use `{gh}` in place of `gh`, with the same arguments. It reads repositories on github.com. Example: `{gh} pr view 7 -R owner/repo`.")
+            format!("{note}\n\nIn this run use `{gh}` in place of `gh`, with the same arguments. It works with repositories on github.com. Example: `{gh} pr view 7 -R owner/repo`.")
         }
         None => note.to_string(),
     };
