@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Alter",
-  "version": "0.2.93",
+  "version": "0.2.94",
   "description": "Let chats in the Alter desktop app use tabs in your browser, and use your Alter models on any page. Needs the Alter app.",
   "permissions": [
     "storage",
