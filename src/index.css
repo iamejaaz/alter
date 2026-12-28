@@ -640,6 +640,12 @@ textarea.composer-text {
   }
 }
 
+@container not (max-width: 440px) {
+  .composer-narrow {
+    display: none;
+  }
+}
+
 @container (max-width: 22rem) {
   .composer-name,
   .chevron:not([role="group"] *) {

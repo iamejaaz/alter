@@ -81,7 +81,7 @@ import { loadDraftFiles, pastedText, saveDraftFiles } from "./lib/draftFiles";
 import Logo from "./components/Logo";
 import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
-import { Chevron, IconArrowUp, IconChevronRight, IconClose, IconExternal, IconEye, IconFolder, IconFolderOpen, IconSettings, IconGlobe, IconWork, IconPaperclip, IconPencil, IconPlus, IconReload, IconFork } from "./components/Icons";
+import { Chevron, IconArrowUp, IconChevronRight, IconClock, IconClose, IconExternal, IconEye, IconFolder, IconFolderOpen, IconSettings, IconGlobe, IconWork, IconPaperclip, IconPencil, IconPlus, IconReload, IconFork } from "./components/Icons";
 
 const compactAction = "grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
 
@@ -6116,6 +6116,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--panel)]">
                       <IconFolder /> Attach a folder
                     </button>
+                    {queueButton && !compactSplit && canSendNow && !answersQuestion && <button onClick={() => { close(); void send({ later: settings.whileRunning !== "queue" }); }}
+                      className="composer-narrow flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--panel)]">
+                      {settings.whileRunning === "queue" ? <><IconArrowUp /> Send without stopping work</> : <><IconClock /> Queue for after the task</>}
+                    </button>}
                     <SendLater
                       disabled={!!editAt || !input.trim() || attachments.length > 0 || !!readingFiles}
                       title={editAt ? "Edits cannot be scheduled" : attachments.length || readingFiles ? "Attachments cannot be scheduled" : !input.trim() ? "Type a message first" : "Send later"}
