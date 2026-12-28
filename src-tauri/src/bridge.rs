@@ -963,6 +963,7 @@ fn spawn_agent_run(
         if is_plugin {
             cmd.args(["--restricted", "--disable-slash-commands", "--strict-mcp-config", "--tools", "Read,Grep,Glob,Bash"]);
             crate::plugin_page::hide(&mut cmd);
+            cmd.env("GH_HOST", "github.com").env_remove("GH_REPO");
         }
         cmd.arg("--allowedTools").arg(if is_plugin { plugin_allowed_tools() } else { agent_allowed_tools(unattended) });
         cmd.arg("--disallowedTools").arg(if is_plugin { format!("{} Bash(git:*)", agent_disallowed_tools()) } else { agent_disallowed_tools() });

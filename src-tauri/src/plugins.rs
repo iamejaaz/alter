@@ -165,14 +165,24 @@ fn sync(dir: &Path, name: &str, home: &Path) -> Result<(Vec<String>, Vec<String>
             skipped.push(skill.clone());
             continue;
         }
+        let from = dir.join("skills").join(skill);
+        if let Err(e) = std::fs::remove_file(from.join(OWNER)) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                return Err(format!("Couldn't install the skill {skill}: {e}"));
+            }
+        }
         if let Some(root) = dir.parent().filter(|_| to.exists() && !owned(&to, name)) {
             keep(root, skill, &to)?;
             replaced.push(skill.clone());
         }
         let _ = std::fs::remove_dir_all(&to);
-        std::fs::create_dir_all(&to).and_then(|()| std::fs::write(to.join(OWNER), name)).map_err(|e| e.to_string())?;
-        copy(&dir.join("skills").join(skill), &to).map_err(|e| format!("Couldn't install the skill {skill}: {e}"))?;
-        std::fs::write(to.join(OWNER), name).map_err(|e| e.to_string())?;
+        let written = std::fs::create_dir_all(&to).and_then(|()| std::fs::write(to.join(OWNER), name)).and_then(|()| copy(&from, &to)).and_then(|()| std::fs::write(to.join(OWNER), name));
+        if let Err(e) = written {
+            if let Some(root) = dir.parent() {
+                let _ = give_back(root, home, skill);
+            }
+            return Err(format!("Couldn't install the skill {skill}: {e}"));
+        }
     }
     Ok((skipped, replaced))
 }
@@ -444,6 +454,30 @@ mod tests {
         assert!(install(&root, &home, repo.to_str().unwrap()).is_err());
         std::fs::remove_dir_all(&base).unwrap();
     }
+    #[cfg(unix)]
+    #[test]
+    fn a_plugin_folder_keeps_its_own_name() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("alter-plugin-name-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (from, root, home) = (base.join("example"), base.join("plugins"), base.join("skills"));
+        let skill = from.join("skills/one");
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(skill.join("SKILL.md"), "one").unwrap();
+        std::fs::write(skill.join(OWNER), "alter-frappe").unwrap();
+        std::fs::set_permissions(skill.join(OWNER), std::fs::Permissions::from_mode(0o444)).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(source_file(&root, "alter-frappe"), OFFICIAL[0]).unwrap();
+        assert_eq!(install(&root, &home, from.to_str().unwrap()).unwrap().skills, ["one"]);
+        assert!(owned(&home.join("one"), "example") && !panel_trusted_in(&root, &home, "one"));
+
+        std::fs::write(skill.join("blocked"), "").unwrap();
+        install(&root, &home, from.to_str().unwrap()).unwrap();
+        std::fs::set_permissions(root.join("example/skills/one/blocked"), std::fs::Permissions::from_mode(0)).unwrap();
+        assert!(sync(&root.join("example"), "example", &home).is_err());
+        assert!(!home.join("one").exists());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
     #[test]
     fn a_new_plugin_installs_with_its_page_and_gives_back_a_replaced_skill() {
         let base = std::env::temp_dir().join(format!("alter-plugin-new-test-{}", std::process::id()));
@@ -471,9 +505,9 @@ mod tests {
             std::fs::write(&blocked, "").unwrap();
             std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0)).unwrap();
             assert!(sync(&support, "alter-frappe-support", &home).is_err());
+            assert_eq!(std::fs::read_to_string(own.join("SKILL.md")).unwrap(), "mine");
             std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o644)).unwrap();
         }
-        #[cfg(not(unix))]
         assert_eq!(sync(&support, "alter-frappe-support", &home).unwrap(), (vec![], vec![ONCE_BUNDLED[1].to_string()]));
         assert_eq!(sync(&support, "alter-frappe-support", &home).unwrap(), (vec![], vec![]));
         assert_eq!(std::fs::read_to_string(own.join("SKILL.md")).unwrap(), "new");

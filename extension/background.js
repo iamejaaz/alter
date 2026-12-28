@@ -237,7 +237,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const { origin } = new URL(sender.url);
         const { helpdeskSite } = await chrome.storage.local.get("helpdeskSite");
         const here = (p) => p.sites.includes(origin) || (p.helpdesk && origin === helpdeskSite);
-        sendResponse(list ? { ok: true, data: list.panels.filter(here) } : { ok: false, error, old: error === TOO_OLD });
+        sendResponse(list ? { ok: true, data: list.panels.filter(here), missing: missingPlugins(list), auto: autoMissing(list) } : { ok: false, error, old: error === TOO_OLD });
       } else if (msg.type === "panel-run") {
         const { key, action, ref, connectionId, model, runId, start, answer, turns, question, interrupted, images, resume, author, prLink } = msg;
         const r = await bridge("/panel-run", {
@@ -343,6 +343,10 @@ function hint(r) {
   return (r.body && r.body.error) || "Bridge error " + r.status;
 }
 
+const missingPlugins = (list) => (list.missing || []).map((x) => ({ name: x.name, text: `${x.do === "update" ? "Update" : "Install"} ${x.name} in Alter, Settings, Plugins to get the browser buttons back.` }));
+const autoPanel = (list) => list.panels.find((p) => p.auto && p.sites.includes("https://github.com"));
+const autoMissing = (list) => (autoPanel(list) ? "" : missingPlugins(list).find((x) => x.name === "Frappe")?.text || "Install Frappe in Alter, Settings, Plugins to use auto review.");
+
 async function loadPanels() {
   const r = await bridge("/panels").catch(() => null);
   if (r && r.ok && Array.isArray(r.body.panels)) await chrome.storage.local.set({ panels: r.body });
@@ -436,8 +440,13 @@ chrome.notifications.onClicked.addListener(async (id) => {
 async function autoReviewTick() {
   const { models, claudeModel, autoReviewSince } = await chrome.storage.local.get(["models", "claudeModel", "autoReviewSince"]);
   const { list } = await loadPanels();
-  const panel = list && list.panels.find((p) => p.auto && p.sites.includes("https://github.com"));
-  const connectionId = panel && models && models[panel.connection];
+  if (!list) return;
+  const panel = autoPanel(list);
+  if (!panel) {
+    if (!(await chrome.storage.session.get("autoTold")).autoTold) notify("auto-missing", "Auto review is not running", autoMissing(list));
+    return chrome.storage.session.set({ autoTold: true });
+  }
+  const connectionId = models && models[panel.connection];
   if (!connectionId) return;
   const r = await bridge("/review-requests");
   if (!r.ok || !Array.isArray(r.body)) return;

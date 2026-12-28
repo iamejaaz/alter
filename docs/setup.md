@@ -66,7 +66,7 @@ For Mac builds installed from source, **Settings → General → Update** checks
 | Image attachments, snapshots, routine schedules | `~/Library/Application Support/com.ejaaz.alter/attachments`, `snapshots`, `state.json`, `runs.json` |
 | Bundled skills | `plain-writing` and `alter-plugin` are installed into `~/.claude/skills` on every start, and refreshed when the bundled copy changed. The skills `frappe-pr-review` and `frappe-support-diagnosis` come from the Frappe and Frappe Support plugins in **Settings → Plugins** |
 | Approved memories | Saved locally in Alter and included in future chats and scheduled runs |
-| Extension settings | The extension's own storage: `token`, `models`, `claudeModel`, `helpdeskSite`, `grammarEverywhere`, `autoReview`, `autoReviewPost` |
+| Extension settings | The extension's own storage: `token`, `models`, `claudeModel`, `helpdeskSite`, `grammarEverywhere`, `autoReview`, `tabOrigins`, `panels` |
 | Panel size and position | The page's local storage on github.com and the helpdesk site: `alter_panel_box`, `alter_sup_box` |
 
 The dev build and the installed app keep web storage apart (`~/Library/WebKit/alter` and `~/Library/WebKit/com.ejaaz.alter`), so settings changed in one don't show in the other. Chats are files and are shared.

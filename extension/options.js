@@ -91,6 +91,7 @@ loadConnections();
 
 $("auto-review").addEventListener("change", async () => {
   await chrome.storage.local.set({ autoReview: $("auto-review").checked, autoReviewSince: Date.now() - 3600 * 1000 });
+  drawPanels();
 });
 
 $("grammar-everywhere").addEventListener("change", async () => {
@@ -122,11 +123,12 @@ $("helpdesk-save").addEventListener("click", async () => {
 
 async function drawPanels() {
   const r = await send({ type: "panels" });
-  const { panels } = await chrome.storage.local.get("panels");
-  const { missing = [], dropped = [] } = panels || {};
+  const { panels, autoReview } = await chrome.storage.local.get(["panels", "autoReview"]);
+  const { dropped = [] } = panels || {};
+  const missing = new Set([...(r?.missing || []).map((x) => x.text), autoReview && r?.auto].filter(Boolean));
   const lines = [
     ...(r?.old ? [[r.error, "err"]] : []),
-    ...missing.map((x) => [`${x.do === "update" ? "Update" : "Install"} ${x.name} in Alter, Settings, Plugins to get the browser buttons back.`, ""]),
+    ...[...missing].map((text) => [text, ""]),
     ...dropped.map((x) => [`Left out: ${x}`, "hint"]),
   ];
   const card = $("panels");

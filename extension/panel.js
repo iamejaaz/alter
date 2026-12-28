@@ -4,6 +4,7 @@ const byId = (id) => document.getElementById(id);
 const bodyEl = () => byId("alter-panel-body");
 
 byId("alter-actions")?.remove();
+byId("alter-buttons")?.remove();
 
 const COMMIT = /Commit:\s*`?[0-9a-f]{7,40}/i;
 const PR_LINK = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/;
@@ -18,7 +19,9 @@ const CONNECTIONS = { prReview: "PR review", support: "Support agent" };
 const MAX_IMAGES = 6;
 
 let panels = [];
-let tooOld = "";
+let missing = [];
+let failed = "";
+const closed = new Set();
 let session = null;
 let opened = null;
 let running = false;
@@ -891,17 +894,30 @@ onAction(document, "click", (e) => {
   if (menu && !menu.hidden && !e.target.closest(".alter-menu-wrap")) menu.hidden = true;
 });
 
+function noticeText() {
+  const kind = location.pathname.match(/\/(pull|issues|tickets)\/\d+/)?.[1];
+  if (!kind) return "";
+  const text = failed || missing.find((x) => x.name === (kind === "pull" ? "Frappe" : "Frappe Support"))?.text || "";
+  return closed.has(text) ? "" : text;
+}
+
 function ensureButtons() {
   if (!chrome.runtime?.id) return;
-  const old = byId("alter-actions");
+  const before = byId("alter-actions");
+  if (!before || before.children.length) {
+    before?.remove();
+    const hold = document.createElement("div");
+    hold.id = "alter-actions";
+    document.body.appendChild(hold);
+  }
+  const old = byId("alter-buttons");
   const here = pages();
-  const notice = tooOld && /\/(pull|issues|tickets)\/\d+/.test(location.pathname) ? tooOld : "";
+  const notice = noticeText();
   const state = JSON.stringify([notice, here.map(({ panel, page }) => [page.key, panel.start.map((id) => panel.actions[id].label)])]);
   if (old?.dataset.state !== state) {
     old?.remove();
-    if (!here.length && !notice) return;
     const wrap = document.createElement("div");
-    wrap.id = "alter-actions";
+    wrap.id = "alter-buttons";
     wrap.dataset.state = state;
     if (notice) wrap.append(noticeRow(notice));
     for (const { panel, page } of here)
@@ -922,7 +938,7 @@ function noticeRow(text) {
   row.className = "alter-notice";
   row.textContent = text;
   const x = linkButton("×", () => {
-    tooOld = null;
+    closed.add(text);
     ensureButtons();
   });
   x.title = "Close";
@@ -934,9 +950,10 @@ async function loadPanels() {
   const r = await send({ type: "panels" });
   if (r && r.ok) {
     panels = r.data;
-    tooOld = "";
+    missing = r.missing || [];
+    failed = "";
     if (panels.some((p) => p.keep)) patchStore("sup_answers", trimAnswers);
-  } else if (r && r.old && tooOld !== null) tooOld = r.error;
+  } else if (r && !panels.length) failed = r.error || "";
   watchPage();
 }
 

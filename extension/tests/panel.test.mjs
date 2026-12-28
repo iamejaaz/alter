@@ -130,7 +130,7 @@ const TICKET = "https://support.example.com/helpdesk/tickets/12";
 test("a button shows only where the path fits", async () => {
   for (const path of ["/o/r.js/pull/7/files", "/o/r/pull/7"]) assert.ok((await open(SITE + path, [pull])).button("Review with Alter"), path);
   for (const path of ["/o/r/pull/new", "/o/r/pull", "/o/r/issues/7", "/x/o/r/pull/7", "/o/%20/pull/7", "/o/r/pull/1234567890123456"])
-    assert.equal((await open(SITE + path, [pull])).byId("alter-actions"), null, path);
+    assert.equal((await open(SITE + path, [pull])).body.querySelectorAll("button").length, 0, path);
 });
 
 test("a run sends names and the conversation, and the words choose the action", async () => {
@@ -201,14 +201,14 @@ test("a push that opens a pull request keeps its link", async () => {
 
 test("text from a panel stays text", async () => {
   const bad = "<img src=x onerror=alert(1)>";
-  const hostile = copy(pull);
-  hostile.title = bad;
-  hostile.footer = [{ menu: bad, items: ["push", "chat"] }, "fix", "then"];
-  hostile.actions.review = { ...hostile.actions.review, label: bad, asked: bad, say: bad, title: bad, output: undefined, then: "then" };
-  hostile.actions.then = { label: bad, note: bad, offer: bad, hint: bad };
-  hostile.actions.push = { label: bad, hint: bad, confirm: `**${bad}**`, show: [] };
-  hostile.actions.chat = { label: bad, hint: bad, note: bad, opens: "chat" };
-  const at = await open(PR, [hostile]);
+  const odd = copy(pull);
+  odd.title = bad;
+  odd.footer = [{ menu: bad, items: ["push", "chat"] }, "fix", "then"];
+  odd.actions.review = { ...odd.actions.review, label: bad, asked: bad, say: bad, title: bad, output: undefined, then: "then" };
+  odd.actions.then = { label: bad, note: bad, offer: bad, hint: bad };
+  odd.actions.push = { label: bad, hint: bad, confirm: `**${bad}**`, show: [] };
+  odd.actions.chat = { label: bad, hint: bad, note: bad, opens: "chat" };
+  const at = await open(PR, [odd]);
   await at.click(bad);
   await at.answer("first");
   at.runs[at.started().at(-1).runId] = { done: true, error: "it broke" };
@@ -220,7 +220,7 @@ test("text from a panel stays text", async () => {
   assert.equal(at.body.querySelector(".alter-confirm-yes").textContent, bad);
   assert.equal(at.body.querySelector("img"), null);
   assert.ok(at.byId("alter-panel").textContent.split(bad).length > 9);
-  const unset = await open(PR, [hostile], { models: {} });
+  const unset = await open(PR, [odd], { models: {} });
   await unset.click(bad);
   assert.equal(unset.body.querySelector("img"), null);
   assert.ok(unset.byId("alter-panel-title").textContent.includes(bad));
@@ -329,16 +329,16 @@ test("a copy whose extension is gone leaves the page to the new copy", async () 
   await at.click("Review with Alter");
   await at.answer(NEEDS);
   at.chrome.runtime.id = undefined;
-  at.byId("alter-actions").dataset.state = "new copy";
-  const bar = at.byId("alter-actions");
+  at.byId("alter-buttons").dataset.state = "new copy";
+  const bar = at.byId("alter-buttons");
   await at.tick(1500);
   await at.tick(60000);
-  assert.equal(at.byId("alter-actions"), bar);
+  assert.equal(at.byId("alter-buttons"), bar);
   assert.ok(at.byId("alter-panel"));
   at.location.pathname = "/o/r/pull/8";
   await at.tick(1500);
   assert.equal(at.byId("alter-panel"), null);
-  assert.equal(at.byId("alter-actions"), bar);
+  assert.equal(at.byId("alter-buttons"), bar);
   assert.equal(at.timers.filter((t) => t && [1500, 60000].includes(t.ms)).length, 0);
 });
 
@@ -466,13 +466,56 @@ test("another page lets go of the run and a removed plugin loses its button", as
   assert.equal(at.local.alter_reviews["o/r#7"].review, NEEDS);
   at.answers.panels = () => ({ ok: true, data: [] });
   await at.tick(60000);
-  assert.equal(at.byId("alter-actions"), null);
+  assert.equal(at.byId("alter-buttons").children.length, 0);
   at.answers.panels = () => ({ ok: false, error: "Alter is older.", old: true });
   await at.tick(60000);
-  assert.ok(at.byId("alter-actions").textContent.includes("Alter is older."));
-  at.byId("alter-actions").querySelector("button").fire("click");
+  assert.ok(at.byId("alter-buttons").textContent.includes("Alter is older."));
+  at.byId("alter-buttons").querySelector("button").fire("click");
   await at.tick(60000);
-  assert.equal(at.byId("alter-actions"), null);
+  assert.equal(at.byId("alter-buttons").children.length, 0);
+});
+
+test("a page without its buttons says which plugin brings them back", async () => {
+  const missing = [{ name: "Frappe", text: "Update Frappe." }, { name: "Frappe Support", text: "Install Frappe Support." }];
+  for (const [url, text] of [[PR, "Update Frappe."], [SITE + "/o/r/issues/5", "Install Frappe Support."], [TICKET, "Install Frappe Support."], [SITE + "/o/r", ""]]) {
+    const at = await open(url, []);
+    at.answers.panels = () => ({ ok: true, data: [], missing });
+    await at.tick(60000);
+    assert.equal(at.byId("alter-buttons").textContent.replace("×", ""), text, url);
+  }
+  const at = await open(PR, []);
+  at.answers.panels = () => ({ ok: false, error: "Can't reach Alter. Is the app running?" });
+  await at.tick(60000);
+  assert.match(at.byId("alter-buttons").textContent, /Can't reach Alter/);
+  at.answers.panels = () => ({ ok: true, data: [pull], missing: [] });
+  await at.tick(60000);
+  assert.equal(at.byId("alter-buttons").textContent, "Review with Alter");
+  at.answers.panels = () => ({ ok: false, error: "Can't reach Alter. Is the app running?" });
+  await at.tick(60000);
+  assert.equal(at.byId("alter-buttons").textContent, "Review with Alter");
+});
+
+test("a closed notice stays closed on every page", async () => {
+  const at = await open(PR, []);
+  at.answers.panels = () => ({ ok: true, data: [], missing: [{ name: "Frappe", text: "Update Frappe." }, { name: "Frappe Support", text: "Install Frappe Support." }] });
+  await at.tick(60000);
+  for (const path of ["/o/r/pull/7", "/o/r/issues/5"]) {
+    at.location.pathname = path;
+    await at.tick(1500);
+    at.byId("alter-buttons").querySelector("button").fire("click");
+  }
+  at.location.pathname = "/o/r/pull/8";
+  await at.tick(1500);
+  assert.equal(at.byId("alter-buttons").textContent, "");
+});
+
+test("a script from before the update leaves the buttons alone", async () => {
+  const at = await open(PR, [pull]);
+  const bar = at.byId("alter-buttons");
+  at.byId("alter-actions").remove();
+  await at.tick(1500);
+  assert.equal(at.byId("alter-buttons"), bar);
+  assert.equal(at.byId("alter-actions").children.length, 0);
 });
 
 test("a draft survives a round trip", () => {
@@ -487,10 +530,12 @@ test("a draft survives a round trip", () => {
 
 test("auto review loads the panels itself and runs the panel's action", async () => {
   const local = { models: { prReview: "c1" }, claudeModel: "" };
+  const told = [];
+  const session = {};
   const chrome = {
     runtime: { id: "x", getURL: (p) => p, onStartup: event, onInstalled: event, onMessage: event },
-    alarms: { onAlarm: event, create() {} }, contextMenus: { onClicked: event }, notifications: { onClicked: event, create() {} },
-    storage: { onChanged: event, session: { set() {} }, local: { get: async (keys) => Object.fromEntries([keys].flat().map((k) => [k, local[k]])), set: async (more) => void Object.assign(local, more) } },
+    alarms: { onAlarm: event, create() {} }, contextMenus: { onClicked: event }, notifications: { onClicked: event, create: (id, note) => told.push(note.message) },
+    storage: { onChanged: event, session: { get: async (key) => ({ [key]: session[key] }), set: async (more) => void Object.assign(session, more) }, local: { get: async (keys) => Object.fromEntries([keys].flat().map((k) => [k, local[k]])), set: async (more) => void Object.assign(local, more) } },
   };
   const context = vm.createContext({ URL, chrome, importScripts() {}, crypto: { randomUUID: () => "run-1" } });
   for (const file of ["shared.js", "background.js"]) vm.runInContext(source(file), context, { filename: file });
@@ -510,11 +555,14 @@ test("auto review loads the panels itself and runs the panel's action", async ()
   const [, run] = calls.find(([path]) => path === "/panel-run");
   assert.deepEqual(run, { key: pull.key, action: "auto", ref: "o/r#7", url: PR, connectionId: "c1", runId: "run-1" });
   assert.deepEqual([local.pr_active_runs["o/r#7"].action, local.pr_active_runs["o/r#7"].auto], ["review", true]);
+  told.length = 0;
   replies["/panels"] = { panels: [] };
   local.pr_active_runs = {};
   local.auto_reviews = {};
   await context.autoReviewTick();
+  await context.autoReviewTick();
   assert.deepEqual(local.pr_active_runs, {});
+  assert.deepEqual(told, ["Install Frappe in Alter, Settings, Plugins to use auto review."]);
   context.bridge = async () => ({ ok: false, status: 404, body: { error: "not found" } });
   assert.equal((await context.loadPanels()).list.panels.length, 0);
 });
