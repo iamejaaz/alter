@@ -3,7 +3,7 @@ import { allowedServers } from "./connectorScope";
 import type { CodexModel } from "../components/SpeedField";
 import { invoke, Channel } from "@tauri-apps/api/core";
 import type { Goal, GoalCommand } from "./goal";
-import { Attachment, Conversation, isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Profile, Message, Mode, Settings, Skill, ToolCall } from "./store";
+import { Attachment, Conversation, isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Profile, Message, Mode, Settings, Skill, slugify, ToolCall } from "./store";
 import { BROWSER_ASKS, riskyCommand, runsLater, TOOL_DEFINITIONS, toolsFor } from "./tools";
 
 const MODE_NOTES: Record<Mode, string> = {
@@ -93,7 +93,7 @@ export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", s
     const facts = memories.map((m) => `- ${m.text}`).join("\n");
     prompt += `\n\nWhat you remember about the user from past conversations:\n${facts}`;
   }
-  const all = [...skills.map((s) => ({ name: s.name, description: s.description })), ...installed.filter((x) => !skills.some((s) => s.name.toLowerCase() === x.name.toLowerCase()))];
+  const all = [...skills.map((s) => ({ name: s.name, description: s.description })), ...installed.filter((x) => !skills.some((s) => slugify(s.name) === slugify(x.name)))];
   if (tools && all.length > 0) {
     let room = 8000;
     while (room > 0 && all.reduce((n, s) => n + s.name.length + 6 + Math.min(s.description.length, room), 0) > 8000) room -= 50;

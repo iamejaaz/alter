@@ -329,7 +329,7 @@ Settings, Customize, Plugins adds skills on demand from a Git repository or a fo
 - To start with code from somewhere else, open the command palette and choose **Clone a repository**. Paste a link, or type `owner/name` for GitHub, and choose where the folder goes. **Create a repository** makes an empty one. Alter then adds a project for the folder and opens a new chat in it. It uses your own Git sign-in, never asks for a password, leaves submodules out and never writes into a folder that exists. **Stop** ends a clone and removes what it copied.
 - When a chat’s folder was moved or deleted, the chat pauses. A message you send stays in the box, or is marked as failed with **Retry** when the folder went missing after you opened the chat. Select **Choose folder** above the message field, or put the folder back and select **Check again**. When other chats used the same missing folder, Alter asks whether to use the new one there too. Claude Code, Codex and API chats never start in another folder instead. Queued messages wait too.
 - Handoffs keep the parent chat’s project and folder. A routine run uses the project or folder set in the routine, never the one of an unrelated chat. Every new chat records the folder it started in. The sidebar groups chats by project, then by folder name, then "Other chats". Clicking a group name folds it, the + on a group starts a chat there.
-- Old chats were sorted once by the first project folder path mentioned inside them (`alter.folderBackfill`). Use the row menu, Move to project, to correct one.
+- To put a chat under another project, use the row menu, **Move to project**.
 
 ## Sidebar row menu
 

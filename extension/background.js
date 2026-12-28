@@ -365,10 +365,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             connectionId: msg.connectionId,
             system: msg.system,
             prompt: msg.prompt,
-            agent: msg.agent,
-            includeMemory: msg.includeMemory,
-            model: msg.model,
-            runId: msg.runId,
           }),
         });
         sendResponse(r.ok ? { ok: true, data: r.body } : { ok: false, error: r.body.error || hint(r) });

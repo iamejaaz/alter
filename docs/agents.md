@@ -9,7 +9,7 @@ All in the desktop app, Settings. **Frappe Support** is the page of the [Frappe 
 | Setting | Env the agent gets | Used for |
 | --- | --- | --- |
 | General, Working folder for browser agents | `ALTER_AGENT_WORKDIR` | Where every run starts. Set it to your bench. Empty falls back to the develop repro bench, then home |
-| Frappe Support, Repro benches (develop, version-16, version-15) | `ALTER_REPRO_ROOT` and the per version folders | `repro.sh` runs a reproduction script on these throwaway benches |
+| Frappe Support, Repro benches (develop, version-16, version-15) | `ALTER_REPRO_DEVELOP`, `ALTER_REPRO_VERSION_16`, `ALTER_REPRO_VERSION_15` | `repro.sh` runs a reproduction script on these throwaway benches. `ALTER_REPRO_ROOT`, one folder that holds them all, has no setting and works only when Alter's own environment has it |
 | Frappe Support, MariaDB root password | `MYSQL_ROOT_PASSWORD` | Lets the agent create a missing repro site |
 | Frappe Support, Frappe credentials (site, key, secret) | `FRAPPE_SITE`, `FRAPPE_API_KEY`, `FRAPPE_API_SECRET` | `fr` reads these instead of the macOS keychain, which would prompt on every run. **Import from fr** copies them from the frappectl config |
 

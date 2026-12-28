@@ -242,7 +242,6 @@ export interface Settings {
   connections?: Connection[];
   activeConnectionId?: string;
   defaultConnectionId?: string;
-  reproRoot?: string; // optional: a folder holding per-version benches (convention)
   reproBenches?: Record<string, string>; // version -> existing bench folder (preferred)
   mariadbRootPassword?: string; // lets the agent auto-create a repro site (classic bench)
   // Frappe API creds — set so `fr` reads them from the env instead of the macOS

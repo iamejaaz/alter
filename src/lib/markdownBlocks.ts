@@ -1,5 +1,36 @@
 import { marked, type Token, type TokensList } from "marked";
 
+const escapeText = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const BLOCK_MATH = /^ {0,3}(?:\$\$(?:(?!\$\$|\n[ \t]*\n)[\s\S])+\$\$|\\\[(?:(?!\\\]|\n[ \t]*\n)[\s\S])+\\\])[ \t]*(?:\n+|$)/;
+const INLINE_MATH = /^(?:\$\$(?:(?!\$\$)[^`])+\$\$|\\\[(?:(?!\\\])[^`])+\\\]|\\\((?:(?!\\\))[^`])+\\\)|\$(?!\s)[^$\n`]*[^\s$`]\$(?!\d))/;
+
+function math(type: string, found: RegExpExecArray | null) {
+  if (!found) return;
+  const raw = found[0];
+  const inner = raw.trim().slice(2, -2);
+  const prose = raw.trim().startsWith("\\") && !/[\\^_=+<>{}|]/.test(inner) && /[A-Za-z]{2}|^\s*\d+\s*$/.test(inner);
+  return prose ? undefined : { type, raw };
+}
+
+marked.use({
+  extensions: [
+    {
+      name: "blockMath",
+      level: "block",
+      start: src => src.match(/^ {0,3}(?:\$\$|\\\[)/m)?.index,
+      tokenizer: src => math("blockMath", BLOCK_MATH.exec(src)),
+      renderer: token => `<p>${escapeText(token.raw.trim())}</p>\n`,
+    },
+    {
+      name: "inlineMath",
+      level: "inline",
+      start: src => src.match(/\$|\\[([]/)?.index,
+      tokenizer: src => math("inlineMath", INLINE_MATH.exec(src)),
+      renderer: token => escapeText(token.raw),
+    },
+  ],
+});
+
 export interface Lexed { text: string; tokens: Token[]; links: TokensList["links"] }
 
 export function lexBlocks(text: string, before?: Lexed): Lexed {

@@ -62,7 +62,6 @@ const chat = (id, title, messages, more = {}) => ({ id, title, messages, created
           const settings = JSON.parse(localStorage.getItem("alter.settings"));
           const claude = settings.connections.find(c => c.baseUrl.startsWith("claude-code"));
           localStorage.setItem("alter.settings", JSON.stringify({ ...settings, activeConnectionId: claude.id, defaultConnectionId: claude.id, baseUrl: claude.baseUrl, model: claude.model }));
-          localStorage.setItem("alter.folderBackfill", "1");
           if (localStorage.getItem("test.scheduled")) localStorage.setItem("alter.scheduled", localStorage.getItem("test.scheduled"));
           localStorage.removeItem("test.scheduled");
           window.turnEnd = new Promise(done => window.finishTurn = done);

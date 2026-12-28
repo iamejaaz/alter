@@ -34,7 +34,8 @@ Run `node --test extension/tests/access.test.mjs extension/tests/panel.test.mjs`
 | `POST /browser/next` | The next browser command for the extension, `{browser}`. It waits up to 20 seconds |
 | `POST /browser/result` | `{id, started: true, browser}` when the extension begins, then `{id, ok, result}` or `{id, ok: false, error}` |
 | `POST /mcp/<chat>` | The browser tools for Claude Code and Codex. The chat id in the address keeps the tabs of each chat apart |
-| `POST /support`, `POST /agent-start`, `POST /open-chat`, `POST /assistant`, `POST /gh-checks`, `GET /repro-info` | Used only by an extension that was not updated yet |
+| `GET /repro-info`, `POST /agent-start` with mode `auto` | Only an older extension calls them. They answer in the old shape, so it shows that it must be updated |
+| `POST /support`, `POST /agent-start`, `POST /open-chat`, `POST /assistant`, `POST /gh-checks` | Gone. An older extension still calls them, so they answer 410 with a message to update the extension |
 
 ## Install the extension
 

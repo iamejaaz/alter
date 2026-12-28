@@ -1297,40 +1297,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.agentBrowser, settings.userBrowser, connectorsKey]);
   useEffect(() => {
-    if (localStorage.getItem("alter.folderBackfill")) return;
-    localStorage.setItem("alter.folderBackfill", "1");
-    const dirs = projects
-      .map((p) => p.folder)
-      .filter((f): f is string => !!f)
-      .sort((a, b) => b.length - a.length);
-    if (!dirs.length) return;
-    const guess = (c: Conversation) => {
-      const own = projects.find((p) => p.id === c.projectId)?.folder;
-      if (own) return own;
-      const text = c.messages.map((m) => m.content ?? "").join("\n");
-      let best: string | undefined;
-      let at = Infinity;
-      for (const d of dirs) {
-        let from = 0;
-        while (true) {
-          const i = text.indexOf(d, from);
-          if (i < 0) break;
-          if (!/[\w-]/.test(text[i + d.length] ?? "")) {
-            if (i < at) {
-              at = i;
-              best = d;
-            }
-            break;
-          }
-          from = i + 1;
-        }
-      }
-      return best;
-    };
-    setConversations((prev) => prev.map((c) => (c.folder || c.routineId ? c : { ...c, folder: guess(c) })));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useEffect(() => {
     storage.saveProjects(projects);
   }, [projects]);
   // Keep the local bridge's copy of connections in sync (extension reads them, no keys leave the app).
@@ -1368,8 +1334,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [plugins, view]);
   useEffect(() => {
     let live = true;
-    void invoke<string[]>("bridge_set_repro_root", {
-      root: settings.reproRoot ?? "",
+    void invoke<string[]>("bridge_set_repro_benches", {
       benches: settings.reproBenches ?? {},
       mariadbPassword: settings.mariadbRootPassword ?? "",
       frappeSite: settings.frappeSite ?? "",
@@ -1382,7 +1347,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [
     settings.pluginValues,
     plugins,
-    settings.reproRoot,
     settings.reproBenches,
     settings.mariadbRootPassword,
     settings.frappeSite,

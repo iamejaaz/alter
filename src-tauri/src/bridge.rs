@@ -43,9 +43,6 @@ pub struct BridgeState {
     // so the extension gets Claude-Code-style activity without needing the
     // service worker to consume a stream (which MV3 buffers).
     pub progress: Arc<Mutex<std::collections::HashMap<String, AgentProgress>>>,
-    // Folder of per-version repro benches (Alter → Settings → Repro benches),
-    // exposed to agents as ALTER_REPRO_ROOT so they can reproduce a bug.
-    pub repro_root: Mutex<String>,
 }
 
 #[derive(Default, Clone, serde::Serialize)]
@@ -66,6 +63,16 @@ pub struct AgentProgress {
     kind: String,
     #[serde(rename = "startedAt")]
     started_at: u64,
+}
+
+const OLD_EXTENSION: &str = "Update the Alter extension: Alter, Settings, Browser extension.";
+
+fn old_auto_review(state: &BridgeState, body: &str) -> bool {
+    let v: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    let (Some("auto"), Some(id)) = (v["mode"].as_str(), v["runId"].as_str()) else { return false };
+    let run = AgentProgress { done: true, error: Some(OLD_EXTENSION.into()), finished_at: Some(std::time::Instant::now()), ..Default::default() };
+    state.progress.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), run);
+    true
 }
 
 fn tag_run(state: &BridgeState, run_id: &str, label: String, url: String, kind: String) {
@@ -208,31 +215,12 @@ struct RunReq {
     connection_id: String,
     system: Option<String>,
     prompt: String,
-    #[serde(rename = "includeMemory", default)]
-    include_memory: bool,
-    // Read-only agent mode: Claude Code runs with a fixed read-only tool
-    // allowlist (see AGENT_ALLOWED_TOOLS) in the server-configured workdir. No
-    // write tools, no arbitrary shell, no permission bypass.
-    #[serde(default)]
-    agent: bool,
     // Optional per-request model override (e.g. force Sonnet to conserve limits).
     #[serde(default)]
     model: Option<String>,
-    #[serde(default)]
-    resume: Option<String>,
     // Client-supplied id so a Stop can target this exact run.
     #[serde(rename = "runId", default)]
     run_id: Option<String>,
-    // Agent tool profile: "pr" = bounded write allowlist for creating a PR;
-    // anything else = the read-only support/review allowlist.
-    #[serde(default)]
-    mode: Option<String>,
-    #[serde(default)]
-    label: String,
-    #[serde(default)]
-    url: String,
-    #[serde(default)]
-    kind: String,
 }
 
 // fr read subcommands the agent may run WITHOUT asking, and the write ones that
@@ -775,30 +763,13 @@ fn project_rules_come_from_the_folder_up_to_home_without_the_personal_file() {
 
 // Fold in the user's ~/.claude/CLAUDE.md so models get the same standing
 // preferences Claude Code already loads on its own.
-fn build_system(include_memory: bool, system: Option<&str>) -> String {
-    let base = system.unwrap_or("");
-    if !include_memory {
-        return base.to_string();
-    }
+fn build_system(base: &str) -> String {
     let mem = shared_memory();
     if mem.is_empty() {
         base.to_string()
     } else {
         format!("User's standing preferences (from ~/.claude/CLAUDE.md — authoritative):\n{mem}\n\n{base}")
     }
-}
-
-fn completion_text(req: &RunReq) -> (String, String) {
-    let system = build_system(req.include_memory, req.system.as_deref());
-    if !req.agent {
-        return (system, req.prompt.clone());
-    }
-    let skill = skill_dir().map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
-    let benches = repro_benches_block();
-    let system = system.replace("{skill}", &skill).replace("{benches}", &benches);
-    let prompt = req.prompt.replace("{skill}", &skill).replace("{benches}", &benches);
-    let system = if req.resume.is_some() { system } else { with_lessons(system, &prompt) };
-    (system, prompt)
 }
 
 fn spawn_browser_agent(cmd: std::process::Command) -> std::io::Result<std::process::Child> {
@@ -909,7 +880,6 @@ fn spawn_agent_run(
     prompt: String,
     run_id: String,
     mode: Option<String>,
-    repro_root: String,
     running: Arc<Mutex<std::collections::HashMap<String, u32>>>,
     progress: Arc<Mutex<std::collections::HashMap<String, AgentProgress>>>,
     max_turns: Option<u32>,
@@ -925,7 +895,7 @@ fn spawn_agent_run(
         prompt
     };
     if conn.is_codex() {
-        return spawn_codex_run(conn, system, prompt, run_id, mode, repro_root, running, progress, resume, push_to, pasted);
+        return spawn_codex_run(conn, system, prompt, run_id, mode, running, progress, resume, push_to, pasted);
     }
     let is_pr = mode.as_deref() == Some("pr");
     let is_pr_push = mode.as_deref() == Some("pr-push");
@@ -1006,9 +976,6 @@ fn spawn_agent_run(
     // hits this ends with what it has instead of looping.
     if let Some(n) = max_turns {
         cmd.arg("--max-turns").arg(n.to_string());
-    }
-    if !repro_root.is_empty() {
-        cmd.env("ALTER_REPRO_ROOT", &repro_root);
     }
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     std::thread::spawn(move || {
@@ -1234,9 +1201,7 @@ fn alter_skills_index() -> String {
 }
 
 #[tauri::command]
-pub async fn bridge_set_repro_root(
-    state: State<'_, BridgeState>,
-    root: String,
+pub async fn bridge_set_repro_benches(
     benches: std::collections::BTreeMap<String, String>,
     #[allow(non_snake_case)] mariadbPassword: String,
     #[allow(non_snake_case)] frappeSite: String,
@@ -1250,14 +1215,12 @@ pub async fn bridge_set_repro_root(
         .map(|(version, path)| (format!("ALTER_REPRO_{}", version.to_uppercase().replace('-', "_")), path))
         .collect();
     own.extend([
-        ("ALTER_REPRO_ROOT", root.clone()),
         ("MYSQL_ROOT_PASSWORD", mariadbPassword),
         ("FRAPPE_SITE", frappeSite),
         ("FRAPPE_API_KEY", frappeApiKey),
         ("FRAPPE_API_SECRET", frappeApiSecret),
         ("ALTER_AGENT_WORKDIR", agentWorkdir.trim().to_string()),
     ].map(|(name, value)| (name.to_string(), value)));
-    *state.repro_root.lock().unwrap_or_else(|e| e.into_inner()) = root;
     Ok(crate::plugin_page::set(crate::plugin_page::turn(), crate::plugins::pages(), plugins, own).await)
 }
 
@@ -1329,7 +1292,6 @@ async fn run_completion(
     conn: &BridgeConn,
     system: Option<&str>,
     prompt: &str,
-    agent: bool,
     reg: Option<(&Mutex<std::collections::HashMap<String, u32>>, &str)>,
 ) -> Result<String, String> {
     let _awake = crate::awake::job();
@@ -1343,17 +1305,7 @@ async fn run_completion(
         if !conn.model.is_empty() && conn.model != "claude-code" {
             cmd.arg("--model").arg(&conn.model);
         }
-        if agent {
-            let dir = agent_workdir();
-            if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
-                cmd.current_dir(&dir);
-            }
-            cmd.arg("--allowedTools").arg(agent_allowed_tools(false));
-            cmd.arg("--disallowedTools").arg(agent_disallowed_tools());
-            cmd.arg("--permission-mode").arg("default");
-        } else {
-            cmd.args(["--tools", "", "--strict-mcp-config"]);
-        }
+        cmd.args(["--tools", "", "--strict-mcp-config"]);
         // Spawn in its own process group so Stop can signal the whole tree
         // (claude + any tool subprocess), and register the pid for /cancel.
         cmd.stdout(std::process::Stdio::piped());
@@ -1383,28 +1335,21 @@ async fn run_completion(
             _ => prompt.to_string(),
         };
         let bin = crate::local_cli::find("codex").ok_or("Codex is not installed. Install it in Alter, Settings, Connections, Codex.")?;
-        if !agent && !codex_runs_without_tools(&bin) {
+        if !codex_runs_without_tools(&bin) {
             return Err("This action runs without tools, and the installed Codex cannot do that. Update Codex, or pick another model for this action in the Alter extension settings.".into());
         }
-        let home = if agent {
-            codex_home("agent", &codex_rules(&agent_allowed_tools(false), &agent_disallowed_tools(), true), true)
-        } else {
-            codex_home("plain", "", false)
-        }
-        .map_err(|e| format!("can't prepare the Codex folder: {e}"))?;
+        let home = codex_home("plain", "", false).map_err(|e| format!("can't prepare the Codex folder: {e}"))?;
         let mut cmd = crate::agent_cmd(&bin);
         cmd.args(["exec", "--json", "--skip-git-repo-check", "--ephemeral"]);
         cmd.args(["-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\""]);
-        if !agent {
-            cmd.args(["-c", "features.shell_tool=false", "-c", "web_search=\"disabled\""]);
-        }
+        cmd.args(["-c", "features.shell_tool=false", "-c", "web_search=\"disabled\""]);
         if !conn.model.is_empty() && conn.model != "codex" {
             cmd.arg("-m").arg(&conn.model);
         }
         cmd.arg("-");
         cmd.env("CODEX_HOME", &home);
-        let dir = if agent { agent_workdir() } else { home.join("empty").to_string_lossy().into_owned() };
-        if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
+        let dir = home.join("empty");
+        if dir.is_dir() {
             cmd.current_dir(&dir);
         }
         cmd.stdout(std::process::Stdio::piped());
@@ -1511,18 +1456,6 @@ fn pairing_token(path: &std::path::Path) -> std::io::Result<String> {
 mod bridge_file_tests {
     use super::*;
     use std::os::unix::fs::{symlink, PermissionsExt};
-
-    #[test]
-    fn ordinary_page_text_is_not_an_agent_template() {
-        let req: RunReq = serde_json::from_value(serde_json::json!({
-            "connectionId": "sample",
-            "system": "Fix grammar",
-            "prompt": "Check {skill} and {benches}."
-        })).unwrap();
-        let (system, prompt) = completion_text(&req);
-        assert_eq!(system, "Fix grammar");
-        assert_eq!(prompt, req.prompt);
-    }
 
     #[test]
     fn codex_runs_keep_the_model_settings_and_drop_the_connectors() {
@@ -1854,26 +1787,12 @@ fn reply_voice(fallback: &str) -> String {
     format!("HOW TO WRITE IT, follow this exactly:\n\n{body}\n\n{fallback}")
 }
 
-fn load_prompts() -> Result<serde_json::Value, String> {
-    let p = skill_dir().ok_or(NOT_OFFICIAL)?.join("prompts.json");
-    let raw = std::fs::read_to_string(&p).map_err(|_| "prompts.json not installed — install the support skill".to_string())?;
-    serde_json::from_str(&raw).map_err(|e| format!("prompts.json invalid: {e}"))
-}
-
 pub(crate) fn join_lines(v: &serde_json::Value) -> String {
     match v {
         serde_json::Value::Array(a) => a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(" "),
         serde_json::Value::String(s) => s.clone(),
         _ => String::new(),
     }
-}
-
-fn fill(t: &str, vars: &[(&str, &str)]) -> String {
-    let mut out = t.to_string();
-    for (k, v) in vars {
-        out = out.replace(&format!("{{{k}}}"), v);
-    }
-    out
 }
 
 // context.py output, kept just long enough that the panel card and the agent
@@ -1996,12 +1915,11 @@ fn panel_run(app: &AppHandle, state: &BridgeState, body: &str) -> (u16, String) 
     if let Some(context) = &run.context {
         attach_ticket(&mut run.prompt, &context.ticket, &context.header, &context.skip);
     }
-    let system = if run.short { String::new() } else { build_system(true, Some(&run.system)) };
+    let system = if run.short { String::new() } else { build_system(&run.system) };
     let system = if run.resume.is_some() { system } else { with_lessons(system, &run.prompt) };
     let run_id = ask.run_id.unwrap_or_else(gen_token);
     prune_progress(&mut state.progress.lock().unwrap_or_else(|e| e.into_inner()));
-    let repro_root = state.repro_root.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    spawn_agent_run(conn, system, run.prompt, run_id.clone(), run.mode.map(str::to_string), repro_root, state.running.clone(), state.progress.clone(), run.turns, run.resume, push_to, pasted);
+    spawn_agent_run(conn, system, run.prompt, run_id.clone(), run.mode.map(str::to_string), state.running.clone(), state.progress.clone(), run.turns, run.resume, push_to, pasted);
     tag_run(state, &run_id, run.label, run.url, run.kind.into());
     (200, serde_json::json!({ "ok": true, "runId": run_id }).to_string())
 }
@@ -2092,17 +2010,6 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
             let v = git_out(&repo_root(), &["log", "-1", "--format=%h", "--", "extension/"]).unwrap_or_default();
             (200, serde_json::json!({ "version": v }).to_string())
         }
-        (tiny_http::Method::Get, "/repro-info") => {
-            // Which repro benches are configured (so the extension can gate the
-            // Verify-on-bench action). Read the same env the agents get.
-            let versions: Vec<&str> = repro_benches().into_iter().map(|(v, _)| v).collect();
-            let skills = std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".claude/skills")).unwrap_or_default();
-            (200, serde_json::json!({
-                "configured": bench_set(), "versions": versions,
-                "support": skill_dir().is_some_and(|d| d.join("prompts.json").is_file()),
-                "review": skills.join("frappe-pr-review/SKILL.md").is_file(),
-            }).to_string())
-        }
         (tiny_http::Method::Get, "/panels") => (200, crate::panels::all().to_string()),
         (tiny_http::Method::Post, "/panel-run") => panel_run(app, &state, body),
         (tiny_http::Method::Post, "/ticket-context") => {
@@ -2123,125 +2030,6 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Err(e) => (500, serde_json::json!({ "error": e }).to_string()),
             }
         }
-        (tiny_http::Method::Post, "/support") => {
-            // Thin surface API: {ticket, verb, connectionId, ...}. The bridge renders
-            // the skill's prompts, attaches the context bundle, and starts the run.
-            // render_only returns the text instead (handoff into a chat/terminal).
-            #[derive(serde::Deserialize)]
-            #[serde(rename_all = "camelCase")]
-            struct S {
-                ticket: String,
-                verb: String,
-                #[serde(default)]
-                connection_id: String,
-                #[serde(default)]
-                site: String,
-                #[serde(default)]
-                voice: String,
-                #[serde(default)]
-                transcript: String,
-                #[serde(default)]
-                question: String,
-                #[serde(default)]
-                resume: Option<String>,
-                #[serde(default)]
-                images: Vec<String>,
-                #[serde(default)]
-                issue: String,
-                #[serde(default)]
-                model: Option<String>,
-                #[serde(default)]
-                run_id: Option<String>,
-                #[serde(default)]
-                include_memory: bool,
-                #[serde(default)]
-                render_only: bool,
-                #[serde(default)]
-                url: String,
-            }
-            let req: S = match serde_json::from_str(body) {
-                Ok(r) => r,
-                Err(e) => return (400, format!("{{\"error\":\"bad request: {e}\"}}")),
-            };
-            let ticket = req.ticket.trim().to_string();
-            if ticket.is_empty() || !ticket.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-                return (400, "{\"error\":\"bad ticket id\"}".into());
-            }
-            let prompts = match load_prompts() {
-                Ok(p) => p,
-                Err(e) => return (500, serde_json::json!({ "error": e }).to_string()),
-            };
-            let site = if req.site.is_empty() { agent_site() } else { req.site.clone() };
-            let resuming = req.resume.as_deref().map(|s| !s.is_empty()).unwrap_or(false) && matches!(req.verb.as_str(), "followup" | "deepen");
-            let transcript = if resuming { "" } else { req.transcript.as_str() };
-            let skill = skill_dir().map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
-            let voice = if req.voice.is_empty() { String::new() } else { reply_voice(&req.voice) };
-            let vars: Vec<(&str, &str)> = vec![("ticket", &ticket), ("site", &site), ("voice", &voice), ("transcript", transcript), ("question", &req.question), ("skill", &skill), ("issue", &req.issue)];
-            let (system, mut prompt, mode): (String, String, Option<String>) = match req.verb.as_str() {
-                "summarize" | "diagnose" | "draft" | "deepen" | "followup" | "pr_reply" => (
-                    fill(&join_lines(&prompts["system"]), &vars),
-                    fill(prompts["verbs"][req.verb.as_str()].as_str().unwrap_or(""), &vars),
-                    None,
-                ),
-                "pr" => (fill(&join_lines(&prompts["pr"]["system"]), &vars), fill(prompts["pr"]["prompt"].as_str().unwrap_or(""), &vars), Some("pr".into())),
-                "pr_push" => (fill(&join_lines(&prompts["pr_push"]["system"]), &vars), fill(prompts["pr_push"]["prompt"].as_str().unwrap_or(""), &vars), Some("pr-push".into())),
-                "issue" => (fill(&join_lines(&prompts["issue"]["system"]), &vars), fill(prompts["issue"]["prompt"].as_str().unwrap_or(""), &vars), Some("pr".into())),
-                "issue_push" => (fill(&join_lines(&prompts["pr_push"]["system"]), &vars), fill(prompts["issue"]["push_prompt"].as_str().unwrap_or(""), &vars), Some("pr-push".into())),
-                "prfix" => (fill(&join_lines(&prompts["prfix"]["system"]), &vars), fill(prompts["prfix"]["prompt"].as_str().unwrap_or(""), &vars), Some("pr".into())),
-                "prfix_push" => (fill(&join_lines(&prompts["prfix"]["push_system"]), &vars), fill(prompts["prfix"]["push_prompt"].as_str().unwrap_or(""), &vars), Some("pr-push".into())),
-                "handoff" => {
-                    let key = if req.transcript.trim().is_empty() { "fresh" } else { "continue" };
-                    (String::new(), fill(prompts["handoff"][key].as_str().unwrap_or(""), &vars), None)
-                }
-                _ => return (400, "{\"error\":\"unknown verb\"}".into()),
-            };
-            if prompt.is_empty() {
-                return (500, "{\"error\":\"prompt missing in prompts.json\"}".into());
-            }
-            // Attach the context bundle to the read verbs (deepen/pr carry the transcript instead).
-            let pasted = attach_images(&mut prompt, &req.images);
-            if !resuming && matches!(req.verb.as_str(), "summarize" | "diagnose" | "draft" | "deepen" | "followup" | "pr_reply") {
-                let header = prompts["context_header"].as_str().unwrap_or("TICKET CONTEXT:\n");
-                attach_ticket(&mut prompt, &ticket, header, if req.verb == "diagnose" { "## Bot output" } else { "" });
-            }
-            if req.render_only {
-                return (200, serde_json::json!({ "system": system, "prompt": prompt }).to_string());
-            }
-            let conn = match agent_conn(&state, &req.connection_id, req.model.as_deref()) {
-                Ok(c) => c,
-                Err(e) => return e,
-            };
-            let system = if resuming { String::new() } else { with_lessons(build_system(req.include_memory, Some(&system)), &prompt) };
-            let run_id = req.run_id.clone().unwrap_or_else(gen_token);
-            prune_progress(&mut state.progress.lock().unwrap_or_else(|e| e.into_inner()));
-            let repro_root = state.repro_root.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            let max_turns = prompts["budgets"][req.verb.as_str()].as_u64().map(|n| n as u32);
-            let push_to = if mode.as_deref() == Some("pr-push") {
-                match push_target((req.verb == "prfix_push").then_some(req.issue.as_str())) {
-                    Some(to) => Some(to),
-                    None => return no_push_target(),
-                }
-            } else {
-                None
-            };
-            spawn_agent_run(conn, system, prompt, run_id.clone(), mode, repro_root, state.running.clone(), state.progress.clone(), max_turns, if resuming { req.resume.clone() } else { None }, push_to, pasted);
-            let verb = match req.verb.as_str() {
-                "summarize" | "summary" => "Summarize",
-                "diagnose" => "Diagnose",
-                "draft" | "reply" => "Draft reply",
-                "deepen" => "Dig deeper",
-                "followup" | "ask" => "Follow-up",
-                "handoff" => "Handoff",
-                "pr" => "Create PR",
-                "issue" => "Fix issue",
-                "prfix" => "Fix PR",
-                "issue_push" | "prfix_push" => "Push",
-                other => other,
-            };
-            let label = if req.site == "github.com" { format!("{verb} {}", req.issue) } else { format!("Ticket {} · {}", req.ticket, verb) };
-            tag_run(&state, &run_id, label, req.url.clone(), "support".into());
-            (200, serde_json::json!({ "ok": true, "runId": run_id }).to_string())
-        }
         (tiny_http::Method::Post, "/run") => {
             let req: RunReq = match serde_json::from_str(body) {
                 Ok(r) => r,
@@ -2258,9 +2046,8 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                     }
                 }
             }
-            let (system, prompt) = completion_text(&req);
             let reg = req.run_id.as_deref().map(|id| (&*state.running, id));
-            let result = tauri::async_runtime::block_on(run_completion(&conn, Some(&system), &prompt, req.agent, reg));
+            let result = tauri::async_runtime::block_on(run_completion(&conn, req.system.as_deref(), &req.prompt, reg));
             match result {
                 Ok(content) => (200, serde_json::json!({ "content": strip_think(&content) }).to_string()),
                 Err(e) => (502, serde_json::json!({ "error": e }).to_string()),
@@ -2347,22 +2134,6 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Ok(o) => (502, serde_json::json!({ "error": String::from_utf8_lossy(&o.stderr).trim() }).to_string()),
                 Err(e) => (500, serde_json::json!({ "error": format!("can't run gh: {e}") }).to_string()),
             }
-        }
-        (tiny_http::Method::Post, "/gh-checks") => {
-            #[derive(serde::Deserialize)]
-            struct C {
-                repo: String,
-                num: String,
-            }
-            let req: C = match serde_json::from_str(body) {
-                Ok(r) => r,
-                Err(_) => return (400, "{\"error\":\"bad request\"}".into()),
-            };
-            if !valid_pr(&req.repo, &req.num) {
-                return bad_pr();
-            }
-            // `gh pr checks` exits non-zero when checks fail/pending — capture stdout regardless.
-            (200, serde_json::json!({ "output": pr_checks(&req.repo, &req.num) }).to_string())
         }
         (tiny_http::Method::Post, "/gh") => {
             #[derive(serde::Deserialize, Clone)]
@@ -2454,32 +2225,6 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Ok(output) => (200, serde_json::json!({ "ok": true, "output": output }).to_string()),
                 Err(e) => (502, serde_json::json!({ "error": e }).to_string()),
             }
-        }
-        (tiny_http::Method::Post, "/agent-start") => {
-            let req: RunReq = match serde_json::from_str(body) {
-                Ok(r) => r,
-                Err(e) => return (400, format!("{{\"error\":\"bad request: {e}\"}}")),
-            };
-            if matches!(req.mode.as_deref(), Some("pr" | "pr-push")) {
-                return (400, "{\"error\":\"This extension is older than Alter. Update the extension, then try again.\"}".into());
-            }
-            let conn = match agent_conn(&state, &req.connection_id, req.model.as_deref()) {
-                Ok(c) => c,
-                Err(e) => return e,
-            };
-            let skill = skill_dir().map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
-            let benches = repro_benches_block();
-            let system = build_system(req.include_memory, req.system.as_deref()).replace("{skill}", &skill).replace("{benches}", &benches);
-            let prompt = req.prompt.replace("{skill}", &skill).replace("{benches}", &benches);
-            let system = if req.resume.is_some() { system } else { with_lessons(system, &prompt) };
-            let run_id = req.run_id.clone().unwrap_or_else(gen_token);
-            prune_progress(&mut state.progress.lock().unwrap_or_else(|e| e.into_inner()));
-            let repro_root = state.repro_root.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            spawn_agent_run(conn, system, prompt, run_id.clone(), req.mode, repro_root, state.running.clone(), state.progress.clone(), None, req.resume.filter(|s| !s.is_empty()), None, Pasted::default());
-            if !req.label.is_empty() {
-                tag_run(&state, &run_id, req.label.clone(), req.url.clone(), req.kind.clone());
-            }
-            (200, serde_json::json!({ "ok": true, "runId": run_id }).to_string())
         }
         (tiny_http::Method::Post, "/agent-poll") => {
             #[derive(serde::Deserialize)]
@@ -2580,37 +2325,10 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Err(e) => (500, serde_json::json!({ "error": format!("can't run fr: {e}") }).to_string()),
             }
         }
-        (tiny_http::Method::Post, "/open-chat") => {
-            #[derive(serde::Deserialize)]
-            struct O {
-                prompt: String,
-                #[serde(default)]
-                title: Option<String>,
-                #[serde(rename = "connectionId", default)]
-                connection_id: Option<String>,
-                #[serde(default)]
-                model: Option<String>,
-            }
-            let req: O = match serde_json::from_str(body) {
-                Ok(r) => r,
-                Err(e) => return (400, format!("{{\"error\":\"bad request: {e}\"}}")),
-            };
-            open_chat(app, &req.prompt, req.title.as_deref(), req.connection_id.as_deref(), req.model.as_deref())
-        }
-        (tiny_http::Method::Post, "/assistant") => {
-            #[derive(serde::Deserialize)]
-            struct A {
-                task: String,
-            }
-            let req: A = match serde_json::from_str(body) {
-                Ok(r) => r,
-                Err(e) => return (400, format!("{{\"error\":\"bad request: {e}\"}}")),
-            };
-            let task = req.task.trim();
-            if task.is_empty() {
-                return (400, "{\"error\":\"empty task\"}".into());
-            }
-            open_assistant(task)
+        (tiny_http::Method::Get, "/repro-info") => (200, serde_json::json!({ "configured": true, "versions": [], "support": true, "review": true }).to_string()),
+        (tiny_http::Method::Post, "/agent-start") if old_auto_review(&state, body) => (200, "{\"ok\":true}".into()),
+        (_, "/support" | "/agent-start" | "/open-chat" | "/assistant" | "/gh-checks") => {
+            (410, serde_json::json!({ "error": OLD_EXTENSION }).to_string())
         }
         _ => (404, "{\"error\":\"not found\"}".into()),
     }
@@ -2975,7 +2693,6 @@ fn spawn_codex_run(
     prompt: String,
     run_id: String,
     mode: Option<String>,
-    repro_root: String,
     running: Arc<Mutex<std::collections::HashMap<String, u32>>>,
     progress: Arc<Mutex<std::collections::HashMap<String, AgentProgress>>>,
     resume: Option<String>,
@@ -3044,9 +2761,6 @@ fn spawn_codex_run(
     }
     if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
         cmd.current_dir(&dir);
-    }
-    if !repro_root.is_empty() {
-        cmd.env("ALTER_REPRO_ROOT", &repro_root);
     }
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     std::thread::spawn(move || {

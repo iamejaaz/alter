@@ -22,7 +22,6 @@ const assert = require("node:assert/strict");
     await page.route("**/@harness/boot.js", async route => {
       const response = await route.fetch();
       const body = (await response.text()).replace("const CHATS =", `
-        localStorage.setItem("alter.folderBackfill", "1");
         window.requests = [];
         const stored = JSON.parse(localStorage.getItem("alter.settings"));
         stored.connections.push({ id: "cx", baseUrl: "codex://local", name: "Codex", model: "codex", apiKey: "" });

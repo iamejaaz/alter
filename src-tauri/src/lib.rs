@@ -5767,7 +5767,6 @@ pub fn install_bundled_skills() {
         ("demo-video", "README.md", include_str!("../../skills/demo-video/README.md"), false),
         ("demo-video", "capture_template.py", include_str!("../../skills/demo-video/capture_template.py"), false),
         ("demo-video", "compositor.py", include_str!("../../skills/demo-video/compositor.py"), false),
-        ("demo-video", "example-multicase.py", include_str!("../../skills/demo-video/example-multicase.py"), false),
     ];
     let repo = (cfg!(debug_assertions) || !updater::use_releases()).then(|| bridge::repo_root().join("skills"));
     let write = |skill: &str, rel: &str, body: &str, exec: bool| {
@@ -5992,13 +5991,11 @@ pub fn run() {
             bridge::project_rules,
             bridge::bridge_sync,
             bridge::bridge_set_skills,
-            bridge::bridge_set_repro_root,
+            bridge::bridge_set_repro_benches,
             browser::browser_open,
             browser::browser_read,
             browser::browser_click,
             browser::browser_type,
-            browser::browser_screenshot,
-            browser::browser_close,
             agent_browser::agent_browser_open,
             agent_browser::agent_browser_close,
             claude_mcp_servers,
@@ -6031,7 +6028,6 @@ pub fn run() {
             browser_pane::pane_new_tab,
             browser_pane::pane_close_tab,
             browser_pane::pane_icon,
-            browser_pane::pane_click,
             plugins::plugin_install,
             plugins::plugin_remove,
             plugins::plugin_list,
