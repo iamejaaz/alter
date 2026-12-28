@@ -6122,7 +6122,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     <IconFolder /><span className="truncate">Choose folder</span>
                   </button>
                 ) : <ChatPopover key={`folder-${activeId}`} label="Chat folder and project" text={folderName} position="left" trigger={<>
-                  <IconFolder /><span title={cwd ?? undefined} className="max-w-[180px] truncate font-medium">{folderName}</span><Chevron />
+                  <IconFolder /><span title={cwd ?? undefined} className={`max-w-[180px] truncate font-medium ${queueButton && !compactSplit ? "composer-extra" : ""}`}>{folderName}</span><Chevron />
                 </>}>
                   {(close) => <>
                     <button onClick={() => { close(); void chooseFolder(); }} title={cwd ?? "Choose a working folder"} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)]">
