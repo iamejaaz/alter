@@ -30,7 +30,7 @@ Run `node --test extension/tests/access.test.mjs extension/tests/panel.test.mjs`
 | `GET /review-requests` | PRs waiting for your review |
 | `POST /fr-write` | A site write the agent proposed, run only after you approve it in the panel |
 | `POST /update` | `git pull --ff-only` in Alter's repo, returns the new commits and which parts changed |
-| `POST /support`, `POST /agent-start`, `POST /open-chat`, `POST /assistant`, `POST /gh-checks`, `GET /repro-info` | Used only by an extension that was not updated yet |
+| `POST /support`, `POST /agent-start`, `POST /open-chat`, `POST /assistant`, `POST /gh-checks`, `GET /repro-info` | Gone. An older extension still calls them, so they answer 410 with a message to update the extension |
 
 ## Install the extension
 
