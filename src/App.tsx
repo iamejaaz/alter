@@ -1636,6 +1636,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [draftKey]);
   const question = activeId && asks[activeId]?.length === 1 && asks[activeId][0].questions?.length === 1 ? asks[activeId][0] : undefined;
   const answerable = useRef(new WeakSet<ToolAsk>());
+  const allSelected = useRef(false);
   useLayoutEffect(() => {
     if (question && !inputRef.current.trim()) answerable.current.add(question);
   }, [question, input]);
@@ -5970,15 +5971,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   style={dictating ? { caretColor: "transparent" } : undefined}
                   onSelect={(e) => {
                     const field = e.currentTarget;
+                    allSelected.current = !!field.value && field.selectionStart === 0 && field.selectionEnd === field.value.length;
                     const pos = field.selectionStart === field.selectionEnd ? field.selectionStart : 0;
                     if (slash || mention || slashAt(field.value, pos) || mentionAt(field.value, pos)) setSlashCaret(pos);
                   }}
                   onChange={(e) => {
                     const { value, selectionStart } = e.currentTarget;
                     const previous = inputRef.current;
+                    const retyped = !!question && allSelected.current;
+                    if (retyped) answerable.current.add(question);
+                    allSelected.current = false;
                     const peersChanged = peerQuery(value) !== showPeers ||
                       (showPeers && (peerMatches.length > 0 || matchingPeers(value).length > 0));
-                    if (dictating || pendingSwitch || peersChanged || slash || mention || slashAt(value, selectionStart) || mentionAt(value, selectionStart) ||
+                    if (retyped || dictating || pendingSwitch || peersChanged || slash || mention || slashAt(value, selectionStart) || mentionAt(value, selectionStart) ||
                         !previous !== !value || !previous.trim() !== !value.trim()) {
                       setSlashCaret(selectionStart);
                       setInput(value);
