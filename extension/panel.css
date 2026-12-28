@@ -135,10 +135,6 @@
 .alter-msg + .alter-msg {
   border-top: 1px solid #26262c;
 }
-.alter-user {
-  color: #a5b4fc;
-  font-weight: 600;
-}
 #alter-foot-btns,
 #alter-foot-btns2 {
   display: flex;

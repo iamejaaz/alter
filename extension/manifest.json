@@ -19,7 +19,6 @@
   ],
   "host_permissions": [
     "http://127.0.0.1:8765/*",
-    "http://localhost:8765/*",
     "https://github.com/*"
   ],
   "background": {
@@ -58,7 +57,8 @@
     },
     {
       "matches": [
-        "https://github.com/*"
+        "https://github.com/*",
+        "https://support.frappe.io/*"
       ],
       "js": [
         "shared.js",
@@ -84,23 +84,6 @@
       ],
       "css": [
         "grammar.css"
-      ],
-      "run_at": "document_idle"
-    },
-    {
-      "matches": [
-        "https://support.frappe.io/*"
-      ],
-      "js": [
-        "shared.js",
-        "choice.js",
-        "review.js",
-        "ticket.js",
-        "panel.js"
-      ],
-      "css": [
-        "choice.css",
-        "panel.css"
       ],
       "run_at": "document_idle"
     }
