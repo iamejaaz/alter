@@ -97,12 +97,12 @@ fn built_in() -> bool {
 }
 
 fn not_connected() -> String {
-    let start = "The Alter extension is not connected in the user's browser. Do not call these tools again until the user says it is connected. It is Alter's own extension, so do not send the user to the Claude extension or any other one.";
-    let steps = "1. In Alter, open Settings > Browser extension, pick the browser and click Set up. 2. In that browser, turn on Developer mode, click Load unpacked and pick the folder Alter shows. 3. If Alter and the browser show the same code, click Allow in Alter, then Connect in the browser.";
+    let start = "The Alter extension is not connected in the user's browser. Do not call these tools again until the user says it is connected, and do not open the page with a shell command. It is Alter's own extension, so do not send the user to the Claude extension or any other one.";
+    let steps = " Give the user this whole answer in their language, with every step, then wait:\n\nThe Alter extension is not connected in your browser. To connect it:\n1. In Alter, open Settings > Browser extension, pick the browser and click Set up.\n2. In that browser, turn on Developer mode, click Load unpacked and pick the folder Alter shows.\n3. If Alter and the browser show the same code, click Allow in Alter, then Connect in the browser.";
     if built_in() {
-        format!("{start} If the user did not name their own browser, carry on now in Alter's built in browser (the tools whose names start with browser_) and say so in one line. If they asked for Brave, Chrome, their own browser or a page they are signed in to, do not switch by yourself. Say in one line that the extension is not connected, give these steps as a short numbered list, offer to do it in Alter's browser instead, and wait. {steps} Say honestly that Alter's browser does not have their sign ins, so they may have to sign in there once.")
+        format!("{start} If the user did not name their own browser, carry on now in Alter's built in browser (the tools whose names start with browser_) and say so in one line. If they asked for Brave, Chrome, their own browser or a page they are signed in to, do not switch by yourself.{steps}\n\nOr I can do it in Alter's built in browser now. It does not have your sign ins, so you may have to sign in there once.")
     } else {
-        format!("{start} Say in one line that the extension is not connected, give the user these steps as a short numbered list, and wait. {steps}")
+        format!("{start}{steps}")
     }
 }
 

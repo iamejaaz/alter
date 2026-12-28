@@ -25,8 +25,10 @@ export function setChatMcp(m: Record<string, unknown>) {
 }
 const BROWSER_NOTE =
   " You have Alter's built in browser through the tools whose names start with browser_: a real window, shared with the user and kept signed in between chats. When the user says open this, check it in the browser, gives a web address to open or asks you to test a page, use it at once, without a question and without a word about any extension. Never open a page with a shell command such as open. When a page there asks for a login, stop and ask the user to sign in in that window, then continue. Never type passwords, codes or payment details yourself.";
+const NOT_CONNECTED_NOTE =
+  " If a tool of the server tabs says the Alter extension is not connected, do not try again and do not open the page with a shell command. If the user had asked for their own browser, your reply is the ready answer from that tool, with all its numbered steps and its offer, even when you normally keep replies short. A reply that only says to connect the extension does not help them. Then wait.";
 const OWN_BROWSER_NOTE =
-  " Only when the user asks for Brave, Chrome, their own or default browser, a page where they are signed in, or this tab, use the tools of the server tabs, which work in their own browser through the Alter extension. If a page in the built in browser needs a login, you can offer to use those instead. If they say the extension is not connected, do not try again: follow their answer, and wait for the user if they had asked for their own browser.";
+  " Only when the user asks for Brave, Chrome, their own or default browser, a page where they are signed in, or this tab, use the tools of the server tabs, which work in their own browser through the Alter extension. If a page in the built in browser needs a login, you can offer to use those instead." + NOT_CONNECTED_NOTE;
 export const ALONE_NOTE =
   " Nobody is watching this run, so the user's own browser, such as Brave or Chrome, is not available. If the task asks for it, do the work in Alter's built in browser when that is enough and say so in one line. If it needs a sign in that is only in their browser, do not try another way: report that plainly and do the rest.";
 export function mediaDir(): string | null {
@@ -35,7 +37,7 @@ export function mediaDir(): string | null {
   return i >= 0 ? args[i + 1] ?? null : null;
 }
 const chatIdentity = (alone: boolean) => {
-  const own = alone ? ALONE_NOTE : chatMcp.tabs && chatMcp.browser ? OWN_BROWSER_NOTE : "";
+  const own = alone ? ALONE_NOTE : !chatMcp.tabs ? "" : chatMcp.browser ? OWN_BROWSER_NOTE : NOT_CONNECTED_NOTE;
   if (!chatMcp.browser) return ALTER_IDENTITY + own;
   const media = mediaDir();
   return ALTER_IDENTITY + BROWSER_NOTE + own + (media ? ` Save screenshots, images, videos and downloads with absolute paths inside ${media}, and mention each saved file's full path in your reply so Alter can show it.` : "");
