@@ -208,13 +208,6 @@ struct RunReq {
     connection_id: String,
     system: Option<String>,
     prompt: String,
-    #[serde(rename = "includeMemory", default)]
-    include_memory: bool,
-    // Read-only agent mode: Claude Code runs with a fixed read-only tool
-    // allowlist (see AGENT_ALLOWED_TOOLS) in the server-configured workdir. No
-    // write tools, no arbitrary shell, no permission bypass.
-    #[serde(default)]
-    agent: bool,
     // Optional per-request model override (e.g. force Sonnet to conserve limits).
     #[serde(default)]
     model: Option<String>,
@@ -743,29 +736,13 @@ fn project_rules_come_from_the_folder_up_to_home_without_the_personal_file() {
 
 // Fold in the user's ~/.claude/CLAUDE.md so models get the same standing
 // preferences Claude Code already loads on its own.
-fn build_system(include_memory: bool, system: Option<&str>) -> String {
-    let base = system.unwrap_or("");
-    if !include_memory {
-        return base.to_string();
-    }
+fn build_system(base: &str) -> String {
     let mem = shared_memory();
     if mem.is_empty() {
         base.to_string()
     } else {
         format!("User's standing preferences (from ~/.claude/CLAUDE.md — authoritative):\n{mem}\n\n{base}")
     }
-}
-
-fn completion_text(req: &RunReq) -> (String, String) {
-    let system = build_system(req.include_memory, req.system.as_deref());
-    if !req.agent {
-        return (system, req.prompt.clone());
-    }
-    let skill = skill_dir().map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
-    let benches = repro_benches_block();
-    let system = system.replace("{skill}", &skill).replace("{benches}", &benches);
-    let prompt = req.prompt.replace("{skill}", &skill).replace("{benches}", &benches);
-    (with_lessons(system, &prompt), prompt)
 }
 
 fn spawn_browser_agent(cmd: std::process::Command) -> std::io::Result<std::process::Child> {
@@ -1296,7 +1273,6 @@ async fn run_completion(
     conn: &BridgeConn,
     system: Option<&str>,
     prompt: &str,
-    agent: bool,
     reg: Option<(&Mutex<std::collections::HashMap<String, u32>>, &str)>,
 ) -> Result<String, String> {
     let _awake = crate::awake::job();
@@ -1310,17 +1286,7 @@ async fn run_completion(
         if !conn.model.is_empty() && conn.model != "claude-code" {
             cmd.arg("--model").arg(&conn.model);
         }
-        if agent {
-            let dir = agent_workdir();
-            if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
-                cmd.current_dir(&dir);
-            }
-            cmd.arg("--allowedTools").arg(agent_allowed_tools(false));
-            cmd.arg("--disallowedTools").arg(agent_disallowed_tools());
-            cmd.arg("--permission-mode").arg("default");
-        } else {
-            cmd.args(["--tools", "", "--strict-mcp-config"]);
-        }
+        cmd.args(["--tools", "", "--strict-mcp-config"]);
         // Spawn in its own process group so Stop can signal the whole tree
         // (claude + any tool subprocess), and register the pid for /cancel.
         cmd.stdout(std::process::Stdio::piped());
@@ -1350,28 +1316,21 @@ async fn run_completion(
             _ => prompt.to_string(),
         };
         let bin = crate::local_cli::find("codex").ok_or("Codex is not installed. Install it in Alter, Settings, Connections, Codex.")?;
-        if !agent && !codex_runs_without_tools(&bin) {
+        if !codex_runs_without_tools(&bin) {
             return Err("This action runs without tools, and the installed Codex cannot do that. Update Codex, or pick another model for this action in the Alter extension settings.".into());
         }
-        let home = if agent {
-            codex_home("agent", &codex_rules(&agent_allowed_tools(false), &agent_disallowed_tools(), true), true)
-        } else {
-            codex_home("plain", "", false)
-        }
-        .map_err(|e| format!("can't prepare the Codex folder: {e}"))?;
+        let home = codex_home("plain", "", false).map_err(|e| format!("can't prepare the Codex folder: {e}"))?;
         let mut cmd = crate::agent_cmd(&bin);
         cmd.args(["exec", "--json", "--skip-git-repo-check", "--ephemeral"]);
         cmd.args(["-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\""]);
-        if !agent {
-            cmd.args(["-c", "features.shell_tool=false", "-c", "web_search=\"disabled\""]);
-        }
+        cmd.args(["-c", "features.shell_tool=false", "-c", "web_search=\"disabled\""]);
         if !conn.model.is_empty() && conn.model != "codex" {
             cmd.arg("-m").arg(&conn.model);
         }
         cmd.arg("-");
         cmd.env("CODEX_HOME", &home);
-        let dir = if agent { agent_workdir() } else { home.join("empty").to_string_lossy().into_owned() };
-        if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
+        let dir = home.join("empty");
+        if dir.is_dir() {
             cmd.current_dir(&dir);
         }
         cmd.stdout(std::process::Stdio::piped());
@@ -1478,18 +1437,6 @@ fn pairing_token(path: &std::path::Path) -> std::io::Result<String> {
 mod bridge_file_tests {
     use super::*;
     use std::os::unix::fs::{symlink, PermissionsExt};
-
-    #[test]
-    fn ordinary_page_text_is_not_an_agent_template() {
-        let req: RunReq = serde_json::from_value(serde_json::json!({
-            "connectionId": "sample",
-            "system": "Fix grammar",
-            "prompt": "Check {skill} and {benches}."
-        })).unwrap();
-        let (system, prompt) = completion_text(&req);
-        assert_eq!(system, "Fix grammar");
-        assert_eq!(prompt, req.prompt);
-    }
 
     #[test]
     fn codex_runs_keep_the_model_settings_and_drop_the_connectors() {
@@ -1937,7 +1884,7 @@ fn panel_run(app: &AppHandle, state: &BridgeState, body: &str) -> (u16, String) 
     if let Some(context) = &run.context {
         attach_ticket(&mut run.prompt, &context.ticket, &context.header, &context.skip);
     }
-    let system = if run.short { String::new() } else { build_system(true, Some(&run.system)) };
+    let system = if run.short { String::new() } else { build_system(&run.system) };
     let system = if run.resume.is_some() { system } else { with_lessons(system, &run.prompt) };
     let run_id = ask.run_id.unwrap_or_else(gen_token);
     prune_progress(&mut state.progress.lock().unwrap_or_else(|e| e.into_inner()));
@@ -2067,9 +2014,8 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                     }
                 }
             }
-            let (system, prompt) = completion_text(&req);
             let reg = req.run_id.as_deref().map(|id| (&*state.running, id));
-            let result = tauri::async_runtime::block_on(run_completion(&conn, Some(&system), &prompt, req.agent, reg));
+            let result = tauri::async_runtime::block_on(run_completion(&conn, req.system.as_deref(), &req.prompt, reg));
             match result {
                 Ok(content) => (200, serde_json::json!({ "content": strip_think(&content) }).to_string()),
                 Err(e) => (502, serde_json::json!({ "error": e }).to_string()),
