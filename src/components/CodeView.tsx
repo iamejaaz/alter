@@ -32,7 +32,7 @@ const row = ({ html, number, kind, place }: CodeLine, i: number) => {
 };
 
 const columns = ({ html, number }: CodeLine) => {
-  const text = html.replace(/<[^>]*>/g, "").replace(/&\w+;/g, " ");
+  const text = html.replace(/<[^>]*>/g, "").replace(/&#?\w+;/g, " ");
   return number.length + text.length + 3 * (text.split("\t").length - 1) + (text.match(/[^\x00-\x7f]/g)?.length ?? 0);
 };
 
