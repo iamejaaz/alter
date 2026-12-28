@@ -9,15 +9,11 @@
 - **Grammar fix shows a “Fixing…” badge** over the selection while it runs, so a slow model no longer looks like a dead click.
 - **Only the events that fit the draft are offered** — Approve is hidden while it carries asks, Request changes is hidden when there is nothing to ask, and Comment is disabled only when the draft is empty.
 - **The review panel resizes** — drag its top edge, left edge or top-left corner; the size is remembered.
-- **Softer bot reviews** — the review skill opens a discussion instead of issuing instructions, varies its opener, and always posts as a comment rather than requesting changes.
-- **Conversation pushback is read too** — a comment that @-mentions the bot outside any review thread now gets an answer, posted back into the conversation.
 - **Pushback gets investigated** — when the author says a finding is wrong, the review re-checks their claim against the code and retracts when it cannot name a fact their reply misses.
 - **Threads close themselves** — a re-review resolves its own threads once the ask is addressed and never restates an ask that is already open.
-- Alter now installs the `frappe-pr-review` skill into `~/.claude/skills` on first run, alongside the support skill.
 - **Auto-review** (Settings toggle) — a review request or PR assignment in your GitHub notifications starts the review within a minute, notifies you when the draft is ready, and opening the PR shows it. Drafts only, never posts.
 - **Inline asks** — the post preview parses `📍 path:line` blocks into inline review comments; unanchored text becomes the review body.
 - **PR review** runs the `frappe-pr-review` skill instead of its own prompt, so the extension and the daily digest review the same way; the draft is read from the skill's JSON.
-- **Post as frappe-pr-bot** — dispatches the repo's `post-review.yml` workflow so the review lands under the bot, not your account.
 
 ## 0.1.0
 
