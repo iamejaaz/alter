@@ -60,7 +60,7 @@ const assert = require("node:assert/strict");
     assert.deepEqual((await asked()).sort(), [["codex://local", "gpt-6.1-luna", "suggestion"], ["codex://local", "gpt-6.1-luna", "title"]]);
 
     await send("Go on");
-    await page.getByText("Yes, add a test").waitFor();
+    await page.getByText("Yes, add a test").first().waitFor();
     if (process.env.ALTER_SMALL_SHOTS) await page.screenshot({ path: `${process.env.ALTER_SMALL_SHOTS}/codex-suggestion-light.png` });
     await box.press("Tab");
     assert.equal(await box.inputValue(), "Yes, add a test");
