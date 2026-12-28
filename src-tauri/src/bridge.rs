@@ -43,9 +43,6 @@ pub struct BridgeState {
     // so the extension gets Claude-Code-style activity without needing the
     // service worker to consume a stream (which MV3 buffers).
     pub progress: Arc<Mutex<std::collections::HashMap<String, AgentProgress>>>,
-    // Folder of per-version repro benches (Alter → Settings → Repro benches),
-    // exposed to agents as ALTER_REPRO_ROOT so they can reproduce a bug.
-    pub repro_root: Mutex<String>,
 }
 
 #[derive(Default, Clone, serde::Serialize)]
@@ -853,7 +850,6 @@ fn spawn_agent_run(
     prompt: String,
     run_id: String,
     mode: Option<String>,
-    repro_root: String,
     running: Arc<Mutex<std::collections::HashMap<String, u32>>>,
     progress: Arc<Mutex<std::collections::HashMap<String, AgentProgress>>>,
     max_turns: Option<u32>,
@@ -869,7 +865,7 @@ fn spawn_agent_run(
         prompt
     };
     if conn.is_codex() {
-        return spawn_codex_run(conn, system, prompt, run_id, mode, repro_root, running, progress, resume, push_to, pasted);
+        return spawn_codex_run(conn, system, prompt, run_id, mode, running, progress, resume, push_to, pasted);
     }
     let is_pr = mode.as_deref() == Some("pr");
     let is_pr_push = mode.as_deref() == Some("pr-push");
@@ -950,9 +946,6 @@ fn spawn_agent_run(
     // hits this ends with what it has instead of looping.
     if let Some(n) = max_turns {
         cmd.arg("--max-turns").arg(n.to_string());
-    }
-    if !repro_root.is_empty() {
-        cmd.env("ALTER_REPRO_ROOT", &repro_root);
     }
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     std::thread::spawn(move || {
@@ -1178,9 +1171,7 @@ fn alter_skills_index() -> String {
 }
 
 #[tauri::command]
-pub async fn bridge_set_repro_root(
-    state: State<'_, BridgeState>,
-    root: String,
+pub async fn bridge_set_repro_benches(
     benches: std::collections::BTreeMap<String, String>,
     #[allow(non_snake_case)] mariadbPassword: String,
     #[allow(non_snake_case)] frappeSite: String,
@@ -1194,14 +1185,12 @@ pub async fn bridge_set_repro_root(
         .map(|(version, path)| (format!("ALTER_REPRO_{}", version.to_uppercase().replace('-', "_")), path))
         .collect();
     own.extend([
-        ("ALTER_REPRO_ROOT", root.clone()),
         ("MYSQL_ROOT_PASSWORD", mariadbPassword),
         ("FRAPPE_SITE", frappeSite),
         ("FRAPPE_API_KEY", frappeApiKey),
         ("FRAPPE_API_SECRET", frappeApiSecret),
         ("ALTER_AGENT_WORKDIR", agentWorkdir.trim().to_string()),
     ].map(|(name, value)| (name.to_string(), value)));
-    *state.repro_root.lock().unwrap_or_else(|e| e.into_inner()) = root;
     Ok(crate::plugin_page::set(crate::plugin_page::turn(), crate::plugins::pages(), plugins, own).await)
 }
 
@@ -1888,8 +1877,7 @@ fn panel_run(app: &AppHandle, state: &BridgeState, body: &str) -> (u16, String) 
     let system = if run.resume.is_some() { system } else { with_lessons(system, &run.prompt) };
     let run_id = ask.run_id.unwrap_or_else(gen_token);
     prune_progress(&mut state.progress.lock().unwrap_or_else(|e| e.into_inner()));
-    let repro_root = state.repro_root.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    spawn_agent_run(conn, system, run.prompt, run_id.clone(), run.mode.map(str::to_string), repro_root, state.running.clone(), state.progress.clone(), run.turns, run.resume, push_to, pasted);
+    spawn_agent_run(conn, system, run.prompt, run_id.clone(), run.mode.map(str::to_string), state.running.clone(), state.progress.clone(), run.turns, run.resume, push_to, pasted);
     tag_run(state, &run_id, run.label, run.url, run.kind.into());
     (200, serde_json::json!({ "ok": true, "runId": run_id }).to_string())
 }
@@ -2659,7 +2647,6 @@ fn spawn_codex_run(
     prompt: String,
     run_id: String,
     mode: Option<String>,
-    repro_root: String,
     running: Arc<Mutex<std::collections::HashMap<String, u32>>>,
     progress: Arc<Mutex<std::collections::HashMap<String, AgentProgress>>>,
     resume: Option<String>,
@@ -2728,9 +2715,6 @@ fn spawn_codex_run(
     }
     if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
         cmd.current_dir(&dir);
-    }
-    if !repro_root.is_empty() {
-        cmd.env("ALTER_REPRO_ROOT", &repro_root);
     }
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     std::thread::spawn(move || {

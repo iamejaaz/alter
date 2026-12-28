@@ -5954,7 +5954,7 @@ pub fn run() {
             bridge::project_rules,
             bridge::bridge_sync,
             bridge::bridge_set_skills,
-            bridge::bridge_set_repro_root,
+            bridge::bridge_set_repro_benches,
             browser::browser_open,
             browser::browser_read,
             browser::browser_click,

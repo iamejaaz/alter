@@ -1327,8 +1327,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [plugins, view]);
   useEffect(() => {
     let live = true;
-    void invoke<string[]>("bridge_set_repro_root", {
-      root: settings.reproRoot ?? "",
+    void invoke<string[]>("bridge_set_repro_benches", {
       benches: settings.reproBenches ?? {},
       mariadbPassword: settings.mariadbRootPassword ?? "",
       frappeSite: settings.frappeSite ?? "",
@@ -1341,7 +1340,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [
     settings.pluginValues,
     plugins,
-    settings.reproRoot,
     settings.reproBenches,
     settings.mariadbRootPassword,
     settings.frappeSite,
