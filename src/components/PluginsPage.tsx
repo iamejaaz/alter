@@ -29,7 +29,7 @@ export default function PluginsPage({ active, onChange, hasValues, onForget, onS
   const [name, setName] = useState("");
   const [made, setMade] = useState("");
   const [createError, setCreateError] = useState("");
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [note, setNote] = useState<{ key: string; ok: boolean; text: string } | null>(null);
   const load = () => invoke<Plugin[]>("plugin_list").then(setPlugins).catch(() => {});
   useEffect(() => {
     if (active) void load();
@@ -43,10 +43,11 @@ export default function PluginsPage({ active, onChange, hasValues, onForget, onS
       const plugin = await invoke<Plugin>("plugin_install", { source: from });
       const kept = plugin.skipped.length ? ` Not installed because you already have your own: ${plugin.skipped.join(", ")}.` : "";
       const replaced = plugin.replaced?.length ? ` It replaced your own ${plugin.replaced.join(", ")}. Your copy comes back when you remove the plugin.` : "";
-      setNote({ ok: true, text: `${plugin.title} is installed with ${count(plugin.skills.length)}.${kept}${replaced}` });
+      const done = plugins.some((p) => p.name === plugin.name) ? `was updated${plugin.version && ` to version ${plugin.version}`} and has` : "is installed with";
+      setNote({ key: key === "new" || key === "create" ? "new" : plugin.name, ok: true, text: `${plugin.title} ${done} ${count(plugin.skills.length)}.${kept}${replaced}` });
       if (key === "new") setSource("");
     } catch (e) {
-      setNote({ ok: false, text: String(e).replace(/^Error:\s*/, "") });
+      setNote({ key: key === "create" ? "new" : key, ok: false, text: String(e).replace(/^Error:\s*/, "") });
     }
     await load();
     onChange?.();
@@ -76,13 +77,14 @@ export default function PluginsPage({ active, onChange, hasValues, onForget, onS
       await invoke("plugin_remove", { name: plugin.name });
       await onForget(plugin);
     } catch (e) {
-      setNote({ ok: false, text: String(e).replace(/^Error:\s*/, "") });
+      setNote({ key: plugin.name, ok: false, text: String(e).replace(/^Error:\s*/, "") });
     }
     await load();
     onChange?.();
     setBusy("");
     refocus();
   };
+  const noteOf = (key: string) => note?.key === key && <p role="status" className={`text-[0.8125rem] [overflow-wrap:anywhere] ${key === "new" ? "mt-2 " : ""}${note.ok ? "text-[var(--txt-dim)]" : "text-[var(--danger)]"}`}>{note.text}</p>;
   const available = AVAILABLE.filter((a) => !plugins.some((p) => p.name === a.name));
 
   return (
@@ -103,7 +105,7 @@ export default function PluginsPage({ active, onChange, hasValues, onForget, onS
           <input id="plugin-source" value={source} onChange={(e) => setSource(e.target.value)} placeholder="https://github.com/owner/plugin" className={`${field} min-w-0 flex-1`} />
           <button type="submit" disabled={!source.trim() || !!busy} className={action}>{busy === "new" ? "Installing…" : "Install"}</button>
         </form>
-        {note && <p role="status" className={`mt-2 text-[0.8125rem] ${note.ok ? "text-[var(--txt-dim)]" : "text-[var(--danger)]"}`}>{note.text}</p>}
+        {noteOf("new")}
       </Row>
       <Row
         title={<label htmlFor="plugin-name">Create a plugin</label>}
@@ -140,7 +142,9 @@ export default function PluginsPage({ active, onChange, hasValues, onForget, onS
               <button disabled={!!busy} onClick={event => void remove(plugin, event.currentTarget)} className={action} aria-label={`Remove ${plugin.title}`}>Remove</button>
             </div>
           }
-        />
+        >
+          {noteOf(plugin.name)}
+        </Row>
       ))}
       {!plugins.length && <p className="py-4 text-sm text-[var(--txt-faint)]">No plugins installed</p>}
       {available.length > 0 && <h2 className="mt-4 text-sm font-medium text-[var(--txt-dim)]">Available</h2>}
@@ -150,7 +154,9 @@ export default function PluginsPage({ active, onChange, hasValues, onForget, onS
           title={a.title}
           desc={a.description}
           control={<button disabled={!!busy} onClick={() => void install(a.source, a.name)} className={action} aria-label={`Install ${a.title}`}>{busy === a.name ? "Installing…" : "Install"}</button>}
-        />
+        >
+          {noteOf(a.name)}
+        </Row>
       ))}
     </div>
   );
