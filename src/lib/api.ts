@@ -1510,7 +1510,8 @@ export async function claudeCodeChat(
   goalText?: string,
   background?: string,
   onGoal?: (goal: Goal | undefined, note?: string) => void,
-  ownBrowser = false
+  ownBrowser = false,
+  onModelSwitch?: (change: { id: string; from: string; to: string; category?: string }) => void
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string; at?: string }> {
   let at: string | undefined;
   let streamed = ""; // text of the current segment (reset at each tool boundary)
@@ -1549,6 +1550,18 @@ export async function claudeCodeChat(
   let goalNow = goalText;
   let goalOpen = "";
   let sideDone = false;
+  const said = new Map<string, string>();
+  const withdraw = (ids: unknown) => {
+    if (!Array.isArray(ids)) return;
+    for (const id of ids) {
+      const text = said.get(id)?.trim();
+      said.delete(id);
+      if (!text || !streamed.includes(text)) continue;
+      streamed = streamed.replace(text, "").trim();
+      smoother.reset();
+      onDelta(streamed);
+    }
+  };
 
   const channel = new Channel<string>();
   channel.onmessage = (line: string) => {
@@ -1748,7 +1761,16 @@ export async function claudeCodeChat(
           return;
         }
       }
-      if (ev.type === "assistant" && typeof ev.uuid === "string") at = ev.uuid;
+      if (ev.type === "assistant") withdraw(ev.supersedes);
+      if (ev.type === "system" && ev.subtype === "model_refusal_fallback" && ev.scope !== "local") {
+        withdraw(ev.retracted_message_uuids);
+        onModelSwitch?.({ id: String(ev.uuid), from: ev.original_model, to: ev.fallback_model, category: ev.api_refusal_category ?? undefined });
+        return;
+      }
+      if (ev.type === "assistant" && typeof ev.uuid === "string") {
+        at = ev.uuid;
+        said.set(ev.uuid, contentText(ev.message?.content));
+      }
       if (ev.type === "assistant" && ev.message?.usage) {
         const u = ev.message.usage;
         tokens = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.output_tokens ?? 0);

@@ -66,6 +66,7 @@ import WorktreeDialog, { type NewWorktree } from "./components/WorktreeDialog";
 import SeveralModels, { canEditFiles, hasTools, type SeveralStart } from "./components/SeveralModels";
 import { inFolder, offerWorktreeRemoval, removeWorktree, type WorktreeState } from "./lib/worktrees";
 import MicButton from "./components/MicButton";
+import ModelSwitchNotice from "./components/ModelSwitchNotice";
 import AttachmentImage from "./components/AttachmentImage";
 import { contextWindowFor } from "./lib/models";
 import { addCost, contextUse } from "./lib/context";
@@ -2807,6 +2808,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (!r.interrupted && !controller.signal.aborted && !interruptsRef.current[convId] && reply.content.trim()) opts?.onPeerReply?.(reply);
           return;
         }
+        let ranOn = settings.model;
+        const recordModelSwitch = ({ id, from, to, category }: { id: string; from: string; to: string; category?: string }) => {
+          ranOn = to;
+          const seen = convsRef.current.find(c => c.id === convId)?.modelSwitch;
+          if (userMsg.woke || seen?.id === id) return;
+          const run = liveRuns.current[convId!];
+          if (run) run.model = to;
+          setChatModel(convId!, to, c => {
+            const chained = c.modelSwitch && !c.modelSwitch.closed && c.modelSwitch.to === from ? c.modelSwitch : undefined;
+            return { ...c, activeRun: c.activeRun && { ...c.activeRun, model: to }, modelSwitch: { id, from: chained?.from ?? from, to, back: chained?.back ?? settings.model, category } };
+          });
+        };
         const claudeGoal = goalAsk?.action === "clear" ? "/goal clear" : asGoal && `/goal ${asGoal}`;
         const { content, sessionId, costUsd, tokens, capacity, interrupted, limitMessage, at } = await claudeCodeChat(
           claudeGoal ?? ccPrompt,
@@ -2834,10 +2847,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           !!userMsg.woke, speed,
           !!opts?.background && !!opts.routineId, writeDetail, !!forked, rewind,
           asGoal ?? (goalHere?.status === "open" ? goalHere.text : undefined), asGoal && ccPrompt !== goalPrompt(asGoal) ? ccPrompt : undefined, recordGoal,
-          !!localConn?.claudeInChrome && !opts?.routineId && !priorConv?.routineId && !userMsg.autoFixPr
+          !!localConn?.claudeInChrome && !opts?.routineId && !priorConv?.routineId && !userMsg.autoFixPr, recordModelSwitch
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
-          sessionPoint: pointAt(sessionId, at), localUsage: localUsage(sessionId, settings.model, tokens, capacity) };
+          sessionPoint: pointAt(sessionId, at), localUsage: localUsage(sessionId, ranOn, tokens, capacity) };
         updateConversation(convId, (c) => ({
           ...c,
           claudeSessionId: userMsg.woke ? c.claudeSessionId : c.folder === context.folder ? sessionId ?? prior ?? undefined : undefined,
@@ -4132,6 +4145,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     storage.saveSettings(s);
   };
   // For Claude Code mode: change the model on the active connection (respawns warm on next send).
+  const setChatModel = (id: string, model: string, change: (c: Conversation) => Conversation = c => c) => {
+    updateConversation(id, c => change({ ...c, model }));
+    if (id === activeIdRef.current) setSettings(s => ({ ...s, model }));
+  };
   const setClaudeModel = (model: string) => {
     if (activeId) setConvError(activeId, null);
     const conns2 = (settings.connections ?? []).map((c) =>
@@ -5364,6 +5381,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     </div>
                   </div>
                 ))(item.m, item.i)
+              )}
+              {claudeCodeActive && active?.modelSwitch && !active.modelSwitch.closed && active.model === active.modelSwitch.to && (
+                <ModelSwitchNotice change={active.modelSwitch} label={modelLabel}
+                  onBack={() => setChatModel(active.id, active.modelSwitch!.back, c => ({ ...c, modelSwitch: { ...c.modelSwitch!, closed: true } }))}
+                  onKeep={() => updateConversation(active.id, c => ({ ...c, modelSwitch: { ...c.modelSwitch!, closed: true } }))} />
               )}
               {claudeCodeActive && cwd && untrustedFolders.includes(cwd) && (
                 <p className="flex items-center gap-2 text-[0.8125rem] text-[var(--txt-dim)]">
