@@ -24,18 +24,23 @@ export function setChatMcp(m: Record<string, unknown>) {
   chatMcp = m;
 }
 const BROWSER_NOTE =
-  " You have a real Chrome window through the browser tools, shared with the user and kept signed in between chats. Use it for sites that need the user's account. When a page asks for a login, stop and ask the user to sign in in that window, then continue. Never type passwords, codes or payment details yourself.";
+  " You have Alter's built in browser through the tools whose names start with browser_: a real window, shared with the user and kept signed in between chats. When the user says open this, check it in the browser, gives a web address to open or asks you to test a page, use it at once, without a question and without a word about any extension. Never open a page with a shell command such as open. When a page there asks for a login, stop and ask the user to sign in in that window, then continue. Never type passwords, codes or payment details yourself.";
+const OWN_BROWSER_NOTE =
+  " Only when the user asks for Brave, Chrome, their own or default browser, a page where they are signed in, or this tab, use the tools of the server tabs, which work in their own browser through the Alter extension. If a page in the built in browser needs a login, you can offer to use those instead. If they say the extension is not connected, do not try again: follow their answer, and wait for the user if they had asked for their own browser.";
+export const ALONE_NOTE =
+  " Nobody is watching this run, so the user's own browser, such as Brave or Chrome, is not available. If the task asks for it, do the work in Alter's built in browser when that is enough and say so in one line. If it needs a sign in that is only in their browser, do not try another way: report that plainly and do the rest.";
 export function mediaDir(): string | null {
   const args = (chatMcp.browser as { args?: string[] } | undefined)?.args ?? [];
   const i = args.indexOf("--output-dir");
   return i >= 0 ? args[i + 1] ?? null : null;
 }
-const chatIdentity = () => {
-  if (!chatMcp.browser) return ALTER_IDENTITY;
+const chatIdentity = (alone: boolean) => {
+  const own = alone ? ALONE_NOTE : chatMcp.tabs && chatMcp.browser ? OWN_BROWSER_NOTE : "";
+  if (!chatMcp.browser) return ALTER_IDENTITY + own;
   const media = mediaDir();
-  return ALTER_IDENTITY + BROWSER_NOTE + (media ? ` Save screenshots, images, videos and downloads with absolute paths inside ${media}, and mention each saved file's full path in your reply so Alter can show it.` : "");
+  return ALTER_IDENTITY + BROWSER_NOTE + own + (media ? ` Save screenshots, images, videos and downloads with absolute paths inside ${media}, and mention each saved file's full path in your reply so Alter can show it.` : "");
 };
-async function localContext(convId: string, mode: string | null, room: string | undefined, role: "codex" | "claude") {
+async function localContext(convId: string, mode: string | null, room: string | undefined, role: "codex" | "claude", alone = false) {
   if (mode === "chat" || mode === "reply") return { identity: ALTER_IDENTITY + " Answer from this conversation only. Do not use tools or inspect the workspace.", mcp: null };
   if (mode === "side") return {
     identity: ALTER_IDENTITY + " You are answering a side question. Read only and make no changes.",
@@ -55,7 +60,7 @@ async function localContext(convId: string, mode: string | null, room: string | 
     mcp: mode === "plan" ? null : servers,
     permissionMode: mode === "plan" ? "review-plan" : mode === "bypassPermissions" ? "review-auto" : "review-ask",
   };
-  return { identity: chatIdentity(), mcp: Object.keys(servers).length ? servers : null };
+  return { identity: chatIdentity(alone), mcp: Object.keys(servers).length ? servers : null };
 }
 
 const BASE_PROMPT = `${ALTER_IDENTITY} You are the user's second self — sharp, warm, concise. Answer directly, skip filler, use markdown when it helps.
@@ -74,7 +79,7 @@ When the user says "this folder", "this project", "this repo", "here", "the curr
 
 You can also access the web: web_search (find pages) and fetch_url (read a static page's text). Use them for current information, documentation, or anything you don't know. Search first, then fetch the most relevant URLs to read them.
 
-For pages that need a real browser — JavaScript-rendered content, or clicking and typing — use browser_open (loads a URL and returns its text), browser_click (click a link/button by visible text), browser_type (type into an input by CSS selector), and browser_read (read the current page again after changes). Prefer the lighter fetch_url for simple static pages.`;
+For pages that need a real browser (JavaScript-rendered content, or clicking and typing), and whenever the user says open this, check it in the browser or test this page, use Alter's built in browser at once: browser_open (loads a URL and returns its text), browser_click (click a link/button by visible text), browser_type (type into an input by CSS selector), and browser_read (read the current page again after changes). Prefer the lighter fetch_url for reading simple static pages. Never open a page with a shell command such as open.`;
 
 const NO_TOOLS_PROMPT = "\n\nYou have no tools in this chat, so you cannot open files, run commands or visit pages. Answer from the conversation and what you know. If the task needs a tool, say so.";
 
@@ -539,10 +544,11 @@ export async function streamChat(
   onDelta: (text: string) => void,
   signal: AbortSignal,
   useTools = true,
-  cancelId = "default"
+  cancelId = "default",
+  alone = false
 ): Promise<ChatResult> {
   const url = settings.baseUrl.replace(/\/+$/, "") + "/chat/completions";
-  let tools = useTools ? toolsFor(settings.mode) : [];
+  let tools = useTools ? toolsFor(settings.mode, alone) : [];
   const bodyFor = (effort: string | undefined, usage: boolean) =>
     JSON.stringify({
       model: settings.model,
@@ -1033,7 +1039,8 @@ export async function codexChat(
   fork = false,
   rewind: Rewind | null = null,
   goal?: GoalCommand,
-  onGoal?: (goal: Goal | undefined) => void
+  onGoal?: (goal: Goal | undefined) => void,
+  unattended = false
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number; at?: string }> {
   let at: string | undefined;
   let streamed = "";
@@ -1316,10 +1323,10 @@ export async function codexChat(
   const onAbort = () => void invoke("cancel_chat", { id: convId, runId }).catch(() => {});
   if (signal.aborted) throw new DOMException("Stopped", "AbortError");
   try {
-    const context = reattach ? {} : await localContext(convId, permissionMode, room, "codex");
+    const context = reattach ? {} : await localContext(convId, permissionMode, room, "codex", unattended);
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
-    await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, speed: speed ?? null, permissionMode, alterProfile, fork, rewind, goal: goal?.action === "set" ? goal : goal && { action: goal.action }, ...context }, channel, reattach, stage => {
+    await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, speed: speed ?? null, permissionMode, alterProfile, fork, rewind, unattended, goal: goal?.action === "set" ? goal : goal && { action: goal.action }, ...context }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);
     });
@@ -1393,6 +1400,13 @@ export interface ToolAsk {
   rpcId?: number | string;
   elicitation?: boolean;
   grantRoot?: boolean;
+  site?: string;
+}
+
+export async function withSite(convId: string, ask: ToolAsk): Promise<ToolAsk> {
+  if (!BROWSER_ASKS.includes(ask.tool)) return ask;
+  const site = await invoke<string | null>("tab_site", { chat: convId, tool: ask.tool.replace("mcp__tabs__", ""), input: ask.input }).catch(() => null);
+  return site ? { ...ask, site } : ask;
 }
 
 const localWaiting = new Map<string, (response: Record<string, unknown>) => void>();
@@ -1940,7 +1954,7 @@ export async function claudeCodeChat(
   const onAbort = () => void invoke("cancel_chat", { id: convId, runId }).catch(() => {});
   if (signal.aborted && !wake) throw new DOMException("Stopped", "AbortError");
   try {
-    const context = reattach || wake ? {} : await localContext(convId, permissionMode, room, "claude");
+    const context = reattach || wake ? {} : await localContext(convId, permissionMode, room, "claude", unattended);
     if (signal.aborted && !wake) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
     if (signal.aborted) onAbort();

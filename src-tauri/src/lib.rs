@@ -2448,11 +2448,12 @@ async fn codex_chat<R: tauri::Runtime>(
     fork: Option<bool>,
     rewind: Option<rewind::Rewind>,
     goal: Option<codex_goal::Goal>,
+    unattended: Option<bool>,
     on_chunk: tauri::ipc::Channel<String>,
 ) -> Result<bool, String> {
     let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "codex", alter_profile.unwrap_or_default(), on_chunk)?;
     let on_chunk = run.clone();
-    run.execute(run_codex(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, alter_profile, fork.unwrap_or(false), rewind, goal, on_chunk)).await
+    run.execute(run_codex(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, alter_profile, fork.unwrap_or(false), rewind, goal, unattended.unwrap_or(false), on_chunk)).await
 }
 
 async fn run_codex<R: tauri::Runtime>(
@@ -2473,6 +2474,7 @@ async fn run_codex<R: tauri::Runtime>(
     fork: bool,
     rewind: Option<rewind::Rewind>,
     goal: Option<codex_goal::Goal>,
+    unattended: bool,
     on_chunk: std::sync::Arc<local_runs::Run>,
 ) -> Result<bool, String> {
     let _awake = awake::job();
@@ -2530,6 +2532,9 @@ async fn run_codex<R: tauri::Runtime>(
         return Ok(true);
     }
     let own_folder = if keeps_folder { dir.as_str() } else { "" };
+    if unattended {
+        tab_control::leave_out(&mut mcp);
+    }
     tab_control::start_turn(&mut mcp, &conv_id, &run_id, own_folder, sandbox == "danger-full-access");
     let mut overrides: Vec<String> = Vec::new();
     for o in agent_browser::codex_overrides(&mcp) {
@@ -3320,6 +3325,10 @@ mod local_turn_tests {
         for perm in ["plan", "chat", "review-auto", "review-ask", "review-plan"] {
             assert!(!may_use_chrome(true, perm, "", false));
         }
+        let mut mcp = Some(serde_json::json!({ "tabs": {}, "browser": {} }));
+        tab_control::leave_out(&mut mcp);
+        assert_eq!(mcp, Some(serde_json::json!({ "browser": {} })));
+        tab_control::leave_out(&mut None);
     }
 
     #[test]
@@ -4017,6 +4026,9 @@ async fn run_claude<R: tauri::Runtime>(
     prepare_browser(&mut mcp, &stop, &on_chunk).await;
     if stop.stopped() {
         return Ok(true);
+    }
+    if unattended {
+        tab_control::leave_out(&mut mcp);
     }
     tab_control::start_turn(&mut mcp, &conv_id, &run_id, &cwd, perm == "bypassPermissions");
     let mcp_key = mcp.as_ref().map(|m| m.to_string()).unwrap_or_default();
@@ -6039,6 +6051,8 @@ pub fn run() {
             tab_control::tab_control_status,
             tab_control::tab_control_enabled,
             tab_control::user_browser,
+            tab_control::tab_site,
+            tab_control::chat_files,
             extension::extension_browsers,
             extension::extension_set_up,
             extension::extension_pair_pending,

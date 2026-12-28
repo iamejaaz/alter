@@ -54,7 +54,7 @@ function check(provider, name, lines, expected, { painted, offline, cancelled, u
       if (provider !== "http" && mode) {
         const browser = mode !== "chat" && !(provider === "codex" && mode === "plan");
         assert.equal(Boolean(mcp?.browser), browser);
-        assert.equal(identity.includes("real Chrome window"), browser);
+        assert.equal(identity.includes("built in browser through the tools"), browser);
         if (mode === "chat") assert.match(identity, /conversation only/);
         if (provider === "codex" && mode === "plan") assert.match(identity, /Return a plan/);
       }
@@ -112,6 +112,21 @@ function check(provider, name, lines, expected, { painted, offline, cancelled, u
     if (painted !== undefined) assert.equal(lastText, painted);
   });
 }
+
+test("the user's own browser stays out of a run nobody watches", async () => {
+  const api = {};
+  const identities = [];
+  loadApi(api, (id) => ({ "@tauri-apps/api/core": { Channel: class {}, invoke: async (_, { identity, onChunk }) => { identities.push(identity); onChunk.onmessage(JSON.stringify(turn("completed"))); } }, "./store": {}, "./tools": tools })[id], () => 1);
+  api.setChatMcp({ browser: { command: "fixture" }, tabs: { url: "fixture" } });
+  for (const alone of [false, true]) {
+    await api.codexChat("", [], null, "chat", "run", null, null, null, "auto", () => {}, () => {}, new AbortController().signal, ...Array(19).fill(undefined), alone);
+    assert.equal(tools.toolsFor("auto", alone).some(t => t.function.name === "user_browser"), !alone);
+  }
+  assert.match(identities[0], /tools of the server tabs/);
+  assert.doesNotMatch(identities[0], /Nobody is watching/);
+  assert.match(identities[1], /Nobody is watching/);
+  assert.doesNotMatch(identities[1], /server tabs/);
+});
 
 for (const mode of ["chat", "bypassPermissions"]) check("claude", "browser access in " + mode, [claude, result], "Hello", { mode });
 for (const mode of ["chat", "plan", "auto"]) check("codex", "browser access in " + mode, [codex, turn("completed")], "Hello", { mode });

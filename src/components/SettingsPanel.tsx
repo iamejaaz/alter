@@ -27,7 +27,7 @@ import MemoryImport from "./MemoryImport";
 import ChatSettings from "./ChatSettings";
 import Row, { action, cancelAction, field, SettingsHeading } from "./SettingsRow";
 import ExtensionPage from "./ExtensionPage";
-import { useExtensionLinked } from "../lib/extension";
+import { connectedText, useExtension } from "../lib/extension";
 import AgentVersions from "./AgentVersions";
 import ProjectsEditor from "./ProjectsEditor";
 import Switch from "./Switch";
@@ -705,7 +705,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
       setUpdating(false);
     }
   };
-  const tabsLinked = useExtensionLinked();
+  const extension = useExtension();
   useEffect(() => {
     void invoke<{ browser: string | null }>("agent_browser_status")
       .then((s) => setBrowserApp(s.browser))
@@ -1189,10 +1189,10 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                   title="Your browser"
                   desc={
                     <>
-                      Lets Claude and Codex chats read and click pages in your own Brave, Chrome, Edge or other Chromium browser, where you are already signed in. They only use tabs in the "Alter" tab group: tabs they open, or a tab you share from the Alter extension button.
-                      <span className={`mt-1 block ${tabsLinked ? "text-[var(--ok)]" : "text-[var(--txt-faint)]"}`}>
-                        {tabsLinked ? "Extension connected." : "Extension not connected."}
-                        {!tabsLinked && <button onClick={() => setTab("extension")} className="ml-1 text-[var(--txt)] underline">Set up the extension</button>}
+                      Lets chats read and click pages in your own Brave, Chrome, Edge or other Chromium browser, where you are already signed in. They only use tabs in the "Alter" tab group: tabs they open, or a tab you share from the Alter extension button.
+                      <span className={`mt-1 block ${extension.connected ? "text-[var(--ok)]" : "text-[var(--txt-faint)]"}`}>
+                        {connectedText(extension)}
+                        {!extension.connected && <button onClick={() => setTab("extension")} className="ml-1 text-[var(--txt)] underline">Set up the extension</button>}
                       </span>
                     </>
                   }
@@ -1607,7 +1607,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
 
             {pagePlugin && <PluginPage key={pagePlugin.name} plugin={pagePlugin} settings={draft} apply={applyAlways} unreadable={unreadable} />}
 
-            {tab === "extension" && <ExtensionPage linked={tabsLinked} />}
+            {tab === "extension" && <ExtensionPage state={extension} />}
 
             {tab === "memory" && (
               <div>

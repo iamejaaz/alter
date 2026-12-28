@@ -277,6 +277,8 @@ export function groupMessages(messages: Message[], streaming = false): RenderIte
 }
 
 import {
+  ALONE_NOTE,
+  withSite,
   limitNotice,
   buildHistory,
   buildSystemPrompt,
@@ -1275,7 +1277,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setUserBrowser(settings.userBrowser !== false);
     setChatMcp(extra);
     let cancelled = false;
-    void invoke("tab_control_enabled", { on: settings.userBrowser !== false }).catch(() => {});
+    void invoke("tab_control_enabled", { on: settings.userBrowser !== false, builtIn: on }).catch(() => {});
     const tabs = settings.userBrowser === false
       ? Promise.resolve(null)
       : invoke<Record<string, unknown>>("tab_control_mcp").catch(() => null);
@@ -2395,7 +2397,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
     const mode = settings.mode ?? "auto";
     const liveMode = () => opts?.routineId ? mode : tighterMode(mode, convsRef.current.find(c => c.id === convId)?.mode ?? mode);
-    const unattended = !!opts?.background && !!opts.routineId && mode === "auto";
+    const alone = !!opts?.background && !!opts.routineId;
+    const unattended = alone && mode === "auto";
     // Gemini reasoning models require a proprietary "thought_signature" round-trip that
     // the OpenAI tool format can't carry, so they error on multi-turn tool use.
     // Run them tool-free — they're excellent as chat + vision + coding models.
@@ -2411,8 +2414,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         : "") +
       (workDir
         ? `\n\nThe user's attached working folder is: ${workDir}\nThis is "this folder" / "this project" / "here".${useTools ? " When asked about it, immediately call list_tree on it and read key files (README, package.json, main source) to answer — do not ask the user to confirm the path." : ""}`
-        : "");
+        : "") +
+      (alone && canAct ? `\n\n${ALONE_NOTE.trim()}` : "");
 
+    const shareFiles = () => void invoke("chat_files", {
+      chat: convId, paths: [...(convsRef.current.find(c => c.id === convId)?.messages ?? []), userMsg].flatMap(m => m.attachments?.flatMap(a => a.path ?? []) ?? []),
+    }).catch(() => {});
     const images = atts.filter((a) => a.kind === "image");
     const asGoal = goalAsk?.action === "set" ? goalAsk.text : undefined;
     const apiText = (asGoal ? withQuote(q, goalPrompt(asGoal)) : goalAsk?.action === "resume" ? opts?.resumed ? text : GOAL_RESUME : text) + attachedText(atts);
@@ -2730,7 +2737,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         });
         setAsks((a) => ({ ...a, [convId!]: [] }));
         const withdrawn = new Set<string>();
-        const onAsk = async (ask: ToolAsk | null, cancelledId?: string) => {
+        const onAsk = async (asked: ToolAsk | null, cancelledId?: string) => {
+            let ask = asked;
             lastProgress.current.set(convId!, Date.now());
             if (cancelledId) withdrawn.add(cancelledId);
             if (ask && liveMode() === "edits") {
@@ -2747,7 +2755,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               });
               return;
             }
-            setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
+            ask = await withSite(convId!, ask);
+            if (withdrawn.has(ask.id) || abortsRef.current[convId!] !== controller) return;
+            const shown = ask;
+            setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), shown] }));
             const viewing = convId === activeIdRef.current && document.hasFocus();
             if (viewing) return;
             updateConversation(convId!, (c) => ({ ...c, unread: true }));
@@ -2787,6 +2798,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (!thought && extensionMissing(text)) setExtensionAsks(asks => ({ ...asks, [convId]: true }));
           updateTranscript(c => ({ ...c, messages: (thought ? withThought : withOutput)(c.messages, id, text) }));
         };
+        shareFiles();
         if (onCodex) {
           const r = await codexChat(
             ccPrompt,
@@ -2807,7 +2819,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             recordTasks,
             progress,
             priorConv?.bridge?.room,
-            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles, speed, writeDetail, !!forked, rewind, goalAsk, recordGoal
+            recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles, speed, writeDetail, !!forked, rewind, goalAsk, recordGoal, alone
           );
           const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex", stopped: r.interrupted || halted() || undefined,
             sessionPoint: pointAt(r.threadId, r.at), localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
@@ -2860,7 +2872,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers,
           () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); },
           !!userMsg.woke, speed,
-          !!opts?.background && !!opts.routineId, writeDetail, !!forked, rewind,
+          alone, writeDetail, !!forked, rewind,
           asGoal ?? (goalHere?.status === "open" ? goalHere.text : undefined), asGoal && ccPrompt !== goalPrompt(asGoal) ? ccPrompt : undefined, recordGoal,
           !!localConn?.claudeInChrome && !opts?.routineId && !priorConv?.routineId && !userMsg.autoFixPr, recordModelSwitch
         );
@@ -2928,7 +2940,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       let interrupted = false;
       let windowTokens = contextWindowFor(settings.model, false) ?? 128_000;
       let perToken = 4;
-      const toolsSize = useTools ? JSON.stringify(toolsFor(mode)).length : 0;
+      const toolsSize = useTools ? JSON.stringify(toolsFor(mode, alone)).length : 0;
       let sent = 0;
       let shrinks = 0;
       const delivered = new Set<NonNullable<Conversation["queue"]>[number]>();
@@ -3013,7 +3025,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (textSize(payload) > limit) await compact(limit, fixed);
           progress("Thinking");
           sent = textSize(payload);
-          result = await streamChat(activeSettings, payload, writePartial, streamController.signal, useTools, convId);
+          result = await streamChat(activeSettings, payload, writePartial, streamController.signal, useTools, convId, alone);
           attempt = 0;
           if (result.httpTokens?.input) perToken = Math.max(1, Math.min(4, (sent + toolsSize) / result.httpTokens.input));
           shrinks = 0;
@@ -3109,7 +3121,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const folder = chatFolder();
           if (readsInside(tool, input, folder) && await invoke<boolean>("reads_inside", { path: input.path, folder }).catch(() => false)) return true;
           if (liveMode() === "edits" && await editsInside({ tool, input }, folder) && liveMode() === "edits") return true;
-          return localAsk(convId!, tool, input, description, (ask) => {
+          return localAsk(convId!, tool, input, description, async (asked) => {
+            const ask = await withSite(convId!, asked);
+            if (streamController.signal.aborted) return;
             setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
             if (convId === activeIdRef.current && document.hasFocus()) return;
             updateConversation(convId!, (c) => ({ ...c, unread: true }));
@@ -3163,8 +3177,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               convId, signal: streamController.signal,
               onProgress: (bytes) => progress(`${Math.ceil(bytes / 1024)} KB received · ${label}`),
             });
+          } else if (tc.function.name === "user_browser" && alone) {
+            output = "Error: Nobody is watching this run, so the user's own browser is not available. Use browser_open when that is enough, or report this plainly.";
           } else if (tc.function.name === "user_browser") {
+            shareFiles();
             output = await Promise.race([executeTool(tc.function.name, args, liveMode(), approveHere, { convId, signal: streamController.signal, onProgress: () => {}, folder: chatFolder() ?? undefined, turn: String(startedAt) }), stopped]);
+            if (extensionMissing(output)) setExtensionAsks(asks => ({ ...asks, [convId]: true }));
           } else if (tc.function.name === "search_chat") {
             output = searchChat(convsRef.current.find(c => c.id === convId)?.messages ?? [], String(args.query ?? ""));
           } else if (tc.function.name === "use_skill") {
@@ -5728,7 +5746,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               <CompactHint key={active.id} chatId={active.id} percent={contextNow?.read ? contextNow.pct : null} lastAt={active.lastAt} onCompact={() => { void compactChat(); focusComposer(); }} />
             )}
             {active && extensionAsks[active.id] && (
-              <ExtensionNotice onSetUp={() => openSettings("extension")} onClose={() => setExtensionAsks(asks => ({ ...asks, [active.id]: false }))} />
+              <ExtensionNotice onSetUp={() => openSettings("extension")}
+                onBuiltIn={settings.agentBrowser === false ? undefined : () => void send({ text: "Use Alter’s browser for this instead.", targetConvId: active.id })} onClose={() => setExtensionAsks(asks => ({ ...asks, [active.id]: false }))} />
             )}
             {active && fileReminders[active.id] && !attachments.length && !readingFiles && !editAt && (
               <div className="mb-2 flex items-center gap-2 rounded-lg bg-[var(--panel)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">

@@ -3,13 +3,21 @@ import { invoke } from "@tauri-apps/api/core";
 
 export const extensionMissing = (text: string) => /^(?:Error: |<tool_use_error>)*The Alter extension is not connected/.test(text);
 
-export function useExtensionLinked() {
-  const [linked, setLinked] = useState(false);
+export interface ExtensionState { connected: boolean; browsers: string[]; asked: boolean; paired: boolean }
+
+export function useExtension() {
+  const [state, setState] = useState<ExtensionState>({ connected: false, browsers: [], asked: false, paired: false });
   useEffect(() => {
-    const check = () => void invoke<{ connected: boolean }>("tab_control_status").then(s => setLinked(s.connected)).catch(() => {});
+    const check = () => void invoke<ExtensionState>("tab_control_status").then(now => setState(was => JSON.stringify(was) === JSON.stringify(now) ? was : now), () => {});
     check();
-    const timer = window.setInterval(check, 5000);
+    const timer = window.setInterval(check, 3000);
     return () => window.clearInterval(timer);
   }, []);
-  return linked;
+  return state;
+}
+
+export function connectedText({ connected, browsers }: ExtensionState) {
+  if (!connected) return "Extension not connected.";
+  const names = browsers.filter(Boolean);
+  return names.length ? `Extension connected in ${names.join(" and ")}.` : "Extension connected.";
 }

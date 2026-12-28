@@ -35,15 +35,15 @@ const assert = require("node:assert/strict");
           { type: "result", result: "I could not reach your browser.", session_id: "s1" },
         ];
         const body = (await response.text()).replace("const CHATS =", () => `
-          window.__HARNESS_REPLAY__ = { claude_code: [${JSON.stringify(steps.map((step, i) => [i ? 60 : 300, JSON.stringify(step)]))}] };
+          window.__HARNESS_REPLAY__ = { claude_code: [${Array(2).fill(JSON.stringify(steps.map((step, i) => [i ? 60 : 300, JSON.stringify(step)])))}] };
           window.__HARNESS_CHATS__ = ["Use my browser", "Another chat"].map((title, i) => ({ id: "c" + i, title, connectionId: "conn-cc", model: "claude-code", claudeSessionId: "s" + i, createdAt: 1, lastAt: Date.now() - i * 1000,
             messages: [{ role: "user", content: "Hello" }, { role: "assistant", content: "Hi from " + i }] }));
-          window.linked = false;
+          window.linked = null;
           window.calls = [];
           const CHATS =`).replace("log.push(cmd);", `
             log.push(cmd);
-            if (cmd.startsWith("extension_")) window.calls.push([cmd, args]);
-            if (cmd === "tab_control_status") return { connected: window.linked };
+            if (cmd.startsWith("extension_") || cmd === "claude_code") window.calls.push([cmd, args]);
+            if (cmd === "tab_control_status") return { connected: !!window.linked, browsers: window.linked || [], asked: !!window.askedPair, paired: !!window.paired };
             if (cmd === "extension_set_up" && window.failing) throw "The extension could not be copied: disk full";
             if (cmd === "extension_pair_pending") return window.pending ?? null;
             if (cmd === "extension_pair_answer") { window.pending = null; return true; }`)
@@ -75,7 +75,13 @@ const assert = require("node:assert/strict");
       await shot("notice-narrow");
       await page.setViewportSize({ width: 1200, height: 800 });
 
-      await button("Set up").click();
+      const before = await page.evaluate(() => calls.filter(c => c[0] === "claude_code").length);
+      await button("Use Alter’s browser").click();
+      await notice.waitFor({ state: "hidden" });
+      await page.getByText("Use Alter’s browser for this instead.", { exact: true }).waitFor();
+      await page.waitForFunction(n => calls.filter(c => c[0] === "claude_code").length === n + 1, before);
+      await notice.waitFor();
+      await button("Set up the extension").click();
       await page.getByRole("heading", { name: "Browser extension", exact: true }).waitFor();
       await page.getByText("Extension not connected.", { exact: false }).waitFor();
       await shot("extension");
@@ -91,6 +97,12 @@ const assert = require("node:assert/strict");
       assert.equal(await page.getByRole("alert").count(), 0);
       assert.deepEqual(await last("extension_set_up"), { browser: "com.google.chrome" });
       await page.getByText("A page opens in Chrome", { exact: false }).waitFor();
+      const step = n => page.getByText(`Step ${n} is done`, { exact: true });
+      await step(1).waitFor({ state: "attached" });
+      assert.equal(await step(2).count(), 0);
+      assert.equal(await page.getByText("If this does not work", { exact: true }).count(), 4);
+      await page.getByText("If this does not work", { exact: true }).nth(2).click();
+      await page.getByText("Pick the folder named Alter itself", { exact: false }).waitFor();
       assert.equal(await page.getByText("mock-token", { exact: true }).isVisible(), false);
       await shot("extension-steps");
       await page.setViewportSize({ width: 720, height: 560 });
@@ -126,10 +138,15 @@ const assert = require("node:assert/strict");
       assert.deepEqual(await last("extension_pair_answer"), { id: "r4", allow: true });
       await page.setViewportSize({ width: 1200, height: 800 });
 
-      await page.evaluate(() => { window.linked = true; });
-      await page.getByText("Extension connected.", { exact: true }).waitFor();
+      await page.evaluate(() => { window.askedPair = true; });
+      await step(3).waitFor({ state: "attached" });
+      assert.equal(await step(4).count(), 0);
+      await shot("extension-asked");
+      await page.evaluate(() => { window.linked = ["Brave", "Chrome"]; });
+      await page.getByText("Extension connected in Brave and Chrome.", { exact: true }).waitFor();
       await page.getByText("Add to another browser", { exact: true }).waitFor();
-      assert.equal(await page.getByText("Load unpacked", { exact: true }).count(), 0);
+      await step(4).waitFor({ state: "attached" });
+      await page.getByText("Done. Chats can now use Chrome.", { exact: true }).waitFor();
       await page.getByText("Connect with a token instead", { exact: true }).click();
       await page.getByText("mock-token", { exact: true }).waitFor();
       await shot("extension-connected");
