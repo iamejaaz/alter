@@ -1625,6 +1625,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setFarFromBottom(el.scrollHeight - el.clientHeight - el.scrollTop >= 50);
     }
   }, [draftKey]);
+  const question = activeId && asks[activeId]?.length === 1 && asks[activeId][0].questions?.length === 1 ? asks[activeId][0] : undefined;
+  const answerable = useRef(new WeakSet<ToolAsk>());
+  useLayoutEffect(() => {
+    if (question && !inputRef.current.trim()) answerable.current.add(question);
+  }, [question, input]);
+  const answersQuestion = !!question && (!input.trim() || answerable.current.has(question)) && !attachments.length && !quote && !editAt && !input.trimStart().startsWith("/");
   const keepLatest = useCallback(() => {
     requestAnimationFrame(pinLatest);
   }, []);
@@ -2105,10 +2111,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return activeId ? setConvError(activeId, problem) : setError(problem);
     }
 
-    const waitingAsk = opts?.text === undefined && activeId && asks[activeId]?.length === 1 ? asks[activeId][0] : undefined;
-    if (activeId && waitingAsk?.questions?.length === 1 && !atts.length && !q && !editAt && !typed.startsWith("/")) {
+    if (opts?.text === undefined && activeId && question && answersQuestion) {
       clearDraft();
-      respondOnce(activeId, waitingAsk, { behavior: "allow", updatedInput: { ...waitingAsk.input, answers: { [waitingAsk.questions[0].question]: typed } } });
+      respondOnce(activeId, question, { behavior: "allow", updatedInput: { ...question.input, answers: { [question.questions![0].question]: typed } } });
       return;
     }
 
@@ -3887,8 +3892,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!items) return;
     const { files, folders } = splitFolders(items);
     const text = e.clipboardData.getData("text/plain");
-    const answering = !!activeId && asks[activeId]?.length === 1 && asks[activeId][0].questions?.length === 1;
-    const pasted = files.length || folders.length || active?.peer || answering || /^\/(?:bridge|routine)\b/i.test(inputRef.current) ? undefined : pastedText(text, attachments);
+    const pasted = files.length || folders.length || active?.peer || answersQuestion || /^\/(?:bridge|routine)\b/i.test(inputRef.current) ? undefined : pastedText(text, attachments);
     if (pasted) {
       e.preventDefault();
       setAttachments((prev) => [...prev, pasted]);
@@ -4767,7 +4771,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     c.run?.();
   };
   const queueButton = activeStreaming && !readingFiles && (input.trim() || attachments.length > 0) && (
-    <RunningSend canSend={canSendNow} queueFirst={settings.whileRunning === "queue"} onSend={later => void send({ later })} />
+    <RunningSend answers={answersQuestion} canSend={canSendNow} queueFirst={settings.whileRunning === "queue"} onSend={later => void send({ later })} />
   );
   const composerModel = missingConnection ? "Choose connection"
     : settings.model === "claude-code" ? "Claude Code"
@@ -6060,7 +6064,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   rows={1}
                   autoCorrect="off"
                   autoCapitalize="off"
-                  placeholder={dictating || nextHint ? "" : active?.peer ? `Message ${active.peer.name}` : activeId && asks[activeId]?.length === 1 && asks[activeId][0].questions?.length === 1 ? "Type your answer…" : activeStreaming ? "Add a follow-up…" : "Ask Alter anything…"}
+                  placeholder={dictating || nextHint ? "" : active?.peer ? `Message ${active.peer.name}` : question ? "Type your answer…" : activeStreaming ? "Add a follow-up…" : "Ask Alter anything…"}
                   aria-label="Message Alter"
                   {...(pickerOpen ? {
                     role: "combobox", "aria-expanded": true, "aria-haspopup": "listbox" as const,
