@@ -61,6 +61,7 @@
         "https://support.frappe.io/*"
       ],
       "js": [
+        "base.js",
         "shared.js",
         "choice.js",
         "review.js",
@@ -79,7 +80,7 @@
         "https://*/*"
       ],
       "js": [
-        "shared.js",
+        "base.js",
         "grammar.js"
       ],
       "css": [

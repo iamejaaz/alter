@@ -32,7 +32,7 @@ A macOS desktop chat app built with Tauri 2: a Rust backend (`src-tauri/`) and a
 | `src-tauri/src/children.rs` | Tracks every long lived process Alter starts so they die with it. |
 | `src-tauri/src/main.rs` | Entry point. Handles the `--alter-run-disclaimed` relaunch so macOS privacy prompts name the tool that asked, not Alter. |
 | `src-tauri/build.rs` | Stamps the git commit into the binary (`ALTER_BUILD_COMMIT`). |
-| `extension/` | MV3 extension. `panel.js` draws every panel from the description in a plugin, `review.js` holds the GitHub review cards, `ticket.js` the Helpdesk cards and `shared.js` the parts they all use; put shared UX there once, never copy it. |
+| `extension/` | MV3 extension. `panel.js` draws every panel from the description in a plugin, `review.js` holds the GitHub review cards, `ticket.js` the Helpdesk cards and `base.js`, `shared.js` the parts they all use; put shared UX there once, never copy it. |
 | `skills/` | Skills shipped with the app. `install_bundled_skills` in `lib.rs` copies them into `~/.claude/skills` on start; a new skill file must be added to its list. |
 | `scripts/pack-extension.mjs` | Makes the zip for the Chrome Web Store from the same files the app ships. The listing text is in `extension/STORE.md`. |
 | `docs/` | User and agent docs. Update the page that covers your change in the same commit. |

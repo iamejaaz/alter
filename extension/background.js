@@ -2,7 +2,7 @@
 // page origin (https) and can't reach http://localhost (mixed content), so all
 // bridge calls funnel through this service worker, which holds the token.
 
-importScripts("shared.js");
+importScripts("base.js");
 
 const BRIDGE = "http://127.0.0.1:8765";
 const TOO_OLD = "Alter is older than this extension. Update Alter.";
@@ -472,7 +472,7 @@ async function registerHelpdesk() {
   const granted = await chrome.permissions.contains({ origins: [origin + "/*"] });
   if (!granted) return;
   await chrome.scripting.registerContentScripts([
-    { id, matches: [origin + "/*"], js: ["shared.js", "choice.js", "review.js", "ticket.js", "panel.js"], css: ["choice.css", "panel.css"], runAt: "document_idle" },
+    { id, matches: [origin + "/*"], js: ["base.js", "shared.js", "choice.js", "review.js", "ticket.js", "panel.js"], css: ["choice.css", "panel.css"], runAt: "document_idle" },
   ]);
 }
 chrome.runtime.onInstalled.addListener(() => void registerHelpdesk());

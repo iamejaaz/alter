@@ -95,7 +95,7 @@ async function open(url, panels, store = {}) {
     FileReader: class { readAsDataURL(file) { this.result = "data:image/png;base64," + file.name; this.onload(); } },
   });
   context.window = context;
-  for (const file of ["shared.js", "review.js", "ticket.js", "panel.js"]) vm.runInContext(source(file), context, { filename: file });
+  for (const file of ["base.js", "shared.js", "review.js", "ticket.js", "panel.js"]) vm.runInContext(source(file), context, { filename: file });
   const tick = async (ms) => {
     timers.filter((t) => t?.ms === ms).forEach((t) => t.fn());
     await settle();
@@ -520,7 +520,7 @@ test("a script from before the update leaves the buttons alone", async () => {
 
 test("a draft survives a round trip", () => {
   const context = vm.createContext({});
-  for (const file of ["shared.js", "review.js"]) vm.runInContext(source(file), context, { filename: file });
+  for (const file of ["base.js", "shared.js", "review.js"]) vm.runInContext(source(file), context, { filename: file });
   const { extractDraft, parseDraft, draftFromJson } = context.ALTER.review;
   const draft = copy(parseDraft(extractDraft(json([{ path: "a.py", line: 3, body: "One\n\n```suggestion\nx = 1\n```" }], "Body"))));
   assert.deepEqual(draft, { body: "Body", comments: [{ path: "a.py", line: 3, body: "One\n\n```suggestion\nx = 1\n```" }] });
@@ -538,7 +538,7 @@ test("auto review loads the panels itself and runs the panel's action", async ()
     storage: { onChanged: event, session: { get: async (key) => ({ [key]: session[key] }), set: async (more) => void Object.assign(session, more) }, local: { get: async (keys) => Object.fromEntries([keys].flat().map((k) => [k, local[k]])), set: async (more) => void Object.assign(local, more) } },
   };
   const context = vm.createContext({ URL, chrome, importScripts() {}, crypto: { randomUUID: () => "run-1" } });
-  for (const file of ["shared.js", "background.js"]) vm.runInContext(source(file), context, { filename: file });
+  for (const file of ["base.js", "background.js"]) vm.runInContext(source(file), context, { filename: file });
   const calls = [];
   const replies = {
     "/panels": { panels: [pull], missing: [], dropped: [] },

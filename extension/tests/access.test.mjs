@@ -14,7 +14,7 @@ const chrome = {
   storage: { onChanged: event, local: { get: async () => ({ helpdeskSite: "https://tickets.example.org", panels: { panels: [{ sites: ["https://example.org"] }] } }) } },
 };
 const context = vm.createContext({ URL, chrome, importScripts() {} });
-for (const file of ["shared.js", "background.js"]) {
+for (const file of ["base.js", "background.js"]) {
   vm.runInContext(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), context, { filename: file });
 }
 const allowed = (url, type, fields = {}, sender = {}) =>
