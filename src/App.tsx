@@ -1830,14 +1830,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   // Turn a natural-language description into a routine (name + prompt + schedule)
   // via a one-shot completion on the active connection. Returns null if it isn't
   // a scheduling request.
-  const parseRoutine = async (description: string, connectionId?: string): Promise<Partial<Routine> | null> => {
+  const parseRoutine = async (description: string, connectionId?: string, quick = false): Promise<Partial<Routine> | null> => {
     const conns = settings.connections ?? [];
     const conn = conns.find((c) => c.id === (connectionId ?? settings.activeConnectionId));
     if (connectionId !== undefined && !conn) return null;
     const baseUrl = conn?.baseUrl ?? settings.baseUrl;
     const apiKey = conn?.apiKey ?? settings.apiKey;
     if (isCodexUrl(baseUrl)) return null;
-    const model = connectionId !== undefined ? conn?.model : settings.model || conn?.model;
+    const model = quick && isClaudeCodeUrl(baseUrl) ? "haiku" : connectionId !== undefined ? conn?.model : settings.model || conn?.model;
     const system = [
       "You convert a natural-language routine request into JSON for a scheduler. Output ONLY a JSON object — no prose, no code fences.",
       'Shape: {"name": string, "prompt": string, "schedule": Schedule} where Schedule is one of:',
@@ -2171,10 +2171,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     // schedule-shaped message (confirmed before it turns into a routine).
     if (!skill && !opts?.text && !atts.length) {
       const slash = /^\/routine\b/i.test(text);
-      const scheduley =
-        /\b(every|each|daily|weekly|hourly|remind me|schedule|routine)\b/i.test(text) &&
-        /\b(day|morning|evening|night|hour|minute|week|weekday|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday|noon|midnight|\d\s*(am|pm)|\d{1,2}:\d{2})\b/i.test(text);
-      if (slash || (scheduley && text.length < 240)) {
+      const unit = "(days?|mornings?|evenings?|nights?|hours?|minutes?|weeks?|weekdays?|weekends?|(mon|tues|wednes|thurs|fri|satur|sun)days?|noon|midnight)";
+      const clock = "(\\d\\s*(am|pm)|\\d{1,2}:\\d{2})";
+      const scheduley = new RegExp(`^(remind me|schedule)\\b.*\\b(${unit}|${clock})\\b|^(every|each)\\s+(\\d+\\s+|other\\s+)?${unit}\\b`, "is").test(text) ||
+        /\b(every|daily|weekly)\b/i.test(text) && new RegExp(`${clock}\\b`, "i").test(text);
+      if (slash || (scheduley && !activeStreaming && text.length < 240)) {
         const desc = slash ? text.replace(/^\/routine\b/i, "").trim() : text;
         if (slash && !desc) {
           setInput("");
@@ -2191,7 +2192,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         note(reader ? `${reader.name} is reading the schedule…` : "Checking for a schedule…");
         let parsed: Partial<Routine> | null = null;
         try {
-          parsed = await parseRoutine(desc, reader?.id);
+          parsed = await (slash ? parseRoutine(desc, reader?.id)
+            : Promise.race([parseRoutine(desc, undefined, true), new Promise<null>(done => setTimeout(done, 3000, null))]));
         } catch (e) {
           if (slash) {
             const message = e instanceof Error ? e.message : String(e);
