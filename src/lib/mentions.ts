@@ -22,10 +22,11 @@ export function mentionAt(text: string, pos: number) {
 
 const has = (text: string, query: string) => text.toLowerCase().includes(query.toLowerCase());
 
-export function useMentions(query: string | undefined, folder: string | null, chats: Conversation[], projects: Project[], activeId: string | null, sessions: Peer[]): { found: Mention[]; pending: boolean } {
+export function useMentions(query: string | undefined, folder: string | null, chats: Conversation[], projects: Project[], activeId: string | null, sessions: Peer[]): { found: Mention[]; pending: boolean; searching: boolean } {
   const [files, setFiles] = useState<string[]>([]);
   const [answers, setAnswers] = useState(0);
   const [answered, setAnswered] = useState("");
+  const [searched, setSearched] = useState("");
   const shown = useRef<Mention[]>([]);
   const search = query === undefined || !folder ? "" : `${folder}\n${query}`;
   const listed = useRef<string | null>(null);
@@ -47,17 +48,21 @@ export function useMentions(query: string | undefined, folder: string | null, ch
       const now = wanted.current;
       if (now.query !== undefined && now.folder === folder) setFiles(found);
       if (now.query !== query || now.folder !== folder) setAnswers(n => n + 1);
-      else setAnswered(`${folder}\n${query}`);
+      else {
+        setAnswered(`${folder}\n${query}`);
+        setSearched(`${folder}\n${query}`);
+      }
     };
     void invoke<string[]>("mention_files", { folder, query, fresh }).then(show, () => show([]));
   }, [query, folder, answers]);
   useEffect(() => {
+    setSearched("");
     if (!search) return setAnswered("");
-    const timer = setTimeout(() => setAnswered(search), 100);
-    return () => clearTimeout(timer);
+    const timers = [setTimeout(() => setAnswered(search), 100), setTimeout(() => setSearched(search), 1000)];
+    return () => timers.forEach(clearTimeout);
   }, [search]);
-  if (query === undefined) return { found: shown.current = [], pending: false };
-  if (answered !== search) return { found: shown.current, pending: true };
+  if (query === undefined) return { found: shown.current = [], pending: false, searching: false };
+  if (answered !== search) return { found: shown.current, pending: true, searching: true };
   const starts = (name: string) => !!query && name.toLowerCase().startsWith(query.toLowerCase());
   const groups = [
     sessions.filter(p => p.sessionId && has(p.name, query))
@@ -74,7 +79,7 @@ export function useMentions(query: string | undefined, folder: string | null, ch
       .map((path): Mention => ({ kind: "file", path })),
     ...named(false),
   ];
-  return { found: shown.current, pending: false };
+  return { found: shown.current, pending: false, searching: searched !== search };
 }
 
 export const quoted = (path: string) => /\s/.test(path) ? `"${path}"` : path;

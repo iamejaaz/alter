@@ -4719,12 +4719,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [listingPeers]);
   const handing = mention && active ? handoffQuery(input, caret) : undefined;
   const peerInside = !!mention && handing === undefined && (mention.start > 0 || (!peerMatches.length && !!input.slice(caret).trim()));
-  const { found: foundMentions, pending: mentionPending } = useMentions(mention?.query, cwd, conversations, projects, activeId, peerInside ? peers : []);
+  const { found: foundMentions, pending, searching } = useMentions(mention?.query, cwd, conversations, projects, activeId, peerInside ? peers : []);
   const mentions: Mention[] = [
     ...(handing === undefined ? [] : searchHandoff(handoffList(), handing).map((model): Mention => ({ kind: "model", model }))),
     ...peerMatches.map((peer): Mention => ({ kind: "session", peer })),
     ...foundMentions,
   ];
+  const mentionPending = pending || (searching && !mentions.length);
   const wantedCodex = !/^\/handoff(-full)?\s+@/i.test(input) ? "" : [...new Set(available.filter(c => isCodexUrl(c.baseUrl)).map(c => String(profileOf(c))))].join();
   useEffect(() => {
     for (const key of wantedCodex.split(",").filter(k => k && !handoffCodex[k])) {
