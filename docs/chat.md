@@ -268,7 +268,7 @@ When Claude Code or Codex reports context compaction, the chat shows “Compacti
 
 After each compaction, Alter gives the agent one short note with what could be lost: the original request, the plan steps still open and your messages still waiting. Claude Code keeps its own plan and Codex keeps your messages, so those parts are left out there. Codex reads the note with its next tool step, or in the next turn when the reply needs no tool. The note is not shown in the chat and is not sent after Stop.
 
-Wait for the current turn to finish before using `/compact`. In a chat with a Claude Code or Codex session, `/compact` runs the provider's own compaction and the chat continues in the same session. A message you send meanwhile waits in the queue, also when the session cannot be resumed and Alter writes its own summary instead. **Stop** cancels it.
+Wait for the current turn to finish before using `/compact`. In a chat with a Claude Code or Codex session, `/compact` runs the provider's own compaction and the chat continues in the same session. A message you send meanwhile waits in the queue, also when the session cannot be resumed and Alter writes its own summary instead. **Stop** cancels it. Reloading the window cancels it too, so run it again.
 
 When you come back to a Claude Code chat that is at least half full and was idle for an hour, a line above the message field offers **Compact**. After an hour Claude no longer has the conversation cached, so your next message has to read all of it again. Alter never compacts by itself here, and your typed message stays. Closing the line hides it until the chat is used again.
 

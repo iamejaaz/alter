@@ -1154,10 +1154,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }).catch(() => {});
   }, [conversations]);
   useEffect(() => {
-    if (!recovering.length) return;
     let disposed = false;
     void listLocalRuns().catch(() => null).then(runs => {
       if (disposed) return;
+      const reconnected = new Set<string>();
       for (const id of recovering) {
         const c = convsRef.current.find(chat => chat.id === id);
         if (!c || abortsRef.current[id]) continue;
@@ -1175,6 +1175,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           (!run || (!http && run.runId === saved.id && run.provider === (isCodexUrl(conn.baseUrl) ? "codex" : "claude") &&
             (run.alterProfile || false) === (conn.alterProfile || false)));
         if (run?.canAttach && compatible && original && saved) {
+          reconnected.add(id);
           void send({ text: original.content || "(attachment)", targetConvId: id, reattach: run,
             historyOverride: c.messages.slice(0, saved.start), hidden: original.hidden });
           continue;
@@ -1207,7 +1208,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             queue: resume ? [{ text: RESUME_TEXT, goal: (saved?.goal && parseGoal(request.content)?.action !== "clear") || undefined, attachments: request.attachments?.filter(a => a.kind === "image"), mode: http && (saved?.mode === "ask" || (saved?.mode === "edits" && mode === "auto")) ? "ask" : undefined }] : chat.queue };
         });
       }
-      setRecovering([]);
+      for (const { convId, runId, status } of runs ?? []) {
+        if (status !== "running" || reconnected.has(convId) || runningProviders.current[convId]?.id === runId || !convsRef.current.some(c => c.id === convId)) continue;
+        void invoke("cancel_chat", { id: convId, runId }).catch(() => {});
+        if (!recovering.includes(convId)) setConvInfo(convId, "Compacting stopped because the window reloaded. Run /compact again.");
+      }
+      if (recovering.length) setRecovering([]);
     });
     return () => { disposed = true; };
   }, []);
