@@ -230,11 +230,11 @@ struct RunReq {
 // site-flag forms the agent actually uses so reads never stall on approval.
 const FR_READ_VERBS: &[&str] = &[
     "query", "guide", "doc get", "doc list", "doctype", "report run",
-    "method search", "method list", "method show", "file download", "auth whoami", "auth list",
+    "method search", "method list", "method show", "auth whoami", "auth list",
 ];
 const FR_WRITE_VERBS: &[&str] = &[
     "doc create", "doc update", "doc delete", "doc submit", "doc cancel", "doc amend",
-    "method call", "api", "file upload", "update", "assistant", "auth login", "auth logout",
+    "method call", "api", "file upload", "file download", "update", "assistant", "auth login", "auth logout",
     "auth default", "auth configure",
 ];
 // The helpdesk site the support agent works against: Alter → Settings → Frappe
@@ -1499,6 +1499,7 @@ mod bridge_file_tests {
         assert!(rules.contains("prefix_rule(pattern=[\"git\", \"push\"], decision=\"forbidden\")"));
         let (name, rules, _) = codex_mode(None, None);
         assert_eq!(name, "agent");
+        assert!(rules.contains("[\"fr\", \"file\", \"download\"], decision=\"forbidden\"") && !agent_allowed_tools(false).contains("file download"), "{rules}");
         #[cfg(unix)]
         assert!(!rules.contains("pattern=[\"gh\"") && rules.contains("\"--github-read\", \"pr\", \"view\"], decision=\"allow\""), "{rules}");
     }
