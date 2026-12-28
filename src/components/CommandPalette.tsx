@@ -60,7 +60,7 @@ export default function CommandPalette({ commands, onClose, chatsOnly, title = c
     if (!q) return tab === "all" ? shown.filter((c) => !c.extra) : shown;
     const hits = shown.filter((c) => hasWords([c.label, c.detail, c.hint].filter(Boolean).join(" "), q));
     const best = hits.find((c) => c.label.trim().toLowerCase() === q);
-    return [...(best ? [{ ...best, section: "Best match" }] : []), ...hits.filter((c) => c !== best), ...(tab === "all" || tab === "chat" ? inside.hits.filter((c) => !hasWords(c.label, q)) : [])];
+    return [...(best ? [{ ...best, section: "Best match" }] : []), ...hits.filter((c) => c !== best), ...(inside.q === q && (tab === "all" || tab === "chat") ? inside.hits.filter((c) => !hasWords(c.label, q)) : [])];
   }, [commands, q, inside, tab]);
 
   useEffect(() => setIdx(0), [q, tab]);
@@ -193,6 +193,7 @@ export default function CommandPalette({ commands, onClose, chatsOnly, title = c
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-4 gap-y-1 border-t border-[var(--bd-soft)] px-4 py-2 text-xs text-[var(--txt-dim)]">
+          <span role="status" className="mr-auto">{searching && filtered.length > 0 && "Searching messages…"}</span>
           <span>Navigate<Key>↑</Key><Key>↓</Key></span>{chatsOnly && !query && <span>Change type<Key>←</Key><Key>→</Key></span>}<span>Open<Key>↵</Key></span><span>Close<Key>Esc</Key></span>
         </div>
       </div>
