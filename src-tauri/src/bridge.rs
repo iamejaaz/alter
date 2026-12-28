@@ -65,6 +65,16 @@ pub struct AgentProgress {
     started_at: u64,
 }
 
+const OLD_EXTENSION: &str = "Update the Alter extension: Alter, Settings, Browser extension.";
+
+fn old_auto_review(state: &BridgeState, body: &str) -> bool {
+    let v: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    let (Some("auto"), Some(id)) = (v["mode"].as_str(), v["runId"].as_str()) else { return false };
+    let run = AgentProgress { done: true, error: Some(OLD_EXTENSION.into()), finished_at: Some(std::time::Instant::now()), ..Default::default() };
+    state.progress.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), run);
+    true
+}
+
 fn tag_run(state: &BridgeState, run_id: &str, label: String, url: String, kind: String) {
     if let Some(p) = state.progress.lock().unwrap_or_else(|e| e.into_inner()).get_mut(run_id) {
         p.label = label;
@@ -2281,8 +2291,10 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Err(e) => (500, serde_json::json!({ "error": format!("can't run fr: {e}") }).to_string()),
             }
         }
-        (_, "/support" | "/agent-start" | "/open-chat" | "/assistant" | "/gh-checks" | "/repro-info") => {
-            (410, "{\"error\":\"Update the Alter extension: Alter, Settings, Browser extension.\"}".into())
+        (tiny_http::Method::Get, "/repro-info") => (200, serde_json::json!({ "configured": true, "versions": [], "support": true, "review": true }).to_string()),
+        (tiny_http::Method::Post, "/agent-start") if old_auto_review(&state, body) => (200, "{\"ok\":true}".into()),
+        (_, "/support" | "/agent-start" | "/open-chat" | "/assistant" | "/gh-checks") => {
+            (410, serde_json::json!({ "error": OLD_EXTENSION }).to_string())
         }
         _ => (404, "{\"error\":\"not found\"}".into()),
     }
