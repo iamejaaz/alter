@@ -17,8 +17,11 @@ interface Props {
   onPick: (range: LineRange, focus: boolean) => void;
 }
 
+const BLOCK = 200;
+const linesIn = (root: HTMLElement) => root.getElementsByClassName("code-line");
+
 const mark = (root: HTMLElement, name: string, range?: LineRange) => {
-  if (range) for (let i = range[0]; i <= range[1]; i++) root.children[i]?.classList.add(name);
+  if (range) for (let i = range[0]; i <= range[1]; i++) linesIn(root)[i]?.classList.add(name);
   return () => { for (const line of [...root.getElementsByClassName(name)]) line.classList.remove(name); };
 };
 
@@ -28,11 +31,27 @@ const row = ({ html, number, kind, place }: CodeLine, i: number) => {
   return `<div class="code-line ${kind ?? ""} ${place.side ? `half ${place.side}` : "both"}" style="grid-row:${place.row}" data-i="${i}" data-n="${number}">${inside}</div>`;
 };
 
+const columns = ({ html, number }: CodeLine) => {
+  const text = html.replace(/<[^>]*>/g, "").replace(/&\w+;/g, " ");
+  return number.length + text.length + 3 * (text.split("\t").length - 1) + (text.match(/[^\x00-\x7f]/g)?.length ?? 0);
+};
+
+const blocks = (lines: CodeLine[]) => {
+  const rows = lines.map(row);
+  if (lines[0]?.place) return rows.join("");
+  let html = "";
+  for (let i = 0; i < rows.length; i += BLOCK) {
+    const part = lines.slice(i, i + BLOCK);
+    html += `<div class="code-block" style="--lines:${part.length};--columns:${Math.max(...part.map(columns))}">${rows.slice(i, i + BLOCK).join("")}</div>`;
+  }
+  return html;
+};
+
 export default function CodeView({ label, lines, picked, shown, onPick }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const start = useRef(0);
   const html = useMemo(() => ({
-    __html: lines.map(row).join(""),
+    __html: blocks(lines),
   }), [lines]);
   const split = !!lines[0]?.place;
   useLayoutEffect(() => mark(root.current!, "picked", picked), [html, picked?.[0], picked?.[1]]);
@@ -51,7 +70,7 @@ export default function CodeView({ label, lines, picked, shown, onPick }: Props)
   };
   const inNumbers = (event: MouseEvent) => {
     const half = split && (event.target as Element).closest(".half");
-    const first = half || root.current!.firstElementChild;
+    const first = half || (event.target as Element).closest(".code-line");
     return !!first && event.clientX - (half || root.current!.parentElement!).getBoundingClientRect().left < parseFloat(getComputedStyle(first, "::before").width);
   };
   const down = (event: MouseEvent) => {
@@ -86,7 +105,7 @@ export default function CodeView({ label, lines, picked, shown, onPick }: Props)
       event.preventDefault();
       if (picked) return onPick(picked, true);
       const top = root.current!.parentElement!.getBoundingClientRect().top;
-      const first = [...root.current!.children].findIndex((line, i) => lines[i].kind !== "note" && line.getBoundingClientRect().bottom > top + 1);
+      const first = [...linesIn(root.current!)].findIndex((line, i) => lines[i].kind !== "note" && line.getBoundingClientRect().bottom > top + 1);
       if (first >= 0) pick(first, false, false);
     } else if (picked && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
@@ -95,7 +114,7 @@ export default function CodeView({ label, lines, picked, shown, onPick }: Props)
       while (lines[next]?.kind === "note") next += step;
       if (!lines[next]) return;
       pick(next, event.shiftKey, false);
-      root.current!.children[next].scrollIntoView({ block: "nearest" });
+      linesIn(root.current!)[next].scrollIntoView({ block: "nearest" });
     }
   };
   return (

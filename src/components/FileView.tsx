@@ -154,7 +154,7 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
     shownFor.current = target;
     const box = scroller.current!;
     const line = shown && box.querySelector<HTMLElement>(`[data-i="${Math.min(shown[0], lines.length - 1)}"]`);
-    box.scrollTop = line ? line.offsetTop - box.offsetTop - box.clientHeight / 3 : 0;
+    box.scrollTop = line ? box.scrollTop + line.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 3 : 0;
     box.scrollLeft = 0;
   }, [data, hidden, target, editing]);
 

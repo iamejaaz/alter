@@ -179,6 +179,10 @@ body,
   tab-size: 4;
   background: var(--code-bg);
 }
+.code-block {
+  content-visibility: auto;
+  contain-intrinsic-size: auto calc(var(--columns) * 1ch + 2.75rem) auto calc(var(--lines) * 1.25rem);
+}
 .code-line {
   min-height: 1.25rem;
   padding-right: 1rem;
