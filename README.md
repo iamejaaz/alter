@@ -191,7 +191,7 @@ Setup, every setting, sign in, the bridge, what each browser agent may do, and a
 | Frappe credentials | Shown with the Frappe Support plugin. Site URL and API key/secret so the support agent's `fr` reads from the environment instead of the keychain. |
 | Repro benches | Shown with the Frappe Support plugin. Per-version bench folders the support agent can reproduce bugs on. |
 | Memory | Everything Alter remembers, with delete. |
-| Browser bridge | The pairing token for the extension. |
+| Browser extension | Add the extension to Brave, Chrome, Edge or another Chromium browser, and see whether it is connected. |
 | Theme, launch at login | Under Settings. |
 
 ## Slash commands

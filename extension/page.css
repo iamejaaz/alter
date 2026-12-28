@@ -1,0 +1,23 @@
+:root {
+  color-scheme: light dark;
+  --bg: #181818; --modal: #242424; --panel-2: #39393b; --input: #303030; --bd: #424242;
+  --txt: #efefef; --txt-dim: #a1a1a3; --ok: #4ade80; --danger: #f87171;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #fafafa; --modal: #fff; --panel-2: #ececee; --input: #f1f1f3; --bd: #dcdce0;
+    --txt: #18181b; --txt-dim: #52525b; --ok: #15803d; --danger: #b91c1c;
+  }
+}
+body { margin: 0; font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--txt); }
+[hidden] { display: none !important; }
+button { background: var(--txt); color: var(--bg); border: 1px solid transparent; border-radius: 8px; padding: 7px 14px; font: inherit; cursor: pointer; }
+button.ghost { background: var(--modal); border-color: var(--bd); color: var(--txt); }
+button.ghost:hover { background: var(--panel-2); }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--txt-dim); outline-offset: 1px; }
+button.alter-choice-trigger { background: var(--input); border-color: var(--bd); color: var(--txt); }
+button.alter-choice-trigger:is(:hover, [aria-expanded="true"]) { background: var(--panel-2); }
+.ok { color: var(--ok); }
+.err { color: var(--danger); }
+.hint { color: var(--txt-dim); }

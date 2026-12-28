@@ -1705,6 +1705,14 @@ fn serve(mut req: tiny_http::Request, app: AppHandle) {
         .try_state::<BridgeState>()
         .map(|s| s.token.lock().unwrap_or_else(|e| e.into_inner()).clone())
         .unwrap_or_default();
+    if method == tiny_http::Method::Post && (path == "/pair" || path == "/pair/status") {
+        let origin = header("Origin");
+        let mut body = String::new();
+        let _ = req.as_reader().take(2048).read_to_string(&mut body);
+        let (status, out) = crate::extension::pair(&app, &path, &origin, &body, &expected);
+        let _ = req.respond(json_response(status, out));
+        return;
+    }
     let bearer = !expected.is_empty() && auth == format!("Bearer {expected}");
     if !bearer && (expected.is_empty() || sign.is_empty()) {
         let _ = req.respond(json_response(401, "{\"error\":\"unauthorized\"}".into()));
@@ -1918,9 +1926,7 @@ fn bench_set() -> bool {
     std::env::var("ALTER_REPRO_ROOT").is_ok_and(|root| !root.is_empty()) || !repro_benches().is_empty()
 }
 
-fn open_chat(app: &AppHandle, prompt: &str, title: Option<&str>, connection_id: Option<&str>, model: Option<&str>) -> (u16, String) {
-    use tauri::Emitter;
-    let _ = app.emit("alter://open-chat", serde_json::json!({ "prompt": prompt, "title": title, "connectionId": connection_id, "model": model }));
+pub(crate) fn show_window(app: &AppHandle) {
     if let Some(w) = app
         .get_webview_window("main")
         .or_else(|| app.webview_windows().into_values().next())
@@ -1929,6 +1935,12 @@ fn open_chat(app: &AppHandle, prompt: &str, title: Option<&str>, connection_id: 
         let _ = w.show();
         let _ = w.set_focus();
     }
+}
+
+fn open_chat(app: &AppHandle, prompt: &str, title: Option<&str>, connection_id: Option<&str>, model: Option<&str>) -> (u16, String) {
+    use tauri::Emitter;
+    let _ = app.emit("alter://open-chat", serde_json::json!({ "prompt": prompt, "title": title, "connectionId": connection_id, "model": model }));
+    show_window(app);
     (200, "{\"ok\":true}".into())
 }
 

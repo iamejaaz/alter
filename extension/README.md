@@ -5,15 +5,15 @@ Reuse your Alter desktop app's models on any page. Talks to Alter's local bridge
 because Alter drives it. Each action remembers its own model, with a separate
 Opus / Sonnet / Haiku picker for the Claude Code ones.
 
-## Install (Brave / Chrome, unpacked)
+## Install
 
-1. Make sure the Alter desktop app is running.
-2. Open `brave://extensions` (or `chrome://extensions`), enable **Developer mode**.
-3. **Load unpacked** → select this `extension/` folder.
-4. Click the Alter toolbar icon → paste the **pairing token** from
-   Alter → Settings → *Browser bridge* → **Save**.
-5. Pick a model per action (PR review, grammar, support, page summary) and, for
-   Claude Code, a sub-model. Done.
+In the Alter app: **Settings → Browser extension → Set up**, then follow the three
+steps there. To work on the extension, load this folder on `chrome://extensions`
+with **Developer mode** on and **Load unpacked**. A page opens and asks Alter to
+connect: check the code and click **Allow** in Alter.
+
+More in [Bridge and extension](../docs/bridge-and-extension.md#install-the-extension).
+The Chrome Web Store text is in [STORE.md](STORE.md).
 
 ## PR review (GitHub)
 
@@ -64,15 +64,9 @@ folder. The settings page lists what was left out of a panel and why.
   any chat. The support agent is network-gated (can't write the site); the
   handoffs are more powerful — Alter chat is autonomous, fr assistant prompts.
 
-## Pairing
-
-Alter → Settings → Browser bridge shows the pairing token. Paste it into the extension's settings page.
-
-![Browser bridge settings](../docs/settings-bridge.png)
-
 ## Prerequisites
 
 - The Alter desktop app running, with a **Claude Code** connection (PR review and the support agent need tools).
 - `claude` (Claude Code CLI), `gh` (logged in), and `fr` (frappectl) on your PATH for the agent actions.
 - In Alter → Settings: set **Agent working folder** to your bench (the agents run there), and the Frappe site + credentials for the support agent.
-- Extension settings page: paste the pairing token, pick a model per action, and optionally set your own helpdesk URL (default support.frappe.io) or limit the grammar pill to GitHub + helpdesk.
+- Extension settings page: pick a model per action, and optionally set your own helpdesk URL (default support.frappe.io) or limit the grammar pill to GitHub + helpdesk.

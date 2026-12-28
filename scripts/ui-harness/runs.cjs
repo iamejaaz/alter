@@ -65,7 +65,8 @@ const { pathToFileURL } = require("node:url");
       window.finish = () => { run.done = true; };
       window.chrome ??= {};
       window.chrome.runtime = {
-        sendMessage: ({ type }, reply) => reply({ ok: true, data: type === "runs" ? [run] : [] }),
+        getManifest: () => ({}),
+        sendMessage: ({ type }, reply) => reply({ ok: true, state: "connected", data: type === "runs" ? [run] : [] }),
       };
     });
     await popup.goto(pathToFileURL("extension/popup.html").href);

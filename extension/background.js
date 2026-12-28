@@ -42,6 +42,74 @@ async function bridge(path, opts = {}) {
 
 importScripts("tabs.js");
 
+const PAIR = "pair";
+const linked = (state, more) => ({ state, ...more });
+
+async function pairPost(path, body) {
+  const res = await fetch(BRIDGE + path, {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(5000),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json().catch(() => ({})) };
+}
+
+function browserName() {
+  const brands = (navigator.userAgentData?.brands || []).map((b) => b.brand);
+  if (/\bOPR\//.test(navigator.userAgent)) return "Opera";
+  if (/\bVivaldi\//.test(navigator.userAgent)) return "Vivaldi";
+  const known = { Brave: "Brave", "Microsoft Edge": "Edge", "Google Chrome": "Chrome", Chromium: "Chromium" };
+  return known[Object.keys(known).find((b) => brands.includes(b))] || "";
+}
+
+async function askPair() {
+  const now = await pairState();
+  if (["connected", "waiting", "closed"].includes(now.state)) return now;
+  const r = await pairPost("/pair", { browser: browserName() }).catch(() => null);
+  if (!r) return linked("closed");
+  if (r.status === 401) return linked("old");
+  if (!r.body.id) return linked("refused", { error: r.body.error });
+  const { id, code, seconds } = r.body;
+  await chrome.storage.session.set({ [PAIR]: { id, code, until: Date.now() + seconds * 1000 } });
+  return linked("waiting", { code });
+}
+
+async function pairState() {
+  const { [PAIR]: open } = await chrome.storage.session.get(PAIR);
+  if (!open) {
+    const r = await bridge("/connections").catch(() => null);
+    return linked(!r ? "closed" : r.ok ? "connected" : r.unpaired ? "unpaired" : "mismatch");
+  }
+  const r = await pairPost("/pair/status", { id: open.id }).catch(() => null);
+  if (r?.body.state === "waiting") return linked("waiting", { code: open.code });
+  await chrome.storage.session.remove(PAIR);
+  if (!r) return linked("closed");
+  if (r.body.state === "denied") return linked("denied");
+  if (!r.body.token) return Date.now() < open.until ? askPair() : linked("expired");
+  await chrome.storage.local.set({ token: r.body.token });
+  pollTabs();
+  return linked("connected");
+}
+
+const openWelcome = () => chrome.tabs.create({ url: chrome.runtime.getURL("options.html") + "#welcome" });
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason === "install" && !(await chrome.storage.local.get("token")).token) openWelcome();
+});
+
+async function filesChanged() {
+  const loaded = chrome.runtime.getManifest().version_name;
+  if (!loaded) return false;
+  const now = await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+  return !!now && now.version_name !== loaded;
+}
+chrome.alarms.onAlarm.addListener(async (a) => {
+  if (a.name !== TABS_ALARM || !(await filesChanged())) return;
+  const working = typeof running === "undefined" ? busy : running.size;
+  if (!working && !(await chrome.storage.session.get(PAIR))[PAIR]) chrome.runtime.reload();
+});
+
 // Right-click "Fix grammar with Alter" — the browser hands us the exact
 // selection (info.selectionText), so this works in any editor GitHub uses,
 // shadow DOM or not, with no selection-detection guesswork.
@@ -165,6 +233,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 });
 
 async function stale() {
+  if (chrome.runtime.getManifest().version_name) return filesChanged();
   const { loadedVersion, checkedAt } = await chrome.storage.session.get(["loadedVersion", "checkedAt"]);
   if (loadedVersion && checkedAt && Date.now() - checkedAt < 15000) return false;
   const r = await bridge("/ext-version", { signal: AbortSignal.timeout(3000) }).catch(() => null);
@@ -199,7 +268,7 @@ chrome.runtime.onInstalled.addListener(() => {
 
 async function permitted(msg, sender) {
   if (sender.id !== chrome.runtime.id || !sender.url || !msg) return false;
-  if (sender.url === chrome.runtime.getURL("options.html") || sender.url === chrome.runtime.getURL("popup.html")) return true;
+  if (["options.html", "popup.html"].some((page) => sender.url.split("#")[0] === chrome.runtime.getURL(page))) return true;
   if (sender.frameId !== 0) return false;
   const { origin, protocol } = new URL(sender.url);
   if (!["https:", "http:"].includes(protocol) || (sender.origin && sender.origin !== origin)) return false;
@@ -220,7 +289,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: false, error: "This page cannot use that Alter action." });
         return;
       }
-      if (!["update", "agent-poll", "cancel"].includes(msg.type) && (await stale())) {
+      if (!["update", "agent-poll", "cancel", "pair", "pair-state", "welcome"].includes(msg.type) && (await stale())) {
         sendResponse({ ok: false, error: "Alter's extension just got new code and is reloading. Refresh this page, then try again." });
         setTimeout(() => chrome.runtime.reload(), 300);
         return;
@@ -252,6 +321,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "pr-reviewed") {
         const r = await bridge("/pr-reviewed", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo: msg.repo, num: String(msg.num) }) });
         sendResponse(r.ok ? { ok: true, data: r.body } : { ok: false, error: hint(r) });
+      } else if (msg.type === "pair" || msg.type === "pair-state") {
+        sendResponse(await (msg.type === "pair" ? askPair() : pairState()));
+      } else if (msg.type === "welcome") {
+        openWelcome();
+        sendResponse({ ok: true });
       } else if (msg.type === "open-options") {
         chrome.runtime.openOptionsPage();
         sendResponse({ ok: true });
@@ -338,8 +412,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 function hint(r) {
-  if (r.unpaired) return "Not paired. Add your token in the Alter extension settings.";
-  if (r.status === 401) return "The token does not match, or Alter is older than this extension. Copy the token again, then update Alter.";
+  if (r.unpaired) return "Not connected to Alter. Open the Alter extension settings and click Connect.";
+  if (r.status === 401) return "This browser is no longer connected to Alter. Open the Alter extension settings and click Connect.";
   return (r.body && r.body.error) || "Bridge error " + r.status;
 }
 
