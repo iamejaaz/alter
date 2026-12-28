@@ -8,7 +8,11 @@ import { marked } from "marked";
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
 
-marked.setOptions({ breaks: true, gfm: true });
+marked.use({
+  breaks: true,
+  gfm: true,
+  renderer: { checkbox: ({ checked }) => `<span role="img" aria-label="${checked ? "Done" : "Open"}">${checked ? "☑" : "☐"}\uFE0E</span> ` },
+});
 
 function tableText(table: HTMLTableElement) {
   return Array.from(table.rows, row =>

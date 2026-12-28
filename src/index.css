@@ -725,6 +725,15 @@ textarea.composer-text {
   margin-block-start: 0.5rem;
 }
 
+.prose-alter ul > li:has(> [role="img"], > p:first-child > [role="img"]) {
+  list-style: none;
+}
+
+.prose-alter li [role="img"] {
+  font-size: 1.25em;
+  line-height: 1;
+}
+
 .prose-alter :is(li, blockquote) > p + p {
   margin-block-start: 0.5rem;
 }
