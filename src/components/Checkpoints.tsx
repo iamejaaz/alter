@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmDialog } from "../lib/confirm";
 import type { Message } from "../lib/store";
@@ -40,6 +40,7 @@ export function useCheckpoints(chat: string | null) {
       return saved && typeof saved === "object" ? saved : {};
     } catch { return {}; }
   });
+  const finishing = useRef<Record<string, Promise<unknown>>>({});
   const load = async (id: string) => {
     const list = await invoke<Turn[] | null>("checkpoint_list", { chat: id }).catch(() => null);
     setTurns(old => list?.length || old[id]?.length ? { ...old, [id]: list ?? [] } : old);
@@ -52,6 +53,7 @@ export function useCheckpoints(chat: string | null) {
   });
   const start = async (id: string, folder: string, title: string): Promise<{ id?: string; note?: string; stop?: boolean }> => {
     if (folders[folder] === false) return {};
+    await finishing.current[id];
     const asked = folders[folder] === true;
     const fail = (why: string) => ({ note: `Could not get ready to undo this turn. ${why.replace(/[.\s]*$/, ".")}${asked ? "" : " This turn continues without it."}`, stop: asked });
     try {
@@ -67,7 +69,9 @@ export function useCheckpoints(chat: string | null) {
     } catch (e) { return fail(String(e)); }
   };
   const finish = async (id: string, chatId: string) => {
-    try { await invoke("checkpoint_finish", { chat: chatId, id }); }
+    const finished = invoke("checkpoint_finish", { chat: chatId, id });
+    finishing.current[chatId] = finished.catch(() => {});
+    try { await finished; }
     finally { await load(chatId); }
   };
   const plan = async (id: string, messages: Message[]): Promise<PutBackPlan | undefined> => {
@@ -77,6 +81,7 @@ export function useCheckpoints(chat: string | null) {
     return found?.files.length ? { ...found, from } : undefined;
   };
   const rewind = async (id: string, from: string[]) => {
+    await finishing.current[id];
     try { return restoredNote(await invoke<Restored>("checkpoint_rewind", { chat: id, from })); }
     finally { await load(id); }
   };
