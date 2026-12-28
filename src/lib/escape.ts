@@ -7,6 +7,7 @@ export function useEscapeHold(active: boolean, onEscape?: () => void) {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector("dialog[open]")) return;
       if (e.target instanceof Element && e.target.closest('[role="dialog"][aria-modal="true"], [role="combobox"][aria-expanded="true"]')) return;
       e.preventDefault();
       e.stopImmediatePropagation();
