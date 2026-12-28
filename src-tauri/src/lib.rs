@@ -2494,6 +2494,7 @@ async fn run_codex<R: tauri::Runtime>(
     replies.take(&conv_id);
     let bin = local_cli::find("codex").ok_or("Codex isn't installed. Settings, Connections, Codex has an Install button.")?;
     require_folder(cwd.as_deref().unwrap_or_default())?;
+    let keeps_folder = cwd.as_ref().is_some_and(|d| !d.is_empty());
     let dir = cwd
         .filter(|d| !d.is_empty())
         .unwrap_or_else(|| std::env::var("HOME").unwrap_or_else(|_| "/".into()));
@@ -2527,6 +2528,8 @@ async fn run_codex<R: tauri::Runtime>(
     if stop.stopped() {
         return Ok(true);
     }
+    let own_folder = if keeps_folder { dir.as_str() } else { "" };
+    tab_control::start_turn(&mut mcp, &conv_id, &run_id, own_folder, sandbox == "danger-full-access");
     let mut overrides: Vec<String> = Vec::new();
     for o in agent_browser::codex_overrides(&mcp) {
         overrides.push("-c".into());
@@ -3319,6 +3322,16 @@ mod local_turn_tests {
     }
 
     #[test]
+    fn scripts_and_uploads_in_the_own_browser_always_ask_outside_full_access() {
+        let mcp = serde_json::json!({ "tabs": {} });
+        for perm in ["default", "acceptEdits", "plan"] {
+            assert_eq!(claude_asks(false, perm, Some(&mcp)), ["mcp__tabs__run_script", "mcp__tabs__upload_file"]);
+        }
+        assert_eq!(claude_asks(true, "default", None), ["mcp__claude-in-chrome"]);
+        assert!(claude_asks(true, "bypassPermissions", Some(&mcp)).is_empty());
+    }
+
+    #[test]
     fn model_progress_resets_the_deadline_but_heartbeats_do_not() {
         for line in [": ping", "data: {}", r#"data: {"type":"ping"}"#,
             r#"data: {"choices":[{"delta":{"content":""},"finish_reason":null}]}"#] {
@@ -3877,6 +3890,16 @@ fn project_settings_need_trust_once_per_folder() {
     assert!(!folder_listed(&[repo.join("src")], &repo));
 }
 
+fn claude_asks(chrome: bool, perm: &str, mcp: Option<&serde_json::Value>) -> Vec<String> {
+    if perm == "bypassPermissions" {
+        return Vec::new();
+    }
+    let tabs = mcp.is_some_and(|m| m.get("tabs").is_some());
+    let mut ask: Vec<String> = chrome.then(|| "mcp__claude-in-chrome".into()).into_iter().collect();
+    ask.extend(tab_control::NEEDS_YES.iter().filter(|_| tabs).map(|name| format!("mcp__tabs__{name}")));
+    ask
+}
+
 fn may_use_chrome(wanted: bool, perm: &str, api_key: &str, unattended: bool) -> bool {
     wanted && !unattended && api_key.is_empty() && matches!(perm, "default" | "acceptEdits" | "bypassPermissions")
 }
@@ -3994,6 +4017,7 @@ async fn run_claude<R: tauri::Runtime>(
     if stop.stopped() {
         return Ok(true);
     }
+    tab_control::start_turn(&mut mcp, &conv_id, &run_id, &cwd, perm == "bypassPermissions");
     let mcp_key = mcp.as_ref().map(|m| m.to_string()).unwrap_or_default();
     let api_key = api_key.map(|k| k.trim().to_string()).unwrap_or_default();
     let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
@@ -4091,7 +4115,7 @@ async fn run_claude<R: tauri::Runtime>(
         if matches!(effort.as_str(), "low" | "medium" | "high" | "xhigh" | "max") {
             cmd.arg("--effort").arg(&effort);
         }
-        if let Some(settings) = skills_off::claude_settings(fast, chrome && perm != "bypassPermissions") {
+        if let Some(settings) = skills_off::claude_settings(fast, &claude_asks(chrome, &perm, mcp.as_ref())) {
             cmd.arg("--settings").arg(settings);
         }
         // Resume prior context when respawning (model switch / returning to a chat).
@@ -6013,6 +6037,7 @@ pub fn run() {
             tab_control::tab_control_mcp,
             tab_control::tab_control_status,
             tab_control::tab_control_enabled,
+            tab_control::user_browser,
             agent_browser::agent_browser_mcp
         ])
         .setup(|app| {

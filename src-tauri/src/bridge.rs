@@ -359,6 +359,26 @@ const PRIVATE_READS: &[&str] = &[
     "**/.env", "**/.env.*", "**/bridge.token", "**/*.pem", "**/id_rsa", "**/id_ed25519",
 ];
 
+pub fn private_file(path: &std::path::Path, home: &std::path::Path) -> bool {
+    let slashed = |path: &std::path::Path| path.to_string_lossy().replace('\\', "/").to_lowercase();
+    let (full, home) = (slashed(path), slashed(home));
+    let name = full.rsplit('/').next().unwrap_or_default();
+    PRIVATE_READS.iter().any(|rule| {
+        let rule = rule.to_lowercase();
+        match (rule.strip_prefix('~'), rule.strip_prefix("**/")) {
+            (Some(at), _) => match at.strip_suffix("**") {
+                Some(dir) => full.starts_with(&format!("{home}{dir}")),
+                None => full == format!("{home}{at}"),
+            },
+            (_, Some(file)) => match file.split_once('*') {
+                Some((start, end)) => name.starts_with(start) && name.ends_with(end),
+                None => name == file,
+            },
+            _ => false,
+        }
+    })
+}
+
 fn private_read_denies() -> Vec<String> {
     let dir = alter_support_dir();
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
@@ -2050,10 +2070,12 @@ fn handle(app: &AppHandle, method: &tiny_http::Method, path: &str, body: &str) -
                 Err(e) => (500, serde_json::json!({ "error": e }).to_string()),
             }
         }
-        (tiny_http::Method::Get, "/browser/next") => (200, crate::tab_control::next_command().to_string()),
+        (tiny_http::Method::Get | tiny_http::Method::Post, "/browser/next") => (200, crate::tab_control::next_command(body).to_string()),
         (tiny_http::Method::Post, "/browser/result") => crate::tab_control::put_result(body),
-        (tiny_http::Method::Post, "/mcp") => crate::tab_control::mcp(body),
-        (tiny_http::Method::Get, "/mcp") => (405, String::new()),
+        (_, _) if path == "/mcp" || path.starts_with("/mcp/") => match method {
+            tiny_http::Method::Post => crate::tab_control::mcp(Some(app), path.strip_prefix("/mcp/").unwrap_or_default(), body),
+            _ => (405, String::new()),
+        },
         (tiny_http::Method::Get, "/ext-version") => {
             let v = git_out(&repo_root(), &["log", "-1", "--format=%h", "--", "extension/"]).unwrap_or_default();
             (200, serde_json::json!({ "version": v }).to_string())
