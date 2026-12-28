@@ -12,7 +12,7 @@ import ProjectPane, { type ProjectView } from "./ProjectPane";
 import { moveCommentDrafts } from "./CommentBar";
 import { editedFiles } from "../lib/fileEdits";
 import type { FileRef } from "../lib/fileRef";
-import { closeProjectShells, moveProjectShells, projectShells, runInProjectShell, showProjectShell } from "../lib/projectShell";
+import { closeProjectShells, moveProjectShells, openProjectShell, projectShells, runInProjectShell, showProjectShell, type ProjectShell } from "../lib/projectShell";
 import { groupByRepo } from "../lib/repoGroups";
 import type { ProjectCommand } from "../lib/store";
 
@@ -20,12 +20,24 @@ const storageKey = "alter.workPanels";
 const openProjects = new Map<string, ProjectView & { cwd: string }>();
 const panes = new Map<string, (view: ProjectView) => void>();
 
-export function openProjectFile(chatKey: string, cwd: string, target?: FileRef) {
+function openView(chatKey: string, cwd: string, change: ProjectView, shell?: ProjectShell) {
   const saved = openProjects.get(chatKey);
-  const view = { ...(saved?.cwd === cwd ? saved : undefined), cwd, files: true, ...(target ? { target: { ...target } } : { find: true }) };
+  const view = { ...(saved?.cwd === cwd ? saved : undefined), cwd, ...change };
   openProjects.set(chatKey, view);
-  showProjectShell(chatKey);
+  showProjectShell(chatKey, shell);
   panes.get(chatKey)?.(view);
+}
+
+export const openProjectFile = (chatKey: string, cwd: string, target?: FileRef) =>
+  openView(chatKey, cwd, { files: true, ...(target ? { target: { ...target } } : { find: true }) });
+
+export const openProjectChanges = (chatKey: string, cwd: string) => openView(chatKey, cwd, { files: false });
+
+export function openProjectTerminal(chatKey: string, cwd: string) {
+  const open = projectShells(chatKey);
+  const shell = open.find(item => item.shown) ?? open[open.length - 1] ?? openProjectShell(chatKey, cwd);
+  openView(chatKey, cwd, {}, shell);
+  requestAnimationFrame(() => shell.terminal?.focus());
 }
 
 export function runInProject(chatKey: string, cwd: string, command: string) {

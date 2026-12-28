@@ -57,7 +57,10 @@ export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, 
   const changes = !shell && !files;
   const [changesUsed, useChanges] = useState(changes);
   if (changes && !changesUsed) useChanges(true);
-  useEffect(() => { setShell(projectShells(chatKey).find(s => s.shown)); }, [view]);
+  useEffect(() => {
+    setShells(projectShells(chatKey));
+    setShell(projectShells(chatKey).find(s => s.shown));
+  }, [view]);
   const openFile = (target: FileRef) => {
     setError("");
     onView({ ...view, files: true, target });

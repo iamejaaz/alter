@@ -67,7 +67,7 @@ In a confirmation dialog, Tab and Shift+Tab switch between the two buttons. Ente
 
 On Windows and Linux, press `Ctrl+N` to start a new chat and `Ctrl+\` to toggle the sidebar. On Mac, use `⌘N` and `⌘\`, and `⌘,` to open Settings.
 
-**Settings → Shortcuts** lists every shortcut. Select the keys of an action and press new ones to change it. Backspace removes a shortcut, Escape cancels, and **Reset** brings the first keys back. Alter refuses keys that another action or typing needs. The changes stay on this device. The command palette has **Keyboard shortcuts** too.
+**Settings → Shortcuts** lists every shortcut. Select the keys of an action and press new ones to change it. Backspace removes a shortcut, Escape cancels, and **Reset** brings the first keys back. Alter refuses keys that another action or typing needs. The changes stay on this device. The command palette has **Keyboard shortcuts** too. `` ⌃` `` (`` Ctrl+` `` on Windows and Linux) opens the terminal of the chat's folder. **Show changes** and **Open the Browser pane** have no keys until you choose them. **Cmd K** has all three, and the settings page of each plugin.
 
 In **Settings → General → Theme**, choose System, Light or Dark. System follows your computer.
 

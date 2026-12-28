@@ -57,7 +57,7 @@ import RunsPanel from "./components/RunsPanel";
 import { shipLabel, shipPrompt } from "./lib/shipPrompt";
 import OpenIn from "./components/OpenIn";
 import AttachmentLabel from "./components/AttachmentLabel";
-import WorkPane, { openProjectFile, runInProject, useWorkPanels } from "./components/WorkPane";
+import WorkPane, { openProjectChanges, openProjectFile, openProjectTerminal, runInProject, useWorkPanels } from "./components/WorkPane";
 import { linkedFile, namedFile, type FileRef } from "./lib/fileRef";
 import { closeProjectShells } from "./lib/projectShell";
 import LinkDraftDialog from "./components/LinkDraftDialog";
@@ -819,6 +819,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!cwd) return setError("Attach a folder to this chat to open its files here.");
     openProjectFile(draftKey, cwd);
     showWork(true);
+  };
+  const openWork = (open: (chatKey: string, cwd: string) => void) => {
+    if (!cwd) return setError("Attach a folder to this chat first.");
+    open(draftKey, cwd);
+    showWork(true);
+  };
+  const openBrowserPane = () => {
+    paneDismissed.current = false;
+    setRunsRoutineId(null);
+    setArtifact(null);
+    setBrowserPane(true);
   };
   const compactSplit = narrowSplit && !!(artifact || browserPane || selectedRoutine || workOpen);
   const hideSidebar = sidebarHidden || compactSplit;
@@ -4786,7 +4797,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       toggleSidebar();
       return true;
     }
-    if (id === "allow" || id === "deny" || (["find", "file", "model", "archive", "aside", "dictate"].includes(id) && !inChat) || (id === "find" && (!activeId || showPalette))) return false;
+    if (id === "allow" || id === "deny" || (["find", "file", "changes", "terminal", "browser", "model", "archive", "aside", "dictate"].includes(id) && !inChat) || (id === "browser" && settings.agentBrowser === false) || (id === "find" && (!activeId || showPalette))) return false;
     if (id === "dictate") {
       if (showPalette) return false;
       micToggleRef.current?.();
@@ -4804,6 +4815,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     else if (id === "next" || id === "previous") openListed(id === "next" ? 1 : -1);
     else if (id === "jump") openListed(1, digit);
     else if (id === "file") findFile.current();
+    else if (id === "changes") openWork(openProjectChanges);
+    else if (id === "terminal") openWork(openProjectTerminal);
+    else if (id === "browser") openBrowserPane();
     else if (id === "model") document.querySelector<HTMLElement>('button[title="Model and reasoning"]')?.click();
     else if (id === "aside") {
       if (!showPalette && [composerRef.current, document.body].includes(document.activeElement as HTMLTextAreaElement)) asideKey();
@@ -4857,7 +4871,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   ] : [
     { id: "switch", label: "Search chats", hint: shortcutHint("search"), section: "Actions", run: () => showCommands(true) },
     ...(active && view === "chat" ? [{ id: "find", label: "Find in chat", hint: shortcutHint("find"), section: "Actions", run: () => setFinding(true) }] : []),
-    ...(cwd && view === "chat" ? [{ id: "file", label: "Find a file", hint: shortcutHint("file"), section: "Actions", run: () => findFile.current() }] : []),
+    ...(cwd && view === "chat" ? [{ id: "file", label: "Find a file", hint: shortcutHint("file"), section: "Actions", run: () => findFile.current() },
+      { id: "changes", label: "Show changes", hint: shortcutHint("changes"), section: "Actions", run: () => openWork(openProjectChanges) },
+      { id: "terminal", label: "Open terminal", hint: shortcutHint("terminal"), section: "Actions", run: () => openWork(openProjectTerminal) }] : []),
+    ...(view === "chat" && settings.agentBrowser !== false && !browserPane ? [{ id: "browser", label: "Open browser pane", hint: shortcutHint("browser"), section: "Actions", run: openBrowserPane }] : []),
     ...(view === "chat" && active?.messages.some(m => m.role === "user" && !m.hidden) ? [
       { id: "earlier", label: "Go to your previous message", hint: shortcutHint("earlier"), section: "Actions", run: () => jumpPrompt(-1) },
       { id: "later", label: "Go to your next message", hint: shortcutHint("later"), section: "Actions", run: () => jumpPrompt(1) },
@@ -4883,7 +4900,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { id: "connections", label: "Open connections", section: "Actions", run: () => openSettings("connections") },
     { id: "shortcuts", label: "Keyboard shortcuts", section: "Actions", run: () => openSettings("shortcuts") },
     { id: "help", label: "Open help", section: "Actions", run: () => void invoke("open_external", { url: helpUrl }).catch(() => {}) },
+    { id: "connectors", label: "Open connectors", section: "Actions", run: () => openSettings("connectors") },
     { id: "plugins", label: "Open plugins", section: "Actions", run: () => openSettings("plugins") },
+    ...(plugins ?? []).filter((p) => p.page).map((p) => ({ id: `plugin-${p.name}`, label: `Open ${p.page!.title}`, section: "Actions", run: () => openSettings(`plugin:${p.name}`) })),
     ...(active && view === "chat"
       ? [
           ...(shownGoal && shownGoal.status !== "met" ? [
@@ -5050,10 +5069,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               ref={browserToggle}
               onClick={() => {
                 if (browserPane) return closeBrowserPane();
-                paneDismissed.current = false;
-                setRunsRoutineId(null);
-                setArtifact(null);
-                setBrowserPane(true);
+                openBrowserPane();
               }}
               className={`browser-toggle flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${browserPane ? "bg-[var(--panel-2)] text-[var(--txt)]" : "text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"}`}
               title={browserPane ? "Close the agent browser" : "Open the agent browser beside this chat"}
