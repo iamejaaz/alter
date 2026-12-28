@@ -352,7 +352,7 @@ const topUpUrl = (baseUrl: string) =>
           ? "https://platform.openai.com/settings/organization/billing"
           : "";
 
-import { describeToolCall, executeTool, pickFolder, setSharedBrowser, toolsFor } from "./lib/tools";
+import { describeToolCall, executeTool, pickFolder, setSharedBrowser, setUserBrowser, toolsFor } from "./lib/tools";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -1268,6 +1268,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     let extra = connectorServers(settings.connectors);
     setConnectorLimits(settings.connectors);
     setSharedBrowser(on);
+    setUserBrowser(settings.userBrowser !== false);
     setChatMcp(extra);
     let cancelled = false;
     void invoke("tab_control_enabled", { on: settings.userBrowser !== false }).catch(() => {});
@@ -3155,6 +3156,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               convId, signal: streamController.signal,
               onProgress: (bytes) => progress(`${Math.ceil(bytes / 1024)} KB received · ${label}`),
             });
+          } else if (tc.function.name === "user_browser") {
+            output = await Promise.race([executeTool(tc.function.name, args, liveMode(), approveHere, { convId, signal: streamController.signal, onProgress: () => {}, folder: chatFolder() ?? undefined, turn: String(startedAt) }), stopped]);
           } else if (tc.function.name === "search_chat") {
             output = searchChat(convsRef.current.find(c => c.id === convId)?.messages ?? [], String(args.query ?? ""));
           } else if (tc.function.name === "use_skill") {

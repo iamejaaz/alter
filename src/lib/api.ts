@@ -4,7 +4,7 @@ import type { CodexModel } from "../components/SpeedField";
 import { invoke, Channel } from "@tauri-apps/api/core";
 import type { Goal, GoalCommand } from "./goal";
 import { Attachment, Conversation, isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Profile, Message, Mode, Settings, Skill, ToolCall } from "./store";
-import { riskyCommand, runsLater, TOOL_DEFINITIONS, toolsFor } from "./tools";
+import { BROWSER_ASKS, riskyCommand, runsLater, TOOL_DEFINITIONS, toolsFor } from "./tools";
 
 const MODE_NOTES: Record<Mode, string> = {
   auto: "",
@@ -802,6 +802,7 @@ function toolLabel(name: string, input: Record<string, unknown>, cwd: string | n
       const words = tool.replace(/^browser_/, "").replace(/_/g, " ");
       if (server === "alter-bridge" && tool === "bridge_send") return "Sending a message to Codex";
       if (server === "alter-bridge" && tool === "bridge_read") return "Checking for a reply from Codex";
+      if (server === "tabs") return `Your browser: ${words}`;
       if (server !== "browser") return `${server}: ${words}`;
       const site = (u: unknown) => clip(String(u ?? "").replace(/^https?:\/\//, ""), 48);
       if (tool === "browser_navigate") return `Browser: open ${site(input.url)}`;
@@ -1128,11 +1129,12 @@ export async function codexChat(
     }
     if (ev.method === "mcpServer/elicitation/request") {
       const meta = (p._meta ?? {}) as Record<string, unknown>;
+      const own = p.serverName === "tabs" ? `mcp__tabs__${meta.tool_name}` : "";
       return onAsk?.({
         ...common,
-        tool: `${meta.tool_name} from ${meta.connector_name ?? p.serverName}`,
+        tool: own || `${meta.tool_name} from ${meta.connector_name ?? p.serverName}`,
         input: (meta.tool_params ?? {}) as Record<string, unknown>,
-        suggestions: [meta.persist].flat().includes("session") ? [{ type: "addRules", decision: "session" }] : [],
+        suggestions: [meta.persist].flat().includes("session") && !BROWSER_ASKS.includes(own) ? [{ type: "addRules", decision: "session" }] : [],
         elicitation: true,
       });
     }
@@ -1415,7 +1417,7 @@ export function forgetAllowed(convId: string) {
 }
 
 export function localAsk(convId: string, tool: string, input: Record<string, unknown>, description: string, show: (ask: ToolAsk) => void): Promise<boolean> {
-  const risky = tool === "Bash" ? riskyCommand(String(input.command ?? "")) : runsLater(String(input.file_path ?? ""));
+  const risky = BROWSER_ASKS.includes(tool) || (tool === "Bash" ? riskyCommand(String(input.command ?? "")) : runsLater(String(input.file_path ?? "")));
   if (!risky && localAllowed.get(convId)?.has(tool)) return Promise.resolve(true);
   const ask: ToolAsk = { id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`, tool, input, description, suggestions: risky ? [] : [{ type: "addRules" }], engine: "local" };
   return new Promise((resolve) => {

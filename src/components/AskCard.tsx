@@ -35,6 +35,10 @@ function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean;
       return { title: "Go ahead with this plan?", detail: str(i.plan), mono: false };
     default: {
       const input = Object.keys(i).length ? JSON.stringify(i, null, 2) : "";
+      const own = ask.tool.match(/^mcp__tabs__(.+)$/)?.[1].replace(/_/g, " ");
+      if (own === "run script") return { title: "Run this script in your browser?", detail: str(i.code), mono: true, caption: "It can do anything you can do on this page." };
+      if (own === "upload file") return { title: "Upload these files to the page?", detail: Array.isArray(i.paths) ? i.paths.join("\n") : input, mono: true };
+      if (own) return { title: "Use your signed in browser?", detail: input, mono: true, caption: `Your browser: ${own}` };
       const chrome = ask.tool.match(/^mcp__claude-in-chrome__(.+)$/)?.[1].replace(/_mcp$/, "").replace(/_/g, " ");
       if (chrome) return { title: "Use your signed in browser?", detail: input, mono: true, caption: `Claude in Chrome: ${chrome}` };
       return { title: `Use ${ask.tool}?`, detail: input || ask.description || "", mono: true, caption: input ? ask.description?.trim() : undefined };
