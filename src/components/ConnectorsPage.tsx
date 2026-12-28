@@ -195,7 +195,7 @@ export default function ConnectorsPage({ active, connectors, onChange, persist, 
   const leave = async () => {
     if (!dirty || await confirmDiscard("connector")) setEditing(null);
   };
-  useEscapeHold(active && editing !== null);
+  useEscapeHold(active && editing !== null, () => void leave());
   const [claude, setClaude] = useState<ClaudeServer[]>([]);
   useEffect(() => {
     if (!active) return;

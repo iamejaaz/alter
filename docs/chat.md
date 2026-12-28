@@ -409,7 +409,7 @@ When you delete a chat, Alter offers to remove its worktree too. It also offers 
 
 ## Routines
 
-Settings, Routines. A routine is a name, a prompt, a schedule and the connection it runs on. Choose a connection under **Run on**. **Fill in** uses that connection to turn your description into a schedule, even when a different chat is open. For a routine on Codex, another connection reads the description. Enter intervals in whole minutes. An unfinished routine, skill or connector is still there when you switch tabs or close and reopen Settings. Alter asks before it discards one.
+Settings, Routines. A routine is a name, a prompt, a schedule and the connection it runs on. Choose a connection under **Run on**. **Fill in** uses that connection to turn your description into a schedule, even when a different chat is open. For a routine on Codex, another connection reads the description. Enter intervals in whole minutes. An unfinished routine, skill or connector is still there when you switch tabs or close and reopen Settings. **Cancel**, the back arrow and Escape go back to the list, and Alter asks before it discards changes.
 
 - Schedule a run every N minutes, daily at a time, or weekly on selected days at a time. Weekly schedules require at least one day.
 - Routines with the same name get numbers in Settings and the sidebar. Settings also shows their instructions so you can check which one to run. The last run time updates after a manual or scheduled run.
