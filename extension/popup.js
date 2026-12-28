@@ -11,10 +11,20 @@ function setStatus(text, cls) {
 }
 
 async function refresh() {
-  const r = await send({ type: "connections" });
-  if (r && r.ok) setStatus(`Connected · ${(r.data || []).length} models`, "ok");
-  else setStatus(r?.error || "Not paired. Add your token in the Alter extension settings.", "err");
+  const { state } = await send({ type: "pair-state" });
+  $("connect").hidden = ["connected", "closed"].includes(state);
+  $("page-actions").hidden = state !== "connected";
+  if (state === "connected") setStatus("Connected", "ok");
+  else if (state === "closed") setStatus("Alter is not open. Open the app on this computer.");
+  else setStatus("Not connected. Connect this browser so chats in Alter can use its tabs.");
 }
+
+$("connect").addEventListener("click", async () => {
+  await send({ type: "welcome" });
+  window.close();
+});
+const own = chrome.runtime.getManifest();
+$("update").hidden = !!(own.version_name || own.update_url);
 
 $("settings").addEventListener("click", () => chrome.runtime.openOptionsPage());
 
@@ -87,7 +97,7 @@ $("describe-page").addEventListener("click", async () => {
     out.style.color = "";
     out.textContent = r.data.content;
   } else {
-    out.style.color = "#f87171";
+    out.style.color = "var(--danger)";
     out.textContent = window.ALTER.humanizeErr(r && r.error);
   }
 });

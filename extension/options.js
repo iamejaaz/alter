@@ -3,11 +3,43 @@ const ACTIONS = ["prReview", "grammar", "support", "summarize"];
 
 const send = (msg) => new Promise((res) => chrome.runtime.sendMessage(msg, res));
 
-function setStatus(text, cls, id = "status") {
-  const el = $(id);
+function setStatus(text, cls) {
+  const el = $("helpdesk-status");
   el.textContent = text;
   el.className = "status " + (cls || "");
-  if (id !== "status") el.scrollIntoView({ block: "nearest" });
+  el.scrollIntoView({ block: "nearest" });
+}
+
+const LINK = {
+  connected: ["Connected to Alter", "Chats in Alter can now use tabs in this browser. They ask you before they use a new site. You can close this page."],
+  waiting: ["Allow this browser in Alter", "Alter shows a code. If it is the same as this one, click Allow there."],
+  closed: ["Alter is not open", "Open the Alter app on this computer. This page goes on by itself."],
+  unpaired: ["Not connected", "Connect this browser, so chats in Alter can use its tabs."],
+  mismatch: ["This browser is no longer connected", "Connect it to Alter again."],
+  denied: ["Alter did not allow this browser", "If you want to connect it, click Connect and then Allow in Alter."],
+  expired: ["The request ran out of time", "Click Connect, then click Allow in Alter within two minutes."],
+  old: ["This Alter app is too old", "Update Alter in its Settings, then connect."],
+  refused: ["Alter could not connect"],
+};
+let watching;
+
+function showLink({ state, code, error }) {
+  const [title, text] = LINK[state];
+  $("link-title").textContent = title;
+  $("link-text").textContent = error || text;
+  $("code").hidden = state !== "waiting";
+  $("code").textContent = state === "waiting" ? code : "";
+  $("connect").hidden = ["connected", "waiting", "closed"].includes(state);
+  $("by-hand").hidden = ["connected", "closed"].includes(state);
+}
+
+async function link(type, asking) {
+  clearTimeout(watching);
+  const now = await send({ type });
+  showLink(now);
+  if (now.state === "connected") return loadSettings();
+  if (now.state === "waiting") watching = setTimeout(link, 1000, "pair-state", true);
+  if (now.state === "closed") watching = setTimeout(link, 2000, asking ? "pair" : "pair-state", asking);
 }
 
 const modelOptions = [
@@ -33,9 +65,9 @@ function setChoices(button, options, preferred, save) {
   });
 }
 
-async function loadConnections() {
+async function loadSettings() {
   const stored = await chrome.storage.local.get(["token", "models", "claudeModel", "helpdeskSite", "grammarEverywhere", "autoReview"]);
-  $("token").value = stored.token || "";
+  $("settings-cards").hidden = !stored.token;
   $("auto-review").checked = !!stored.autoReview;
   $("helpdesk-site").value = stored.helpdeskSite || "";
   $("grammar-everywhere").checked = stored.grammarEverywhere !== false;
@@ -44,8 +76,7 @@ async function loadConnections() {
   setChoices($("claude-model"), modelOptions, alias[cm] || cm, saveClaudeModel);
 
   const r = await send({ type: "connections" });
-  if (!r || !r.ok) {
-    setStatus(r?.error || "Not paired. Add your token in the Alter extension settings.", "err");
+  if (!r?.ok) {
     ACTIONS.forEach(a => setChoices($("m-" + a), []));
     return;
   }
@@ -67,7 +98,7 @@ async function loadConnections() {
   });
   await saveModels();
   await saveClaudeModel();
-  setStatus(`Connected · ${conns.length} models`, "ok");
+  drawPanels();
 }
 
 async function saveModels() {
@@ -82,12 +113,15 @@ async function saveClaudeModel() {
 
 $("save").addEventListener("click", async () => {
   await chrome.storage.local.set({ token: $("token").value.trim() });
-  setStatus("Saved. Checking…");
-  loadConnections();
-  drawPanels();
+  $("token").value = "";
+  link("pair-state");
 });
+$("connect").addEventListener("click", () => link("pair", true));
 
-loadConnections();
+const first = location.hash === "#welcome";
+if (first) history.replaceState(null, "", location.pathname);
+loadSettings();
+link(first ? "pair" : "pair-state", first);
 
 $("auto-review").addEventListener("change", async () => {
   await chrome.storage.local.set({ autoReview: $("auto-review").checked, autoReviewSince: Date.now() - 3600 * 1000 });
@@ -102,23 +136,23 @@ $("helpdesk-save").addEventListener("click", async () => {
   const raw = $("helpdesk-site").value.trim();
   if (!raw) {
     await chrome.storage.local.set({ helpdeskSite: "" });
-    setStatus("Helpdesk reset to support.frappe.io", "ok", "helpdesk-status");
+    setStatus("Helpdesk reset to support.frappe.io", "ok");
     return;
   }
   let origin;
   try {
     origin = new URL(raw.includes("://") ? raw : "https://" + raw).origin;
   } catch {
-    setStatus("That doesn't look like a URL.", "err", "helpdesk-status");
+    setStatus("That doesn't look like a URL.", "err");
     return;
   }
   const ok = await chrome.permissions.request({ origins: [origin + "/*"] });
   if (!ok) {
-    setStatus("Permission for " + origin + " was declined.", "err", "helpdesk-status");
+    setStatus("Permission for " + origin + " was declined.", "err");
     return;
   }
   await chrome.storage.local.set({ helpdeskSite: origin });
-  setStatus("Support panel enabled on " + origin + ". Reload that tab.", "ok", "helpdesk-status");
+  setStatus("Support panel enabled on " + origin + ". Reload that tab.", "ok");
 });
 
 async function drawPanels() {
@@ -169,7 +203,6 @@ async function drawTabSites() {
   }
 }
 drawTabSites();
-drawPanels();
 chrome.storage.onChanged.addListener((c) => {
   if (c.tabOrigins) drawTabSites();
 });

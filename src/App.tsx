@@ -403,6 +403,7 @@ import {
 
 import { useBranchPr, usePrMonitor } from "./components/PrChips";
 import ConfirmHost from "./components/ConfirmHost";
+import PairPrompt from "./components/PairPrompt";
 import ProviderSwitch, { attachedText } from "./components/ProviderSwitch";
 import SideAnswers from "./components/SideAnswers";
 import { forkAt, forkSession, localSession, sideOf, SIDE_NOTE, SIDE_RULES } from "./lib/forkChat";
@@ -6514,6 +6515,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         current={missingConnection || !settings.activeConnectionId ? undefined : { id: settings.activeConnectionId, model: settings.model }} onStart={startSeveral} onClose={() => setShowSeveral(false)} />}
       {worktreeFor && <WorktreeDialog key={worktreeFor} cwd={worktreeFor} setup={worktreeProject?.setup?.trim()} onCreate={newWorktreeChat} onClose={() => setWorktreeFor(null)} />}
       <ConfirmHost />
+      <PairPrompt />
 
     </div>
   );
