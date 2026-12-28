@@ -24,10 +24,12 @@ const assert = require("node:assert/strict");
         window.__HARNESS_REPLAY__ = { claude_code: [[[400, JSON.stringify({ type: "result", result: "", session_id: "s1", usage: { input_tokens: 9000 } })]]] };
         const base = { connectionId: "conn-cc", model: "claude-code", claudeSessionId: "s1", createdAt: Date.now() - 9e7,
           messages: [{ role: "user", content: "Hello" }, { role: "assistant", content: "Hi!" }] };
+        const filled = (used, capacity) => ({ lastTokens: used, messages: [base.messages[0], { ...base.messages[1], localUsage: { session: "s1", model: "claude-code", used, capacity } }] });
         window.__HARNESS_CHATS__ = [
-          { ...base, id: "big", title: "Large idle chat", lastTokens: 180000, lastAt: Date.now() - 3 * 3600000 - 5000 },
+          { ...base, ...filled(170000, 1000000), id: "roomy", title: "Roomy idle chat", lastAt: Date.now() - 3 * 3600000 },
+          { ...base, ...filled(180000, 200000), id: "big", title: "Large idle chat", lastAt: Date.now() - 3 * 3600000 - 5000 },
           { ...base, id: "small", title: "Small idle chat", lastTokens: 60000, lastAt: Date.now() - 3 * 3600000 },
-          { ...base, id: "recent", title: "Large recent chat", lastTokens: 180000, lastAt: Date.now() - 600000 },
+          { ...base, ...filled(180000, 200000), id: "recent", title: "Large recent chat", lastAt: Date.now() - 600000 },
           { ...base, id: "api", title: "Large API chat", connectionId: "conn-api", model: "example-model", claudeSessionId: undefined, lastTokens: 180000, lastAt: Date.now() - 3 * 3600000 },
         ];
         const CHATS =`)
@@ -38,7 +40,7 @@ const assert = require("node:assert/strict");
     const box = page.getByLabel("Message Alter", { exact: true });
     const hint = page.getByText("Long chat, idle for 3 hours.", { exact: false });
     await page.goto(server.resolvedUrls.local[0], { timeout: 60000 });
-    for (const title of ["Small idle chat", "Large recent chat", "Large API chat"]) {
+    for (const title of ["Roomy idle chat", "Small idle chat", "Large recent chat", "Large API chat"]) {
       await open(title);
       await page.getByText("Hi!", { exact: true }).waitFor();
       assert.equal(await page.getByText(/^Long chat, idle/).count(), 0, title);

@@ -5690,7 +5690,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             )}
             {active && !activeStreaming && !recovering.includes(active.id) && !active.peer && !active.queue?.length && !sides.length && !folderGone.gone && !showBanner && !editAt &&
               usageConnection && isClaudeCodeUrl(usageConnection.baseUrl) && localSession(active, false, profileOf(usageConnection)) && (
-              <CompactHint key={active.id} chatId={active.id} tokens={active.lastTokens} lastAt={active.lastAt} onCompact={() => { void compactChat(); focusComposer(); }} />
+              <CompactHint key={active.id} chatId={active.id} percent={contextNow?.read ? contextNow.pct : null} lastAt={active.lastAt} onCompact={() => { void compactChat(); focusComposer(); }} />
             )}
             {active && fileReminders[active.id] && !attachments.length && !readingFiles && !editAt && (
               <div className="mb-2 flex items-center gap-2 rounded-lg bg-[var(--panel)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">

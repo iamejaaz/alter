@@ -268,7 +268,7 @@ After each compaction, Alter gives the agent one short note with what could be l
 
 Wait for the current turn to finish before using `/compact`. In a chat with a Claude Code or Codex session, `/compact` runs the provider's own compaction and the chat continues in the same session. A message you send meanwhile waits in the queue, also when the session cannot be resumed and Alter writes its own summary instead. **Stop** cancels it.
 
-When you come back to a Claude Code chat that holds 100,000 tokens or more and was idle for an hour, a line above the message field offers **Compact**. After an hour Claude no longer has the conversation cached, so each next message has to read all of it again. Alter never compacts by itself here, and your typed message stays. Closing the line hides it until the chat is used again.
+When you come back to a Claude Code chat that is at least half full and was idle for an hour, a line above the message field offers **Compact**. After an hour Claude no longer has the conversation cached, so your next message has to read all of it again. Alter never compacts by itself here, and your typed message stays. Closing the line hides it until the chat is used again.
 
 Without a saved session, or when the provider can no longer open it, Alter starts fresh from its own summary. The chat's connection writes the summary (goal, decisions, facts with paths, what changed, what is open), including recent tool evidence such as test failures. On Codex no summary is written. Alter uses recent messages from the chat and says when older or longer text was left out. In a chat without a saved session, a new message sent while this summary is being prepared goes out at once, and Alter discards the outdated summary.
 

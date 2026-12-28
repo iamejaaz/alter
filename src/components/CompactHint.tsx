@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { IconClose } from "./Icons";
 
-const LARGE = 100_000;
+const HALF_FULL = 50;
 const HOUR = 3_600_000;
 const dismissed = new Map<string, number>();
 
-export default function CompactHint({ chatId, tokens, lastAt, onCompact }: {
-  chatId: string; tokens?: number; lastAt?: number; onCompact: () => void;
+export default function CompactHint({ chatId, percent, lastAt, onCompact }: {
+  chatId: string; percent?: number | null; lastAt?: number; onCompact: () => void;
 }) {
   const [, look] = useState(0);
   useEffect(() => {
@@ -15,7 +15,7 @@ export default function CompactHint({ chatId, tokens, lastAt, onCompact }: {
     return () => window.removeEventListener("focus", again);
   }, []);
   const hours = lastAt ? Math.floor((Date.now() - lastAt) / HOUR) : 0;
-  if (!tokens || tokens < LARGE || hours < 1 || dismissed.get(chatId) === lastAt) return null;
+  if (!percent || percent < HALF_FULL || hours < 1 || dismissed.get(chatId) === lastAt) return null;
   const days = Math.floor(hours / 24);
   const idle = days ? `${days} ${days === 1 ? "day" : "days"}` : `${hours} ${hours === 1 ? "hour" : "hours"}`;
   return (
