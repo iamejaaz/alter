@@ -30,3 +30,11 @@ export function confirmDialog(message: string, opts: ConfirmOptions = {}): Promi
     else open();
   });
 }
+
+export function stopsText(kind: "routine" | "connector", names: string[], next: "connection" | "place" | "project") {
+  if (!names.length) return "";
+  const one = names.length === 1;
+  const quoted = names.map(name => `"${name}"`);
+  const shown = quoted.length > 3 ? [...quoted.slice(0, 2), `${quoted.length - 2} more`] : quoted;
+  return ` The ${kind}${one ? "" : "s"} ${[shown.slice(0, -1).join(", "), ...shown.slice(-1)].filter(Boolean).join(" and ")} will stop until you choose another ${next} for ${one ? "it" : "them"}.`;
+}

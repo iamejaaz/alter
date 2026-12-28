@@ -20,18 +20,23 @@ const TABS = [["all", "All"], ["chat", "Chats"], ["project", "Projects"], ["rout
 const ICONS = { chat: <IconComment />, project: <IconFolder />, routine: <IconClock />, action: <IconCommand /> };
 const Key = ({ children }: { children: string }) => <kbd className="ml-1.5 inline-flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded border border-[var(--bd)] px-1 align-middle font-sans text-[0.6875rem] leading-none">{children}</kbd>;
 
+const PAGE = 100;
+
 interface Props {
   commands: Command[];
   chatsOnly?: boolean;
+  text?: string;
   title?: string;
   chats: Conversation[];
   findInside: (chat: Conversation, query: string) => Command | undefined;
+  onAll: (text: string) => void;
   onClose: () => void;
 }
 
-export default function CommandPalette({ commands, onClose, chatsOnly, title = chatsOnly ? "Search chats" : "Command palette", chats, findInside }: Props) {
-  const [query, setQuery] = useState("");
+export default function CommandPalette({ commands, onClose, onAll, chatsOnly, text = "", title = chatsOnly ? "Search chats" : "Command palette", chats, findInside }: Props) {
+  const [query, setQuery] = useState(text);
   const [idx, setIdx] = useState(0);
+  const [most, setMost] = useState(PAGE);
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("all");
   const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -60,14 +65,21 @@ export default function CommandPalette({ commands, onClose, chatsOnly, title = c
     if (!q) return tab === "all" ? shown.filter((c) => !c.extra) : shown;
     const hits = shown.filter((c) => hasWords([c.label, c.detail, c.hint].filter(Boolean).join(" "), q));
     const best = hits.find((c) => c.label.trim().toLowerCase() === q);
-    return [...(best ? [{ ...best, section: "Best match" }] : []), ...hits.filter((c) => c !== best), ...(tab === "all" || tab === "chat" ? inside.hits.filter((c) => !hasWords(c.label, q)) : [])];
+    const found = [...(best ? [{ ...best, section: "Best match" }] : []), ...hits.filter((c) => c !== best), ...(inside.q === q && (tab === "all" || tab === "chat") ? inside.hits.filter((c) => !hasWords(c.label, q)) : [])];
+    if (!chatsOnly || searching || found.length || (tab !== "all" && tab !== "action")) return found;
+    return [{ id: "all", label: `Search all commands for "${query.trim()}"`, kind: "action" as const, section: "Actions", run: () => onAll(query.trim()) }];
   }, [commands, q, inside, tab]);
 
-  useEffect(() => setIdx(0), [q, tab]);
+  useEffect(() => {
+    setIdx(0);
+    setMost(PAGE);
+  }, [q, tab]);
   useEffect(() => setIdx((i) => Math.max(0, Math.min(i, filtered.length - 1))), [filtered]);
   useEffect(() => {
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
   }, [idx]);
+
+  const drawn = Math.max(most, idx + PAGE / 2);
 
   const run = (c?: Command) => {
     if (!c) return;
@@ -149,14 +161,14 @@ export default function CommandPalette({ commands, onClose, chatsOnly, title = c
             ))}
           </div>
         )}
-        <div ref={listRef} className={`min-h-0 overflow-y-auto overscroll-contain border-t border-[var(--bd-soft)] py-1.5 ${chatsOnly ? "h-[26rem]" : "max-h-80"}`}>
+        <div ref={listRef} onScroll={({ currentTarget: box }) => { if (drawn < filtered.length && box.scrollTop + box.clientHeight * 2 > box.scrollHeight) setMost(drawn + PAGE); }} className={`min-h-0 overflow-y-auto overscroll-contain border-t border-[var(--bd-soft)] py-1.5 ${chatsOnly ? "h-[26rem]" : "max-h-80"}`}>
           <div role="status">
             {filtered.length === 0 && (
               <p className="px-4 py-6 text-center text-sm text-[var(--txt-faint)]">{searching ? "Searching messages…" : "No matches."}</p>
             )}
           </div>
           <div id="palette-list" role="listbox" aria-label="Results">
-            {filtered.map((c, i) => {
+            {filtered.slice(0, drawn).map((c, i) => {
               const header = c.section !== lastSection ? c.section : null;
               lastSection = c.section;
               return (
@@ -193,6 +205,7 @@ export default function CommandPalette({ commands, onClose, chatsOnly, title = c
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-4 gap-y-1 border-t border-[var(--bd-soft)] px-4 py-2 text-xs text-[var(--txt-dim)]">
+          <span role="status" className="mr-auto">{searching && filtered.length > 0 && "Searching messages…"}</span>
           <span>Navigate<Key>↑</Key><Key>↓</Key></span>{chatsOnly && !query && <span>Change type<Key>←</Key><Key>→</Key></span>}<span>Open<Key>↵</Key></span><span>Close<Key>Esc</Key></span>
         </div>
       </div>

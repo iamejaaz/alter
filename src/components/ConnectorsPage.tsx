@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { APPS, App, appConnector, Apps, hasHeaders, localLogins, loginKey, NamedLogin } from "../lib/apps";
 import { cliStatus } from "../lib/api";
@@ -60,6 +60,8 @@ function AppRow({ app, connector, logins, apps, problem, onToggle, onEdit }: {
     refocus.current?.();
     refocus.current = undefined;
   }, [leaving]);
+  const pressed = useRef("");
+  const buttons = useRef<Record<string, HTMLButtonElement | null>>({});
   const [only] = logins.length === 1 ? logins : [];
   const status = (login: NamedLogin) => {
     const row = apps.signin(app, login);
@@ -82,28 +84,38 @@ function AppRow({ app, connector, logins, apps, problem, onToggle, onEdit }: {
     );
   };
   const button = (login: NamedLogin) => {
-    const { state, button, again } = status(login);
-    if (!button) return null;
+    const { state, button: name, again } = status(login);
+    if (!name) return null;
+    const label = short && name === "Sign in" ? `${name} to ${login.label}` : name;
     return (
       <button
-        key="sign-in"
+        key={loginKey(login)}
+        ref={(el) => { buttons.current[loginKey(login)] = el; }}
         disabled={leaving}
-        aria-label={`${button}, ${app.name}${only ? "" : `, ${login.label}`}`}
-        onClick={() => void (state === "waiting" ? apps.cancel : again ? apps.checkAgain : apps.signIn)(app, login)}
+        aria-label={`${label}, ${app.name}${only || label !== name ? "" : `, ${login.label}`}`}
+        onClick={() => {
+          pressed.current = loginKey(login);
+          void (state === "waiting" ? apps.cancel : again ? apps.checkAgain : apps.signIn)(app, login);
+        }}
         className={action}
       >
-        {button}
+        {label}
       </button>
     );
   };
+  const busy = logins.filter((login) => status(login).text !== "Not connected");
+  const short = !connector && logins.length > 1 && busy.length < 2;
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) buttons.current[pressed.current]?.focus();
+  }, [short]);
   const named = connector && (own || connector.name !== app.name);
   return (
     <Row
       title={named ? <button data-item={connector.id} onClick={onEdit} className="text-left">{app.name}{connector.name !== app.name && ` · ${connector.name}`}</button> : app.name}
-      desc={own ? <>Uses the headers you added.{connector?.enabled && <Problem status={problem} />}</> : only ? text(only) : !logins.length && !connector ? "Not connected" : undefined}
-      control={(connector || only) && (
+      desc={own ? <>Uses the headers you added.{connector?.enabled && <Problem status={problem} />}</> : only ? text(only) : short ? <>{busy[0] && `${busy[0].label}: `}{text(busy[0] ?? logins[0])}</> : !logins.length && !connector ? "Not connected" : undefined}
+      control={(connector || only || short) && (
         <div className="flex flex-wrap items-center gap-2">
-          {!own && only && button(only)}
+          {!own && (short ? logins : only ? [only] : []).map(button)}
           {!own && connector && (
             <button disabled={leaving} aria-label={leaving ? undefined : `Disconnect, ${app.name}`} onClick={(e) => {
               refocus.current = focusNear(e.currentTarget);
@@ -116,7 +128,7 @@ function AppRow({ app, connector, logins, apps, problem, onToggle, onEdit }: {
         </div>
       )}
     >
-      {!own && logins.length > 1 && logins.map((login) => (
+      {!own && !short && logins.length > 1 && logins.map((login) => (
         <div key={loginKey(login)} className="flex min-h-10 items-center gap-4">
           <span className="min-w-0 flex-1 text-[0.8125rem] leading-snug text-[var(--txt)]">
             <span className="mr-2">{login.label}</span>
@@ -195,7 +207,7 @@ export default function ConnectorsPage({ active, connectors, onChange, persist, 
   const leave = async () => {
     if (!dirty || await confirmDiscard("connector")) setEditing(null);
   };
-  useEscapeHold(active && editing !== null);
+  useEscapeHold(active && editing !== null, () => void leave());
   const [claude, setClaude] = useState<ClaudeServer[]>([]);
   useEffect(() => {
     if (!active) return;

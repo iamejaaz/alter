@@ -57,7 +57,7 @@ const Frame = ({ box, page: [width, height] }: { box: { name: string; x: number;
 const PHONE = { width: 390, height: 844 };
 
 const originOf = (url: string) => {
-  try { return new URL(url).origin; } catch { return ""; }
+  try { return /^https?:/.test(url) ? new URL(url).origin : ""; } catch { return ""; }
 };
 
 export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { onClose: () => void; onAttach: (files: File[]) => void; first: { current?: string }; agentUsed: { current: number } }) {
@@ -141,6 +141,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
         }
         if (streaming.current === s.target && s.streaming === false) restream.current?.();
         setShot(s);
+        if (!startingNow.current) first.current = undefined;
         const page = s.url + "\n" + s.title;
         setActError(error => {
           if (!error?.address || error.load !== done) return error;
@@ -156,13 +157,11 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
         const msg = String(e);
         if (msg.includes("not_running")) {
           setShot(null);
-          setAddress("");
           setState(Date.now() - agentUsed.current < 20000 ? "loading" : "off");
         }
         else if (msg.includes("no_open_tab")) {
           selected.current = null;
           setShot(null);
-          setAddress("");
           setState("empty");
         }
         else {
@@ -194,7 +193,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
   }, []);
 
   useEffect(() => {
-    if (!editing && shot) setAddress(loadingHere ? loadingHere.url : shot.url === "about:blank" ? "" : shot.url);
+    if (!editing) setAddress(!shot ? first.current ?? "" : loadingHere ? loadingHere.url : shot.url === "about:blank" ? "" : shot.url);
   }, [shot, editing, loadingHere]);
 
   const target = state === "live" ? shot?.target : undefined;
@@ -337,7 +336,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     const url = first.current;
     if (url) try {
       const { tabs } = await invoke<Shot>("pane_snapshot", { selected: null, image: false });
-      const open = tabs.find(tab => originOf(tab.url) === originOf(url));
+      const open = tabs.find(tab => originOf(tab.url) && originOf(tab.url) === originOf(url));
       const blank = tabs.length === 1 && tabs[0].url === "about:blank" ? tabs[0].id : undefined;
       const id = open?.id ?? blank ?? await invoke<string>("pane_new_tab");
       first.current = undefined;
@@ -560,7 +559,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
           <input
             ref={addressRef}
             value={address}
-            disabled={state !== "live"}
+            disabled={starting || state !== "live" && state !== "off"}
             onFocus={(e) => {
               if (shot) selected.current = shot.target;
               setEditing(true);
@@ -572,11 +571,19 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
               picked.current = false;
             }}
             onBlur={() => setEditing(false)}
-            onChange={(e) => setAddress(e.target.value)}
+            onChange={(e) => {
+              setAddress(e.target.value);
+              if (state === "off") first.current = e.target.value.trim() || undefined;
+            }}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 e.preventDefault();
+                if (state === "off") first.current = undefined;
                 e.currentTarget.blur();
+              } else if (e.key === "Enter" && address.trim() && state === "off") {
+                first.current = address.trim();
+                e.currentTarget.blur();
+                void start();
               } else if (e.key === "Enter" && address.trim()) {
                 void openAddress(address);
                 viewRef.current?.querySelector<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });

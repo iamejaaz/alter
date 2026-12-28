@@ -86,7 +86,7 @@ export default function RoutinesPage({
   const initial = routines.find(r => r.id === asked?.id);
   const [kept] = useState(() => initial ? undefined : heldForm<{ draft: Draft; start: Draft; desc: string }>("routine"));
   const [creating, setCreating] = useState(!!initial || !!kept);
-  useEscapeHold(active && creating);
+  useEscapeHold(active && creating, () => void leave());
   const [draft, setDraft] = useState(() => kept?.draft ?? (initial ? editDraft(initial, defaultConnectionId) : emptyDraft(defaultConnectionId)));
   const [start, setStart] = useState(kept?.start ?? draft);
   const [desc, setDesc] = useState(kept?.desc ?? "");

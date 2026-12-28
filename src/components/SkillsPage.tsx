@@ -52,7 +52,7 @@ const withFolder = (skill: Found, dir: string): Found =>
 export default function SkillsPage({ active, skills, onChange, onBack, onPlugins, off, onOff, embedded }: Props) {
   const [kept] = useState(() => heldForm<{ editing: string; now: Found; start: Found }>("skill"));
   const [editing, setEditing] = useState<string | null | "new">(kept?.editing ?? null);
-  useEscapeHold(active && editing !== null);
+  useEscapeHold(active && editing !== null, () => void leave());
   const [name, setName] = useState(kept?.now.name ?? "");
   const [description, setDescription] = useState(kept?.now.description ?? "");
   const [instructions, setInstructions] = useState(kept?.now.instructions ?? "");

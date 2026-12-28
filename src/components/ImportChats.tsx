@@ -14,6 +14,7 @@ export default function ImportChats({ settings, chats, onImport, onClose }: {
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const [sessions, setSessions] = useState<SavedSession[]>();
   const [compressed, setCompressed] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -24,6 +25,7 @@ export default function ImportChats({ settings, chats, onImport, onClose }: {
   const open = useRef(true);
   useLayoutEffect(() => {
     dialog.current?.showModal();
+    search.current?.focus();
     open.current = true;
     return () => { open.current = false; };
   }, []);
@@ -70,7 +72,7 @@ export default function ImportChats({ settings, chats, onImport, onClose }: {
         <p className="mt-1 text-[0.8125rem] text-[var(--txt-dim)]">
           Continue a Claude Code or Codex conversation from this computer. Alter works on a copy, so the original does not change. The last 200 messages are shown.
         </p>
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by title or folder" aria-label="Search conversations"
+        <input ref={search} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by title or folder" aria-label="Search conversations"
           className="mt-3 w-full rounded-lg border border-[var(--bd)] bg-[var(--input)] px-3 py-1.5 text-sm focus:outline-none focus:border-[var(--txt-faint)]" />
         <div className="mt-3 min-h-40 flex-1 overflow-y-auto" aria-busy={!sessions}>
           {!sessions ? <p role="status" className="px-2 py-3 text-[var(--txt-dim)]">Looking for conversations…</p>

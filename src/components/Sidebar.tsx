@@ -188,9 +188,8 @@ export default function Sidebar({
     return [c.id, c.messages[i]?.createdAt ?? c.createdAt];
   }));
   const recent = [...conversations].sort((a, b) => usedAt.get(b.id)! - usedAt.get(a.id)!);
-  const scoped = activeProjectId
-    ? recent.filter((c) => sidebarProject(c, projects)?.id === activeProjectId)
-    : recent;
+  const inFilter = (c: Conversation) => !activeProjectId || sidebarProject(c, projects)?.id === activeProjectId;
+  const scoped = recent.filter(inFilter);
   const filtered = [...scoped].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
   // A routine's runs belong under the routine, not loose in Recent — one row per
   // routine instead of one per run. Chats made before `routineId` existed are
@@ -201,9 +200,10 @@ export default function Sidebar({
   const snoozed: Conversation[] = [];
   const archived: Conversation[] = [];
   const loose: Conversation[] = [];
-  for (const c of scoped) {
+  for (const c of recent) {
     const r = routineOf(c);
     if (r) runsByRoutine.set(r.id, [...(runsByRoutine.get(r.id) ?? []), c]);
+    else if (!inFilter(c)) continue;
     else if (c.archived) archived.push(c);
     else if (c.snoozedUntil) snoozed.push(c);
     else loose.push(c);
@@ -342,11 +342,12 @@ export default function Sidebar({
     if (isFolded(section.key)) toggleGroup(section.key);
     startRename(section.items.find((c) => c.id === renaming.id)!);
   }, [renaming]);
-  // Every routine shows, even with no run yet, so the sidebar is the routine list.
   const labels = routineLabels(routines);
-  const routineRows = routines.map((r) => ({ routine: r, runs: runsByRoutine.get(r.id) ?? [] }));
+  const hasNews = (runs: Conversation[]) => runs.some((c) => needsInput(c) || c.unread || c.id === activeId);
+  const routineRows = routines.map((r) => ({ routine: r, runs: runsByRoutine.get(r.id) ?? [] }))
+    .filter(({ routine, runs }) => !activeProjectId || !routine.projectId || routine.projectId === activeProjectId || hasNews(runs));
 
-  const routineNews = routineRows.some(({ runs }) => runs.some((c) => needsInput(c) || c.unread || c.id === activeId));
+  const routineNews = routineRows.some(({ runs }) => hasNews(runs));
   const [routinesShown, setRoutinesShown] = useState(false);
   useEffect(() => { if (routineNews) setRoutinesShown(true); }, [routineNews]);
   const routinesFolded = isFolded("routines") && !routinesShown;

@@ -50,7 +50,7 @@ const assert = require("node:assert/strict");
     }
     for (const q of ["HiddenSecret", "UnshownTag"]) {
       await search.fill(q);
-      await found.getByText("No matches.").waitFor();
+      await found.getByText(`Search all commands for "${q}"`).waitFor();
     }
     await search.fill("valueBetween");
     await found.getByText("Weekly report draft").waitFor();

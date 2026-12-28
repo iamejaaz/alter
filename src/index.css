@@ -7,6 +7,7 @@
 }
 
 :root {
+  color-scheme: dark;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
 
   --type-label: 0.75rem;
@@ -56,6 +57,7 @@
 }
 
 :root[data-theme="light"] {
+  color-scheme: light;
   --danger: #b91c1c;
   --danger-bg: rgba(185, 28, 28, 0.07);
   --danger-bd: rgba(185, 28, 28, 0.35);
@@ -176,6 +178,10 @@ body,
   font: 0.75rem/1.25rem ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   tab-size: 4;
   background: var(--code-bg);
+}
+.code-block {
+  content-visibility: auto;
+  contain-intrinsic-size: auto calc(var(--columns) * 1ch + 2.75rem) auto calc(var(--lines) * 1.25rem);
 }
 .code-line {
   min-height: 1.25rem;
@@ -562,7 +568,11 @@ textarea.composer-text {
   stroke-linecap: round;
   fill: none;
 }
-.rail-action:hover, .rail-action:focus-visible, .rail-main, .rail-action[aria-current="page"] {
+.rail-main {
+  color: var(--txt);
+  box-shadow: inset 0 0 0 1px var(--bd);
+}
+.rail-action:hover, .rail-action:focus-visible, .rail-action[aria-current="page"] {
   color: var(--txt);
   background: var(--panel-2);
 }
