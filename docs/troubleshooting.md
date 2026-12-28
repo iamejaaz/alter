@@ -107,8 +107,12 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| `Not paired. Add your token in the Alter extension settings.` | No token saved in the extension | Alter, Settings, Browser extension, Copy. Paste in the extension settings, Save |
-| `The token does not match, or Alter is older than this extension. Copy the token again, then update Alter.` | The token in the extension does not match `bridge.token`, or the answer on port 8765 was not signed with it (an app older than the extension, or another program on that port) | Copy the token again. The token changes if the app data folder was reset. Update or rebuild the app when the extension is newer |
+| `Not connected to Alter. Open the Alter extension settings and click Connect.` | The extension was never connected to this app | Open the extension settings, **Connect**, then **Allow** in Alter |
+| `The Alter extension is not connected` in a chat | No browser with the extension is open, the extension is off, or it was never connected | Click **Set up** in the notice above the message box. If the extension is installed, open that browser |
+| `Alter is already asking about another browser.` | Another connection request is open | Answer it in Alter, or wait two minutes |
+| `Alter was asked too many times.` | More than 6 connection requests in 5 minutes | Wait five minutes, then click **Connect** again |
+| The browser turned the extension off after an update | Developer mode is off in the browser. Browsers turn off extensions loaded from a folder without it | Turn on Developer mode on the extensions page and turn Alter on again |
+| `This browser is no longer connected to Alter. Open the Alter extension settings and click Connect.` | The token in the extension does not match `bridge.token`, or the answer on port 8765 was not signed with it (an app older than the extension, or another program on that port) | Click **Connect** in the extension settings. The token changes if the app data folder was reset. Update or rebuild the app when the extension is newer |
 | `Alter is older than this extension. Update Alter.` | The extension asked for something this version of the app does not have | Update or rebuild the app |
 | `Couldn't open Alter — is the app running?` or `Bridge error 0` | Nothing listening on 8765 | Start Alter. If it is running, check the port, see Start and build |
 | `Lost contact with Alter. Check the app is running, then run this again.` | The bridge stopped answering mid run, usually because the app restarted | Start the run again |

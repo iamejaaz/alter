@@ -10,7 +10,7 @@ On Unix, Alter creates the token, pasted screenshots and Terminal handoff script
 
 Run `node --test extension/tests/access.test.mjs extension/tests/panel.test.mjs` and `cargo test --offline --manifest-path src-tauri/Cargo.toml --lib bridge_file_tests` for the offline access, panel and file checks.
 
-- **Token:** minted on first start and stored in `bridge.token` in the app data folder (`~/Library/Application Support/com.ejaaz.alter/`). Settings, Browser extension shows it with a Copy button, the pairing steps and whether the extension is connected. If the extension is not connected, **Settings → General → Your browser → Set up the extension** opens the same page. Turning **Your browser** off stops Alter from sending any command to your browser tabs until you turn it on again.
+- **Token:** minted on first start and stored in `bridge.token` in the app data folder (`~/Library/Application Support/com.ejaaz.alter/`). The extension gets it when you connect it, see [How connecting works](#how-connecting-works). Settings, Browser extension also shows it under **Connect with a token instead**, and says whether the extension is connected. If the extension is not connected, **Settings → General → Your browser → Set up the extension** opens the same page. Turning **Your browser** off stops Alter from sending any command to your browser tabs until you turn it on again.
 - **Port:** fixed at 8765. If another process holds it the bridge does not start and the app log shows `bridge: failed to bind 127.0.0.1:8765`.
 - **No keys leave the app.** The extension sends a connection id, the bridge looks up the key or runs the CLI.
 - The run list the bridge keeps is in memory. Restarting the app empties it, which is why a panel can say `Alter restarted and lost this run`.
@@ -19,6 +19,7 @@ Run `node --test extension/tests/access.test.mjs extension/tests/panel.test.mjs`
 
 | Route | Purpose |
 | --- | --- |
+| `POST /pair`, `POST /pair/status` | Connect an extension without a token: ask, then wait for the answer. The only routes that need no token |
 | `GET /connections` | The connections the extension may pick, with an `isClaudeCode` flag |
 | `GET /runs`, `POST /dismiss`, `POST /cancel` | The run list shown in the popup and the app sidebar, remove one or all, stop one |
 | `GET /panels` | The browser panels of the installed plugins, the official plugins that are missing or too old, and what was left out of a panel and why |
@@ -34,20 +35,37 @@ Run `node --test extension/tests/access.test.mjs extension/tests/panel.test.mjs`
 
 ## Install the extension
 
-1. Alter must be running.
-2. `chrome://extensions` or `brave://extensions`, Developer mode on, **Load unpacked**, pick the `extension/` folder.
-3. Click the Alter toolbar icon, open Settings, paste the pairing token, Save. The popup then shows `Connected · N models`.
-4. Pick a connection per action, and a Claude Code model for the ones that use Claude Code.
+It works in Brave, Chrome, Edge, Arc, Vivaldi, Opera and Chromium.
+
+1. In Alter, open **Settings → Browser extension**, pick your browser and click **Set up**. Alter copies the extension to `browser-extension/Alter` in the app data folder, shows that folder and opens the browser. On a Mac the extensions page opens too. On Windows and Linux browsers do not let another app open it, so go to `chrome://extensions`.
+2. On the extensions page turn on Developer mode, and leave it on: browsers turn off an extension loaded from a folder when it is off. If an older Alter is listed, remove it first. Two copies would both answer the same chats.
+3. Click **Load unpacked** and pick the folder.
+4. A page of the extension opens and shows a code. Alter shows the same code. Click **Allow** in Alter.
+5. Pick a connection per action, and a Claude Code model for the ones that use Claude Code.
+
+When a chat needs your browser and the extension is not connected, a notice above the message box offers **Set up**, which opens the same page.
+
+**Connect with a token instead**, on both pages, is the way by hand: copy the token in Alter and paste it in the extension settings.
+
+If you work on the extension itself, load the `extension/` folder of your checkout instead.
+
+### How connecting works
+
+The extension sends `POST /pair` with the name of the browser. Alter answers with an id and a 6 digit code, comes to the front and asks you. The page asks `POST /pair/status` every second and gets the token once, after you click **Allow**. The code matters because any extension can send such a request: allow only the code you see on the Alter page. Alter accepts a request only with a `chrome-extension://` origin, keeps one open at a time, drops it after 2 minutes, gives the token only to the extension and id that asked, and takes at most 6 requests in 5 minutes. The code is in `src-tauri/src/extension.rs`.
+
+### Updates
+
+Alter ships the extension inside the app. On every start it compares its files with the copy and, when they differ, writes the new files beside the copy and swaps the folders. It never writes in a browser's own profile. The copy has a `version_name` with a mark of its files. The extension reads it from the folder every 30 seconds and reloads itself when it changed, no browser command runs and no connection request is open.
 
 In **Recently finished**, the time beside each result tells you how long ago the run started.
 
-After pulling new extension code: reload it on the extensions page, then refresh any GitHub or helpdesk tab. A tab opened before the reload shows `The Alter extension was updated. Refresh this page to keep using it.`
+After pulling new extension code in a checkout: reload it on the extensions page, then refresh any GitHub or helpdesk tab. A tab opened before the reload shows `The Alter extension was updated. Refresh this page to keep using it.`
 
 ## Extension settings page
 
 | Field | Stored as | What it does |
 | --- | --- | --- |
-| Pairing token | `token` | Never sent. Every bridge call is signed with it, and the extension accepts an answer only when the app signs it with the same token |
+| Token | `token` | Set by **Connect**. Never sent. Every bridge call is signed with it, and the extension accepts an answer only when the app signs it with the same token |
 | Model per action (PR review, grammar, support, page summary) | `models` | Connection id per action. Stale ids are repaired to the Claude Code connection on load |
 | Claude Code model | `claudeModel` | Opus, Sonnet or Haiku for the Claude Code actions |
 | Helpdesk site | `helpdeskSite` | Your own helpdesk origin. `support.frappe.io` is built in. A custom origin registers the support panel on it after you grant the site permission |
@@ -92,9 +110,11 @@ The panel reads `bridge_run` from the bridge's in memory list, so a run is gone 
 
 ## Popup
 
-**Update** runs `git pull --ff-only` in Alter's own repo through the bridge (`POST /update`), lists the new commits, and reloads the extension when files under `extension/` changed. Refresh open GitHub and helpdesk tabs after that. The same button is in the app, Settings, General, Update Alter. A copy of Alter installed from a release has no repo, so the button tells you to download the newest extension instead.
+The popup says **Connected**, that Alter is not open, or offers **Connect**.
 
-Shows connection status, runs in progress with Stop, and runs finished in the last 12 hours with × and Clear. **Describe this page** summarises the active tab.
+**Update** shows only for an extension loaded from a checkout. It runs `git pull --ff-only` in Alter's own repo through the bridge (`POST /update`), lists the new commits, and reloads the extension when files under `extension/` changed. Refresh open GitHub and helpdesk tabs after that. The same button is in the app, Settings, General, Update Alter. A copy of Alter installed from a release has no repo, so the button tells you to download the newest extension instead.
+
+It also shows runs in progress with Stop, and runs finished in the last 12 hours with × and Clear. **Describe this page** summarises the active tab.
 
 ## Related
 
@@ -102,4 +122,4 @@ Shows connection status, runs in progress with Stop, and runs finished in the la
 
 ## Staying current
 
-The extension asks the bridge for the last commit that touched `extension/` (`GET /ext-version`) when you start something, at most every 15 seconds. When that differs from the version it loaded with, it reloads itself and asks you to refresh the page. A run that is already polling is never interrupted. You only reload it by hand once, to get this check.
+A copy that Alter installed follows [Updates](#updates). An extension loaded from a checkout asks the bridge for the last commit that touched `extension/` (`GET /ext-version`) when you start something, at most every 15 seconds. When that differs from the version it loaded with, it reloads itself and asks you to refresh the page. A run that is already polling is never interrupted. You only reload it by hand once, to get this check.

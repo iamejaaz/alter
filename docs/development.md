@@ -17,6 +17,7 @@ A macOS desktop chat app built with Tauri 2: a Rust backend (`src-tauri/`) and a
 | `src/components/` | Panels: `SettingsPanel`, `Sidebar`, `Markdown` (all message rendering), `RoutinesPage`, `SkillsPage`, `BrowserPane`, and small shared pieces (`SelectField`, `SettingsRow`, `Switch`). |
 | `src-tauri/src/lib.rs` | Tauri commands (everything `invoke(...)` calls), the Claude Code and Codex process handling, chat file storage, tray, global shortcut, `setup` and the exit handler. Every new command must be added to `generate_handler!`. |
 | `src-tauri/src/bridge.rs` | The HTTP bridge on `127.0.0.1:8765` used by the extension, agent runs, `self_update`. Routes are listed in [bridge-and-extension.md](bridge-and-extension.md). |
+| `src-tauri/src/extension.rs` | Copies the extension out of the app and keeps the copy current, finds the browsers, and connects an extension with a code. |
 | `src-tauri/src/local_cli.rs` | Finds and signs in the `claude` and `codex` CLIs. |
 | `src-tauri/src/notices.rs` | Desktop notifications with their chat and sound, and what happens on a click. |
 | `src-tauri/src/cli_updates.rs` | Reads the installed and newest version of the `claude` and `codex` CLIs and updates them with the tool that installed them. |
@@ -33,6 +34,7 @@ A macOS desktop chat app built with Tauri 2: a Rust backend (`src-tauri/`) and a
 | `src-tauri/build.rs` | Stamps the git commit into the binary (`ALTER_BUILD_COMMIT`). |
 | `extension/` | MV3 extension. `panel.js` draws every panel from the description in a plugin, `review.js` holds the GitHub review cards, `ticket.js` the Helpdesk cards and `shared.js` the parts they all use; put shared UX there once, never copy it. |
 | `skills/` | Skills shipped with the app. `install_bundled_skills` in `lib.rs` copies them into `~/.claude/skills` on start; a new skill file must be added to its list. |
+| `scripts/pack-extension.mjs` | Makes the zip for the Chrome Web Store from the same files the app ships. The listing text is in `extension/STORE.md`. |
 | `docs/` | User and agent docs. Update the page that covers your change in the same commit. |
 | `scripts/` | Build cache guard (`trim-build-cache.sh`, runs before `npm run dev`) and the optional background service. |
 
@@ -61,6 +63,7 @@ The agent browser starts when the browser connector or a browser tool first conn
 | Chats | One file per chat in `~/Library/Application Support/com.ejaaz.alter/chats/<id>.json`, plus `_order.json`. Read and written by `chat_store.rs`, only the chats that changed. While a turn runs, `<id>.tail.json` holds just the messages and fields that changed since the last full save. |
 | Settings, connections, projects, routines, skills, memories | WebKit local storage, keys starting with `alter.` (`alter.settings`, ...). |
 | Working folder | Each chat's own `folder`. It is the cwd for its tools, Claude Code and Codex, and the folder button in the message box shows it. `alter.folder` is only the default for the next new chat, and follows the last chat opened. |
+| Browser extension that Set up copies | `browser-extension/Alter` in the app data folder. Written again when the app ships newer files. |
 | Bridge token, update log, installed version, tracked processes | `bridge.token`, `update.log`, `installed-commit`, `children.txt` in the same app data folder. `instance.lock` and `sweep.lock` sit there too. |
 | Files attached by path | `attached-files/<id>/` in the app data folder, one copy each. `delete_attachments` keeps a copy that was changed or has new files next to it. |
 | Undo points | `undo/<chat>/<point>/` in the app data folder: `point.json` with the files before and after a turn, and `objects/` with their contents. `checkpoint.rs` runs Git in the user's folder with its own index and object folder, so nothing is written to the user's `.git`. A turn in a folder with several repositories has one point for each, joined by `turn`. |
@@ -145,6 +148,8 @@ Run `node scripts/ui-harness/codex-small.cjs` with Playwright WebKit to check ch
 Run `node scripts/ui-harness/bridge.cjs` with Playwright Chromium to replay a delayed paired review. The connector comes from the `alter-bridge` package, installed from GitHub at the commit pinned in `package.json`. The app extracts bridge.mjs, notify.mjs and inbox.mjs for paired chats. Bridge 1.8.10 checks longer Codex transcripts for idle status. Direct Desktop delivery uses the standalone installation with its own WebSocket dependency. Keep the extraction directory version in `bridge_connector` in sync with the pinned package. Named contacts in the standalone connector check the destination before storing the first message. Missing or expired named routes reject follow-ups before storage. Reconnect by verified chat name only when the send explicitly reports that nothing was stored. To update the bridge, change the commit in `package.json` and run `npm install`. To try local bridge changes in dev mode, run `npm link` in your alter-bridge folder and `npm link alter-bridge` here.
 
 Run `node scripts/ui-harness/reading.cjs` to measure the transcript at normal and enlarged text sizes. Check both Chromium and WebKit when changing sidebar or message sizing. The sidebar measures the border box so that adjusting its own padding does not trigger another resize notification.
+
+Run `node scripts/ui-harness/extension-setup.cjs` in WebKit to check the notice for a missing extension, Settings, Browser extension and the question to connect a browser, in both themes and a narrow window. Set `ALTER_SHOTS` to a folder for screenshots.
 
 Run `node scripts/ui-harness/browser-tools.cjs` in WebKit to check phone size and find in page in the Browser pane. Set `ALTER_SHOTS` to a folder for screenshots, and `ALTER_LIGHT=1` for the light theme.
 
@@ -275,7 +280,7 @@ Run `node scripts/ui-harness/updates.cjs` with Playwright Chromium to check the 
 
 Commit to `master` and push right away. After every fix, publish a new GitHub release so people using downloaded installers get the fix too.
 
-1. Bump the patch version in package.json, package-lock.json, src-tauri/Cargo.toml, src-tauri/Cargo.lock and src-tauri/tauri.conf.json. Run the checks above.
+1. Bump the patch version in package.json, package-lock.json, src-tauri/Cargo.toml, src-tauri/Cargo.lock, src-tauri/tauri.conf.json and extension/manifest.json. `scripts/pack-extension.test.mjs` fails when the extension has another version. Run the checks above.
 2. Commit the version change and push the matching `vX.Y.Z` tag with `master`.
 3. Wait for all builds and the Intel Mac verification job. Both Mac builds run on Intel runners: the Apple Silicon one is cross-compiled because GitHub often has no free Apple Silicon runner. They run one after the other, because GitHub cancels a job that waits 15 minutes for a runner and only one Intel Mac runner is free at a time. On an Apple Silicon Mac, run `scripts/macos/verify-local.sh <Build run ID>`. It downloads the Apple Silicon artifact, installs it with the same checks as CI (layout, signature, updater archive, native launch and quit) and prints the publish command with its SHA-256 digests. The tag leaves artifacts for manual testing. Verify the exact browser downloads and both native launch results. For a release approved for website testing, record which Open Anyway checks were performed on a prior candidate and which remain for the public download.
 4. Run **Publish tested installers** against the same tag with the successful Build run ID, the Mac test confirmation and the Apple Silicon digests from step 3. The workflow checks the tag, commit, run status and the SHA-256 digests of both Mac installers, updater archives and signatures before creating a release. Check the public download links.

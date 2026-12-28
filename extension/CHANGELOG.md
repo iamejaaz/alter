@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Connect with one click**: the extension comes with the app, and connects after you check a code and click Allow. The token is still there under a fold.
+- **It updates itself** when Alter does.
 - **The buttons on pull requests, issues and tickets now come from the Frappe plugins.** Install Frappe and Frappe Support in Settings, Plugins, or update them if you have them. Other plugins can add their own buttons on GitHub.
 - **One panel everywhere**: the question box takes several lines and pasted screenshots on pull requests and issues too, and tickets get Retry and the model choice after an error.
 - **Stop cancels every run in flight**, not just the newest. Sending a second follow-up before the first finished used to leave the first one running with nothing able to reach it.
