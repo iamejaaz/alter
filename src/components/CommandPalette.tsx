@@ -20,6 +20,8 @@ const TABS = [["all", "All"], ["chat", "Chats"], ["project", "Projects"], ["rout
 const ICONS = { chat: <IconComment />, project: <IconFolder />, routine: <IconClock />, action: <IconCommand /> };
 const Key = ({ children }: { children: string }) => <kbd className="ml-1.5 inline-flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded border border-[var(--bd)] px-1 align-middle font-sans text-[0.6875rem] leading-none">{children}</kbd>;
 
+const PAGE = 100;
+
 interface Props {
   commands: Command[];
   chatsOnly?: boolean;
@@ -32,6 +34,7 @@ interface Props {
 export default function CommandPalette({ commands, onClose, chatsOnly, title = chatsOnly ? "Search chats" : "Command palette", chats, findInside }: Props) {
   const [query, setQuery] = useState("");
   const [idx, setIdx] = useState(0);
+  const [most, setMost] = useState(PAGE);
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("all");
   const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -63,7 +66,10 @@ export default function CommandPalette({ commands, onClose, chatsOnly, title = c
     return [...(best ? [{ ...best, section: "Best match" }] : []), ...hits.filter((c) => c !== best), ...(inside.q === q && (tab === "all" || tab === "chat") ? inside.hits.filter((c) => !hasWords(c.label, q)) : [])];
   }, [commands, q, inside, tab]);
 
-  useEffect(() => setIdx(0), [q, tab]);
+  useEffect(() => {
+    setIdx(0);
+    setMost(PAGE);
+  }, [q, tab]);
   useEffect(() => setIdx((i) => Math.max(0, Math.min(i, filtered.length - 1))), [filtered]);
   useEffect(() => {
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
@@ -149,14 +155,14 @@ export default function CommandPalette({ commands, onClose, chatsOnly, title = c
             ))}
           </div>
         )}
-        <div ref={listRef} className={`min-h-0 overflow-y-auto overscroll-contain border-t border-[var(--bd-soft)] py-1.5 ${chatsOnly ? "h-[26rem]" : "max-h-80"}`}>
+        <div ref={listRef} onScroll={({ currentTarget: box }) => { if (most < filtered.length && box.scrollTop + box.clientHeight * 2 > box.scrollHeight) setMost(most + PAGE); }} className={`min-h-0 overflow-y-auto overscroll-contain border-t border-[var(--bd-soft)] py-1.5 ${chatsOnly ? "h-[26rem]" : "max-h-80"}`}>
           <div role="status">
             {filtered.length === 0 && (
               <p className="px-4 py-6 text-center text-sm text-[var(--txt-faint)]">{searching ? "Searching messages…" : "No matches."}</p>
             )}
           </div>
           <div id="palette-list" role="listbox" aria-label="Results">
-            {filtered.map((c, i) => {
+            {filtered.slice(0, Math.max(most, idx + PAGE / 2)).map((c, i) => {
               const header = c.section !== lastSection ? c.section : null;
               lastSection = c.section;
               return (
