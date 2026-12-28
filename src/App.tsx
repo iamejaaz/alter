@@ -118,7 +118,7 @@ const assistantMessage = (content: string, createdAt = Date.now()): Message => (
 const unreadBridgeNotice = "A bridge message is still unread.";
 
 
-type RenderItem = { kind: "tools"; steps: Step[]; key: string; live: boolean; start?: number; end?: number } | { kind: "msg"; m: Message; i: number } | { kind: "stopped"; key: string; index: number; partial?: boolean; begun?: boolean };
+type RenderItem = { kind: "tools"; steps: Step[]; key: string; live: boolean; start?: number; end?: number } | { kind: "msg"; m: Message; i: number } | { kind: "stopped"; key: string; index: number; partial?: boolean; begun?: boolean } | { kind: "failed"; key: string; index: number };
 
 const savedUsage = (name: string): UsageReading | undefined => {
   try {
@@ -217,10 +217,16 @@ export function groupMessages(messages: Message[], streaming = false): RenderIte
     worked = false;
   };
   let asked = -1;
+  let askedEnd = 0;
+  const closeFailed = () => {
+    if (messages[asked]?.failed && askedEnd && items.length > askedEnd) items.push({ kind: "failed", key: `f${asked}`, index: asked });
+    askedEnd = 0;
+  };
   const markStopped = (m: Message, i: number) => {
     if (m.stopped && asked >= 0) items.push({ kind: "stopped", key: `p${i}`, index: asked, partial: true });
   };
   messages.forEach((m, i) => {
+    if (m.role === "user" && !m.peer) closeFailed();
     if (m.role === "user" && !m.peer && !m.hidden) asked = i;
     if (m.role === "user" && !m.peer) {
       if (!m.followUpId || waiting === null) closeTurn();
@@ -269,9 +275,11 @@ export function groupMessages(messages: Message[], streaming = false): RenderIte
       return;
     }
     items.push({ kind: "msg", m, i });
+    if (i === asked) askedEnd = items.length;
     markStopped(m, i);
   });
   if (!streaming) { finishTurn(); closeTurn(); }
+  closeFailed();
   if (streaming && activity) activity.live = true;
   return items;
 }
@@ -4032,6 +4040,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const liveStatus = liveAsk ? (liveAsk.questions ? "Waiting for your answer" : "Waiting for approval") : liveJob?.step || "Thinking";
   const liveSeconds = Math.max(0, Math.floor((now - (liveJob?.since ?? now)) / 1000));
   const liveTime = liveSeconds < 60 ? `${liveSeconds}s` : `${Math.floor(liveSeconds / 60)}m ${String(liveSeconds % 60).padStart(2, "0")}s`;
+  const failedLine = (m: Message, i: number, place: string) => (
+    <p className={`flex items-start gap-2 text-[var(--danger)] ${place}`}>
+      <span className="min-w-0 [overflow-wrap:anywhere]">Failed · {m.failed}</span>
+      {m === lastAsked && /in Settings/.test(m.failed!) && (
+        <button onClick={() => openSettings("connections")} className="shrink-0 underline hover:opacity-80">Open connections</button>
+      )}
+      {!activeStreaming && m === lastAsked && (
+        <button onClick={() => retryFailed(i)} className="shrink-0 underline hover:opacity-80">
+          {active!.messages.slice(i + 1).some(x => !x.thought) ? "Resume" : "Retry"}
+        </button>
+      )}
+    </p>
+  );
   const showBanner = !!bannerText && (bannerAction || lastAsked?.failed !== bannerText);
   const usageProviders = showUsage === "all" ? available.flatMap(conn => {
     const provider = providerReading(conn);
@@ -5198,6 +5219,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       <button type="button" className="underline hover:text-[var(--txt)]" onClick={() => retryFailed(item.index)}>Resume</button>
                     )}
                   </p>
+                ) : item.kind === "failed" ? (
+                  <div key={item.key}>{failedLine(active.messages[item.index], item.index, "text-[0.8125rem]")}</div>
                 ) : ((m, i) =>
                   m.handoff ? (
                   <div key={i} className={`flex justify-center ${fadeIn(i)}`}>
@@ -5249,19 +5272,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           → {m.peer.name}{m.peer.status ? ` · ${m.peer.status}` : ""}
                         </p>
                       )}
-                      {m.failed && (
-                        <p className="mt-1 flex justify-end gap-2 text-right text-xs text-[var(--danger)]">
-                          <span className="min-w-0">Failed · {m.failed}</span>
-                          {m === lastAsked && /in Settings/.test(m.failed) && (
-                            <button onClick={() => openSettings("connections")} className="shrink-0 underline hover:opacity-80">Open connections</button>
-                          )}
-                          {!activeStreaming && i === active.messages.map((x) => x.role === "user" && !x.hidden).lastIndexOf(true) && (
-                            <button onClick={() => retryFailed(i)} className="shrink-0 underline hover:opacity-80">
-                              {active.messages.slice(i + 1).some(x => !x.thought) ? "Resume" : "Retry"}
-                            </button>
-                          )}
-                        </p>
-                      )}
+                      {m.failed && !renderItems.some(x => x.kind === "failed" && x.index === i) && failedLine(m, i, "mt-1 justify-end text-right text-xs")}
                       <div className="flex items-center justify-end gap-1">
                         <MessageTime at={m.createdAt} />
                         {m.content && <CopyIconButton text={m.content} />}
