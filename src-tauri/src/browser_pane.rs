@@ -1,4 +1,3 @@
-use headless_chrome::browser::tab::point::Point;
 use headless_chrome::protocol::cdp::{Emulation, Input, Page};
 use headless_chrome::{Browser, Tab};
 use std::sync::{Arc, Mutex};
@@ -452,14 +451,6 @@ pub async fn pane_pick(state: tauri::State<'_, PaneState>, target: String, x: f6
 #[tauri::command]
 pub async fn pane_selection(state: tauri::State<'_, PaneState>, target: String, all: bool) -> Result<String, String> {
     blocking(state.inner(), move |state| tab(state, &target).and_then(|t| text(&t, if all { "document.execCommand('selectAll'), ''" } else { "String(getSelection())" }))).await
-}
-
-#[tauri::command]
-pub async fn pane_click(state: tauri::State<'_, PaneState>, target: String, x: f64, y: f64) -> Result<(), String> {
-    blocking(state.inner(), move |state| {
-        let r = tab(state, &target).and_then(|t| t.click_point(Point { x, y }).map(|_| ()).map_err(|e| e.to_string()));
-        drop_on_error(state, r)
-    }).await
 }
 
 #[tauri::command]

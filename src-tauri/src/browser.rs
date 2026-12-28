@@ -1,8 +1,6 @@
-use headless_chrome::protocol::cdp::Page;
 use headless_chrome::{Browser, Tab};
 use std::sync::{Arc, Mutex};
 use crate::browser_pane::{blocking, HeldTab};
-use tauri::Manager;
 
 #[derive(Default, Clone)]
 pub struct BrowserState(pub Arc<Mutex<Option<Session>>>);
@@ -147,29 +145,4 @@ pub async fn browser_type(
         tab.type_str(&text).map_err(|e| e.to_string())?;
         Ok(format!("Typed into \"{}\".", selector))
     }).await
-}
-
-#[tauri::command]
-pub async fn browser_screenshot(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, BrowserState>,
-) -> Result<String, String> {
-    blocking(state.inner(), move |state| {
-        let tab = tab(state, false)?;
-        let data = tab
-            .capture_screenshot(Page::CaptureScreenshotFormatOption::Png, None, None, true)
-            .map_err(|e| e.to_string())?;
-        let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let path = dir.join("browser_shot.png");
-        std::fs::write(&path, data).map_err(|e| e.to_string())?;
-        Ok(path.to_string_lossy().to_string())
-    }).await
-}
-
-#[tauri::command]
-pub async fn browser_close(state: tauri::State<'_, BrowserState>) -> Result<(), String> {
-    let mut guard = state.0.lock().map_err(|e| e.to_string())?;
-    *guard = None;
-    Ok(())
 }
