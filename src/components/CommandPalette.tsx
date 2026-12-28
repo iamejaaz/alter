@@ -25,14 +25,16 @@ const PAGE = 100;
 interface Props {
   commands: Command[];
   chatsOnly?: boolean;
+  text?: string;
   title?: string;
   chats: Conversation[];
   findInside: (chat: Conversation, query: string) => Command | undefined;
+  onAll: (text: string) => void;
   onClose: () => void;
 }
 
-export default function CommandPalette({ commands, onClose, chatsOnly, title = chatsOnly ? "Search chats" : "Command palette", chats, findInside }: Props) {
-  const [query, setQuery] = useState("");
+export default function CommandPalette({ commands, onClose, onAll, chatsOnly, text = "", title = chatsOnly ? "Search chats" : "Command palette", chats, findInside }: Props) {
+  const [query, setQuery] = useState(text);
   const [idx, setIdx] = useState(0);
   const [most, setMost] = useState(PAGE);
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("all");
@@ -63,7 +65,9 @@ export default function CommandPalette({ commands, onClose, chatsOnly, title = c
     if (!q) return tab === "all" ? shown.filter((c) => !c.extra) : shown;
     const hits = shown.filter((c) => hasWords([c.label, c.detail, c.hint].filter(Boolean).join(" "), q));
     const best = hits.find((c) => c.label.trim().toLowerCase() === q);
-    return [...(best ? [{ ...best, section: "Best match" }] : []), ...hits.filter((c) => c !== best), ...(inside.q === q && (tab === "all" || tab === "chat") ? inside.hits.filter((c) => !hasWords(c.label, q)) : [])];
+    const found = [...(best ? [{ ...best, section: "Best match" }] : []), ...hits.filter((c) => c !== best), ...(inside.q === q && (tab === "all" || tab === "chat") ? inside.hits.filter((c) => !hasWords(c.label, q)) : [])];
+    if (!chatsOnly || searching || found.length || (tab !== "all" && tab !== "action")) return found;
+    return [{ id: "all", label: `Search all commands for "${query.trim()}"`, kind: "action" as const, section: "Actions", run: () => onAll(query.trim()) }];
   }, [commands, q, inside, tab]);
 
   useEffect(() => {

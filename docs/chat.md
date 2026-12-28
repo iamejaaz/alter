@@ -89,7 +89,7 @@ Hover over the last answer and choose **Retry answer** to ask the same question 
 
 ## Navigate chats
 
-Use **Cmd P** to switch chats. Chats waiting for your input appear first. Type to filter, then use the arrow keys and Enter. Returning to a chat restores your reading position while Alter is open.
+Use **Cmd P** to switch chats. Chats waiting for your input appear first. Type to filter, then use the arrow keys and Enter. It lists only a few actions. When nothing matches, **Search all commands** opens **Cmd K** with the same words. Returning to a chat restores your reading position while Alter is open.
 
 Press `Ctrl+Tab` and `Ctrl+Shift+Tab` for the next and previous chat in the sidebar, and `⌘1` to `⌘9` (`Ctrl+1` to `Ctrl+9`) for the first nine. They follow the list as you see it, also when it is hidden, and leave out folded groups.
 

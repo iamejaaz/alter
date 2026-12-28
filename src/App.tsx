@@ -891,7 +891,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const scrollPositions = useRef(new Map<string, { top: number; start: number }>());
   const [historyPage, setHistoryPage] = useState<{ chat: string; start: number }>();
   const recentChats = useRef<string[]>([]);
-  const showCommands = (chatsOnly = false) => {
+  const paletteText = useRef("");
+  const showCommands = (chatsOnly = false, text = "") => {
+    paletteText.current = text;
     setQuickSwitch(chatsOnly);
     setPickAside(false);
     setShowPalette(true);
@@ -6443,6 +6445,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             } } : undefined;
           }}
           commands={paletteCommands}
+          text={paletteText.current}
+          onAll={text => showCommands(false, text)}
           onClose={() => setShowPalette(false)}
         />
       )}
