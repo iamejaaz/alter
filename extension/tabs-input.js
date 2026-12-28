@@ -73,11 +73,16 @@ async function pressCombo(ctx, combo) {
   const k = keyFor(name, !!(modifiers & 8));
   const main = (await isMac()) ? 4 : 2;
   if (modifiers & main && /^[cvx]$/i.test(name)) throw new Error("Alter does not touch the user's clipboard. Read the text with read_page and write it with type.");
+  const command = main === 4 && MAC_COMMANDS[`${modifiers}${KEY_NAMES[name.toLowerCase()] || name.toLowerCase()}`];
+  await pressKey(ctx, k, modifiers, command);
+}
+
+async function pressKey(ctx, k, modifiers = 0, command) {
   const text = modifiers & 6 ? undefined : k.text;
   const base = { key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, nativeVirtualKeyCode: k.keyCode, modifiers };
-  const command = main === 4 && MAC_COMMANDS[`${modifiers}${KEY_NAMES[name.toLowerCase()] || name.toLowerCase()}`];
-  await cdp(ctx, "Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", ...base, text, ...(command ? { commands: [command] } : {}) });
-  await cdp(ctx, "Input.dispatchKeyEvent", { type: "keyUp", ...base });
+  await requireFocus(ctx);
+  await input(ctx, "Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", ...base, text, ...(command ? { commands: [command] } : {}) });
+  await release(ctx, "Input.dispatchKeyEvent", { type: "keyUp", ...base });
 }
 
 async function pressKeys(ctx, keys, repeat = 1) {
@@ -87,8 +92,42 @@ async function pressKeys(ctx, keys, repeat = 1) {
   for (let i = 0; i < times; i++) for (const combo of combos) await pressCombo(ctx, combo);
 }
 
+async function startOnPage(ctx) {
+  const { main } = await pageFrames(ctx);
+  await requireSite(ctx, main.url);
+  ctx.page = { loader: main.loaderId, site: siteOf(main.url) };
+}
+
+async function samePage(ctx) {
+  const { frame } = (await cdp(ctx, "Page.getFrameTree")).frameTree;
+  return frame.loaderId === ctx.page.loader && siteOf(frame.url) === ctx.page.site;
+}
+
+async function input(ctx, method, params) {
+  if (!(await samePage(ctx))) throw new Error("The page went to another address before Alter was done, so the rest was not done. Read the page to see where it is.");
+  return cdp(ctx, method, params);
+}
+
+async function release(ctx, method, params) {
+  if (await samePage(ctx)) await cdp(ctx, method, params);
+}
+
+async function requirePoint(ctx, point) {
+  const { frames, frame } = await nodeAt(ctx, point);
+  if (!(await frameAllowed(frames, frame))) await requireSite(ctx, frame.url);
+}
+
+async function requireFocus(ctx) {
+  for (const { url, owner } of await closedFrames(ctx)) {
+    if (await inPage(ctx, owner, function () { return this.getRootNode().activeElement === this; })) await requireSite(ctx, url);
+  }
+}
+
 const BUTTON_BITS = { left: 1, right: 2, middle: 4 };
-const mouse = (ctx, type, { x, y }, more = {}) => cdp(ctx, "Input.dispatchMouseEvent", { type, x, y, ...more });
+async function mouse(ctx, type, { x, y }, more = {}) {
+  if (type === "mousePressed") await requirePoint(ctx, { x, y });
+  await (type === "mouseReleased" ? release : input)(ctx, "Input.dispatchMouseEvent", { type, x, y, ...more });
+}
 
 async function clickAt(ctx, point, { button = "left", count = 1, modifiers = 0 } = {}) {
   await mouse(ctx, "mouseMoved", point, { modifiers });
@@ -99,20 +138,22 @@ async function clickAt(ctx, point, { button = "left", count = 1, modifiers = 0 }
 }
 
 async function dragTo(ctx, from, to, modifiers) {
+  await requirePoint(ctx, to);
   await cdp(ctx, "Input.setInterceptDrags", { enabled: true });
   try {
     await mouse(ctx, "mouseMoved", from, { modifiers });
     await mouse(ctx, "mousePressed", from, { button: "left", buttons: 1, clickCount: 1, modifiers });
     for (let i = 1; i <= 10; i++) {
       const at = { x: from.x + ((to.x - from.x) * i) / 10, y: from.y + ((to.y - from.y) * i) / 10 };
-      if (ctx.dragged) await cdp(ctx, "Input.dispatchDragEvent", { type: "dragOver", ...at, data: ctx.dragged, modifiers });
+      if (ctx.dragged) await input(ctx, "Input.dispatchDragEvent", { type: "dragOver", ...at, data: ctx.dragged, modifiers });
       else {
         await mouse(ctx, "mouseMoved", at, { button: "left", buttons: 1, modifiers });
         await sleep(ctx, 20);
-        if (ctx.dragged) await cdp(ctx, "Input.dispatchDragEvent", { type: "dragEnter", ...at, data: ctx.dragged, modifiers });
+        if (ctx.dragged) await input(ctx, "Input.dispatchDragEvent", { type: "dragEnter", ...at, data: ctx.dragged, modifiers });
       }
     }
-    if (ctx.dragged) await cdp(ctx, "Input.dispatchDragEvent", { type: "drop", ...to, data: ctx.dragged, modifiers });
+    await requirePoint(ctx, to);
+    if (ctx.dragged) await input(ctx, "Input.dispatchDragEvent", { type: "drop", ...to, data: ctx.dragged, modifiers });
     await mouse(ctx, "mouseReleased", to, { button: "left", buttons: 0, clickCount: 1, modifiers });
   } finally {
     ctx.dragged = null;
@@ -123,6 +164,8 @@ async function dragTo(ctx, from, to, modifiers) {
 async function acting(ctx, work) {
   await during(ctx, attach(ctx.tab));
   await answerWaitingDialog(ctx);
+  await startOnPage(ctx);
+  ctx.since = Date.now();
   await hideSign(ctx.tab);
   await cdp(ctx, "Page.setInterceptFileChooserDialog", { enabled: true });
   try {
@@ -147,13 +190,17 @@ function focusField(clear) {
   if (tag === "SELECT" || (tag === "INPUT" && ["checkbox", "radio", "date", "time", "datetime-local", "month", "week", "range", "color"].includes(type))) throw new Error("Use set_value for this kind of field.");
   if (type === "file") throw new Error("Use upload_file for this field.");
   if (this.disabled || this.readOnly) throw new Error("This field cannot be changed: it is disabled or read only.");
-  this.focus();
+  const inside = () => this.getRootNode().activeElement;
+  if (inside() !== this) this.focus();
+  let end = true;
   if (tag === "INPUT" || tag === "TEXTAREA") {
     if (clear) this.select();
     else {
       try {
         this.setSelectionRange(this.value.length, this.value.length);
-      } catch {}
+      } catch {
+        end = false;
+      }
     }
   } else if (this.isContentEditable) {
     const range = document.createRange();
@@ -163,26 +210,71 @@ function focusField(clear) {
     chosen.removeAllRanges();
     chosen.addRange(range);
   }
+  const active = inside();
+  return { focused: !!active && (this === active || this.contains(active) || (this.isContentEditable && active.isContentEditable && active.contains(this))), end };
 }
 
-function fieldText() {
+function textSpot() {
+  const button = "button,a,input,select,textarea,label,summary,[role=button],[role=link],[role=checkbox],[contenteditable=false],[onclick]";
+  const box = this.getBoundingClientRect();
+  for (const y of [0.5, 0.9, 0.1, 0.7, 0.3]) for (const x of [0.5, 0.95, 0.05, 0.75, 0.25]) {
+    const at = [box.x + box.width * x, box.y + box.height * y];
+    const top = this.getRootNode().elementFromPoint(...at);
+    if (top === this || (top && this.contains(top) && !top.closest(button))) return { x: at[0], y: at[1] };
+  }
+  return null;
+}
+
+function focusedField() {
+  let el = document.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  if (/^(IFRAME|FRAME|OBJECT|EMBED)$/.test(el?.tagName)) return "frame";
+  return el?.isContentEditable || document.designMode === "on" ? "editor" : /^(INPUT|TEXTAREA)$/.test(el?.tagName) ? "field" : null;
+}
+
+function fieldText(sent) {
   let el = this instanceof Element ? this : document.activeElement;
   while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
   if (!el || el.type === "password") return null;
-  if (typeof el.value === "string") return el.value.slice(0, 200);
-  return el.isContentEditable ? el.innerText.trim().slice(0, 200) : null;
+  const text = typeof el.value === "string" ? el.value : el.isContentEditable ? el.innerText.trim() : null;
+  const bare = (s) => s.replace(/\s+/g, "");
+  return text === null ? null : { text: text.length > 200 ? `${text.slice(0, 100)} ... ${text.slice(-100)}` : text, whole: bare(text).includes(bare(sent)) };
 }
+
+async function focusOn(ctx, el, clear) {
+  await requireSame(ctx, el);
+  let state = await inPage(ctx, el, focusField, clear);
+  if (state.focused) return state;
+  await reach(ctx, el);
+  const spot = await inPage(ctx, el, textSpot);
+  if (!spot) throw new Error(`[${el.ref}] does not take the focus, so nothing was typed. Click it first, then use type without a ref.`);
+  const from = await frameOffset(ctx, el.frame);
+  await clickAt(ctx, { x: Math.round(spot.x + from.x), y: Math.round(spot.y + from.y) });
+  return inPage(ctx, el, focusField, clear);
+}
+
+const TYPED_BY_KEY = 60;
 
 async function typeText(ctx, { ref, text = "", clear }) {
   const el = ref != null ? await elementFor(ctx, ref) : null;
+  const top = { frame: (await pageFrames(ctx)).main };
+  const words = String(text);
   if (el) {
-    await inPage(ctx, el, focusField, false);
-    await clickAt(ctx, await centerOf(ctx, el));
-    await inPage(ctx, el, focusField, !!clear);
-  } else if (clear) await pressCombo(ctx, "mod+a");
-  if (text === "" && clear) await pressCombo(ctx, "Backspace");
-  else await cdp(ctx, "Input.insertText", { text: String(text) });
-  return inPage(ctx, el || { frame: (await pageFrames(ctx)).main }, fieldText).catch(() => (checkOpen(ctx), null));
+    const { end } = await focusOn(ctx, el, !!clear);
+    if (!end) await pressCombo(ctx, (await isMac()) ? "cmd+ArrowRight" : "End");
+  } else {
+    if (!(await inPage(ctx, top, focusedField))) throw new Error("No field has the focus, so nothing was typed. Give the ref of the field, or click it first.");
+    if (clear) await pressCombo(ctx, "mod+a");
+  }
+  const field = await inPage(ctx, el || top, el ? function () { return /^(INPUT|TEXTAREA)$/.test(this.tagName) ? "field" : "editor"; } : focusedField);
+  if (words === "" && clear) await pressCombo(ctx, "Backspace");
+  else if (field === "field" && words.length <= TYPED_BY_KEY && !/[\r\n\t]/.test(words)) {
+    for (const letter of words) await pressKey(ctx, keyFor(letter));
+  } else {
+    await requireFocus(ctx);
+    await input(ctx, "Input.insertText", { text: words });
+  }
+  return inPage(ctx, el || top, fieldText, words).catch(() => (checkOpen(ctx), null));
 }
 
 function changeField(value) {

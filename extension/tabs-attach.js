@@ -5,6 +5,8 @@ const subFrames = new Map();
 const crashed = new Set();
 const viewports = new Map();
 const lastUse = new Map();
+const loads = new Map();
+const mainFrames = new Map();
 
 function forgetTab(tabId) {
   attached.delete(tabId);
@@ -12,6 +14,8 @@ function forgetTab(tabId) {
   crashed.delete(tabId);
   viewports.delete(tabId);
   lastUse.delete(tabId);
+  loads.delete(tabId);
+  mainFrames.delete(tabId);
   waitingDialogs.delete(tabId);
   recorded.delete(tabId);
   dropRefs(tabId);
@@ -25,7 +29,6 @@ async function releaseLeftTabs() {
 function releaseTab(tabId) {
   attached.delete(tabId);
   subFrames.delete(tabId);
-  viewports.delete(tabId);
   recorded.delete(tabId);
   return chrome.debugger.detach({ tabId }).catch(() => {});
 }
@@ -41,6 +44,7 @@ async function openDebugger(tabId) {
   await chrome.debugger.attach({ tabId }, CDP);
   subFrames.set(tabId, new Map());
   startRecording(tabId);
+  mainFrames.set(tabId, (await chrome.debugger.sendCommand({ tabId }, "Page.getFrameTree")).frameTree.frame.id);
   const send = (method, params) => chrome.debugger.sendCommand({ tabId }, method, params).catch(() => {});
   await Promise.all([
     send("Page.enable"),
@@ -48,7 +52,26 @@ async function openDebugger(tabId) {
     send("Network.enable", { maxTotalBufferSize: 20_000_000, maxResourceBufferSize: 5_000_000 }),
     send("Emulation.setFocusEmulationEnabled", { enabled: true }),
     send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }),
+    ...(viewports.has(tabId) ? [send("Emulation.setDeviceMetricsOverride", sizeOf(viewports.get(tabId)))] : []),
   ]);
+}
+
+const sizeOf = ([width, height]) => ({ width: Math.round(width), height: Math.round(height), deviceScaleFactor: 0, mobile: false });
+
+function trackLoad(src, method, params) {
+  const { tabId } = src;
+  if (src.sessionId) return;
+  const started = (frameId) => {
+    if (frameId === mainFrames.get(tabId)) loads.set(tabId, { at: Date.now(), ready: false, done: false });
+  };
+  const load = loads.get(tabId);
+  if (method === "Page.frameStartedNavigating" && !/samedocument/i.test(params.navigationType)) started(params.frameId);
+  else if (method === "Page.frameNavigated" && !params.frame.parentId) {
+    mainFrames.set(tabId, params.frame.id);
+    if (!load || load.done) started(params.frame.id);
+    if (params.type === "BackForwardCacheRestore") Object.assign(loads.get(tabId), { ready: true, done: true });
+  } else if (load && method === "Page.domContentEventFired") load.ready = true;
+  else if (load && (method === "Page.loadEventFired" || method === "Page.downloadWillBegin" || (method === "Page.frameStoppedLoading" && params.frameId === mainFrames.get(tabId)))) Object.assign(load, { ready: true, done: true });
 }
 
 function attach(tabId) {
@@ -84,9 +107,11 @@ chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
   if (tabId == null) return;
   attached.delete(tabId);
   subFrames.delete(tabId);
-  viewports.delete(tabId);
   recorded.delete(tabId);
-  if (reason === "canceled_by_user") stopChats(tabId);
+  if (reason === "canceled_by_user") {
+    viewports.delete(tabId);
+    stopChats(tabId);
+  }
 });
 
 async function answerDialog(src, params) {
@@ -113,6 +138,7 @@ function requireLeft(ctx) {
 
 chrome.debugger.onEvent.addListener((src, method, params) => {
   const { tabId } = src;
+  trackLoad(src, method, params);
   if (method === "Page.javascriptDialogOpening") {
     waitingDialogs.set(tabId, { src, params });
     void answerDialog(src, params);
@@ -134,5 +160,7 @@ chrome.debugger.onEvent.addListener((src, method, params) => {
     for (const ctx of running.values()) if (ctx.tab === tabId) ctx.chooser = { params, session: src.sessionId };
   } else if (method === "Input.dragIntercepted") {
     for (const ctx of running.values()) if (ctx.tab === tabId) ctx.dragged = params.data;
+  } else if (method === "Page.downloadWillBegin") {
+    for (const ctx of running.values()) if (ctx.tab === tabId) ctx.notes.push(`The page started a download: ${params.suggestedFilename}`);
   } else recordEvent(src, method, params);
 });

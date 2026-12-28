@@ -5,6 +5,7 @@
     <link rel="stylesheet" href="page.css" />
     <style>
       body { width: 300px; padding: 14px; }
+      [hidden] { display: none !important; }
       h1 { font-size: 14px; font-weight: 600; margin: 0 0 2px; }
       body > button, .row2 button { width: 100%; }
       body > button { margin-bottom: 8px; }
@@ -50,6 +51,11 @@
     <h1>Alter</h1>
     <div class="status" id="status" role="status"></div>
     <button id="connect" hidden>Connect</button>
+    <div id="working" class="run" hidden>
+      <span class="run-mark"><span class="run-dot"></span></span>
+      <span class="run-main">A chat is using your browser</span>
+      <button id="stop-tabs" class="run-stop">Stop</button>
+    </div>
     <div id="runs"></div>
     <div id="page-actions" hidden>
       <div class="row2">

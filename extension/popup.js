@@ -23,6 +23,11 @@ $("connect").addEventListener("click", async () => {
   await send({ type: "welcome" });
   window.close();
 });
+send({ type: "tabs-working" }).then((on) => ($("working").hidden = on !== true));
+$("stop-tabs").addEventListener("click", async () => {
+  await send({ type: "tabs-stop" });
+  $("working").hidden = true;
+});
 const own = chrome.runtime.getManifest();
 $("update").hidden = !!(own.version_name || own.update_url);
 

@@ -8,7 +8,7 @@ const chrome = {
   runtime: { getPlatformInfo: async () => ({ os: "mac" }) },
   debugger: { onDetach: event, onEvent: event },
 };
-const context = vm.createContext({ URL, chrome, setTimeout, clearTimeout });
+const context = vm.createContext({ URL, URLSearchParams, chrome, setTimeout, clearTimeout });
 for (const file of ["tabs-attach.js", "tabs-input.js", "tabs-watch.js"]) {
   vm.runInContext(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), context, { filename: file });
 }
@@ -30,6 +30,23 @@ test("keys, cookies and tokens are hidden, the rest stays", () => {
   const start = Date.now();
   redact("a.".repeat(500_000));
   assert.ok(Date.now() - start < 3000);
+});
+
+test("sent bodies show field names, never a password", () => {
+  const sent = run("sentText");
+  const edge = "----b";
+  const bodies = [
+    ['{"user":"sam","password":"SECRET","inner":"{\\"pin\\":\\"SECRET\\"}","list":[{"passphrase":"SECRET"}]}', "application/json"],
+    ["user=sam&password=SECRET", "application/x-www-form-urlencoded"],
+    [`--${edge}\r\nContent-Disposition: form-data; name="user"\r\n\r\nsam\r\n--${edge}\r\nContent-Disposition: form-data; name="password"\r\n\r\nSECRET\r\n--${edge}--`, `multipart/form-data; boundary=${edge}`],
+  ];
+  for (const [body, type] of bodies) {
+    const shown = sent(body, type);
+    assert.match(shown, /sam/, type);
+    assert.match(shown, /password/, type);
+    assert.doesNotMatch(shown, /SECRET/, type);
+  }
+  assert.match(sent("\u0001SECRET binary <", "application/x-protobuf"), /^\d+ characters of application\/x-protobuf/);
 });
 
 test("symbols do not carry the code of an editing key", () => {

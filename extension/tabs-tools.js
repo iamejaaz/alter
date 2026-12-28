@@ -5,35 +5,28 @@ async function after(ctx, note) {
   requireLeft(ctx);
   await Promise.all(ctx.popups);
   if (ctx.inBatch) return { text: note };
-  const page = await snapshot(ctx, { max: AFTER_CHARS });
+  const page = await snapshot(ctx, { max: AFTER_CHARS, acted: true });
   return { text: `${note}\n\n${page.text}` };
 }
 
 async function targetPoint(ctx, { ref, coordinate }, name = "Give") {
-  if (ref != null) return centerOf(ctx, await elementFor(ctx, ref));
+  if (ref != null) return reach(ctx, await elementFor(ctx, ref));
   if (coordinate != null) return pointFor(ctx, coordinate);
   throw new Error(`${name} a ref from read_page or find, or a coordinate from the last screenshot.`);
 }
 
-const targetName = ({ ref, coordinate }) => (ref != null ? `[${ref}]` : `at ${coordinate.join(", ")}`);
+const targetName = ({ ref, coordinate }, el) => (ref != null ? `[${ref}]${el?.label ? ` ${quoted(el.label)}` : ""}` : `at ${coordinate.join(", ")}`);
 const modifiersOf = (args) => modifierBits(Array.isArray(args.modifiers) ? args.modifiers : String(args.modifiers || "").split(/[+\s,]+/));
 
-function coveredBy() {
-  const box = [...this.getClientRects()].find((r) => r.width * r.height > 1);
-  const top = box && this.getRootNode().elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-  if (!top || top === this || this.contains(top) || top.contains(this) || top.shadowRoot?.contains(this)) return null;
-  const label = top.closest("label");
-  if (label && label.control === this) return null;
-  return `${top.tagName.toLowerCase()}${top.id ? `#${top.id}` : ""} ${(top.innerText || "").trim().slice(0, 60)}`.trim();
-}
-
-async function stopNativePopups(ctx, el) {
-  if (!el) return;
+async function requireClickable(ctx, el, button) {
   const { node } = await cdp(ctx, "DOM.describeNode", { backendNodeId: el.node }, el.frame.session);
-  if (node.nodeName === "SELECT") throw new Error(`[${el.ref}] is a list. Use set_value with the option you want.`);
-  const attributes = node.attributes || [];
-  const type = attributes[attributes.indexOf("type") + 1];
-  if (node.nodeName === "INPUT" && attributes.includes("type") && ["date", "time", "datetime-local", "month", "week", "color"].includes(String(type).toLowerCase())) throw new Error(`[${el.ref}] opens a picker outside the page. Use set_value for it.`);
+  if (button === "left") {
+    if (node.nodeName === "SELECT") throw new Error(`[${el.ref}] is a list. Use set_value with the option you want.`);
+    const attributes = node.attributes || [];
+    const type = attributes[attributes.indexOf("type") + 1];
+    if (node.nodeName === "INPUT" && attributes.includes("type") && ["date", "time", "datetime-local", "month", "week", "color"].includes(String(type).toLowerCase())) throw new Error(`[${el.ref}] opens a picker outside the page. Use set_value for it.`);
+  }
+  if (await inPage(ctx, el, function () { const own = this instanceof Element ? this : this.parentElement; return own.matches(":disabled") || !!own.closest("[aria-disabled=true]"); })) throw new Error(`[${el.ref}] is disabled, so nothing was clicked.`);
 }
 
 async function keepMenuInPage(ctx) {
@@ -106,11 +99,22 @@ const TOOLS = {
     const tabs = await alterTabs();
     const { last } = chatOf(ctx);
     if (!tabs.length) return { text: "No tabs are shared with Alter. Use tab_open with a URL to open one in the user's browser." };
-    const mark = (t) => (t.id === last ? " (last used)" : opened[t.id] && opened[t.id] !== ctx.chat ? " (opened by another chat)" : "");
-    return { text: tabs.map((t) => `${t.id}${mark(t)}: ${t.title}\n  ${t.url}`).join("\n") };
+    const sites = await allowedSites();
+    const line = (t) => {
+      if (othersTab(ctx, t.id)) return `${t.id}: opened by another chat, so this chat cannot use it`;
+      const site = siteOf(t.url);
+      const mark = t.id === last ? " (last used)" : "";
+      return sites.includes(site) ? `${t.id}${mark}: ${flat(t.title)}\n  ${redact(t.url)}` : `${t.id}${mark}: on ${site || "a page that is not a website"}, not allowed yet`;
+    };
+    return { text: `These tabs are in ${browserName() || "the user's browser"}.\n${tabs.map(line).join("\n")}` };
+  },
+  async tab_site(ctx) {
+    const want = ctx.args.tab != null ? Number(ctx.args.tab) : chatOf(ctx).last;
+    const tab = (await alterTabs()).find((t) => t.id === want && !othersTab(ctx, t.id));
+    return { text: siteOf(tab?.url) || "" };
   },
   async tab_open(ctx) {
-    const { url } = ctx.args;
+    const url = webAddress(ctx.args.url);
     await requireSite(ctx, url);
     const [group] = await alterGroups();
     const tab = await chrome.tabs.create({ url: "about:blank", active: false, ...(group ? { windowId: group.windowId } : {}) });
@@ -119,7 +123,13 @@ const TOOLS = {
     chatOf(ctx).last = tab.id;
     await addToGroup(tab.id);
     await during(ctx, attach(tab.id));
-    await goTo(ctx, url);
+    const stopped = await goTo(ctx, url);
+    if (stopped && !siteOf((await chrome.tabs.get(tab.id)).url)) {
+      ctx.closing = true;
+      await sleep(ctx, 300);
+      await chrome.tabs.remove(tab.id).catch(() => {});
+      return { text: ctx.notes.length ? "There is no page to read at this address, so the new tab was closed." : "The browser did not open a page at this address, so the new tab was closed." };
+    }
     showSign(tab.id);
     return after(ctx, `Opened tab ${tab.id}.`);
   },
@@ -137,14 +147,15 @@ const TOOLS = {
     return { text: `Closed tab ${tab.id}.` };
   },
   async navigate(ctx) {
-    const { url } = ctx.args;
-    const step = ["back", "forward", "reload"].includes(url);
+    const step = ["back", "forward", "reload"].includes(ctx.args.url);
+    const url = step ? ctx.args.url : webAddress(ctx.args.url);
     if (!step) await requireSite(ctx, url);
     const tab = await useTab(ctx, { anySite: !step || crashed.has(Number(ctx.args.tab ?? chatOf(ctx).last)), act: true });
     if (siteOf(tab.url) && !crashed.has(tab.id)) {
       await during(ctx, attach(tab.id));
       await answerWaitingDialog(ctx);
     }
+    ctx.since = Date.now();
     if (url === "back") await chrome.tabs.goBack(tab.id);
     else if (url === "forward") await chrome.tabs.goForward(tab.id);
     else if (url === "reload") await chrome.tabs.reload(tab.id);
@@ -176,21 +187,20 @@ const TOOLS = {
     const count = within(args.count, 1, 3);
     const modifiers = await modifiersOf(args);
     const el = args.ref != null ? await elementFor(ctx, args.ref) : null;
-    if (button === "left") await stopNativePopups(ctx, el);
+    if (el) await requireClickable(ctx, el, button);
     await acting(ctx, async () => {
       if (button === "right") await keepMenuInPage(ctx);
-      const point = await targetPoint(ctx, args);
-      if (el) {
-        const cover = await inPage(ctx, el, coveredBy).catch(() => (checkOpen(ctx), null));
-        if (cover) ctx.notes.push(`Something covers [${args.ref}], so the click may have landed on it: ${cover}`);
-      }
-      await clickAt(ctx, point, { button, count, modifiers });
+      await clickAt(ctx, await targetPoint(ctx, args), { button, count, modifiers });
     });
-    return after(ctx, `${button === "right" ? "Right clicked" : count === 3 ? "Triple clicked" : count === 2 ? "Double clicked" : "Clicked"} ${targetName(args)}.`);
+    return after(ctx, `${button === "right" ? "Right clicked" : count === 3 ? "Triple clicked" : count === 2 ? "Double clicked" : "Clicked"} ${targetName(args, el)}.`);
   },
   async hover(ctx) {
     await useTab(ctx, { act: true });
-    await acting(ctx, async () => mouse(ctx, "mouseMoved", await targetPoint(ctx, ctx.args)));
+    await acting(ctx, async () => {
+      const point = await targetPoint(ctx, ctx.args);
+      await requirePoint(ctx, point);
+      await mouse(ctx, "mouseMoved", point);
+    });
     return after(ctx, `Moved the pointer over ${targetName(ctx.args)}.`);
   },
   async drag(ctx) {
@@ -212,7 +222,8 @@ const TOOLS = {
       if (submit) await pressCombo(ctx, "Enter");
     });
     if (submit) return after(ctx, "Typed and pressed Enter.");
-    return (await movedAway(ctx)) || { text: `Typed.${now != null ? ` The field now has: ${now}` : ""}` };
+    const said = now == null ? "Typed." : now.whole ? `Typed. The field now has: ${now.text}` : `Typed, but the field does not hold all of it. It now has: ${now.text}. The page may have changed it or put it in more than one field, so read the page.`;
+    return (await movedAway(ctx)) || { text: said };
   },
   async press_key(ctx) {
     const { key, repeat } = ctx.args;
@@ -226,8 +237,9 @@ const TOOLS = {
     const el = await elementFor(ctx, ref);
     let now;
     await acting(ctx, async () => {
+      await requireSame(ctx, el);
       const done = await inPage(ctx, el, changeField, value ?? "");
-      now = done.edit ? await typeText(ctx, { ref, text: value, clear: true }) : done.now;
+      now = done.edit ? (await typeText(ctx, { ref, text: value, clear: true }))?.text : done.now;
     });
     return after(ctx, `[${ref}] is now: ${now}`);
   },
@@ -251,15 +263,22 @@ const TOOLS = {
     const way = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[direction];
     if (!way) throw new Error("direction is up, down, left or right.");
     await useTab(ctx);
-    const { main } = await pageFrames(ctx);
-    const where = () => inPage(ctx, { frame: main }, () => [scrollX, scrollY, document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight].map(Math.round));
-    const at = ctx.args.ref != null || ctx.args.coordinate ? await targetPoint(ctx, ctx.args) : await viewSize(ctx).then((v) => ({ x: v.width / 2, y: v.height / 2 }));
+    const { ref, coordinate } = ctx.args;
+    const at = ref != null ? await centerOf(ctx, await elementFor(ctx, ref)) : coordinate ? await pointFor(ctx, coordinate) : await viewSize(ctx).then((v) => ({ x: v.width / 2, y: v.height / 2 }));
     const by = within(amount, 6, 100) * 100;
     await hideSign(ctx.tab);
+    await startOnPage(ctx);
+    if (coordinate) await requirePoint(ctx, at);
+    const hit = await nodeAt(ctx, at);
+    const box = hit.node && (await frameAllowed(hit.frames, hit.frame)) ? hit : { frame: hit.frames.main };
+    const before = await inPage(ctx, box, scrolledTo, way);
     await mouse(ctx, "mouseWheel", at, { deltaX: way[0] * by, deltaY: way[1] * by });
     await sleep(ctx, 500);
-    const [x, y, right, bottom] = await where();
-    return (await movedAway(ctx)) || { text: `Scrolled ${direction}. The page is at ${y} of ${Math.max(bottom, 0)} down${right > 0 ? ` and ${x} of ${right} across` : ""}.` };
+    const away = await movedAway(ctx);
+    if (away) return away;
+    const now = await inPage(ctx, box, scrolledTo, way, before.up);
+    const place = `The ${now.page ? "page" : "panel"} is at ${now.at} of ${now.most} ${way[1] ? "down" : "across"}.`;
+    return { text: now.at === before.at ? `Nothing moved. ${before.up < 0 ? "Nothing here scrolls that way, or it is already at the end." : ""} ${place}`.replace("  ", " ") : `Scrolled ${direction}. ${place}` };
   },
   async scroll_to(ctx) {
     await useTab(ctx);
@@ -310,7 +329,7 @@ const TOOLS = {
     }
     const [w, h] = [Number(width), Number(height)];
     if (!(w >= 200 && w <= 4000 && h >= 200 && h <= 4000)) throw new Error("width and height are pixels from 200 to 4000. Leave both out to go back to the normal size.");
-    await cdp(ctx, "Emulation.setDeviceMetricsOverride", { width: Math.round(w), height: Math.round(h), deviceScaleFactor: 0, mobile: false });
+    await cdp(ctx, "Emulation.setDeviceMetricsOverride", sizeOf([w, h]));
     viewports.set(ctx.tab, [w, h]);
     return after(ctx, `The page is now ${w} x ${h}. Call resize without a size when you are done.`);
   },
@@ -325,7 +344,7 @@ const TOOLS = {
     const bad = actions.find((a) => !a || !Object.hasOwn(TOOLS, a.tool) || ["batch", "run_script", "upload_file"].includes(a.tool));
     if (bad) throw new Error(`${bad?.tool || "A step without a tool"} cannot be used in batch. Call it on its own.`);
     const whole = ctx.args;
-    const parts = [];
+    const parts = (ctx.steps = []);
     let read = false;
     ctx.inBatch = true;
     for (const [i, { tool, args = {} }] of actions.entries()) {
@@ -344,20 +363,41 @@ const TOOLS = {
         const text = withNotes(ctx, plainError(e));
         ctx.notes.length = 0;
         checkOpen(ctx);
+        ctx.steps = [];
         throw new Error([...parts.filter((p) => p.text).map((p) => p.text), `Step ${i + 1}, ${tool}, failed: ${text}`, i + 1 < actions.length ? "The steps after it did not run." : ""].filter(Boolean).join("\n"));
       }
     }
     ctx.args = whole;
-    if (!read && ctx.tab != null) parts.push(await snapshot(ctx, { max: AFTER_CHARS }));
+    if (!read && ctx.tab != null) parts.push(await snapshot(ctx, { max: AFTER_CHARS, acted: true }));
     return { text: "", parts };
   },
 };
 
+function scrolledTo(way, up) {
+  const down = way[1] !== 0;
+  const root = document.scrollingElement || document.documentElement;
+  const chain = [];
+  for (let el = this instanceof Node ? (this instanceof Element ? this : this.parentElement) : null; el; el = el.parentElement || el.getRootNode().host) {
+    if (el !== root && el !== document.body && /auto|scroll|overlay/.test(getComputedStyle(el)[down ? "overflowY" : "overflowX"])) chain.push(el);
+  }
+  chain.push(root);
+  const read = (el) => {
+    const [at, all, seen] = down ? [el.scrollTop, el.scrollHeight, el.clientHeight] : [el.scrollLeft, el.scrollWidth, el.clientWidth];
+    return { at: Math.round(at), most: Math.max(0, Math.round(all - seen)), page: el === root };
+  };
+  const list = chain.map(read);
+  const i = up ?? list.findIndex(({ at, most }) => (way[0] + way[1] > 0 ? at < most - 1 : at > 0));
+  const shown = i >= 0 ? i : Math.max(0, list.findIndex(({ most }) => most > 0));
+  return { ...(list[shown] || list.at(-1)), up: i };
+}
+
 async function goTo(ctx, url) {
+  ctx.since = Date.now();
   if (!attached.has(ctx.tab)) await chrome.tabs.update(ctx.tab, { url });
   else {
     const { errorText } = await cdp(ctx, "Page.navigate", { url });
     requireLeft(ctx);
-    if (errorText && errorText !== "net::ERR_ABORTED") throw new Error(`The page did not load: ${errorText.replace("net::", "")}.`);
+    if (errorText === "net::ERR_ABORTED") return true;
+    if (errorText) throw new Error(`The page did not load: ${errorText.replace("net::", "")}.`);
   }
 }
