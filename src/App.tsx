@@ -2526,7 +2526,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       }
     }
     if (workDir && !side && !opts?.reattach && (canAct || isLocalAgentUrl(settings.baseUrl)) && !controller.signal.aborted) {
-      const started = await checkpoints.start(convId, workDir, titleText);
+      const started = await checkpoints.start(convId, workDir, titleText, controller.signal);
       if (started.id) {
         checkpointId = started.id;
         const at = priorMessages.length;

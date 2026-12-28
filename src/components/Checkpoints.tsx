@@ -51,9 +51,10 @@ export function useCheckpoints(chat: string | null) {
     try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch {}
     return next;
   });
-  const start = async (id: string, folder: string, title: string): Promise<{ id?: string; note?: string; stop?: boolean }> => {
+  const start = async (id: string, folder: string, title: string, signal: AbortSignal): Promise<{ id?: string; note?: string; stop?: boolean }> => {
     if (folders[folder] === false) return {};
-    await finishing.current[id];
+    await Promise.race([finishing.current[id], new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }))]);
+    if (signal.aborted) return {};
     const asked = folders[folder] === true;
     const fail = (why: string) => ({ note: `Could not get ready to undo this turn. ${why.replace(/[.\s]*$/, ".")}${asked ? "" : " This turn continues without it."}`, stop: asked });
     try {
