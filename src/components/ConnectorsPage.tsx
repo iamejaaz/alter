@@ -82,28 +82,31 @@ function AppRow({ app, connector, logins, apps, problem, onToggle, onEdit }: {
     );
   };
   const button = (login: NamedLogin) => {
-    const { state, button, again } = status(login);
-    if (!button) return null;
+    const { state, button: name, again } = status(login);
+    if (!name) return null;
+    const label = short && name === "Sign in" ? `${name} to ${login.label}` : name;
     return (
       <button
-        key="sign-in"
+        key={loginKey(login)}
         disabled={leaving}
-        aria-label={`${button}, ${app.name}${only ? "" : `, ${login.label}`}`}
+        aria-label={`${label}, ${app.name}${only || label !== name ? "" : `, ${login.label}`}`}
         onClick={() => void (state === "waiting" ? apps.cancel : again ? apps.checkAgain : apps.signIn)(app, login)}
         className={action}
       >
-        {button}
+        {label}
       </button>
     );
   };
+  const busy = logins.filter((login) => status(login).text !== "Not connected");
+  const short = !connector && logins.length > 1 && busy.length < 2;
   const named = connector && (own || connector.name !== app.name);
   return (
     <Row
       title={named ? <button data-item={connector.id} onClick={onEdit} className="text-left">{app.name}{connector.name !== app.name && ` · ${connector.name}`}</button> : app.name}
-      desc={own ? <>Uses the headers you added.{connector?.enabled && <Problem status={problem} />}</> : only ? text(only) : !logins.length && !connector ? "Not connected" : undefined}
-      control={(connector || only) && (
+      desc={own ? <>Uses the headers you added.{connector?.enabled && <Problem status={problem} />}</> : only ? text(only) : short ? <>{busy[0] && `${busy[0].label}: `}{text(busy[0] ?? logins[0])}</> : !logins.length && !connector ? "Not connected" : undefined}
+      control={(connector || only || short) && (
         <div className="flex flex-wrap items-center gap-2">
-          {!own && only && button(only)}
+          {!own && (short ? logins : only ? [only] : []).map(button)}
           {!own && connector && (
             <button disabled={leaving} aria-label={leaving ? undefined : `Disconnect, ${app.name}`} onClick={(e) => {
               refocus.current = focusNear(e.currentTarget);
@@ -116,7 +119,7 @@ function AppRow({ app, connector, logins, apps, problem, onToggle, onEdit }: {
         </div>
       )}
     >
-      {!own && logins.length > 1 && logins.map((login) => (
+      {!own && !short && logins.length > 1 && logins.map((login) => (
         <div key={loginKey(login)} className="flex min-h-10 items-center gap-4">
           <span className="min-w-0 flex-1 text-[0.8125rem] leading-snug text-[var(--txt)]">
             <span className="mr-2">{login.label}</span>
