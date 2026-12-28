@@ -530,6 +530,7 @@ let chatPending: Conversation[] | undefined;
 let chatWriting = false;
 let chatSaved = new Map<string, Conversation>();
 let reportSave: (error: string | null) => void = () => {};
+let saveFailed = false;
 
 const storedAttachment = (a: Attachment) => a.kind === "image" && a.stored ? { ...a, dataUrl: undefined } : a;
 const storedMessages = (list: Message[]) => list.map((m) => m.attachments ? { ...m, attachments: m.attachments.map(storedAttachment) } : m);
@@ -592,7 +593,11 @@ async function flushChats() {
 }
 
 function saveChatsFile(chats: Conversation[], report: typeof reportSave) {
-  reportSave = report;
+  reportSave = error => {
+    if (!error && !saveFailed) return;
+    saveFailed = !!error;
+    report(error);
+  };
   const previous = chatPending ?? [...chatSaved.values()];
   chatPending = chats;
   if (chatWriting) return;
