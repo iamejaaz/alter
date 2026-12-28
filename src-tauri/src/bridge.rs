@@ -963,8 +963,8 @@ fn spawn_agent_run(
         if is_plugin {
             cmd.args(["--restricted", "--disable-slash-commands", "--strict-mcp-config", "--tools", "Read,Grep,Glob,Bash"]);
             crate::plugin_page::hide(&mut cmd);
-            cmd.env("GH_HOST", "github.com").env_remove("GH_REPO");
         }
+        cmd.env("GH_HOST", "github.com").env_remove("GH_REPO");
         cmd.arg("--allowedTools").arg(if is_plugin { plugin_allowed_tools() } else { agent_allowed_tools(unattended) });
         cmd.arg("--disallowedTools").arg(if is_plugin { format!("{} Bash(git:*)", agent_disallowed_tools()) } else { agent_disallowed_tools() });
         match git_guard_settings(if is_plugin { "plugin" } else { "" }) {
@@ -1564,7 +1564,10 @@ mod bridge_file_tests {
         }
         assert!(plugin_allowed_tools().contains("Bash(gh pr diff:*)"));
         assert!(rules.contains("prefix_rule(pattern=[\"git\", \"push\"], decision=\"forbidden\")"));
-        assert_eq!(codex_mode(None, None).0, "agent");
+        let (name, rules, _) = codex_mode(None, None);
+        assert_eq!(name, "agent");
+        #[cfg(unix)]
+        assert!(!rules.contains("pattern=[\"gh\"") && rules.contains("\"--github-read\", \"pr\", \"view\"], decision=\"allow\""), "{rules}");
     }
 
     #[test]
@@ -2711,14 +2714,22 @@ fn starlark_str(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+fn own_path() -> Option<String> {
+    std::env::current_exe().ok()?.to_str().map(str::to_string)
+}
+
 fn codex_rules(allow: &str, deny: &str, sandboxed_git: bool) -> String {
     let line = |p: &[String], decision: &str| {
         format!("prefix_rule(pattern=[{}], decision=\"{decision}\")\n", p.iter().map(|t| starlark_str(t)).collect::<Vec<_>>().join(", "))
     };
     let mut out = String::new();
-    for p in rule_patterns(allow) {
+    for mut p in rule_patterns(allow) {
         if sandboxed_git && p[0] == "git" {
             continue;
+        }
+        if cfg!(unix) && sandboxed_git && p[0] == "gh" {
+            let Some(exe) = own_path() else { continue };
+            p.splice(..1, [exe, crate::git_guard::GH_FLAG.to_string()]);
         }
         out.push_str(&line(&p, "allow"));
     }
@@ -2954,6 +2965,16 @@ fn spawn_codex_run(
     } else {
         ""
     };
+    let only_reads = matches!(mode_name, "agent" | "auto");
+    let note = match own_path().filter(|_| cfg!(unix) && only_reads) {
+        Some(exe) => {
+            let bare = exe.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b));
+            let exe = if bare { exe } else { format!("'{}'", exe.replace('\'', "'\\''")) };
+            let gh = format!("{exe} {}", crate::git_guard::GH_FLAG);
+            format!("{note}\n\nIn this run use `{gh}` in place of `gh`, with the same arguments. It reads repositories on github.com. Example: `{gh} pr view 7 -R owner/repo`.")
+        }
+        None => note.to_string(),
+    };
     let full = if system.is_empty() { format!("{prompt}{note}") } else { format!("{system}\n\n{prompt}{note}") };
     let repro = repro_benches().into_iter().map(|(_, d)| d).find(|d| std::path::Path::new(d).is_dir());
     let dir = if mode_name == "verify" { repro.unwrap_or_else(agent_workdir) } else { agent_workdir() };
@@ -2981,6 +3002,9 @@ fn spawn_codex_run(
     }
     cmd.arg("-");
     cmd.env("CODEX_HOME", &home);
+    if only_reads {
+        cmd.env("GH_HOST", "github.com").env_remove("GH_REPO");
+    }
     if mode_name == "plugin" {
         crate::plugin_page::hide(&mut cmd);
     }

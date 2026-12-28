@@ -1,6 +1,7 @@
 use std::io::Read;
 
 pub const FLAG: &str = "--read-only-git-guard";
+pub const GH_FLAG: &str = "--github-read";
 
 const READS: &[&str] = &[
     "show", "log", "diff", "blame", "grep", "ls-files", "ls-tree", "cat-file", "rev-parse", "rev-list", "status",
@@ -25,7 +26,7 @@ const WRAPPERS: &[&str] = &[
     "setsid", "ionice", "caffeinate", "coproc", "!", "if", "then", "elif", "else", "while", "until", "do",
 ];
 
-fn segments(command: &str) -> Result<Vec<Vec<String>>, String> {
+fn segments(command: &str, files: bool) -> Result<Vec<Vec<String>>, String> {
     let mut all = Vec::new();
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
@@ -73,6 +74,22 @@ fn segments(command: &str) -> Result<Vec<Vec<String>>, String> {
             '>' => {
                 let rest: String = chars.clone().take(9).collect();
                 let quiet = word == "2" && open && (rest.starts_with("/dev/null") || rest.starts_with("&1"));
+                if !quiet && files {
+                    if open && word.bytes().all(|b| b.is_ascii_digit()) {
+                        word.clear();
+                        open = false;
+                    }
+                    flush(&mut word, &mut open, &mut words);
+                    let ends = rest[1..].chars().nth(1).is_none_or(|c| matches!(c, ' ' | '\t' | '\n' | ';' | '|' | '&'));
+                    if ends && (rest.starts_with("&1") || rest.starts_with("&2")) {
+                        chars.nth(1);
+                        continue;
+                    }
+                    chars.next_if_eq(&'>');
+                    if !words.is_empty() && !matches!(chars.peek(), Some('|' | '&' | '>')) {
+                        continue;
+                    }
+                }
                 if !quiet {
                     return Err("a redirect to a file".into());
                 }
@@ -85,11 +102,13 @@ fn segments(command: &str) -> Result<Vec<Vec<String>>, String> {
                     return Err("a redirect to a file".into());
                 }
             }
+            '&' if chars.peek() == Some(&'>') => return Err("a redirect to a file".into()),
             ';' | '|' | '&' | '\n' => {
                 flush(&mut word, &mut open, &mut words);
                 all.push(std::mem::take(&mut words));
             }
             ' ' | '\t' => flush(&mut word, &mut open, &mut words),
+            '*' | '?' | '[' if words.first().is_some_and(|w| is_gh(w)) => return Err("an unquoted wildcard".into()),
             c => {
                 open = true;
                 word.push(c);
@@ -103,6 +122,10 @@ fn segments(command: &str) -> Result<Vec<Vec<String>>, String> {
 
 fn is_git(word: &str) -> bool {
     word == "git" || word.ends_with("/git")
+}
+
+fn is_gh(word: &str) -> bool {
+    word == "gh" || word.ends_with("/gh")
 }
 
 fn plain(part: &str) -> bool {
@@ -205,19 +228,25 @@ fn push_ok(rest: &[String], target: &str) -> Result<(), String> {
 }
 
 fn github_only(args: &[String]) -> Result<(), String> {
+    let search = args.first().is_some_and(|sub| sub == "search");
+    let text = search || args.get(1).is_some_and(|sub| sub == "list");
+    let on_github = |name: &str| {
+        let name = name.strip_prefix("https://").unwrap_or(name);
+        name.strip_prefix("github.com/").unwrap_or(name).split_once('/').is_some_and(|(owner, repo)| plain(owner) && plain(repo))
+    };
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let repo = match arg.strip_prefix("--") {
             Some(long) => long.strip_prefix("repo").filter(|rest| rest.is_empty() || rest.starts_with('=')),
-            None => arg.strip_prefix('-').and_then(|short| short.split_once('R')).map(|(_, rest)| rest),
+            None => arg.strip_prefix('-').and_then(|short| short.split_once('R')).filter(|(flags, _)| flags.bytes().all(|b| b.is_ascii_alphabetic())).map(|(_, rest)| rest),
         };
         let github = match repo {
             Some(rest) => {
                 let name = if rest.is_empty() { args.next().map_or("", String::as_str) } else { rest.trim_start_matches('=') };
-                let name = name.strip_prefix("https://").unwrap_or(name);
-                name.strip_prefix("github.com/").unwrap_or(name).split_once('/').is_some_and(|(owner, repo)| plain(owner) && plain(repo))
+                if search { name.split(',').all(on_github) } else { on_github(name) }
             }
-            None => arg.matches("://").count() == usize::from(arg.starts_with("https://github.com/")),
+            None if text => true,
+            None => arg.starts_with("https://github.com/") || !arg.split_once("://").is_some_and(|(scheme, _)| scheme.bytes().all(|b| b.is_ascii_alphabetic())),
         };
         if !github {
             return Err("gh for a place other than a repository on github.com".into());
@@ -228,12 +257,27 @@ fn github_only(args: &[String]) -> Result<(), String> {
 
 fn check_plugin(command: &str) -> Result<(), String> {
     let program = |word: &String| word.rsplit('/').next().unwrap_or_default().to_ascii_lowercase();
-    for words in segments(command)? {
+    for words in segments(command, false)? {
         let first = program(&words[0]);
         if first == "gh" {
             github_only(&words[1..])?;
         } else if WRAPPERS.contains(&first.as_str()) || words[0].contains('=') || words.iter().any(|w| w.starts_with("GH_") || matches!(program(w).as_str(), "git" | "gh")) {
             return Err(if first == "git" { "git".into() } else { "a command that starts or changes another one".into() });
+        }
+    }
+    Ok(())
+}
+
+fn check_gh(command: &str, files: bool) -> Result<(), String> {
+    for words in segments(command, files)? {
+        if is_gh(&words[0]) {
+            github_only(&words[1..])?;
+            continue;
+        }
+        let first = words[0].rsplit('/').next().unwrap_or_default();
+        let starts_gh = (WRAPPERS.contains(&first) || words[0].contains('=')) && words.iter().any(|w| is_gh(w));
+        if starts_gh || words.iter().any(|w| w.starts_with("GH_")) {
+            return Err("gh started or changed by another command".into());
         }
     }
     Ok(())
@@ -247,10 +291,16 @@ pub fn check_as(command: &str, mode: &str) -> Result<(), String> {
     if mode == "plugin" {
         return check_plugin(command);
     }
-    if !command.split(|c: char| !(c.is_alphanumeric() || c == '/' || c == '_' || c == '-' || c == '.')).any(is_git) {
+    let bare = command.replace("\\\n", "").replace(['\'', '"', '\\'], "");
+    let names = |is: fn(&str) -> bool| bare.split(|c: char| !(c.is_alphanumeric() || matches!(c, '/' | '_' | '-' | '.'))).any(is);
+    let git = names(is_git);
+    if mode.is_empty() && names(is_gh) {
+        check_gh(command, !git)?;
+    }
+    if !git {
         return Ok(());
     }
-    for words in segments(command)? {
+    for words in segments(command, false)? {
         let first = words.iter().position(|w| !(w.contains('=') && !w.starts_with('-') && !w.starts_with('/')));
         let Some(first) = first else { continue };
         if !is_git(&words[first]) {
@@ -268,6 +318,19 @@ pub fn check_as(command: &str, mode: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub fn run_gh() {
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    if let Err(what) = github_only(&args) {
+        eprintln!("This run does not allow {what}. Use -R owner/repo.");
+        std::process::exit(1);
+    }
+    let status = std::process::Command::new("gh").args(&args).env("GH_HOST", "github.com").env_remove("GH_REPO").status();
+    if let Err(e) = &status {
+        eprintln!("gh did not start: {e}");
+    }
+    std::process::exit(status.ok().and_then(|s| s.code()).unwrap_or(1));
+}
+
 pub fn run() {
     let mut input = String::new();
     let _ = std::io::stdin().read_to_string(&mut input);
@@ -281,7 +344,7 @@ pub fn run() {
     };
     if let Err(what) = verdict {
         let reason = match mode.as_str() {
-            "" => format!("This run is read only. It does not allow {what}. Use plain git read commands such as git -C <folder> show, log, diff, blame or grep."),
+            "" => format!("This run is read only. It does not allow {what}. Use plain git read commands such as git -C <folder> show, log, diff, blame or grep, and gh with -R owner/repo for a repository on github.com."),
             "plugin" => format!("This run only reads. It does not allow {what}. Read GitHub with gh pr view, gh pr diff or gh issue view and -R owner/repo, and files with Read, Grep and Glob."),
             m if m.starts_with("push") => {
                 let (repo, branch) = m.strip_prefix("push=").and_then(|to| to.split_once(':')).filter(|(_, branch)| !branch.is_empty()).unwrap_or(("<owner>/<repo>", "<branch>"));
@@ -380,6 +443,53 @@ mod tests {
             "g\\it -C notes/history show",
         ] {
             assert!(check_as(bad, "plugin").is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_review_reads_github_com_and_no_other_host() {
+        for ok in [
+            "gh pr diff 7 -R o/r > /tmp/pr.diff 2>&1; wc -l /tmp/pr.diff",
+            "gh pr view 7 --repo o/r --json body --jq '.body' | head -40",
+            "gh search issues --repo o/r 'error at https://example.com/app/item' --limit 5",
+            "gh issue view https://github.com/o/r/issues/5 --comments 2>/dev/null >> notes.txt",
+            "git -C apps/frappe log -3 && gh pr checks 7 -R o/r",
+            "grep -rn 'gh pr view' docs/*",
+            "gh search prs 'print blank' --repo o/r,o/x --state open",
+            "gh pr list -R o/r --search 'https://example.com/tickets/1 -label:Regression' --state all",
+            "gh pr list -R o/r --search '-label:Regression print'",
+            "gh pr view 7 -R o/r --json body --jq '.body | test(\"https://\")'",
+            "gh pr view 7 -R o/r 2>/dev/null || echo none 1>&2",
+        ] {
+            assert_eq!(check(ok), Ok(()), "{ok}");
+        }
+        for bad in [
+            "gh issue view 1 -R example.com/o/r",
+            "gh pr view https://example.com/o/r/pull/1",
+            "gh search issues x -R example.com/o/r",
+            "gh search prs x --repo o/r,example.com/o/r",
+            "gh pr list --label -S -R example.com/o/r",
+            "gh pr list --label -- -R example.com/o/r",
+            "g\"h\" pr view 1 -R example.com/o/r",
+            "g\\h pr view 1 -R example.com/o/r",
+            "'g'h pr view https://example.com/o/r/pull/1",
+            "gh pr view 1 ?Rexample.com/o/r",
+            "gh pr view 1 */*/r",
+            "gh pr view >&2 -R example.com/o/r 1",
+            "g\"i\"t push origin HEAD",
+            "gh pr view 1 > out.txt -R example.com/o/r",
+            "gh pr view 1 &> out.txt -R example.com/o/r",
+            "gh pr view 1 >& out.txt -R example.com/o/r",
+            "gh pr view 1 >| out.txt -R example.com/o/r",
+            "> out.txt gh pr view 1 -R example.com/o/r",
+            "1> out.txt gh pr view 1 -R example.com/o/r",
+            "GH_HOST=example.com gh pr view 1 -R o/r",
+            "export GH_HOST=example.com; gh pr view 1 -R o/r",
+            "timeout 9 gh pr view 1 -R example.com/o/r",
+            "gh pr view 1 -R $HOST/o/r",
+            "git log -1; gh pr view 1 -R example.com/o/r",
+        ] {
+            assert!(check(bad).is_err(), "{bad}");
         }
     }
 

@@ -27,11 +27,12 @@ Also needed on PATH: `claude` or `codex` signed in, `gh` signed in, `fr`.
 | Fix this PR, Prepare fix, Fix with Alter | PR panel, ticket panel, issue panel | pr | See `budgets` | Edit, Write, `git` (branch, commit), `bench`, `pre-commit`, `gh issue view`, `gh pr view`, WebFetch for the same sites | `git push`, `git remote`, `git reset --hard`, `git clean`, rebase, merge, `gh pr create`, `gh pr merge` |
 | Push to PR, Push & open PR | PR panel, ticket panel, issue panel, after confirmation | pr-push | See `budgets` | `git status/diff/log/show/branch/push/switch`, `gh pr create/view/list`, `gh repo view`. The push must go to the PR's own branch for Push to PR. On Claude Code, Push & open PR may push one branch, to a repository of your own account | everything else. On Claude Code that includes force, delete, `--all` and `--mirror` pushes and pushes to another host |
 
-Four guards sit under the allowlists:
+Five guards sit under the allowlists:
 
 - **Push guard.** Every run except the push step gets git config that sends pushes to `blocked://alter-no-push/`, so fetches work and pushes do not. It is a second layer and does not cover a remote with its own `pushurl` or a `pushInsteadOf` rule in your git config. Claude Code verify and fix runs also check each git command before it runs: `push`, `config`, `remote` changes, `-c` options and git aliases are refused, also as `git -C <app> push`. Git started through `timeout`, `nohup`, `xargs` or a similar command is refused too.
 - **Reproduction only on your click.** `repro.sh` runs a Python script in a bench console. That script has the same access to this computer as you do, it is not confined to the bench. So only runs you start yourself may call it, and only for the benches `develop`, `version-16` and `version-15`.
 - **Private files.** On Claude Code, review, support, verify, fix and plugin panel runs may not open key and sign in files such as `~/.ssh`, `~/.aws`, `site_config.json`, `.env` and the app data folder, apart from the skills you added in Alter, with Read.
+- **GitHub.** Review, issue and ticket runs read GitHub with `gh`, and only repositories on github.com. On Codex on macOS and Linux they use Alter's own `--github-read` command, which runs `gh` with the same limit. Codex on Windows runs `gh` itself, with github.com as its default host. `repro.sh` and the verify, fix and push runs are not covered.
 - **Turn budget.** A run that uses up its budget is told to stop calling tools and write its answer from what it has. In the result this shows as parts marked unverified.
 
 ## The ticket flow
