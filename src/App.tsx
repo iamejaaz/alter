@@ -1676,10 +1676,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   // instead of using the raw first 40 characters.
   const suggestNext = async (cid: string) => {
     const conv = convsRef.current.find((c) => c.id === cid);
-    if (!conv || conv.peer || conv.routineId) return;
+    if (!conv || conv.peer || conv.routineId || conv.side) return;
     const visible = conv.messages.filter((m) => !m.hidden && (m.role === "user" || m.role === "assistant") && m.content);
     const last = visible[visible.length - 1];
-    if (!last || last.role !== "assistant" || last.failed) return;
+    if (!last || last.role !== "assistant" || last.failed || last.stopped) return;
     const lastUser = [...visible].reverse().find((m) => m.role === "user");
     const all = settings.connections ?? [];
     const conn = all.find((c) => c.id === (conv.connectionId ?? settings.activeConnectionId));
