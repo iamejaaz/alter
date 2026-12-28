@@ -78,7 +78,7 @@ function FileChanges({ cwd, file, source, from, folded, onFold, hideSpace, split
   useEffect(() => {
     const above = root.current!.getBoundingClientRect().top < scroller.current!.getBoundingClientRect().top;
     const now = box.current?.offsetHeight ?? 0;
-    if (above && height.current && !folded) scroller.current!.scrollTop += now - height.current;
+    if (above && height.current && !folded && !CSS.supports("overflow-anchor", "auto")) scroller.current!.scrollTop += now - height.current;
     height.current = now;
   }, [lines, folded]);
   const line = rows.find(row => row.kind === "add")?.after ?? rows.find(row => row.after)?.after;
