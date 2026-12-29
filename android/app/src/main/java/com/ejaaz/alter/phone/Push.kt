@@ -36,12 +36,12 @@ class Push : BroadcastReceiver() {
         fun clear(c: Context) = manager(c).cancel(ID)
         fun unfinished(c: Context) = allowed(c) && Store.pushUrl.isNotEmpty() && Store.pushUrl != Store.pushSent
 
-        fun channel(c: Context) = manager(c).createNotificationChannel(NotificationChannel(CHANNEL, "Alter needs you", NotificationManager.IMPORTANCE_HIGH))
+        fun channel(c: Context) = manager(c).createNotificationChannel(NotificationChannel(CHANNEL, "Answers and questions", NotificationManager.IMPORTANCE_HIGH))
 
         private fun notice(c: Context) {
             channel(c)
             val open = PendingIntent.getActivity(c, 0, Intent(c, Main::class.java).setAction(OPEN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            manager(c).notify(ID, Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.notice).setColor(0xff6366f1.toInt()).setContentTitle("Alter needs you").setContentText("Tap to open your chats.")
+            manager(c).notify(ID, Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.notice).setColor(0xff6366f1.toInt()).setContentTitle("Alter has news").setContentText("Tap to open your chats.")
                 .setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(Notification.CATEGORY_MESSAGE).build())
         }
 
