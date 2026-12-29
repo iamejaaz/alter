@@ -680,7 +680,7 @@ pub fn mcp(app: Option<&tauri::AppHandle>, chat: &str, body: &str) -> (u16, Stri
         "tools/list" => serde_json::json!({ "tools": tools(chat) }),
         "tools/call" => {
             let name = req["params"]["name"].as_str().unwrap_or("").to_string();
-            tool_result(run_tool(app, chat, &name, req["params"]["arguments"].clone()))
+            tool_result(if panel_chat::ready() { run_tool(app, chat, &name, req["params"]["arguments"].clone()) } else { Err("Alter is starting. Try again.".into()) })
         }
         _ => return (200, serde_json::json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "Method not found" } }).to_string()),
     };

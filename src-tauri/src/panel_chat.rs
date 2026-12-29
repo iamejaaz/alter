@@ -599,6 +599,10 @@ pub fn watch(body: &str) -> (u16, String) {
     answer(relay().watch(&serde_json::from_str(body).unwrap_or_default(), POLL))
 }
 
+pub fn ready() -> bool {
+    relay().lock().ready
+}
+
 pub fn is_panel(chat: &str) -> bool {
     let state = relay().lock();
     state.known.contains(chat) || state.deleted.contains(chat)
