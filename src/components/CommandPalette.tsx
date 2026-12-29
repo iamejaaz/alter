@@ -14,6 +14,8 @@ export interface Command {
   dot?: boolean;
   icon?: ReactNode;
   extra?: boolean;
+  typedOnly?: boolean;
+  at?: number;
   run: () => void;
 }
 
@@ -65,7 +67,7 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
   }, [chatsOnly, q]);
   const filtered = useMemo(() => {
     const shown = tab === "all" ? commands : commands.filter((c) => c.kind === tab);
-    if (!q) return tab === "all" ? shown.filter((c) => !c.extra) : shown;
+    if (!q) return shown.filter((c) => !c.typedOnly && (tab !== "all" || !c.extra));
     const hits = shown.filter((c) => hasWords([c.label, c.detail, c.hint].filter(Boolean).join(" "), q));
     const best = hits.find((c) => c.label.trim().toLowerCase() === q);
     const found = [...(best ? [{ ...best, section: "Best match" }] : []), ...hits.filter((c) => c !== best), ...(inside.q === q && (tab === "all" || tab === "chat") ? inside.hits.filter((c) => !hasWords(c.label, q)) : [])];
@@ -199,7 +201,7 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
                         {c.dot && <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-[var(--txt)]" />}
                       </span>
                     )}
-                    <span className="min-w-0 flex-1 truncate">{c.label}{c.detail && <span className={i === idx ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]"}> · {c.detail}</span>}</span>
+                    <span className="min-w-0 flex-1 truncate">{c.label}{(c.at || c.detail) && <span className={i === idx ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]"}> · {[c.at && new Date(c.at).toLocaleString([], { dateStyle: "short", timeStyle: "short" }), c.detail].filter(Boolean).join(" · ")}</span>}</span>
                     {c.hint && <span className={`${c.section === "Messages" ? "max-w-[65%]" : "max-w-[45%]"} shrink-0 truncate text-[0.8125rem] ${i === idx ? "text-[var(--selected-dim)]" : "text-[var(--txt-faint)]"}`}>{c.hint}</span>}
                   </button>
                 </div>

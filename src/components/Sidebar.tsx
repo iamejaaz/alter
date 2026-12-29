@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Conversation, IS_MAC, Project, Routine, routineLabels } from "../lib/store";
 import { projectLabel, sidebarProject } from "../lib/chatProject";
+import { routineOf as findRoutine } from "../lib/routineState";
 import { confirmDialog } from "../lib/confirm";
 import type { ToolAsk } from "../lib/api";
 import { useSideWidth } from "../lib/useSideWidth";
@@ -186,8 +187,7 @@ export default function Sidebar({
   // A routine's runs belong under the routine, not loose in Recent — one row per
   // routine instead of one per run. Chats made before `routineId` existed are
   // matched by the "⏱ <name>" title they were given.
-  const routineOf = (c: Conversation) =>
-    routines.find((r) => (c.routineId ? r.id === c.routineId : c.title === `⏱ ${r.name}`)) ?? null;
+  const routineOf = (c: Conversation) => findRoutine(c, routines);
   const runsByRoutine = new Map<string, Conversation[]>();
   const snoozed: Conversation[] = [];
   const archived: Conversation[] = [];

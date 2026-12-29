@@ -1,4 +1,7 @@
-import type { Settings, Routine } from "./store";
+import type { Conversation, Settings, Routine } from "./store";
+
+export const routineOf = (c: Conversation, routines: Routine[]) =>
+  routines.find((r) => (c.routineId ? r.id === c.routineId : c.title === `⏱ ${r.name}`)) ?? null;
 
 export function routineState(settings: Settings, routines: Routine[]) {
   return {

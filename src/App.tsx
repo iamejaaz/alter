@@ -29,7 +29,7 @@ import { shortcutHint, shortcutOf, useShortcuts, type ShortcutId } from "./lib/s
 import { dropStashed, putAside, stashed, stashedFiles, stashLabel } from "./lib/stash";
 import { jumpToPrompt } from "./lib/promptJump";
 import { finishedChats, lastUsed } from "./lib/tidyChats";
-import { routineState } from "./lib/routineState";
+import { routineOf, routineState } from "./lib/routineState";
 import { agentName, outdatedAgent, updateAgent } from "./lib/agentUpdate";
 import { notify, onNotificationClick } from "./lib/notify";
 import { checkPlace, placeLabel, placeOf, routineChat, scheduleReader, type Place } from "./lib/routinePlace";
@@ -5245,6 +5245,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return true;
   };
   const placeName = (c: Conversation) => projects.find((p) => p.id === c.projectId)?.name ?? (c.folder ? baseName(c.folder) : undefined);
+  const newestRuns = new Map<string, Conversation>();
+  const askingRoutines = new Set<string>();
+  let recents = 0;
+  if (showPalette && quickSwitch) for (const c of conversations) {
+    const id = c.id !== activeId && routineOf(c, routines)?.id;
+    if (!id) continue;
+    if (asks[c.id]?.length) askingRoutines.add(id);
+    else if (c.unread && (newestRuns.get(id)?.createdAt ?? 0) < c.createdAt) newestRuns.set(id, c);
+  }
   const paletteCommands: Command[] = !showPalette ? [] : pickAside ? stashed().map(s => ({
     id: s.id, label: stashLabel(s), section: "Newest first",
     hint: [s.attachments.length && `${s.attachments.length} ${s.attachments.length === 1 ? "file" : "files"}`, s.from, new Date(s.at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })].filter(Boolean).join(" · "),
@@ -5254,12 +5263,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const recent = recentChats.current.indexOf(c.id);
       const current = c.id === activeId;
       const waits = !!asks[c.id]?.length;
+      const run = routineOf(c, routines);
       const section = current ? "Current chat" : c.archived ? "Archived" : c.snoozedUntil ? "Snoozed" : waits || c.unread ? "Needs attention" : jobs[c.id] ? "Running" : c.pinned ? "Pinned" : "Recents";
       const pr = c.prs?.filter((key) => !c.prsHidden?.includes(key)).slice(-1)[0]?.match(/\d+$/)?.[0];
       return {
         id: c.id,
         label: c.title,
         detail: placeName(c),
+        at: run ? c.createdAt : undefined,
+        typedOnly: !!run && !current && !waits && (askingRoutines.has(run.id) || newestRuns.get(run.id) !== c),
         hint: current ? "Current" : waits ? "Needs input" : jobs[c.id]?.step ?? (pr ? `PR #${pr}` : undefined),
         kind: "chat",
         dot: !current && (waits || c.unread),
@@ -5270,7 +5282,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         run: () => openChat(c.id),
       };
     }).sort((x, y) => x.rank - y.rank || (x.recent === y.recent ? y.used - x.used : x.recent - y.recent))
-      .map((c, i, all) => ({ ...c, extra: c.section === "Recents" && all[i - 8]?.section === "Recents" || ["Snoozed", "Archived", "Current chat"].includes(c.section) })),
+      .map((c) => ({ ...c, extra: c.section === "Recents" && !c.typedOnly && ++recents > 8 || ["Snoozed", "Archived", "Current chat"].includes(c.section) })),
     ...projects.map((p): Command => ({
       id: `proj-${p.id}`, label: projectLabel(p, projects), detail: p.folder ? baseName(p.folder) : undefined, kind: "project", section: "Projects", extra: true, run: () => selectProject(p.id),
     })),
@@ -6894,7 +6906,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           chats={conversations}
           findInside={(c, q) => {
             const hint = hasWords(c.title, q) ? "" : messageSnippet(c, q);
-            return hint ? { id: `inside-${c.id}`, label: c.title, detail: [placeName(c), c.archived && "Archived"].filter(Boolean).join(" · "), hint, kind: "chat", section: "Messages", run: () => {
+            return hint ? { id: `inside-${c.id}`, label: c.title, at: routineOf(c, routines) ? c.createdAt : undefined, detail: [placeName(c), c.archived && "Archived"].filter(Boolean).join(" · "), hint, kind: "chat", section: "Messages", run: () => {
               findSeed.current = findTerm(c, q);
               openChat(c.id);
               setFinding(true);
