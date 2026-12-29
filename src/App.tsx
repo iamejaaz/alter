@@ -6665,7 +6665,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </>}
                 </ChatPopover>
                 {active?.side && chatMode !== "chat" ? <span className="px-2 text-[var(--txt-dim)]" title="A side question can only read. Fork it to continue with your usual mode.">Read only</span>
-                : <SelectField variant="composer" className="max-w-[220px] shrink-0"
+                : <SelectField variant="composer" className="composer-mode max-w-[220px] shrink-0"
                   value={chatMode}
                   onChange={(v) => applyMode(v as NonNullable<Settings["mode"]>)}
                   options={[
@@ -6727,7 +6727,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </button>
                 ) : null}
                 {available.length > 0 && !checkingAccount && <ChatPopover label="Model and reasoning" text={[composerModel, effortName && `${effortName} reasoning`, contextShown && `${contextNow!.pct}% of context used`].filter(Boolean).join(", ")} position="right" trigger={<>
-                  <span title={composerModel} style={{ minWidth: `min(3.5rem, ${composerModel.length / 2}em)` }} className="max-w-[190px] truncate font-medium">{composerModel}</span><span className="composer-extra flex shrink-0 items-center gap-1.5 empty:hidden">{effortName && <span className="text-[var(--txt-faint)]">{effortName}</span>}{speed && <span className="text-[var(--txt-faint)]">{speedName}</span>}
+                  <span title={composerModel} className="max-w-[190px] truncate font-medium">{composerModel}</span><span className="composer-extra flex shrink-0 items-center gap-1.5 empty:hidden">{effortName && <span className="text-[var(--txt-faint)]">{effortName}</span>}{speed && <span className="text-[var(--txt-faint)]">{speedName}</span>}
                   {contextShown && <ContextPercent use={contextNow!} />}</span>
                   <Chevron />
                 </>}>

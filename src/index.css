@@ -652,6 +652,10 @@ textarea.composer-text {
   .composer-extra {
     display: none;
   }
+  .composer-mode {
+    flex-shrink: 1;
+    min-width: 2.25rem;
+  }
 }
 
 @container not (max-width: 440px) {
@@ -667,6 +671,12 @@ textarea.composer-text {
   }
   button:has(> .chevron):not([role="group"] *) {
     padding-right: 0.5rem;
+  }
+  .composer-folder {
+    min-width: 2rem;
+  }
+  .composer-model {
+    min-width: 2.75rem;
   }
 }
 
