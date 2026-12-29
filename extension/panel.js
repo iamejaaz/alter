@@ -84,7 +84,7 @@ function connect() {
       render();
     } else if (m.type === "unsent") {
       if (m.chat === S.chat) S.stopped = true;
-      putBack(joined(...m.text));
+      takeUnsent(m.chat, m.text);
     } else if (m.type === "start") starts = starts.then(() => startPlugin(m)).catch(() => {});
   });
   tell(true);
@@ -111,6 +111,11 @@ function putBack(text) {
   box.value = joined(text, box.value);
   void save();
   render();
+}
+
+function takeUnsent(chat, texts) {
+  if (texts.length) delete talk.sent[chat];
+  putBack(joined(...texts));
 }
 
 function flash(text, label, act) {
@@ -146,7 +151,7 @@ async function stop() {
   const r = await talk.act({ do: "stop", chat });
   if (!r.ok) return flash(r.error);
   if (S.chat === chat) Object.assign(S, { stopped: true, started: false });
-  putBack(joined(...(r.body.unsent || [])));
+  takeUnsent(chat, r.body.unsent || []);
 }
 
 const choice = () => {
