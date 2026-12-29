@@ -123,6 +123,7 @@ export interface Conversation {
   parentId?: string;
   importedFrom?: string;
   plan?: PlanItem[];
+  asked?: { id: string; title?: string; options?: string[]; done?: boolean }[];
   codexPlan?: { thread?: string; items: PlanItem[] };
   lastAt?: number;
   handoffDone?: boolean;

@@ -3,6 +3,7 @@ import { isShortcut, shortcutHint } from "../lib/shortcuts";
 import { ToolAsk } from "../lib/api";
 import { askTitle, describe, fileChanges, str } from "../lib/askText";
 import { deletesFiles, forcePushes } from "../lib/tools";
+import { IconClose } from "./Icons";
 import Markdown from "./Markdown";
 
 type Answer = Record<string, unknown>;
@@ -414,6 +415,20 @@ export default function AskCard({ ask, first, nextTitle, onAnswer, onLeave }: {
         </label>
       )}
       {ask.questions?.length ? <Questions ask={ask} onAnswer={send} /> : <Permission ask={ask} first={first} onAnswer={send} />}
+    </div>
+  );
+}
+
+export function OpenQuestion({ title, options, onAnswer, onClose }: { title: string; options: string[]; onAnswer: (option: string) => void; onClose: () => void }) {
+  return (
+    <div role="group" aria-label="Question" className="mb-2 flex items-start gap-1.5 rounded-lg border border-[var(--bd)] bg-[var(--panel)] py-2.5 pl-3 pr-1.5">
+      <div className="max-h-40 min-w-0 flex-1 overflow-y-auto overscroll-contain break-words">
+        <p className="text-sm text-[var(--txt)]">{title}</p>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {options.map(option => <button key={option} type="button" className={`${plain} max-w-full text-left`} onClick={() => onAnswer(option)}>{option}</button>)}
+        </div>
+      </div>
+      <button type="button" onClick={onClose} className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]" title="Dismiss"><IconClose /></button>
     </div>
   );
 }

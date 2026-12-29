@@ -1054,7 +1054,8 @@ export async function codexChat(
   goal?: GoalCommand,
   onGoal?: (goal: Goal | undefined) => void,
   unattended = false,
-  onModelSwitch?: (from: string, to: string) => void
+  onModelSwitch?: (from: string, to: string) => void,
+  onMessage?: (id: string, questions: { title?: string; options?: string[] }[]) => void
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number; at?: string; pictures: string[] }> {
   let at: string | undefined;
   let streamed = "";
@@ -1339,6 +1340,7 @@ export async function codexChat(
           if (id) items.set(id, item);
           if (item.type === "agentMessage") {
             if (ev.method === "item/completed" && typeof item.text === "string") say(id, item.text, false);
+            if (ev.method === "item/completed" && item.delivery === "async") onMessage?.(id, Array.isArray(item.questions) ? item.questions : []);
             return;
           }
           if (ev.method === "item/completed" && item.type === "fileChange" && item.status === "completed") {

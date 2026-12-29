@@ -37,7 +37,7 @@ import { continuation } from "./lib/continuation";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, lazy, Suspense } from "react";
 import Sidebar from "./components/Sidebar";
 import { PutBack, UndoSwitch, useCheckpoints, useGit, type PutBackPlan } from "./components/Checkpoints";
-import AskCard from "./components/AskCard";
+import AskCard, { OpenQuestion } from "./components/AskCard";
 import { useApps } from "./lib/apps";
 import type { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
 import { CopyIconButton, messageAction } from "./components/CopyButton";
@@ -2060,6 +2060,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   };
 
+  type Asked = NonNullable<Conversation["asked"]>[number];
+  const settleAsked = (chat: string, one?: Asked) =>
+    updateConversation(chat, c => c.asked?.some(a => !a.done) ? { ...c, asked: c.asked.map(a => !one || (a.id === one.id && a.title === one.title) ? { ...a, done: true } : a) } : c);
+  const answerAsked = (chat: string, asked: Asked, option: string) => {
+    settleAsked(chat, asked);
+    atBottomRef.current = true;
+    if (canFollowUp && liveRuns.current[chat] === liveRun && !interruptsRef.current[chat]) void followUp(chat, withQuote(asked.title, option), { text: option, quote: asked.title, at: Date.now() });
+    else void send({ text: option, quote: asked.title, targetConvId: chat });
+  };
+
   const [handoffCodex, setHandoffCodex] = useState<Record<string, { value: string; label: string }[]>>({});
   const checkingSchedule = useRef(new Set<string>());
   const send = async (opts?: {
@@ -2350,6 +2360,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
 
     const targetId = opts?.targetConvId ?? (opts?.forceNew ? null : activeId);
+    if (opts?.text === undefined && targetId) settleAsked(targetId);
     if (!opts?.reattach && targetId && (recovering.includes(targetId) || streamingIds.includes(targetId) || abortsRef.current[targetId])) {
       if (opts?.onPeerReply || woken) return;
       const later = opts?.text === undefined && (!!goalAsk || (opts?.later ?? settings.whileRunning === "queue"));
@@ -2481,6 +2492,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       },
       taskSnapshot: restore ? c.taskSnapshot : open.length ? { runId, tasks: open } : undefined,
       plan: opts?.hidden ? c.plan : undefined,
+      asked: restore ? c.asked : opts?.redo ? undefined : c.asked?.filter(a => a.options && !a.done),
       messages: restore ? c.messages : [...(opts?.historyOverride ?? (cut !== null ? c.messages.slice(0, cut) : c.messages)), userMsg, { role: "assistant", content: "" }],
     }));
 
@@ -2847,6 +2859,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         });
         setAsks((a) => ({ ...a, [convId!]: [] }));
         const withdrawn = new Set<string>();
+        const callUser = (body: string, ask?: ToolAsk) => {
+            const viewing = convId === activeIdRef.current && document.hasFocus();
+            if (viewing || shownInPanel(convId!, ask)) return;
+            updateConversation(convId!, (c) => ({ ...c, unread: true }));
+            const conv = convsRef.current.find((c) => c.id === convId);
+            if (!conv?.muted) void notify(conv?.title || "Alter", body, convId);
+        };
         const onAsk = async (asked: ToolAsk | null, cancelledId?: string) => {
             let ask = asked;
             lastProgress.current.set(convId!, Date.now());
@@ -2879,12 +2898,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             if (withdrawn.has(ask.id) || abortsRef.current[convId!] !== controller) return;
             const shown = ask;
             setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), shown] }));
-            const viewing = convId === activeIdRef.current && document.hasFocus();
-            if (viewing || shownInPanel(convId!, ask)) return;
-            updateConversation(convId!, (c) => ({ ...c, unread: true }));
-            const conv = convsRef.current.find((c) => c.id === convId);
-            if (!conv?.muted)
-              void notify(conv?.title || "Alter", ask.questions ? "Has a question for you." : "Needs your permission to continue.", convId);
+            callUser(ask.questions ? "Has a question for you." : "Needs your permission to continue.", ask);
         };
         const writeDelta = (partial: string) => {
             partial = restoredText(partial);
@@ -2940,7 +2954,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             progress,
             priorConv?.bridge?.room,
             recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles, speed, writeDetail, !!forked, rewind, goalAsk, recordGoal, alone,
-            (from, to) => setConvInfo(convId!, `Codex answered with ${to} instead of ${from}. Its safety check flagged a message.`)
+            (from, to) => setConvInfo(convId!, `Codex answered with ${to} instead of ${from}. Its safety check flagged a message.`),
+            (id, questions) => {
+              if (side || convsRef.current.find(c => c.id === convId)?.asked?.some(a => a.id === id)) return;
+              updateConversation(convId!, c => ({ ...c, asked: [...(c.asked ?? []), ...(questions.length ? questions.map(q => ({ id, title: q.title, options: q.options ?? [] })) : [{ id }])] }));
+              callUser(questions.length ? "Has a question for you." : "Has a message for you.");
+            }
           );
           const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex", pictures: r.pictures.length ? r.pictures : undefined, stopped: r.interrupted || halted() || undefined,
             sessionPoint: pointAt(r.threadId, r.at), localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
@@ -6075,6 +6094,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 />
               ))}
               </div>}
+            {active?.asked?.some(asked => !asked.done && asked.options?.length) && <div className="max-h-[40vh] overflow-y-auto overscroll-contain">{active.asked.map(asked => !asked.done && !!asked.options?.length && (
+              <OpenQuestion key={asked.id + asked.title} title={asked.title ?? ""} options={asked.options}
+                onAnswer={option => { answerAsked(active.id, asked, option); focusComposer(); }}
+                onClose={() => { settleAsked(active.id, asked); focusComposer(); }} />
+            ))}</div>}
             {!!active?.plan?.length && (streamingIds.includes(active.id) || active.plan.some((p) => p.status !== "done")) && (() => {
               const plan = active.plan;
               const done = plan.filter((p) => p.status === "done").length;

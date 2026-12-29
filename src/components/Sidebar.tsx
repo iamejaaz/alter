@@ -268,6 +268,11 @@ export default function Sidebar({
       return next;
     });
   const needsInput = (c: Conversation) => !!asks[c.id]?.length;
+  const waitsFor = (c: Conversation) => {
+    if (needsInput(c)) return asks[c.id][0].questions ? "Waiting for your answer" : "Waiting for approval";
+    const open = c.unread && c.id !== activeId ? c.asked?.filter(a => !a.done) : undefined;
+    return open?.length ? open.some(a => a.options) ? "Has a question for you" : "Has a message for you" : "";
+  };
   const selection = useChatSelection(sections.flatMap((s) => isFolded(s.key) ? [] : s.items.map((c) => c.id)), activeId, navRef);
   useEffect(() => { if (hidden) selection.clear(); }, [hidden]);
   const selected = conversations.filter((c) => selection.ids.includes(c.id));
@@ -353,7 +358,7 @@ export default function Sidebar({
   };
   const renderChat = (c: Conversation, nested: boolean) => {
     const dim = c.id === activeId ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]";
-    const twoLines = editingId !== c.id && (!!c.snoozedUntil || needsInput(c));
+    const twoLines = editingId !== c.id && (!!c.snoozedUntil || !!waitsFor(c));
     const bulk = selection.ids.length > 1 && selection.has(c.id);
     const onTitle = twoLines ? "self-start mt-[0.6875em] -translate-y-1/2" : "";
     return (
@@ -460,9 +465,9 @@ export default function Sidebar({
                 Until {new Date(c.snoozedUntil).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}
               </span>
             )}
-            {needsInput(c) && (
+            {waitsFor(c) && (
               <span className="block pb-1 text-xs font-medium leading-4 text-[var(--txt)]">
-                {asks[c.id][0].questions ? "Waiting for your answer" : "Waiting for approval"}
+                {waitsFor(c)}
               </span>
             )}
           </span>
