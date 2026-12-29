@@ -59,7 +59,7 @@ export function createPhone(now: () => PhoneApp) {
     const app = now();
     const at = (c: Conversation) => c.lastAt ?? c.createdAt;
     const all = app.chats.filter(onPhone).sort((a, b) => at(b) - at(a));
-    const chats = all.filter((c, i) => i < LISTED || app.asks[c.id]?.length);
+    const chats = all.filter((c, i) => i < LISTED || c.pinned || app.asks[c.id]?.length);
     await known(chats.map(c => c.id));
     return {
       chats: chats.map(c => ({

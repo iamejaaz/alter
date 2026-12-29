@@ -107,10 +107,13 @@ private class Rows(app: Main) : ListView(app) {
     }
 }
 
+private const val LISTED = 50
+
 class ChatsScreen(app: Main) : Screen(app) {
     private sealed class Entry {
         data class Section(val name: String) : Entry()
         data class Chat(val row: ChatRow, val time: String) : Entry()
+        data object Older : Entry()
     }
 
     private var entries: List<Entry> = emptyList()
@@ -124,13 +127,14 @@ class ChatsScreen(app: Main) : Screen(app) {
         override fun getCount() = entries.size
         override fun getItem(p: Int) = entries[p]
         override fun getItemId(p: Int) = p.toLong()
-        override fun getViewTypeCount() = 2
-        override fun getItemViewType(p: Int) = if (entries[p] is Entry.Section) 0 else 1
+        override fun getViewTypeCount() = 3
+        override fun getItemViewType(p: Int) = when (entries[p]) { is Entry.Section -> 0; is Entry.Chat -> 1; Entry.Older -> 2 }
         override fun isEnabled(p: Int) = entries[p] is Entry.Chat
         override fun areAllItemsEnabled() = false
         override fun getView(p: Int, old: View?, parent: ViewGroup): View = when (val e = entries[p]) {
             is Entry.Section -> (old as TextView? ?: app.label(look, 14f, look.dim, true).apply { pad(20, 20, 20, 6); heading() }).apply { text = e.name }
             is Entry.Chat -> (old as RowView? ?: RowView()).also { it.set(e) }
+            Entry.Older -> old ?: app.label(look, 14f, look.dim, content = "These are your $LISTED newest chats. To see an older one here, pin it in Alter on your Mac.").apply { gravity = Gravity.CENTER; pad(36, 24, 36, 16) }
         }
     }
 
@@ -225,6 +229,7 @@ class ChatsScreen(app: Main) : Screen(app) {
             part("Yesterday") { daysAgo(it.at) == 1 }
             part("Earlier") { true }
         }
+            if (rows.size >= LISTED) next += Entry.Older
         if (next != entries) {
             entries = next
             adapter.notifyDataSetChanged()

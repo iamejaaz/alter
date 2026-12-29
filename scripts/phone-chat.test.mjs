@@ -112,3 +112,9 @@ test("the phone gets twenty messages with their places and ids", () => {
   assert.deepEqual(olderOf(chat({ messages }), 5).map(m => m.i), [0, 1, 2, 3, 4]);
   assert.deepEqual(olderOf(chat({ messages }), 30).map(m => m.i)[0], 10);
 });
+
+test("a pinned chat stays in the list when it is older than the newest fifty", async () => {
+  const chats = Array.from({ length: 60 }, (_, i) => chat({ id: `n${i}`, lastAt: 1000 - i, pinned: i === 59 || undefined }));
+  const listed = (await app(chats).ask({ do: "list" })).ok.chats.map(c => c.chat);
+  assert.deepEqual([listed.length, listed.at(-1)], [51, "n59"]);
+});
