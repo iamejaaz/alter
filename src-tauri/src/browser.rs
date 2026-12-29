@@ -209,6 +209,17 @@ fn type_text(tab: &Tab, selector: &str, text: &str) -> Result<String, String> {
         .find_element(selector)
         .map_err(|_| format!("No element matches selector \"{}\".", selector))?;
     el.click().map_err(|e| e.to_string())?;
-    tab.type_str(text).map_err(|e| e.to_string())?;
-    Ok(format!("Typed into \"{}\".", selector))
+    let field = "const el = this.select || this.isContentEditable ? this : document.activeElement;";
+    el.call_js_fn(&format!("function() {{ {field} if (el.select) el.select(); else if (el.isContentEditable) getSelection().selectAllChildren(el); }}"), vec![], false).map_err(|e| e.to_string())?;
+    if text.is_empty() {
+        tab.press_key("Delete").map_err(|e| e.to_string())?;
+    } else {
+        tab.type_str(text).map_err(|e| e.to_string())?;
+    }
+    let holds = el.call_js_fn(&format!("function() {{ {field} return el.type === 'password' ? null : el.value ?? (el.isContentEditable ? el.innerText : null); }}"), vec![], false).ok()
+        .and_then(|held| held.value?.as_str().map(|value| value.chars().take(500).collect::<String>()));
+    Ok(match holds {
+        Some(value) => format!("Typed into \"{selector}\". It now holds: {value:?}"),
+        None => format!("Typed into \"{selector}\"."),
+    })
 }

@@ -164,12 +164,12 @@ export const TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "browser_type",
-      description: "Type text into an input in the open browser, identified by a CSS selector (e.g. input[name=q]).",
+      description: "Type text into an input in the open browser, identified by a CSS selector (e.g. input[name=q]). The text replaces what the input holds.",
       parameters: {
         type: "object",
         properties: {
           selector: { type: "string", description: "CSS selector for the input" },
-          text: { type: "string", description: "Text to type" },
+          text: { type: "string", description: "Text to type. Empty text clears the input" },
         },
         required: ["selector", "text"],
       },
