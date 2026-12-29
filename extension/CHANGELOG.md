@@ -1,27 +1,24 @@
-# Changelog — Alter browser extension
+# Changelog: Alter browser extension
 
 ## Unreleased
 
+- **One panel for everything**: click the Alter button or press Alt+Shift+A on any page, and type what you want. The same click closes it.
+- **You see which page goes with your message** and can leave it out. Alter reads the page when you press Send.
+- **It is a normal Alter chat**: go on in the desktop app, or pick an earlier chat from the clock button.
+- **Alter asks in the panel** before a command, a step on a page or a new site. A yes to a site in the panel ends with that answer.
+- **Close the panel at any time**: the answer goes on, and your draft and place are kept.
+- **Plugins can add buttons on the sites they name.** A button starts a chat in the panel.
+- **Gone**: the grammar pill and Fix grammar, Describe this page, the popup, the review and ticket panels, automatic reviews and their notifications, and a model for each action. Ask for the same things in the panel, or use a plugin.
+- **Refresh open tabs**: an old tab can show the old grammar pill until then.
+- **Chrome 140 or newer is needed.**
 - **Chats can do more in your browser**: click by point, hover, drag, set lists and dates, upload files, read frames, the console and requests, run several steps in one call, and run a script after you allow it.
 - **Two chats can use your browser at the same time**, each in its own tabs.
-- **A bar shows when Alter is using a tab**, with **Stop**.
+- **A sign shows when Alter is using a tab**, with **Stop**.
 - **Clicks and typing land where the chat meant**: a covered, disabled or changed control is refused with the reason, and a page that moved to another site gets no input.
 - **After a click the chat sees what changed**, also on long pages and in dialogs. `find` takes plain phrases and names the row, and links show where they go.
-- **The button shows On while a chat works**, with **Stop** in the popup.
+- **The button shows On while a chat works.** Stop is on the page and in the panel.
 - **Connect without a token**: the extension comes with the app, and connects after you check a code and click Allow in Alter and Connect in the browser. The token is still there under a fold.
 - **It updates itself** when Alter does.
-- **The buttons on pull requests, issues and tickets now come from the Frappe plugins.** Install Frappe and Frappe Support in Settings, Plugins, or update them if you have them. Other plugins can add their own buttons on GitHub.
-- **One panel everywhere**: the question box takes several lines and pasted screenshots on pull requests and issues too, and tickets get Retry and the model choice after an error.
-- **Stop cancels every run in flight**, not just the newest. Sending a second follow-up before the first finished used to leave the first one running with nothing able to reach it.
-- **No dashes in generated text** — grammar fixes and drafted replies never introduce an em dash, en dash or spaced hyphen, which is the clearest tell of machine-written text.
-- **Grammar fix shows a “Fixing…” badge** over the selection while it runs, so a slow model no longer looks like a dead click.
-- **Only the events that fit the draft are offered** — Approve is hidden while it carries asks, Request changes is hidden when there is nothing to ask, and Comment is disabled only when the draft is empty.
-- **The review panel resizes** — drag its top edge, left edge or top-left corner; the size is remembered.
-- **Pushback gets investigated** — when the author says a finding is wrong, the review re-checks their claim against the code and retracts when it cannot name a fact their reply misses.
-- **Threads close themselves** — a re-review resolves its own threads once the ask is addressed and never restates an ask that is already open.
-- **Auto-review** (Settings toggle) — a review request or PR assignment in your GitHub notifications starts the review within a minute, notifies you when the draft is ready, and opening the PR shows it. Drafts only, never posts.
-- **Inline asks** — the post preview parses `📍 path:line` blocks into inline review comments; unanchored text becomes the review body.
-- **PR review** runs the `frappe-pr-review` skill instead of its own prompt, so the extension and the daily digest review the same way; the draft is read from the skill's JSON.
 
 ## 0.1.0
 

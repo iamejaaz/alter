@@ -14,53 +14,49 @@ Make the file to upload with `node scripts/pack-extension.mjs`. It writes `dist/
 
 **Description:**
 
-> Alter is a desktop app for chatting with AI models and coding agents. This extension connects your browser to the Alter app on the same computer.
+> Open Alter beside any page and ask about it: review this, explain this, what changed here. You see which page goes with your message and can leave it out. Alter reads it when you press Send, not before.
 >
-> With it, a chat in Alter can:
-> • open and read a page in your browser, where you are already signed in
-> • click, type and take a screenshot there, on the sites you allow
+> The chat is a normal Alter chat, so you can go on in the desktop app. Use the connections you have set up in Alter.
 >
-> On web pages you can also:
-> • fix the grammar of text you wrote
-> • get a short description of the page you are on
-> • review a pull request on GitHub, if you added the Frappe plugin in Alter
+> Alter can also click and type in your tabs. It asks before it uses a new site, shows a border on the page, and you can stop it at any time.
 >
-> You stay in control. Alter asks before a chat uses a new site, uses only the tabs in the "Alter" tab group, and you can remove a site at any time in the extension settings.
->
-> The extension does nothing without the Alter desktop app. It keeps no API keys. It talks only to the app, on 127.0.0.1.
+> Needs the free Alter desktop app.
 
-**Screenshots still to make (1280 x 800):** the settings page after connecting, a page being read by a chat with the Alter tab group visible, the "Let Alter use this site?" question. Use example.com pages and placeholder data.
+**Screenshots still to make (1280 x 800):** the panel beside a page with an answer, a question card in the panel, the settings page after connecting. Use example.com pages and placeholder data.
 
 ## Single purpose
 
-Connect the browser to the Alter desktop app, so the user's own chats and models can work with the pages the user chooses.
+Chat with the Alter desktop app beside any page, and let those chats work with the pages the user chooses.
 
 ## Why each permission is needed
 
 | Permission | Reason |
 | --- | --- |
-| `storage` | Keeps the connection to the app, the sites the user allowed and the user's settings on this computer. |
-| `activeTab` | Reads the page the user is on when they click "Describe this page". |
-| `scripting` | Puts corrected text back in the field the user chose, shows "Alter is using this tab" on a page that was open before the extension was installed, and adds the review buttons on GitHub and on the helpdesk site the user sets. |
-| `contextMenus` | Adds "Fix grammar with Alter" and "Let Alter use this tab" to the right click menu. |
-| `alarms` | Wakes the extension to look for a request from the app, and checks for review requests if the user turned that on. |
-| `notifications` | Tells the user when an automatic review starts and when it is ready. |
-| `debugger` | Reads the page as an accessibility tree, clicks, types and takes screenshots when a chat works in a tab. It is attached only to tabs in the "Alter" tab group, on sites the user allowed. The browser shows its own bar while it is attached. |
-| `tabs` | Finds, opens and checks the address of the tabs a chat works in, so a tab that moves to a site the user did not allow is not read. |
-| `tabGroups` | Keeps the tabs a chat may use together in one visible "Alter" group. |
-| `http://*/*` | Talks to the Alter app on this computer, at 127.0.0.1:8765. Shows "Alter is using this tab" with a Stop button on the page a chat works in, also when the page was open before the extension was installed. |
-| `https://*/*` | The same sign with the Stop button, the review buttons on GitHub, and the ticket buttons on the helpdesk site the user enters in the settings. |
+| `sidePanel` | Shows the Alter chat beside the page. |
+| `storage` | Keeps the connection to the app, the draft in the panel, the sites the user allowed and the user's settings on this computer. |
+| `scripting` | Reads the page when you press Send, and adds a plugin's buttons on the sites that plugin names. |
+| `contextMenus` | Adds "Let Alter use this tab" to the right click menu. |
+| `alarms` | Wakes the extension to look for a request from the app, and for a new version of the app. |
+| `debugger` | Reads the page as an accessibility tree, clicks, types and takes screenshots when a chat works in a tab. It is attached only to the page the user sent and to tabs the user let a chat use. The browser shows its own bar while it is attached. |
+| `tabs` | Shows the title and site of the page that goes with a message. Finds, opens and checks the address of the tabs a chat works in, so a tab that moves to a site the user did not allow is not read. |
+| `tabGroups` | Keeps the tabs that chats in the desktop app may use together in one visible "Alter" group. |
+| `http://*/*` | Talks to the Alter app on this computer, at 127.0.0.1:8765. Reads the page the user sends, and shows "Alter is using this tab" with a Stop button on the page a chat works in. |
+| `https://*/*` | The same for secure pages: the page the user sends, the sign with the Stop button, and the buttons of a plugin on the sites it names. |
 
-**Content script on all sites:** shows that sign, and the small grammar button beside a text field. Text is read only when the user clicks it. The user can limit it to GitHub and the helpdesk in the settings.
+**Content script on all sites:** shows only that sign while a chat works in the tab. It does not read the page.
 
 **Remote code:** no. All scripts are in the package.
+
+## Privacy
+
+Page text goes to the Alter app on this computer. From there it goes to the AI provider you chose for that chat. With a local model it stays on this computer. Nothing is sent to the makers of Alter.
 
 ## Privacy answers
 
 | Question | Answer |
 | --- | --- |
-| Data handled | Website content of tabs a chat works in (text, screenshots, and console messages or network requests when the chat asks for them), the address of those tabs, and text the user asks to correct. |
-| Why | Only to answer what the user asked in Alter or with a button of the extension. |
+| Data handled | The text, selected text, title and address of a page the user sends. Website content of tabs a chat works in: text, screenshots, and console messages or network requests when the chat asks for them. |
+| Why | Only to answer what the user asked in the panel or in Alter. |
 | Where it goes | To the Alter app on the same computer. The app sends it to the AI provider the user set up there. The extension sends nothing to its developer. |
 | Sign in data | The extension stores one random token that connects it to the app on this computer. It does not collect passwords or cookies. |
 | Analytics or ads | None. |

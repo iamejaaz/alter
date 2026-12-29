@@ -1,73 +1,55 @@
 # Alter browser extension
 
-Reuse your Alter desktop app's models on any page. Talks to Alter's local bridge
-(`127.0.0.1:8765`) — **no API keys live in the browser**, and Claude Code works
-because Alter drives it. Each action remembers its own model, with a separate
-Opus / Sonnet / Haiku picker for the Claude Code ones.
+Open Alter beside any page and type what you want: "review this", "explain this", "what changed here". The chat is a normal Alter chat, so you can go on in the desktop app. The extension needs the Alter app on the same computer, and it keeps no API keys.
 
-## Install
+## Connect
 
-In the Alter app: **Settings → Browser extension → Set up**, then follow the
-steps there. A page opens and asks Alter to connect: check the code, click **Allow**
-in Alter, then **Connect** on that page. To work on the extension, load this folder
-on `chrome://extensions` with **Developer mode** on and **Load unpacked**, and
-connect it with the token.
+In the Alter app, open **Settings → Browser extension → Set up** and follow the steps there. The extension opens a page that asks Alter to connect. Check that both show the same code, click **Allow** in Alter, then **Connect** on that page.
 
-More in [Bridge and extension](../docs/bridge-and-extension.md#install-the-extension).
-The Chrome Web Store text is in [STORE.md](STORE.md).
+To work on the extension, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose this folder. Chrome 140 or newer is needed.
 
-## PR review (GitHub)
+## Use it
 
-The buttons come from the **Frappe** plugin. Install it in Alter → Settings →
-*Plugins*. The buttons for issues and tickets come from **Frappe Support**.
+- Click the Alter button in the toolbar, or press **Alt+Shift+A** (**Option+Shift+A** on a Mac). The same click or key closes the panel. You can change the key on `chrome://extensions/shortcuts`.
+- The line above the message box shows the page that goes with your message. Click its **x** to leave the page out. Alter reads the page when you press Send, not before.
+- Selected text on the page goes with the message too.
+- Enter sends, Shift+Enter makes a new line, and Esc stops the answer.
+- The model name in the message box opens the list of models from your connections in Alter.
+- The clock button shows your recent panel chats and **Settings**.
 
-Open any pull request → **Review with Alter** (bottom right). It runs the
-`frappe-pr-review` skill and shows each step live as it reads code and checks
-`gh`: verdict, findings, and comments in your voice. Then:
+## Questions in the panel
 
-- **Preview comments** shows the exact text, one card per comment, and you can
-  edit it. *Approve*, *Request changes* or *Comment* posts it with your own `gh` login.
-- **Verify on bench** runs the pull request on your repro bench.
-- **Fix this PR** prepares a commit, and **Push to PR** pushes it after you confirm.
-  Both need the Frappe Support plugin too.
-- Ask follow-ups; reload the tab and it re-attaches to a review still running.
+A chat you start in the panel asks before it does something that needs your yes, such as a command, a step on a page or a new site. The question shows above the message box. **Don't allow** never stops the chat, it only refuses that one step.
 
-## Frappe Helpdesk support agent
+A yes to a site in the panel ends with that answer. It is not added to the saved list in the settings. A question that the panel cannot show in full opens in Alter.
 
-On a `support.frappe.io` ticket → **Summarize / Diagnose**. Ask for a reply in
-the question box to get one you can paste. An agent reads the ticket via `frappectl`, traces the issue in the frappe
-code at the customer's version, and checks `gh` — steps stream live. It reads
-freely but can't mutate the site; any data change it proposes appears as an
-**Approve & run** card. **Continue in… ▾** hands the ticket off to:
+## Let a chat use a tab
 
-- **Alter chat** — a full agentic Alter session (seeded, you hit Enter to run).
-- **fr assistant** — a supervised `fr assistant` in a Terminal.
-- **Prepare fix** — a scoped agent that branches, applies the fix and commits, then stops for your review; **Push & open PR** is a separate button that pushes to your
-  fork, and opens a PR (it stops at the link; it never merges).
+- The page you send is the first tab the chat may use. It stays where it is and gets a border while Alter works in it, with a **Stop** button.
+- A chat in the desktop app can use a tab after a right click on the page and **Let Alter use this tab**. Those tabs are in the "Alter" tab group.
 
-Reload the tab mid-run and the panel re-attaches to the job.
+## Buttons from plugins
 
-## Panels from other plugins
+A plugin can add its own buttons on the sites it names, with a `panel.json` in its skill folder. A button opens the panel and starts a chat with the plugin's own instructions. Without a plugin there are no buttons on any page. Turn plugins on and off in Alter under **Settings → Plugins**.
 
-A plugin can add its own buttons on GitHub with a `panel.json` in its skill
-folder. The settings page lists what was left out of a panel and why.
+## Files
 
-## Elsewhere
+| File | What it does |
+| --- | --- |
+| `background.js` | Connects to the app, updates, and passes messages on |
+| `open.js` | Opens and closes the panel |
+| `panel.html`, `panel.js`, `panel.css` | The panel |
+| `talk.js` | Talks to the app and turns answers into text on the page |
+| `tabs*.js` | Tabs a chat may use, reading, clicking and typing |
+| `buttons.js`, `plugins.js` | Buttons from plugins |
+| `options.html`, `link.js` | Settings and connecting |
 
-- **Fix grammar** — right-click any editable text → *Fix grammar with Alter*.
-- **Describe this page** — from the settings page, summarize the active tab.
+## Test
 
-## Notes
+`node --test extension/tests/*.test.mjs` runs without a browser. `extension/tests/harness/` has a small stand in for the app, and `browser.mjs` starts a headless Chrome for Testing with the extension in it.
 
-- The bridge is token-gated and localhost-only; the extension holds no keys.
-- Private repos work: the pull request is read with your own `gh` login.
-- Data an agent reads is sent to your model provider (e.g. Anthropic), same as
-  any chat. The support agent is network-gated (can't write the site); the
-  handoffs are more powerful — Alter chat is autonomous, fr assistant prompts.
+## Store file
 
-## Prerequisites
+`node scripts/pack-extension.mjs` writes `dist/alter-extension-<version>.zip`. The text for the Chrome Web Store is in [STORE.md](STORE.md).
 
-- The Alter desktop app running, with a **Claude Code** connection (PR review and the support agent need tools).
-- `claude` (Claude Code CLI), `gh` (logged in), and `fr` (frappectl) on your PATH for the agent actions.
-- In Alter → Settings: set **Agent working folder** to your bench (the agents run there), and the Frappe site + credentials for the support agent.
-- Extension settings page: pick a model per action, and optionally set your own helpdesk URL (default support.frappe.io) or limit the grammar pill to GitHub + helpdesk.
+More in [Bridge and extension](../docs/bridge-and-extension.md).
