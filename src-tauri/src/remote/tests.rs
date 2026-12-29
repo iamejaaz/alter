@@ -4,6 +4,8 @@ use iroh::{EndpointAddr, SecretKey};
 use p256::ecdsa::{signature::Signer, Signature, SigningKey};
 use std::sync::atomic::AtomicBool;
 
+const FROM_MAC: usize = 2 * 1024 * 1024;
+
 struct Mac {
     remote: Arc<Remote>,
     page: &'static Relay,
@@ -168,7 +170,7 @@ impl Line {
 
     async fn read(&mut self) -> Result<Value, String> {
         loop {
-            let value = tokio::time::timeout(Duration::from_secs(12), wire::read(&mut self.recv, wire::FROM_MAC, || {})).await.map_err(|_| "slow")??;
+            let value = tokio::time::timeout(Duration::from_secs(12), wire::read(&mut self.recv, FROM_MAC, || {})).await.map_err(|_| "slow")??;
             if value.get("ping").is_none() {
                 return Ok(value);
             }

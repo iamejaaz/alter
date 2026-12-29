@@ -78,6 +78,8 @@ export function createPhone(now: () => PhoneApp) {
   async function send(r: PanelRequest) {
     const chat = chatOf(r.chat);
     const { id } = chat;
+    if (chat.queue?.some(q => q.req === r.id)) return { how: "queued" };
+    if (chat.messages.some(m => m.req === r.id)) return { how: "started" };
     const text = r.text ?? "";
     if (!text.trim()) throw new Refused("bad_request");
     if (!connected(chat)) throw new Refused("no_connection", "The connection of this chat was removed. Open Alter on your Mac and choose another one.");

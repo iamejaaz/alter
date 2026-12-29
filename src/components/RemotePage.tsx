@@ -26,7 +26,7 @@ function Code({ rows, label }: { rows: string[]; label: string }) {
   const size = rows.length + 8;
   const path = rows.map((row, y) => [...row].map((dark, x) => dark === "1" ? `M${x + 4} ${y + 4}h1v1h-1z` : "").join("")).join("");
   return (
-    <svg role="img" aria-label={label} viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" className="block w-56 max-w-full shrink-0 rounded-lg bg-white">
+    <svg role="img" aria-label={label} viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" className="block w-48 max-w-full shrink-0 rounded-lg bg-white">
       <path d={path} fill="#000" />
     </svg>
   );
@@ -34,14 +34,18 @@ function Code({ rows, label }: { rows: string[]; label: string }) {
 
 function Step({ at, title, picture, actions, help, helpTitle, children }: { at: number; title: string; picture?: ReactNode; actions: ReactNode; help?: ReactNode; helpTitle?: string; children: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { if (!document.querySelector("[aria-modal=true]")) heading.current?.focus({ preventScroll: true }); }, [at]);
+  useEffect(() => {
+    if (document.querySelector("[aria-modal=true]")) return;
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: "center" });
+  }, [at]);
   return (
     <section aria-label="Add your phone" className="rounded-xl border border-[var(--bd)] p-5 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">
       <p>Step {at} of 3</p>
       <h2 ref={heading} tabIndex={-1} className="mt-1 text-base font-semibold text-[var(--txt)] outline-none">{title}</h2>
       <div className="mt-3 flex flex-wrap items-start gap-5">
         {picture}
-        <div className="min-w-0 flex-[1_1_14rem]">{children}</div>
+        <div className="min-w-0 flex-[1_1_9rem]">{children}</div>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2">{actions}</div>
       {help && (
@@ -136,9 +140,9 @@ export default function RemotePage({ askFirst, onAskFirst, autostart, onAutostar
 
   return (
     <div>
-      <p className="pb-1 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">
+      {!steps && <p className="pb-1 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">
         Open the chats of this Mac on your Android phone, from anywhere. Read answers, send messages, stop a chat, and allow or refuse steps. Your Mac must be on, awake and running Alter. The Alter window can be closed.
-      </p>
+      </p>}
       {!steps && !phones.length && (
         <Row title="Use Alter on your phone" desc="Three short steps. Have your phone in your hand. It needs Android 12 or newer."
           control={<button type="button" className={main} onClick={() => { setError(""); setGetting(true); }}>Set up my phone</button>} />
@@ -167,7 +171,7 @@ export default function RemotePage({ askFirst, onAskFirst, autostart, onAutostar
           )}
           {(stage === "waiting" || stage === "code" || stage === "talking") && (
             <Step at={2} title="Scan this code with the Alter app"
-              picture={pairing?.stage === "code" ? <Code rows={pairing.qr} label="Code to scan with the Alter app" /> : <div className="grid h-56 w-56 max-w-full shrink-0 place-items-center rounded-lg bg-[var(--panel)]">{stage === "waiting" ? "Making a code…" : "Phone found…"}</div>}
+              picture={pairing?.stage === "code" ? <Code rows={pairing.qr} label="Code to scan with the Alter app" /> : <div className="grid h-48 w-48 max-w-full shrink-0 place-items-center rounded-lg bg-[var(--panel)]">{stage === "waiting" ? "Making a code…" : "Phone found…"}</div>}
               helpTitle="It does not work"
               help={<ul className="list-disc space-y-1.5 pl-5">
                 <li>Use the Alter app, not the camera of the phone.</li>
@@ -178,7 +182,7 @@ export default function RemotePage({ askFirst, onAskFirst, autostart, onAutostar
             >
               <ol className="list-decimal space-y-2 pl-5">
                 <li>Open {strong("Alter")} on your phone.</li>
-                <li>Tap {strong("Scan code")} and allow the camera.</li>
+                <li>Tap {strong("Scan the code")} and allow the camera.</li>
                 <li>Point the phone at this code.</li>
               </ol>
               {stage === "code" && <p className="mt-3 tabular-nums">This code works for {left} more. Do not share a picture of it.</p>}
