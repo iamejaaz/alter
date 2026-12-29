@@ -2888,14 +2888,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }
         let ranOn = settings.model;
         const recordModelSwitch = ({ id, from, to, category }: { id: string; from: string; to: string; category?: string }) => {
+          const chat = convsRef.current.find(c => c.id === convId);
+          const changed = (chat?.connectionId ?? settings.activeConnectionId) !== settings.activeConnectionId || (chat?.model ?? ranOn) !== ranOn;
           ranOn = to;
-          const seen = convsRef.current.find(c => c.id === convId)?.modelSwitch;
-          if (userMsg.woke || seen?.id === id) return;
+          if (userMsg.woke || chat?.modelSwitch?.id === id) return;
           const run = liveRuns.current[convId!];
           if (run) run.model = to;
+          const onRun = (c: Conversation) => ({ ...c, activeRun: c.activeRun && { ...c.activeRun, model: to } });
+          if (changed) return updateConversation(convId!, onRun);
           setChatModel(convId!, to, c => {
             const chained = c.modelSwitch && !c.modelSwitch.closed && c.modelSwitch.to === from ? c.modelSwitch : undefined;
-            return { ...c, activeRun: c.activeRun && { ...c.activeRun, model: to }, modelSwitch: { id, from: chained?.from ?? from, to, back: chained?.back ?? settings.model, category } };
+            return { ...onRun(c), modelSwitch: { id, from: chained?.from ?? from, to, back: chained?.back ?? settings.model, category } };
           });
         };
         const claudeGoal = goalAsk?.action === "clear" ? "/goal clear" : asGoal && `/goal ${asGoal}`;
