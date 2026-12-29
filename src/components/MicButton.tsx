@@ -267,7 +267,7 @@ export default function MicButton({ onInterim, onText, onLeave, onLate, away, st
     if (state === "idle") return;
     const onKey = (e: KeyboardEvent) => {
       const escape = e.key === "Escape";
-      if ((!escape && e.key !== "Enter") || e.shiftKey || e.isComposing || !(e.target instanceof HTMLTextAreaElement) || !e.target.closest(".chat-composer")) return;
+      if ((!escape && e.key !== "Enter") || e.shiftKey || e.isComposing || e.keyCode === 229 || !(e.target instanceof HTMLTextAreaElement) || !e.target.closest(".chat-composer")) return;
       if (state === "starting" && !escape) return stopRef.current?.();
       e.preventDefault();
       e.stopPropagation();

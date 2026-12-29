@@ -1515,7 +1515,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const runShortcut = useRef<(id: ShortcutId, digit?: number) => boolean>(() => false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || sizeShortcut(e)) return;
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || sizeShortcut(e)) return;
       const hit = shortcutOf(e);
       if (e.repeat && (hit?.id === "aside" || hit?.id === "archive" || hit?.id === "dictate")) return e.preventDefault();
       if (hit && runShortcut.current(hit.id, hit.digit)) return e.preventDefault();
