@@ -1378,6 +1378,7 @@ extern "C" {}
 
 #[cfg(target_os = "macos")]
 struct Dictation {
+    session: u64,
     request: *mut objc2::runtime::AnyObject,
     task: *mut objc2::runtime::AnyObject,
     format: *mut objc2::runtime::AnyObject,
@@ -1421,7 +1422,7 @@ fn speech_authorized() -> bool {
 }
 
 #[tauri::command]
-async fn dictation_start(app: tauri::AppHandle, sample_rate: f64, words: Vec<String>) -> Result<(), String> {
+async fn dictation_start(app: tauri::AppHandle, session: u64, sample_rate: f64, words: Vec<String>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         if !tokio::task::spawn_blocking(speech_authorized).await.map_err(|e| e.to_string())? {
@@ -1432,7 +1433,7 @@ async fn dictation_start(app: tauri::AppHandle, sample_rate: f64, words: Vec<Str
         use objc2::{class, msg_send};
         use tauri::Emitter;
         unsafe {
-            if let Some(old) = DICTATION.lock().unwrap_or_else(|e| e.into_inner()).take().filter(|old| !old.ended) {
+            if let Some(old) = DICTATION.lock().unwrap_or_else(|e| e.into_inner()).take() {
                 let _: () = msg_send![old.task, cancel];
             }
             let recognizer = {
@@ -1471,36 +1472,36 @@ async fn dictation_start(app: tauri::AppHandle, sample_rate: f64, words: Vec<Str
                         (start, at + length)
                     };
                     let text = heard.lock().unwrap_or_else(|e| e.into_inner()).add(speech_text(text), start, end);
-                    let _ = app.emit("alter://dictation", serde_json::json!({ "text": text, "final": fin.as_bool() }));
+                    let _ = app.emit("alter://dictation", serde_json::json!({ "session": session, "text": text, "final": fin.as_bool() }));
                 } else if !error.is_null() {
                     let desc: *mut AnyObject = msg_send![error, localizedDescription];
-                    let _ = app.emit("alter://dictation", serde_json::json!({ "error": speech_text(desc), "final": true }));
+                    let _ = app.emit("alter://dictation", serde_json::json!({ "session": session, "error": speech_text(desc), "final": true }));
                 }
             });
             let task = objc2::rc::autoreleasepool(|_| {
                 let task: *mut AnyObject = msg_send![recognizer, recognitionTaskWithRequest: request, resultHandler: &*handler];
                 objc2::ffi::objc_retain(task)
             });
-            *DICTATION.lock().unwrap_or_else(|e| e.into_inner()) = Some(Dictation { request, task, format, ended: false });
+            *DICTATION.lock().unwrap_or_else(|e| e.into_inner()) = Some(Dictation { session, request, task, format, ended: false });
         }
         Ok(())
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (app, sample_rate);
+        let _ = (app, session, sample_rate);
         dictation::set_words(words);
         dictation::recognizer().map(|_| ())
     }
 }
 
 #[tauri::command]
-fn dictation_feed(samples: Vec<f32>) {
+fn dictation_feed(session: u64, samples: Vec<f32>) {
     #[cfg(target_os = "macos")]
     unsafe {
         use objc2::msg_send;
         use objc2::runtime::AnyObject;
         let guard = DICTATION.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(d) = guard.as_ref().filter(|d| !d.ended) else { return };
+        let Some(d) = guard.as_ref().filter(|d| d.session == session && !d.ended) else { return };
         if samples.is_empty() {
             return;
         }
@@ -1519,7 +1520,7 @@ fn dictation_feed(samples: Vec<f32>) {
         objc2::ffi::objc_release(buf);
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = samples;
+    let _ = (session, samples);
 }
 
 #[tauri::command]

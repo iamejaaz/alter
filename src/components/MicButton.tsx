@@ -10,6 +10,8 @@ import PanelClose from "./PanelClose";
 
 type State = "starting" | "idle" | "recording" | "working";
 
+let sessions = Date.now();
+
 interface Props {
   onInterim: (text: string) => void;
   onText: (text: string) => void;
@@ -72,6 +74,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
   const commit = () => {
     if (settle.current) window.clearTimeout(settle.current);
     settle.current = null;
+    session.current = 0;
     const text = latest.current.trim();
     latest.current = "";
     onInterim("");
@@ -83,9 +86,9 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
     if (!IS_MAC) return;
     let un: (() => void) | undefined;
     let gone = false;
-    void listen<{ text?: string; final: boolean; error?: string }>("alter://dictation", (e) => {
-      if (gone || (!audio.current && !settle.current)) return;
+    void listen<{ session: number; text?: string; final: boolean; error?: string }>("alter://dictation", (e) => {
       const p = e.payload;
+      if (gone || p.session !== session.current) return;
       if (p.final || p.error) release();
       if (p.error) {
         const hasText = latest.current.trim();
@@ -136,12 +139,12 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
   };
 
   const start = async () => {
-    const id = ++session.current;
+    const id = (session.current = ++sessions);
     release();
     setProblem(null);
     setState("starting");
     try {
-      if (!IS_MAC) await invoke("dictation_start", { sampleRate: speechRate, words: dictationWords(words) });
+      if (!IS_MAC) await invoke("dictation_start", { session: id, sampleRate: speechRate, words: dictationWords(words) });
       if (session.current !== id) return;
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone capture is unavailable in this webview. Check system microphone permissions.");
       const stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true });
@@ -161,7 +164,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
       if (ctx.state === "suspended") await ctx.resume();
       if (session.current !== id) return abandon();
       if (IS_MAC) {
-        await invoke("dictation_start", { sampleRate: ctx.sampleRate, words: dictationWords(words) });
+        await invoke("dictation_start", { session: id, sampleRate: ctx.sampleRate, words: dictationWords(words) });
         if (session.current !== id) {
           abandon();
           void invoke("dictation_stop", { cancel: true });
@@ -177,7 +180,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
       proc.onaudioprocess = (e) => {
         if (audio.current?.ctx !== ctx) return;
         const samples = e.inputBuffer.getChannelData(0);
-        if (!recording) void invoke("dictation_feed", { samples: Array.from(samples) });
+        if (!recording) void invoke("dictation_feed", { session: id, samples: Array.from(samples) });
         else if (recording.add(samples)) stop();
       };
       for (const track of stream.getAudioTracks()) {
@@ -228,7 +231,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
       const text = latest.current.trim();
       latest.current = "";
       if (text) onLeave(text);
-      session.current++;
+      session.current = 0;
       toggleRef.current = null;
       if (settle.current) window.clearTimeout(settle.current);
       release();
@@ -244,7 +247,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
     if (state === "recording") stop();
     else if (state === "idle") void start();
     else if (state === "starting") {
-      session.current++;
+      session.current = 0;
       release();
       setState("idle");
     }
