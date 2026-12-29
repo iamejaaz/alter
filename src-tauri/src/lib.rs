@@ -6242,6 +6242,7 @@ pub fn run() {
             browser_pane::pane_stream_stop,
             browser_pane::pane_answer,
             browser_pane::pane_mouse,
+            browser_pane::pane_choose,
             browser_pane::pane_cursor,
             browser_pane::pane_pick,
             browser_pane::pane_selection,

@@ -2,6 +2,7 @@ import { shortcutOf } from "../lib/shortcuts";
 import ResizablePane from "./ResizablePane";
 import PageFind from "./PageFind";
 import PageDialog, { type PageQuestion } from "./PageDialog";
+import PageChoices, { type Choices } from "./PageChoices";
 import { IconExternal, IconPhone, IconPick, IconPlus, IconReload } from "./Icons";
 import PanelClose from "./PanelClose";
 import { useEffect, useRef, useState } from "react";
@@ -107,6 +108,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
   const phoneNow = useRef(phone);
   phoneNow.current = phone;
   const [finding, setFinding] = useState(0);
+  const [choices, setChoices] = useState<Choices | null>(null);
   const [question, setQuestion] = useState<PageQuestion | null>(null);
 
   const showLoading = (next: typeof loading) => {
@@ -259,7 +261,10 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
       void invoke("pane_stream_stop").catch(() => {});
     };
   }, [target, phone]);
-  useEffect(() => setFinding(0), [target]);
+  useEffect(() => {
+    setFinding(0);
+    setChoices(null);
+  }, [target, phone]);
 
   useEffect(() => {
     activeTab.current?.scrollIntoView({ inline: "nearest", block: "nearest" });
@@ -308,10 +313,14 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     }
   };
 
+  const showChoices = (list: unknown) => {
+    if (list && typeof list === "object" && "options" in list) setChoices(list as Choices);
+  };
+
   const act = (cmd: string, args: Record<string, unknown> = {}) => {
     const pending = actions.current.then(() => mouseIdle.current).then(async () => {
       try {
-        await invoke(cmd, cmd.startsWith("pane_") ? { target: shot?.target, ...args } : args);
+        showChoices(await invoke(cmd, cmd.startsWith("pane_") ? { target: shot?.target, ...args } : args));
         setActError(null);
       } catch (e) {
         setActError({ message: String(e).replace(/^Error:\s*/, "") });
@@ -404,7 +413,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     mouseIdle.current = new Promise<void>(resolve => { idle = resolve; });
     while (queue.length) {
       const event = queue.shift()!;
-      await invoke("pane_mouse", event).catch(() => {});
+      showChoices(await invoke("pane_mouse", event).catch(() => null));
       if (event.kind === "up") afterInput.current?.();
       if (event.kind === "move" && !event.buttons && !phoneNow.current && !cursorBusy.current && performance.now() - cursorAt.current > 80) {
         cursorAt.current = performance.now();
@@ -637,6 +646,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
             onWheel={(e) => {
               const p = point(e);
               picker.clear();
+              if (choices) focusPage();
               if (p) void scroll(p.x, p.y, e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? shot.height : 1));
             }}
             style={phone ? { width: phoneWidth } : undefined}
@@ -666,6 +676,14 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
               onPointerLeave={() => { if (picking) picker.clear(); }}
               className={`block w-full cursor-default select-none ${picking ? "!cursor-crosshair" : ""}`}
             />
+            {choices && (
+              <PageChoices list={choices} page={size.current ?? [shot.width, shot.height]}
+                onPick={value => void act("pane_choose", { index: Number(value), label: choices.options.find(option => option.value === value)?.label })}
+                onClose={() => {
+                  setChoices(null);
+                  if (viewRef.current?.contains(document.activeElement)) focusPage();
+                }} />
+            )}
             {picking && picker.found && <Frame box={picker.found} page={size.current ?? [shot.width, shot.height]} />}
           </div>
         )}

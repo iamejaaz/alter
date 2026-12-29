@@ -395,10 +395,33 @@ fn text(tab: &Tab, expression: &str) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
+fn select(tab: &Tab, at: Option<(f64, f64)>, chosen: Option<(u32, &str)>) -> Result<String, String> {
+    text(tab, &include_str!("pane_select.js").replacen("AT;", &format!("{};", serde_json::json!(at)), 1).replacen("CHOSEN;", &format!("{};", serde_json::json!(chosen)), 1))
+}
+
+fn choices(tab: &Tab, at: Option<(f64, f64)>) -> Option<serde_json::Value> {
+    serde_json::from_str(&select(tab, at, None).ok()?).ok()
+}
+
 #[tauri::command]
-pub async fn pane_mouse(state: tauri::State<'_, PaneState>, target: String, kind: String, x: f64, y: f64, buttons: u32, clicks: u32) -> Result<(), String> {
+pub async fn pane_choose(state: tauri::State<'_, PaneState>, target: String, index: u32, label: String) -> Result<(), String> {
     blocking(state.inner(), move |state| {
-        let r = tab(state, &target).and_then(|t| mouse(&t, &kind, x, y, buttons, clicks));
+        let done = tab(state, &target).and_then(|t| select(&t, None, Some((index, &label))))?;
+        if done.is_empty() { Err("This list changed. Open it again.".into()) } else { Ok(()) }
+    }).await
+}
+
+#[tauri::command]
+pub async fn pane_mouse(state: tauri::State<'_, PaneState>, target: String, kind: String, x: f64, y: f64, buttons: u32, clicks: u32) -> Result<Option<serde_json::Value>, String> {
+    blocking(state.inner(), move |state| {
+        let r = tab(state, &target).and_then(|t| {
+            if kind == "down" {
+                if let Some(list) = choices(&t, Some((x, y))) {
+                    return Ok(Some(list));
+                }
+            }
+            mouse(&t, &kind, x, y, buttons, clicks).map(|_| None)
+        });
         drop_on_error(state, r)
     }).await
 }
@@ -463,14 +486,19 @@ pub async fn pane_selection(state: tauri::State<'_, PaneState>, target: String, 
 }
 
 #[tauri::command]
-pub async fn pane_type(state: tauri::State<'_, PaneState>, target: String, text: String) -> Result<(), String> {
+pub async fn pane_type(state: tauri::State<'_, PaneState>, target: String, text: String) -> Result<Option<serde_json::Value>, String> {
     if text.chars().count() > 200_000 {
         return Err("You can paste up to 200,000 characters into the page at once.".into());
     }
     blocking(state.inner(), move |state| {
         let r = tab(state, &target).and_then(|t| {
+            if text == " " {
+                if let Some(list) = choices(&t, None) {
+                    return Ok(Some(list));
+                }
+            }
             let typed = if text.chars().nth(1).is_some() { t.send_character(&text) } else { t.type_str(&text) };
-            typed.map(|_| ()).map_err(|e| e.to_string())
+            typed.map(|_| None).map_err(|e| e.to_string())
         });
         drop_on_error(state, r)
     }).await
@@ -554,12 +582,19 @@ fn press(tab: &Tab, key: &str, held: Held) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn pane_key(state: tauri::State<'_, PaneState>, target: String, key: String, held: Option<Held>) -> Result<(), String> {
+pub async fn pane_key(state: tauri::State<'_, PaneState>, target: String, key: String, held: Option<Held>) -> Result<Option<serde_json::Value>, String> {
     if key_code(&key).is_none() {
         return Err("unsupported key".into());
     }
     blocking(state.inner(), move |state| {
-        let r = tab(state, &target).and_then(|t| press(&t, &key, held.unwrap_or_default()));
+        let r = tab(state, &target).and_then(|t| {
+            if cfg!(target_os = "macos") && ["ArrowUp", "ArrowDown"].contains(&key.as_str()) {
+                if let Some(list) = choices(&t, None) {
+                    return Ok(Some(list));
+                }
+            }
+            press(&t, &key, held.unwrap_or_default()).map(|_| None)
+        });
         drop_on_error(state, r)
     }).await
 }
