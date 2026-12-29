@@ -428,11 +428,12 @@ function renderNotice() {
 }
 
 const drawn = new Map();
-function drawMessage(m) {
+const samePage = (a, b) => !!a && !!b && a.title === b.title && a.site === b.site;
+function drawMessage(m, before) {
   if (m.role === "assistant") return make("div", { className: "answer", innerHTML: mini(m.text) });
   const { page } = m;
   const notes = [
-    page && [page.title, page.site?.replace(/^www\./, "")].filter(Boolean).join(" · "),
+    page && !samePage(page, before) && [page.title, page.site?.replace(/^www\./, "")].filter(Boolean).join(" · "),
     page?.selection && "Selected text included",
     page?.cut && "Only the first part of this page was sent.",
     m.note,
@@ -473,7 +474,7 @@ function renderLog() {
   list.forEach((m) => {
     const one = drawn.get(m.i);
     if (one?.m !== m) {
-      const el = drawMessage(m);
+      const el = drawMessage(m, list.findLast((one) => one.i < m.i && one.role === "user")?.page);
       if (next && next === one?.el) next = el;
       if (one) one.el.replaceWith(el);
       drawn.set(m.i, { m, el });
@@ -488,7 +489,7 @@ function renderLog() {
   const tail = [];
   const sending = sendingHere()?.arrived ? null : sendingHere();
   for (const text of view?.queued || []) if (!sending || text !== sending.text) tail.push(drawMessage({ role: "user", text, note: "Waiting" }));
-  if (sending) tail.push(drawMessage({ role: "user", text: sending.label, page: sending.page }));
+  if (sending) tail.push(drawMessage({ role: "user", text: sending.label, page: sending.page }, list.findLast((one) => one.role === "user")?.page));
   const waits = !blocked() && (asks().length || S.siteAsks.length);
   if (running() || sending) {
     if (!waits) tail.push(make("div", { className: "step" }, make("span", { textContent: view?.running && view.step ? view.step : "Working" })));
