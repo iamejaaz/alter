@@ -6372,7 +6372,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 ) : (
                   <button
                     onClick={() => { if (!finishDictation()) void send(); }}
-                    disabled={!!readingFiles || (!input.trim() && attachments.length === 0)}
+                    disabled={!!readingFiles || (!input.trim() && attachments.length === 0 && !dictating)}
                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--txt)] text-[var(--bg)] hover:opacity-80 disabled:opacity-25 transition-opacity ml-0.5"
                     title={activeId ? "Send" : `Send. Press ${IS_MAC ? "⌘Enter" : "Ctrl+Enter"} to send and stay here for the next task`}
                     aria-label="Send message"
