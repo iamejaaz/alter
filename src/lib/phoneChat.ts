@@ -1,5 +1,6 @@
 import type { ToolAsk } from "./api";
 import { askTitle, str } from "./askText";
+import { FOLDER_GONE, FOLDER_GONE_PHONE } from "./folderGone";
 import { cardOf, detailOf, MAX_DETAIL, plainText, spoken, stepWords, withoutNotes, type PanelCard } from "./panelChat";
 import type { Conversation, Message, Mode } from "./store";
 
@@ -49,9 +50,10 @@ export function phoneViewOf({ chat, cards, running, step = "", error = "", notic
   const asked = chat.messages.filter(m => m.role === "user" && !m.hidden).pop();
   const failed = running ? "" : asked?.failed ?? "";
   const final = said[said.length - 1];
+  const problem = error || failed;
   return {
     chat: chat.id, title: chat.title, mode, running, run: running ? chat.activeRun?.id ?? "" : "", step: running ? stepWords(step).slice(0, 200) : "",
-    notice: notice || (!running && !error && !failed && final?.stopped ? "Stopped." : ""), error: error || failed,
+    notice: notice || (!running && !error && !failed && final?.stopped ? "Stopped." : ""), error: problem === FOLDER_GONE ? FOLDER_GONE_PHONE : problem,
     blocked: connected ? "" : "The connection of this chat was removed. Open Alter on your Mac and choose another one.",
     queued: [
       ...(running ? chat.followUps ?? [] : []).map(f => ({ text: f.text, req: f.req ?? "" })),

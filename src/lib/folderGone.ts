@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 export const FOLDER_GONE = "This chat’s folder was moved or deleted. Choose a folder, then send again.";
+export const FOLDER_GONE_PHONE = "This chat’s folder was moved or deleted. Open this chat in Alter on your Mac and choose a folder there. Then send again.";
 
 export const isFolderGone = (path: string) =>
   invoke<boolean>("folder_gone", { path }).then(gone => gone === true, () => false);

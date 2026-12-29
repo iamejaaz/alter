@@ -14,7 +14,9 @@ const load = (file, modules) => {
 const core = { "@tauri-apps/api/core": { invoke: async (name, args) => { calls.push([name, args]); } } };
 const askText = load("askText.ts", { "./tools": load("tools.ts", core) });
 const panelChat = load("panelChat.ts", { "./askText": askText, "./fenced": load("fenced.ts", {}), "./steps": load("steps.ts", {}) });
-const phoneChat = load("phoneChat.ts", { "./askText": askText, "./panelChat": panelChat });
+const folderGone = load("folderGone.ts", core);
+const { FOLDER_GONE } = folderGone;
+const phoneChat = load("phoneChat.ts", { "./folderGone": folderGone, "./askText": askText, "./panelChat": panelChat });
 const store = { isCodexUrl: () => false, isLocalAgentUrl: () => true };
 const requests = load("panelRequests.ts", { ...core, "./panelChat": panelChat, "./store": store });
 const { createPhone } = load("phoneRequests.ts", { ...core, "./panelRequests": requests, "./phoneChat": phoneChat, "./onPhone": load("onPhone.ts", {}) });
@@ -106,6 +108,7 @@ test("the phone gets twenty messages with their places and ids", () => {
   const messages = Array.from({ length: 50 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `m${i}`, createdAt: i, req: i === 48 ? "r1" : undefined }));
   const view = phoneViewOf({ chat: chat({ messages, queue: [{ text: "later", req: "r2" }, { text: "fix", autoFixPr: "x" }] }), cards: [], running: false, connected: true, mode: "auto" });
   assert.deepEqual([view.count, view.messages.length, view.messages[0].i, view.messages[18].req, view.queued], [50, 20, 30, "r1", [{ text: "later", req: "r2" }]]);
+  assert.match(phoneViewOf({ chat: chat({ messages }), cards: [], running: false, connected: true, mode: "auto", error: FOLDER_GONE }).error, /on your Mac and choose a folder there/);
   assert.deepEqual(olderOf(chat({ messages }), 5).map(m => m.i), [0, 1, 2, 3, 4]);
   assert.deepEqual(olderOf(chat({ messages }), 30).map(m => m.i)[0], 10);
 });
