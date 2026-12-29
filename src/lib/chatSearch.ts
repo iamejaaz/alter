@@ -7,7 +7,7 @@ const visibleText = (m: Msg) => plainText(m).replace(/\B!?\[([^\][]*)\]\((?:[^()
 
 const accented = /[^\x00-\x7f]/;
 export const fold = (text: string) =>
-  (accented.test(text) ? text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").replace(/[\u02bc\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"') : text).toLowerCase();
+  (accented.test(text) ? text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").replace(/[\u02bc\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"') : text).toLowerCase().replace(/ς/g, "σ");
 
 export function foldPlaces(text: string) {
   if (!accented.test(text) || !/\p{M}/u.test(text.normalize("NFD")) && !/[\u1160-\u11ff]/.test(text)) return { low: fold(text), at: (i: number) => i };
