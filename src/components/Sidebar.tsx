@@ -17,7 +17,6 @@ interface Props {
   streamingIds: string[];
   scheduledIds?: string[];
   asks: Record<string, ToolAsk[]>;
-  jobs?: Record<string, { since: number; step?: string }>;
   projects: Project[];
   activeProjectId: string | null;
   onSelectProject: (id: string | null) => void;
@@ -41,10 +40,6 @@ interface Props {
 const tomorrowMorning = () => {
   const d = dayStart(1);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T09:00`;
-};
-const since = (ms: number) => {
-  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
-  return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`;
 };
 
 function GroupHeader({
@@ -96,7 +91,6 @@ export default function Sidebar({
   streamingIds,
   scheduledIds = [],
   asks,
-  jobs = {},
   projects,
   activeProjectId,
   onSelectProject,
@@ -131,13 +125,6 @@ export default function Sidebar({
   }, []);
   const menuRef = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
-  const [, setTick] = useState(0);
-  const running = Object.keys(jobs).length > 0;
-  useEffect(() => {
-    if (hidden || !running) return;
-    const t = setInterval(() => setTick((n) => n + 1), 5000);
-    return () => clearInterval(t);
-  }, [running, hidden]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; up: boolean; moving: boolean; snoozing?: boolean } | null>(null);
@@ -366,7 +353,7 @@ export default function Sidebar({
   };
   const renderChat = (c: Conversation, nested: boolean) => {
     const dim = c.id === activeId ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]";
-    const twoLines = editingId !== c.id && (!!c.snoozedUntil || needsInput(c) || (streamingIds.includes(c.id) && !!jobs[c.id]));
+    const twoLines = editingId !== c.id && (!!c.snoozedUntil || needsInput(c));
     const bulk = selection.ids.length > 1 && selection.has(c.id);
     const onTitle = twoLines ? "self-start mt-[0.6875em] -translate-y-1/2" : "";
     return (
@@ -473,14 +460,9 @@ export default function Sidebar({
                 Until {new Date(c.snoozedUntil).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}
               </span>
             )}
-            {needsInput(c) ? (
+            {needsInput(c) && (
               <span className="block pb-1 text-xs font-medium leading-4 text-[var(--txt)]">
                 {asks[c.id][0].questions ? "Waiting for your answer" : "Waiting for approval"}
-              </span>
-            ) : streamingIds.includes(c.id) && jobs[c.id] && (
-              <span className={`flex gap-2 pb-1 text-xs leading-4 ${dim}`} title={jobs[c.id].step}>
-                <span className="min-w-0 flex-1 truncate">{jobs[c.id].step || "Thinking"}</span>
-                <span className="shrink-0 tabular-nums">{since(jobs[c.id].since)}</span>
               </span>
             )}
           </span>
