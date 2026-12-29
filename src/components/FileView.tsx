@@ -91,7 +91,7 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
     } catch (e) {
       if (!current()) return;
       const message = String(e);
-      if (change && message === GONE) {
+      if (change && message === GONE && !fileEdit(cwd, name)) {
         const end = "/" + name.replace(/^(?:\.\/|[ab]\/|\/)+/, "");
         const found = (await readList().catch(() => [])).filter(file => ("/" + file).endsWith(end));
         if (!current()) return;
