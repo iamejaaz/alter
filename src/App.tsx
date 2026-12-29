@@ -4242,7 +4242,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const switchConnection = (id: string, retry?: Message) => {
     const conn = connections.find(c => c.id === id);
-    if (!conn) return;
+    if (!conn || (!retry && id === currentConnectionId)) return;
     const kind = (c: typeof conn) => isCodexUrl(c.baseUrl) ? "codex" : isClaudeCodeUrl(c.baseUrl) ? "claude" : c.baseUrl;
     if (active && usageConnection && kind(conn) !== kind(usageConnection) &&
         active.messages.some(m => m.role === "user" && !m.hidden)) {
@@ -4261,7 +4261,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setFileReminders(prev => ({ ...prev, [active.id]: true }));
     }
     if (activeId) setConvError(activeId, null);
-    const s = { ...settings, activeConnectionId: id, baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: conn.model, effort: activeId ? effortAfterSwitch(settings.effort, settings.baseUrl, conn.baseUrl) : usualEffort(conn.baseUrl) };
+    const left = active && currentConnectionId;
+    const model = left === id ? settings.model : active?.models?.[id] ?? conn.model;
+    const s = { ...settings, activeConnectionId: id, baseUrl: conn.baseUrl, apiKey: conn.apiKey, model, effort: activeId ? effortAfterSwitch(settings.effort, settings.baseUrl, conn.baseUrl) : usualEffort(conn.baseUrl) };
     setSettings(s);
     storage.saveSettings(s);
     setDraftSpeed(undefined);
@@ -4270,7 +4272,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         setConvInfo(activeId, "Automatic retry cancelled because you changed connections.");
       setScheduled(prev => prev.filter(x => x.convId !== activeId || !x.resume || x.resume.connection === id));
       updateConversation(activeId, (c) => ({
-        ...c, connectionId: id, model: conn.model, effort: effortAfterSwitch(c.effort, settings.baseUrl, conn.baseUrl), speed: c.speed && "",
+        ...c, connectionId: id, model, models: left && left !== id ? { ...c.models, [left]: settings.model } : c.models, effort: effortAfterSwitch(c.effort, settings.baseUrl, conn.baseUrl), speed: c.speed && "",
         ...(isClaudeCodeUrl(conn.baseUrl) && (c.claudeAlterProfile || false) !== (conn.alterProfile || false)
           ? { claudeSessionId: undefined, claudeAlterProfile: undefined } : {}),
         ...(isCodexUrl(conn.baseUrl) && (c.codexAlterProfile || false) !== (conn.alterProfile || false)
@@ -4295,10 +4297,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const setClaudeModel = (model: string) => {
     if (activeId) setConvError(activeId, null);
-    const conns2 = (settings.connections ?? []).map((c) =>
-      c.id === settings.activeConnectionId ? { ...c, model } : c
-    );
-    const s = { ...settings, model, connections: conns2 };
+    const s = { ...settings, model, connections: activeId ? settings.connections : settings.connections?.map(c =>
+      c.id === settings.activeConnectionId ? { ...c, model } : c) };
     setSettings(s);
     storage.saveSettings(s);
     setDraftSpeed(undefined);

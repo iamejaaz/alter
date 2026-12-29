@@ -97,6 +97,7 @@ export interface Conversation {
   codexAlterProfile?: Profile;
   connectionId?: string; // which connection this chat uses (per-chat, not global)
   model?: string; // resolved model for this chat (e.g. Claude Code sub-model)
+  models?: Record<string, string>;
   modelSwitch?: { id: string; from: string; to: string; back: string; category?: string; closed?: boolean };
   effort?: Effort;
   speed?: string;
