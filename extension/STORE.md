@@ -49,7 +49,7 @@ Chat with the Alter desktop app beside any page, and let those chats work with t
 
 ## Privacy
 
-Page text goes to the Alter app on this computer. From there it goes to the AI provider you chose for that chat. With a local model it stays on this computer. Nothing is sent to the makers of Alter.
+The text of the page and what is typed in its fields go to the Alter app on this computer. Passwords, one time codes and card details in fields marked as such are left out. From there it goes to the AI provider you chose for that chat. With a local model it stays on this computer. Nothing is sent to the makers of Alter.
 
 ## Privacy answers
 

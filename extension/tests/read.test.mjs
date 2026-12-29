@@ -4,7 +4,7 @@ import { fakeChrome, startWorker } from "./harness/worker.mjs";
 
 const part = (innerText, seen = true) => ({ innerText, checkVisibility: () => seen });
 function dom({ body = "", main = [], article = [], selection = "", active = null, origin = "https://example.com", pathname = "/a", title = "Example" }) {
-  return { location: { origin, pathname }, getSelection: () => selection, document: { title, body: part(body), activeElement: active, querySelectorAll: (css) => (css === "article" ? article : main) } };
+  return { location: { origin, pathname }, getSelection: () => selection, document: { title, body: part(body), activeElement: active, querySelectorAll: (css) => ({ article, "main, [role=main]": main }[css] || []) } };
 }
 function setup(page, change) {
   const chrome = fakeChrome();

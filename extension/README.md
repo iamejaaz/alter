@@ -11,7 +11,7 @@ To work on the extension, open `chrome://extensions`, turn on **Developer mode**
 ## Use it
 
 - Click the Alter button in the toolbar, or press **Alt+Shift+A** (**Option+Shift+A** on a Mac). The same click or key closes the panel. You can change the key on `chrome://extensions/shortcuts`.
-- The line above the message box shows the page that goes with your message. Click its **x** to leave the page out. Alter reads the page when you press Send, not before.
+- The line above the message box shows the page that goes with your message. Click its **x** to leave the page out. Alter reads the page when you press Send, not before. That includes what is typed in its fields, but not passwords.
 - Selected text on the page goes with the message too.
 - Enter sends, Shift+Enter makes a new line, and Esc stops the answer.
 - The model name in the message box opens the list of models from your connections in Alter.

@@ -5,7 +5,7 @@ The browser extension opens an Alter chat beside any page. Type what you want, s
 ## The panel
 
 - Click the Alter button in the toolbar, or press `Alt+Shift+A`. The same opens and closes it. Closing it does not stop an answer.
-- The line above the message box names the page that goes with your message. Click × to leave the page out. Alter reads the page when you press **Send**, not before.
+- The line above the message box names the page that goes with your message. Click × to leave the page out. Alter reads the page when you press **Send**, not before. That includes what is typed in its fields, but not passwords.
 - The page is sent as text: its address without the part after `?` or `#`, its title, the text you selected and the text of the page, up to 40,000 characters.
 - Under the message box you pick the connection and model for a new chat. A chat keeps its connection.
 - A message that you send while Alter works reaches the running answer when it can, or waits for its turn. **Stop** puts messages that were not sent back in the box.

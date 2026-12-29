@@ -151,8 +151,12 @@ function readShownPage(origin, path, most, selected) {
   const article = only("article");
   const text = article.length * 2 > whole.length ? article : whole;
   const field = document.activeElement;
+  const typed = [...document.querySelectorAll("textarea, input:is([type=text], [type=search], [type=email], [type=tel], [type=url], [type=number], [type=date], :not([type]))")]
+    .filter((el) => el.checkVisibility() && el.value.trim() && !/\b(cc-|one-time-code|(current|new)-password)/.test(el.autocomplete))
+    .map((el) => `${clean(el.labels?.[0]?.innerText || el.getAttribute("aria-label") || el.placeholder || el.name).split("\n")[0].slice(0, 100) || "Field"}: ${clean(el.value)}`);
   const selection = field?.type === "password" ? "" : clean(getSelection());
-  return { origin: location.origin, path: location.pathname, title: clean(document.title), selection: selection.slice(0, selected), text: text.slice(0, most), cut: text.length > most };
+  const fields = typed.length ? `\n\nTyped in the fields of the page:\n${typed.join("\n")}` : "";
+  return { origin: location.origin, path: location.pathname, title: clean(document.title), selection: selection.slice(0, selected), text: (text.slice(0, Math.max(0, most - fields.length)) + fields).trim().slice(0, most), cut: text.length + fields.length > most };
 }
 
 const inTime = (work, ms) => Promise.race([work.catch(() => null), new Promise((done) => setTimeout(done, ms, null))]);
