@@ -2895,7 +2895,7 @@ async fn run_codex<R: tauri::Runtime>(
         Ok(true) => Ok(()),
         Err(_) if stop.stopped() => Ok(()),
         Err(msg) => {
-            let mut shown = local_cli::signin_hint(&msg).unwrap_or(msg);
+            let mut shown = msg;
             if let Some(errors) = errors.filter(|_| !started) {
                 if let Ok(Ok(text)) = tokio::time::timeout(std::time::Duration::from_secs(1), errors).await {
                     if !text.is_empty() {

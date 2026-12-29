@@ -177,8 +177,10 @@ async function reloadDuringCommand(browser, url, provider, change) {
     const authCases = {
       github: ["GitHub returned 401. Sign in to continue.", "GitHub needs authentication."],
       unknown: ["401 Unauthorized", "Authentication failed."],
-      login: ["Not logged in. Please run /login", "Claude Code isn't signed in."],
-      codexLogin: ["401 Unauthorized", "Codex isn't signed in."],
+      login: ["Not logged in. Please run /login", "Claude Code isn't signed in, or its login expired."],
+      codexLogin: ["401 Unauthorized", "Codex isn't signed in, or its login expired."],
+      expired: ["OAuth token has expired", "Claude Code isn't signed in, or its login expired."],
+      codexExpired: ["Your access token could not be refreshed. Please log out and sign in again.", "Codex isn't signed in, or its login expired."],
     };
     for (const scenario of ["codexTruncated", "claudeTruncated", "claude", "codex", "restart", "retry", "restart-again", "restart-loop", "approval", "finished", "stopped", "stoppedReplay", "profile", "stale", "http", "httpQueue", "httpRun", "httpAskRun", "httpApproval", "httpRunQueue", "httpModel", ...Object.keys(authCases)]) {
       const page = await browser.newPage();
@@ -284,7 +286,7 @@ async function reloadDuringCommand(browser, url, provider, change) {
         await page.waitForFunction(() => window.savedChat && !window.savedChat.activeRun);
       } else if (auth) {
         await page.getByText(auth[1]).first().waitFor();
-        assert.equal(await page.getByRole("button",{name:"Sign in",exact:true}).count(),Number(signedOut));
+        assert.equal(await page.getByRole("button",{name:"Sign in",exact:true}).count(),Number(signedOut || /xpired$/.test(scenario)));
       } else if (attach || resumes) {
         await page.getByText("Original job finished.",{exact:true}).waitFor();
         if (attach) assert.equal(await page.getByText("Partial result.",{exact:true}).count(),0);

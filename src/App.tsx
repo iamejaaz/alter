@@ -1833,14 +1833,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   // Turn raw provider errors into plain-English guidance.
   const errText = (e: unknown) => humanizeError(e instanceof Error ? e.message : String(e).replace(/^Error:\s*/, ""));
-  const loginError = (url: string) => `${isCodexUrl(url) ? "Codex" : "Claude Code"} isn't signed in. Sign in to continue.`;
+  const loginError = (url: string) => `${isCodexUrl(url) ? "Codex" : "Claude Code"} isn't signed in, or its login expired. Sign in to continue.`;
   const localError = async (raw: string, target: Settings, account?: Connection) => {
     if (!/\/login|not (signed|logged) in|isn't signed in|sign in|log in|invalid api key|oauth|access token|\b401\b|unauthor|authentication/i.test(raw))
       return humanizeError(raw, target);
+    raw = raw.split("\n\nCodex error output:")[0];
     if (/\bgithub\b|\bgh auth\b/i.test(raw)) return "GitHub needs authentication. Check your GitHub sign-in and repository access, then retry.";
     if (/\bgitlab\b/i.test(raw)) return "GitLab needs authentication. Check your GitLab sign-in and project access, then retry.";
     if (/\b(mcp|connector|tool)\b/i.test(raw)) return "A tool needs authentication. Check the tool’s connection, then retry.";
     if (target.apiKey) return "Authentication failed. Check the API key for this connection in Settings.";
+    if (/access token could not be refreshed|(log out and sign|try signing) in again|run \/login|\boauth (access token|token|session)( has| is| was)?( been)? (expired|invalid|revoked)\b/i.test(raw)) return loginError(target.baseUrl);
     const status = account && await checkLogin(account);
     if (status?.installed && status.signedIn === false) return loginError(target.baseUrl);
     return "Authentication failed. Check the service used in the last step and its connection, then retry.";
