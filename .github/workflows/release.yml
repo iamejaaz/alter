@@ -166,7 +166,8 @@ jobs:
 
       - name: Check idle sleep requests and two-way session messaging
         if: ${{ !matrix.target }}
-        run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --lib -- awake:: ${{ runner.os != 'Linux' && 'peer' || '' }}
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml --release --locked --lib -- awake:: ${{ runner.os != 'Linux' && 'peer' || '' }}
 
       - name: Start and close the app
         if: runner.os == 'Windows'
