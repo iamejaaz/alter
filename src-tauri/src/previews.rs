@@ -70,11 +70,11 @@ fn bench_serve<'a>(mut args: impl Iterator<Item = &'a str>) -> bool {
 
 fn script(path: &str) -> String {
     let package = path.rsplit_once("/node_modules/").map(|(_, rest)| rest).or_else(|| path.strip_prefix("node_modules/"))
-        .filter(|rest| !rest.starts_with(".bin/"));
+        .map(|rest| rest.strip_prefix(".bin/../").unwrap_or(rest)).filter(|rest| !rest.starts_with(".bin/"));
     let name = match package.map(|rest| rest.split('/').collect::<Vec<_>>()).as_deref() {
         Some(["@angular", "cli", ..]) => "ng",
         Some(["@storybook", "cli", ..]) => "storybook",
-        Some([package @ ("react-scripts" | "storybook"), ..]) => package,
+        Some([package @ ("react-scripts" | "storybook" | "astro" | "nuxt" | "parcel" | "serve" | "webpack-dev-server"), ..]) => package,
         _ => path.rsplit('/').next().unwrap_or(""),
     };
     name.to_ascii_lowercase()
@@ -389,7 +389,9 @@ mod tests {
             "python3 -m flask --app hello run", "python /app/.venv/bin/flask run", "python /app/.venv/bin/fastapi dev", "php -S localhost:8000",
             "ng serve --port 4200", "node /app/node_modules/@angular/cli/bin/ng.js serve", "node /app/node_modules/.bin/ng serve",
             "node /app/node_modules/react-scripts/scripts/start.js", "node /app/node_modules/.bin/storybook dev -p 6006",
-            "node /app/node_modules/storybook/dist/bin/dispatcher.js dev"] {
+            "node /app/node_modules/storybook/dist/bin/dispatcher.js dev", "node /app/node_modules/.bin/../astro/astro.js dev",
+            "node /app/node_modules/.bin/../.pnpm/astro@5.0.0/node_modules/astro/astro.js dev", "node /app/node_modules/.pnpm/nuxt@4.0.0/node_modules/nuxt/bin/nuxt.mjs dev",
+            "node /app/node_modules/serve/build/main.js dist"] {
             assert!(server(cmd), "{cmd}");
         }
         for cmd in ["bash -c node vite", "node inspector.js", "python -m debugger", "postgres", "claude", "codex app-server",
