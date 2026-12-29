@@ -6365,7 +6365,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 {activeStreaming ? (
                   <button
                     onClick={() => { stop(); focusComposer(); }}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--txt)] text-[var(--bg)] hover:opacity-80 transition-opacity ml-0.5"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--txt)] text-[var(--bg)] hover:opacity-80 transition-opacity ml-2"
                     title="Stop and pause queue (Esc)"
                     aria-label="Stop generating"
                   >

@@ -9,7 +9,7 @@ export default function RunningSend({ answers, canSend, queueFirst, onSend }: { 
       : ["Send", "Send while running", "Send without stopping work"];
     return (
       <button key={name} type="button" onClick={() => onSend(later)} aria-label={label} title={`${title} (${first ? "Enter" : other})`}
-        className={`h-8 shrink-0 rounded-md px-1.5 text-[0.8125rem] hover:bg-[var(--panel-2)] ${first ? "font-medium text-[var(--txt)]" : "composer-extra text-[var(--txt-dim)] hover:text-[var(--txt)]"}`}>{name}</button>
+        className={`h-8 shrink-0 rounded-lg px-2.5 text-[0.8125rem] hover:bg-[var(--panel-2)] ${first ? "font-medium text-[var(--txt)]" : "composer-extra text-[var(--txt-dim)] hover:text-[var(--txt)]"}`}>{name}</button>
     );
   };
   return <>{canSend && !answers ? [button(!queueFirst), button(queueFirst)] : button(true)}</>;
