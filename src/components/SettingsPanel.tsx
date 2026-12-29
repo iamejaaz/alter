@@ -10,7 +10,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { CLAUDE_CODE_URL, CODEX_URL, freeProfile, Profile, profileName, storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId, sameMemory } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
 import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, streamChat, testConnection } from "../lib/api";
-import { IconGlobe, IconBlocks, IconChevronRight, IconBookmark, IconClock, IconCommand, IconFolder, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
+import { IconGlobe, IconPhone, IconBlocks, IconChevronRight, IconBookmark, IconClock, IconCommand, IconFolder, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
 import ShortcutsPage from "./ShortcutsPage";
 import SkillsPage from "./SkillsPage";
 import SelectField from "./SelectField";
@@ -26,6 +26,7 @@ import PluginsPage from "./PluginsPage";
 import MemoryImport from "./MemoryImport";
 import ChatSettings from "./ChatSettings";
 import Row, { action, cancelAction, field, SettingsHeading } from "./SettingsRow";
+import RemotePage from "./RemotePage";
 import ExtensionPage from "./ExtensionPage";
 import { connectedText, useExtension } from "../lib/extension";
 import AgentVersions from "./AgentVersions";
@@ -327,7 +328,7 @@ function LocalAgentCard({
 
 export type Theme = "system" | "light" | "dark";
 
-export type SettingsTab = "general" | "connections" | "projects" | "memory" | "shortcuts" | "extension" | "skills" | "routines" | "connectors" | "plugins" | `plugin:${string}`;
+export type SettingsTab = "general" | "connections" | "projects" | "memory" | "shortcuts" | "extension" | "remote" | "skills" | "routines" | "connectors" | "plugins" | `plugin:${string}`;
 
 const NAV: { heading: string; items: { id: SettingsTab; label: string; icon: React.ReactNode }[] }[] = [
   {
@@ -344,6 +345,7 @@ const NAV: { heading: string; items: { id: SettingsTab; label: string; icon: Rea
     heading: "Agents",
     items: [
       { id: "extension", label: "Browser extension", icon: <IconGlobe /> },
+      ...(/Mac/.test(navigator.platform) ? [{ id: "remote" as const, label: "Remote control", icon: <IconPhone /> }] : []),
     ],
   },
   {
@@ -1564,6 +1566,8 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
             {pagePlugin && <PluginPage key={pagePlugin.name} plugin={pagePlugin} settings={draft} apply={applyAlways} unreadable={unreadable} />}
 
             {tab === "extension" && <ExtensionPage state={extension} />}
+
+            {tab === "remote" && <RemotePage askFirst={!!draft.phoneAsk} onAskFirst={() => setDraft({ ...draft, phoneAsk: !draft.phoneAsk })} autostart={autostart} onAutostart={() => void toggleAutostart()} />}
 
             {tab === "memory" && (
               <div>

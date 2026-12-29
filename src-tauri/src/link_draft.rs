@@ -17,7 +17,7 @@ fn hidden(c: char) -> bool {
         | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
 }
 
-fn visible(text: &str) -> String {
+pub fn visible(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n").chars().filter(|&c| c == '\n' || c == '\t' || (!c.is_control() && !hidden(c))).collect::<String>().trim().to_string()
 }
 

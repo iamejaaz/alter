@@ -16,6 +16,8 @@ const RUNNING: usize = 3;
 const MESSAGES: usize = 60;
 const VIEW_TEXT: usize = 400_000;
 const DETAIL: usize = 12_000;
+const PHONE_MESSAGES: usize = 20;
+const PHONE_TEXT: usize = 100_000;
 const BUSY: &str = "Alter is busy. Try again in a moment.";
 const ANSWERED_BY_PAGE: [&str; 6] = ["home", "open", "send", "stop", "answer", "show"];
 
@@ -37,11 +39,29 @@ struct Message {
     data: Value,
 }
 
+struct Card {
+    id: String,
+    question: bool,
+    here: bool,
+    raw: String,
+    card: String,
+    shown: String,
+}
+
 struct View {
     rev: u64,
+    whole: u64,
     base: Value,
+    cards: Vec<Card>,
     messages: Vec<Message>,
     at: Instant,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Who {
+    Panel,
+    Phone,
 }
 
 #[derive(Default)]
@@ -62,7 +82,8 @@ struct State {
     watching: usize,
 }
 
-struct Relay {
+pub struct Relay {
+    who: Who,
     state: Mutex<State>,
     changed: Condvar,
     tell: OnceLock<Box<dyn Fn() + Send + Sync>>,
@@ -70,7 +91,16 @@ struct Relay {
 
 fn relay() -> &'static Relay {
     static RELAY: OnceLock<Relay> = OnceLock::new();
-    RELAY.get_or_init(Relay::new)
+    RELAY.get_or_init(|| Relay::new(Who::Panel))
+}
+
+pub fn phone() -> &'static Relay {
+    static RELAY: OnceLock<Relay> = OnceLock::new();
+    RELAY.get_or_init(|| Relay::new(Who::Phone))
+}
+
+fn of(who: Option<Who>) -> &'static Relay {
+    if who == Some(Who::Phone) { phone() } else { relay() }
 }
 
 fn fail(code: &str) -> Answer {
@@ -231,26 +261,54 @@ fn card(raw: &Value) -> Value {
     out.into()
 }
 
+fn sha(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn phone_card(raw: &Value) -> (Value, Card) {
+    let mut out = card(raw);
+    let text = |out: &Value, name: &str| out[name].as_str().unwrap_or_default().to_string();
+    if out["here"] != true {
+        out["detail"] = "".into();
+    }
+    out["note"] = raw["note"].as_str().filter(|_| out["here"] == true).unwrap_or_default().into();
+    let raw = raw["raw"].as_str().unwrap_or_default().to_string();
+    let kept = Card {
+        id: text(&out, "id"),
+        question: out["kind"] == "question",
+        here: out["here"] == true,
+        card: sha(&raw),
+        shown: sha(&[text(&out, "title"), text(&out, "detail"), text(&out, "note")].join("\n")),
+        raw,
+    };
+    out["card"] = kept.card.clone().into();
+    if let Some(out) = out.as_object_mut() {
+        out.remove("always");
+    }
+    (out, kept)
+}
+
 fn message(raw: &Value) -> Option<(u64, Value)> {
     let i = raw["i"].as_u64()?;
     let mut out = pick(raw, &["role", "text"], &[]);
     out.insert("i".into(), i.into());
     out.insert("at".into(), raw["at"].as_i64().unwrap_or_default().into());
+    if let Some(req) = raw["req"].as_str() {
+        out.insert("req".into(), req.into());
+    }
+    if raw["cut"] == true {
+        out.insert("cut".into(), true.into());
+    }
     if raw["page"].is_object() {
         out.insert("page".into(), pick(&raw["page"], &["title", "site"], &["cut", "selection"]).into());
     }
     Some((i, out.into()))
 }
 
-fn view(raw: &Value) -> (Value, Vec<(u64, Value)>) {
-    let mut base = pick(raw, &["title", "step", "notice", "error", "blocked", "connection", "model"], &["running", "earlier"]);
-    base.insert("steps".into(), texts(&raw["steps"]));
-    base.insert("queued".into(), texts(&raw["queued"]));
-    base.insert("asks".into(), raw["asks"].as_array().into_iter().flatten().map(card).collect());
-    let all: Vec<(u64, Value)> = raw["messages"].as_array().into_iter().flatten().filter_map(message).collect();
-    base.insert("count".into(), raw["count"].as_u64().unwrap_or(all.len() as u64).into());
-    let (mut room, mut kept) = (VIEW_TEXT, 0);
-    for (_, message) in all.iter().rev().take(MESSAGES) {
+fn last(all: Vec<(u64, Value)>, most: usize, full: usize, who: Who) -> Vec<(u64, Value)> {
+    let (mut kept, mut room) = (0, full);
+    for (_, message) in all.iter().rev().take(most) {
         let long = message["text"].as_str().unwrap_or_default().chars().count();
         if long > room {
             break;
@@ -258,20 +316,57 @@ fn view(raw: &Value) -> (Value, Vec<(u64, Value)>) {
         room -= long;
         kept += 1;
     }
-    if kept < all.len() {
-        base.insert("earlier".into(), true.into());
-    }
     let left = all.len() - kept.max(1).min(all.len());
     let mut messages: Vec<(u64, Value)> = all.into_iter().skip(left).collect();
     if let Some((_, long)) = messages.first_mut().filter(|_| kept == 0) {
-        long["text"] = long["text"].as_str().unwrap_or_default().chars().take(VIEW_TEXT).collect::<String>().into();
+        long["text"] = long["text"].as_str().unwrap_or_default().chars().take(full).collect::<String>().into();
+        if who == Who::Phone {
+            long["cut"] = true.into();
+        }
     }
-    (base.into(), messages)
+    messages
+}
+
+pub fn older(raw: &Value) -> Value {
+    let all = raw.as_array().into_iter().flatten().filter_map(message).collect();
+    last(all, PHONE_MESSAGES, PHONE_TEXT, Who::Phone).into_iter().map(|(_, message)| message).collect()
+}
+
+fn view(raw: &Value, who: Who) -> (Value, Vec<Card>, Vec<(u64, Value)>) {
+    let raw_asks = raw["asks"].as_array().into_iter().flatten();
+    let mut cards = Vec::new();
+    let (most, room) = if who == Who::Phone { (PHONE_MESSAGES, PHONE_TEXT) } else { (MESSAGES, VIEW_TEXT) };
+    let mut base = if who == Who::Phone {
+        let mut base = pick(raw, &["title", "mode", "run", "step", "notice", "error", "blocked"], &["running"]);
+        base.insert("queued".into(), raw["queued"].as_array().into_iter().flatten().map(|item| Value::from(pick(item, &["text", "req"], &[]))).collect());
+        let (shown, kept): (Vec<Value>, Vec<Card>) = raw_asks.map(phone_card).unzip();
+        cards = kept;
+        base.insert("asks".into(), shown.into());
+        base
+    } else {
+        let mut base = pick(raw, &["title", "step", "notice", "error", "blocked", "connection", "model"], &["running", "earlier"]);
+        base.insert("steps".into(), texts(&raw["steps"]));
+        base.insert("queued".into(), texts(&raw["queued"]));
+        base.insert("asks".into(), raw_asks.map(card).collect());
+        base
+    };
+    let all: Vec<(u64, Value)> = raw["messages"].as_array().into_iter().flatten().filter_map(message).collect();
+    base.insert("count".into(), raw["count"].as_u64().unwrap_or(all.len() as u64).into());
+    let long = all.len();
+    let messages = last(all, most, room, who);
+    if messages.len() < long && who == Who::Panel {
+        base.insert("earlier".into(), true.into());
+    }
+    (base.into(), cards, messages)
 }
 
 impl Relay {
-    fn new() -> Self {
-        Relay { state: Mutex::new(State { boot: crate::bridge::gen_token(), ..Default::default() }), changed: Condvar::new(), tell: OnceLock::new() }
+    pub fn new(who: Who) -> Self {
+        let mut boot = crate::bridge::gen_token();
+        if who == Who::Phone {
+            boot.truncate(8);
+        }
+        Relay { who, state: Mutex::new(State { boot, ..Default::default() }), changed: Condvar::new(), tell: OnceLock::new() }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -289,11 +384,39 @@ impl Relay {
         }
     }
 
+    pub fn boot(&self) -> String {
+        self.lock().boot.clone()
+    }
+
+    pub fn ran(&self, id: &str) -> bool {
+        self.lock().entries.contains_key(id)
+    }
+
+    pub fn is_question(&self, chat: &str, ask: &str) -> Option<bool> {
+        self.lock().views.get(chat)?.cards.iter().find(|kept| kept.id == ask).map(|kept| kept.question)
+    }
+
+    pub fn card(&self, chat: &str, ask: &str, hashes: Option<(&str, &str)>) -> Result<String, &'static str> {
+        let state = self.lock();
+        let found = state.views.get(chat).and_then(|view| view.cards.iter().find(|kept| kept.id == ask)).ok_or("gone")?;
+        if hashes.is_some_and(|(card, shown)| found.card != card || found.shown != shown) {
+            return Err("changed");
+        }
+        if found.here { Ok(found.raw.clone()) } else { Err("not_here") }
+    }
+
     fn ask(&self, sent: &Value, running: &[String], show: &dyn Fn(), limit: Duration) -> Answer {
-        let mut request = match request(sent) {
-            Ok(request) => request,
-            Err(code) => return fail(code),
-        };
+        match request(sent) {
+            Ok(request) => self.pass(request, running, show, limit),
+            Err(code) => fail(code),
+        }
+    }
+
+    pub fn phone(&self, request: Value) -> Answer {
+        self.pass(request, &[], &|| {}, TAKE)
+    }
+
+    fn pass(&self, mut request: Value, running: &[String], show: &dyn Fn(), limit: Duration) -> Answer {
         let id = request["id"].as_str().unwrap_or_default().to_string();
         let kind = request["do"].as_str().unwrap_or_default().to_string();
         let chat = request["chat"].as_str().unwrap_or_default().to_string();
@@ -315,7 +438,7 @@ impl Relay {
                 return fail("starting");
             }
             let known = state.known.contains(&chat);
-            if matches!(kind.as_str(), "open" | "stop" | "answer") && !known {
+            if matches!(kind.as_str(), "open" | "stop" | "answer") && !known && self.who == Who::Panel {
                 return fail("unknown_chat");
             }
             if known && !request["plugin"].is_null() {
@@ -329,7 +452,7 @@ impl Relay {
             return fail("busy");
         }
         if !again {
-            if kind == "send" {
+            if kind == "send" && self.who == Who::Panel {
                 let mut busy: HashSet<&str> = state.views.iter().filter(|(_, view)| view.base["running"] == true).map(|(chat, _)| chat.as_str()).collect();
                 busy.extend(running.iter().map(String::as_str).filter(|chat| state.known.contains(*chat)));
                 busy.remove(chat.as_str());
@@ -383,10 +506,14 @@ impl Relay {
             }
         };
         state.waiting -= 1;
+        if self.who == Who::Phone && matches!(kind.as_str(), "list" | "older" | "open") {
+            state.entries.remove(&id);
+            state.order.retain(|other| *other != id);
+        }
         answer
     }
 
-    fn watch(&self, sent: &Value, limit: Duration) -> Answer {
+    pub fn watch(&self, sent: &Value, limit: Duration) -> Answer {
         let (Some(chat), Some(boot)) = (word(&sent["chat"], 100), sent["boot"].as_str()) else { return fail("bad_request") };
         let after = match &sent["after"] {
             Value::Null => 0,
@@ -430,11 +557,15 @@ impl Relay {
         out["boot"] = state.boot.clone().into();
         out["rev"] = view.rev.into();
         out["chat"] = chat.into();
-        out["messages"] = view.messages.iter().filter(|message| message.rev > after).map(|message| message.data.clone()).collect();
+        let whole = self.who == Who::Phone && after < view.whole;
+        if whole {
+            out["whole"] = true.into();
+        }
+        out["messages"] = view.messages.iter().filter(|message| whole || message.rev > after).map(|message| message.data.clone()).collect();
         (200, out)
     }
 
-    fn known(&self, chats: Vec<String>) {
+    pub fn known(&self, chats: Vec<String>) {
         let mut state = self.lock();
         state.ready = true;
         let ties: Vec<(String, String)> = chats.iter().filter_map(|chat| Some((chat.clone(), state.browsers.remove(chat)?))).collect();
@@ -445,7 +576,7 @@ impl Relay {
         }
     }
 
-    fn take(&self) -> Value {
+    pub fn take(&self) -> Value {
         let mut state = self.lock();
         let requests = std::mem::take(&mut state.inbox);
         let mut ties = Vec::new();
@@ -471,7 +602,7 @@ impl Relay {
         json!({ "requests": requests, "watched": watched })
     }
 
-    fn done(&self, id: &str, result: Value) {
+    pub fn done(&self, id: &str, result: Value) {
         let mut state = self.lock();
         let boot = state.boot.clone();
         let Some(entry) = state.entries.get_mut(id) else { return };
@@ -490,6 +621,7 @@ impl Relay {
             let code = result["code"].as_str().unwrap_or_default();
             let own = fail(code);
             match result["error"].as_str().filter(|error| !error.is_empty()) {
+                Some(error) if result["mode"].is_string() => Step::Done(status_of(code), json!({ "error": error, "code": code, "mode": result["mode"] })),
                 Some(error) => Step::Done(status_of(code), json!({ "error": error, "code": code })),
                 None => Step::Done(own.0, own.1),
             }
@@ -498,9 +630,13 @@ impl Relay {
         self.changed.notify_all();
     }
 
-    fn publish(&self, raw: &Value) -> Result<(), String> {
+    pub fn publish(&self, raw: &Value) -> Result<(), String> {
         let chat = raw["chat"].as_str().unwrap_or_default().to_string();
-        let (base, messages) = view(raw);
+        if raw["gone"] == true && self.who == Who::Phone {
+            self.forget(&chat);
+            return Ok(());
+        }
+        let (base, cards, messages) = view(raw, self.who);
         let mut state = self.lock();
         if !state.known.contains(&chat) {
             return Err("This chat is not in Alter any more.".into());
@@ -515,7 +651,8 @@ impl Relay {
         }).collect();
         let now = if changed { rev } else { old.as_ref().map_or(rev, |old| old.rev) };
         state.rev = state.rev.max(now);
-        state.views.insert(chat, View { rev: now, base, messages, at: Instant::now() });
+        let whole = old.as_ref().filter(|old| old.base["count"].as_u64() <= base["count"].as_u64()).map_or(rev, |old| old.whole);
+        state.views.insert(chat, View { rev: now, whole, base, cards, messages, at: Instant::now() });
         drop(state);
         if changed {
             self.changed.notify_all();
@@ -581,9 +718,10 @@ impl State {
     }
 }
 
-pub fn start(tell: impl Fn() + Send + Sync + 'static) {
-    if relay().tell.set(Box::new(tell)).is_ok() {
-        std::thread::spawn(|| relay().watch_the_clock());
+pub fn start(who: Who, tell: impl Fn() + Send + Sync + 'static) {
+    let relay = of(Some(who));
+    if relay.tell.set(Box::new(tell)).is_ok() {
+        std::thread::spawn(|| relay.watch_the_clock());
     }
 }
 
@@ -610,26 +748,27 @@ pub fn is_panel(chat: &str) -> bool {
 
 pub fn forget(chat: &str) {
     relay().forget(chat);
+    phone().forget(chat);
 }
 
 #[tauri::command]
-pub fn panel_known(chats: Vec<String>) {
-    relay().known(chats);
+pub fn panel_known(chats: Vec<String>, who: Option<Who>) {
+    of(who).known(chats);
 }
 
 #[tauri::command]
-pub fn panel_take() -> Value {
-    relay().take()
+pub fn panel_take(who: Option<Who>) -> Value {
+    of(who).take()
 }
 
 #[tauri::command]
-pub fn panel_done(id: String, result: Value) {
-    relay().done(&id, result);
+pub fn panel_done(id: String, result: Value, who: Option<Who>) {
+    of(who).done(&id, result);
 }
 
 #[tauri::command]
-pub fn panel_publish(view: Value) -> Result<(), String> {
-    relay().publish(&view)
+pub fn panel_publish(view: Value, who: Option<Who>) -> Result<(), String> {
+    of(who).publish(&view)
 }
 
 #[tauri::command]
@@ -728,7 +867,7 @@ mod tests {
     const SHORT: Duration = Duration::from_millis(60);
 
     fn new(known: &[&str]) -> (Arc<Relay>, Arc<AtomicUsize>) {
-        let relay = Arc::new(Relay::new());
+        let relay = Arc::new(Relay::new(Who::Panel));
         let told = Arc::new(AtomicUsize::new(0));
         let count = told.clone();
         let _ = relay.tell.set(Box::new(move || { count.fetch_add(1, SeqCst); }));
@@ -818,7 +957,7 @@ mod tests {
 
     #[test]
     fn nothing_waits_while_the_page_is_loading() {
-        let relay = Relay::new();
+        let relay = Relay::new(Who::Panel);
         let shown = AtomicUsize::new(0);
         assert_eq!(ask(&relay, json!({ "do": "hello", "id": id() }), LONG).1["boot"], relay.lock().boot);
         assert_eq!(code(&ask(&relay, send("a"), LONG)), "starting");
@@ -932,13 +1071,13 @@ mod tests {
     #[test]
     fn a_long_view_keeps_its_end() {
         let many: Vec<String> = (0..70).map(|n| n.to_string()).collect();
-        let (base, kept) = super::view(&view("a", &many.iter().map(String::as_str).collect::<Vec<_>>()));
+        let (base, _, kept) = super::view(&view("a", &many.iter().map(String::as_str).collect::<Vec<_>>()), Who::Panel);
         assert_eq!((kept.len(), kept[0].0, &base["earlier"], &base["count"]), (MESSAGES, 10, &json!(true), &json!(70)));
         let long = "é".repeat(150_000);
-        assert_eq!(super::view(&view("a", &[&long, &long, &long])).1.len(), 2);
-        let (base, kept) = super::view(&view("a", &["one", &"é".repeat(VIEW_TEXT + 1)]));
+        assert_eq!(super::view(&view("a", &[&long, &long, &long]), Who::Panel).2.len(), 2);
+        let (base, _, kept) = super::view(&view("a", &["one", &"é".repeat(VIEW_TEXT + 1)]), Who::Panel);
         assert_eq!((kept.len(), kept[0].0, kept[0].1["text"].as_str().unwrap().chars().count(), &base["earlier"]), (1, 1, VIEW_TEXT, &json!(true)));
-        assert!(super::view(&view("a", &[])).1.is_empty());
+        assert!(super::view(&view("a", &[]), Who::Panel).2.is_empty());
         let ask = card(&json!({ "id": "q", "detail": "x".repeat(DETAIL + 1), "here": true }));
         assert_eq!((&ask["detail"], &ask["here"]), (&json!(""), &json!(false)));
     }
@@ -986,7 +1125,7 @@ mod tests {
         let chat = format!("limited-{}", id());
         let own = folder_in(&crate::data_dir(), &chat).display().to_string();
         assert!(!limited(&chat, ""));
-        panel_known(vec![chat.clone()]);
+        panel_known(vec![chat.clone()], None);
         assert!(is_panel(&chat) && limited(&chat, "") && limited(&chat, &own));
         assert!(!limited(&chat, "/work") && !limited("another", &own));
         forget(&chat);

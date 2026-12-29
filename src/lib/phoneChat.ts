@@ -1,0 +1,62 @@
+import type { ToolAsk } from "./api";
+import { askTitle, str } from "./askText";
+import { cardOf, detailOf, MAX_DETAIL, plainText, spoken, stepWords, withoutNotes, type PanelCard } from "./panelChat";
+import type { Conversation, Message, Mode } from "./store";
+
+export interface PhoneCard extends Omit<PanelCard, "always"> { note: string; raw: string }
+export interface PhoneMessage { i: number; role: "user" | "assistant"; text: string; at: number; req?: string }
+
+const PAGE = 20;
+const OTHER_LETTERS = /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}]/u;
+const code = (letter: string) => `\\u{${letter.codePointAt(0)!.toString(16)}}`;
+const showOthers = (text: string) => text.replace(new RegExp(OTHER_LETTERS, "gu"), code);
+
+export const withoutLookalikes = (text: string) => text
+  .replace(/(:\/\/)([^\s/?#]+)/g, (_, start, host) => start + showOthers(host))
+  .replace(/[\p{L}\p{M}\p{N}_]+/gu, word => /\p{Script=Latin}/u.test(word) ? showOthers(word) : word);
+
+export const rawOf = (ask: ToolAsk, folder?: string | null) => JSON.stringify([ask.tool, ask.input, ask.folder ?? folder ?? null]);
+
+export function phoneCardOf(ask: ToolAsk, id: string, folder?: string | null): PhoneCard {
+  const { always: _, ...card } = cardOf(ask, id, folder);
+  const raw = rawOf(ask, folder);
+  if (card.kind === "question") return { ...card, note: "", raw };
+  const safe = (text: string) => withoutLookalikes(plainText(text));
+  const detail = safe(detailOf(ask, card.kind, folder, true));
+  const note = card.kind === "command" ? safe(str(ask.input.description)) : "";
+  const here = !!detail.trim() && !ask.grantRoot && !ask.moreRights && !ask.incomplete && detail.length + note.length <= MAX_DETAIL;
+  return { ...card, title: safe(askTitle(ask)).slice(0, 300), detail: here ? detail : "", note: here ? note : "", here, raw };
+}
+
+const saidIn = (chat: Conversation, live?: string) => {
+  const last = chat.messages.length - 1;
+  return chat.messages.map((m, at) => live !== undefined && at === last && m.role === "assistant" ? { ...m, content: live } : m).filter(spoken);
+};
+const messageOf = (m: Message, i: number): PhoneMessage => ({
+  i, role: m.role as "user" | "assistant", text: m.role === "user" ? m.content : withoutNotes(m.content), at: m.createdAt ?? 0, ...(m.req && { req: m.req }),
+});
+const pageOf = (said: Message[], end: number) => said.slice(Math.max(0, end - PAGE), end).map((m, k) => messageOf(m, Math.max(0, end - PAGE) + k));
+
+export const olderOf = (chat: Conversation, before: number, live?: string) => {
+  const said = saidIn(chat, live);
+  return pageOf(said, Math.min(before, said.length));
+};
+
+export function phoneViewOf({ chat, cards, running, step = "", error = "", notice = "", live, connected, mode }: {
+  chat: Conversation; cards: PhoneCard[]; running: boolean; step?: string; error?: string; notice?: string; live?: string; connected: boolean; mode: Mode;
+}) {
+  const said = saidIn(chat, live);
+  const asked = chat.messages.filter(m => m.role === "user" && !m.hidden).pop();
+  const failed = running ? "" : asked?.failed ?? "";
+  const final = said[said.length - 1];
+  return {
+    chat: chat.id, title: chat.title, mode, running, run: running ? chat.activeRun?.id ?? "" : "", step: running ? stepWords(step).slice(0, 200) : "",
+    notice: notice || (!running && !error && !failed && final?.stopped ? "Stopped." : ""), error: error || failed,
+    blocked: connected ? "" : "The connection of this chat was removed. Open Alter on your Mac and choose another one.",
+    queued: [
+      ...(running ? chat.followUps ?? [] : []).map(f => ({ text: f.text, req: f.req ?? "" })),
+      ...(chat.queue ?? []).filter(q => !q.autoFixPr).map(q => ({ text: q.display ?? q.text, req: q.req ?? "" })),
+    ],
+    count: said.length, messages: pageOf(said, said.length), asks: cards,
+  };
+}
