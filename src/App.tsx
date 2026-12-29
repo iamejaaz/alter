@@ -4592,11 +4592,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [catalogAttempt, retryCatalog] = useState(0);
   const [catalogStatus, setCatalogStatus] = useState<"loading" | "empty" | "failed" | "ready">("loading");
   const [codexCatalog, setCodexCatalog] = useState<CodexModel[]>([]);
-  useEffect(() => {
-    if (!streamingIds.length) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [streamingIds.length > 0]);
+  useLayoutEffect(() => {
+    if (!activeStreaming) return;
+    const tick = () => { if (!document.hidden) setNow(Date.now()); };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [activeId, activeStreaming]);
   const claudeProfile = !ccConn ? undefined : profileOf(isClaudeCodeUrl(settings.baseUrl) ? connections.find(c => c.id === settings.activeConnectionId) : ccConn);
   const catalogProfile = connections.find(c => c.id === settings.activeConnectionId)?.alterProfile || false;
   useEffect(() => {
@@ -6058,10 +6064,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             <>
                               <button type="button" disabled={!item.editDraft.trim()} className="min-h-6 disabled:opacity-50"
                                 onClick={() => { editScheduled(item, { text: item.editDraft!.trim(), editDraft: undefined }); focusComposer(); }}>
-                                {item.at <= now ? "Save and send" : "Save"}
+                                {item.at <= Date.now() ? "Save and send" : "Save"}
                               </button>
                               <button type="button" className="min-h-6" onClick={() => { editScheduled(item, { editDraft: undefined }); focusComposer(); }}>
-                                {item.at <= now ? "Send original" : "Cancel edit"}
+                                {item.at <= Date.now() ? "Send original" : "Cancel edit"}
                               </button>
                             </>
                           ) : (
