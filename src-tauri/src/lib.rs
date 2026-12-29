@@ -3298,7 +3298,7 @@ impl ClaudeTurn {
         let Some((name, rest)) = text.split_once(" limit") else { return false };
         let Some(reset) = rest.trim_start().strip_prefix(['·', '•', '-']) else { return false };
         let Some((verb, time)) = reset.trim_start().split_once([' ', '\t']) else { return false };
-        matches!(name, "you've hit your 5-hour" | "you've hit your weekly" | "you've hit your session" | "you've hit your usage")
+        matches!(name.strip_prefix("you've hit your "), Some("5-hour" | "weekly" | "session" | "usage" | "opus" | "sonnet" | "fable"))
             && matches!(verb, "reset" | "resets") && !time.trim().is_empty()
     }
 
@@ -3915,6 +3915,7 @@ mod local_turn_tests {
         for message in [
             "You've hit your 5-hour limit • resets 3pm",
             "You’ve hit your weekly limit - resets Friday",
+            "You've hit your Opus limit · resets 3pm",
             "You've hit your session limit·reset 10am",
         ] {
             let mut turn = ClaudeTurn::default();

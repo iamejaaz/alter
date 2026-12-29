@@ -1406,7 +1406,7 @@ function addToLog(run: AgentRun, text: string, said = false) {
   run.log = log;
 }
 
-export const limitNotice = /^You['’]ve hit your (?:5-hour|weekly|session|usage) limit[ \t]*[·•-][ \t]*resets?[ \t]+[^\r\n]+$/i;
+export const limitNotice = /^You['’]ve hit your (?:5-hour|weekly|session|usage|opus|sonnet|fable) limit[ \t]*[·•-][ \t]*resets?[ \t]+[^\r\n]+$/i;
 
 const agentStatus = (s: unknown): AgentRun["status"] =>
   s === "completed" ? "completed" : s === "failed" || s === "error" ? "failed" : s === "killed" || s === "stopped" || s === "cancelled" || s === "canceled" ? "stopped" : "running";

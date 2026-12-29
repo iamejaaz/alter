@@ -2542,7 +2542,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setJobs((j) => ({ ...j, [convId!]: { since: j[convId!]?.since ?? startedAt } }));
     let outcome: TurnOutcome = "failed";
     let checkpointId = restore?.checkpointId;
-    let lostFolder = false;
     const endStream = async () => {
       if (checkpointId && workDir) {
         try {
@@ -2562,7 +2561,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       });
       updateConversation(convId!, c => {
         if (c.queue?.length && outcome === "limited") c = { ...c, queueHeld: "limit" };
-        if (c.queue?.length && !c.queue[0].autoFixPr && outcome === "failed" && (lostFolder || !isLocalAgentUrl(settings.baseUrl))) c = { ...c, queueHeld: "stopped" };
+        if (c.queue?.length && !c.queue[0].autoFixPr && outcome === "failed") c = { ...c, queueHeld: "stopped" };
         if (c.queueHeld === "limit" && outcome === "finished") c = { ...c, queueHeld: undefined };
         const snapshot = c.taskSnapshot;
         const ended = (t: AgentRun) => t.status === "running" && !(t.backgroundTask && (outcome === "finished" || !isLocalAgentUrl(settings.baseUrl)));
@@ -2602,7 +2601,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       }
       workDir = folder;
     }
-    lostFolder = !!workDir && !limited && !opts?.reattach && !woken && await isFolderGone(workDir);
+    const lostFolder = !!workDir && !limited && !opts?.reattach && !woken && await isFolderGone(workDir);
     if (lostFolder) {
       if (opts?.hidden || opts?.onPeerReply) setConvError(convId, FOLDER_GONE);
       notStarted(FOLDER_GONE);

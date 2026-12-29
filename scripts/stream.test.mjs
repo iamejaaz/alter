@@ -331,6 +331,7 @@ const week = { windowDurationMins: 10080, usedPercent: 63, resetsAt: reset + 1 }
 for (const notice of [
   "You've hit your 5-hour limit • resets 3pm",
   "You’ve hit your weekly limit - resets Friday",
+  "You've hit your Opus limit · resets 3pm",
   "You've hit your session limit·reset 10am",
 ]) {
   const quote = "Example:\n\n" + notice;
