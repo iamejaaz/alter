@@ -1586,7 +1586,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const lost = files[id]?.lost ?? [];
         if (!known.has(id)) continue;
         if (lost.length) {
-          const note = `${lost.join(", ")} could not be kept with your draft. Attach ${lost.length === 1 ? "it" : "them"} again before sending.`;
+          const note = `${lost.slice(0, 3).join(", ")}${lost.length > 3 ? ` and ${lost.length - 3} more` : ""} could not be kept with your draft. Attach ${lost.length === 1 ? "it" : "them"} again before sending.`;
           if (id.startsWith("new:")) setInfo(note);
           else setConvInfo(id, note);
         }
