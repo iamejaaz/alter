@@ -889,6 +889,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const browserUsed = useRef(0);
   const closeProject = useRef<(() => void) | null>(null);
   const closeSharing = useRef<(() => void) | null>(null);
+  const sharingNow = useRef(false);
+  const followChat = (id: string) => {
+    if (shared && shared.id !== id && sharingNow.current) return undo.show({ text: `Already sharing ${shared.title}. Stop sharing it first.` });
+    setSharing(id);
+  };
   const closeBrowserPane = () => {
     paneDismissed.current = true;
     setBrowserPane(false);
@@ -5133,7 +5138,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       : []),
     ...(active
       ? [
-          { id: "companion", label: "Follow chat on another device…", section: "Actions", run: () => setSharing(active.id) },
+          { id: "companion", label: "Follow chat on another device…", section: "Actions", run: () => followChat(active.id) },
           { id: "export", label: "Export chat as Markdown…", section: "Actions", run: () => void exportConversation() },
           { id: "copymd", label: "Copy chat as Markdown", section: "Actions", run: () => void copyConversation() },
         ]
@@ -5312,7 +5317,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         </header>
 
         <p role="status" className="sr-only">{spoken}</p>
-        {shared && <Companion key={shared.id} chat={shared} here={shared.id === activeId} closeSetup={closeSharing} ask={asks[shared.id]?.[0]}
+        {shared && <Companion key={shared.id} chat={shared} here={shared.id === activeId} closeSetup={closeSharing} sharingNow={sharingNow} ask={asks[shared.id]?.[0]}
           onAnswer={(ask, allow) => respondOnce(shared.id, ask, allow
             ? { behavior: "allow", updatedInput: ask.input }
             : { behavior: "deny", message: "Denied from paired device." })}

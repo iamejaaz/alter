@@ -15,10 +15,11 @@ const stop = (id: string) => invoke("sync_companion", { id, snapshot: null });
 
 const button = "rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40";
 
-export default function Companion({ chat, here, closeSetup, ask, onAnswer, onClose }: {
+export default function Companion({ chat, here, closeSetup, sharingNow, ask, onAnswer, onClose }: {
   chat: Conversation;
   here: boolean;
   closeSetup: { current: (() => void) | null };
+  sharingNow: { current: boolean };
   ask?: ToolAsk;
   onAnswer: (ask: ToolAsk, allow: boolean) => void;
   onClose: () => void;
@@ -41,6 +42,10 @@ export default function Companion({ chat, here, closeSetup, ask, onAnswer, onClo
     closeSetup.current = close;
     return () => { closeSetup.current = null; };
   });
+  useEffect(() => {
+    sharingNow.current = !!session || busy;
+    return () => { sharingNow.current = false; };
+  }, [session, busy]);
   async function start() {
     setBusy(true);
     setError("");
