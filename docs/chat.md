@@ -187,7 +187,7 @@ A fork from the last answer keeps the full Claude Code or Codex session, as long
 - **Queue** saves a follow-up when the provider cannot take it yet, including during startup, for attachments, after a model or mode change, or when a message the agent could not take is already queued. The current task keeps running. The queued message goes next, including after a reload. If its connection was removed, choose a replacement in that chat before delivery.
 - **Interrupt and send** is unavailable while background tasks run or for an automatic PR fix. Otherwise it interrupts the current task and delivers the first queued message. After an interruption, Alter resumes the same Claude session in a fresh process so late events from stopped agents cannot finish the new message. Remove a queued message with ×.
 - **Stop** or **Esc** in the composer stops the turn, dismisses pending questions and pauses the queue. The part already written stays, marked as stopped, with **Resume**. Select **Resume queue** when you're ready or remove individual messages with ×.
-- **A task that fails** shows the reason after the last part of its answer, with **Resume**. When nothing was written yet, the reason is under your message, with **Retry**. An error from Claude Code is shown once, as the reason, and not as an answer.
+- **A task that fails** shows the reason after the last part of its answer, with **Resume**. When nothing was written yet, the reason is under your message, with **Retry**. An error from Claude Code is shown once, as the reason, and not as an answer. When Claude Code cannot connect, the reason says to check your internet connection, VPN or proxy.
 
 ## Long jobs
 

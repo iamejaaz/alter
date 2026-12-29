@@ -1842,6 +1842,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const humanizeError = (raw: string, settings: Settings = settingsFor(activeId ?? undefined)): string => {
     if (limitNotice.test(raw.trim())) return raw.trim();
+    if (/^API Error: .*(?:\((?:ECONNREFUSED|ConnectionRefused|ENOTFOUND|EAI_AGAIN|FailedToOpenSocket|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EHOSTDOWN)\)|Check your internet connection)/.test(raw))
+      return "Alter couldn't reach Claude. Check your internet connection, VPN or proxy, then try again.";
     if (!isClaudeCodeUrl(settings.baseUrl) && /(?:session|usage|weekly) limit|limit reached/i.test(raw)) return raw.length > 420 ? raw.slice(0, 420) + "…" : raw;
     const limit = raw.match(/(?:session|usage)\s+limit[^\n.]*?(resets?[^\n.]*)/i);
     if (/weekly (?:usage )?limit/i.test(raw))
