@@ -260,8 +260,12 @@ fn view(raw: &Value) -> (Value, Vec<(u64, Value)>) {
     if kept < all.len() {
         base.insert("earlier".into(), true.into());
     }
-    let left = all.len() - kept;
-    (base.into(), all.into_iter().skip(left).collect())
+    let left = all.len() - kept.max(1).min(all.len());
+    let mut messages: Vec<(u64, Value)> = all.into_iter().skip(left).collect();
+    if let Some((_, long)) = messages.first_mut().filter(|_| kept == 0) {
+        long["text"] = long["text"].as_str().unwrap_or_default().chars().take(VIEW_TEXT).collect::<String>().into();
+    }
+    (base.into(), messages)
 }
 
 impl Relay {
@@ -316,6 +320,9 @@ impl Relay {
             if known && !request["plugin"].is_null() {
                 return fail("not_new");
             }
+        }
+        if let Some(Step::Done(status, value)) = state.entries.get(&id).map(|entry| &entry.step) {
+            return (*status, value.clone());
         }
         if state.waiting >= WAITING {
             return fail("busy");
@@ -536,7 +543,7 @@ impl Relay {
                 state = self.lock();
                 continue;
             }
-            let next = state.seen.values().copied().chain(state.views.values().map(|view| view.at)).min();
+            let next = state.next_change();
             state = match next {
                 Some(at) => self.wait(state, (at + WATCHED).max(now + Duration::from_millis(100))),
                 None => self.changed.wait(state).unwrap_or_else(|e| e.into_inner()),
@@ -554,6 +561,11 @@ impl State {
         self.seen.retain(|_, at| now.saturating_duration_since(*at) < WATCHED);
         let seen = &self.seen;
         self.views.retain(|chat, view| seen.contains_key(chat) || now.saturating_duration_since(view.at) < WATCHED);
+    }
+
+    fn next_change(&self) -> Option<Instant> {
+        let left = self.views.iter().filter(|(chat, _)| !self.seen.contains_key(*chat)).map(|(_, view)| view.at);
+        self.seen.values().copied().chain(left).min()
     }
 
     fn forget_old(&mut self) {
@@ -675,6 +687,7 @@ fn may(path: &str, chat: &str, home: &Path, data: &Path, skills: &[PathBuf]) -> 
     let own = folder_in(data, chat);
     let path = match path.strip_prefix("~/") {
         Some(rest) => home.join(rest),
+        None if path == "~" => home.into(),
         None => own.join(path),
     };
     let full = |dir: &Path| dir.canonicalize().unwrap_or_else(|_| dir.into());
@@ -861,6 +874,8 @@ mod tests {
         std::thread::sleep(SHORT * 3);
         let ninth = ask(&relay, json!({ "do": "home", "id": id() }), LONG);
         assert_eq!((ninth.0, code(&ninth), ninth.1["error"].as_str().unwrap()), (429, "too_many", BUSY));
+        relay.lock().entries.insert("0d9c1a52-5b0e-4b57-9f0f-1f3f6a5f7c11".into(), Entry { kind: "stop".into(), chat: "a".into(), step: Step::Done(200, json!({ "ok": true })) });
+        assert_eq!(ask(&relay, json!({ "do": "stop", "id": "0d9c1a52-5b0e-4b57-9f0f-1f3f6a5f7c11", "chat": "a" }), LONG).0, 200);
         for request in taken(&relay) {
             relay.done(request["id"].as_str().unwrap(), json!({ "ok": { "recent": [], "boot": "other" } }));
         }
@@ -910,6 +925,9 @@ mod tests {
         assert_eq!((kept.len(), kept[0].0, &base["earlier"], &base["count"]), (MESSAGES, 10, &json!(true), &json!(70)));
         let long = "é".repeat(150_000);
         assert_eq!(super::view(&view("a", &[&long, &long, &long])).1.len(), 2);
+        let (base, kept) = super::view(&view("a", &["one", &"é".repeat(VIEW_TEXT + 1)]));
+        assert_eq!((kept.len(), kept[0].0, kept[0].1["text"].as_str().unwrap().chars().count(), &base["earlier"]), (1, 1, VIEW_TEXT, &json!(true)));
+        assert!(super::view(&view("a", &[])).1.is_empty());
         let ask = card(&json!({ "id": "q", "detail": "x".repeat(DETAIL + 1), "here": true }));
         assert_eq!((&ask["detail"], &ask["here"]), (&json!(""), &json!(false)));
     }
@@ -928,10 +946,11 @@ mod tests {
             relay.watch(&json!({ "chat": "b", "boot": boot, "after": 0 }), LONG);
         }
         assert_eq!((told.load(SeqCst), relay.take()["watched"].clone()), (2, json!(["a", "b"])));
+        relay.lock().views.get_mut("b").unwrap().at -= WATCHED * 2;
+        assert!(relay.lock().next_change().unwrap() + WATCHED > Instant::now() + SHORT);
         for at in relay.lock().seen.values_mut() {
             *at -= WATCHED - SHORT;
         }
-        relay.lock().views.get_mut("b").unwrap().at -= WATCHED - SHORT;
         { let relay = relay.clone(); std::thread::spawn(move || relay.watch_the_clock()); }
         std::thread::sleep(SHORT * 6);
         assert_eq!((told.load(SeqCst), relay.lock().views.len()), (3, 0));
@@ -989,7 +1008,7 @@ mod tests {
         for (path, answer) in [
             ("".to_string(), "read"), (".".into(), "read"), ("note.txt".into(), "read"), ("new/deep.txt".into(), "read"), (at(&own, "note.txt"), "read"),
             (at(&data, "skills/one/SKILL.md"), "read"), (at(&home, ".claude/skills/two/rules.md"), "read"), ("~/.claude/skills/two/rules.md".into(), "read"),
-            (at(&home, "work/a.txt"), "write"), ("~/work/new.txt".into(), "write"), ("work/a.txt".into(), "write"), (at(&home, ".claude/skills/three/SKILL.md"), "write"),
+            (at(&home, "work/a.txt"), "write"), ("~/work/new.txt".into(), "write"), ("~".into(), "write"), ("work/a.txt".into(), "write"), (at(&home, ".claude/skills/three/SKILL.md"), "write"),
             (at(&data, "bridge.token"), "no"), (at(&data, "chats/a.json"), "no"), (at(&data, "new.txt"), "no"), (at(&data, ""), "no"),
             (at(&data, "panel/chat-2/note.txt"), "no"), ("../chat-2/note.txt".into(), "no"), ("other/note.txt".into(), "no"), ("../chat-3".into(), "no"),
             (at(&home, ".ssh/config"), "no"), (at(&home, ".ssh/new/key"), "no"), ("~/.ssh/config".into(), "no"), ("key".into(), "no"), (".env".into(), "no"), ("dangling".into(), "no"), ("none/../../x".into(), "no"),
