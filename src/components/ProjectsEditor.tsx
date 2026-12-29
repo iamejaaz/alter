@@ -35,6 +35,7 @@ function FolderField({ folder, save }: { folder: string; save: (folder: string) 
       value={folder}
       onChange={(e) => save(e.target.value)}
       onBlur={clean}
+      aria-label="Working folder"
       placeholder="/path/to/project"
       className={`${field} min-w-0 flex-1 font-mono`}
     />
@@ -145,6 +146,7 @@ export default function ProjectsEditor({ projects, routines, connectors, onChang
         <textarea
           value={editing.instructions ?? ""}
           onChange={(e) => upsert({ ...editing, instructions: e.target.value || undefined })}
+          aria-label="Instructions"
           placeholder="This is the web app. Run the tests before you finish."
           className={`${field} h-32 resize-none leading-[1.5]`}
         />

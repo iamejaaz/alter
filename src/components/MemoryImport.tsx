@@ -101,6 +101,7 @@ export default function MemoryImport({ existing, onImport, onClose }: Props) {
                 setRaw(e.target.value);
               }}
               rows={5}
+              aria-label="Answer from the other assistant"
               placeholder="- Prefers short answers&#10;- Works on Frappe Framework"
               className="mt-2 w-full resize-none rounded-lg border border-[var(--bd)] bg-[var(--input)] px-3 py-2 font-mono text-[0.8125rem] focus:border-[var(--txt-faint)] focus:outline-none"
             />
