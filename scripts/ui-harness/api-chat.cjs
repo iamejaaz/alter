@@ -98,11 +98,17 @@ const scenarios = {
   },
   escape: {
     boot: `const s = JSON.parse(localStorage.getItem("alter.settings")); s.mode = "ask"; localStorage.setItem("alter.settings", JSON.stringify(s));`,
-    model: n => n ? { text: "Done." } : { tools: [["read_file", { path: "../other/file.txt" }]] },
-    async test({ send, page, evaluate }) {
-      await send("Read it");
-      await page.getByRole("button", { name: /Allow once/ }).waitFor();
-      assert.equal(await evaluate(() => calls.length), 0);
+    model: n => n ? { text: "Done." } : { tools: [["read_file", { path: "../other/file.txt" }], ...["../other/file.txt", "linked.txt", "file.txt"].flatMap(path => [["edit_file", { path, old_string: "a", new_string: "b" }], ["write_file", { path, content: "c" }]])] },
+    async test({ send, page, until, evaluate }) {
+      await send("Change it");
+      for (const count of [0, 0, 0, 0, 0, 1, 2]) {
+        await page.getByRole("button", { name: /Allow once/ }).waitFor();
+        assert.equal(await evaluate(() => calls.length), count);
+        await page.getByRole("button", { name: "Deny" }).click();
+        await page.waitForTimeout(150);
+      }
+      await until(() => bodies.length === 2);
+      assert.deepEqual(await evaluate(() => calls.map(c => c[0])), ["edit_file", "read_file"]);
     },
   },
   plan: {
