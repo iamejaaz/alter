@@ -2,7 +2,6 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <link rel="stylesheet" href="choice.css" />
     <link rel="stylesheet" href="page.css" />
     <title>Alter extension</title>
     <meta name="viewport" content="width=device-width" />
@@ -13,17 +12,12 @@
       h1 img { width: 28px; height: 28px; }
       .card { background: var(--modal); border: 1px solid var(--bd); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
       .card h2 { font-size: 14px; font-weight: 600; margin: 0 0 12px; }
-      .card h2.only { margin: 0; }
-      label { display: block; font-size: 12px; margin: 12px 0 4px; }
-      label:first-of-type { margin-top: 0; }
-      input:not([type="checkbox"]) {
+      input {
         width: 100%; box-sizing: border-box; background: var(--input); border: 1px solid var(--bd); color: var(--txt);
         border-radius: 8px; padding: 7px 9px; font: inherit;
       }
       .row { display: flex; gap: 8px; align-items: center; }
       .row input { flex: 1; min-width: 0; }
-      .check { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
-      .check input { flex: none; width: 13px; height: 13px; margin: 0; accent-color: #71717a; }
       .status { margin-top: 8px; font-size: 12px; }
       .status:empty { display: none; }
       #link h2 { margin-bottom: 4px; }
@@ -36,8 +30,12 @@
       .site { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 4px 0; }
       .site span { min-width: 0; overflow-wrap: anywhere; }
       .site button { padding: 4px 10px; }
-      #panels p { margin: 0 0 6px; }
-    </style>  </head>
+      #panels p, .card .lead { margin: 0 0 6px; }
+      .card .hint { margin: 0 0 8px; }
+      .status ul { margin: 6px 0 0; padding-left: 18px; }
+      .status a { color: inherit; }
+    </style>
+  </head>
   <body>
     <div class="wrap">
       <h1><img src="icons/icon128.png" alt="" />Alter</h1>
@@ -60,58 +58,26 @@
       </div>
 
       <div id="settings-cards" hidden>
-      <div class="card" id="panels" hidden>
-        <h2>Browser buttons</h2>
-      </div>
-
-      <div class="card">
-        <h2>Models</h2>
-        <label>PR review <span class="hint">(Claude Code or Codex, it needs tools)</span></label>
-        <button type="button" id="m-prReview" aria-label="PR review" class="alter-choice-trigger" disabled>—</button>
-        <label>Grammar</label>
-        <button type="button" id="m-grammar" aria-label="Grammar" class="alter-choice-trigger" disabled>—</button>
-        <label>Support agent <span class="hint">(Claude Code or Codex, it needs tools)</span></label>
-        <button type="button" id="m-support" aria-label="Support agent" class="alter-choice-trigger" disabled>—</button>
-        <label>Page summary</label>
-        <button type="button" id="m-summarize" aria-label="Page summary" class="alter-choice-trigger" disabled>—</button>
-        <label>Claude Code model <span class="hint">(when an action uses Claude Code)</span></label>
-        <button type="button" id="claude-model" aria-label="Claude Code model" class="alter-choice-trigger" disabled>—</button>
-      </div>
-
-      <div class="card">
-        <h2>GitHub</h2>
-        <label class="check">
-          <input id="auto-review" type="checkbox" />
-          <span>Auto-review when someone requests my review or assigns me a PR <span class="hint">(watches your GitHub notifications every minute; skips PRs already reviewed by you)</span></span>
-        </label>
-      </div>
-
-      <div class="card">
-        <h2>Helpdesk</h2>
-        <label for="helpdesk-site">Helpdesk site <span class="hint">(Frappe Helpdesk URL; default support.frappe.io)</span></label>
-        <div class="row">
-          <input id="helpdesk-site" placeholder="https://support.example.com" />
-          <button id="helpdesk-save" class="ghost">Enable</button>
+        <div class="card" id="panels" hidden>
+          <h2>Browser buttons</h2>
         </div>
-        <div class="status" id="helpdesk-status" role="status"></div>
-      </div>
 
-      <div class="card">
-        <h2>Grammar</h2>
-        <label class="check">
-          <input id="grammar-everywhere" type="checkbox" checked />
-          <span>Show the grammar pill on every site <span class="hint">(off = GitHub + helpdesk only; right-click works everywhere)</span></span>
-        </label>
-      </div>
+        <div class="card">
+          <h2>Your browser</h2>
+          <p class="lead">Sites Alter chats may open and use</p>
+          <p class="hint">Added when you share a tab or allow a site a chat asked for. The panel asks each time and does not use this list.</p>
+          <div id="tab-sites"></div>
+        </div>
 
-      <div class="card">
-        <h2>Your browser</h2>
-        <label>Sites Alter chats may open and use <span class="hint">(added when you share a tab or allow a site a chat asked for)</span></label>
-        <div id="tab-sites"></div>
-      </div>
+        <div class="card" id="update-card" hidden>
+          <h2>Update</h2>
+          <button type="button" id="update" class="ghost">Update</button>
+          <div class="status" id="update-note" role="status"></div>
+        </div>
       </div>
     </div>
-    <script src="choice.js"></script>
+    <script src="base.js"></script>
+    <script src="link.js"></script>
     <script src="options.js"></script>
   </body>
 </html>
