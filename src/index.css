@@ -619,6 +619,9 @@ textarea.composer-text {
   min-height: var(--row-height);
   padding-inline-start: var(--list-inset);
 }
+.chat-list .chat-row.nested {
+  padding-inline-start: var(--space-4);
+}
 .chat-list .chat-group {
   min-height: calc(var(--row-height) + var(--space-2));
   padding: var(--space-2) var(--space-2) 0 var(--list-inset);

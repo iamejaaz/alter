@@ -325,7 +325,7 @@ export default function Sidebar({
               </button>
             )}
           </GroupHeader>
-        {!folded && <div className="space-y-0.5">{s.items.map((c) => renderChat(c))}</div>}
+        {!folded && <div className="space-y-0.5">{s.items.map((c) => renderChat(c, isProject))}</div>}
       </div>
     );
   };
@@ -364,7 +364,7 @@ export default function Sidebar({
   const openChat = (id: string) => {
     onSelect(id);
   };
-  const renderChat = (c: Conversation) => {
+  const renderChat = (c: Conversation, nested: boolean) => {
     const dim = c.id === activeId ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]";
     const twoLines = editingId !== c.id && (!!c.snoozedUntil || needsInput(c) || (streamingIds.includes(c.id) && !!jobs[c.id]));
     const bulk = selection.ids.length > 1 && selection.has(c.id);
@@ -404,7 +404,7 @@ export default function Sidebar({
           setDropAt(null);
         },
       })}
-      className={`chat-row group relative flex items-center rounded-lg pr-1 py-0.5 cursor-pointer transition-colors ${
+      className={`chat-row group relative flex items-center rounded-lg pr-1 ${nested ? "nested" : ""} py-0.5 cursor-pointer transition-colors ${
         c.id === activeId || selection.has(c.id)
           ? "bg-[var(--selected-row)] text-[var(--txt)]"
           : "text-[var(--chat-title)] hover:bg-[var(--panel)] hover:text-[var(--txt)]"
@@ -458,7 +458,7 @@ export default function Sidebar({
         >
           {!needsInput(c) && streamingIds.includes(c.id) && (
             <span
-              className={`${onTitle} absolute left-0.5 h-1.5 w-1.5 rounded-full bg-indigo-500 motion-safe:animate-pulse`}
+              className={`${onTitle} ${nested ? "absolute left-1 h-1.5 w-1.5" : "mr-2 h-2 w-2"} shrink-0 rounded-full bg-indigo-500 motion-safe:animate-pulse`}
               title="Running"
             />
           )}
@@ -495,7 +495,7 @@ export default function Sidebar({
             </span>
           )}
           {c.unread && c.id !== activeId && !streamingIds.includes(c.id) && (
-            <span className={`${onTitle} absolute left-0.5 h-1.5 w-1.5 rounded-full bg-[var(--txt)]`} title="New reply" />
+            <span className={`${onTitle} absolute ${nested ? "left-1" : "left-0"} h-1.5 w-1.5 rounded-full bg-[var(--txt)]`} title="New reply" />
           )}
         </button>
       )}
