@@ -332,7 +332,7 @@ export function connectorServers(list: Connector[] | undefined): Record<string, 
       continue;
     }
     if (!c.command?.trim()) continue;
-    const args = (c.args ?? "").match(/"[^"]*"|'[^']*'|\S+/g)?.map((a) => a.replace(/^["']|["']$/g, "")) ?? [];
+    const args = (c.args ?? "").match(/(?:"[^"]*"|'[^']*'|\S)+/g)?.map((a) => a.replace(/^([^"'=]*=)?(["'])(.*)\2$/, "$1$3")) ?? [];
     const env: Record<string, string> = {};
     for (const line of (c.env ?? "").split("\n")) {
       const m = line.match(connectorLine.env);
