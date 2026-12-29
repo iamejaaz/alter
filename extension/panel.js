@@ -155,7 +155,7 @@ async function stop() {
 }
 
 const choice = () => {
-  if (S.known && S.view) return { connection: S.view.connection, model: S.model || S.view.model };
+  if (S.known) return { connection: S.view?.connection || "", model: S.model || S.view?.model || "" };
   return firstChoice(S.home, S.saved);
 };
 
