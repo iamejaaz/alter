@@ -5342,8 +5342,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const shownGoal = goalOf(active ?? undefined, isCodexUrl(settings.baseUrl));
   const sendGoal = (action: string) => void send({ text: `/goal ${action}`, targetConvId: active!.id });
   const goalActions = { onPause: () => sendGoal("pause"), onResume: () => sendGoal("resume"), onClear: () => sendGoal("clear") };
+  const listedChats = useRef<string[]>([]);
   const openListed = (step: number, digit?: number) => {
-    const ids = Array.from(document.querySelectorAll<HTMLElement>('[aria-label="Chat sidebar"] [data-chat]'), el => el.dataset.chat!);
+    const ids = listedChats.current;
     const at = ids.indexOf(activeId ?? "");
     const id = digit ? ids[digit - 1] : at < 0 ? ids[step > 0 ? 0 : ids.length - 1] : ids[(at + step + ids.length) % ids.length];
     if (id) openChat(id);
@@ -5577,6 +5578,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         covered={showPalette}
         conversations={conversations}
         activeId={activeId}
+        listed={listedChats}
         routines={routines}
         scheduledIds={scheduled.map((x) => x.convId)}
         asks={asks}

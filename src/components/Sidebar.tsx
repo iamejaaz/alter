@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { composing } from "../lib/escape";
 import { Conversation, IS_MAC, Project, Routine, routineLabels } from "../lib/store";
 import { projectLabel, sidebarProject } from "../lib/chatProject";
@@ -16,6 +17,7 @@ interface Props {
   covered: boolean;
   conversations: Conversation[];
   activeId: string | null;
+  listed: React.MutableRefObject<string[]>;
   routines: Routine[];
   streamingIds: string[];
   scheduledIds?: string[];
@@ -86,11 +88,30 @@ function GroupHeader({
   );
 }
 
+const rowsAtOnce = 100;
+
+function RowsBelow({ rows, onReach }: { rows: number; onReach: (more: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current!;
+    const list = el.closest("nav")!;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      const seen = list.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
+      onReach(Math.ceil(Math.max(0, seen) / el.offsetHeight * rows) + rowsAtOnce);
+    }, { root: list, rootMargin: "600px" });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [rows]);
+  return <div ref={ref} aria-hidden style={{ height: `calc(${rows} * (var(--row-height) + 0.125rem))` }} />;
+}
+
 export default function Sidebar({
   hidden,
   covered,
   conversations,
   activeId,
+  listed,
   routines,
   streamingIds,
   scheduledIds = [],
@@ -152,12 +173,18 @@ export default function Sidebar({
     setEditingId(c.id);
     setDraftTitle(c.title);
   };
-  const focusChat = (id?: string, preventScroll = false) => requestAnimationFrame(() =>
-    (navRef.current?.querySelector<HTMLElement>(`[data-chat="${id}"]`) ?? navRef.current?.querySelector("button"))?.focus({ preventScroll }));
+  const drawn = useRef(new Map<string, number>());
+  const wanted = useRef<string>();
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const chatRow = (id?: string) => navRef.current?.querySelector<HTMLElement>(`[data-chat="${id}"]`);
+  const focusChat = (id?: string, preventScroll = false) => {
+    wanted.current = id;
+    if (id && !chatRow(id)) redraw();
+    requestAnimationFrame(() => (chatRow(id) ?? navRef.current?.querySelector("button"))?.focus({ preventScroll }));
+  };
   const nextChat = (id: string) => {
-    const ids = Array.from(navRef.current?.querySelectorAll<HTMLElement>("[data-chat]") ?? [], (el) => el.dataset.chat);
-    const index = ids.indexOf(id);
-    return ids[index + 1] ?? ids[index - 1];
+    const index = listed.current.indexOf(id);
+    return listed.current[index + 1] ?? listed.current[index - 1];
   };
   const openMenu = (id: string, button: HTMLButtonElement) => {
     trigger.current = button;
@@ -276,7 +303,8 @@ export default function Sidebar({
     const open = c.unread && c.id !== activeId ? c.asked?.filter(a => !a.done) : undefined;
     return open?.length ? open.some(a => a.options) ? "Has a question for you" : "Has a message for you" : "";
   };
-  const selection = useChatSelection(sections.flatMap((s) => isFolded(s.key) ? [] : s.items.map((c) => c.id)), activeId, navRef);
+  listed.current = sections.flatMap((s) => isFolded(s.key) ? [] : s.items.map((c) => c.id));
+  const selection = useChatSelection(listed.current, activeId, navRef);
   useEffect(() => { if (hidden) selection.clear(); }, [hidden]);
   const selected = conversations.filter((c) => selection.ids.includes(c.id));
   const allArchived = selected.every((c) => c.archived);
@@ -294,6 +322,9 @@ export default function Sidebar({
   const renderSection = (s: Section) => {
     const folded = isFolded(s.key);
     const isProject = s.folder !== undefined;
+    const last = s.items.reduce((at, c, i) => c.id === activeId || c.id === editingId || c.id === wanted.current ? i : at, -1);
+    const count = Math.max(drawn.current.get(s.key) ?? rowsAtOnce, last + 1);
+    drawn.current.set(s.key, count);
     return (
       <div key={s.key}>
         <GroupHeader
@@ -320,7 +351,13 @@ export default function Sidebar({
               </button>
             )}
           </GroupHeader>
-        {!folded && <div className="space-y-0.5">{s.items.map((c) => renderChat(c, isProject))}</div>}
+        {!folded && <div className="space-y-0.5">
+          {s.items.slice(0, count).map((c) => renderChat(c, isProject))}
+          {s.items.length > count && <RowsBelow rows={s.items.length - count} onReach={(more) => {
+            drawn.current.set(s.key, count + more);
+            redraw();
+          }} />}
+        </div>}
       </div>
     );
   };
@@ -333,7 +370,7 @@ export default function Sidebar({
       if (key && isFolded(key)) toggleGroup(key);
     }
     const frame = requestAnimationFrame(() =>
-      navRef.current?.querySelector(`[data-chat="${activeId}"]`)?.scrollIntoView({ block: "nearest" }));
+      chatRow(activeId)?.scrollIntoView({ block: "nearest" }));
     return () => cancelAnimationFrame(frame);
   }, [activeId, hidden]);
   useEffect(() => {
@@ -443,9 +480,11 @@ export default function Sidebar({
             }
             if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key) && !e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
               e.preventDefault();
-              const rows = Array.from(navRef.current?.querySelectorAll<HTMLElement>("[data-chat]") ?? []);
-              const at = rows.indexOf(e.currentTarget);
-              rows[e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : at + (e.key === "ArrowUp" ? -1 : 1)]?.focus();
+              const ids = listed.current;
+              const id = ids[e.key === "Home" ? 0 : e.key === "End" ? ids.length - 1 : ids.indexOf(c.id) + (e.key === "ArrowUp" ? -1 : 1)];
+              wanted.current = id;
+              if (id && !chatRow(id)) flushSync(redraw);
+              chatRow(id)?.focus();
             }
             if (e.altKey && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && pinned.includes(c)) {
               e.preventDefault();
