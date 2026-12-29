@@ -438,7 +438,7 @@ import ConfirmHost from "./components/ConfirmHost";
 import PairPrompt from "./components/PairPrompt";
 import ExtensionNotice from "./components/ExtensionNotice";
 import { extensionMissing } from "./lib/extension";
-import ProviderSwitch, { attachedText } from "./components/ProviderSwitch";
+import ProviderSwitch, { attachedText, earlierFiles } from "./components/ProviderSwitch";
 import SideAnswers from "./components/SideAnswers";
 import { forkAt, forkSession, localSession, sideOf, SIDE_NOTE, SIDE_RULES } from "./lib/forkChat";
 import UsageDialog from "./components/UsageDialog";
@@ -770,7 +770,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [convErrors, setConvErrors] = useState<Record<string, string>>({});
   const [convInfos, setConvInfos] = useState<Record<string, string>>({});
   const [extensionAsks, setExtensionAsks] = useState<Record<string, boolean>>({});
-  const [fileReminders, setFileReminders] = useState<Record<string, boolean>>({});
+  const [fileReminders, setFileReminders] = useState<Record<string, string>>({});
   const dismissFileReminder = (id: string) => setFileReminders(current => {
     if (!current[id]) return current;
     const next = { ...current };
@@ -4378,11 +4378,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const retryHistory = (retry?: Message) => retry && retry === lastAsked ? active?.messages.slice(0, active.messages.indexOf(retry)) : undefined;
   const applyConnection = (conn: typeof connections[number], retry?: Message) => {
     const id = conn.id;
+    const api = !isLocalAgentUrl(conn.baseUrl);
     const history = retryHistory(retry);
     if (active && retry) setTimeout(() => void sendRef.current({ text: retry.prompt ?? retry.content, display: retry.prompt ? retry.content : undefined, retry: true, quote: retry.quote, attachments: retry.attachments, mode: retry.mode, autoFixPr: retry.autoFixPr, goal: retry.goal, targetConvId: active.id, historyOverride: history }), 0);
-    if (active && id !== (active.connectionId ?? settings.activeConnectionId) &&
-        active.messages.some(m => m.role === "user" && !m.hidden && !m.peer && m.attachments?.some(a => a.comment === undefined))) {
-      setFileReminders(prev => ({ ...prev, [active.id]: true }));
+    if (active && id !== (active.connectionId ?? settings.activeConnectionId)) {
+      if (earlierFiles(active.messages, api).left.some(a => a.comment === undefined && (!api || a.kind === "image")))
+        setFileReminders(prev => ({ ...prev, [active.id]: api ? "Earlier pictures" : "Earlier files" }));
+      else dismissFileReminder(active.id);
     }
     if (activeId) setConvError(activeId, null);
     const left = active && currentConnectionId;
@@ -6058,7 +6060,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             )}
             {active && fileReminders[active.id] && !attachments.length && !readingFiles && !editAt && (
               <div className="mb-2 flex items-center gap-2 rounded-lg bg-[var(--panel)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
-                <span role="status" className="min-w-0 flex-1">Earlier files aren’t sent when you switch connections.</span>
+                <span role="status" className="min-w-0 flex-1">{fileReminders[active.id]} aren’t sent when you switch connections.</span>
                 <button className="shrink-0 font-medium text-[var(--txt)] hover:underline" onClick={() => fileInputRef.current?.click()}>Attach again</button>
                 <button className={compactAction} aria-label="Dismiss file reminder" onClick={() => { dismissFileReminder(active.id); focusComposer(); }}><IconClose /></button>
               </div>
