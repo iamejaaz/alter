@@ -1224,6 +1224,7 @@ export async function codexChat(
       if (thread && p.threadId && p.threadId !== thread && ev.method !== "serverRequest/resolved") {
         const worker = agents.get(String(p.threadId));
         const item = p.item as Record<string, unknown> | undefined;
+        if (item?.id) items.set(String(item.id), item);
         if (!worker || !item || ev.method !== "item/completed") return;
         if (item.type === "agentMessage") addToLog(worker, String(item.text ?? ""), true);
         else (codexLabel(item, cwd) ?? "").split("\n").forEach(label => addToLog(worker, label && (item.status === "failed" || item.exitCode ? "Failed · " : "") + label));
