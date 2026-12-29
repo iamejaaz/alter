@@ -52,7 +52,9 @@ pub fn restore(window: &WebviewWindow) {
     };
     if cfg!(target_os = "macos") {
         let _ = window.set_position(LogicalPosition::new(place.x, place.y));
-        let _ = window.set_size(LogicalSize::new(place.width, place.height));
+        if !place.full {
+            let _ = window.set_size(LogicalSize::new(place.width, place.height));
+        }
     } else {
         let _ = window.set_position(PhysicalPosition::new(place.x, place.y));
         let _ = window.set_size(PhysicalSize::new(place.width, place.height));
