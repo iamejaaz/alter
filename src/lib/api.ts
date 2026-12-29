@@ -753,7 +753,8 @@ function makeSmoother(render: (text: string) => void) {
   return {
     push(full: string) {
       target = full;
-      ensure();
+      if (document.hidden) this.finish();
+      else ensure();
     },
     reset() {
       target = "";
