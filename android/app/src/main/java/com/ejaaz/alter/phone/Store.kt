@@ -52,6 +52,8 @@ data class Queued(val text: String, val req: String)
 enum class Going { SENDING, SENT, UNSURE, FAILED }
 class Out(val id: String, val chat: String, val text: String, val mode: String, var going: Going, var why: String = "")
 
+data class Fresh(val id: String, val project: String = "", val name: String = "", val text: String = "", val going: Going? = null, val why: String = "")
+
 class Did(val i: Int, val block: Int, val text: String)
 
 class Talk(val chat: String) {
@@ -181,6 +183,9 @@ object Store {
         private set
     val drafts = HashMap<String, String>()
     val outs = ArrayList<Out>()
+    var fresh = Fresh(UUID.randomUUID().toString())
+        private set
+    private var checking: Job? = null
     private val read = HashMap<String, Long>()
     private val kept = LinkedHashMap<String, Talk>()
     var message = ""
@@ -254,6 +259,7 @@ object Store {
             old.optJSONObject("drafts")?.let { d -> d.keys().forEach { drafts[it] = d.optString(it) } }
             old.optJSONObject("read")?.let { r -> r.keys().forEach { read[it] = r.optLong(it) } }
             old.optJSONArray("outs").objects().forEach { outs += Out(it.optString("id"), it.optString("chat"), it.optString("text"), it.optString("mode"), Going.UNSURE) }
+            old.optJSONObject("fresh")?.let { fresh = Fresh(it.optString("id"), it.optString("project"), it.optString("name"), it.optString("text"), if (it.optBoolean("tried")) Going.UNSURE else null) }
         }
         changed()
     }
@@ -264,6 +270,7 @@ object Store {
         saving = Link.scope.launch {
             if (!now) delay(1500)
             val all = JSONObject().put("chats", JSONArray((rows ?: return@launch).map { it.json() })).put("drafts", JSONObject(drafts.filterValues { it.isNotBlank() })).put("read", JSONObject(read.filterValues { it > 0 }))
+                .put("fresh", fresh.let { JSONObject().put("id", it.id).put("project", it.project).put("name", it.name).put("text", it.text).put("tried", it.going != null && it.why.isEmpty()) })
                 .put("outs", JSONArray(outs.map { JSONObject().put("id", it.id).put("chat", it.chat).put("text", it.text).put("mode", it.mode) }))
             withContext(Dispatchers.IO) {
                 if (!paired) return@withContext
@@ -285,6 +292,7 @@ object Store {
         drafts.clear()
         read.clear()
         outs.clear()
+        fresh = Fresh(UUID.randomUUID().toString())
         changed()
     }
 
@@ -307,6 +315,7 @@ object Store {
         listRev = if (rows == null) "" else listRev
         poll()
         talk?.let { follow(it) }
+        if (fresh.going == Going.UNSURE) checkFresh()
     }
 
     fun poll() {
@@ -372,9 +381,11 @@ object Store {
 
     private fun keptOf(chat: String): Talk? = kept[chat] ?: link?.let { secret -> runCatching { Talk.of(JSONObject(String(Keys.open(secret, place(chat).readBytes())))) }.getOrNull() }
 
+    fun row(chat: String) = rows?.find { it.chat == chat }
+
     fun openChat(chat: String) {
         if (talk?.chat == chat) return
-        val row = rows?.find { it.chat == chat }
+        val row = row(chat)
         talk = (keptOf(chat) ?: Talk(chat)).also {
             it.title = row?.title ?: it.title.ifEmpty { "Chat" }
             it.mode = row?.mode ?: it.mode
@@ -519,6 +530,57 @@ object Store {
                 changed()
             }
         }
+    }
+
+    fun write(text: String = fresh.text, project: String = fresh.project, name: String = fresh.name) {
+        if (text == fresh.text && project == fresh.project) return
+        fresh = Fresh(if (fresh.going == null) fresh.id else UUID.randomUUID().toString(), project, name, text)
+        save()
+    }
+
+    fun start(app: Main): Job = Link.scope.launch {
+        val f = fresh
+        val reply = Link.signed(app, Touch("Start this chat?", f.name.ifEmpty { "No project" }), f.id, "new", "project" to f.project, "text" to f.text.trim()) {
+            fresh = f.copy(going = Going.SENDING, why = "")
+            save(true)
+            changed()
+        }
+        if (fresh.id != f.id || reply.code == Reply.CANCELLED) return@launch
+        when {
+            reply.ok != null -> started()
+            fresh.going != Going.SENDING -> app.say("Your Mac is not reachable. Nothing was sent.")
+            reply.lost -> {
+                fresh = fresh.copy(going = Going.UNSURE)
+                if (Link.state == Link.State.UP) checkFresh()
+            }
+            else -> fresh = fresh.copy(id = UUID.randomUUID().toString(), going = Going.FAILED, why = reply.error)
+        }
+        save()
+        changed()
+    }
+
+    private fun checkFresh() {
+        val id = fresh.id
+        checking?.cancel()
+        checking = Link.scope.launch {
+            delay(3000)
+            while (fresh.id == id && fresh.going == Going.UNSURE && Link.state == Link.State.UP) {
+                val reply = Link.ask("older", "chat" to id, "before" to 1)
+                if (fresh.id != id || fresh.going != Going.UNSURE) return@launch
+                if (reply.ok != null) started()
+                else if (reply.code == "unknown_chat") fresh = fresh.copy(going = Going.FAILED)
+                else delay(2000)
+                changed()
+            }
+        }
+    }
+
+    private fun started() {
+        val f = fresh
+        fresh = Fresh(UUID.randomUUID().toString())
+        if (row(f.id) == null) rows = listOf(ChatRow(f.id, f.text.trim().replace(Regex("\\s+"), " ").take(40), System.currentTimeMillis(), "working", false, false, f.name, "ask")) + rows.orEmpty()
+        save()
+        Main.now?.started(f.id)
     }
 
     fun forget(out: Out) {

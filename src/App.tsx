@@ -4503,6 +4503,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const project = sidebarProject(chat, projects);
       return project ? projectLabel(project, projects) : baseName(chat.folder ?? "");
     },
+    projects: projects.map(p => ({ id: p.id, name: projectLabel(p, projects), folder: p.folder })),
   };
   const phoneReady = useRef<Promise<unknown>>(undefined);
   const askPhone = async () => {

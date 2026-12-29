@@ -40,9 +40,11 @@ fn no(code: &str) -> Value {
 fn fields(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
         "list" => &["id", "do", "after"],
+        "projects" => &["id", "do"],
         "follow" => &["id", "do", "chat", "boot", "after"],
         "unfollow" => &["id", "do"],
         "older" => &["id", "do", "chat", "before"],
+        "new" => &["id", "do", "project", "text", "nonce"],
         "send" => &["id", "do", "chat", "text", "mode", "nonce"],
         "stop" => &["id", "do", "chat", "run"],
         "answer" => &["id", "do", "chat", "ask", "allow", "card", "shown", "answers", "nonce"],
@@ -58,6 +60,14 @@ fn is_id(id: &str) -> bool {
 
 fn text<'a>(body: &'a Value, name: &str, most: usize) -> Result<&'a str, Value> {
     body[name].as_str().filter(|text| !text.is_empty() && text.len() <= most).ok_or_else(|| no("bad_request"))
+}
+
+fn words(body: &Value) -> Result<&str, Value> {
+    let words = text(body, "text", TEXT * 4)?;
+    if words.trim().is_empty() {
+        return Err(no("bad_request"));
+    }
+    if words.chars().count() > TEXT { Err(no("too_big")) } else { Ok(words) }
 }
 
 impl Remote {
@@ -172,9 +182,9 @@ impl Remote {
         let id = body["id"].as_str().unwrap_or_default();
         let answer = self.run(link, kind, id, raw, sig, body);
         let code = answer.as_ref().map_or_else(|error| error["code"].as_str().unwrap_or("failed").to_string(), |_| "ok".into());
-        if code != "ok" && code != "starting" || matches!(kind, "send" | "stop" | "answer" | "renew" | "push" | "leave") {
+        if code != "ok" && code != "starting" || matches!(kind, "new" | "send" | "stop" | "answer" | "renew" | "push" | "leave") {
             let action: String = if kind == "answer" { if body["allow"] == true { "allow" } else { "refuse" }.into() } else { kind.chars().take(20).collect() };
-            self.log(&link.name, &action, &body["chat"].as_str().unwrap_or_default().chars().take(100).collect::<String>(), &code);
+            self.log(&link.name, &action, &body[if kind == "new" { "id" } else { "chat" }].as_str().unwrap_or_default().chars().take(100).collect::<String>(), &code);
         }
         let good = answer.is_ok();
         let reply = match answer {
@@ -272,14 +282,17 @@ impl Remote {
                 let ok = self.page(json!({ "id": id, "do": "older", "chat": text(body, "chat", 100)?, "before": before }))?;
                 Ok(json!({ "messages": crate::panel_chat::older(&ok["messages"]) }))
             }
+            "projects" => self.page(json!({ "id": id, "do": "projects" })),
+            "new" => {
+                let words = words(body)?;
+                let project = body["project"].as_str().filter(|project| project.len() <= 100).ok_or_else(|| no("bad_request"))?;
+                self.signed(link, raw, sig, body)?;
+                self.once(link, id)?;
+                self.acted(link);
+                self.page(json!({ "id": id, "do": "new", "chat": id, "project": project, "text": words }))
+            }
             "send" => {
-                let (chat, words, mode) = (text(body, "chat", 100)?, text(body, "text", TEXT * 4)?, text(body, "mode", 20)?);
-                if words.trim().is_empty() {
-                    return Err(no("bad_request"));
-                }
-                if words.chars().count() > TEXT {
-                    return Err(no("too_big"));
-                }
+                let (chat, words, mode) = (text(body, "chat", 100)?, words(body)?, text(body, "mode", 20)?);
                 self.signed(link, raw, sig, body)?;
                 self.once(link, id)?;
                 self.acted(link);

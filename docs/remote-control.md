@@ -20,6 +20,7 @@ The code works once and for a short time. Do not share a picture of it. If somet
 ## Use it
 
 - **Chats:** open a chat to read it. New text appears while the answer is written. The list shows your 50 newest chats and all pinned ones. To read an older chat on your phone, pin it on your Mac.
+- **New chat:** tap **New chat**, choose one of your projects or none, and write what Alter should do. The chat uses the default connection of your Mac and always starts in **Ask first**. You can change the mode on your Mac.
 - **Send:** write a message and confirm with your fingerprint or the PIN of your phone. While a chat works, your message waits and goes next.
 - **Stop:** ends the current answer. A message that was waiting comes back to the message box.
 - **Allow or refuse:** a card shows what the agent wants to do. **Allow once** asks for your fingerprint or PIN. **Refuse** does not. A very long step can only be allowed on your Mac.
@@ -29,7 +30,7 @@ The code works once and for a short time. Do not share a picture of it. If somet
 
 It works on Wi-Fi and on mobile data. You do not need to be on the same network as your Mac, and you do not need to change your router.
 
-You cannot start a new chat, change the mode of a chat or send files from your phone yet.
+You cannot change the mode of a chat or send files from your phone yet. Projects and connections are added on your Mac.
 
 ## Settings on your Mac
 

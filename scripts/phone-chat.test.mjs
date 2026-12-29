@@ -11,15 +11,16 @@ const load = (file, modules) => {
   new Function("exports", "require", "localStorage", "window", outputText)(exports, id => modules[id] ?? {}, { getItem: () => null, setItem() {} }, { setTimeout });
   return exports;
 };
-const core = { "@tauri-apps/api/core": { invoke: async (name, args) => { calls.push([name, args]); } } };
+const gone = new Set();
+const core = { "@tauri-apps/api/core": { invoke: async (name, args) => { calls.push([name, args]); return name === "folder_gone" ? gone.has(args.path) : undefined; } } };
 const askText = load("askText.ts", { "./tools": load("tools.ts", core) });
 const panelChat = load("panelChat.ts", { "./askText": askText, "./fenced": load("fenced.ts", {}), "./steps": load("steps.ts", {}) });
 const folderGone = load("folderGone.ts", core);
 const { FOLDER_GONE } = folderGone;
 const phoneChat = load("phoneChat.ts", { "./folderGone": folderGone, "./askText": askText, "./panelChat": panelChat });
-const store = { isCodexUrl: () => false, isLocalAgentUrl: () => true };
+const store = { isCodexUrl: () => false, isLocalAgentUrl: url => url === "claude-code", isLoopbackEndpoint: () => false, usualEffort: () => "medium" };
 const requests = load("panelRequests.ts", { ...core, "./panelChat": panelChat, "./store": store });
-const { createPhone } = load("phoneRequests.ts", { ...core, "./panelRequests": requests, "./phoneChat": phoneChat, "./onPhone": load("onPhone.ts", {}) });
+const { createPhone } = load("phoneRequests.ts", { ...core, "./panelRequests": requests, "./phoneChat": phoneChat, "./folderGone": folderGone, "./store": store, "./onPhone": load("onPhone.ts", {}) });
 const { phoneCardOf, phoneViewOf, olderOf } = phoneChat;
 const card = (tool, input = {}, more = {}) => phoneCardOf({ id: "a", tool, input, suggestions: [], ...more }, "a", "/work");
 
@@ -46,13 +47,14 @@ const app = (chats, more = {}) => {
   const state = {
     chats, connections: [{ id: "k", baseUrl: "claude-code" }], asks: {}, jobs: {}, errors: {}, notices: {}, askFirst: false, sent: [], answered: [], stopped: [],
     running: id => !!state.chats.find(c => c.id === id)?.activeRun, live: () => undefined, folder: () => "/work", mode: c => c.mode ?? "auto", modeName: m => ({ auto: "Auto", ask: "Ask first" })[m], project: () => "Website",
+    projects: [{ id: "p1", name: "Website", folder: "/work" }], unread: new Map(), usual: { id: "k", baseUrl: "claude-code", model: "m" }, label: () => "Claude", signedOut: () => false,
+    add: made => { state.chats = [made, ...state.chats]; }, title() {},
     update: (id, change) => { state.chats = state.chats.map(c => c.id === id ? change(c) : c); }, updateLater: (id, change) => state.update(id, change),
     send: (id, item) => state.sent.push(item), stop: id => state.stopped.push(id), respond: (id, ask, response) => { state.answered.push(response); return true; }, ...more,
   };
   const phone = createPhone(() => state);
   let n = 0;
-  const ask = async request => {
-    const id = `r${++n}`;
+  const ask = async ({ id = `r${++n}`, ...request }) => {
     phone.take({ requests: [{ id, ...request }], watched: [] });
     for (;;) {
       const done = calls.find(([name, args]) => name === "panel_done" && args.id === id);
@@ -77,6 +79,39 @@ test("a message from the phone keeps the mode and is plain text", async () => {
   for (const other of ["p", "s", "z", "none"]) assert.equal((await ask({ do: "send", chat: other, text: "x", mode: "auto" })).code, "unknown_chat");
   assert.equal(state.sent.length, 3);
   assert.deepEqual((await ask({ do: "list" })).ok.chats.map(c => [c.chat, c.state, c.project]), [["c1", "idle", "Website"]]);
+});
+
+test("a new chat from the phone asks first, works only in a known folder and starts once", async () => {
+  const { state, ask } = app([chat(), chat({ id: "p", panel: true })]);
+  const start = { do: "new", project: "p1", text: "/goal ship it" };
+  assert.deepEqual(await ask({ ...start, id: "n1" }), { ok: { chat: "n1", how: "started" } });
+  const made = state.chats[0];
+  assert.deepEqual([made.id, made.mode, made.projectId, made.folder, made.connectionId, made.panel], ["n1", "ask", "p1", "/work", "k", undefined]);
+  assert.deepEqual([made.queue.length, made.queue[0].text, made.queue[0].display, made.queue[0].mode, made.queue[0].from, made.queue[0].req], [1, "Message: /goal ship it", "/goal ship it", "ask", "phone", "n1"]);
+  assert.deepEqual(await app(state.chats).ask({ ...start, id: "n1" }), { ok: { chat: "n1", how: "started" } });
+  assert.equal(state.chats.length, 3);
+  for (const folder of ["/work", "../work", "p2"]) assert.equal((await ask({ ...start, project: folder })).code, "unknown_project");
+  assert.equal((await ask({ ...start, id: "p" })).code, "unknown_chat");
+  state.unread.set("kept", "x");
+  assert.equal((await ask({ ...start, id: "kept" })).code, "unknown_chat");
+  const { running } = state;
+  state.chats.push(...Array.from({ length: 20 }, (_, i) => chat({ id: `w${i}` })));
+  state.running = id => id.startsWith("w");
+  assert.equal((await ask(start)).code, "busy");
+  state.running = running;
+  state.chats.splice(-20);
+  gone.add("/work");
+  assert.equal((await ask(start)).code, "folder_gone");
+  gone.clear();
+  state.signedOut = () => true;
+  assert.match((await ask(start)).error, /not signed in/);
+  assert.match((await ask({ do: "projects" })).ok.blocked, /not signed in/);
+  state.usual = undefined;
+  assert.equal((await ask(start)).code, "no_connection");
+  assert.equal(state.chats.length, 3);
+  assert.deepEqual((await ask({ do: "projects" })).ok.projects, [{ id: "p1", name: "Website" }]);
+  await ask({ ...start, project: "" });
+  assert.equal(state.chats.length, 3);
 });
 
 test("a message waits while the chat works, and Stop ends only the run it names", async () => {

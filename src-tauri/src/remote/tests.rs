@@ -63,6 +63,7 @@ impl Mac {
                     "list" => json!({ "ok": { "chats": [{ "chat": "c1", "title": "Fix the login" }] } }),
                     "send" if request["mode"] != "ask" => json!({ "error": "This chat is now in Ask.", "code": "mode", "mode": "ask" }),
                     "send" => json!({ "ok": { "how": "started" } }),
+                    "new" => json!({ "ok": { "chat": request["id"], "how": "started" } }),
                     _ => json!({ "ok": {} }),
                 };
                 page.done(request["id"].as_str().unwrap(), answer);
@@ -367,6 +368,31 @@ fn a_message_sent_again_on_a_new_link_runs_once() {
         }
         assert_eq!(line.ask(send, Some(&phone)).await["ok"]["how"], "started");
         assert_eq!(mac.asked("send"), 1);
+    });
+}
+
+#[test]
+fn a_new_chat_is_signed_names_only_a_project_and_starts_once() {
+    many().block_on(async {
+        let (mac, phone, other) = (Mac::new(), Phone::new().await, Phone::new().await);
+        mac.add(&phone);
+        let mut line = phone.hello(&mac).await;
+        let start = json!({ "id": uuid::Uuid::new_v4().to_string(), "do": "new", "project": "p1", "text": "Hello" });
+        let with = |name: &str, value: Value| { let mut body = start.clone(); body["id"] = Value::Null; body[name] = value; body };
+        assert_eq!(line.code(with("project", "p1".into()), None).await, "sign");
+        assert_eq!(line.code(with("project", "p1".into()), Some(&other)).await, "sign");
+        for (name, value) in [("folder", json!("/tmp")), ("mode", json!("auto")), ("connection", json!("k")), ("chat", json!("c1")), ("project", json!(["p1"])), ("project", json!("p".repeat(101))), ("text", json!(" "))] {
+            assert_eq!(line.code(with(name, value), Some(&phone)).await, "bad_request", "{name}");
+        }
+        assert_eq!(line.code(with("text", "é".repeat(20_001).into()), Some(&phone)).await, "too_big");
+        assert_eq!(mac.asked("new"), 0);
+        let first = line.ask(start.clone(), Some(&phone)).await;
+        let mut line = phone.hello(&mac).await;
+        for _ in 0..210 {
+            assert!(line.ask(json!({ "do": "projects" }), None).await["ok"].is_object());
+        }
+        assert_eq!((&line.ask(start.clone(), Some(&phone)).await["ok"], &first["ok"]["chat"]), (&first["ok"], &start["id"]));
+        assert_eq!(mac.asked("new"), 1);
     });
 }
 

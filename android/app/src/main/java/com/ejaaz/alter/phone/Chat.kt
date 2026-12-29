@@ -1,6 +1,5 @@
 package com.ejaaz.alter.phone
 
-import android.annotation.SuppressLint
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.text.Editable
@@ -37,6 +36,14 @@ val MODES = mapOf(
     "chat" to ("Chat only" to "Just talk. No files, no commands, no websites."),
 )
 
+fun modeSheet(app: Main, mode: String, more: String) {
+    val (name, about) = MODES[mode] ?: return
+    app.sheet(Sheet(app, name, about) {
+        addView(app.label(app.look, 15f, app.look.dim, content = more).at(t = 12))
+        addView(app.button(app.look, "OK", Kind.PLAIN) { app.closeSheet() }.at(t = 20))
+    })
+}
+
 private sealed class Line(val type: Int) {
     abstract val key: String
 
@@ -54,6 +61,64 @@ private sealed class Line(val type: Int) {
     data object End : Line(11) { override val key get() = "end" }
 }
 
+class Composer(app: Main, start: String, hint: String, typed: (String) -> Unit, about: () -> Unit, stopped: () -> Unit, sent: () -> Unit) : LinearLayout(app) {
+    private val look = app.look
+    val field = EditText(app).apply {
+        this.hint = hint
+        setHintTextColor(look.faint)
+        setTextColor(look.text)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        setLineSpacing(0f, 1.2f)
+        background = null
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        filters = arrayOf(InputFilter.LengthFilter(20_000))
+        pad(18, 14, 18, 4)
+        minHeight = dp(48)
+        setText(start)
+        setSelection(length())
+        guarded()
+        addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun afterTextChanged(s: Editable) {
+                if (s.length >= 20_000) app.say("A message can have at most 20,000 characters.")
+                typed(s.toString())
+            }
+        })
+    }
+    val mode = app.label(look, 14f, look.dim, true).one().apply {
+        gravity = Gravity.CENTER_VERTICAL
+        minHeight = dp(48)
+        pad(14, 0, 14, 0)
+        press(look, 16)
+        val ripple = background
+        background = android.graphics.drawable.InsetDrawable(shape(look.bubble, dp(16).toFloat()), 0, dp(8), 0, dp(8))
+        foreground = ripple
+        asButton()
+        setOnClickListener { about() }
+    }
+    val stop: View = round(R.drawable.ic_stop, "Stop", look.bubble, look.text, stopped)
+    val send: View = round(R.drawable.ic_send, "Send", look.text, look.ground, sent).apply { guarded() }
+
+    init {
+        pad(12, 6, 12, 10)
+        addView(app.column(
+            field,
+            app.row(app.row(mode.at(WRAP, WRAP)).at(0, WRAP, 1f), stop.at(48, 48), send.at(48, 48, l = 4)).apply { pad(6, 0, 6, 6) },
+        ).apply { background = shape(look.box, dp(26).toFloat(), look.line, dp(1)); setOnClickListener { field.requestFocus() } }.at())
+    }
+
+    private fun round(id: Int, name: String, back: Int, color: Int, tap: () -> Unit) = FrameLayout(context).apply {
+        addView(context.icon(id, color).apply { background = shape(back, dp(20).toFloat()) }.over(40, 40, Gravity.CENTER))
+        contentDescription = name
+        tooltipText = name
+        asButton()
+        press(look, 24)
+        setOnClickListener { tap() }
+    }
+}
+
 class ChatScreen(app: Main, val chat: String) : Screen(app) {
     private lateinit var page: LinearLayout
     private lateinit var head: View
@@ -64,7 +129,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
     private lateinit var down: View
     private lateinit var blank: FrameLayout
     private lateinit var cards: Capped
-    private lateinit var composer: LinearLayout
+    private lateinit var composer: Composer
     private lateinit var field: EditText
     private lateinit var mode: TextView
     private lateinit var send: View
@@ -139,70 +204,24 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         return page
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     private fun composer() {
-        field = EditText(app).apply {
-            hint = "Write a message"
-            setHintTextColor(look.faint)
-            setTextColor(look.text)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-            setLineSpacing(0f, 1.2f)
-            background = null
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
-            imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-            filters = arrayOf(InputFilter.LengthFilter(20_000))
-            pad(18, 14, 18, 4)
-            minHeight = dp(48)
-            setText(Store.drafts[chat] ?: "")
-            setSelection(length())
-            guarded()
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
-                override fun afterTextChanged(s: Editable) {
-                    Store.drafts[chat] = s.toString()
-                    if (returned > 0 && s.isBlank()) {
-                        returned = 0
-                        Store.changed()
-                    }
-                    if (s.length >= 20_000) app.say("A message can have at most 20,000 characters.")
-                    buttons()
-                }
-            })
-        }
-        mode = app.label(look, 14f, look.dim, true).one().apply {
-            gravity = Gravity.CENTER_VERTICAL
-            minHeight = dp(48)
-            pad(14, 0, 14, 0)
-            press(look, 16)
-            val ripple = background
-            background = android.graphics.drawable.InsetDrawable(shape(look.bubble, dp(16).toFloat()), 0, dp(8), 0, dp(8))
-            foreground = ripple
-            asButton()
-            setOnClickListener { modes() }
-        }
-        stop = round(R.drawable.ic_stop, "Stop", look.bubble, look.text) { stop() }
-        send = round(R.drawable.ic_send, "Send", look.text, look.ground) { send() }.apply { guarded() }
-        composer = app.column(
-            app.column(
-                field,
-                app.row(app.row(mode.at(WRAP, WRAP)).at(0, WRAP, 1f), stop.at(48, 48), send.at(48, 48, l = 4)).apply { pad(6, 0, 6, 6) },
-            ).apply { background = shape(look.box, dp(26).toFloat(), look.line, dp(1)); setOnClickListener { field.requestFocus() } },
-        ).apply { pad(12, 6, 12, 10) }
+        composer = Composer(app, Store.drafts[chat] ?: "", "Write a message", { s ->
+            Store.drafts[chat] = s
+            if (returned > 0 && s.isBlank()) {
+                returned = 0
+                Store.changed()
+            }
+            buttons()
+        }, { modes() }, { stop() }) { send() }
+        field = composer.field
+        mode = composer.mode
+        stop = composer.stop
+        send = composer.send
         blocked = app.label(look, 15f, look.dim).apply {
             gravity = Gravity.CENTER
             pad(24, 14, 24, 18)
             show(false)
         }
-    }
-
-    private fun round(id: Int, name: String, back: Int, color: Int, tap: () -> Unit) = FrameLayout(app).apply {
-        addView(app.icon(id, color).apply { background = shape(back, dp(20).toFloat()) }.over(40, 40, Gravity.CENTER))
-        contentDescription = name
-        tooltipText = name
-        asButton()
-        press(look, 24)
-        setOnClickListener { tap() }
     }
 
     override fun edge(e: Edge) {
@@ -291,7 +310,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             return
         }
         title.text = t.title
-        val project = Store.rows?.find { it.chat == chat }?.project ?: ""
+        val project = Store.row(chat)?.project ?: ""
         under.text = project
         under.show(project.isNotEmpty())
         strip.update()
@@ -421,13 +440,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         }
     }
 
-    private fun modes() {
-        val (name, about) = MODES[talk?.mode] ?: return
-        app.sheet(Sheet(app, name, about) {
-            addView(app.label(look, 15f, look.dim, content = "To change this, open the chat in Alter on your Mac.").at(t = 12))
-            addView(app.button(look, "OK", Kind.PLAIN) { app.closeSheet() }.at(t = 20))
-        })
-    }
+    private fun modes() = modeSheet(app, talk?.mode ?: "", "To change this, open the chat in Alter on your Mac.")
 
     private fun message(p: Int): Msg? {
         val i = when (val l = lines.getOrNull(p)) {

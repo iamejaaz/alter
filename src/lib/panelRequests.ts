@@ -7,7 +7,7 @@ type Fields = {
   chat?: string; text?: string; page?: PanelPage; connection?: string; model?: string; plugin?: unknown;
   ask?: string; allow?: boolean; forChat?: boolean; answers?: Record<string, string>;
   prompt?: string; shown?: string; title?: string;
-  mode?: string; run?: string; raw?: string; before?: number;
+  mode?: string; run?: string; raw?: string; before?: number; project?: string;
 };
 export type PanelRequest = { id: string; do: string } & Fields;
 export type PanelInbox = { requests?: PanelRequest[]; watched?: string[] } | null;
@@ -31,17 +31,20 @@ export interface DeskApp {
   respond: (chat: string, ask: ToolAsk, response: Record<string, unknown>) => boolean;
 }
 
-export interface PanelApp extends DeskApp {
+export interface StartApp extends DeskApp {
   unread: ReadonlyMap<string, string>;
   usual: Connection | undefined;
-  tabs: boolean;
   label: (c: Connection) => string;
   signedOut: (c: Connection) => boolean;
-  models: (c: Connection) => Promise<Choice[]>;
   add: (chat: Conversation) => void;
+  title: (chat: string, text: string, connection: string) => void;
+}
+
+export interface PanelApp extends StartApp {
+  tabs: boolean;
+  models: (c: Connection) => Promise<Choice[]>;
   setModel: (chat: string, model: string) => void;
   followUp: (chat: string, item: Queued) => Promise<boolean> | undefined;
-  title: (chat: string, text: string, connection: string) => void;
   show: (chat?: string) => void;
 }
 
@@ -64,8 +67,14 @@ export class Refused extends Error {
 }
 
 export const SKIPPED = "Skipped. Use your best judgment and say what you assumed.";
-const cut = (text: string, size: number) => text.replace(/\s+/g, " ").trim().slice(0, size);
+export const cut = (text: string, size: number) => text.replace(/\s+/g, " ").trim().slice(0, size);
 const codexProblem = () => invoke<string>("panel_codex").then(text => text || "").catch(() => "This Codex cannot limit what a panel chat reads. Update Codex to use it here.");
+
+export const notReady = (app: StartApp, c: Connection) => {
+  if (app.signedOut(c)) return `${app.label(c)} is not signed in. Sign in under Settings, Connections in Alter.`;
+  const ready = isLocalAgentUrl(c.baseUrl) || (c.model && c.baseUrl && (c.apiKey || isLoopbackEndpoint(c.baseUrl)));
+  return ready ? "" : "Complete this connection under Settings, Connections in Alter.";
+};
 
 export function createDesk<App extends DeskApp>({ who, now, ours, view, seen, actions }: {
   who?: "phone";
@@ -182,9 +191,7 @@ export function createPanel(now: () => PanelApp) {
       const problem = await codexProblem();
       if (problem) return problem;
     }
-    if (now().signedOut(c)) return `${now().label(c)} is not signed in. Sign in under Settings, Connections in Alter.`;
-    const ready = isLocalAgentUrl(c.baseUrl) || (c.model && c.baseUrl && (c.apiKey || isLoopbackEndpoint(c.baseUrl)));
-    return ready ? "" : "Complete this connection under Settings, Connections in Alter.";
+    return notReady(now(), c);
   };
 
   const seen = (chat: Conversation) => {

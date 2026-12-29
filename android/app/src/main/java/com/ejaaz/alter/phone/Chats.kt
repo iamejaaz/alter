@@ -43,6 +43,7 @@ class Strip(private val app: Main, private val more: Boolean) : LinearLayout(app
             ) { Link.retry() }
             state == Link.State.OLD -> set("An update is needed", Link.oldText.ifBlank { "This app and Alter on your Mac do not fit together. Update both." }, R.drawable.ic_alert, "Get the newest app") { browse(app, Update.PAGE) }
             !more || state != Link.State.UP -> set("")
+            Store.fresh.going == Going.FAILED -> set("Your new chat was not started", "Your text is still there.", R.drawable.ic_alert, "Open it") { app.push(NewScreen(app)) }
             Store.renewBy > 0 && days < 4 -> set(
                 "Keep this phone connected?",
                 when { days <= 0 -> "Your Mac disconnects it today."; days == 1 -> "Your Mac disconnects it tomorrow."; else -> "Your Mac disconnects it in $days days." } + " Confirm to go on using it.",
@@ -121,7 +122,7 @@ class ChatsScreen(app: Main) : Screen(app) {
     private lateinit var page: LinearLayout
     private lateinit var list: ListView
     private lateinit var empty: FrameLayout
-    private var place: Pair<Int, Int>? = null
+    private lateinit var start: View
 
     private val adapter = object : BaseAdapter() {
         override fun getCount() = entries.size
@@ -190,11 +191,20 @@ class ChatsScreen(app: Main) : Screen(app) {
             setOnItemClickListener { _, _, p, _ -> (entries.getOrNull(p) as? Entry.Chat)?.let { app.open(it.row.chat) } }
         }
         empty = FrameLayout(app)
+        start = app.row(app.icon(R.drawable.ic_plus, look.ground).at(24, 24, r = 8), app.label(look, 16f, look.ground, true, "New chat").at(WRAP, WRAP)).apply {
+            minimumHeight = dp(56)
+            pad(18, 8, 22, 8)
+            press(look, 28, shape(look.text, dp(28).toFloat()))
+            elevation = dp(4).toFloat()
+            contentDescription = "New chat"
+            asButton()
+            setOnClickListener { app.push(NewScreen(app)) }
+        }.over(WRAP, WRAP, Gravity.BOTTOM or Gravity.END, r = 16)
         val head = app.row(
             app.label(look, 28f, medium = true, content = "Chats").apply { heading() }.at(0, WRAP, 1f),
             app.iconButton(look, R.drawable.ic_gear, "Settings") { app.push(SettingsScreen(app)) }.at(48, 48),
         ).apply { pad(20, 10, 10, 10) }
-        page = app.column(head, strip, FrameLayout(app).apply { addView(list, FILL, FILL); addView(empty, FILL, FILL) }.at(h = 0, weight = 1f))
+        page = app.column(head, strip, FrameLayout(app).apply { addView(list, FILL, FILL); addView(empty, FILL, FILL); addView(start) }.at(h = 0, weight = 1f))
         page.setBackgroundColor(look.ground)
         entries = emptyList()
         return page
@@ -202,7 +212,9 @@ class ChatsScreen(app: Main) : Screen(app) {
 
     override fun edge(e: Edge) {
         page.setPadding(e.left, e.top, e.right, 0)
-        list.setPadding(0, 0, 0, e.bottom + app.dp(16))
+        list.setPadding(0, 0, 0, e.bottom + app.dp(88))
+        (start.layoutParams as FrameLayout.LayoutParams).bottomMargin = e.bottom + app.dp(16)
+        start.requestLayout()
     }
 
     override fun shown() {
@@ -238,7 +250,7 @@ class ChatsScreen(app: Main) : Screen(app) {
         val state = Link.state
         val blank = when {
             entries.isNotEmpty() -> ""
-            rows != null -> "No chats yet. Start one in Alter on your Mac and it shows up here."
+            rows != null -> "No chats yet. Tap New chat to start one."
             state == Link.State.UP || state == Link.State.CONNECTING -> "wait"
             else -> ""
         }

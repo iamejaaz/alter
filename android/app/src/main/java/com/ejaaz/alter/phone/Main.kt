@@ -191,6 +191,10 @@ class Main : Activity() {
         push(ChatScreen(this, chat))
     }
 
+    fun started(chat: String) {
+        if (stack.lastOrNull() is NewScreen) open(chat)
+    }
+
     fun isTop(s: Screen) = stack.lastOrNull() === s
     fun showsList() = stack.lastOrNull() is ChatsScreen
 

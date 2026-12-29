@@ -1,18 +1,21 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ToolAsk } from "./api";
-import { createDesk, Refused, SKIPPED, type DeskApp, type PanelRequest, type Queued } from "./panelRequests";
+import { isFolderGone } from "./folderGone";
+import { createDesk, cut, notReady, Refused, SKIPPED, type PanelRequest, type Queued, type StartApp } from "./panelRequests";
 import { onPhone } from "./onPhone";
 import { olderOf, phoneCardOf, phoneViewOf, rawOf } from "./phoneChat";
-import type { Conversation, Mode } from "./store";
+import { usualEffort, type Conversation, type Mode } from "./store";
 
-export interface PhoneApp extends DeskApp {
+export interface PhoneApp extends StartApp {
   mode: (chat: Conversation) => Mode;
   modeName: (mode: Mode) => string;
   askFirst: boolean;
   project: (chat: Conversation) => string;
+  projects: { id: string; name: string; folder?: string }[];
 }
 
 const LISTED = 50;
+const WORKING = 20;
 const GONE = "This chat is not in Alter any more.";
 
 export function createPhone(now: () => PhoneApp) {
@@ -75,18 +78,55 @@ export function createPhone(now: () => PhoneApp) {
     return {};
   }
 
+  const itemOf = (r: PanelRequest, mode: Mode): Queued => {
+    const text = r.text ?? "";
+    if (!text.trim()) throw new Refused("bad_request");
+    const plain = /^\s*\//.test(text);
+    return { text: plain ? `Message: ${text}` : text, display: plain ? text : undefined, mode: mode === "ask" ? "ask" : undefined, from: "phone", req: r.id, at: Date.now() };
+  };
+  const noStart = () => {
+    const connection = now().usual;
+    return connection ? notReady(now(), connection) : "Alter has no connection yet. Add one under Settings, Connections in Alter on your Mac.";
+  };
+
+  const projects = () => ({ projects: now().projects.map(p => ({ id: p.id, name: cut(p.name, 200) })), blocked: noStart() });
+
+  async function start(r: PanelRequest) {
+    const { id } = r;
+    const started = { chat: id, how: "started" };
+    if (now().chats.some(c => c.id === id)) {
+      chatOf(id);
+      return started;
+    }
+    if (now().unread.has(id)) throw new Refused("unknown_chat", GONE);
+    if (now().chats.filter(c => now().running(c.id) || (c.queue?.length && !c.queueHeld)).length >= WORKING) throw new Refused("busy", "Many chats are working already. Wait until one is done.");
+    const item = itemOf(r, "ask");
+    const project = r.project ? now().projects.find(p => p.id === r.project) : undefined;
+    if (r.project && !project) throw new Refused("unknown_project", "This project is not in Alter any more. Choose another one.");
+    if (project?.folder && await isFolderGone(project.folder)) throw new Refused("folder_gone", "The folder of this project was moved or deleted. Choose it again in Alter on your Mac, or choose another project.");
+    const blocked = noStart();
+    const connection = now().usual;
+    if (blocked || !connection) throw new Refused("no_connection", blocked);
+    await known([id]);
+    now().add({
+      id, title: cut(r.text ?? "", 40), messages: [], createdAt: Date.now(), connectionId: connection.id, model: connection.model, effort: usualEffort(connection.baseUrl),
+      mode: "ask", projectId: project?.id ?? null, folder: project?.folder, queue: [item],
+    });
+    now().title(id, r.text ?? "", connection.id);
+    await desk.publishNow(id);
+    return started;
+  }
+
   async function send(r: PanelRequest) {
     const chat = chatOf(r.chat);
     const { id } = chat;
     if (chat.queue?.some(q => q.req === r.id)) return { how: "queued" };
     if (chat.messages.some(m => m.req === r.id)) return { how: "started" };
-    const text = r.text ?? "";
-    if (!text.trim()) throw new Refused("bad_request");
+    if (!r.text?.trim()) throw new Refused("bad_request");
     if (!connected(chat)) throw new Refused("no_connection", "The connection of this chat was removed. Open Alter on your Mac and choose another one.");
     const mode = modeOf(chat);
     if (r.mode !== mode) throw new Refused("mode", `This chat is now in ${now().modeName(mode)}. Send again?`, { mode });
-    const plain = /^\s*\//.test(text);
-    const item: Queued = { text: plain ? `Message: ${text}` : text, display: plain ? text : undefined, mode: mode === "ask" ? "ask" : undefined, from: "phone", req: r.id, at: Date.now(), after: true };
+    const item = { ...itemOf(r, mode), after: true };
     const working = now().running(id) || (!!chat.queue?.length && !chat.queueHeld);
     const paused = !working && chat.queueHeld === "stopped" && !!chat.queue?.length && chat.queue.every(q => q.from === "phone");
     if (working || paused) now().update(id, c => ({ ...c, queue: [...(c.queue ?? []), item], ...(paused && { queueHeld: undefined }) }));
@@ -133,7 +173,7 @@ export function createPhone(now: () => PhoneApp) {
   const desk = createDesk({
     who: "phone", now, ours: onPhone, seen, view,
     actions: {
-      list, open, send, stop, answer,
+      list, projects, open, new: start, send, stop, answer,
       older: r => ({ messages: olderOf(chatOf(r.chat), r.before ?? 0, now().live(r.chat!)) }),
     },
   });
