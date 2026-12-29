@@ -481,7 +481,7 @@ function renderEmpty(empty) {
 function cardNow() {
   if (S.empty) {
     const { empty } = S;
-    return { key: "empty", title: "No text found on this page. Send without it?", buttons: [["Send without page", () => submit(true)], ["Cancel", () => (S.empty = null)]] };
+    return { key: "empty", title: "No text found on this page. Send without it?", buttons: [["Send without page", () => (empty.fromBox ? submit(true) : send({ text: empty.text }))], ["Cancel", () => (S.empty = null)]] };
   }
   const site = S.siteAsks[0];
   if (site) {
