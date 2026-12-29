@@ -674,10 +674,12 @@ fn terminal_script(body: &str) -> Result<tempfile::NamedTempFile, String> {
     Ok(file)
 }
 
+const NO_TERMINAL: &str = "No terminal app was found.";
+
 #[cfg(unix)]
-fn run_in_terminal(body: &str) -> Result<(), String> {
+fn run_in_terminal(body: &str, command: &str) -> Result<(), String> {
     let file = terminal_script(body)?;
-    open_terminal(file.path())?;
+    open_terminal(file.path()).map_err(|e| if e == NO_TERMINAL { format!("{e} Run this in a terminal: {command}") } else { e })?;
     file.keep().map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -708,7 +710,7 @@ fn open_terminal(script: &std::path::Path) -> Result<(), String> {
                 return Ok(());
             }
         }
-        Err("No terminal app was found. Run the command shown in a terminal.".into())
+        Err(NO_TERMINAL.into())
     }
 }
 
@@ -830,7 +832,7 @@ fn install_terminal(kind: &str, update: Option<bool>) -> Result<String, String> 
         "clear\necho '{verb} the {label} CLI for Alter:'\necho '  {}'\necho\nif {run}; then\necho\necho '{INSTALL_DONE}'\nelse\necho\necho '{INSTALL_FAILED}'\nfi\n",
         cmd.replace('\'', "")
     );
-    run_in_terminal(&script)?;
+    run_in_terminal(&script, &cmd)?;
     Ok(cmd)
 }
 
@@ -851,8 +853,9 @@ fn login_terminal(kind: &str) -> Result<(), String> {
     let name = if kind == "codex" { "codex" } else { "claude" };
     let bin = find(name).ok_or_else(|| format!("The {name} CLI isn't installed."))?;
     let sub = if name == "claude" { "auth login" } else { "login" };
-    let script = format!("clear\necho 'Signing {name} in for Alter. Follow the prompts, then come back to Alter.'\n{} {sub}\n", shell_path_arg(&bin));
-    run_in_terminal(&script)
+    let cmd = format!("{} {sub}", shell_path_arg(&bin));
+    let script = format!("clear\necho 'Signing {name} in for Alter. Follow the prompts, then come back to Alter.'\n{cmd}\n");
+    run_in_terminal(&script, &cmd)
 }
 
 type Login = (&'static str, crate::profiles::Profile, std::sync::Arc<tokio::sync::Notify>);
