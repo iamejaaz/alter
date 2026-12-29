@@ -19,15 +19,17 @@ function inline(text) {
   const keep = (html) => `\u0000${kept.push(html) - 1}\u0000`;
   const link = (url, name) => keep(`<a href="${url}" target="_blank" rel="noreferrer">${name}</a>`);
   const words = (s) => s
-    .replace(/\*\*(?=\S)([^\n]*?\S)\*\*/g, "<strong>$1</strong>")
-    .replace(/~~(?=\S)([^\n]*?\S)~~/g, "<s>$1</s>")
+    .replace(/\*\*(?=\S)([^\n]{0,2000}?\S)\*\*/g, "<strong>$1</strong>")
+    .replace(/~~(?=\S)([^\n]{0,2000}?\S)~~/g, "<s>$1</s>")
     .replace(/(^|[^\w*])\*(?=[^\s*])([^*\n]*[^\s*])\*(?![\w*])/g, "$1<em>$2</em>")
     .replace(/(^|[^\w_])_(?=[^\s_])([^_\n]*[^\s_])_(?![\w_])/g, "$1<em>$2</em>");
   let out = text.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_, __, code) => keep(`<code>${ALTER.escapeHtml(code)}</code>`));
   out = ALTER.escapeHtml(out)
     .replace(/!?\[([^\]\n]+)\]\((https?:\/\/[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+&quot;[^\n]*?&quot;)?\)/g, (_, name, url) => link(url, words(name)))
     .replace(/https?:\/\/(?:(?!&(?:quot|lt|gt|#39);)[^\s\u0000])+/g, (url) => {
-      const end = url.match(/(?:[.,:;!?*_~\]]|\)(?![^(]*\())+$/)?.[0] || "";
+      let at = url.length;
+      while (".,:;!?*_~])".includes(url[at - 1])) at--;
+      const end = url.slice(at);
       const own = end.startsWith(")") && url.includes("(") ? "" : end;
       const address = own ? url.slice(0, -own.length) : url;
       return link(address, address) + own;
