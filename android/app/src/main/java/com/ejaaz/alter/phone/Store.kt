@@ -1,0 +1,384 @@
+package com.ejaaz.alter.phone
+
+import android.annotation.SuppressLint
+import android.app.Application
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.TreeMap
+import java.util.UUID
+
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Store.begin(this)
+    }
+}
+
+data class ChatRow(val chat: String, val title: String, val at: Long, val state: String, val unread: Boolean, val pinned: Boolean, val project: String, val mode: String) {
+    fun json(): JSONObject = JSONObject().put("chat", chat).put("title", title).put("at", at).put("state", state).put("unread", unread).put("pinned", pinned).put("project", project).put("mode", mode)
+
+    companion object {
+        fun of(o: JSONObject) = ChatRow(o.optString("chat"), o.optString("title").ifBlank { "New chat" }, o.optLong("at"), o.optString("state"), o.optBoolean("unread"), o.optBoolean("pinned"), o.optString("project"), o.optString("mode"))
+    }
+}
+
+class Msg(val i: Int, val mine: Boolean, val text: String, val at: Long, val req: String, val cut: Boolean) {
+    var blocks: List<Block>? = null
+    fun plus(more: String) = Msg(i, mine, text + more, at, req, cut)
+
+    companion object {
+        fun of(o: JSONObject) = Msg(o.getInt("i"), o.optString("role") == "user", o.optString("text"), o.optLong("at"), o.word("req"), o.optBoolean("cut"))
+    }
+}
+
+data class Option(val label: String, val description: String)
+data class Question(val question: String, val header: String, val several: Boolean, val options: List<Option>)
+data class Ask(val id: String, val kind: String, val title: String, val detail: String, val note: String, val here: Boolean, val card: String, val questions: List<Question>)
+data class Queued(val text: String, val req: String)
+
+enum class Going { SENDING, SENT, UNSURE, FAILED }
+class Out(val id: String, val chat: String, val text: String, val mode: String, var going: Going, var why: String = "")
+
+class Talk(val chat: String) {
+    var boot = ""
+    var rev = 0L
+    var title = ""
+    var mode = ""
+    var running = false
+    var run = ""
+    var step = ""
+    var notice = ""
+    var error = ""
+    var blocked = ""
+    var queued: List<Queued> = emptyList()
+    var asks: List<Ask> = emptyList()
+    val messages = TreeMap<Int, Msg>()
+    var loaded = false
+    var gone = false
+    var older = false
+    var start = false
+
+    fun apply(f: JSONObject) {
+        val next = f.optString("boot")
+        if (next != boot || f.optBoolean("whole")) {
+            messages.clear()
+            start = false
+        }
+        boot = next
+        rev = f.optLong("rev")
+        f.optJSONObject("base")?.let { b ->
+            title = b.optString("title").ifBlank { "New chat" }
+            mode = b.optString("mode")
+            running = b.optBoolean("running")
+            run = b.word("run")
+            step = b.word("step")
+            notice = b.word("notice")
+            error = b.word("error")
+            blocked = b.word("blocked")
+            queued = b.optJSONArray("queued").objects().map { Queued(it.optString("text"), it.word("req")) }
+            asks = b.optJSONArray("asks").objects().map(::ask)
+            if (b.has("count")) messages.tailMap(b.getInt("count"), true).clear()
+        }
+        val first = messages.keys.firstOrNull()
+        f.optJSONArray("set").objects().forEach { o -> Msg.of(o).let { if (first == null || it.i >= first) messages[it.i] = it } }
+        f.optJSONArray("add").objects().forEach { o -> messages[o.getInt("i")]?.let { messages[it.i] = it.plus(o.optString("text")) } }
+        if (messages.keys.firstOrNull() == 0) start = true
+        loaded = true
+    }
+
+    private fun ask(o: JSONObject) = Ask(o.optString("id"), o.optString("kind"), o.word("title"), o.word("detail"), o.word("note"), o.optBoolean("here"), o.word("card"),
+        o.optJSONArray("questions").objects().map { q ->
+            Question(q.word("question"), q.word("header"), q.optBoolean("multiSelect"), q.optJSONArray("options").objects().map { Option(it.word("label"), it.word("description")) })
+        })
+}
+
+fun JSONObject.word(name: String): String = if (isNull(name)) "" else optString(name)
+fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+fun JSONArray?.words(): List<String> = if (this == null) emptyList() else (0 until length()).map { optString(it) }
+
+@SuppressLint("StaticFieldLeak")
+object Store {
+    private lateinit var context: Context
+    private lateinit var prefs: SharedPreferences
+    private lateinit var saved: File
+    private val handler = Handler(Looper.getMainLooper())
+    private var told = false
+    private var saving: Job? = null
+    private var polling: Job? = null
+
+    var link: ByteArray? = null
+        private set
+    var rows: List<ChatRow>? = null
+        private set
+    private var listRev = ""
+    var talk: Talk? = null
+        private set
+    val drafts = HashMap<String, String>()
+    val outs = ArrayList<Out>()
+    var message = ""
+    var openWaiting = false
+
+    fun begin(app: Context) {
+        context = app
+        prefs = app.getSharedPreferences("phone", Context.MODE_PRIVATE)
+        saved = File(app.filesDir, "saved")
+    }
+
+    val paired get() = prefs.contains("sealed")
+    val sealed get() = prefs.getString("sealed", "")!!.unb64()
+    val mac get() = prefs.getString("mac", "")!!
+    val macName get() = prefs.getString("name", null) ?: "your Mac"
+    val relays get() = JSONArray(prefs.getString("relays", "[]")).words()
+    val pushKey get() = prefs.getString("pushKey", "")!!
+    val token get() = prefs.getString("token", "")!!
+    val seen get() = prefs.getLong("seen", 0)
+    val renewBy get() = prefs.getLong("renewBy", 0)
+    val alter get() = prefs.getString("alter", "")!!
+    var pushUrl
+        get() = prefs.getString("pushUrl", "")!!
+        set(value) = prefs.edit().putString("pushUrl", value).apply()
+    var pushSent
+        get() = prefs.getString("pushSent", "")!!
+        set(value) = prefs.edit().putString("pushSent", value).apply()
+    var noticesLater
+        get() = prefs.getBoolean("noticesLater", false)
+        set(value) = prefs.edit().putBoolean("noticesLater", value).apply()
+
+    fun pair(mac: String, sealed: ByteArray, secret: ByteArray, done: JSONObject) {
+        saved.delete()
+        prefs.edit().clear().putString("mac", mac).putString("sealed", sealed.b64()).putString("name", done.optString("mac")).putString("relays", done.getJSONArray("relays").toString())
+            .putString("pushKey", done.optString("pushKey")).putString("token", UUID.randomUUID().toString()).putLong("seen", System.currentTimeMillis()).commit()
+        link = secret
+    }
+
+    fun hello(h: JSONObject) {
+        prefs.edit().apply {
+            h.optJSONArray("relays")?.takeIf { it.length() > 0 }?.let { putString("relays", it.toString()) }
+            if (h.word("pushKey").isNotEmpty()) putString("pushKey", h.word("pushKey"))
+            putString("name", h.word("mac").ifBlank { macName })
+            putString("alter", h.word("alter"))
+            putLong("renewBy", h.optLong("renewBy"))
+            putLong("seen", System.currentTimeMillis())
+        }.apply()
+    }
+
+    fun renewed(at: Long) {
+        prefs.edit().putLong("renewBy", at).apply()
+        changed()
+    }
+
+    fun changed() {
+        if (told) return
+        told = true
+        handler.post {
+            told = false
+            Main.now?.changed()
+        }
+    }
+
+    suspend fun unlocked(secret: ByteArray) {
+        val old = withContext(Dispatchers.IO) { runCatching { JSONObject(String(Keys.open(secret, saved.readBytes()))) }.getOrNull() }
+        link = secret
+        if (old != null && rows == null) {
+            rows = old.optJSONArray("chats").objects().map(ChatRow::of)
+            old.optJSONObject("drafts")?.let { d -> d.keys().forEach { drafts[it] = d.optString(it) } }
+            old.optJSONArray("outs").objects().forEach { outs += Out(it.optString("id"), it.optString("chat"), it.optString("text"), it.optString("mode"), Going.UNSURE) }
+        }
+        changed()
+    }
+
+    fun save(now: Boolean = false) {
+        val secret = link ?: return
+        saving?.cancel()
+        saving = Link.scope.launch {
+            if (!now) delay(1500)
+            val all = JSONObject().put("chats", JSONArray((rows ?: return@launch).map { it.json() })).put("drafts", JSONObject(drafts.filterValues { it.isNotBlank() }))
+                .put("outs", JSONArray(outs.map { JSONObject().put("id", it.id).put("chat", it.chat).put("text", it.text).put("mode", it.mode) }))
+            withContext(Dispatchers.IO) {
+                if (!paired) return@withContext
+                val part = File(saved.path + ".part")
+                part.writeBytes(Keys.seal(secret, all.toString().toByteArray()))
+                part.renameTo(saved)
+            }
+        }
+    }
+
+    fun lock() {
+        Link.stop()
+        link?.fill(0)
+        link = null
+        rows = null
+        listRev = ""
+        talk = null
+        drafts.clear()
+        outs.clear()
+        changed()
+    }
+
+    fun wipe(why: String) {
+        message = why
+        saving?.cancel()
+        lock()
+        prefs.edit().clear().commit()
+        saved.delete()
+        Keys.wipe()
+        Push.clear(context)
+        Main.now?.home()
+        changed()
+    }
+
+    fun seenNow() = prefs.edit().putLong("seen", System.currentTimeMillis()).apply()
+
+    fun up() {
+        listRev = if (rows == null) "" else listRev
+        poll()
+        talk?.let { follow(it) }
+    }
+
+    fun poll() {
+        polling?.cancel()
+        polling = Link.scope.launch {
+            while (Link.state == Link.State.UP) {
+                if (Main.now?.showsList() == true) load()
+                delay(5000)
+            }
+        }
+    }
+
+    private suspend fun load() {
+        val reply = Link.ask("list", "after" to listRev).ok ?: return
+        seenNow()
+        if (reply.optBoolean("same")) return
+        listRev = reply.optString("rev")
+        rows = reply.optJSONArray("chats").objects().map(ChatRow::of)
+        if (rows!!.none { it.state == "waiting" }) Push.clear(context)
+        if (openWaiting) {
+            openWaiting = false
+            rows!!.singleOrNull { it.state == "waiting" }?.let { Main.now?.open(it.chat) }
+        }
+        save()
+        changed()
+    }
+
+    fun openChat(chat: String) {
+        if (talk?.chat == chat) return
+        val row = rows?.find { it.chat == chat }
+        talk = Talk(chat).also {
+            it.title = row?.title ?: "Chat"
+            it.mode = row?.mode ?: ""
+            it.running = row?.state == "working"
+            if (Link.state == Link.State.UP) follow(it)
+        }
+        rows = rows?.map { if (it.chat == chat) it.copy(unread = false) else it }
+        changed()
+    }
+
+    fun closeChat() {
+        if (talk == null) return
+        talk = null
+        if (Link.state == Link.State.UP) Link.scope.launch { Link.ask("unfollow") }
+        poll()
+        save()
+    }
+
+    private fun follow(t: Talk): Job = Link.scope.launch {
+        val reply = Link.ask("follow", "chat" to t.chat, "boot" to t.boot, "after" to t.rev)
+        if (reply.code == "starting" || reply.code == "busy") {
+            delay(2000)
+            if (talk === t && Link.state == Link.State.UP) follow(t)
+        } else if (reply.code == "unknown_chat") {
+            t.gone = true
+            changed()
+        } else if (reply.ok != null) {
+            delay(3000)
+            if (talk === t && t.loaded && Link.state == Link.State.UP) {
+                check(t)
+                outs.filter { it.chat == t.chat && it.going == Going.UNSURE }.forEach { it.going = Going.FAILED }
+                changed()
+            }
+        }
+    }
+
+    fun frame(f: JSONObject) {
+        val t = talk?.takeIf { it.chat == f.optString("chat") } ?: return
+        if (f.optBoolean("gone")) t.gone = true else t.apply(f)
+        seenNow()
+        check(t)
+        changed()
+    }
+
+    private fun check(t: Talk) {
+        val mine = outs.filter { it.chat == t.chat }
+        if (mine.isEmpty()) return
+        val there = t.messages.values.map { it.req } + t.queued.map { it.req }
+        if (outs.removeAll(mine.filter { it.id in there }.toSet())) save()
+    }
+
+    fun loadOlder(t: Talk) {
+        val first = t.messages.keys.firstOrNull() ?: return
+        if (t.older || t.start || Link.state != Link.State.UP) return
+        t.older = true
+        changed()
+        Link.scope.launch {
+            val reply = Link.ask("older", "chat" to t.chat, "before" to first)
+            t.older = false
+            reply.ok?.let { ok ->
+                val more = ok.optJSONArray("messages").objects().map(Msg::of)
+                if (t.messages.keys.firstOrNull() == first) more.filter { it.i < first }.forEach { t.messages[it.i] = it }
+                if (more.isEmpty() || t.messages.keys.firstOrNull() == 0) t.start = true
+            }
+            changed()
+        }
+    }
+
+    fun send(app: Main, chat: String, text: String, mode: String, again: Out? = null, signed: () -> Unit, refused: (Reply) -> Unit): Job {
+        val out = again ?: Out(UUID.randomUUID().toString(), chat, text, mode, Going.SENDING)
+        return Link.scope.launch {
+            val reply = Link.signed(app, Touch("Send this message?", talk?.title ?: "Alter"), out.id, "send", "chat" to chat, "text" to text, "mode" to mode) {
+                out.going = Going.SENDING
+                if (out !in outs) outs += out
+                save(true)
+                signed()
+                changed()
+            }
+            when {
+                reply.code == Reply.CANCELLED -> return@launch
+                out !in outs && reply.ok == null -> refused(reply)
+                reply.ok != null -> out.going = Going.SENT
+                reply.code == "mode" -> {
+                    outs.remove(out)
+                    refused(reply)
+                }
+                reply.lost -> out.going = Going.UNSURE
+                else -> {
+                    out.going = Going.FAILED
+                    out.why = reply.error
+                }
+            }
+            talk?.takeIf { it.chat == chat }?.let { check(it) }
+            save()
+            changed()
+            if (out.going == Going.UNSURE && Link.state == Link.State.UP) {
+                delay(3000)
+                if (out.going == Going.UNSURE && Link.state == Link.State.UP) out.going = Going.FAILED
+                changed()
+            }
+        }
+    }
+
+    fun forget(out: Out) {
+        outs.remove(out)
+        save()
+        changed()
+    }
+}
