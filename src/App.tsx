@@ -6897,6 +6897,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           confirm={() => {
             applyConnection(switchTarget, pendingSwitch.retry);
             setPendingSwitch(undefined);
+            requestAnimationFrame(focusComposer);
           }}
         />
       )}
