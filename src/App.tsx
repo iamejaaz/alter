@@ -2003,6 +2003,22 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return `No command called /${word}.${near ? ` Did you mean /${near}?` : ""} Send again to send it as a message.`;
   };
 
+  const followUp = async (chat: string, text: string, item: NonNullable<Conversation["queue"]>[number]) => {
+    const run = liveRuns.current[chat];
+    const followUpId = newId();
+    const message = { id: followUpId, runId: run.id, text: item.display ?? item.text, quote: item.quote, createdAt: Date.now() };
+    updateConversation(chat, c => ({ ...c, followUps: [...(c.followUps ?? []), message] }));
+    try {
+      const sent = await invoke<boolean>(run.provider + "_follow_up", { convId: chat, runId: run.id, text, followUpId });
+      if (sent === false) updateConversation(chat, c => c.followUps?.some(m => m.id === followUpId) ? {
+        ...c, followUps: c.followUps.filter(m => m.id !== followUpId),
+        queue: [...(c.queue ?? []), item],
+      } : c);
+    } catch {
+      updateConversation(chat, c => ({ ...c, followUps: c.followUps?.map(m => m.id === followUpId ? { ...m, uncertain: true } : m) }));
+    }
+  };
+
   const [handoffCodex, setHandoffCodex] = useState<Record<string, { value: string; label: string }[]>>({});
   const checkingSchedule = useRef(new Set<string>());
   const send = async (opts?: {
@@ -2289,22 +2305,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (opts?.text === undefined && editAt) return setConvError(targetId, "Wait for this turn to finish or stop it, then send the edit.");
       if (opts?.text === undefined && targetId === activeId && canFollowUp && liveRun && !later &&
           liveRuns.current[targetId] === liveRun && !interruptsRef.current[targetId]) {
-        const followUpId = newId();
-        const runId = liveRun.id;
-        const message = { id: followUpId, runId, text: shown, quote: q ?? undefined, createdAt: Date.now() };
         clearDraft();
         atBottomRef.current = true;
-        updateConversation(targetId, c => ({ ...c, followUps: [...(c.followUps ?? []), message] }));
-        try {
-          const sent = await invoke<boolean>(liveRun.provider + "_follow_up", { convId: targetId, runId, text, followUpId });
-          if (sent === false) updateConversation(targetId, c => c.followUps?.some(m => m.id === followUpId) ? {
-            ...c, followUps: c.followUps.filter(m => m.id !== followUpId),
-            queue: [...(c.queue ?? []), queued],
-          } : c);
-        } catch {
-          updateConversation(targetId, c => ({ ...c, followUps: c.followUps?.map(m => m.id === followUpId ? { ...m, uncertain: true } : m) }));
-        }
-        return;
+        return followUp(targetId, text, queued);
       }
       updateConversation(targetId, (c) => ({ ...c, queue: [...(c.queue ?? []), { ...queued, after: later || undefined, attachments: atts, mode: opts?.mode }] }));
       clearDraft();
