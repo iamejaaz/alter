@@ -1479,7 +1479,10 @@ async fn dictation_start(app: tauri::AppHandle, session: u64, sample_rate: f64, 
                     let _ = app.emit("alter://dictation", serde_json::json!({ "session": session, "text": text, "final": fin.as_bool() }));
                 } else if !error.is_null() {
                     let desc: *mut AnyObject = msg_send![error, localizedDescription];
-                    let _ = app.emit("alter://dictation", serde_json::json!({ "session": session, "error": speech_text(desc), "final": true }));
+                    let domain: *mut AnyObject = msg_send![error, domain];
+                    let code: isize = msg_send![error, code];
+                    let nothing = speech_text(domain) == "kAFAssistantErrorDomain" && matches!(code, 216 | 1110);
+                    let _ = app.emit("alter://dictation", serde_json::json!({ "session": session, "error": speech_text(desc), "nothing": nothing, "final": true }));
                 }
             });
             let task = objc2::rc::autoreleasepool(|_| {

@@ -36,8 +36,10 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
   const [menu, setMenu] = useState(false);
   const [problem, setProblem] = useState<{ text: string; pane?: "microphone" | "speech" } | null>(null);
   const session = useRef(0);
-  const audio = useRef<{ stream: MediaStream; ctx?: AudioContext; recording?: DictationAudio } | null>(null);
+  const audio = useRef<{ stream: MediaStream; ctx?: AudioContext; recording?: DictationAudio; words?: string[] } | null>(null);
   const latest = useRef("");
+  const before = useRef("");
+  const began = useRef(0);
   const settle = useRef<number | null>(null);
 
   const loadDevices = async () => {
@@ -86,19 +88,18 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
     if (!IS_MAC) return;
     let un: (() => void) | undefined;
     let gone = false;
-    void listen<{ session: number; text?: string; final: boolean; error?: string }>("alter://dictation", (e) => {
+    void listen<{ session: number; text?: string; final: boolean; error?: string; nothing?: boolean }>("alter://dictation", (e) => {
       const p = e.payload;
       if (gone || p.session !== session.current) return;
-      if (p.final || p.error) release();
-      if (p.error) {
-        const hasText = latest.current.trim();
-        commit();
-        if (!hasText && !/no speech|canceled|cancelled/i.test(p.error)) setProblem({ text: p.error });
-        return;
-      }
-      if (p.text) latest.current = p.text;
-      if (p.final) commit();
-      else onInterim(latest.current);
+      if (p.text) latest.current = [before.current, p.text].filter(Boolean).join(" ");
+      if (!p.final && !p.error) return onInterim(latest.current);
+      const alone = !!audio.current && !!began.current;
+      if (alone && latest.current !== before.current && Date.now() - began.current >= 5000) return void resume();
+      if (alone) return end(p.error);
+      const words = latest.current;
+      release();
+      commit();
+      if (p.error && !p.nothing && !words) setProblem({ text: p.error });
     }).then((u) => (gone ? u() : (un = u)));
     return () => {
       gone = true;
@@ -111,6 +112,31 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
     audio.current = null;
     a?.stream.getTracks().forEach((t) => t.stop());
     if (a?.ctx) void a.ctx.close().catch(() => {});
+  };
+
+  const end = (reason?: string) => {
+    const words = latest.current;
+    release();
+    commit();
+    setProblem({ text: ["Dictation stopped.", words && "Your words are in the box.", reason].filter(Boolean).join(" ") });
+  };
+
+  const resume = async () => {
+    const live = audio.current!;
+    const id = (session.current = ++sessions);
+    before.current = latest.current;
+    began.current = Date.now();
+    onInterim(latest.current);
+    try {
+      await invoke("dictation_start", { session: id, sampleRate: live.ctx!.sampleRate, words: live.words });
+      if (session.current === id && audio.current === live) return;
+      void invoke("dictation_stop", { session: id, cancel: true });
+      if (session.current === id) commit();
+    } catch (e) {
+      if (session.current !== id) return;
+      if (audio.current === live) end(e instanceof Error ? e.message : String(e));
+      else commit();
+    }
   };
 
   const stop = () => {
@@ -141,6 +167,8 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
   const start = async () => {
     const id = (session.current = ++sessions);
     release();
+    began.current = 0;
+    latest.current = before.current = "";
     setProblem(null);
     setState("starting");
     try {
@@ -164,7 +192,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
       if (ctx.state === "suspended") await ctx.resume();
       if (session.current !== id) return abandon();
       if (IS_MAC) {
-        await invoke("dictation_start", { session: id, sampleRate: ctx.sampleRate, words: dictationWords(words) });
+        await invoke("dictation_start", { session: id, sampleRate: ctx.sampleRate, words: (audio.current.words = dictationWords(words)) });
         if (session.current !== id) {
           abandon();
           void invoke("dictation_stop", { session: id, cancel: true });
@@ -180,7 +208,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
       proc.onaudioprocess = (e) => {
         if (audio.current?.ctx !== ctx) return;
         const samples = e.inputBuffer.getChannelData(0);
-        if (!recording) void invoke("dictation_feed", { session: id, samples: Array.from(samples) });
+        if (!recording) void invoke("dictation_feed", { session: session.current, samples: Array.from(samples) });
         else if (recording.add(samples)) stop();
       };
       for (const track of stream.getAudioTracks()) {
@@ -188,7 +216,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
       }
       source.connect(proc);
       proc.connect(ctx.destination);
-      latest.current = "";
+      began.current = Date.now();
       setState("recording");
       focusMessage();
     } catch (e) {
