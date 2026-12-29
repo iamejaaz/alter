@@ -40,6 +40,7 @@ fn no(code: &str) -> Value {
 fn fields(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
         "list" => &["id", "do", "after"],
+        "chats" => &["id", "do", "find", "after"],
         "projects" => &["id", "do"],
         "follow" => &["id", "do", "chat", "boot", "after"],
         "unfollow" => &["id", "do"],
@@ -260,9 +261,13 @@ impl Remote {
         match kind {
             "list" => {
                 let after = body["after"].as_str().ok_or_else(|| no("bad_request"))?;
-                let chats = self.page(json!({ "id": id, "do": "list" }))?["chats"].take();
-                let rev = &wire::hex(&wire::sha(chats.to_string().as_bytes()))[..16];
-                Ok(if rev == after { json!({ "same": true }) } else { json!({ "rev": rev, "chats": chats }) })
+                let mut list = self.page(json!({ "id": id, "do": "list" }))?;
+                let rev = &wire::hex(&wire::sha(list.to_string().as_bytes()))[..16];
+                if rev == after {
+                    return Ok(json!({ "same": true }));
+                }
+                list["rev"] = rev.into();
+                Ok(list)
             }
             "follow" => {
                 let chat = text(body, "chat", 100)?;
@@ -281,6 +286,10 @@ impl Remote {
                 let before = body["before"].as_u64().ok_or_else(|| no("bad_request"))?;
                 let ok = self.page(json!({ "id": id, "do": "older", "chat": text(body, "chat", 100)?, "before": before }))?;
                 Ok(json!({ "messages": crate::panel_chat::older(&ok["messages"]) }))
+            }
+            "chats" => {
+                let word = |name: &str, most: usize| body[name].as_str().filter(|text| text.chars().count() <= most).ok_or_else(|| no("bad_request"));
+                self.page(json!({ "id": id, "do": "chats", "find": word("find", 100)?, "after": word("after", 200)? }))
             }
             "projects" => self.page(json!({ "id": id, "do": "projects" })),
             "new" => {

@@ -7,7 +7,7 @@ type Fields = {
   chat?: string; text?: string; page?: PanelPage; connection?: string; model?: string; plugin?: unknown;
   ask?: string; allow?: boolean; forChat?: boolean; answers?: Record<string, string>;
   prompt?: string; shown?: string; title?: string;
-  mode?: string; run?: string; raw?: string; before?: number; project?: string;
+  mode?: string; run?: string; raw?: string; before?: number; project?: string; find?: string; after?: string;
 };
 export type PanelRequest = { id: string; do: string } & Fields;
 export type PanelInbox = { requests?: PanelRequest[]; watched?: string[] } | null;

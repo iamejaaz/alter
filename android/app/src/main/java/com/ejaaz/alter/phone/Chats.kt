@@ -1,12 +1,21 @@
 package com.ejaaz.alter.phone
 
 import android.os.SystemClock
+import android.text.Editable
+import android.text.InputFilter
+import android.text.InputType
+import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
+import android.widget.AbsListView
 import android.widget.BaseAdapter
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -108,13 +117,12 @@ private class Rows(app: Main) : ListView(app) {
     }
 }
 
-private const val LISTED = 50
-
 class ChatsScreen(app: Main) : Screen(app) {
     private sealed class Entry {
         data class Section(val name: String) : Entry()
         data class Chat(val row: ChatRow, val time: String) : Entry()
-        data object Older : Entry()
+        data class Words(val text: String) : Entry()
+        data object Wait : Entry()
     }
 
     private var entries: List<Entry> = emptyList()
@@ -123,19 +131,24 @@ class ChatsScreen(app: Main) : Screen(app) {
     private lateinit var list: ListView
     private lateinit var empty: FrameLayout
     private lateinit var start: View
+    private lateinit var field: EditText
+    private lateinit var clear: View
+    private var edge = Edge(0, 0, 0, 0, 0)
+    private var searched = ""
 
     private val adapter = object : BaseAdapter() {
         override fun getCount() = entries.size
         override fun getItem(p: Int) = entries[p]
         override fun getItemId(p: Int) = p.toLong()
-        override fun getViewTypeCount() = 3
-        override fun getItemViewType(p: Int) = when (entries[p]) { is Entry.Section -> 0; is Entry.Chat -> 1; Entry.Older -> 2 }
+        override fun getViewTypeCount() = 4
+        override fun getItemViewType(p: Int) = when (entries[p]) { is Entry.Section -> 0; is Entry.Chat -> 1; is Entry.Words -> 2; Entry.Wait -> 3 }
         override fun isEnabled(p: Int) = entries[p] is Entry.Chat
         override fun areAllItemsEnabled() = false
         override fun getView(p: Int, old: View?, parent: ViewGroup): View = when (val e = entries[p]) {
             is Entry.Section -> (old as TextView? ?: app.label(look, 14f, look.dim, true).apply { pad(20, 20, 20, 6); heading() }).apply { text = e.name }
             is Entry.Chat -> (old as RowView? ?: RowView()).also { it.set(e) }
-            Entry.Older -> old ?: app.label(look, 14f, look.dim, content = "These are your $LISTED newest chats. To see an older one here, pin it in Alter on your Mac.").apply { gravity = Gravity.CENTER; pad(36, 24, 36, 16) }
+            is Entry.Words -> (old as TextView? ?: app.label(look, 14f, look.dim).apply { gravity = Gravity.CENTER; pad(36, 16, 36, 16) }).apply { text = e.text }
+            Entry.Wait -> old ?: FrameLayout(app).apply { addView(Spinner(app, look.dim, 20).over(20, 20, Gravity.CENTER)); pad(0, 16, 0, 16); contentDescription = "Loading more chats" }
         }
     }
 
@@ -188,6 +201,10 @@ class ChatsScreen(app: Main) : Screen(app) {
             isVerticalScrollBarEnabled = false
             selector = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(look.pressed), null, shape(-1, 0f))
             adapter = this@ChatsScreen.adapter
+            setOnScrollListener(object : AbsListView.OnScrollListener {
+                override fun onScrollStateChanged(l: AbsListView, state: Int) = Unit
+                override fun onScroll(l: AbsListView, first: Int, seen: Int, all: Int) = reach()
+            })
             setOnItemClickListener { _, _, p, _ -> (entries.getOrNull(p) as? Entry.Chat)?.let { app.open(it.row.chat) } }
         }
         empty = FrameLayout(app)
@@ -204,17 +221,68 @@ class ChatsScreen(app: Main) : Screen(app) {
             app.label(look, 28f, medium = true, content = "Chats").apply { heading() }.at(0, WRAP, 1f),
             app.iconButton(look, R.drawable.ic_gear, "Settings") { app.push(SettingsScreen(app)) }.at(48, 48),
         ).apply { pad(20, 10, 10, 10) }
-        page = app.column(head, strip, FrameLayout(app).apply { addView(list, FILL, FILL); addView(empty, FILL, FILL); addView(start) }.at(h = 0, weight = 1f))
+        clear = app.iconButton(look, R.drawable.ic_close, "Clear search", look.dim) {
+            field.setText("")
+            field.requestFocus()
+            field.windowInsetsController?.show(WindowInsets.Type.ime())
+        }
+        field = EditText(app).apply {
+            hint = "Search chats"
+            setHintTextColor(look.faint)
+            setTextColor(look.text)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            background = null
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            filters = arrayOf(InputFilter.LengthFilter(100))
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+            minHeight = dp(48)
+            pad(12, 0, 8, 0)
+            setText(Store.find)
+            setOnEditorActionListener { _, _, _ -> app.closeKeyboard(); true }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+                override fun afterTextChanged(s: Editable) = Store.look(s.toString())
+            })
+        }
+        val search = app.row(app.icon(R.drawable.ic_search, look.dim).at(20, 20, l = 16), field.at(0, WRAP, 1f), clear.at(48, 48)).apply {
+            background = shape(look.panel, dp(24).toFloat())
+            isFocusableInTouchMode = true
+        }.at(l = 16, r = 16, t = 2, b = 8)
+        page = app.column(head, strip, search, FrameLayout(app).apply { addView(list, FILL, FILL); addView(empty, FILL, FILL); addView(start) }.at(h = 0, weight = 1f))
         page.setBackgroundColor(look.ground)
         entries = emptyList()
+        searched = Store.find
         return page
     }
 
     override fun edge(e: Edge) {
         page.setPadding(e.left, e.top, e.right, 0)
-        list.setPadding(0, 0, 0, e.bottom + app.dp(88))
+        edge = e
         (start.layoutParams as FrameLayout.LayoutParams).bottomMargin = e.bottom + app.dp(16)
-        start.requestLayout()
+        room()
+    }
+
+    private fun room() {
+        val free = Store.find.isEmpty() && edge.keyboard == 0
+        start.show(free)
+        val under = maxOf(edge.bottom, edge.keyboard) + app.dp(if (free) 88 else 16)
+        if (list.paddingBottom != under) list.setPadding(0, 0, 0, under)
+        empty.setPadding(0, 0, 0, edge.keyboard)
+    }
+
+    override fun back(): Boolean {
+        if (Store.find.isEmpty()) return false
+        field.setText("")
+        app.closeKeyboard()
+        return true
+    }
+
+    private fun reach() {
+        if (entries.lastOrNull() != Entry.Wait || list.lastVisiblePosition < entries.size - 10 || !app.isTop(this)) return
+        if (Store.find.isEmpty()) Store.loadMore() else Store.findMore()
     }
 
     override fun shown() {
@@ -226,9 +294,14 @@ class ChatsScreen(app: Main) : Screen(app) {
     override fun changed() {
         strip.update()
         val rows = Store.rows
+        val find = Store.find
+        val found = Store.found?.takeIf { it.find == find }
         val next = ArrayList<Entry>()
+        clear.visibility = if (field.length() > 0) View.VISIBLE else View.INVISIBLE
         if (rows != null) {
-            val left = rows.map { if (Link.away && it.state == "working") it.copy(state = "") else it }.sortedByDescending { it.at }.toMutableList()
+            val there = found?.rows.orEmpty().map { it.chat }.toSet()
+            val left = (rows + Store.older + found?.rows.orEmpty()).distinctBy { it.chat }.filter { find.isEmpty() || it.has(find) || it.chat in there }
+                .map { if (Link.away && it.state == "working") it.copy(state = "") else it }.sortedByDescending { it.at }.toMutableList()
             fun part(name: String, test: (ChatRow) -> Boolean) {
                 val some = left.filter(test)
                 if (some.isEmpty()) return
@@ -236,17 +309,32 @@ class ChatsScreen(app: Main) : Screen(app) {
                 next += Entry.Section(name)
                 some.forEach { next += Entry.Chat(it, app.shortTime(it.at)) }
             }
-            part("Needs you") { it.state == "waiting" }
-            part("Pinned") { it.pinned }
-            part("Today") { daysAgo(it.at) == 0 }
-            part("Yesterday") { daysAgo(it.at) == 1 }
-            part("Earlier") { true }
-            if (rows.size >= LISTED) next += Entry.Older
+            if (find.isNotEmpty()) {
+                if (Link.away && (found == null || found.next.isNotEmpty())) next += Entry.Words("Your Mac is not reachable. Only the chats kept on this phone are searched.")
+                left.forEach { next += Entry.Chat(it, app.shortTime(it.at)) }
+                if (!Link.away && (found == null || found.next.isNotEmpty())) next += Entry.Wait
+                else if (left.isEmpty()) next += Entry.Words("No chat has this in its title.")
+            } else {
+                part("Needs you") { it.state == "waiting" }
+                part("Pinned") { it.pinned }
+                part("Today") { daysAgo(it.at) == 0 }
+                part("Yesterday") { daysAgo(it.at) == 1 }
+                part("Earlier") { true }
+                if (Store.hasOlder) next += if (Link.away) Entry.Words("Older chats come back when your Mac is reachable.") else Entry.Wait
+                else if (Store.older.isNotEmpty()) next += Entry.Words("These are all your chats. Archived chats stay on your Mac.")
+            }
         }
         if (next != entries) {
             entries = next
             adapter.notifyDataSetChanged()
         }
+        if (find != searched) {
+            searched = find
+            list.setSelection(0)
+            room()
+            app.backing()
+        }
+        reach()
         val state = Link.state
         val blank = when {
             entries.isNotEmpty() -> ""

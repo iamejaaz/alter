@@ -506,7 +506,7 @@ impl Relay {
             }
         };
         state.waiting -= 1;
-        if self.who == Who::Phone && matches!(kind.as_str(), "list" | "projects" | "older" | "open") {
+        if self.who == Who::Phone && matches!(kind.as_str(), "list" | "chats" | "projects" | "older" | "open") {
             state.entries.remove(&id);
             state.order.retain(|other| *other != id);
         }

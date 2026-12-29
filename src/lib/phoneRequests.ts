@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ToolAsk } from "./api";
+import { hasWords } from "./chatSearch";
 import { isFolderGone } from "./folderGone";
 import { createDesk, cut, notReady, Refused, SKIPPED, type PanelRequest, type Queued, type StartApp } from "./panelRequests";
 import { onPhone } from "./onPhone";
@@ -58,18 +59,30 @@ export function createPhone(now: () => PhoneApp) {
     return app.errors[chat.id] || chat.messages.filter(m => m.role === "user" && !m.hidden).pop()?.failed ? "failed" : "idle";
   };
 
-  async function list() {
-    const app = now();
-    const at = (c: Conversation) => c.lastAt ?? c.createdAt;
-    const all = app.chats.filter(onPhone).sort((a, b) => at(b) - at(a));
-    const chats = all.filter((c, i) => i < LISTED || c.pinned || app.asks[c.id]?.length);
+  const at = (c: Conversation) => c.lastAt ?? c.createdAt;
+  const ordered = () => now().chats.filter(onPhone).sort((a, b) => at(b) - at(a) || (a.id < b.id ? 1 : -1));
+  const rows = async (chats: Conversation[], last?: Conversation) => {
     await known(chats.map(c => c.id));
     return {
       chats: chats.map(c => ({
-        chat: c.id, title: c.title, at: at(c), state: stateOf(c), unread: !!c.unread, pinned: !!c.pinned, project: app.project(c), mode: modeOf(c),
+        chat: c.id, title: c.title, at: at(c), state: stateOf(c), unread: !!c.unread, pinned: !!c.pinned, project: now().project(c), mode: modeOf(c),
       })),
+      next: last ? `${at(last)}:${last.id}` : "",
     };
-  }
+  };
+
+  const list = () => {
+    const all = ordered();
+    return rows(all.filter((c, i) => i < LISTED || c.pinned || now().asks[c.id]?.length), all.length > LISTED ? all[LISTED - 1] : undefined);
+  };
+
+  const chats = (r: PanelRequest) => {
+    const find = (r.find ?? "").trim().toLowerCase();
+    const [, time, id] = /^(\d+):(.+)$/.exec(r.after ?? "") ?? [];
+    if (r.after && !id) throw new Refused("bad_request");
+    const all = ordered().filter(c => (!id || at(c) < +time || (at(c) === +time && c.id < id)) && hasWords(c.title, find));
+    return rows(all.slice(0, LISTED), all.length > LISTED ? all[LISTED - 1] : undefined);
+  };
 
   async function open(r: PanelRequest) {
     const { id } = chatOf(r.chat);
@@ -173,7 +186,7 @@ export function createPhone(now: () => PhoneApp) {
   const desk = createDesk({
     who: "phone", now, ours: onPhone, seen, view,
     actions: {
-      list, projects, open, new: start, send, stop, answer,
+      list, chats, projects, open, new: start, send, stop, answer,
       older: r => ({ messages: olderOf(chatOf(r.chat), r.before ?? 0, now().live(r.chat!)) }),
     },
   });

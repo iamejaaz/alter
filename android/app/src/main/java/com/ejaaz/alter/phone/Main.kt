@@ -259,7 +259,7 @@ class Main : Activity() {
 
     fun backing() {
         if (Build.VERSION.SDK_INT < 33) return
-        val want = sheet != null || stack.size > 1 || (stack.lastOrNull() as? PairScreen)?.busy() == true
+        val want = sheet != null || stack.size > 1 || (stack.lastOrNull() as? PairScreen)?.busy() == true || stack.lastOrNull() is ChatsScreen && Store.find.isNotEmpty()
         val old = backing
         if (want && old == null) {
             val made = if (Build.VERSION.SDK_INT >= 34) follow() else OnBackInvokedCallback { goBack() }

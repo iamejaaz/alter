@@ -19,7 +19,8 @@ The code works once and for a short time. Do not share a picture of it. If somet
 
 ## Use it
 
-- **Chats:** open a chat to read it. New text appears while the answer is written. The list shows your 50 newest chats and all pinned ones. To read an older chat on your phone, pin it on your Mac.
+- **Chats:** open a chat to read it. New text appears while the answer is written. The list starts with your newest and pinned chats. Older ones load when you scroll down. Archived chats stay on your Mac.
+- **Search:** type a word of the title in **Search chats** to find any of your chats. While your Mac is not reachable, only the chats kept on your phone are searched.
 - **New chat:** tap **New chat**, choose one of your projects or none, and write what Alter should do. The chat uses the default connection of your Mac and always starts in **Ask first**. You can change the mode on your Mac.
 - **Send:** write a message and confirm with your fingerprint or the PIN of your phone. While a chat works, your message waits and goes next.
 - **Stop:** ends the current answer. A message that was waiting comes back to the message box.

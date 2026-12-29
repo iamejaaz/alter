@@ -20,7 +20,7 @@ const { FOLDER_GONE } = folderGone;
 const phoneChat = load("phoneChat.ts", { "./folderGone": folderGone, "./askText": askText, "./panelChat": panelChat });
 const store = { isCodexUrl: () => false, isLocalAgentUrl: url => url === "claude-code", isLoopbackEndpoint: () => false, usualEffort: () => "medium" };
 const requests = load("panelRequests.ts", { ...core, "./panelChat": panelChat, "./store": store });
-const { createPhone } = load("phoneRequests.ts", { ...core, "./panelRequests": requests, "./phoneChat": phoneChat, "./folderGone": folderGone, "./store": store, "./onPhone": load("onPhone.ts", {}) });
+const { createPhone } = load("phoneRequests.ts", { ...core, "./panelRequests": requests, "./phoneChat": phoneChat, "./folderGone": folderGone, "./chatSearch": load("chatSearch.ts", {}), "./store": store, "./onPhone": load("onPhone.ts", {}) });
 const { phoneCardOf, phoneViewOf, olderOf } = phoneChat;
 const card = (tool, input = {}, more = {}) => phoneCardOf({ id: "a", tool, input, suggestions: [], ...more }, "a", "/work");
 
@@ -146,6 +146,29 @@ test("the phone gets twenty messages with their places and ids", () => {
   assert.match(phoneViewOf({ chat: chat({ messages }), cards: [], running: false, connected: true, mode: "auto", error: FOLDER_GONE }).error, /on your Mac and choose a folder there/);
   assert.deepEqual(olderOf(chat({ messages }), 5).map(m => m.i), [0, 1, 2, 3, 4]);
   assert.deepEqual(olderOf(chat({ messages }), 30).map(m => m.i)[0], 10);
+});
+
+test("all chats and search give every chat of the phone once and no other", async () => {
+  const hidden = { panel: true, side: true, archived: true, peer: "x", bridge: true };
+  const mine = Array.from({ length: 130 }, (_, i) => chat({ id: `m${i}`, title: i % 2 ? `Trip ${i}` : `Report ${i}`, lastAt: Math.floor(i / 7) }));
+  const { ask } = app([...mine, ...Object.entries(hidden).map(([name, value]) => chat({ id: name, title: "Trip secret", lastAt: 5, [name]: value }))]);
+  const first = (await ask({ do: "list" })).ok;
+  const all = async (find, after) => {
+    const got = [];
+    do {
+      const { chats, next } = (await ask({ do: "chats", find, after })).ok;
+      assert.ok(chats.length <= 50);
+      got.push(...chats.map(c => c.chat));
+      after = next;
+    } while (after);
+    return got;
+  };
+  const every = [...first.chats.map(c => c.chat), ...await all("", first.next)];
+  assert.deepEqual([every.length, new Set(every).size], [130, 130]);
+  const trips = await all(" TRIP ", "");
+  assert.deepEqual([trips.length, new Set(trips).size], [65, 65]);
+  assert.deepEqual(await all("secret", ""), []);
+  assert.equal((await ask({ do: "chats", find: "", after: "x" })).code, "bad_request");
 });
 
 test("a pinned chat stays in the list when it is older than the newest fifty", async () => {

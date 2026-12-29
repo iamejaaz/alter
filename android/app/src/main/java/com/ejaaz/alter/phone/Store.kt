@@ -29,6 +29,11 @@ class App : Application() {
 data class ChatRow(val chat: String, val title: String, val at: Long, val state: String, val unread: Boolean, val pinned: Boolean, val project: String, val mode: String) {
     fun json(): JSONObject = JSONObject().put("chat", chat).put("title", title).put("at", at).put("state", state).put("unread", unread).put("pinned", pinned).put("project", project).put("mode", mode)
 
+    fun has(words: String): Boolean {
+        val low = title.lowercase()
+        return words.lowercase().split(Regex("\\s+")).all { it in low }
+    }
+
     companion object {
         fun of(o: JSONObject) = ChatRow(o.optString("chat"), o.optString("title").ifBlank { "New chat" }, o.optLong("at"), o.optString("state"), o.optBoolean("unread"), o.optBoolean("pinned"), o.optString("project"), o.optString("mode"))
     }
@@ -53,6 +58,8 @@ enum class Going { SENDING, SENT, UNSURE, FAILED }
 class Out(val id: String, val chat: String, val text: String, val mode: String, var going: Going, var why: String = "")
 
 data class Fresh(val id: String, val project: String = "", val name: String = "", val text: String = "", val going: Going? = null, val why: String = "")
+
+class Found(val find: String, val rows: List<ChatRow>, val next: String)
 
 class Did(val i: Int, val block: Int, val text: String)
 
@@ -179,6 +186,18 @@ object Store {
     var rows: List<ChatRow>? = null
         private set
     private var listRev = ""
+    private var next = ""
+    var older: List<ChatRow> = emptyList()
+        private set
+    private var olderFrom = ""
+    private var olderNext = ""
+    private var more: Job? = null
+    val hasOlder get() = next.isNotEmpty() && (olderFrom != next || olderNext.isNotEmpty())
+    var find = ""
+        private set
+    var found: Found? = null
+        private set
+    private var searching: Job? = null
     var talk: Talk? = null
         private set
     val drafts = HashMap<String, String>()
@@ -256,6 +275,7 @@ object Store {
         link = secret
         if (old != null && rows == null) {
             rows = old.optJSONArray("chats").objects().map(ChatRow::of)
+            next = old.optString("next")
             old.optJSONObject("drafts")?.let { d -> d.keys().forEach { drafts[it] = d.optString(it) } }
             old.optJSONObject("read")?.let { r -> r.keys().forEach { read[it] = r.optLong(it) } }
             old.optJSONArray("outs").objects().forEach { outs += Out(it.optString("id"), it.optString("chat"), it.optString("text"), it.optString("mode"), Going.UNSURE) }
@@ -269,7 +289,7 @@ object Store {
         saving?.cancel()
         saving = Link.scope.launch {
             if (!now) delay(1500)
-            val all = JSONObject().put("chats", JSONArray((rows ?: return@launch).map { it.json() })).put("drafts", JSONObject(drafts.filterValues { it.isNotBlank() })).put("read", JSONObject(read.filterValues { it > 0 }))
+            val all = JSONObject().put("chats", JSONArray((rows ?: return@launch).map { it.json() })).put("next", next).put("drafts", JSONObject(drafts.filterValues { it.isNotBlank() })).put("read", JSONObject(read.filterValues { it > 0 }))
                 .put("fresh", fresh.let { JSONObject().put("id", it.id).put("project", it.project).put("name", it.name).put("text", it.text).put("tried", it.going != null && it.why.isEmpty()) })
                 .put("outs", JSONArray(outs.map { JSONObject().put("id", it.id).put("chat", it.chat).put("text", it.text).put("mode", it.mode) }))
             withContext(Dispatchers.IO) {
@@ -287,6 +307,14 @@ object Store {
         link = null
         rows = null
         listRev = ""
+        next = ""
+        older = emptyList()
+        olderFrom = ""
+        olderNext = ""
+        more?.cancel()
+        find = ""
+        found = null
+        searching?.cancel()
         talk = null
         kept.clear()
         drafts.clear()
@@ -314,6 +342,7 @@ object Store {
     fun up() {
         listRev = if (rows == null) "" else listRev
         poll()
+        search()
         talk?.let { follow(it) }
         if (fresh.going == Going.UNSURE) checkFresh()
     }
@@ -333,15 +362,19 @@ object Store {
         seenNow()
         if (reply.optBoolean("same")) {
             rows?.let(::settle)
+            if (older.isNotEmpty() && olderFrom != next) loadMore()
             return
         }
         listRev = reply.optString("rev")
         val now = reply.optJSONArray("chats").objects().map(ChatRow::of)
-        val names = now.map { it.chat }.toSet()
+        next = reply.word("next")
+        val names = (now + older + found?.rows.orEmpty()).map { it.chat }.toSet()
         read.keys.retainAll(names)
         settle(now)
         forgetBut(names)
-        rows = now.map { if (it.unread && it.at <= (read[it.chat] ?: 0)) it.copy(unread = false) else it }
+        rows = now.map(::seen)
+        if (next.isEmpty()) older = emptyList()
+        else if (older.isNotEmpty() && olderFrom != next) loadMore()
         if (rows!!.none { it.state == "waiting" }) Push.clear(context)
         if (openWaiting) {
             openWaiting = false
@@ -349,6 +382,77 @@ object Store {
         }
         save()
         changed()
+    }
+
+    private fun seen(r: ChatRow) = if (r.unread && r.at <= (read[r.chat] ?: 0)) r.copy(unread = false) else r
+
+    private suspend fun page(find: String, after: String): Pair<List<ChatRow>, String>? {
+        val ok = Link.ask("chats", "find" to find, "after" to after).ok ?: return null
+        val rows = ok.optJSONArray("chats").objects().map(ChatRow::of)
+        settle(rows)
+        return rows.map(::seen) to ok.word("next")
+    }
+
+    fun loadMore() {
+        if (more?.isActive == true || !hasOlder || Link.state != Link.State.UP) return
+        more = Link.scope.launch {
+            val from = next
+            val stale = olderFrom != from
+            val want = if (stale) older.size else older.size + 1
+            var got = if (stale) emptyList() else older
+            var after = if (stale) from else olderNext
+            do {
+                val (rows, last) = page("", after) ?: return@launch delay(2000).also { changed() }
+                got = got + rows
+                after = last
+            } while (after.isNotEmpty() && got.size < want)
+            older = got.distinctBy { it.chat }
+            olderFrom = from
+            olderNext = after
+            changed()
+        }
+    }
+
+    fun look(words: String) {
+        val next = words.trim().replace(Regex("\\s+"), " ")
+        if (next == find) return
+        find = next
+        if (find.isEmpty()) found = null
+        search()
+        changed()
+    }
+
+    private fun search() {
+        if (searching?.isActive == true) return
+        searching = Link.scope.launch {
+            while (find.isNotEmpty() && found?.find != find && Link.state == Link.State.UP) {
+                val words = find
+                delay(250)
+                if (words != find) continue
+                val (rows, next) = page(words, "") ?: continue
+                if (words != find) continue
+                found = Found(words, rows, next)
+                changed()
+            }
+        }
+    }
+
+    fun findMore() {
+        val f = found ?: return
+        if (searching?.isActive == true || f.find != find || f.next.isEmpty() || Link.state != Link.State.UP) return
+        searching = Link.scope.launch {
+            val got = page(f.find, f.next)
+            if (got == null) delay(2000)
+            else if (found === f) found = Found(f.find, (f.rows + got.first).distinctBy { it.chat }, got.second)
+            changed()
+            searching = null
+            search()
+        }
+    }
+
+    private fun drop(chat: String) {
+        older = older.filter { it.chat != chat }
+        found = found?.let { f -> Found(f.find, f.rows.filter { it.chat != chat }, f.next) }
     }
 
     private fun settle(now: List<ChatRow>) = now.forEach { if (read[it.chat] == JUST_READ) read[it.chat] = it.at }
@@ -381,7 +485,7 @@ object Store {
 
     private fun keptOf(chat: String): Talk? = kept[chat] ?: link?.let { secret -> runCatching { Talk.of(JSONObject(String(Keys.open(secret, place(chat).readBytes())))) }.getOrNull() }
 
-    fun row(chat: String) = rows?.find { it.chat == chat }
+    fun row(chat: String) = rows?.find { it.chat == chat } ?: older.find { it.chat == chat } ?: found?.rows?.find { it.chat == chat }
 
     fun openChat(chat: String) {
         if (talk?.chat == chat) return
@@ -397,7 +501,10 @@ object Store {
             it.older = false
             if (Link.state == Link.State.UP) follow(it)
         }
-        rows = rows?.map { if (it.chat == chat) it.copy(unread = false) else it }
+        fun List<ChatRow>.opened() = map { if (it.chat == chat) it.copy(unread = false) else it }
+        rows = rows?.opened()
+        older = older.opened()
+        found = found?.let { Found(it.find, it.rows.opened(), it.next) }
         changed()
     }
 
@@ -446,6 +553,7 @@ object Store {
             if (talk === t && Link.state == Link.State.UP) follow(t)
         } else if (reply.code == "unknown_chat") {
             t.gone = true
+            drop(t.chat)
             changed()
         } else if (reply.ok != null) {
             delay(3000)
@@ -460,7 +568,10 @@ object Store {
 
     fun frame(f: JSONObject) {
         val t = talk?.takeIf { it.chat == f.optString("chat") } ?: return
-        if (f.optBoolean("gone")) t.gone = true else t.apply(f)
+        if (f.optBoolean("gone")) {
+            t.gone = true
+            drop(t.chat)
+        } else t.apply(f)
         seenNow()
         check(t)
         changed()
