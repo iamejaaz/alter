@@ -1,0 +1,640 @@
+package com.ejaaz.alter.phone
+
+import android.annotation.SuppressLint
+import android.graphics.Typeface
+import android.text.Editable
+import android.text.InputFilter
+import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextWatcher
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.AbsListView
+import android.widget.BaseAdapter
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.ScrollView
+import android.widget.TableLayout
+import android.widget.TableRow
+import android.widget.TextView
+import kotlinx.coroutines.launch
+
+val MODES = mapOf(
+    "auto" to ("Auto" to "Alter works on its own. It changes files and runs commands on your Mac without asking you first."),
+    "edits" to ("Accept edits" to "Alter changes files in the folder of this chat without asking. It asks you before anything else."),
+    "ask" to ("Ask first" to "Alter asks you before it changes anything."),
+    "plan" to ("Plan" to "Alter only makes a plan. It changes nothing."),
+    "chat" to ("Chat only" to "Just talk. No files, no commands, no websites."),
+)
+
+private sealed class Line(val type: Int) {
+    abstract val key: String
+
+    data class Older(val busy: Boolean) : Line(0) { override val key get() = "older" }
+    data class Day(val text: String, val i: Int) : Line(1) { override val key get() = "day$i" }
+    data class Mine(override val key: String, val text: String, val note: String, val bad: Boolean, val faded: Boolean, val i: Int) : Line(2)
+    data class Words(override val key: String, val block: Block, val i: Int) : Line(3)
+    data class Item(override val key: String, val block: Block.Item, val i: Int) : Line(4)
+    data class Quote(override val key: String, val text: String, val i: Int) : Line(5)
+    data class Code(override val key: String, val block: Block.Code) : Line(6)
+    data class Table(override val key: String, val block: Block.Table) : Line(7)
+    data class Rule(override val key: String) : Line(8)
+    data class Note(override val key: String, val text: String, val bad: Boolean) : Line(9)
+    data class Work(val step: String) : Line(10) { override val key get() = "work" }
+    data object End : Line(11) { override val key get() = "end" }
+}
+
+class ChatScreen(app: Main, val chat: String) : Screen(app) {
+    private lateinit var page: LinearLayout
+    private lateinit var head: View
+    private lateinit var title: TextView
+    private lateinit var under: TextView
+    private lateinit var strip: Strip
+    private lateinit var list: ListView
+    private lateinit var down: View
+    private lateinit var blank: FrameLayout
+    private lateinit var cards: Capped
+    private lateinit var composer: LinearLayout
+    private lateinit var field: EditText
+    private lateinit var mode: TextView
+    private lateinit var send: View
+    private lateinit var stop: View
+    private lateinit var blocked: TextView
+    private lateinit var inline: Inline
+    private var lines: List<Line> = emptyList()
+    private var stuck = true
+    private var moving = false
+    private var asking = false
+    private var stopping = ""
+    private var edge = Edge(0, 0, 0, 0, 0)
+    private var card: Card? = null
+    private var cardFor: Pair<Ask, Int>? = null
+    private val formatted = HashMap<String, CharSequence>()
+
+    private val talk get() = Store.talk?.takeIf { it.chat == chat }
+
+    override fun build(): View {
+        inline = Inline(look)
+        lines = emptyList()
+        card = null
+        cardFor = null
+        formatted.clear()
+        title = app.label(look, 17f, medium = true).one().apply { heading() }
+        under = app.label(look, 13f, look.dim).one()
+        head = app.row(
+            app.iconButton(look, R.drawable.ic_back, "Back to chats") { app.pop() }.at(48, 48, r = 4),
+            app.column(title, under.at(t = 2)).at(0, WRAP, 1f),
+        ).apply { pad(6, 6, 16, 6); minimumHeight = dp(60) }
+        strip = Strip(app, false)
+        list = ListView(app).apply {
+            divider = null
+            selector = shape(0, 0f)
+            isVerticalScrollBarEnabled = true
+            clipToPadding = false
+            adapter = this@ChatScreen.adapter
+            setOnScrollListener(object : AbsListView.OnScrollListener {
+                override fun onScrollStateChanged(v: AbsListView, s: Int) {
+                    moving = s != AbsListView.OnScrollListener.SCROLL_STATE_IDLE
+                    if (!moving) place()
+                }
+                override fun onScroll(v: AbsListView, first: Int, seen: Int, all: Int) {
+                    if (moving) place()
+                    if (first == 0 && seen > 0 && lines.firstOrNull() is Line.Older) talk?.let { t -> if (!t.older) post { Store.loadOlder(t) } }
+                }
+            })
+            onItemLongClickListener = android.widget.AdapterView.OnItemLongClickListener { _, _, p, _ -> hold(p) }
+            setOnItemClickListener { _, _, p, _ -> tap(p) }
+            addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot && stuck) post { bottom() } }
+        }
+        down = app.iconButton(look, R.drawable.ic_down, "Go to the newest message") { stuck = true; bottom() }.apply {
+            press(look, 22, shape(look.raised, dp(22).toFloat(), look.line, dp(1)))
+            elevation = dp(4).toFloat()
+            show(false)
+        }
+        blank = FrameLayout(app)
+        cards = Capped(app)
+        composer()
+        page = app.column(
+            head, strip,
+            FrameLayout(app).apply {
+                addView(list, FILL, FILL)
+                addView(blank, FILL, FILL)
+                addView(down.over(44, 44, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, b = 10))
+            }.at(h = 0, weight = 1f),
+            cards, blocked, composer,
+        )
+        page.setBackgroundColor(look.ground)
+        page.isClickable = true
+        return page
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun composer() {
+        field = EditText(app).apply {
+            hint = "Write a message"
+            setHintTextColor(look.faint)
+            setTextColor(look.text)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setLineSpacing(0f, 1.2f)
+            background = null
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+            imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            filters = arrayOf(InputFilter.LengthFilter(20_000))
+            pad(18, 14, 18, 4)
+            minHeight = dp(48)
+            setText(Store.drafts[chat] ?: "")
+            setSelection(length())
+            guarded()
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+                override fun afterTextChanged(s: Editable) {
+                    Store.drafts[chat] = s.toString()
+                    if (s.length >= 20_000) app.say("A message can have at most 20,000 characters.")
+                    buttons()
+                }
+            })
+        }
+        mode = app.label(look, 14f, look.dim, true).one().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minHeight = dp(48)
+            pad(12, 0, 12, 0)
+            press(look, 16)
+            asButton()
+            setOnClickListener { modes() }
+        }
+        stop = round(R.drawable.ic_stop, "Stop", look.bubble, look.text) { stop() }
+        send = round(R.drawable.ic_send, "Send", look.text, look.ground) { send() }.apply { guarded() }
+        composer = app.column(
+            app.column(
+                field,
+                app.row(app.row(mode.at(WRAP, WRAP)).at(0, WRAP, 1f), stop.at(48, 48), send.at(48, 48, l = 4)).apply { pad(6, 0, 6, 6) },
+            ).apply { background = shape(look.box, dp(26).toFloat(), look.line, dp(1)); setOnClickListener { field.requestFocus() } },
+        ).apply { pad(12, 6, 12, 10) }
+        blocked = app.label(look, 15f, look.dim).apply {
+            gravity = Gravity.CENTER
+            pad(24, 14, 24, 18)
+            show(false)
+        }
+    }
+
+    private fun round(id: Int, name: String, back: Int, color: Int, tap: () -> Unit) = FrameLayout(app).apply {
+        addView(app.icon(id, color).apply { background = shape(back, dp(20).toFloat()) }.over(40, 40, Gravity.CENTER))
+        contentDescription = name
+        tooltipText = name
+        asButton()
+        press(look, 24)
+        setOnClickListener { tap() }
+    }
+
+    override fun edge(e: Edge) {
+        edge = e
+        page.setPadding(e.left, e.top, e.right, maxOf(e.bottom, e.keyboard))
+        fit()
+    }
+
+    private fun fit() {
+        val m = app.resources.displayMetrics
+        val room = m.heightPixels - edge.top - maxOf(edge.bottom, edge.keyboard)
+        val low = room < app.dp(420)
+        val typing = edge.keyboard > edge.bottom
+        val inCard = card != null && typing && !field.hasFocus()
+        cards.most = (room * if (low || inCard) .8f else .62f).toInt()
+        field.maxLines = if (low) 2 else 6
+        head.show(!(typing && room < app.dp(230)))
+        composer.show(talk?.blocked.isNullOrEmpty() && !(card != null && (low || inCard)))
+        strip.show(strip.visibility == View.VISIBLE && !low)
+    }
+
+    override fun hidden() {
+        app.secret(false)
+        if (Store.talk?.chat == chat && app.showsList()) Store.closeChat()
+    }
+
+    private fun at(t: Talk, i: Int, at: Long, before: Long, out: ArrayList<Line>) {
+        if (at > 0 && at - before > 3_600_000) out += Line.Day(app.dayAndTime(at).removePrefix("on ").replaceFirstChar { it.uppercase() }, i)
+    }
+
+    private fun lines(t: Talk): List<Line> {
+        val out = ArrayList<Line>()
+        if (t.loaded && !t.start && t.messages.isNotEmpty()) out += Line.Older(t.older)
+        var before = 0L
+        val last = t.messages.values.lastOrNull()
+        for (m in t.messages.values) {
+            at(t, m.i, m.at, before, out)
+            if (m.at > 0) before = m.at
+            if (m.mine) {
+                if (m.text.isNotBlank()) out += Line.Mine("m${m.i}", m.text, "", false, false, m.i)
+            } else {
+                val blocks = m.blocks ?: (if (t.running && m === last) Blocks.live(m.text) else Blocks.of(m.text)).also { m.blocks = it }
+                blocks.forEachIndexed { n, b ->
+                    val key = "m${m.i}.$n"
+                    out += when (b) {
+                        is Block.Item -> Line.Item(key, b, m.i)
+                        is Block.Quote -> Line.Quote(key, b.text, m.i)
+                        is Block.Code -> Line.Code(key, b)
+                        is Block.Table -> Line.Table(key, b)
+                        is Block.Rule -> Line.Rule(key)
+                        else -> Line.Words(key, b, m.i)
+                    }
+                }
+            }
+            if (m.cut) out += Line.Note("m${m.i}.cut", "Open on the Mac for the rest.", false)
+        }
+        if (t.running && !Link.away && t.asks.isEmpty()) out += Line.Work(if (stopping.isNotEmpty() && stopping == t.run) "Stopping" else t.step.ifBlank { "Working" })
+        t.queued.forEachIndexed { n, q -> out += Line.Mine("q$n", q.text, "Waiting. Goes next.", false, true, -1) }
+        Store.outs.filter { it.chat == chat }.forEach { o ->
+            out += Line.Mine("o${o.id}", o.text, when (o.going) {
+                Going.SENDING, Going.SENT -> "Sending"
+                Going.UNSURE -> "Checking if this arrived"
+                Going.FAILED -> if (o.why.isBlank()) "Not sent. Tap to send it again." else "Not sent. ${o.why}"
+            }, o.going == Going.FAILED, o.going != Going.FAILED, -1)
+        }
+        if (!t.running && t.error.isNotBlank()) out += Line.Note("error", t.error, true)
+        if (t.notice.isNotBlank()) out += Line.Note("notice", t.notice, false)
+        out += Line.End
+        return out
+    }
+
+    override fun changed() {
+        val t = talk ?: return
+        if (t.gone) {
+            Store.closeChat()
+            if (app.isTop(this)) {
+                app.say("This chat is not in Alter any more.")
+                app.pop()
+            }
+            return
+        }
+        title.text = t.title
+        val project = Store.rows?.find { it.chat == chat }?.project ?: ""
+        under.text = project
+        under.show(project.isNotEmpty())
+        strip.update()
+        if (!t.running) stopping = ""
+        val next = if (t.loaded || Store.outs.any { it.chat == chat }) lines(t) else emptyList()
+        if (next != lines) {
+            var key = ""
+            var top = 0
+            if (!stuck && lines.isNotEmpty()) {
+                val first = (0 until list.childCount).firstOrNull { n -> lines.getOrNull(list.firstVisiblePosition + n).let { it != null && it !is Line.Older } } ?: 0
+                key = lines.getOrNull(list.firstVisiblePosition + first)?.key ?: ""
+                top = list.getChildAt(first)?.top ?: 0
+            }
+            lines = next
+            adapter.notifyDataSetChanged()
+            if (stuck) bottom()
+            else if (key.isNotEmpty()) next.indexOfFirst { it.key == key }.let { if (it >= 0) list.setSelectionFromTop(it, top - list.paddingTop) }
+        }
+        val empty = when {
+            lines.size > 1 -> ""
+            t.loaded -> "Nothing here yet. Write the first message."
+            Link.state == Link.State.UP || Link.state == Link.State.CONNECTING -> "wait"
+            else -> "This chat opens as soon as your Mac is reachable."
+        }
+        if (blank.tag != empty) {
+            blank.tag = empty
+            blank.removeAllViews()
+            if (empty == "wait") blank.addView(Spinner(app, look.dim, 28).over(28, 28, Gravity.CENTER))
+            else if (empty.isNotEmpty()) blank.addView(app.label(look, 16f, look.dim, content = empty).apply { gravity = Gravity.CENTER; pad(40, 0, 40, 0) }.over(FILL, WRAP, Gravity.CENTER))
+        }
+        mode.text = MODES[t.mode]?.first ?: ""
+        mode.show(t.mode in MODES)
+        mode.contentDescription = "Mode: ${mode.text}. What does this mean?"
+        blocked.text = t.blocked
+        blocked.show(t.blocked.isNotEmpty())
+        cards(t)
+        fit()
+        buttons()
+    }
+
+    private fun cards(t: Talk) {
+        val first = t.asks.firstOrNull()
+        val want = first?.let { it to t.asks.size - 1 }
+        if (want == cardFor) return
+        cardFor = want
+        cards.removeAllViews()
+        card = first?.let { Card(app, chat, it, t.asks.size - 1) }
+        card?.let {
+            app.closeKeyboard()
+            cards.addView(it.over(FILL, WRAP, l = 12, t = 6, r = 12, b = 4))
+        }
+        app.secret(card != null)
+    }
+
+    private fun buttons() {
+        val t = talk ?: return
+        val up = Link.state == Link.State.UP && t.loaded
+        val words = field.text.isNotBlank()
+        stop.show(t.running)
+        stop.enable(up && stopping != t.run)
+        send.show(!t.running || words)
+        send.enable(up && words && !asking && t.mode.isNotEmpty())
+        send.contentDescription = if (t.running) "Send after this answer" else "Send"
+        field.hint = if (t.running) "Write the next message" else "Write a message"
+    }
+
+    private fun place() {
+        val last = list.getChildAt(list.childCount - 1)
+        stuck = last == null || list.lastVisiblePosition >= lines.size - 1 && last.bottom <= list.height + app.dp(24)
+        down.show(!stuck)
+    }
+
+    private fun bottom() {
+        if (lines.isNotEmpty()) list.setSelection(lines.size - 1)
+        down.show(false)
+    }
+
+    private fun send(text: String = field.text.toString().trim(), mode: String = talk?.mode ?: "", again: Out? = null) {
+        if (asking || text.isBlank()) return
+        if (Link.state != Link.State.UP) return app.say("Your Mac is not reachable. Nothing was sent.")
+        asking = true
+        buttons()
+        Link.scope.launch {
+            Store.send(app, chat, text, mode, again, signed = {
+                if (field.text.toString().trim() == text) field.setText("")
+                stuck = true
+            }, refused = { r ->
+                if (r.code == "mode") changedMode(text, r.more?.optString("mode") ?: "")
+                else if (r.lost) app.say("Your Mac is not reachable. Nothing was sent.")
+            }).join()
+            asking = false
+            buttons()
+        }
+    }
+
+    private fun changedMode(text: String, now: String) {
+        if (field.text.isBlank()) field.setText(text)
+        val (name, about) = MODES[now] ?: return
+        app.sheet(Sheet(app, "This chat is now in $name", "$about Send your message now?") {
+            addView(app.button(look, "Send") {
+                app.closeSheet()
+                send(text, now)
+            }.at(t = 20))
+            addView(app.button(look, "Do not send", Kind.QUIET) { app.closeSheet() }.at(t = 4))
+        })
+    }
+
+    private fun stop() {
+        val t = talk ?: return
+        stopping = t.run
+        changed()
+        Link.scope.launch {
+            val reply = Link.ask("stop", "chat" to chat, "run" to t.run)
+            val back = reply.ok?.optJSONArray("unsent").words()
+            if (back.isNotEmpty()) {
+                field.setText((back + listOf(field.text.toString())).filter { it.isNotBlank() }.joinToString("\n\n"))
+                field.setSelection(field.length())
+                app.say("Stopped. Your waiting message is back in the message box.")
+            }
+            if (reply.ok == null) {
+                stopping = ""
+                if (reply.code != "gone") app.say("Alter did not stop. Try again.")
+                changed()
+            }
+        }
+    }
+
+    private fun modes() {
+        val (name, about) = MODES[talk?.mode] ?: return
+        app.sheet(Sheet(app, name, about) {
+            addView(app.label(look, 15f, look.dim, content = "To change this, open the chat in Alter on your Mac.").at(t = 12))
+            addView(app.button(look, "OK", Kind.PLAIN) { app.closeSheet() }.at(t = 20))
+        })
+    }
+
+    private fun message(p: Int): Msg? {
+        val i = when (val l = lines.getOrNull(p)) {
+            is Line.Mine -> l.i
+            is Line.Words -> l.i
+            is Line.Item -> l.i
+            is Line.Quote -> l.i
+            else -> -1
+        }
+        return talk?.messages?.get(i)
+    }
+
+    private fun out(p: Int) = (lines.getOrNull(p) as? Line.Mine)?.let { l -> Store.outs.find { "o${it.id}" == l.key } }
+
+    private fun hold(p: Int): Boolean {
+        if (out(p) != null) { tap(p); return true }
+        val m = message(p) ?: return false
+        app.sheet(Sheet(app, if (m.mine) "Your message" else "Answer", if (m.at > 0) app.dayAndTime(m.at).replaceFirstChar { it.uppercase() } else "") {
+            addView(View(app).at(h = 8))
+            action(app, R.drawable.ic_copy, "Copy") { app.copy(m.text) }
+            action(app, R.drawable.ic_select, "Select a part") { app.push(TextScreen(app, m.text, !m.mine)) }
+        })
+        return true
+    }
+
+    private fun tap(p: Int) {
+        val o = out(p)?.takeIf { it.going == Going.FAILED } ?: return
+        app.sheet(Sheet(app, "This message was not sent", o.why.ifBlank { "The connection was cut before it reached your Mac." }) {
+            addView(View(app).at(h = 8))
+            action(app, R.drawable.ic_send, "Send it again") { send(o.text, talk?.mode ?: o.mode, o) }
+            action(app, R.drawable.ic_copy, "Put it back in the message box") {
+                field.setText(listOf(o.text, field.text.toString()).filter { it.isNotBlank() }.joinToString("\n\n"))
+                Store.forget(o)
+            }
+            action(app, R.drawable.ic_trash, "Delete it", look.danger) { Store.forget(o) }
+        })
+    }
+
+    private fun words(text: String): CharSequence = formatted[text] ?: inline.of(text).also {
+        if (formatted.size > 400) formatted.clear()
+        formatted[text] = it
+    }
+
+    private val adapter = object : BaseAdapter() {
+        override fun getCount() = lines.size
+        override fun getItem(p: Int) = lines[p]
+        override fun getItemId(p: Int) = p.toLong()
+        override fun getViewTypeCount() = 12
+        override fun getItemViewType(p: Int) = lines[p].type
+        override fun areAllItemsEnabled() = false
+        override fun isEnabled(p: Int) = lines[p].let { it is Line.Mine || it is Line.Words || it is Line.Item || it is Line.Quote }
+
+        override fun getView(p: Int, old: View?, parent: ViewGroup): View {
+            val line = lines[p]
+            val view = old ?: make(line)
+            if (view.tag != line) {
+                fill(view, line)
+                view.tag = line
+            }
+            return view
+        }
+    }
+
+    private fun make(line: Line): View = when (line) {
+        is Line.Older -> FrameLayout(app).apply { addView(Spinner(app, look.dim, 20).over(20, 20, Gravity.CENTER)); minimumHeight = dp(56) }
+        is Line.Day -> app.label(look, 13f, look.faint).apply { gravity = Gravity.CENTER; pad(20, 18, 20, 10) }
+        is Line.Mine -> app.column(
+            Rich(app, look, 16f).apply { setTextColor(look.text); background = shape(look.bubble, dp(20).toFloat()); pad(16, 11, 16, 11) }.at(WRAP, WRAP, gravity = Gravity.END),
+            app.label(look, 13f, look.dim).at(WRAP, WRAP, t = 5, r = 4, gravity = Gravity.END),
+        ).apply { pad(56, 10, 16, 10) }
+        is Line.Words -> Rich(app, look).apply { pad(20, 6, 20, 6) }
+        is Line.Item -> app.row(app.label(look, 16f, look.dim).apply { isFallbackLineSpacing = false }.at(WRAP, WRAP, r = 10), Rich(app, look).at(0, WRAP, 1f)).apply { gravity = Gravity.TOP; isBaselineAligned = false }
+        is Line.Quote -> app.row(View(app).apply { background = shape(look.line, dp(2).toFloat()) }.at(3, FILL, r = 14), Rich(app, look).apply { setTextColor(look.dim) }.at(0, WRAP, 1f)).apply { pad(20, 6, 20, 6) }
+        is Line.Code -> CodeView()
+        is Line.Table -> HorizontalScrollView(app).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; pad(20, 8, 20, 8); clipToPadding = false }
+        is Line.Rule -> FrameLayout(app).apply { addView(View(app).apply { setBackgroundColor(look.line) }.over(FILL, 1, Gravity.CENTER)); pad(20, 14, 20, 14) }
+        is Line.Note -> app.label(look, 14f, look.dim).apply { pad(20, 8, 20, 8) }
+        is Line.Work -> app.row(Spinner(app, look.accent, 16).at(16, 16, r = 12), app.label(look, 15f, look.dim).one().apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }.at(0, WRAP, 1f)).apply { pad(20, 12, 20, 12) }
+        is Line.End -> View(app).apply { minimumHeight = dp(16); layoutParams = AbsListView.LayoutParams(FILL, dp(16)) }
+    }
+
+    private fun fill(view: View, line: Line) {
+        when (line) {
+            is Line.Day -> (view as TextView).text = line.text
+            is Line.Mine -> (view as LinearLayout).let {
+                val text = it.getChildAt(0) as TextView
+                text.text = line.text
+                text.alpha = if (line.faded) .6f else 1f
+                (it.getChildAt(1) as TextView).apply {
+                    this.text = line.note
+                    setTextColor(if (line.bad) look.danger else look.dim)
+                    show(line.note.isNotEmpty())
+                }
+                it.contentDescription = "You: ${line.text}" + if (line.note.isEmpty()) "" else ". ${line.note}"
+            }
+            is Line.Words -> (view as Rich).apply {
+                val head = line.block as? Block.Head
+                text = words(head?.text ?: (line.block as Block.Para).text)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, when (head?.level) { null -> 16f; 1 -> 22f; 2 -> 20f; 3 -> 18f; else -> 16f })
+                setTextColor(if (head != null) look.text else look.body)
+                typeface = if (head != null) MEDIUM else Typeface.DEFAULT
+                pad(20, if (head != null) 14 else 6, 20, 6)
+                isAccessibilityHeading = head != null
+            }
+            is Line.Item -> (view as LinearLayout).let {
+                val b = line.block
+                val box = when { b.text.startsWith("[ ] ") -> "☐"; b.text.startsWith("[x] ", true) -> "☑"; else -> null }
+                (it.getChildAt(0) as TextView).apply { text = box ?: b.mark; minWidth = dp(14); setLineSpacing(0f, 1.32f) }
+                (it.getChildAt(1) as TextView).text = words(if (box != null) b.text.drop(4) else b.text)
+                it.pad(22 + b.depth * 22, 4, 20, 4)
+            }
+            is Line.Quote -> ((view as LinearLayout).getChildAt(1) as TextView).text = words(line.text)
+            is Line.Code -> (view as CodeView).set(line.block)
+            is Line.Table -> table(view as HorizontalScrollView, line.block)
+            is Line.Note -> (view as TextView).apply {
+                text = line.text
+                setTextColor(if (line.bad) look.danger else look.dim)
+            }
+            is Line.Work -> ((view as LinearLayout).getChildAt(1) as TextView).text = line.step
+            else -> Unit
+        }
+    }
+
+    private inner class CodeView : FrameLayout(app) {
+        private val lang = app.label(look, 13f, look.dim).one()
+        private val code = app.label(look, 13.5f, look.codeText).apply { typeface = Typeface.MONOSPACE; pad(16, 0, 16, 16); setLineSpacing(0f, 1.35f); textDirection = TEXT_DIRECTION_LTR }
+        private var text = ""
+        private val done = Runnable { copy.setImageResource(R.drawable.ic_copy) }
+        private val copy = app.iconButton(look, R.drawable.ic_copy, "Copy code", look.dim) { copied() }
+
+        init {
+            pad(16, 8, 16, 8)
+            addView(app.column(
+                app.row(lang.at(0, WRAP, 1f, l = 16), copy.at(48, 44)),
+                HorizontalScrollView(app).apply { isHorizontalScrollBarEnabled = false; addView(code) },
+            ).apply { background = shape(look.code, dp(16).toFloat(), look.soft, dp(1)); clipToOutline = true })
+        }
+
+        private fun copied() {
+            app.copy(text)
+            copy.setImageResource(R.drawable.ic_check)
+            removeCallbacks(done)
+            postDelayed(done, 1500)
+        }
+
+        fun set(b: Block.Code) {
+            text = b.text
+            lang.text = b.lang.ifEmpty { "Code" }
+            code.text = paintCode(look, b.text, b.lang)
+        }
+    }
+
+    private fun table(view: HorizontalScrollView, b: Block.Table) {
+        val columns = minOf(b.rows.maxOf { it.size }, 30)
+        val grid = TableLayout(app).apply {
+            background = shape(0, dp(14).toFloat(), look.line, dp(1))
+            clipToOutline = true
+            isStretchAllColumns = true
+        }
+        b.rows.forEachIndexed { r, row ->
+            grid.addView(TableRow(app).apply {
+                if (r == 0) setBackgroundColor(look.panel)
+                repeat(columns) { c ->
+                    addView(Rich(app, look, 14.5f).apply {
+                        text = words(row.getOrNull(c) ?: "")
+                        maxWidth = dp(240)
+                        pad(12, 10, 12, 10)
+                        if (r == 0) { typeface = MEDIUM; setTextColor(look.text) }
+                        gravity = when (b.sides.getOrNull(c)) { 1 -> Gravity.CENTER_HORIZONTAL; 2 -> Gravity.END; else -> Gravity.START }
+                    }, TableRow.LayoutParams(WRAP, FILL))
+                }
+            })
+            if (r < b.rows.size - 1) grid.addView(View(app).apply { setBackgroundColor(look.soft) }, TableLayout.LayoutParams(FILL, app.dp(1)))
+        }
+        view.removeAllViews()
+        view.addView(if (b.more == 0) grid else app.column(grid, app.label(look, 14f, look.dim, content = "${b.more} more rows. Open on the Mac for the rest.").at(t = 8)))
+    }
+}
+
+class TextScreen(app: Main, private val text: String, private val rich: Boolean) : Screen(app) {
+    private lateinit var page: LinearLayout
+
+    private fun plain(): CharSequence {
+        val inline = Inline(look)
+        val out = SpannableStringBuilder()
+        var before: Block? = null
+        for (b in Blocks.of(text)) {
+            if (before != null) out.append(if (b is Block.Item && before is Block.Item) "\n" else "\n\n")
+            before = b
+            when (b) {
+                is Block.Para -> out.append(inline.of(b.text))
+                is Block.Quote -> out.append(inline.of(b.text))
+                is Block.Head -> out.append(inline.of(b.text), StyleSpan(Typeface.BOLD), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                is Block.Item -> out.append("    ".repeat(b.depth)).append(b.mark).append("  ").append(inline.of(b.text))
+                is Block.Code -> out.append(b.text, TypefaceSpan("monospace"), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                is Block.Table -> b.rows.forEachIndexed { n, r ->
+                    if (n > 0) out.append("\n")
+                    r.forEachIndexed { c, cell -> if (c > 0) out.append("   "); out.append(inline.of(cell)) }
+                }
+                is Block.Rule -> Unit
+            }
+        }
+        return out
+    }
+
+    override fun build(): View {
+        val body = Rich(app, look, 17f).apply {
+            text = if (rich) plain() else this@TextScreen.text
+            setTextIsSelectable(true)
+            setTextColor(if (rich) look.body else look.text)
+            pad(20, 8, 20, 32)
+        }
+        page = app.column(
+            app.row(
+                app.iconButton(look, R.drawable.ic_close, "Close") { app.pop() }.at(48, 48, r = 4),
+                app.label(look, 17f, medium = true, content = "Hold a word to select").one().at(0, WRAP, 1f),
+                app.iconButton(look, R.drawable.ic_copy, "Copy all") { app.copy(text) }.at(48, 48),
+            ).apply { pad(6, 6, 6, 6) },
+            ScrollView(app).apply { addView(body) }.at(h = 0, weight = 1f),
+        )
+        page.setBackgroundColor(look.ground)
+        page.isClickable = true
+        return page
+    }
+
+    override fun edge(e: Edge) = page.setPadding(e.left, e.top, e.right, e.bottom)
+}
