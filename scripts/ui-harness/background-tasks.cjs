@@ -122,8 +122,8 @@ const turn = [
     await chat("Weekly report draft");
     await pane.waitFor();
     await page.setViewportSize({ width: 720, height: 560 });
-    await page.keyboard.press("Control+=");
-    await page.keyboard.press("Control+=");
+    await page.keyboard.press("ControlOrMeta+=");
+    await page.keyboard.press("ControlOrMeta+=");
     await pane.waitFor();
     if (process.env.ALTER_TASK_SHOTS) await page.screenshot({ path: path.join(process.env.ALTER_TASK_SHOTS, "tasks-narrow.png") });
     const main = await page.locator("main").boundingBox();

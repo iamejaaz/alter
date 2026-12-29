@@ -38,7 +38,7 @@ test("text size restores on launch, respects limits and resets", () => {
   let saved = "18";
   const document = { documentElement: { style: {} } };
   const localStorage = { getItem: () => saved, setItem: (_, value) => { saved = value; } };
-  const { textSize, sizeShortcut } = load("textSize", { document, localStorage });
+  const { textSize, sizeShortcut } = load("textSize", { document, localStorage, require: () => ({ IS_MAC: true }) });
   assert.equal(textSize(), 18);
   const press = (key) => sizeShortcut({ key, metaKey: true, preventDefault() {} });
   press("+");
@@ -50,6 +50,7 @@ test("text size restores on launch, respects limits and resets", () => {
   press("0");
   assert.equal(saved, "16");
   assert.equal(sizeShortcut({ key: "+" }), false);
+  assert.equal(sizeShortcut({ key: "-", ctrlKey: true }), false);
 });
 
 const bridgeStore = load("store", { require: () => ({}), window: { addEventListener() {} } });

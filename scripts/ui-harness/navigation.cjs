@@ -424,8 +424,8 @@ const assert = require("node:assert/strict");
     assert.equal(await box.inputValue(), draft);
     await button("Hide sidebar", rail).click();
     await page.setViewportSize({ width: 720, height: 560 });
-    await page.keyboard.press("Control+=");
-    await page.keyboard.press("Control+=");
+    await page.keyboard.press("ControlOrMeta+=");
+    await page.keyboard.press("ControlOrMeta+=");
     const settingsBounds = () => button("Close settings").evaluate((el) => {
       const content = el.closest("section").lastElementChild;
       const heading = content.querySelector("h1").getBoundingClientRect();
