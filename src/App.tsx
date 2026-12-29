@@ -304,6 +304,7 @@ import {
   answerAsk,
   localAsk,
   forgetAllowed,
+  codexEditsAllowed,
   localQuestion,
   setChatMcp,
   ChatResult,
@@ -2857,11 +2858,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               if (interruptsRef.current[convId!]) return void answerAsk(convId!, ask, { behavior: "deny", message: "The user interrupted the turn." });
               if (auto) return void giveAnswer(convId!, ask, { ...auto, ...(auto.behavior === "allow" && { updatedInput: ask.input }) });
             }
-            if (ask && liveMode() === "edits") {
-              const accepted = await editsInside(ask, workDir) && liveMode() === "edits";
+            const codexEdit = ask?.engine === "codex" && ask.suggestions.some(s => s.type === "setMode");
+            if (ask && (codexEdit || liveMode() === "edits")) {
+              const inside = await editsInside(ask, workDir);
+              const accepted = inside && (liveMode() === "edits" || (liveMode() === "ask" && codexEdit && codexEditsAllowed(convId!)));
               if (withdrawn.has(ask.id) || abortsRef.current[convId!] !== controller) return;
               if (interruptsRef.current[convId!]) return void answerAsk(convId!, ask, { behavior: "deny", message: "The user interrupted the turn." });
               if (accepted) return void answerAsk(convId!, ask, { behavior: "allow", updatedInput: ask.input });
+              if (codexEdit && !inside) ask = { ...ask, suggestions: [{ type: "addRules", decision: "acceptForSession" }] };
             }
             if (!ask) return setAsks((a) => ({ ...a, [convId!]: (a[convId!] ?? []).filter((x) => x.id !== cancelledId) }));
             if (side || (settings.mode === "chat" && !ask.questions)) {

@@ -1141,7 +1141,7 @@ export async function codexChat(
         tool: changes.length === 1 && changes[0].kind === "add" ? "Write" : "Edit",
         input: { file_path: changes.map((c) => c.path).join("\n") || String(p.grantRoot ?? "files in this folder"), changes },
         grantRoot: !!p.grantRoot,
-        suggestions: [{ type: "setMode", decision: "acceptForSession" }],
+        suggestions: [{ type: "setMode" }],
       });
     }
     if (ev.method === "item/tool/requestUserInput" && Array.isArray(p.questions)) {
@@ -1469,6 +1469,13 @@ const keepAllowed = () => {
   } catch {}
 };
 
+const CODEX_EDITS = "codexEdits";
+export const codexEditsAllowed = (convId: string) => !!localAllowed.get(convId)?.has(CODEX_EDITS);
+const allowInChat = (convId: string, tool: string) => {
+  localAllowed.set(convId, new Set([...(localAllowed.get(convId) ?? []), tool]));
+  keepAllowed();
+};
+
 export function forgetAllowed(convId: string) {
   localAllowed.delete(convId);
   keepAllowed();
@@ -1516,12 +1523,10 @@ const codexAnswer = (ask: ToolAsk, a: Record<string, unknown>): Record<string, u
 };
 
 export function answerAsk(convId: string, ask: ToolAsk, response: Record<string, unknown>) {
+  const rules = response.behavior === "allow" ? response.updatedPermissions as { type?: string }[] | undefined : undefined;
+  if (ask.engine === "codex" && rules?.[0]?.type === "setMode") allowInChat(convId, CODEX_EDITS);
   if (ask.engine === "local") {
-    const allow = response.behavior === "allow";
-    if (allow && response.updatedPermissions) {
-      localAllowed.set(convId, new Set([...(localAllowed.get(convId) ?? []), ask.tool]));
-      keepAllowed();
-    }
+    if (rules) allowInChat(convId, ask.tool);
     localWaiting.get(ask.id)?.(response);
     localWaiting.delete(ask.id);
     return Promise.resolve();

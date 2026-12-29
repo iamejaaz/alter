@@ -142,7 +142,10 @@ const LOCAL_SCOPE: Record<string, string> = {
 };
 
 function ruleScope(ask: ToolAsk, rule: Record<string, unknown>): string {
-  if (ask.engine === "codex") return "";
+  if (ask.engine === "codex") {
+    if (rule.type !== "addRules" || ask.elicitation || ask.moreRights) return "";
+    return ask.tool === "Bash" ? "this exact command" : fileChanges(ask).length > 1 ? "these files" : "this file";
+  }
   if (rule.type === "addDirectories" && Array.isArray(rule.directories)) return rule.directories.join(", ");
   if (rule.type !== "addRules") return "";
   if (ask.engine === "local") return LOCAL_SCOPE[ask.tool] ?? `every use of ${ask.tool} in this chat`;
@@ -274,7 +277,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
           <button
             key={k}
             className={plain}
-            title={ask.engine === "codex" && s.type === "setMode" ? "Stops asking in this chat, also for new and deleted files" : "Stops asking for this in this chat"}
+            title={ask.engine === "codex" && s.type === "setMode" ? "Stops asking for edits inside this folder" : "Stops asking for this in this chat"}
             onClick={() => onAnswer({ behavior: "allow", updatedInput: ask.input, updatedPermissions: [{ ...s, destination: "session" }] })}
           >
             {RULE_LABEL[str(s.type)]}

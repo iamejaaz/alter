@@ -336,7 +336,7 @@ Each of these comes from a bug that already happened.
 - Don't put large data in local storage; it caps at about 5 MB.
 
 **Permissions**
-- Auto mode acts like Claude Code: commands, edits and writes run without asking, except what the `RISKY` list in `tools.ts` matches. "Always allow" persists in `alter.localAllowed`, never covers a `RISKY` command, and is cleared for a chat when its mode changes to Ask first. The mode lives in `Conversation.mode`; `Settings.mode` is only the default for new chats. Read it through `settingsFor`. Accept edits runs both CLIs in their asking mode. `editsInside` in `lib/acceptEdits.ts` and `edit_targets` in Rust decide which edit cards Alter answers, the same way for every backend.
+- Auto mode acts like Claude Code: commands, edits and writes run without asking, except what the `RISKY` list in `tools.ts` matches. "Always allow", and "Allow all edits" on a Codex card, persist in `alter.localAllowed`. "Always allow" never covers a `RISKY` command. Both are cleared for a chat when its mode changes to Ask first. The mode lives in `Conversation.mode`; `Settings.mode` is only the default for new chats. Read it through `settingsFor`. Accept edits runs both CLIs in their asking mode. `editsInside` in `lib/acceptEdits.ts` and `edit_targets` in Rust decide which edit cards Alter answers, the same way for every backend.
 - The extension never holds API keys. It sends a connection id and the app looks up the key.
 
 **UI**
