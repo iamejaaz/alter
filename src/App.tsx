@@ -2081,8 +2081,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   type Asked = NonNullable<Conversation["asked"]>[number];
   const settleAsked = (chat: string, one?: Asked) =>
     updateConversation(chat, c => c.asked?.some(a => !a.done) ? { ...c, asked: c.asked.map(a => !one || (a.id === one.id && a.title === one.title) ? { ...a, done: true } : a) } : c);
+  const endSnooze = (chat: string) => updateConversation(chat, c => c.snoozedUntil ? { ...c, snoozedUntil: undefined } : c);
   const answerAsked = (chat: string, asked: Asked, option: string) => {
     settleAsked(chat, asked);
+    endSnooze(chat);
     atBottomRef.current = true;
     if (canFollowUp && liveRuns.current[chat] === liveRun && !interruptsRef.current[chat]) void followUp(chat, withQuote(asked.title, option), { text: option, quote: asked.title, at: Date.now() });
     else void send({ text: option, quote: asked.title, targetConvId: chat });
@@ -2262,6 +2264,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
     if (opts?.text === undefined && activeId && question && answersQuestion) {
       clearDraft();
+      endSnooze(activeId);
       respondOnce(activeId, question, { behavior: "allow", updatedInput: { ...question.input, answers: { [question.questions![0].question]: typed } } });
       return;
     }
@@ -2379,6 +2382,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
     const targetId = opts?.targetConvId ?? (opts?.forceNew ? null : activeId);
     if (opts?.text === undefined && targetId) settleAsked(targetId);
+    if (targetId && !opts?.targetConvId) endSnooze(targetId);
     if (!opts?.reattach && targetId && (recovering.includes(targetId) || streamingIds.includes(targetId) || abortsRef.current[targetId])) {
       if (opts?.onPeerReply || woken) return;
       const later = opts?.text === undefined && (!!goalAsk || (opts?.later ?? settings.whileRunning === "queue"));

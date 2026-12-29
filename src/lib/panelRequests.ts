@@ -193,6 +193,7 @@ export function createPanel(now: () => PanelApp) {
       return { chat: id, how: "started" };
     }
     if (old.model !== model) now().setModel(id, model);
+    if (old.snoozedUntil) now().update(id, c => ({ ...c, snoozedUntil: undefined }));
     const chat = panelChat(id);
     let how = "started";
     if (!working(chat) && chat.queueHeld === "stopped" && chat.queue?.length && chat.queue.every(q => q.from === "panel")) {
