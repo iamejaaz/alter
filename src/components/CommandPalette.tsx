@@ -35,9 +35,10 @@ interface Props {
   findInside: (chat: Conversation, query: string) => Command | undefined;
   onAll: (text: string) => void;
   onClose: () => void;
+  onRun: () => void;
 }
 
-export default function CommandPalette({ commands, onClose, onAll, chatsOnly, text = "", title = chatsOnly ? "Search chats" : "Command palette", chats, findInside }: Props) {
+export default function CommandPalette({ commands, onClose, onRun, onAll, chatsOnly, text = "", title = chatsOnly ? "Search chats" : "Command palette", chats, findInside }: Props) {
   const [query, setQuery] = useState(text);
   const [idx, setIdx] = useState(0);
   const [most, setMost] = useState(PAGE);
@@ -94,6 +95,7 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
 
   const run = (c?: Command) => {
     if (!c) return;
+    onRun();
     onClose();
     c.run();
   };

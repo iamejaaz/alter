@@ -1000,6 +1000,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const recentChats = useRef<string[]>([]);
   const paletteText = useRef("");
   const showCommands = (chatsOnly = false, text = "") => {
+    keepTerminalFocus();
     paletteText.current = text;
     setQuickSwitch(chatsOnly);
     setPickAside(false);
@@ -1150,7 +1151,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const at = renderItems.findIndex(item => item.kind === "msg" && String(item.i) === reading?.dataset.index);
     loadEarlier(Math.max(historyStart, at - historyPageSize), reading);
     setFinding(false);
-    composerRef.current?.focus({ preventScroll: true });
+    keepTerminalFocus();
+    focusBack();
   };
   const jumpPrompt = (step: 1 | -1) => {
     const el = scrollRef.current;
@@ -1711,12 +1713,22 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     openChat(null);
   };
   const paletteWasOpen = useRef(false);
+  const terminalFocus = useRef<HTMLElement | null>(null);
+  const keepTerminalFocus = () => {
+    const at = document.activeElement as HTMLElement | null;
+    if (!at?.closest('[data-palette], [role="search"]')) terminalFocus.current = at?.matches(".xterm-helper-textarea") ? at : null;
+  };
+  const focusBack = () => {
+    const at = terminalFocus.current;
+    terminalFocus.current = null;
+    (at?.isConnected && at.getClientRects().length ? at : composerRef.current)?.focus({ preventScroll: true });
+  };
   useLayoutEffect(() => {
     if (showPalette) paletteWasOpen.current = true;
     else if (paletteWasOpen.current) {
       paletteWasOpen.current = false;
       if (view === "chat" && finding) scrollRef.current?.parentElement?.querySelector<HTMLInputElement>('input[aria-label="Find in chat"]')?.select();
-      else if (view === "chat") composerRef.current?.focus({ preventScroll: true });
+      else if (view === "chat") focusBack();
       else if (view === "settings" && document.activeElement === document.body) document.querySelector<HTMLButtonElement>('[aria-label="Settings"] nav [aria-current="page"]')?.focus();
     }
   }, [showPalette]);
@@ -5324,6 +5336,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     } else if (id === "archive") {
       if (active && !active.routineId) void archiveChats([active.id], !active.archived);
     } else if (id === "find") {
+      keepTerminalFocus();
       setFinding(true);
       scrollRef.current?.parentElement?.querySelector<HTMLInputElement>('input[aria-label="Find in chat"]')?.select();
     }
@@ -7019,6 +7032,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           text={paletteText.current}
           onAll={text => showCommands(false, text)}
           onClose={() => setShowPalette(false)}
+          onRun={() => { terminalFocus.current = null; }}
         />
       )}
 
