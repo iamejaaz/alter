@@ -388,7 +388,6 @@ mod bridge;
 mod agent_inbox;
 mod codex_follow_up;
 mod codex_goal;
-mod companion;
 mod claude_follow_up;
 #[cfg(all(test, not(windows)))]
 mod follow_up_check;
@@ -6042,7 +6041,6 @@ pub fn run() {
         .manage(local_runs::Registry::open(data_dir().join("local-runs")))
         .manage(ChatCancel::default())
         .manage(codex_follow_up::Routes::default())
-        .manage(companion::Companion::default())
         .manage(ClaudeState::default())
         .manage(app_signin::AppSignins::default())
         .manage(AskReplies::default())
@@ -6190,8 +6188,6 @@ pub fn run() {
             agent_browser::agent_browser_close,
             claude_mcp_servers,
             app_update,
-            companion::start_companion,
-            companion::sync_companion,
             app_version_info,
             agent_browser::media_allow,
             agent_browser::media_reveal,

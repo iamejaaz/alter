@@ -1,5 +1,4 @@
 import { flushSync } from "react-dom";
-import Companion from "./components/Companion";
 import { reconcileReplay } from "./lib/reconcileReplay";
 import { helpUrl } from "./lib/release";
 import { findTerm, hasWords, messageSnippet } from "./lib/chatSearch";
@@ -679,7 +678,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [signingIn, setSigningIn] = useState(false);
   const [updatingAgent, setUpdatingAgent] = useState(false);
   const work = useWorkPanels();
-  const [sharing, setSharing] = useState<string>();
   const answered = useRef(new WeakSet<ToolAsk>());
   function respondOnce(cid: string, ask: ToolAsk, response: Record<string, unknown>) {
     if (!asks[cid]?.includes(ask) || answered.current.has(ask)) return false;
@@ -847,7 +845,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const [artifact, setArtifact] = useState<ArtifactType | null>(null);
   const selectedRoutine = routines.find((r) => r.id === runsRoutineId);
-  const shared = sharing && conversations.find(c => c.id === sharing);
   const active = conversations.find((c) => c.id === activeId) ?? null;
   const tasks = active?.taskSnapshot?.tasks ?? [];
   const clearTasks = (items: AgentRun[]) => {
@@ -919,12 +916,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const paneDismissed = useRef(false);
   const browserUsed = useRef(0);
   const closeProject = useRef<(() => void) | null>(null);
-  const closeSharing = useRef<(() => void) | null>(null);
-  const sharingNow = useRef(false);
-  const followChat = (id: string) => {
-    if (shared && shared.id !== id && sharingNow.current) return undo.show({ text: `Already sharing ${shared.title}. Stop sharing it first.` });
-    setSharing(id);
-  };
   const closeBrowserPane = () => {
     paneDismissed.current = true;
     setBrowserPane(false);
@@ -1543,7 +1534,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (preview) setPreview(null);
         else if (showPalette) setShowPalette(false);
         else if (view === "settings") closeSettings();
-        else if (closeSharing.current && view === "chat") closeSharing.current();
         else if (artifact) setArtifact(null);
         else if (runsRoutineId) setRunsRoutineId(null);
         else if (browserPane && view === "chat") {
@@ -5249,6 +5239,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ...(view === "chat" ? [{ id: "dictate", label: "Dictate", hint: shortcutHint("dictate"), section: "Actions", run: () => micToggleRef.current?.() }] : []),
     ...(view === "chat" && !severalBlocked && available.length ? [{ id: "several", label: "Send to several models…", section: "Actions", run: openSeveral }] : []),
     { id: "settings", label: "Open settings", hint: shortcutHint("settings"), section: "Actions", run: () => openSettings() },
+    ...(IS_MAC ? [{ id: "remote", label: "Use Alter on your phone…", section: "Actions", run: () => openSettings("remote") }] : []),
     { id: "sidebar", label: view === "settings" ? "Back to workspace" : hideSidebar ? "Show sidebar" : "Hide sidebar", hint: shortcutHint("sidebar"), section: "Actions", run: toggleSidebar },
     { id: "extension", label: "Browser extension", section: "Actions", run: () => openSettings("extension") },
     { id: "import-chats", label: "Import Claude Code or Codex chats…", section: "Actions", run: () => setShowImport(true) },
@@ -5287,7 +5278,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       : []),
     ...(active
       ? [
-          { id: "companion", label: "Follow chat on another device…", section: "Actions", run: () => followChat(active.id) },
           { id: "export", label: "Export chat as Markdown…", section: "Actions", run: () => void exportConversation() },
           { id: "copymd", label: "Copy chat as Markdown", section: "Actions", run: () => void copyConversation() },
         ]
@@ -5466,11 +5456,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         </header>
 
         <p role="status" className="sr-only">{spoken}</p>
-        {shared && <Companion key={shared.id} chat={shared} here={shared.id === activeId} closeSetup={closeSharing} sharingNow={sharingNow} ask={asks[shared.id]?.[0]}
-          onAnswer={(ask, allow) => respondOnce(shared.id, ask, allow
-            ? { behavior: "allow", updatedInput: ask.input }
-            : { behavior: "deny", message: "Denied from paired device." })}
-          onClose={() => setSharing(undefined)} />}
         <RemoteLine onOpen={() => openSettings("remote")} onError={setError} />
         {hideSidebar && <UndoNotice floating low={finding && view === "chat"} notice={undo.notice} onClose={undo.clear} />}
         {finding && active && view === "chat" && <FindInChat key={findSeed.current} initial={findSeed.current} container={scrollRef} onSearch={() => loadEarlier(0)} onClose={closeFind} />}
