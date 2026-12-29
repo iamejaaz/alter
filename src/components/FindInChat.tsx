@@ -1,4 +1,4 @@
-import { RefObject, useEffect, useLayoutEffect, useState } from "react";
+import { RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { IconArrowUp, IconClose, IconSearch } from "./Icons";
 
 function messageMatch(el: HTMLElement, term: string) {
@@ -72,7 +72,7 @@ export default function FindInChat({ container, onSearch, onClose, initial = "" 
   onClose: () => void;
 }) {
   const [query, setQuery] = useState(initial);
-  const [term, setTerm] = useState(initial.toLowerCase().trim());
+  const [term, setTerm] = useState("");
   const wanted = query.toLowerCase().trim();
   const search = () => {
     if (wanted) onSearch();
@@ -81,19 +81,21 @@ export default function FindInChat({ container, onSearch, onClose, initial = "" 
   };
   useEffect(() => {
     if (wanted === term) return;
-    const timer = setTimeout(search, wanted ? 150 : 0);
+    const timer = setTimeout(search, wanted && query !== initial ? 150 : 0);
     return () => clearTimeout(timer);
   }, [wanted, term]);
-  useEffect(() => {
-    if (initial) onSearch();
-  }, []);
   const [matches, setMatches] = useState<ReturnType<typeof messageMatch>>([]);
   const [index, setIndex] = useState(0);
+  const [jump, setJump] = useState(0);
+  const jumped = useRef(0);
   const count = matches.length;
   const hit = matches[index];
   const move = (by: number) => {
     if (wanted !== term) search();
-    else if (count) setIndex((i) => (i + by + count) % count);
+    else if (count) {
+      setIndex((i) => (i + by + count) % count);
+      setJump((n) => n + 1);
+    }
   };
   useLayoutEffect(() => {
     const root = container.current;
@@ -105,6 +107,7 @@ export default function FindInChat({ container, onSearch, onClose, initial = "" 
       setIndex((i) => Math.min(i, Math.max(0, next.length - 1)));
     };
     find();
+    setJump((n) => n + 1);
     if (!term) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const observer = new MutationObserver(() => {
@@ -124,23 +127,27 @@ export default function FindInChat({ container, onSearch, onClose, initial = "" 
     const highlights = window.CSS?.highlights;
     const parent = hit?.node.parentElement;
     if (!root || !parent || !root.contains(parent)) return;
-    for (let el: HTMLElement | null = parent; el && el !== root; el = el.parentElement) {
-      if (el instanceof HTMLDetailsElement) el.open = true;
+    const jumping = jumped.current !== jump;
+    jumped.current = jump;
+    if (jumping) {
+      for (let el: HTMLElement | null = parent; el && el !== root; el = el.parentElement) {
+        if (el instanceof HTMLDetailsElement) el.open = true;
+      }
+      parent.closest(".folded-text[data-long]:not([data-open])")?.querySelector<HTMLButtonElement>(":scope > button")?.click();
+      parent.closest(".drawing")?.querySelector<HTMLButtonElement>(':scope > button[aria-expanded="false"]')?.click();
+      parent.closest(".code-box")?.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')?.click();
     }
-    parent.closest(".folded-text[data-long]:not([data-open])")?.querySelector<HTMLButtonElement>(":scope > button")?.click();
-    parent.closest(".drawing")?.querySelector<HTMLButtonElement>(':scope > button[aria-expanded="false"]')?.click();
-    parent.closest(".code-box")?.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')?.click();
     const range = document.createRange();
     range.setStart(hit.node, hit.offset);
     range.setEnd(hit.end, Math.min(hit.endOffset, hit.end.length));
     const rect = range.getBoundingClientRect();
-    root.scrollTop += rect.top - root.getBoundingClientRect().top + (rect.height - root.clientHeight) / 2;
+    if (jumping) root.scrollTop += rect.top - root.getBoundingClientRect().top + (rect.height - root.clientHeight) / 2;
     if (window.Highlight) highlights?.set("chat-find", new Highlight(range));
     hit.el.classList.add("chat-match");
     return () => {
       highlights?.delete("chat-find");
       hit.el.classList.remove("chat-match");
     };
-  }, [container, hit?.node, hit?.offset, hit?.end, hit?.endOffset]);
+  }, [container, hit?.node, hit?.offset, hit?.end, hit?.endOffset, jump]);
   return <FindBar label="Find in chat" query={query} setQuery={setQuery} count={wanted ? count : 0} index={index} empty={!!wanted && wanted === term} move={move} onClose={onClose} />;
 }
