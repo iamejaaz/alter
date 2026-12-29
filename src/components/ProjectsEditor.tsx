@@ -6,6 +6,7 @@ import { Connector, Project, ProjectCommand, Routine, newId } from "../lib/store
 import { cleanFolder, emptyProject } from "../lib/chatProject";
 import { pickFolder } from "../lib/tools";
 import { confirmDialog, stopsText } from "../lib/confirm";
+import { useReturnFocus } from "../lib/settingsForm";
 import Row, { action, field } from "./SettingsRow";
 
 interface Props {
@@ -43,6 +44,7 @@ function FolderField({ folder, save }: { folder: string; save: (folder: string) 
 export default function ProjectsEditor({ projects, routines, connectors, onChange, initialSelectedId, onNewChat }: Props) {
   const [openId, setOpenId] = useState<string | null>(initialSelectedId ?? null);
   const editing = projects.find((p) => p.id === openId) ?? null;
+  useReturnFocus(openId);
 
   const listed = useRef(projects);
   listed.current = projects;
@@ -72,7 +74,7 @@ export default function ProjectsEditor({ projects, routines, connectors, onChang
           title="Projects"
           desc="A project groups chats under a working folder and shared instructions."
           control={
-            <button onClick={create} className={action}>
+            <button data-new-item onClick={create} className={action}>
               New project
             </button>
           }
@@ -80,6 +82,7 @@ export default function ProjectsEditor({ projects, routines, connectors, onChang
         {projects.map((p) => (
           <button
             key={p.id}
+            data-item={p.id}
             onClick={() => setOpenId(p.id)}
             className="group flex w-full items-center gap-6 border-b border-[var(--bd-soft)] py-3.5 text-left last:border-b-0"
           >

@@ -6877,7 +6877,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       {showUsage && (
         <UsageDialog providers={usageProviders} apiUsage={apiUsage} onClose={() => setShowUsage(null)} />
       )}
-      {showImport && <ImportChats settings={settings} chats={conversations} onClose={() => setShowImport(false)} onImport={(chats) => {
+      {showImport && <ImportChats settings={settings} chats={conversations} onClose={() => { setShowImport(false); if (view === "chat") focusComposer(); }} onImport={(chats) => {
         setConversations(prev => [...chats, ...prev]);
         openChat(chats[0].id);
       }} />}
