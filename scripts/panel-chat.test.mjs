@@ -198,6 +198,12 @@ test("a follow up that nobody read is not dropped in silence", () => {
   assert.equal(view({ messages: [...chat.messages, { role: "assistant", content: "three", createdAt: 9 }] }).notice, "");
 });
 
+test("a step whose input is not known is answered in Alter", () => {
+  assert.equal(card("mcp__tabs__click", {}, { elicitation: true, incomplete: true }).here, false);
+  assert.equal(card("read from Example", {}, { elicitation: true, incomplete: true }).here, false);
+  assert.equal(card("read from Example", { id: 1 }, { elicitation: true }).here, true);
+});
+
 test("one last JSON block of a plugin chat is hidden, others stay", () => {
   const show = (content, plugin = true) => viewOf({ chat: { id: "c", title: "", plugin, messages: [{ role: "assistant", content }] }, cards: [], running: false, connected: true, model: "" }).messages[0].text;
   assert.equal(show("Text\n\n```json\n{\"a\":1}\n```\n"), "Text");

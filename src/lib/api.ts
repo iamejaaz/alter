@@ -1161,6 +1161,7 @@ export async function codexChat(
         input: (meta.tool_params ?? {}) as Record<string, unknown>,
         suggestions: [meta.persist].flat().includes("session") && !BROWSER_ASKS.includes(own) ? [{ type: "addRules", decision: "session" }] : [],
         elicitation: true,
+        incomplete: meta.tool_params ? undefined : true,
       });
     }
     reply({ id: ev.id, error: { code: -32601, message: "Alter does not support this request." } });
@@ -1435,6 +1436,7 @@ export interface ToolAsk {
   engine?: "codex" | "local";
   rpcId?: number | string;
   elicitation?: boolean;
+  incomplete?: boolean;
   grantRoot?: boolean;
   moreRights?: boolean;
   folder?: string;

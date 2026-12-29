@@ -159,7 +159,7 @@ export function cardOf(ask: ToolAsk, id = ask.id, folder?: string | null): Panel
     return { id, kind, title: questions[0]?.question.slice(0, 300) ?? "", detail: "", here, always: false, questions: here ? questions : [] };
   }
   const detail = plainText(detailOf(ask, kind, folder));
-  const known = !ask.grantRoot && !ask.moreRights && (!!detail || (kind === "step" && ask.tool !== "mcp__tabs__batch") || kind === "connector" || kind === "other");
+  const known = !ask.grantRoot && !ask.moreRights && !ask.incomplete && (!!detail || (kind === "step" && ask.tool !== "mcp__tabs__batch") || kind === "connector" || kind === "other");
   const here = known && detail.length <= MAX_DETAIL;
   return { id, kind, title, detail: here ? detail : "", here, always: here && kind === "step" && ask.tool !== "mcp__tabs__batch" && !!stepSite(ask), questions: [] };
 }
