@@ -186,6 +186,7 @@ async function send({ text, fromBox, page, withPage, plugin, label }) {
   const chat = S.chat;
   const id = S.retry?.chat === chat && S.retry.text === text ? S.retry.id : uuid();
   const at = S.view?.count || 0;
+  if (S.view?.error || S.view?.notice || S.stopped) delete talk.sent[chat];
   S.sending = { chat, text, label: label || text, fromBox, page: page && { title: page.title, site: page.site }, at };
   Object.assign(S, { flash: null, empty: null, stopped: false, gone: false });
   if (fromBox) box.value = "";
