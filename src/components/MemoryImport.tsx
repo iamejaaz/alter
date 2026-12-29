@@ -27,12 +27,16 @@ export function parseMemories(raw: string, existing: string[]) {
   const seen = new Set(existing.map((e) => e.trim().toLowerCase()));
   const out: string[] = [];
   let left = 0;
-  for (const line of text.split("\n")) {
+  const bullet = /^\s*[-*•]\s+(?=.*[\p{L}\p{N}])/u;
+  const lines = text.split("\n");
+  const bullets = lines.filter((line) => bullet.test(line));
+  for (const line of bullets.length ? bullets : lines) {
     const t = line
       .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "")
       .replace(/^\[[^\]]*\]\s*[-:]?\s*/, "")
+      .replace(/(^|[\s(])\*\*(?=[^\s/*])(.*?[^\s*])\*\*(?=[\s).,:;!?]|$)/g, "$1$2")
       .trim();
-    if (t.length < 4 || /^#+\s|^[A-Za-z ]{1,40}:$/.test(t)) continue;
+    if (t.length < (bullets.length ? 1 : 4) || /^#+\s|^[A-Za-z ]{1,40}:$/.test(t)) continue;
     const key = (t.length > MAX_LEN ? t.slice(0, MAX_LEN - 1) + "…" : t).toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
