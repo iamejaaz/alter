@@ -282,8 +282,10 @@ async function serveCommand(cmd) {
   );
   clearTimeout(timer);
   running.delete(cmd.id);
-  if (chatOf(ctx).stopped) showBadge();
-  else showWorking(ctx.chat);
+  if (chatOf(ctx).stopped) {
+    worked.delete(ctx.chat);
+    showBadge();
+  } else showWorking(ctx.chat);
   endCommand(ctx, "This command is over.");
   if (lines.get(ctx.chat) === settled) lines.delete(ctx.chat);
   if (ctx.tab != null) lastUse.set(ctx.tab, Date.now());
