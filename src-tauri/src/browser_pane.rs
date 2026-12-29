@@ -60,7 +60,7 @@ fn with_browser<T>(state: &PaneState, f: impl FnOnce(&Browser) -> Result<T, Stri
     let ws = endpoint().ok_or("not_running")?;
     crate::agent_browser::touch();
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
-    if guard.as_ref().is_none_or(|(endpoint, _, since)| endpoint != &ws || since.elapsed() > RENEW) {
+    if guard.as_ref().is_none_or(|(endpoint, _, since)| endpoint != &ws || (since.elapsed() > RENEW && !crate::pane_link::asking(None))) {
         let browser = Browser::connect_with_timeout(ws.clone(), CALL_WAIT).map_err(|e| e.to_string())?;
         *guard = Some((ws, browser, std::time::Instant::now()));
     }
@@ -165,10 +165,9 @@ fn drop_on_error<T>(state: &PaneState, r: Result<T, String>) -> Result<T, String
 }
 
 fn page_size(tab: &Tab) -> Vec<f64> {
-    tab.evaluate("JSON.stringify([innerWidth, innerHeight])", false)
+    text(tab, "JSON.stringify([innerWidth, innerHeight])")
         .ok()
-        .and_then(|o| o.value)
-        .and_then(|v| v.as_str().and_then(|s| serde_json::from_str::<Vec<f64>>(s).ok()))
+        .and_then(|s| serde_json::from_str::<Vec<f64>>(&s).ok())
         .unwrap_or_else(|| vec![0.0, 0.0])
 }
 
@@ -262,7 +261,8 @@ pub async fn pane_snapshot(
                     .ok_or("no_open_tab")?;
                 Ok((hold(browser, &target)?, tabs))
             })?;
-            let (size, img) = if image == Some(false) {
+            let asking = crate::pane_link::asking(Some(t.get_target_id()));
+            let (size, img) = if image == Some(false) || asking {
                 (page_size(&t), Vec::new())
             } else {
                 let size = fit_page(&t, width, height, scale)?;
@@ -272,7 +272,7 @@ pub async fn pane_snapshot(
                 "target": t.get_target_id(),
                 "tabs": tabs,
                 "url": t.get_url(),
-                "title": t.get_title().unwrap_or_default(),
+                "title": text(&t, "document.title").unwrap_or_default(),
                 "image": crate::bridge::base64_encode(&img),
                 "streaming": crate::pane_link::live(t.get_target_id()),
                 "failed": text(&t, "location.protocol").is_ok_and(|p| p == "chrome-error:"),
@@ -292,7 +292,7 @@ pub async fn pane_stream(
     height: f64,
     scale: Option<f64>,
     phone: Option<bool>,
-    frames: tauri::ipc::Channel<String>,
+    frames: tauri::ipc::Channel<serde_json::Value>,
 ) -> Result<(u64, Vec<f64>), String> {
     blocking(state.inner(), move |state| {
         let r = tab(state, &target).and_then(|t| stream(&t, &crate::browser_link::page_url(&target)?, width, height, scale, phone == Some(true), move |frame| {
@@ -302,7 +302,7 @@ pub async fn pane_stream(
     }).await
 }
 
-fn stream(tab: &Tab, page: &str, width: f64, height: f64, scale: Option<f64>, phone: bool, frame: impl Fn(String) + Send + 'static) -> Result<(u64, Vec<f64>), String> {
+fn stream(tab: &Tab, page: &str, width: f64, height: f64, scale: Option<f64>, phone: bool, frame: impl Fn(serde_json::Value) + Send + 'static) -> Result<(u64, Vec<f64>), String> {
     let target = tab.get_target_id();
     tab.bring_to_front().map_err(|e| e.to_string())?;
     let id = {
@@ -324,6 +324,15 @@ fn stream(tab: &Tab, page: &str, width: f64, height: f64, scale: Option<f64>, ph
         "format": "jpeg", "quality": 80, "maxWidth": (width * scale) as u32, "maxHeight": (height * scale) as u32,
     }));
     Ok((id, page_size(tab)))
+}
+
+#[tauri::command]
+pub fn pane_answer(target: String, accept: bool, text: Option<String>) {
+    let mut params = serde_json::json!({ "accept": accept });
+    if let Some(text) = text {
+        params["promptText"] = text.into();
+    }
+    crate::pane_link::send(&target, "Page.handleJavaScriptDialog", params);
 }
 
 #[tauri::command]
@@ -386,10 +395,33 @@ fn text(tab: &Tab, expression: &str) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
+fn select(tab: &Tab, at: Option<(f64, f64)>, chosen: Option<(u32, &str)>) -> Result<String, String> {
+    text(tab, &include_str!("pane_select.js").replacen("AT;", &format!("{};", serde_json::json!(at)), 1).replacen("CHOSEN;", &format!("{};", serde_json::json!(chosen)), 1))
+}
+
+fn choices(tab: &Tab, at: Option<(f64, f64)>) -> Option<serde_json::Value> {
+    serde_json::from_str(&select(tab, at, None).ok()?).ok()
+}
+
 #[tauri::command]
-pub async fn pane_mouse(state: tauri::State<'_, PaneState>, target: String, kind: String, x: f64, y: f64, buttons: u32, clicks: u32) -> Result<(), String> {
+pub async fn pane_choose(state: tauri::State<'_, PaneState>, target: String, index: u32, label: String) -> Result<(), String> {
     blocking(state.inner(), move |state| {
-        let r = tab(state, &target).and_then(|t| mouse(&t, &kind, x, y, buttons, clicks));
+        let done = tab(state, &target).and_then(|t| select(&t, None, Some((index, &label))))?;
+        if done.is_empty() { Err("This list changed. Open it again.".into()) } else { Ok(()) }
+    }).await
+}
+
+#[tauri::command]
+pub async fn pane_mouse(state: tauri::State<'_, PaneState>, target: String, kind: String, x: f64, y: f64, buttons: u32, clicks: u32) -> Result<Option<serde_json::Value>, String> {
+    blocking(state.inner(), move |state| {
+        let r = tab(state, &target).and_then(|t| {
+            if kind == "down" {
+                if let Some(list) = choices(&t, Some((x, y))) {
+                    return Ok(Some(list));
+                }
+            }
+            mouse(&t, &kind, x, y, buttons, clicks).map(|_| None)
+        });
         drop_on_error(state, r)
     }).await
 }
@@ -454,14 +486,19 @@ pub async fn pane_selection(state: tauri::State<'_, PaneState>, target: String, 
 }
 
 #[tauri::command]
-pub async fn pane_type(state: tauri::State<'_, PaneState>, target: String, text: String) -> Result<(), String> {
+pub async fn pane_type(state: tauri::State<'_, PaneState>, target: String, text: String) -> Result<Option<serde_json::Value>, String> {
     if text.chars().count() > 200_000 {
         return Err("You can paste up to 200,000 characters into the page at once.".into());
     }
     blocking(state.inner(), move |state| {
         let r = tab(state, &target).and_then(|t| {
+            if text == " " {
+                if let Some(list) = choices(&t, None) {
+                    return Ok(Some(list));
+                }
+            }
             let typed = if text.chars().nth(1).is_some() { t.send_character(&text) } else { t.type_str(&text) };
-            typed.map(|_| ()).map_err(|e| e.to_string())
+            typed.map(|_| None).map_err(|e| e.to_string())
         });
         drop_on_error(state, r)
     }).await
@@ -545,33 +582,40 @@ fn press(tab: &Tab, key: &str, held: Held) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn pane_key(state: tauri::State<'_, PaneState>, target: String, key: String, held: Option<Held>) -> Result<(), String> {
+pub async fn pane_key(state: tauri::State<'_, PaneState>, target: String, key: String, held: Option<Held>) -> Result<Option<serde_json::Value>, String> {
     if key_code(&key).is_none() {
         return Err("unsupported key".into());
     }
     blocking(state.inner(), move |state| {
-        let r = tab(state, &target).and_then(|t| press(&t, &key, held.unwrap_or_default()));
+        let r = tab(state, &target).and_then(|t| {
+            if cfg!(target_os = "macos") && ["ArrowUp", "ArrowDown"].contains(&key.as_str()) {
+                if let Some(list) = choices(&t, None) {
+                    return Ok(Some(list));
+                }
+            }
+            press(&t, &key, held.unwrap_or_default()).map(|_| None)
+        });
         drop_on_error(state, r)
     }).await
 }
 
 #[tauri::command]
-pub async fn pane_scroll(state: tauri::State<'_, PaneState>, target: String, x: f64, y: f64, dy: f64) -> Result<(), String> {
+pub async fn pane_scroll(state: tauri::State<'_, PaneState>, target: String, x: f64, y: f64, dx: f64, dy: f64) -> Result<(), String> {
     blocking(state.inner(), move |state| {
-        let r = tab(state, &target).and_then(|t| scroll_page(&t, x, y, dy));
+        let r = tab(state, &target).and_then(|t| scroll_page(&t, x, y, dx, dy));
         drop_on_error(state, r)
     }).await
 }
 
-fn scroll_page(tab: &Tab, x: f64, y: f64, dy: f64) -> Result<(), String> {
+fn scroll_page(tab: &Tab, x: f64, y: f64, dx: f64, dy: f64) -> Result<(), String> {
     if crate::pane_link::send(tab.get_target_id(), "Input.dispatchMouseEvent", serde_json::json!({
-        "type": "mouseWheel", "x": x, "y": y, "deltaX": 0, "deltaY": dy,
+        "type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy,
     })) {
         return Ok(());
     }
     tab.call_method(Input::DispatchMouseEvent {
         Type: Input::DispatchMouseEventTypeOption::MouseWheel,
-        x, y, delta_x: Some(0.0), delta_y: Some(dy),
+        x, y, delta_x: Some(dx), delta_y: Some(dy),
         modifiers: None, timestamp: None, button: None, buttons: None,
         click_count: None, force: None, tangential_pressure: None,
         tilt_x: None, tilt_y: None, twist: None, pointer_Type: None,
@@ -767,7 +811,7 @@ mod tests {
         tab.find_element("button").unwrap().click().unwrap();
         assert_eq!(tab.get_title().unwrap(), "Alter");
         for (y, expression) in [(80., "document.querySelector('div').scrollTop"), (210., "scrollY")] {
-            scroll_page(&tab, 80., y, 240.).unwrap();
+            scroll_page(&tab, 80., y, 0., 240.).unwrap();
             assert!((0..50).any(|_| {
                 std::thread::sleep(Duration::from_millis(20));
                 tab.evaluate(expression, false).unwrap().value.unwrap().as_f64().unwrap() > 0.
@@ -827,7 +871,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(page_size(&tab), vec![420., 700.]);
         let (id, size) = stream(&tab, &page, 500., 700., Some(2.), false, move |frame| {
-            assert!(!frame.is_empty());
+            assert!(frame.as_str().is_some_and(|data| !data.is_empty()));
             *seen.lock().unwrap() += 1;
         }).unwrap();
         assert!(id > first);

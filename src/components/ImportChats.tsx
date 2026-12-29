@@ -5,7 +5,10 @@ import type { Conversation, Settings } from "../lib/store";
 import PanelClose from "./PanelClose";
 
 const names = { claude: "Claude Code", codex: "Codex" };
-const day = (at: number) => new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const day = (at: number) => {
+  const date = new Date(at);
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+};
 
 export default function ImportChats({ settings, chats, onImport, onClose }: {
   settings: Settings;

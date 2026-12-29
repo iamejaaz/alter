@@ -1,6 +1,8 @@
 import { shortcutOf } from "../lib/shortcuts";
 import ResizablePane from "./ResizablePane";
 import PageFind from "./PageFind";
+import PageDialog, { type PageQuestion } from "./PageDialog";
+import PageChoices, { type Choices } from "./PageChoices";
 import { IconExternal, IconPhone, IconPick, IconPlus, IconReload } from "./Icons";
 import PanelClose from "./PanelClose";
 import { useEffect, useRef, useState } from "react";
@@ -106,6 +108,8 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
   const phoneNow = useRef(phone);
   phoneNow.current = phone;
   const [finding, setFinding] = useState(0);
+  const [choices, setChoices] = useState<Choices | null>(null);
+  const [question, setQuestion] = useState<PageQuestion | null>(null);
 
   const showLoading = (next: typeof loading) => {
     loadingNow.current = next;
@@ -209,16 +213,21 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
       if (document.hidden) return;
       setPhoneWidth(Math.min(PHONE.width, view.clientWidth, Math.floor(view.clientHeight * PHONE.width / PHONE.height)));
       const page = phone ? PHONE : { width: view.clientWidth, height: view.clientHeight };
-      const frames = new Channel<string>();
+      const frames = new Channel<string | PageQuestion | null>();
       frames.onmessage = frame => {
         if (closed || !imgRef.current) return;
+        if (typeof frame !== "string") {
+          setQuestion(frame);
+          if (!frame) restream.current?.();
+          return;
+        }
         streaming.current = target;
         imgRef.current.src = `data:image/jpeg;base64,${frame}`;
       };
       invoke<[number, number[]]>("pane_stream", { target, ...page, phone, scale: window.devicePixelRatio, frames })
         .then(([id, page]) => {
           if (closed || document.hidden) return void invoke("pane_stream_stop", { id }).catch(() => {});
-          size.current = phone ? null : page;
+          size.current = phone || !page[0] ? null : page;
           afterInput.current?.();
         })
         .catch(() => {});
@@ -235,6 +244,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     resized.observe(view);
     const shown = () => {
       if (!document.hidden) return start();
+      setQuestion(null);
       streaming.current = "";
       void invoke("pane_stream_stop").catch(() => {});
     };
@@ -245,15 +255,22 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
       restream.current = null;
       streaming.current = "";
       size.current = null;
+      setQuestion(null);
       window.clearTimeout(timer);
       resized.disconnect();
       void invoke("pane_stream_stop").catch(() => {});
     };
   }, [target, phone]);
-  useEffect(() => setFinding(0), [target]);
-
   useEffect(() => {
-    activeTab.current?.scrollIntoView({ inline: "nearest", block: "nearest" });
+    setFinding(0);
+    setChoices(null);
+  }, [target, phone]);
+
+  const openTab = shot?.tabs.find(tab => tab.id === shot.target);
+  useEffect(() => {
+    activeTab.current?.parentElement?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [openTab?.id, openTab?.title, openTab?.url]);
+  useEffect(() => {
     if (shot && shot.target === newTab.current) {
       newTab.current = null;
       addressRef.current?.focus();
@@ -265,6 +282,8 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     closedTab.current = "";
     if (document.activeElement === document.body) activeTab.current?.focus();
   }, [shot]);
+
+  const focusPage = () => viewRef.current?.querySelector<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
 
   const selectTab = (id: string) => {
     selected.current = id;
@@ -297,10 +316,14 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     }
   };
 
+  const showChoices = (list: unknown) => {
+    if (list && typeof list === "object" && "options" in list) setChoices(list as Choices);
+  };
+
   const act = (cmd: string, args: Record<string, unknown> = {}) => {
     const pending = actions.current.then(() => mouseIdle.current).then(async () => {
       try {
-        await invoke(cmd, cmd.startsWith("pane_") ? { target: shot?.target, ...args } : args);
+        showChoices(await invoke(cmd, cmd.startsWith("pane_") ? { target: shot?.target, ...args } : args));
         setActError(null);
       } catch (e) {
         setActError({ message: String(e).replace(/^Error:\s*/, "") });
@@ -328,8 +351,18 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
   };
 
   const startingNow = useRef(false);
-  const start = async () => {
+  const wantsPage = useRef(false);
+  useEffect(() => {
+    const failed = state === "off" && !!actError;
+    if (!wantsPage.current || starting || !(state === "live" || failed)) return;
+    wantsPage.current = false;
+    if (document.activeElement !== document.body) return;
+    if (failed) addressRef.current?.focus();
+    else focusPage();
+  }, [state, starting, actError]);
+  const start = async (byHand = false) => {
     if (startingNow.current) return;
+    wantsPage.current = byHand;
     startingNow.current = true;
     setStarting(true);
     await act("agent_browser_open", { embedded: true });
@@ -347,6 +380,12 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     setStarting(false);
   };
   useEffect(() => { if (first.current) void start(); }, []);
+
+  const answer = (accept: boolean, text?: string) => {
+    void invoke("pane_answer", { target: shot?.target, accept, text }).catch(() => {});
+    setQuestion(null);
+    if (viewRef.current?.contains(document.activeElement)) focusPage();
+  };
 
   const stopLoading = () => {
     if (!loadingHere) return;
@@ -387,7 +426,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     mouseIdle.current = new Promise<void>(resolve => { idle = resolve; });
     while (queue.length) {
       const event = queue.shift()!;
-      await invoke("pane_mouse", event).catch(() => {});
+      showChoices(await invoke("pane_mouse", event).catch(() => null));
       if (event.kind === "up") afterInput.current?.();
       if (event.kind === "move" && !event.buttons && !phoneNow.current && !cursorBusy.current && performance.now() - cursorAt.current > 80) {
         cursorAt.current = performance.now();
@@ -413,12 +452,13 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     void mouse(kind, p.x, p.y, Math.max(1, lastPress.current.clicks));
   };
 
-  const wheel = useRef<{ x: number; y: number; dy: number; target: string } | null>(null);
+  const wheel = useRef<{ x: number; y: number; dx: number; dy: number; target: string } | null>(null);
   const scrolling = useRef(false);
   const scrolled = useRef(0);
-  const scroll = async (x: number, y: number, dy: number) => {
+  const scroll = async (x: number, y: number, dx: number, dy: number) => {
     if (!shot) return;
-    wheel.current = { x, y, target: shot.target, dy: dy + (wheel.current?.target === shot.target ? wheel.current.dy : 0) };
+    const waiting = wheel.current?.target === shot.target ? wheel.current : null;
+    wheel.current = { x, y, target: shot.target, dx: dx + (waiting?.dx ?? 0), dy: dy + (waiting?.dy ?? 0) };
     if (scrolling.current) return;
     scrolling.current = true;
     while (wheel.current) {
@@ -533,18 +573,18 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
         </div>
         <PanelClose onClose={onClose} label="Close browser pane" hint="Close the browser. If a chat is still running, it closes when the chat is done." />
       </div>
-      <div className="relative flex shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2 py-1.5">
+      <div className="relative flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--bd-soft)] px-2 py-1.5">
         {loadingHere && <div role="progressbar" aria-label="Loading page" className="absolute inset-x-0 -bottom-px z-10 h-0.5 bg-[var(--txt-dim)] motion-safe:animate-pulse" />}
-        <button className={nav} disabled={state !== "live" || !!loadingHere} onClick={() => void act("pane_navigate", { action: "back" })} title="Back" aria-label="Back">
+        <button className={nav} disabled={state !== "live" || !!loadingHere || !!question} onClick={() => void act("pane_navigate", { action: "back" })} title="Back" aria-label="Back">
           <IconArrow back />
         </button>
-        <button className={nav} disabled={state !== "live" || !!loadingHere} onClick={() => void act("pane_navigate", { action: "forward" })} title="Forward" aria-label="Forward">
+        <button className={nav} disabled={state !== "live" || !!loadingHere || !!question} onClick={() => void act("pane_navigate", { action: "forward" })} title="Forward" aria-label="Forward">
           <IconArrow />
         </button>
         <button className={nav} disabled={state !== "live"} onClick={() => loadingHere ? stopLoading() : void act("pane_navigate", { action: "reload" })} title={loadingHere ? "Stop loading" : "Reload"} aria-label={loadingHere ? "Stop loading" : "Reload"}>
           {loadingHere ? <IconX /> : <IconReload />}
         </button>
-        <button className={`${nav} aria-pressed:bg-[var(--panel-2)] aria-pressed:text-[var(--txt)]`} disabled={state !== "live" || !!loadingHere || !shot || shot.url === "about:blank"} aria-pressed={picking}
+        <button className={`${nav} aria-pressed:bg-[var(--panel-2)] aria-pressed:text-[var(--txt)]`} disabled={state !== "live" || !!loadingHere || !!question || !shot || shot.url === "about:blank"} aria-pressed={picking}
           onClick={() => { setActError(null); picker.set(!picking); }} title="Point at a part of the page and add it to your message" aria-label="Point at an element">
           <IconPick />
         </button>
@@ -555,7 +595,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
           }} title="Show the page at phone size" aria-label="Phone size">
           <IconPhone />
         </button>
-        <div className="relative ml-1 min-w-0 flex-1">
+        <div className="relative ml-1 min-w-0 flex-[1_1_10rem]">
           <input
             ref={addressRef}
             value={address}
@@ -583,10 +623,10 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
               } else if (e.key === "Enter" && address.trim() && state === "off") {
                 first.current = address.trim();
                 e.currentTarget.blur();
-                void start();
+                void start(true);
               } else if (e.key === "Enter" && address.trim()) {
                 void openAddress(address);
-                viewRef.current?.querySelector<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
+                focusPage();
               }
             }}
             aria-label="Browser address"
@@ -605,7 +645,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
         </div>
         {finding > 0 && target && <PageFind key={target} target={target} asked={finding} onFound={() => afterInput.current?.()} onClose={() => {
           setFinding(0);
-          viewRef.current?.querySelector<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
+          focusPage();
         }} />}
       </div>
       <div ref={viewRef} className="relative min-h-0 flex-1 overflow-auto bg-[var(--panel)]">
@@ -620,7 +660,9 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
             onWheel={(e) => {
               const p = point(e);
               picker.clear();
-              if (p) void scroll(p.x, p.y, e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? shot.height : 1));
+              if (choices) focusPage();
+              const step = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? shot.height : 1;
+              if (p) void scroll(p.x, p.y, e.deltaX * step, e.deltaY * step);
             }}
             style={phone ? { width: phoneWidth } : undefined}
             className={`relative outline-none ${phone ? "mx-auto" : ""} ${focused ? "ring-1 ring-inset ring-[var(--txt-faint)]" : ""}`}
@@ -649,8 +691,20 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
               onPointerLeave={() => { if (picking) picker.clear(); }}
               className={`block w-full cursor-default select-none ${picking ? "!cursor-crosshair" : ""}`}
             />
+            {choices && (
+              <PageChoices list={choices} page={size.current ?? [shot.width, shot.height]}
+                onPick={value => void act("pane_choose", { index: Number(value), label: choices.options.find(option => option.value === value)?.label })}
+                onClose={() => {
+                  setChoices(null);
+                  if (viewRef.current?.contains(document.activeElement)) focusPage();
+                }} />
+            )}
             {picking && picker.found && <Frame box={picker.found} page={size.current ?? [shot.width, shot.height]} />}
           </div>
+        )}
+        {state === "live" && question && (
+          <PageDialog key={JSON.stringify(question)} question={question} from={originOf(question.url).replace(/^https?:\/\/(www\.)?/, "")}
+            focus={document.activeElement === document.body || !!viewRef.current?.contains(document.activeElement)} onAnswer={answer} />
         )}
         {state === "live" && actError?.address && (
           <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[var(--bg)] p-8 text-center">
@@ -675,7 +729,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
             <p className="max-w-xs text-sm text-[var(--txt-faint)]">Start browsing here, or ask Alter to open a site in chat.</p>
             <button
               disabled={starting}
-              onClick={() => void start()}
+              onClick={() => void start(true)}
               className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40"
             >
               {starting ? "Starting…" : "Start browser"}
@@ -697,7 +751,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
             <p className="max-w-xs break-words text-[0.8125rem] text-[var(--txt-faint)]">{actError?.message ?? error}</p>
             <button
               disabled={starting}
-              onClick={() => void start()}
+              onClick={() => void start(true)}
               className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40"
             >
               {starting ? "Starting…" : "Try again"}

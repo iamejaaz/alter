@@ -152,7 +152,7 @@ export const TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "browser_click",
-      description: "Click a link or button in the open browser by its visible text, then return the resulting page text.",
+      description: "Click a link or button in the open browser by its visible text, then return the resulting page text. When several contain the text and none has exactly this text, nothing is clicked and they are listed.",
       parameters: {
         type: "object",
         properties: { text: { type: "string", description: "Visible text of the link or button" } },
@@ -164,12 +164,12 @@ export const TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "browser_type",
-      description: "Type text into an input in the open browser, identified by a CSS selector (e.g. input[name=q]).",
+      description: "Type text into an input in the open browser, identified by a CSS selector (e.g. input[name=q]). The text replaces what the input holds.",
       parameters: {
         type: "object",
         properties: {
           selector: { type: "string", description: "CSS selector for the input" },
-          text: { type: "string", description: "Text to type" },
+          text: { type: "string", description: "Text to type. Empty text clears the input" },
         },
         required: ["selector", "text"],
       },

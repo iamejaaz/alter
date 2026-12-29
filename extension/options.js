@@ -92,6 +92,7 @@ $("update").addEventListener("click", async () => {
 chrome.storage.onChanged.addListener((changed) => {
   if (changed.tabOrigins) void drawTabSites();
   if (changed.panels) void showSettings();
+  if (changed.token) void link("pair-state");
 });
 
 const first = location.hash === "#welcome";

@@ -84,7 +84,7 @@ button.text { padding: 0; border: 0; background: none; color: var(--txt); text-d
 #page .name { display: flex; gap: 6px; min-width: 0; white-space: nowrap; }
 #page .name > * { overflow: hidden; text-overflow: ellipsis; }
 #page strong { flex: 0 1 auto; font-weight: 500; color: var(--txt); }
-#page .name span { flex: 0 0 auto; max-width: 60%; }
+#page .name span { flex: 0 0 auto; max-width: min(60vw, 340px); }
 #page .gap, .tools .gap { flex: 1; }
 #page button.icon { width: 22px; height: 22px; }
 #page button.icon svg { width: 13px; height: 13px; }

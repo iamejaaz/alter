@@ -551,15 +551,62 @@ function connectionFailure(raw: string, finding: boolean, baseUrl: string) {
   return `The server rejected the request${status ? ` (HTTP ${status})` : ""}. Check the connection details.`;
 }
 
+function MemoryText({ text, save }: { text: string; save: (typed: string) => boolean }) {
+  const typed = useRef<string | null>(null);
+  const latest = useRef(save);
+  latest.current = save;
+  useEffect(() => () => { if (typed.current !== null) latest.current(typed.current); }, []);
+  const fit = (el: HTMLTextAreaElement) => {
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + 2}px`;
+  };
+  return (
+    <textarea
+      aria-label="Edit memory"
+      defaultValue={text}
+      rows={1}
+      ref={(el) => {
+        if (el) el.style.height = `${el.scrollHeight + 2}px`;
+      }}
+      onInput={(e) => {
+        typed.current = e.currentTarget.value;
+        fit(e.currentTarget);
+      }}
+      onBlur={(e) => {
+        typed.current = null;
+        if (save(e.target.value)) return;
+        e.target.value = text;
+        fit(e.target);
+      }}
+      onKeyDown={(e) => {
+        if (composing(e.nativeEvent)) return;
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          e.currentTarget.value = text;
+          e.currentTarget.blur();
+        }
+      }}
+      className="-ml-2 block w-[calc(100%+0.5rem)] resize-none overflow-hidden rounded-lg border border-transparent bg-transparent px-2 py-[3px] text-sm leading-[1.5] text-[var(--txt)] hover:border-[var(--bd)] focus:border-[var(--txt-faint)] focus:bg-[var(--input)] focus:outline-none"
+    />
+  );
+}
+
 export default function SettingsPanel({ connectorProblems, apps, onPluginsChange, plugins, unreadable, applyClosed, openApply, onOpenFolder,
   connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, worktrees, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitial, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId, onNewChat }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const pluginPages = (plugins ?? []).filter((p) => p.page);
   const pagePlugin = pluginPages.find((p) => tab === `plugin:${p.name}`);
   const [draft, setDraft] = useState<Settings>(settings);
+  const seen = useRef(settings);
   useEffect(() => {
-    setDraft((d) => (d.connectors === settings.connectors ? d : { ...d, connectors: settings.connectors }));
-  }, [settings.connectors]);
+    const before = seen.current;
+    seen.current = settings;
+    const changed = (Object.keys({ ...before, ...settings }) as (keyof Settings)[]).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(settings[k]));
+    if (changed.length) setDraft((d) => ({ ...d, ...Object.fromEntries(changed.map((k) => [k, settings[k]])) }));
+  }, [settings]);
   const [newMemory, setNewMemory] = useState("");
   const [autostart, setAutostart] = useState<boolean | null>(null);
   const [languages, setLanguages] = useState<[string, string][]>([]);
@@ -1019,7 +1066,8 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
       mounted.current = true;
       return;
     }
-    onSave({ ...draft, connections: syncedConnections() });
+    seen.current = { ...draft, connections: syncedConnections() };
+    onSave(seen.current);
   }, [draft]);
 
   const title = nav.flatMap((g) => g.items).find((i) => i.id === tab)?.label ?? "Settings";
@@ -1619,42 +1667,14 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
                 {memories.map((m) => (
                   <div key={m.id} className="flex items-start gap-2 border-b border-[var(--bd-soft)] py-1 last:border-b-0">
                     <div className="min-w-0 flex-1">
-                    <textarea
-                      aria-label="Edit memory"
-                      defaultValue={m.text}
-                      rows={1}
-                      ref={(el) => {
-                        if (el) el.style.height = `${el.scrollHeight + 2}px`;
-                      }}
-                      onInput={(e) => {
-                        const el = e.currentTarget;
-                        el.style.height = "auto";
-                        el.style.height = `${el.scrollHeight + 2}px`;
-                      }}
-                      onBlur={(e) => {
-                        const t = e.target.value.trim();
-                        const taken = memories.some((x) => x.id !== m.id && sameMemory(x.text, t));
-                        setMemoryNote(t && !taken ? null : { id: m.id, text: taken ? "Already remembered, so your edit was not saved." : "A memory can't be empty. Use Forget to remove it." });
-                        if (t && t !== m.text && !taken) onEditMemory(m.id, t);
-                        else {
-                          e.target.value = m.text;
-                          e.target.style.height = "auto";
-                          e.target.style.height = `${e.target.scrollHeight + 2}px`;
-                        }
-                      }}
-                      onKeyDown={(e) => {
-                        if (composing(e.nativeEvent)) return;
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          (e.target as HTMLTextAreaElement).blur();
-                        } else if (e.key === "Escape") {
-                          e.preventDefault();
-                          e.currentTarget.value = m.text;
-                          e.currentTarget.blur();
-                        }
-                      }}
-                      className="-ml-2 block w-[calc(100%+0.5rem)] resize-none overflow-hidden rounded-lg border border-transparent bg-transparent px-2 py-[3px] text-sm leading-[1.5] text-[var(--txt)] hover:border-[var(--bd)] focus:border-[var(--txt-faint)] focus:bg-[var(--input)] focus:outline-none"
-                    />
+                    <MemoryText text={m.text} save={(value) => {
+                      const t = value.trim();
+                      const taken = memories.some((x) => x.id !== m.id && sameMemory(x.text, t));
+                      setMemoryNote(t && !taken ? null : { id: m.id, text: taken ? "Already remembered, so your edit was not saved." : "A memory can't be empty. Use Forget to remove it." });
+                      if (!t || t === m.text || taken) return false;
+                      onEditMemory(m.id, t);
+                      return true;
+                    }} />
                     {memoryNote?.id === m.id && <p role="status" className="mt-1 text-xs text-[var(--danger)]">{memoryNote.text}</p>}
                     </div>
                     <button

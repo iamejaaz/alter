@@ -23,6 +23,19 @@ let chatMcp: Record<string, unknown> = {};
 export function setChatMcp(m: Record<string, unknown>) {
   chatMcp = m;
 }
+export type SkillFile = { name: string; description: string; file: string };
+let ownSkills: SkillFile[] = [];
+export function setOwnSkills(list: SkillFile[]) {
+  ownSkills = list;
+}
+function skillLines(skills: { name: string; description: string }[]) {
+  let room = 8000;
+  while (room > 0 && skills.reduce((n, s) => n + s.name.length + 6 + Math.min(s.description.length, room), 0) > 8000) room -= 50;
+  return skills.map((s) => `- ${s.name}: ${s.description.length > room ? s.description.slice(0, room) + "…" : s.description}`).join("\n");
+}
+const ownSkillsNote = () => ownSkills.length
+  ? `\n\nThe user also has these skills in Alter. When a request matches one, read all of its file first, then follow it:\n${skillLines(ownSkills.map((s) => ({ name: `${s.name} (${s.file})`, description: s.description })))}`
+  : "";
 const BROWSER_NOTE =
   " You have Alter's built in browser through the tools whose names start with browser_: a real window, shared with the user and kept signed in between chats. When the user says open this, check it in the browser, gives a web address to open or asks you to test a page, use it at once, without a question and without a word about any extension. Never open a page with a shell command such as open. When a page there asks for a login, stop and ask the user to sign in in that window, then continue. Never type passwords, codes or payment details yourself.";
 const NOT_CONNECTED_NOTE =
@@ -38,9 +51,9 @@ export function mediaDir(): string | null {
 }
 const chatIdentity = (alone: boolean) => {
   const own = alone ? ALONE_NOTE : !chatMcp.tabs ? "" : chatMcp.browser ? OWN_BROWSER_NOTE : NOT_CONNECTED_NOTE;
-  if (!chatMcp.browser) return ALTER_IDENTITY + own;
+  if (!chatMcp.browser) return ALTER_IDENTITY + own + ownSkillsNote();
   const media = mediaDir();
-  return ALTER_IDENTITY + BROWSER_NOTE + own + (media ? ` Save screenshots, images, videos and downloads with absolute paths inside ${media}, and mention each saved file's full path in your reply so Alter can show it.` : "");
+  return ALTER_IDENTITY + BROWSER_NOTE + own + (media ? ` Save screenshots, images, videos and downloads with absolute paths inside ${media}, and mention each saved file's full path in your reply so Alter can show it.` : "") + ownSkillsNote();
 };
 async function localContext(convId: string, mode: string | null, room: string | undefined, role: "codex" | "claude", alone = false) {
   if (mode === "chat" || mode === "reply") return { identity: ALTER_IDENTITY + " Answer from this conversation only. Do not use tools or inspect the workspace.", mcp: null };
@@ -96,12 +109,8 @@ export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", s
     prompt += `\n\nWhat you remember about the user from past conversations:\n${facts}`;
   }
   const all = [...skills.map((s) => ({ name: s.name, description: s.description })), ...installed.filter((x) => !skills.some((s) => slugify(s.name) === slugify(x.name)))];
-  if (tools && all.length > 0) {
-    let room = 8000;
-    while (room > 0 && all.reduce((n, s) => n + s.name.length + 6 + Math.min(s.description.length, room), 0) > 8000) room -= 50;
-    const list = all.map((s) => `- ${s.name}: ${s.description.length > room ? s.description.slice(0, room) + "…" : s.description}`).join("\n");
-    prompt += `\n\nThe user has these skills. When a request matches one, call use_skill with its exact name to load its full instructions, then follow them:\n${list}`;
-  }
+  if (tools && all.length > 0)
+    prompt += `\n\nThe user has these skills. When a request matches one, call use_skill with its exact name to load its full instructions, then follow them:\n${skillLines(all)}`;
   if (tools)
     prompt +=
       "\n\nUse run_command for git, gh, scripts and builds. Respect any approval decision. When only the user can supply a decision or fact, call ask_user with a short question and wait for the answer." +

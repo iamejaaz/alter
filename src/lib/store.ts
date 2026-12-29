@@ -38,7 +38,7 @@ export interface Message {
   reasoning?: string;
   createdAt?: number;
   localReply?: "codex" | "claude";
-  sessionPoint?: { session: string; at: string; folder: string | null; profile: Profile };
+  sessionPoint?: { session: string; at: string; folder: string | null; profile: Profile; project?: string };
   localUsage?: { session: string; model: string; used: number; capacity: number };
   role: "user" | "assistant" | "system" | "tool";
   content: string;
@@ -301,13 +301,17 @@ export interface AppSignin extends Login {
   before?: boolean;
 }
 
+export function textHash(text: string) {
+  let hash = 0;
+  for (const c of text) hash = (Math.imul(hash, 31) + c.codePointAt(0)!) >>> 0;
+  return hash.toString(36);
+}
+
 export function connectorKey(name: string): string {
   const text = name.toLowerCase().trim();
   const key = text.replace(/[^a-z0-9_-]+/g, "-").replace(/^-|-$/g, "") || "connector";
   if (!/[^\x00-\x7f]/.test(text)) return key;
-  let hash = 0;
-  for (const c of text) hash = (Math.imul(hash, 31) + c.codePointAt(0)!) >>> 0;
-  return `${key}-${hash.toString(36)}`;
+  return `${key}-${textHash(text)}`;
 }
 
 export const connectorLine = {
@@ -331,7 +335,7 @@ export function connectorServers(list: Connector[] | undefined): Record<string, 
       continue;
     }
     if (!c.command?.trim()) continue;
-    const args = (c.args ?? "").match(/"[^"]*"|'[^']*'|\S+/g)?.map((a) => a.replace(/^["']|["']$/g, "")) ?? [];
+    const args = (c.args ?? "").match(/(?:"[^"]*"|'[^']*'|\S)+/g)?.map((a) => a.replace(/^([^"'=]*=)?(["'])(.*)\2$/, "$1$3")) ?? [];
     const env: Record<string, string> = {};
     for (const line of (c.env ?? "").split("\n")) {
       const m = line.match(connectorLine.env);

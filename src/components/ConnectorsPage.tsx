@@ -189,6 +189,8 @@ function AppList({ apps, connectors, connections, problems, onChange, onEdit, on
   );
 }
 
+const showTop = (form: HTMLElement | null) => form?.scrollIntoView();
+
 export default function ConnectorsPage({ active, connectors, onChange, persist, moveKeys, problems, projects, browserOn, onBrowser, apps, connections, onConnections }: Props) {
   const [kept] = useState(() => heldForm<{ editing: ConnectorForm; start: ConnectorForm }>("connector"));
   const [editing, setEditing] = useState<ConnectorForm | null>(kept?.editing ?? null);
@@ -277,7 +279,7 @@ export default function ConnectorsPage({ active, connectors, onChange, persist, 
     );
     const valuesNote = badValues && <span role="status" className="block text-[var(--danger)]">{badValues}</span>;
     return (
-      <div>
+      <div ref={showTop}>
         <div className="mb-1 flex items-center gap-2">
           <SettingsBack label="Back to connectors" onBack={() => void leave()} />
           <SettingsHeading>{saved ? "Edit connector" : "New connector"}</SettingsHeading>

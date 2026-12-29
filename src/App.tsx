@@ -16,7 +16,7 @@ import RunningSend from "./components/RunningSend";
 import CompactHint from "./components/CompactHint";
 import FolderGone from "./components/FolderGone";
 import { matchCommands } from "./lib/slashMatch";
-import { baseName, chatContext, projectLabel, sidebarProject } from "./lib/chatProject";
+import { baseName, chatContext, emptyProject, projectLabel, sidebarProject } from "./lib/chatProject";
 import { codexOptions, findHandoff, handoffModels, handoffQuery, modelOptions, searchHandoff, type HandoffModel } from "./lib/handoffModel";
 import { agentEnvs } from "./lib/agentEnv";
 import { setChatProject, setConnectorLimits } from "./lib/connectorScope";
@@ -340,6 +340,8 @@ import {
   transcriptOf,
   withoutTaskState,
   keepFacts,
+  setOwnSkills,
+  type SkillFile,
   splitFacts,
   withQuote,
   clipOldest,
@@ -430,6 +432,7 @@ import {
   isLoopbackEndpoint,
   newId,
   sameMemory,
+  textHash,
   scheduleLabel,
   connectorKey,
   connectorServers,
@@ -613,7 +616,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (view === "settings" || !freshProjects.current.size) return;
     const fresh = freshProjects.current;
     freshProjects.current = new Set();
-    setProjects((prev) => prev.filter((p) => !fresh.has(p.id) || p.name !== "New project" || p.folder || p.instructions ||
+    setProjects((prev) => prev.filter((p) => !fresh.has(p.id) || !emptyProject(p) ||
       conversations.some((c) => c.projectId === p.id)));
   }, [view]);
   const newProject = (fileChatId?: string) => {
@@ -1242,6 +1245,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [draftSpeed, setDraftSpeed] = useState<string>();
   const draftChoice = useRef<DraftChoice>(null!);
   draftChoice.current = { connection: settings.activeConnectionId, model: settings.model, effort: settings.effort, speed: draftSpeed };
+  const putSettings = (edit: (s: Settings) => Settings) => {
+    const next = edit(settingsRef.current);
+    settingsRef.current = next;
+    storage.saveSettings(next);
+    setSettings(next);
+  };
   const savedChoice = useRef<DraftChoice>();
   const openedDraft = useRef(false);
   useEffect(() => {
@@ -1255,18 +1264,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (activeId && !conv?.connectionId) return;
     const conn = (settings.connections ?? []).find((c) => c.id === (conv ? conv.connectionId : choice?.connection ?? settings.defaultConnectionId));
     if (!conn) return;
-    setSettings((s) => {
-      const next = {
-        ...s,
-        activeConnectionId: conn.id,
-        baseUrl: conn.baseUrl,
-        apiKey: conn.apiKey,
-        model: conv ? conv.model ?? conn.model : choice?.model ?? conn.model,
-        effort: conv ? conv.effort : choice ? choice.effort : usualEffort(conn.baseUrl),
-      };
-      storage.saveSettings(next);
-      return next;
-    });
+    putSettings((s) => ({
+      ...s,
+      activeConnectionId: conn.id,
+      baseUrl: conn.baseUrl,
+      apiKey: conn.apiKey,
+      model: conv ? conv.model ?? conn.model : choice?.model ?? conn.model,
+      effort: conv ? conv.effort : choice ? choice.effort : usualEffort(conn.baseUrl),
+    }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey]);
   useEffect(() => {
@@ -1454,11 +1459,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     storage.saveProjects(projects);
   };
   const connectorsKey = JSON.stringify(settings.connectors ?? []);
-  const apps = useApps(settings.connectors ?? [], (edit) => setSettings((s) => {
-    const next = { ...s, connectors: edit(s.connectors ?? []) };
-    storage.saveSettings(next);
-    return next;
-  }));
+  const apps = useApps(settings.connectors ?? [], (edit) => putSettings((s) => ({ ...s, connectors: edit(s.connectors ?? []) })));
   const [connectorProblems, setConnectorProblems] = useState<Record<string, string>>({});
   const connectorProblemsRef = useRef(connectorProblems);
   connectorProblemsRef.current = connectorProblems;
@@ -1518,7 +1519,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     storage.saveProjects(projects);
   }, [projects]);
   useEffect(() => {
-    void invoke("bridge_set_skills", { skills: skills.filter(s => !s.off) }).catch(() => {});
+    void invoke<SkillFile[]>("bridge_set_skills", { skills: skills.filter(s => !s.off) }).then((list) => setOwnSkills(list ?? [])).catch(() => {});
   }, [skills]);
   useEffect(() => {
     void invoke("set_agent_env", { setups: agentEnvs(settings.connections) }).catch(() => {});
@@ -2512,11 +2513,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }
         setActiveId(convId);
       } else if (opts.text === undefined) setInfo(`Started “${conv.title}” in the background.`);
-      if (useDraft && opts?.background && !activeId) setSettings(s => {
-        const next = { ...s, effort: usualEffort(s.baseUrl) };
-        storage.saveSettings(next);
-        return next;
-      });
+      if (useDraft && opts?.background && !activeId) putSettings(s => ({ ...s, effort: usualEffort(s.baseUrl) }));
     }
     setChatProject(convId, sidebarProject(context, projects)?.id);
     let workDir = context.folder ?? null;
@@ -2910,6 +2907,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           else if (goal?.status === "blocked") setConvInfo(convId!, "Codex reports that the goal is blocked. Read its last answer, then send /goal resume.");
           else if (note) setConvInfo(convId!, note);
         };
+        const toldBefore = prior ? priorMessages.filter(m => m.sessionPoint?.session === prior).pop()?.sessionPoint?.project : undefined;
+        const current = projectInstructions && textHash(projectInstructions);
+        const tellsProject = !goalAsk && !userMsg.woke && !opts?.reattach && !apiText.startsWith("/");
         const promptFor = (session: string | null) => {
           const blocks: string[] = [];
           const earlier = localTurnContext(historyForAgent, onCodex ? "codex" : "claude",
@@ -2918,14 +2918,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (!session) {
             if (memories.length > 0) blocks.push(memories.map((m) => `- ${m.text}`).join("\n"));
             if (projectInstructions) blocks.push(`Project "${proj!.name}":\n${projectInstructions}`);
-          }
+          } else if (tellsProject && current && toldBefore !== current)
+            blocks.push(`Project "${proj!.name}". These replace the earlier project instructions:\n${projectInstructions}`);
+          else if (tellsProject && toldBefore && !current) blocks.push("The earlier project instructions no longer apply.");
           const text = blocks.length ? `${fenced("context", blocks.join("\n\n"))}\n\n${apiText}` : apiText;
           return text.trim() ? text : images.length ? "(see attached image)" : text;
         };
         const ccPrompt = promptFor(prior);
         const rewind = point ? { at: point.at, prompt: promptFor(null) } : null;
+        const project = !prior || tellsProject ? current : toldBefore;
         const pointAt = (session: string | null | undefined, at: string | undefined) =>
-          session && at ? { session, at, folder: workDir, profile: alterProfile } : undefined;
+          session && at ? { session, at, folder: workDir, profile: alterProfile, ...(project && { project }) } : undefined;
         const ccImages = images
           .map((a) => {
             const m = a.dataUrl!.match(/^data:([^;]+);base64,(.*)$/);
@@ -3499,7 +3502,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             }
             const askFirst = panel || (liveMode() !== "auto" && ["write_file", "edit_file"].includes(tc.function.name) && !await staysInside(args, chatFolder()));
             const work = started.get(tc) ?? executeTool(tc.function.name, args, liveMode(), approveHere, undefined, askFirst);
-            output = await (["web_search", "fetch_url", "browser_open", "search_files", "list_tree"].includes(tc.function.name) ? Promise.race([work, stopped]) : work);
+            output = await (["web_search", "fetch_url", "browser_open", "browser_read", "browser_click", "browser_type", "search_files", "list_tree"].includes(tc.function.name) ? Promise.race([work, stopped]) : work);
           }
           if (refused) output = "No one is here to approve this. Do not retry it. Continue with the rest and report it.";
           refused = false;
@@ -7063,7 +7066,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       {showUsage && (
         <UsageDialog providers={usageProviders} apiUsage={apiUsage} onClose={() => setShowUsage(null)} />
       )}
-      {showImport && <ImportChats settings={settings} chats={conversations} onClose={() => setShowImport(false)} onImport={(chats) => {
+      {showImport && <ImportChats settings={settings} chats={conversations} onClose={() => { setShowImport(false); if (view === "chat") focusComposer(); }} onImport={(chats) => {
         setConversations(prev => [...chats, ...prev]);
         openChat(chats[0].id);
       }} />}

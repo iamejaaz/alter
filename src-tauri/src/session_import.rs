@@ -121,14 +121,16 @@ fn files(paths: Vec<PathBuf>, agent: Agent) -> Vec<(PathBuf, String, i64)> {
     found
 }
 
-fn records(reader: impl Read, mut each: impl FnMut(Value) -> bool) -> std::io::Result<()> {
+fn records(reader: impl Read, limit: u64, mut each: impl FnMut(Value) -> bool) -> std::io::Result<()> {
     let mut reader = BufReader::new(reader);
     let mut line = Vec::new();
+    let mut read = 0;
     loop {
         line.clear();
-        if reader.by_ref().take(LINE).read_until(b'\n', &mut line)? == 0 {
+        if read >= limit || reader.by_ref().take(LINE).read_until(b'\n', &mut line)? == 0 {
             return Ok(());
         }
+        read += line.len() as u64;
         if line.len() as u64 == LINE && line.last() != Some(&b'\n') {
             loop {
                 let (used, end) = {
@@ -270,7 +272,7 @@ fn short(text: &str) -> String {
 fn describe(agent: Agent, path: &Path, id: &str, at: i64, names: &HashMap<String, String>) -> Option<Session> {
     let mut file = std::fs::File::open(path).ok()?;
     let (mut folder, mut title, mut skip, mut name) = (String::new(), String::new(), false, String::new());
-    records(file.by_ref().take(HEAD), |record| {
+    records(&mut file, HEAD, |record| {
         let info = if agent == Agent::Codex { &record["payload"] } else { &record };
         if folder.is_empty() {
             folder = info["cwd"].as_str().unwrap_or_default().to_string();
@@ -299,7 +301,7 @@ fn describe(agent: Agent, path: &Path, id: &str, at: i64, names: &HashMap<String
             let start = file.metadata().ok()?.len().saturating_sub(END);
             let mut custom = String::new();
             if file.seek(SeekFrom::Start(start)).is_ok() {
-                let _ = records(file, |record| {
+                let _ = records(file, u64::MAX, |record| {
                     if let Some(text) = record["aiTitle"].as_str() {
                         name = text.trim().to_string();
                     }
@@ -322,7 +324,7 @@ fn describe(agent: Agent, path: &Path, id: &str, at: i64, names: &HashMap<String
 fn list(homes: &Homes) -> Sessions {
     let mut names = HashMap::new();
     if let Ok(file) = std::fs::File::open(homes.codex.join("session_index.jsonl")) {
-        let _ = records(file, |record| {
+        let _ = records(file, u64::MAX, |record| {
             if let (Some(id), Some(name)) = (record["id"].as_str(), record["thread_name"].as_str().filter(|n| !n.trim().is_empty())) {
                 names.insert(id.to_string(), name.to_string());
             }
@@ -353,7 +355,7 @@ fn messages_after(path: &Path, agent: Agent, start: u64) -> std::io::Result<Vec<
     let mut parents: HashMap<String, Option<String>> = HashMap::new();
     let mut said: Vec<Said> = Vec::new();
     let mut events = false;
-    records(file, |record| {
+    records(file, u64::MAX, |record| {
         let uuid = record["uuid"].as_str().map(str::to_string);
         if let Some(uuid) = &uuid {
             let parent = record["parentUuid"].as_str().or_else(|| record["logicalParentUuid"].as_str());
@@ -529,5 +531,11 @@ mod tests {
         let read = read(&homes, Agent::Claude, &uuid(1)).unwrap();
         assert_eq!(read.len(), MESSAGES);
         assert_eq!(read.last().unwrap().content, format!("Line {}", MESSAGES + 9));
+
+        let picture = json!([{ "type": "image", "source": { "data": "A".repeat(HEAD as usize) } }, { "type": "text", "text": "Fix this screen" }]);
+        write(homes.claude.join("-x").join(format!("{}.jsonl", uuid(2))), &[json!({ "type": "user", "cwd": "/x", "message": { "content": picture } })]);
+        let mut titles: Vec<String> = list(&homes).sessions.into_iter().map(|s| s.title).collect();
+        titles.sort();
+        assert_eq!(titles, ["Fix this screen", "Line 0"]);
     }
 }

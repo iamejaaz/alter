@@ -4315,7 +4315,7 @@ async fn run_claude<R: tauri::Runtime>(
     let api_key = api_key.map(|k| k.trim().to_string()).unwrap_or_default();
     let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
     agent_env::ready(false, alter_profile, !api_key.is_empty()).await?;
-    let setup_key = skills_off::key() + &plugin_page::key() + &agent_env::key(false, alter_profile, !api_key.is_empty()) + &limits.as_ref().map(|limits| limits.key()).unwrap_or_default();
+    let setup_key = skills_off::key() + &plugin_page::key() + &agent_env::key(false, alter_profile, !api_key.is_empty()) + identity.as_deref().unwrap_or_default() + &limits.as_ref().map(|limits| limits.key()).unwrap_or_default();
     let (mut prompt, mut session_id, mut back_to) = (prompt, session_id, None);
     if let Some(back) = rewind {
         let mut command = agent_cmd(crate::local_cli::claude_bin());
@@ -4370,6 +4370,9 @@ async fn run_claude<R: tauri::Runtime>(
             cmd.args(reviewer_args(&perm));
         } else {
             cmd.arg("--permission-mode").arg(&perm);
+            if limits.is_none() {
+                cmd.arg("--allowedTools").arg(format!("Read(/{}/**)", bridge::alter_skills_dir().display()));
+            }
         }
         cmd.arg(if chrome { "--chrome" } else { "--no-chrome" });
         let mut untrusted = false;
@@ -5025,14 +5028,24 @@ fn read_frontmatter(path: &std::path::Path) -> (Option<String>, String) {
     let mut name = None;
     let mut desc = String::new();
     if text.starts_with("---") {
-        for line in text.lines().skip(1) {
+        let mut lines = text.lines().skip(1).peekable();
+        while let Some(line) = lines.next() {
             if line.trim() == "---" {
                 break;
             }
             if let Some(v) = line.strip_prefix("name:") {
                 name = Some(v.trim().trim_matches(['"', '\'']).to_string()).filter(|n| !n.is_empty());
             } else if let Some(v) = line.strip_prefix("description:") {
-                desc = v.trim().trim_matches('"').to_string();
+                let mut parts = vec![v.trim()];
+                if matches!(parts[0], ">" | ">-" | ">+" | "|" | "|-" | "|+") {
+                    parts.clear();
+                }
+                while let Some(more) = lines.next_if(|l| l.starts_with([' ', '\t'])) {
+                    parts.push(more.trim());
+                }
+                let whole = parts.join(" ").trim().to_string();
+                let quoted = ['"', '\''].iter().find_map(|q| whole.strip_prefix(*q)?.strip_suffix(*q));
+                desc = quoted.unwrap_or(&whole).to_string();
             }
         }
     }
@@ -5089,10 +5102,10 @@ fn listed_skills_and_commands_load_by_their_listed_name() {
     let skill = base.path().join("skills/folder-name");
     std::fs::create_dir_all(&skill).unwrap();
     std::fs::create_dir_all(base.path().join("commands")).unwrap();
-    std::fs::write(skill.join("SKILL.md"), "---\nname: \"shown-name\"\ndescription: d\n---\nskill body").unwrap();
-    std::fs::write(base.path().join("commands/ship.md"), "command body").unwrap();
-    let names: Vec<String> = claude_skill_files(base.path()).into_iter().map(|(name, _, _)| name).collect();
-    assert_eq!(names, ["shown-name", "ship"]);
+    std::fs::write(skill.join("SKILL.md"), "---\nname: \"shown-name\"\ndescription: >-\n  Reviews a change\n  before it ships\n---\nskill body").unwrap();
+    std::fs::write(base.path().join("commands/ship.md"), "---\ndescription: 'Ship: when ready'\n---\ncommand body").unwrap();
+    let listed: Vec<(String, String)> = claude_skill_files(base.path()).into_iter().map(|(name, description, _)| (name, description)).collect();
+    assert_eq!(listed, [("shown-name".into(), "Reviews a change before it ships".into()), ("ship".into(), "Ship: when ready".into())]);
     assert!(read_skill(base.path(), "shown-name").unwrap().ends_with("skill body"));
     assert!(read_skill(base.path(), "ship").unwrap().ends_with("command body"));
     assert!(read_skill(base.path(), "folder-name").is_err());
@@ -6364,7 +6377,9 @@ pub fn run() {
             plugins::plugin_create,
             browser_pane::pane_stream,
             browser_pane::pane_stream_stop,
+            browser_pane::pane_answer,
             browser_pane::pane_mouse,
+            browser_pane::pane_choose,
             browser_pane::pane_cursor,
             browser_pane::pane_pick,
             browser_pane::pane_selection,
