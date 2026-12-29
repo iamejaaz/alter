@@ -34,9 +34,10 @@ function Code({ rows, label }: { rows: string[]; label: string }) {
 
 function Step({ at, title, picture, actions, help, helpTitle, children }: { at: number; title: string; picture?: ReactNode; actions: ReactNode; help?: ReactNode; helpTitle?: string; children: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (document.querySelector("[aria-modal=true]")) return;
-    heading.current?.focus({ preventScroll: true });
+    (body.current?.querySelector("input") ?? heading.current)?.focus({ preventScroll: true });
     heading.current?.scrollIntoView({ block: "center" });
   }, [at]);
   return (
@@ -45,7 +46,7 @@ function Step({ at, title, picture, actions, help, helpTitle, children }: { at: 
       <h2 ref={heading} tabIndex={-1} className="mt-1 text-base font-semibold text-[var(--txt)] outline-none">{title}</h2>
       <div className="mt-3 flex flex-wrap items-start gap-5">
         {picture}
-        <div className="min-w-0 flex-[1_1_9rem]">{children}</div>
+        <div ref={body} className="min-w-0 flex-[1_1_9rem]">{children}</div>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2">{actions}</div>
       {help && (
@@ -194,7 +195,7 @@ export default function RemotePage({ askFirst, onAskFirst, autostart, onAutostar
             >
               <p>{strong(pairing.name)} shows a number now. Type it here. This makes sure it is your phone.</p>
               <form id="phone-number" className="mt-3" onSubmit={e => { e.preventDefault(); if (number.length === 6) void run("remote_confirm", { number }); }}>
-                <input aria-label="The 6 digits on your phone" autoFocus inputMode="numeric" autoComplete="off" placeholder="000000" value={number}
+                <input aria-label="The 6 digits on your phone" inputMode="numeric" autoComplete="off" placeholder="000000" value={number}
                   onChange={e => setNumber(e.target.value.replace(/\D/g, "").slice(0, 6))}
                   className={`${field} w-44 text-center font-mono !text-2xl tracking-[0.3em]`} />
               </form>

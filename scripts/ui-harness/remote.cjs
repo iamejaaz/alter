@@ -67,6 +67,7 @@ const assert = require("node:assert/strict");
       await shot("3-scan");
       await set({ pairing: { stage: "number", name: "Pixel 8", until: Date.now() + 115000 } });
       const digits = page.getByRole("textbox", { name: "The 6 digits on your phone" });
+      await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "The 6 digits on your phone");
       await digits.fill("12 34a5");
       assert.equal(await digits.inputValue(), "12345");
       assert.ok(await button("Add this phone").isDisabled());
