@@ -46,9 +46,9 @@ A plugin can add up to three buttons to the sites it names. A button opens the p
 
 It works in Brave, Chrome, Edge, Arc, Vivaldi, Opera and Chromium.
 
-1. In Alter, open **Settings → Browser extension**, pick your browser and click **Set up**. Alter copies the extension to `browser-extension/Alter` in the app data folder, shows that folder and opens the browser. On a Mac the extensions page opens too. On Windows and Linux browsers do not let another app open it, so go to `chrome://extensions`.
+1. In Alter, open **Settings → Browser extension**, pick your browser and click **Set up**. Alter shows one step at a time. First click **Open** and the name of your browser. Alter copies the extension to `browser-extension/Alter` in the app data folder and opens the browser. On a Mac the extensions page opens too. On Windows and Linux browsers do not let another app open it, so paste `chrome://extensions` in the address bar. Alter has already copied it.
 2. On the extensions page turn on Developer mode, and leave it on: browsers turn off an extension loaded from a folder when it is off. If an older Alter is listed, remove it first. Two copies would both answer the same chats.
-3. Click **Load unpacked** and pick the folder.
+3. Click **Show the folder** in Alter and drag the folder named Alter onto the extensions page. Or click **Load unpacked** on that page and pick the folder.
 4. A page of the extension opens and shows a code. Alter shows the same code. Click **Allow** in Alter, then **Connect** on that page.
 5. Click the Alter button in the browser toolbar. The panel opens beside the page.
 

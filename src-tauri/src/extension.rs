@@ -58,7 +58,7 @@ pub fn extension_browsers() -> Vec<Found> {
 }
 
 fn folder(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("browser-extension/Alter"))
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("browser-extension").join("Alter"))
 }
 
 fn shipped(app: &AppHandle) -> Result<PathBuf, String> {
@@ -150,15 +150,45 @@ fn open_browser(browser: &Browser) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-pub fn extension_set_up(app: AppHandle, browser: String) -> Result<String, String> {
+pub fn extension_set_up(app: AppHandle, browser: String) -> Result<serde_json::Value, String> {
     let browser = BROWSERS.iter().find(|b| b.id == browser).ok_or("Alter does not know this browser.")?;
     let target = folder(&app)?;
     copy(&shipped(&app)?, &target).map_err(|e| format!("The extension could not be copied: {e}"))?;
-    *pairing() = Pairing::new();
-    let path = target.to_string_lossy().into_owned();
-    crate::agent_browser::media_reveal(path.clone())?;
     open_browser(browser)?;
-    Ok(path)
+    let mut pairing = pairing();
+    let setup = pairing.setup + 1;
+    *pairing = Pairing { setup, chosen: Some(browser.name), ..Pairing::new() };
+    Ok(serde_json::json!({ "folder": target.to_string_lossy(), "setup": setup }))
+}
+
+fn bring_forward(name: &str) {
+    #[cfg(target_os = "macos")]
+    if let Some(program) = BROWSERS.iter().find(|b| b.name == name).and_then(place) {
+        let _ = std::process::Command::new("open").arg("-a").arg(program).spawn().map(crate::reap);
+        std::thread::sleep(Duration::from_millis(700));
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = name;
+}
+
+#[tauri::command(async)]
+pub fn extension_show_folder(app: AppHandle) -> Result<(), String> {
+    if let Some(name) = pairing().chosen {
+        bring_forward(name);
+    }
+    crate::agent_browser::media_reveal(folder(&app)?.to_string_lossy().into_owned())
+}
+
+#[tauri::command(async)]
+pub fn extension_pair_again() {
+    let chosen = {
+        let mut pairing = pairing();
+        pairing.again();
+        pairing.chosen
+    };
+    if let Some(name) = chosen {
+        bring_forward(name);
+    }
 }
 
 const LIFE: Duration = Duration::from_secs(120);
@@ -179,7 +209,10 @@ struct Pairing {
     asked: VecDeque<Instant>,
     refused: Option<Instant>,
     asking: bool,
-    given: bool,
+    given: Option<Instant>,
+    said: String,
+    setup: u32,
+    chosen: Option<&'static str>,
 }
 
 static PAIRING: Mutex<Pairing> = Mutex::new(Pairing::new());
@@ -188,7 +221,7 @@ type Answer = (u16, serde_json::Value);
 
 impl Pairing {
     const fn new() -> Self {
-        Pairing { open: None, asked: VecDeque::new(), refused: None, asking: false, given: false }
+        Pairing { open: None, asked: VecDeque::new(), refused: None, asking: false, given: None, said: String::new(), setup: 0, chosen: None }
     }
 
     fn expire(&mut self, now: Instant) {
@@ -211,12 +244,14 @@ impl Pairing {
         }
         self.asked.push_back(now);
         self.asking = true;
+        self.given = None;
+        self.said = browser.into();
         let number = u32::from_str_radix(&crate::bridge::gen_token()[..8], 16).unwrap_or(0) % 1_000_000;
         let request = Request {
             id: crate::bridge::gen_token(),
             origin: origin.into(),
             code: format!("{:03} {:03}", number / 1000, number % 1000),
-            browser: BROWSERS.iter().find(|b| b.name == browser).map(|b| b.name),
+            browser: BROWSERS.iter().find(|b| b.name == browser).map(|b| if b.name == "Chrome" && self.chosen == Some("Arc") { "Arc" } else { b.name }),
             at: now,
             allowed: None,
         };
@@ -232,7 +267,7 @@ impl Pairing {
         };
         let Some(allowed) = request.allowed else { return (200, serde_json::json!({ "state": "waiting" })) };
         self.open = None;
-        self.given |= allowed;
+        self.given = allowed.then_some(now);
         (200, if allowed { serde_json::json!({ "state": "allowed", "token": token }) } else { serde_json::json!({ "state": "denied" }) })
     }
 
@@ -241,6 +276,26 @@ impl Pairing {
         self.open.as_ref().filter(|r| r.allowed.is_none()).map(|r| {
             serde_json::json!({ "id": r.id, "code": r.code, "browser": r.browser, "seconds": (LIFE - now.duration_since(r.at)).as_secs() })
         })
+    }
+
+    fn stage(&mut self, now: Instant, connected: impl Fn(&str, Instant) -> bool) -> &'static str {
+        self.expire(now);
+        if let Some(given) = self.given {
+            return if connected(&self.said, given) { "connected" } else if now.duration_since(given) < LIFE { "allowed" } else { "expired" };
+        }
+        match &self.open {
+            Some(r) if r.allowed.is_none() => "waiting",
+            Some(r) if r.allowed == Some(true) => "allowed",
+            _ if self.refused.is_some() => "refused",
+            _ if self.asking => "expired",
+            _ => "",
+        }
+    }
+
+    fn again(&mut self) {
+        self.open = None;
+        self.refused = None;
+        self.asked.clear();
     }
 
     fn answer(&mut self, id: &str, allow: bool, now: Instant) -> bool {
@@ -256,9 +311,9 @@ fn pairing() -> std::sync::MutexGuard<'static, Pairing> {
     PAIRING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn progress() -> (bool, bool) {
-    let p = pairing();
-    (p.asking, p.given)
+pub fn progress(connected: impl Fn(&str, Instant) -> bool) -> (u32, &'static str) {
+    let mut p = pairing();
+    (p.setup, p.stage(Instant::now(), connected))
 }
 
 fn from_extension(origin: &str) -> bool {
@@ -290,9 +345,17 @@ pub fn extension_pair_pending() -> Option<serde_json::Value> {
     pairing().pending(Instant::now())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn extension_pair_answer(id: String, allow: bool) -> bool {
-    pairing().answer(&id, allow, Instant::now())
+    let (answered, browser) = {
+        let mut pairing = pairing();
+        let answered = pairing.answer(&id, allow, Instant::now());
+        (answered, pairing.open.as_ref().and_then(|r| r.browser))
+    };
+    if let Some(name) = browser.filter(|_| answered && allow) {
+        bring_forward(name);
+    }
+    answered
 }
 
 #[cfg(test)]
@@ -357,6 +420,34 @@ mod tests {
         assert_eq!(p.status(ONE, &second, "secret", now + LIFE).1, serde_json::json!({ "state": "gone" }));
         let third = id(&p.ask(ONE, "", now + LIFE));
         assert!(!p.answer(&third, true, now + LIFE + LIFE));
+    }
+
+    #[test]
+    fn the_setup_page_can_tell_every_stage() {
+        let (mut p, now) = (fresh(), Instant::now());
+        let (yes, no) = (|_: &str, _: Instant| true, |_: &str, _: Instant| false);
+        assert_eq!(p.stage(now, yes), "");
+        let first = id(&p.ask(ONE, "Brave", now));
+        assert_eq!(p.stage(now, yes), "waiting");
+        p.answer(&first, false, now);
+        assert_eq!(p.stage(now, yes), "refused");
+        p.status(ONE, &first, "secret", now);
+        assert_eq!(p.stage(now, yes), "refused");
+        assert_eq!(p.ask(ONE, "Brave", now).0, 429);
+        p.again();
+        let second = id(&p.ask(ONE, "Brave", now));
+        assert_eq!(p.stage(now + LIFE, no), "expired");
+        assert!(!p.answer(&second, true, now + LIFE));
+        let third = id(&p.ask(ONE, "Brave", now + LIFE));
+        p.answer(&third, true, now + LIFE);
+        assert_eq!(p.stage(now + LIFE, no), "allowed");
+        p.status(ONE, &third, "secret", now + LIFE);
+        assert_eq!(p.stage(now + LIFE, no), "allowed");
+        assert_eq!(p.stage(now + LIFE, |name, at| name == "Brave" && at == now + LIFE), "connected");
+        assert_eq!(p.stage(now + LIFE + LIFE, no), "expired");
+        p.chosen = Some("Arc");
+        p.ask(ONE, "Chrome", now + LIFE + LIFE);
+        assert_eq!(p.pending(now + LIFE + LIFE).unwrap()["browser"], "Arc");
     }
 
     #[test]

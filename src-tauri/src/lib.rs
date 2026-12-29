@@ -6142,6 +6142,8 @@ pub fn run() {
             tab_control::chat_files,
             extension::extension_browsers,
             extension::extension_set_up,
+            extension::extension_show_folder,
+            extension::extension_pair_again,
             extension::extension_pair_pending,
             extension::extension_pair_answer,
             agent_browser::agent_browser_mcp

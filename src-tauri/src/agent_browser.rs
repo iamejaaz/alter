@@ -842,6 +842,6 @@ pub fn media_reveal(path: String) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     std::process::Command::new("xdg-open").arg(std::path::Path::new(&path).parent().unwrap_or(std::path::Path::new("/"))).spawn().map(crate::reap).map_err(|e| e.to_string())?;
     #[cfg(windows)]
-    std::process::Command::new("explorer").arg(format!("/select,{path}")).spawn().map(crate::reap).map_err(|e| e.to_string())?;
+    std::os::windows::process::CommandExt::raw_arg(&mut std::process::Command::new("explorer"), format!("/select,\"{}\"", path.replace('/', "\\"))).spawn().map(crate::reap).map_err(|e| e.to_string())?;
     Ok(())
 }

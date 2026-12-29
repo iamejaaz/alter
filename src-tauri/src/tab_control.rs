@@ -111,7 +111,7 @@ fn built_in() -> bool {
 
 fn not_connected() -> String {
     let start = "The Alter extension is not connected in the user's browser. Do not call these tools again until the user says it is connected, and do not open the page with a shell command. It is Alter's own extension, so do not send the user to the Claude extension or any other one.";
-    let steps = " Give the user this whole answer in their language, with every step, then wait:\n\nThe Alter extension is not connected in your browser. To connect it:\n1. In Alter, open Settings > Browser extension, pick the browser and click Set up.\n2. In that browser, turn on Developer mode, click Load unpacked and pick the folder Alter shows.\n3. If Alter and the browser show the same code, click Allow in Alter, then Connect in the browser.";
+    let steps = " Give the user this whole answer in their language, with every step, then wait:\n\nThe Alter extension is not connected in your browser. To connect it:\n1. In Alter, open Settings > Browser extension, pick the browser and click Set up.\n2. Follow the four steps there. Alter shows one at a time.\n3. If Alter and the browser show the same code, click Allow in Alter, then Connect in the browser.";
     if built_in() {
         format!("{start} If the user did not name their own browser, carry on now in Alter's built in browser (the tools whose names start with browser_) and say so in one line. If they asked for Brave, Chrome, their own browser or a page they are signed in to, do not switch by yourself.{steps}\n\nOr I can do it in Alter's built in browser now. It does not have your sign ins, so you may have to sign in there once.")
     } else {
@@ -173,6 +173,10 @@ fn connected() -> Vec<String> {
     names.sort();
     names.dedup();
     names
+}
+
+fn polled_since(name: &str, since: Instant) -> bool {
+    state().polls.values().any(|p| p.at > since && p.name == name)
 }
 
 fn same_browser(said: &str, name: &str) -> bool {
@@ -698,8 +702,8 @@ pub fn tab_control_mcp() -> Result<serde_json::Value, String> {
 #[tauri::command]
 pub fn tab_control_status() -> serde_json::Value {
     let browsers = connected();
-    let (asked, paired) = crate::extension::progress();
-    serde_json::json!({ "connected": !browsers.is_empty(), "browsers": browsers, "asked": asked, "paired": paired })
+    let (setup, stage) = crate::extension::progress(polled_since);
+    serde_json::json!({ "connected": !browsers.is_empty(), "browsers": browsers, "setup": setup, "stage": stage })
 }
 
 #[cfg(test)]
