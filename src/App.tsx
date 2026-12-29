@@ -2,7 +2,7 @@ import { flushSync } from "react-dom";
 import Companion from "./components/Companion";
 import { reconcileReplay } from "./lib/reconcileReplay";
 import { helpUrl } from "./lib/release";
-import { findTerm, messageSnippet, missingWords } from "./lib/chatSearch";
+import { findTerm, mayShow, messageSnippet, missingWords } from "./lib/chatSearch";
 import { liveLabel } from "./lib/activity";
 import { lostResult, stepsOf, withOutput, withThought, type Step } from "./lib/steps";
 import ToolSteps from "./components/ToolSteps";
@@ -1167,6 +1167,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const showLatest = () => {
     scrollPositions.current.delete(draftKey);
     setHistoryPage({ chat: draftKey, start: latestStart });
+  };
+  const searchHistory = (term: string) => {
+    const at = renderItems.findIndex(item => item.kind === "msg" && mayShow(item.m, term));
+    if (at < 0) return;
+    showHistory(Math.min(historyStart, at), undefined);
+    setHistoryPage(page => page ?? { chat: draftKey, start: historyStart });
   };
   const closeFind = () => {
     findSeed.current = undefined;
@@ -5683,7 +5689,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             : { behavior: "deny", message: "Denied from paired device." })}
           onClose={() => setSharing(undefined)} />}
         {hideSidebar && <UndoNotice floating low={finding && view === "chat"} notice={undo.notice} onClose={undo.clear} />}
-        {finding && active && view === "chat" && <FindInChat key={findSeed.current?.text ?? ""} initial={findSeed.current?.text} container={scrollRef} onSearch={() => showHistory(0, undefined)} onJump={() => { const el = scrollRef.current; if (el) atBottomRef.current = el.scrollHeight - el.clientHeight - el.scrollTop < 1; }} onClose={closeFind} />}
+        {finding && active && view === "chat" && <FindInChat key={findSeed.current?.text ?? ""} initial={findSeed.current?.text} container={scrollRef} onSearch={searchHistory} onJump={() => { const el = scrollRef.current; if (el) atBottomRef.current = el.scrollHeight - el.clientHeight - el.scrollTop < 1; }} onClose={closeFind} />}
         <div
           ref={scrollRef}
           onWheel={(e) => {

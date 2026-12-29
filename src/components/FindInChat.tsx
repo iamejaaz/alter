@@ -73,7 +73,7 @@ export function FindBar({ label, query, setQuery, count, index, empty, move, onC
 export default function FindInChat({ container, onSearch, onJump, onClose, initial = "" }: {
   initial?: string;
   container: RefObject<HTMLDivElement>;
-  onSearch: () => void;
+  onSearch: (term: string) => void;
   onJump: () => void;
   onClose: () => void;
 }) {
@@ -81,7 +81,7 @@ export default function FindInChat({ container, onSearch, onJump, onClose, initi
   const [term, setTerm] = useState("");
   const wanted = fold(query).trim();
   const search = () => {
-    if (wanted) onSearch();
+    if (wanted) onSearch(wanted);
     setTerm(wanted);
     setIndex(0);
   };

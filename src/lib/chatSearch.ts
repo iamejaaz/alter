@@ -22,6 +22,28 @@ export function foldPlaces(text: string) {
   return { low, at: (i: number) => places[i] };
 }
 
+const letters = (text: string) => fold(text).replace(/[^\p{L}\p{N}]+/gu, "");
+const math = /\$\$[^$]+\$\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\$(?![\s/,)])[^$\n]*[^\s$/:]\$(?!\d)/;
+const drawsOtherLetters = (text: string) =>
+  /&(?!(?:amp|lt|gt|quot|apos|nbsp|#39);)#?\w+;/.test(text) || (/\$|\\[([]/.test(text) && math.test(text.replace(/```[\s\S]*?```|`[^`\n]*`/g, "")));
+
+export function mayShow(m: Msg, term: string): boolean {
+  const wanted = letters(term);
+  const has = (text: string) => letters(text).includes(wanted);
+  const text = m.content ?? "";
+  if (!wanted || has(text)) return true;
+  const { peer, sentTo } = m;
+  const around = [
+    ...(m.attachments ?? []).flatMap(a => [a.name, a.comment, a.excerpt, peer && a.text, a.kind === "image" && "Image unavailable"]),
+    m.resume && (m.resume.source === "automatic" ? "Automatic retry after usage reset" : "Manual retry"),
+    m.quote, text, peer && `From ${peer.name} ${peer.name} ${peer.status}`, sentTo && `${sentTo.name} ${sentTo.status}`,
+    m.failed && `Failed ${m.failed}`, ...(m.pictures ?? []),
+  ].filter(Boolean).join(" ");
+  if (around !== text && has(around)) return true;
+  if (m.role === "user") return false;
+  return drawsOtherLetters(text) || has(text.replace(/\]\((?:[^()]|\([^()]*\))*\)|\]\[[^\]]*\]|<[^>]*>|&\w+;|&#39;/g, " "));
+}
+
 const words = (q: string) => fold(q).split(/\s+/);
 
 export const hasWords = (text: string, q: string) => {
