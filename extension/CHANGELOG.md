@@ -1,6 +1,6 @@
 # Changelog: Alter browser extension
 
-## Unreleased
+## 0.2.97
 
 - **One panel for everything**: click the Alter button or press Alt+Shift+A on any page, and type what you want. The same click closes it.
 - **You see which page goes with your message** and can leave it out. Alter reads the page when you press Send.
