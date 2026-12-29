@@ -2919,7 +2919,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         let ranOn = settings.model;
         const runMovedTo = (to: string, change: (c: Conversation) => Conversation, seen?: string) => {
           const chat = convsRef.current.find(c => c.id === convId);
-          const changed = (chat?.connectionId ?? settings.activeConnectionId) !== settings.activeConnectionId || (chat?.model ?? ranOn) !== ranOn;
+          const changed = (chat?.connectionId ?? settings.activeConnectionId) !== settings.activeConnectionId || ![settings.model, ranOn].includes(chat?.model ?? ranOn);
           ranOn = to;
           if (userMsg.woke || (seen && chat?.modelSwitch?.id === seen)) return false;
           const run = liveRuns.current[convId!];
