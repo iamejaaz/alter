@@ -28,15 +28,16 @@ export function parseMemories(raw: string, existing: string[]) {
   const out: string[] = [];
   let left = 0;
   const bullet = /^\s*[-*•]\s+(?=.*[\p{L}\p{N}])/u;
-  const lines = text.split("\n");
-  const bullets = lines.filter((line) => bullet.test(line));
-  for (const line of bullets.length ? bullets : lines) {
+  const lines = text.split("\n").filter((line) => line.trim());
+  const listed = lines.some((line) => bullet.test(line));
+  const facts = listed ? lines.filter((line, i) => bullet.test(line) || (/^\s*\d+[.)]\s/.test(line) && !bullet.test(lines[i + 1] ?? ""))) : lines;
+  for (const line of facts) {
     const t = line
       .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "")
       .replace(/^\[[^\]]*\]\s*[-:]?\s*/, "")
       .replace(/(^|[\s(])\*\*(?=[^\s/*])(.*?[^\s*])\*\*(?=[\s).,:;!?]|$)/g, "$1$2")
       .trim();
-    if (t.length < (bullets.length ? 1 : 4) || /^#+\s|^[A-Za-z ]{1,40}:$/.test(t)) continue;
+    if (t.length < (listed ? 1 : 4) || /^#+\s|^[A-Za-z ]{1,40}:$/.test(t)) continue;
     const key = (t.length > MAX_LEN ? t.slice(0, MAX_LEN - 1) + "…" : t).toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
