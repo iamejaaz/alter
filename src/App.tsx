@@ -984,21 +984,30 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const scrollRef = useRef<HTMLDivElement>(null);
   const micStopRef = useRef<(() => void) | null>(null);
   const micToggleRef = useRef<(() => void) | null>(null);
-  const addSpoken = (typed: string, spoken: string) => typed + (typed && !/\s$/.test(typed) ? " " : "") + spoken;
+  const spokenPlace = (typed: string) => {
+    const field = composerRef.current;
+    const [from, to] = field?.value === typed ? [field.selectionStart, field.selectionEnd] : [typed.length, typed.length];
+    const [start, end] = [typed.slice(0, from), typed.slice(to)];
+    return { start, picked: typed.slice(from, to), end, lead: /\S$/.test(start) ? " " : "", trail: /^[^\s.,;:!?)]/.test(end) ? " " : "" };
+  };
+  const addSpoken = (typed: string, spoken: string) => {
+    const { start, end, lead, trail } = spokenPlace(typed);
+    return start + lead + spoken + trail + end;
+  };
   const insertSpoken = (spoken: string) => {
     const field = composerRef.current;
     const typed = inputRef.current;
     if (field && !settingsOpen.current) {
       field.focus();
       if (field.value === typed && document.activeElement === field) {
-        field.setSelectionRange(typed.length, typed.length);
+        const { lead, trail } = spokenPlace(typed);
         const splitUndo = () => {
           const { selectionStart, selectionEnd } = field;
           field.setSelectionRange(0, 0);
           field.setSelectionRange(selectionStart, selectionEnd);
         };
         splitUndo();
-        if (document.execCommand("insertText", false, addSpoken(typed, spoken).slice(typed.length))) {
+        if (document.execCommand("insertText", false, lead + spoken + trail)) {
           splitUndo();
           return;
         }
@@ -1130,7 +1139,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     el.style.height = "auto";
     el.style.height = Math.min(Math.max(el.scrollHeight, overlayRef.current?.scrollHeight ?? 0), 200) + "px";
-    if (overlayRef.current) overlayRef.current.scrollTop = overlayRef.current.scrollHeight;
+    const overlay = overlayRef.current;
+    const end = overlay?.querySelector<HTMLElement>("[data-spoken-end]");
+    if (overlay) overlay.scrollTop = end ? end.offsetTop + end.offsetHeight + 10 - overlay.clientHeight : overlay.scrollHeight;
   }, [nativeSizing]);
   const resizeFrame = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -4840,6 +4851,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   }, [conversations, streamingIds, autoBusy]);
   const nextHint = active && !input && !activeStreaming && !dictating ? nextHints[active.id] ?? "" : "";
+  const place = dictating ? spokenPlace(input) : undefined;
+  const [, moveSpoken] = useReducer((n: number) => n + 1, 0);
   const syncedField = useRef<HTMLTextAreaElement | null>(null);
   useLayoutEffect(() => {
     const field = composerRef.current;
@@ -6115,11 +6128,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       aria-hidden
                       className="pointer-events-none absolute inset-0 overflow-hidden composer-text whitespace-pre-wrap break-words"
                     >
-                      <span className="invisible">{input}</span>
-                      {dictating ? (
+                      {place ? (
                         <>
-                          <span className="italic text-[var(--txt-faint)]">{`${input.trim() && !/\s$/.test(input) ? " " : ""}${dictating}`}</span>
-                          <span className="ml-px inline-block h-[1.15em] w-px animate-pulse bg-[var(--txt)] align-text-bottom" />
+                          {place.start}
+                          <span className="bg-indigo-500/30">{place.picked}</span>
+                          <span className="italic text-[var(--txt-faint)]">{(place.picked ? " " : place.lead) + dictating}</span>
+                          <span data-spoken-end className="ml-px inline-block h-[1.15em] w-px animate-pulse bg-[var(--txt)] align-text-bottom" />
+                          {place.trail + place.end}
                         </>
                       ) : (
                         <span className="text-[var(--txt-faint)]">
@@ -6133,9 +6148,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <textarea
                   ref={composerRef}
                   defaultValue={input}
-                  style={dictating ? { caretColor: "transparent" } : undefined}
+                  style={dictating ? { caretColor: "transparent", color: "transparent" } : undefined}
                   onSelect={(e) => {
                     const field = e.currentTarget;
+                    if (dictating) moveSpoken();
                     allSelected.current = !!field.value && field.selectionStart === 0 && field.selectionEnd === field.value.length;
                     const pos = field.selectionStart === field.selectionEnd ? field.selectionStart : 0;
                     if (slash || mention || slashAt(field.value, pos) || mentionAt(field.value, pos)) setSlashCaret(pos);
@@ -6266,7 +6282,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       : mentions.length ? `composer-mention-${mentionPick}` : undefined,
                   } : {})}
                   title="Type / for commands or @ for files, chats, projects and Claude Code sessions"
-                  className="relative block w-full resize-none bg-transparent composer-text focus:outline-none placeholder:text-[var(--txt-faint)]"
+                  className={`relative block w-full resize-none bg-transparent composer-text focus:outline-none placeholder:text-[var(--txt-faint)] ${dictating ? "selection:bg-transparent" : ""}`}
                 />
                 </div>
               </div>

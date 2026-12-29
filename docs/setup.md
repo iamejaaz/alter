@@ -6,7 +6,7 @@ Download the [latest release](https://github.com/iamejaaz/alter/releases/latest)
 
 ## Dictation
 
-Click **Dictate** in the composer, or press `⇧⌘D` (`Ctrl+Shift+D` on Windows and Linux) to start and stop. You can change the keys in **Settings → Shortcuts**. Allow microphone access when prompted. Click **Stop dictation**, or press Enter or Escape in the message box, to append the words to your draft. A click on **Send** does the same first. Review the message, then send it. On macOS, allow Speech Recognition too. The Mac shows a live preview as you speak. If you open another chat while you dictate, the words shown so far stay in the draft of the chat you left. Opening **Settings** stops dictation and adds the words to your draft.
+Click **Dictate** in the composer, or press `⇧⌘D` (`Ctrl+Shift+D` on Windows and Linux) to start and stop. You can change the keys in **Settings → Shortcuts**. Allow microphone access when prompted. Click **Stop dictation**, or press Enter or Escape in the message box, to put the words in your draft. They go in at the cursor and replace any text you have selected. A click on **Send** does the same first. Review the message, then send it. On macOS, allow Speech Recognition too. The Mac shows a live preview as you speak. If you open another chat while you dictate, the words shown so far stay in the draft of the chat you left. Opening **Settings** stops dictation and adds the words to your draft.
 
 On macOS, dictation uses the language of your Mac. To speak another one, choose it in **Settings → General → Dictation language**.
 
