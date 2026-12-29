@@ -6,6 +6,7 @@ import type { ToolAsk } from "../lib/api";
 import { useSideWidth } from "../lib/useSideWidth";
 import ChatSelection, { useChatSelection } from "./ChatSelection";
 import SelectField from "./SelectField";
+import { dayStart, pad } from "./SendLater";
 import { IconBellOff, IconCheck, IconChevronRight, IconClock, IconFolder, IconFolderOpen, IconPlus } from "./Icons";
 
 interface Props {
@@ -37,6 +38,10 @@ interface Props {
   notice?: React.ReactNode;
 }
 
+const tomorrowMorning = () => {
+  const d = dayStart(1);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T09:00`;
+};
 const since = (ms: number) => {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`;
@@ -555,7 +560,7 @@ export default function Sidebar({
               }}>
                 <label className="block">
                   Snooze until
-                  <input type="datetime-local" required onInput={e => e.currentTarget.setCustomValidity("")}
+                  <input type="datetime-local" required defaultValue={tomorrowMorning()} onInput={e => e.currentTarget.setCustomValidity("")}
                     className="mt-1 block w-full rounded border border-[var(--bd)] bg-[var(--panel)] p-1" />
                 </label>
                 <div className="flex justify-end gap-3">

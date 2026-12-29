@@ -9,7 +9,7 @@ interface Props {
   onPick: (at: number) => void;
 }
 
-const dayStart = (offset: number) => {
+export const dayStart = (offset: number) => {
   const d = new Date();
   d.setDate(d.getDate() + offset);
   d.setHours(0, 0, 0, 0);
@@ -21,7 +21,7 @@ const dayName = (offset: number) =>
     : offset === 1
       ? "Tomorrow"
       : dayStart(offset).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
-const pad = (n: number) => String(n).padStart(2, "0");
+export const pad = (n: number) => String(n).padStart(2, "0");
 
 export function WhenPicker({ onPick }: { onPick: (at: number) => void }) {
   const soon = new Date(Date.now() + 60 * 60_000);

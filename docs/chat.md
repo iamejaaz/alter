@@ -574,7 +574,7 @@ Use your own SSH client on the second device. Replace PORT in `ssh -N -L 127.0.0
 
 ### Waiting chats
 
-In a chat menu, choose **Snooze for 1 hour** or **Snooze until…** and pick a future local date and time. The chat moves to **Snoozed** without stopping its work or answering an existing request. Choose **Wake now** to bring it back early. A new question, approval request or error wakes it immediately.
+In a chat menu, choose **Snooze for 1 hour** or **Snooze until…** and pick a future local date and time. It starts at tomorrow, 9:00. The chat moves to **Snoozed** without stopping its work or answering an existing request. Choose **Wake now** to bring it back early. A new question, approval request or error wakes it immediately.
 
 When another chat needs a decision, check **Send and next** on the last pending request in the current chat. Answer the question or approve or deny the action as usual. Alter opens the waiting chat shown next to the checkbox and skips snoozed chats. With no other decision waiting, you stay in the current chat.
 
