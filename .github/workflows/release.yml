@@ -164,13 +164,9 @@ jobs:
           mv Alter.app.tar.gz "Alter_${version}_$MAC_ARCH.app.tar.gz"
           mv Alter.app.tar.gz.sig "Alter_${version}_$MAC_ARCH.app.tar.gz.sig"
 
-      - name: Check idle sleep requests
+      - name: Check idle sleep requests and two-way session messaging
         if: ${{ !matrix.target }}
-        run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --lib "awake::"
-
-      - name: Check two-way session messaging
-        if: ${{ !matrix.target && (runner.os == 'macOS' || runner.os == 'Windows') }}
-        run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --lib peer
+        run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --lib -- awake:: ${{ runner.os != 'Linux' && 'peer' || '' }}
 
       - name: Start and close the app
         if: runner.os == 'Windows'
