@@ -4763,6 +4763,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       document.removeEventListener("mousedown", onDown);
     };
   }, []);
+  const placeSelMenu = (menu: HTMLDivElement | null) => {
+    const box = scrollRef.current?.getBoundingClientRect();
+    if (!menu || !box || !selMenu) return;
+    const { width, height } = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(box.left + width / 2 + 8, Math.min(selMenu.x, box.right - width / 2 - 8))}px`;
+    menu.style.top = `${Math.max(box.top + height + 8, selMenu.y - 8)}px`;
+  };
   const replyTo = (text: string, sideChat: boolean) => {
     setSelMenu(null);
     window.getSelection()?.removeAllRanges();
@@ -5526,7 +5533,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               {selMenu && (
                 <div
                   data-sel-menu
-                  style={{ left: selMenu.x, top: selMenu.y - 8 }}
+                  ref={placeSelMenu}
                   className="fixed z-30 flex -translate-x-1/2 -translate-y-full items-center overflow-hidden rounded-lg border border-[var(--bd)] bg-[var(--modal)] text-[0.8125rem] shadow-xl"
                 >
                   <button onClick={() => replyTo(selMenu.text, true)} className="px-3 py-1.5 text-[var(--txt)] hover:bg-[var(--panel-2)]">
