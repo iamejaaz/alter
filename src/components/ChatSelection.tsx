@@ -55,12 +55,12 @@ export default function ChatSelection({ count, archived, onArchive, onDelete, on
 }) {
   const button = "shrink-0 rounded-md px-1.5 py-1 hover:bg-[var(--panel-2)]";
   return (
-    <div role="group" aria-label="Selected chats" className="mb-2 ml-2 flex min-h-9 shrink-0 items-center gap-0.5 rounded-lg border border-[var(--bd)] bg-[var(--modal)] py-1 pl-2.5 pr-1 text-[0.8125rem]">
-      <span role="status" className="min-w-0 flex-1 truncate tabular-nums text-[var(--txt-dim)]">{count} selected</span>
+    <div role="group" aria-label="Selected chats" className="mb-2 ml-2 flex min-h-9 shrink-0 flex-wrap items-center gap-0.5 rounded-lg border border-[var(--bd)] bg-[var(--modal)] py-1 pl-2.5 pr-1 text-[0.8125rem]">
+      <span role="status" style={{ minWidth: `${String(count).length}ch` }} className="flex h-5 flex-1 flex-wrap gap-x-1 overflow-hidden leading-5 tabular-nums text-[var(--txt-dim)]"><span>{count}</span>{" "}<span>selected</span></span>
       <button type="button" className={button} onClick={onArchive}>{archived ? "Unarchive" : "Archive"}</button>
       <button type="button" className={`${button} text-[var(--danger)]`} onClick={onDelete}>Delete</button>
       <button type="button" aria-label="Clear selection" onClick={onClear}
-        className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"><IconClose /></button>
+        className="ml-auto grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"><IconClose /></button>
     </div>
   );
 }
