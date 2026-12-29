@@ -770,6 +770,11 @@ textarea.composer-text {
   margin-block-start: 0.5rem;
 }
 
+.prose-alter .katex {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
 .prose-alter .katex-display {
   overflow: auto hidden;
   padding-block: 0.25rem;
