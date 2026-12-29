@@ -18,7 +18,7 @@ const api = load("api.ts", { ...core, "./tools": tools });
 const askText = load("askText.ts", { "./tools": tools });
 const fenced = load("fenced.ts", {});
 const steps = load("steps.ts", {});
-const { withPage, viewOf, cardOf, autoAnswer, mayAnswer, allowKey, plainText } = load("panelChat.ts", { "./askText": askText, "./fenced": fenced, "./steps": steps });
+const { withPage, withoutPage, viewOf, cardOf, autoAnswer, mayAnswer, allowKey, plainText } = load("panelChat.ts", { "./askText": askText, "./fenced": fenced, "./steps": steps });
 
 const site = "https://example.com";
 const ask = (tool, input = {}, more = {}) => ({ id: "a", tool, input, suggestions: [], ...(tool.startsWith("mcp__tabs__") && { site, target: null }), ...more });
@@ -38,6 +38,7 @@ test("the page is sent inside a tag that its text cannot close", () => {
   assert.match(withPage("x", { ...page, cut: true, selection: "some" }, false), /Selected by the user: some\nText: [^]*\n\(Only the first part of the page is here\.\)$/);
   assert.equal(withPage("x", { ...page, same: true }, true), "x\n\nThe user is still on the same page as before, tab 12, with the same text.");
   assert.equal(withPage("x", undefined, true), "x");
+  assert.equal(withoutPage(text), "review this");
 });
 
 test("what a panel chat answers by itself", async () => {

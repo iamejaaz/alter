@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ToolAsk } from "./api";
-import { allowKey, cardOf, mayAnswer, pageOrigin, sentPage, viewOf, withPage, type PanelPage } from "./panelChat";
+import { allowKey, cardOf, mayAnswer, pageOrigin, sentPage, viewOf, withPage, withoutPage, type PanelPage } from "./panelChat";
 import { isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, usualEffort, type Connection, type Conversation } from "./store";
 
 type Fields = {
@@ -162,7 +162,8 @@ export function createPanel(now: () => PanelApp) {
     const busy = new Set([...starting, ...now().chats.filter(c => c.panel && working(c)).map(c => c.id)]);
     if (!busy.has(id) && busy.size >= 3) throw new Refused("too_many");
 
-    const text = r.prompt ?? r.text ?? "";
+    const asked = old?.plugin ? old.messages.filter(m => m.role === "user" && !m.hidden).pop() : undefined;
+    const text = r.prompt ?? (asked?.failed && asked.prompt && asked.content === r.text ? withoutPage(asked.prompt) : r.text) ?? "";
     const shown = r.shown ?? r.text ?? "";
     if (!text.trim()) throw new Refused("bad_request");
     const tools = now().tabs && !/generativelanguage\.googleapis\.com/i.test(connection.baseUrl);
