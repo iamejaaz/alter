@@ -1,5 +1,9 @@
 # Changelog: Alter browser extension
 
+## 0.2.100
+
+- **Links in your own messages can be clicked.**
+
 ## 0.2.99
 
 - **Setup in Alter shows one step at a time**, and says what to do when a code ran out or was not allowed.
