@@ -75,7 +75,7 @@ export interface Conversation {
   bridge?: { room: string; other: string };
   followUps?: { id: string; runId: string; text: string; quote?: string; createdAt: number; uncertain?: boolean }[];
   queueHeld?: "limit" | "stopped";
-  queue?: { autoFixPr?: string; goal?: boolean; after?: boolean; text: string; quote?: string; expand?: boolean; display?: string; attachments?: Attachment[]; mode?: "ask" }[];
+  queue?: { autoFixPr?: string; goal?: boolean; after?: boolean; at?: number; text: string; quote?: string; expand?: boolean; display?: string; attachments?: Attachment[]; mode?: "ask" }[];
   id: string;
   title: string;
   messages: Message[];

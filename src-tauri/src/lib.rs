@@ -883,6 +883,7 @@ async fn claude_follow_up(
     follow_up_id: String,
     text: String,
 ) -> Result<bool, String> {
+    tab_control::message_sent(&conv_id, &follow_up_id);
     procs.follow_up(conv_id, run_id, follow_up_id, text).await
 }
 
@@ -2799,7 +2800,10 @@ async fn run_codex<R: tauri::Runtime>(
                     on_chunk.probe_reply();
                     continue;
                 }
-                follow_ups.acknowledge(&v, |line| { on_chunk.send(line); });
+                follow_ups.acknowledge(&v, |line| {
+                    tab_control::message_read(&conv_id, &line);
+                    on_chunk.send(line);
+                });
                 let reply_id = v.get("id").and_then(|x| x.as_u64());
                 if reply_id == Some(5) {
                     if v.get("error").is_some() {
@@ -4370,6 +4374,7 @@ async fn claude_turn<R: tauri::Runtime>(
                     continue;
                 }
                 if let Some(marker) = turn.replay(&line) {
+                    tab_control::message_read(conv_id, &marker);
                     on_chunk.send(marker);
                     continue;
                 }

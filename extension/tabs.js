@@ -71,7 +71,7 @@ function stopChats(tabId) {
 
 function requireGoing(ctx) {
   const { stopped } = chatOf(ctx);
-  if (stopped && stopped.turn === ctx.turn && (ctx.turn || Date.now() - stopped.at < TAB_IDLE)) throw new Error(STOPPED);
+  if (stopped && stopped.turn === ctx.turn && !(ctx.wrote > stopped.at) && (ctx.turn || Date.now() - stopped.at < TAB_IDLE)) throw new Error(STOPPED);
   delete chatOf(ctx).stopped;
   chatOf(ctx).turn = ctx.turn;
 }
@@ -239,7 +239,7 @@ function withNotes(ctx, text) {
 async function serveCommand(cmd) {
   const ack = await postBridge("/browser/result", { id: cmd.id, started: true, browser: browserId });
   if (!ack?.ok || !ack.body.ok || running.has(cmd.id)) return;
-  const ctx = { id: cmd.id, chat: String(cmd.chat || ""), turn: String(cmd.turn || ""), args: cmd.args || {}, files: cmd.files, site: cmd.site, tab: null, notes: [], popups: [], ended: null };
+  const ctx = { id: cmd.id, chat: String(cmd.chat || ""), turn: String(cmd.turn || ""), wrote: Number(cmd.wrote) || 0, args: cmd.args || {}, files: cmd.files, site: cmd.site, tab: null, notes: [], popups: [], ended: null };
   ctx.aborted = new Promise((_, fail) => (ctx.abort = fail));
   ctx.aborted.catch(() => {});
   ctx.deadline = Date.now() + Math.min(Number(cmd.limit) || 40_000, 46_000);

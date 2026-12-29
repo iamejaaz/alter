@@ -77,6 +77,7 @@ pub async fn codex_follow_up(
     text: String,
     follow_up_id: String,
 ) -> Result<bool, String> {
+    crate::tab_control::message_sent(&conv_id, &follow_up_id);
     routes.send((conv_id, run_id), text, follow_up_id, None).await
 }
 

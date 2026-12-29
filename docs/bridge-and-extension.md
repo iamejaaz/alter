@@ -149,7 +149,7 @@ Claude Code, Codex and API chats get these tools while **Settings â†’ General â†
 | `batch` | Several of these in one call. It stops at the first error |
 
 - `run_script` and `upload_file` show a card each time, except in Auto. There is no "always allow" for them. The card names the site, and the step is refused when the tab has moved to another site by then.
-- While a chat works in a tab, the page has a grey border and a bar that says **Alter is using this tab**. **Stop** ends the step, and the chat cannot use the browser again until you write to it. Closing the browser's own debugging bar does the same. The bar is left out of screenshots. It also shows on pages that were open before you installed or updated the extension.
+- While a chat works in a tab, the page has a grey border and a bar that says **Alter is using this tab**. **Stop** ends the step, and the chat cannot use the browser again until you write to it. A message you send while it still works counts once the chat has read it, if you wrote it after **Stop**. Closing the browser's own debugging bar does the same. The bar is left out of screenshots. It also shows on pages that were open before you installed or updated the extension.
 - Two chats can work at the same time. Each has its own last tab and refs, and cannot use a tab the other one opened.
 - Every call answers within 50 seconds. When the extension has not been seen for 75 seconds, the chat is told within 5 seconds that the Alter extension is not connected.
 - A chat stays in the browser it started in. When that browser is closed, the chat moves to another connected one after about 30 seconds, unless you named the browser.
