@@ -982,7 +982,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [showPalette, setShowPalette] = useState(false);
   const [quickSwitch, setQuickSwitch] = useState(false);
   const [finding, setFinding] = useState(false);
-  const findSeed = useRef("");
+  const findSeed = useRef<{ chat: string; text: string }>();
   const scrollPositions = useRef(new Map<string, { top: number; start: number }>());
   const [historyPage, setHistoryPage] = useState<{ chat: string; start: number }>();
   const recentChats = useRef<string[]>([]);
@@ -1125,7 +1125,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   };
   const closeFind = () => {
-    findSeed.current = "";
+    findSeed.current = undefined;
     const el = scrollRef.current;
     const top = el?.getBoundingClientRect().top ?? 0;
     const reading = Array.from(el?.querySelectorAll<HTMLElement>("[data-chat-message]") ?? []).find(m => m.getBoundingClientRect().bottom > top);
@@ -1701,6 +1701,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (prev === next) return;
     shownChatRef.current = draftKey;
     setArtifact(null);
+    if (findSeed.current?.chat !== next) findSeed.current = undefined;
     setFinding(!!findSeed.current);
     const leaving = sideDrafts.current.has(prev) && conversations.find(c => c.id === prev);
     const draft = liveDraftRef.current;
@@ -5536,7 +5537,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             : { behavior: "deny", message: "Denied from paired device." })}
           onClose={() => setSharing(undefined)} />}
         {hideSidebar && <UndoNotice floating low={finding && view === "chat"} notice={undo.notice} onClose={undo.clear} />}
-        {finding && active && view === "chat" && <FindInChat key={findSeed.current} initial={findSeed.current} container={scrollRef} onSearch={() => loadEarlier(0)} onClose={closeFind} />}
+        {finding && active && view === "chat" && <FindInChat key={findSeed.current?.text ?? ""} initial={findSeed.current?.text} container={scrollRef} onSearch={() => loadEarlier(0)} onClose={closeFind} />}
         <div
           ref={scrollRef}
           onWheel={(e) => {
@@ -6907,7 +6908,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           findInside={(c, q) => {
             const hint = hasWords(c.title, q) ? "" : messageSnippet(c, q);
             return hint ? { id: `inside-${c.id}`, label: c.title, at: routineOf(c, routines) ? c.createdAt : undefined, detail: [placeName(c), c.archived && "Archived"].filter(Boolean).join(" · "), hint, kind: "chat", section: "Messages", run: () => {
-              findSeed.current = findTerm(c, q);
+              findSeed.current = { chat: c.id, text: findTerm(c, q) };
               openChat(c.id);
               setFinding(true);
             } } : undefined;
