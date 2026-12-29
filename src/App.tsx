@@ -120,6 +120,12 @@ const unreadBridgeNotice = "A bridge message is still unread.";
 
 type RenderItem = { kind: "tools"; steps: Step[]; key: string; live: boolean; start?: number; end?: number } | { kind: "msg"; m: Message; i: number } | { kind: "stopped"; key: string; index: number; partial?: boolean; begun?: boolean } | { kind: "failed"; key: string; index: number };
 
+type ReadingPlace = { top: number; start: number; index?: string; offset: number };
+const firstShown = (el: HTMLElement) => {
+  const top = el.getBoundingClientRect().top;
+  return Array.from(el.querySelectorAll<HTMLElement>("[data-chat-message]")).find(row => row.getBoundingClientRect().bottom > top);
+};
+
 const savedUsage = (name: string): UsageReading | undefined => {
   try {
     const value = JSON.parse(localStorage.getItem(`alter.usage.${name}`) ?? "null");
@@ -965,7 +971,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [quickSwitch, setQuickSwitch] = useState(false);
   const [finding, setFinding] = useState(false);
   const findSeed = useRef("");
-  const scrollPositions = useRef(new Map<string, { top: number; start: number }>());
+  const scrollPositions = useRef(new Map<string, ReadingPlace>());
   const [historyPage, setHistoryPage] = useState<{ chat: string; start: number }>();
   const recentChats = useRef<string[]>([]);
   const paletteText = useRef("");
@@ -1044,10 +1050,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const pinnedHeight = useRef(0);
   const seenHeight = useRef(0);
   const seenTop = useRef(0);
+  const returning = useRef<ReadingPlace>();
   const pinLatest = () => {
     const el = scrollRef.current;
-    if (!el || !atBottomRef.current) return;
-    el.scrollTop = el.scrollHeight;
+    if (atBottomRef.current) returning.current = undefined;
+    const place = returning.current;
+    if (!el || (!atBottomRef.current && !place)) return;
+    const row = place && el.querySelector(`[data-chat-message][data-index="${place.index}"]`);
+    if (row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - place.offset;
+    else el.scrollTop = place ? place.top : el.scrollHeight;
     seenHeight.current = el.scrollHeight;
     seenTop.current = el.scrollTop;
   };
@@ -1111,8 +1122,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const closeFind = () => {
     findSeed.current = "";
     const el = scrollRef.current;
-    const top = el?.getBoundingClientRect().top ?? 0;
-    const reading = Array.from(el?.querySelectorAll<HTMLElement>("[data-chat-message]") ?? []).find(m => m.getBoundingClientRect().bottom > top);
+    const reading = el ? firstShown(el) : undefined;
     const at = renderItems.findIndex(item => item.kind === "msg" && String(item.i) === reading?.dataset.index);
     loadEarlier(Math.max(historyStart, at - historyPageSize), reading);
     setFinding(false);
@@ -1689,15 +1699,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     restoreDraft(saved);
     savedChoice.current = hasContent(saved) ? saved.choice : undefined;
     setSelMenu(null);
-    const top = scrollPositions.current.get(next)?.top;
+    const place = scrollPositions.current.get(next);
+    returning.current = place;
     setHistoryPage(undefined);
-    atBottomRef.current = top === undefined;
+    atBottomRef.current = !place;
     const el = scrollRef.current;
     if (el) {
-      if (top === undefined) pinLatest();
-      else el.scrollTop = top;
+      pinLatest();
       setFarFromBottom(el.scrollHeight - el.clientHeight - el.scrollTop >= 50);
     }
+    if (findSeed.current) returning.current = undefined;
   }, [draftKey]);
   const question = activeId && asks[activeId]?.length === 1 && asks[activeId][0].questions?.length === 1 ? asks[activeId][0] : undefined;
   const answerable = useRef(new WeakSet<ToolAsk>());
@@ -1724,6 +1735,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (el.firstElementChild) observer.observe(el.firstElementChild);
     return () => observer.disconnect();
   }, [draftKey, !active?.messages.length]);
+  useEffect(() => {
+    const events = ["wheel", "touchstart", "pointerdown", "keydown", "click"];
+    const leave = () => { returning.current = undefined; };
+    events.forEach(name => document.addEventListener(name, leave, { capture: true, passive: true }));
+    return () => events.forEach(name => document.removeEventListener(name, leave, true));
+  }, []);
 
   const updateConversation = (id: string, fn: (c: Conversation) => Conversation) => {
     const text = closeLive(id);
@@ -5432,6 +5449,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             if (!el) return;
             if (selMenu) setSelMenu(null);
             const end = el.scrollHeight - el.clientHeight;
+            if (returning.current && !atBottomRef.current) {
+              const settled = el.scrollHeight === seenHeight.current && el.clientHeight === pinnedHeight.current;
+              if (!settled || el.scrollTop === seenTop.current) return setFarFromBottom(end - el.scrollTop >= 50);
+              returning.current = undefined;
+            }
             if (el.scrollTop < seenTop.current && end - el.scrollTop >= 1 && el.scrollHeight >= seenHeight.current && el.clientHeight === pinnedHeight.current) atBottomRef.current = false;
             const down = el.scrollTop > seenTop.current;
             if (atBottomRef.current && !finding && el.scrollHeight !== seenHeight.current) pinLatest();
@@ -5444,7 +5466,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 scrollPositions.current.delete(activeId);
                 if (!finding) setHistoryPage(undefined);
               } else {
-                scrollPositions.current.set(activeId, { top: el.scrollTop, start: historyStart });
+                const row = firstShown(el);
+                scrollPositions.current.set(activeId, { top: el.scrollTop, start: historyStart, index: row?.dataset.index, offset: (row?.getBoundingClientRect().top ?? 0) - el.getBoundingClientRect().top });
                 if (historyPage?.chat !== activeId || historyPage.start !== historyStart)
                   setHistoryPage({ chat: activeId, start: historyStart });
               }
