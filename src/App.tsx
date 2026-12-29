@@ -359,10 +359,11 @@ const fullPath = async (path: string, folder: string | null | undefined) => {
   return path === "." ? folder : `${folder.replace(/[\\/]$/, "")}/${path.replace(/^\.[\\/]/, "")}`;
 };
 
-const readsInside = (tool: string, input: Record<string, unknown>, folder: string | null | undefined) => {
-  if (!folder || !["read_file", "list_dir", "list_tree", "search_files"].includes(tool)) return false;
+const staysInside = async (input: Record<string, unknown>, folder: string | null | undefined) => {
+  if (!folder) return false;
   const [path, root] = [String(input.path ?? ""), folder].map(p => p.replaceAll("\\", "/").replace(/\/$/, ""));
-  return (path + "/").startsWith(root + "/") && !path.split("/").includes("..");
+  return (path + "/").startsWith(root + "/") && !path.split("/").includes("..")
+    && invoke<boolean>("reads_inside", { path: input.path, folder }).catch(() => false);
 };
 
 const noMessages: Message[] = [];
@@ -3386,7 +3387,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             if (auto) return auto.behavior === "allow" && passStep(convId!, ask);
             site = { site: ask.site, target: ask.target, names: ask.names };
           }
-          if (readsInside(tool, input, folder) && await invoke<boolean>("reads_inside", { path: input.path, folder }).catch(() => false)) return true;
+          if (["read_file", "list_dir", "list_tree", "search_files"].includes(tool) && await staysInside(input, folder)) return true;
           if (liveMode() === "edits" && await editsInside({ tool, input }, folder) && liveMode() === "edits") return true;
           return localAsk(convId!, tool, input, description, async (asked) => {
             const ask = panel ? { ...asked, ...site } : await withSite(convId!, asked);
@@ -3480,7 +3481,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             if (onlyWeb && liveMode() === "auto") for (const next of result.toolCalls.slice(index, index + 4)) {
               if (!started.has(next)) started.set(next, executeTool(next.function.name, JSON.parse(next.function.arguments), "auto"));
             }
-            const work = started.get(tc) ?? executeTool(tc.function.name, args, liveMode(), approveHere, undefined, panel);
+            const askFirst = panel || (liveMode() !== "auto" && ["write_file", "edit_file"].includes(tc.function.name) && !await staysInside(args, chatFolder()));
+            const work = started.get(tc) ?? executeTool(tc.function.name, args, liveMode(), approveHere, undefined, askFirst);
             output = await (["web_search", "fetch_url", "browser_open", "search_files", "list_tree"].includes(tc.function.name) ? Promise.race([work, stopped]) : work);
           }
           if (refused) output = "No one is here to approve this. Do not retry it. Continue with the rest and report it.";

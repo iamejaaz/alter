@@ -698,6 +698,9 @@ fn may(path: &str, chat: &str, home: &Path, data: &Path, skills: &[PathBuf]) -> 
         None if path == "~" => home.into(),
         None => own.join(path),
     };
+    if crate::agent_browser::on_other_computer(&path, &own) {
+        return "no";
+    }
     let full = |dir: &Path| dir.canonicalize().unwrap_or_else(|_| dir.into());
     let (home, data, own) = (full(home), full(data), full(&own));
     let Some(path) = real(&path).filter(|_| crate::storage_id(chat)) else { return "no" };

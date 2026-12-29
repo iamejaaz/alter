@@ -731,13 +731,22 @@ pub fn codex_overrides(mcp: &Option<serde_json::Value>) -> Vec<String> {
 const IMAGE_EXT: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
 const VIDEO_EXT: [&str; 4] = ["mp4", "mov", "webm", "m4v"];
 
-fn on_other_computer(path: &str) -> bool {
-    use std::path::{Component, Path, Prefix};
-    matches!(Path::new(path).components().next(), Some(Component::Prefix(p)) if !matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+fn computer(path: &std::path::Path) -> Option<String> {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(prefix)) = path.components().next() else { return None };
+    match prefix.kind() {
+        Prefix::Disk(_) | Prefix::VerbatimDisk(_) => None,
+        Prefix::UNC(host, _) | Prefix::VerbatimUNC(host, _) => Some(host.to_string_lossy().to_lowercase()),
+        _ => Some(prefix.as_os_str().to_string_lossy().into_owned()),
+    }
+}
+
+pub fn on_other_computer(path: &std::path::Path, folder: &std::path::Path) -> bool {
+    computer(path).is_some_and(|name| Some(name) != computer(folder))
 }
 
 fn local_media_path(raw: &str, base: Option<&str>, media: Option<PathBuf>) -> Option<PathBuf> {
-    if on_other_computer(raw.strip_prefix("~/").unwrap_or(raw)) {
+    if on_other_computer(raw.strip_prefix("~/").unwrap_or(raw).as_ref(), base.unwrap_or_default().as_ref()) {
         return None;
     }
     let base = base.filter(|b| !b.is_empty()).and_then(|b| PathBuf::from(b).canonicalize().ok());
@@ -810,7 +819,12 @@ mod media_tests {
         assert!(local_media_path(shot.to_str().unwrap(), None, Some(media.clone())).is_some());
         assert!(local_media_path("../outside.png", base, None).is_none());
         #[cfg(windows)]
-        assert!([r"\\host\share\a.png", "//host/share/a.png", r"/\host/share/a.png", r"\\?\UNC\host\share\a.png"].into_iter().all(on_other_computer) && !on_other_computer(r"C:\a.png"));
+        {
+            for path in [r"\\host\share\a.png", "//host/share/a.png", r"/\host/share/a.png", r"\\?\UNC\host\share\a.png"] {
+                assert!(on_other_computer(path.as_ref(), r"C:\chat".as_ref()) && !on_other_computer(path.as_ref(), r"\\HOST\chat".as_ref()));
+            }
+            assert!(!on_other_computer(r"C:\a.png".as_ref(), r"C:\chat".as_ref()));
+        }
         assert!(local_media_path(outside.to_str().unwrap(), base, None).is_none());
         #[cfg(unix)]
         {
