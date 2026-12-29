@@ -212,6 +212,7 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
     setEdited(false);
     setConflict(false);
     finish();
+    if (problem === GONE) setData(undefined);
     void load(data.file, false);
   };
   const pencil = useRef<HTMLButtonElement>(null);
