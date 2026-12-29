@@ -16,7 +16,7 @@ import RunningSend from "./components/RunningSend";
 import CompactHint from "./components/CompactHint";
 import FolderGone from "./components/FolderGone";
 import { matchCommands } from "./lib/slashMatch";
-import { baseName, chatContext, projectLabel, sidebarProject } from "./lib/chatProject";
+import { baseName, chatContext, emptyProject, projectLabel, sidebarProject } from "./lib/chatProject";
 import { codexOptions, findHandoff, handoffModels, handoffQuery, modelOptions, searchHandoff, type HandoffModel } from "./lib/handoffModel";
 import { agentEnvs } from "./lib/agentEnv";
 import { setChatProject, setConnectorLimits } from "./lib/connectorScope";
@@ -597,7 +597,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (view === "settings" || !freshProjects.current.size) return;
     const fresh = freshProjects.current;
     freshProjects.current = new Set();
-    setProjects((prev) => prev.filter((p) => !fresh.has(p.id) || p.name !== "New project" || p.folder || p.instructions ||
+    setProjects((prev) => prev.filter((p) => !fresh.has(p.id) || !emptyProject(p) ||
       conversations.some((c) => c.projectId === p.id)));
   }, [view]);
   const newProject = (fileChatId?: string) => {

@@ -3,7 +3,7 @@ import { homeDir } from "@tauri-apps/api/path";
 import { IconChevronRight, IconClose } from "./Icons";
 import { panelAction } from "./PanelClose";
 import { Connector, Project, ProjectCommand, Routine, newId } from "../lib/store";
-import { cleanFolder } from "../lib/chatProject";
+import { cleanFolder, emptyProject } from "../lib/chatProject";
 import { pickFolder } from "../lib/tools";
 import { confirmDialog, stopsText } from "../lib/confirm";
 import Row, { action, field } from "./SettingsRow";
@@ -48,7 +48,7 @@ export default function ProjectsEditor({ projects, routines, connectors, onChang
   listed.current = projects;
   const upsert = (p: Project) => onChange(listed.current.map((x) => (x.id === p.id ? p : x)));
   const create = () => {
-    const blank = projects.find((x) => x.name === "New project" && !x.folder && !x.instructions);
+    const blank = projects.find(emptyProject);
     if (blank) return setOpenId(blank.id);
     const p: Project = { id: newId(), name: "New project" };
     onChange([...projects, p]);

@@ -5,6 +5,9 @@ export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).po
 export const cleanFolder = (path: string, home: string) =>
   (home ? path.trim().replace(/^~(?=[\\/]|$)/, () => home) : path.trim()).replace(/([^\\/:])[\\/]+$/, "$1");
 
+export const emptyProject = (p: Project) =>
+  p.name === "New project" && !p.folder && !p.instructions && !p.setup && !p.commands?.length;
+
 export function projectLabel(project: Project, projects: Project[]) {
   const twins = projects.filter(p => p.name.trim().toLowerCase() === project.name.trim().toLowerCase());
   if (twins.length < 2) return project.name;
