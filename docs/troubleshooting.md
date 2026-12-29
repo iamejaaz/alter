@@ -25,6 +25,7 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | `Not signed in` under Claude Code on this Mac | `claude auth status` reports logged out | Click Sign in, finish in the browser. If the browser did not open use the link under the button, or Sign in from Terminal instead |
 | `Claude Code isn't signed in, or its login expired. Sign in to continue.` in a chat | The CLI refused with an auth error | The Sign in button appears next to the error. Same flow |
 | `Couldn't start Claude Code — is the claude CLI installed and on your PATH?` | The binary was found but did not start | Run `claude --version` in Terminal. Reinstall if it fails |
+| `Can't reach Claude. Trying again, 4 of 10` while a Claude Code chat works | No internet, or a network that blocks Claude | Check the connection. Claude Code tries again by itself and the text goes away when it answers. `Claude is not answering` means its servers returned an error |
 | `Claude Code process closed — try again.` | The CLI exited mid turn | Send the message again. The chat resumes its session |
 | `Sign in timed out after 5 minutes. Try again.` | The browser flow was not completed | Click Sign in again and finish in the browser |
 | `Codex isn't installed.` | Neither `codex` in PATH nor `/Applications/Codex.app` | Install the Codex app or `codex` CLI |

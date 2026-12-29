@@ -1584,6 +1584,7 @@ export async function claudeCodeChat(
     }
   };
   let compacting = false;
+  let retrying = false;
   let answered = false;
   let turnError = "";
   let interrupted = false;
@@ -1646,6 +1647,11 @@ export async function claudeCodeChat(
 
       if (ev.type === "system" && !ev.parent_tool_use_id) {
         if (ev.subtype === "init" && Array.isArray(ev.mcp_servers)) onServers?.(ev.mcp_servers);
+        if (ev.subtype === "api_retry" && ev.attempt > 2) {
+          retrying = true;
+          onProgress?.(`${ev.error_status == null ? "Can't reach Claude" : "Claude is not answering"}. Trying again, ${ev.attempt} of ${ev.max_retries}`);
+          return;
+        }
         if (ev.subtype === "status" && ev.status === "compacting") {
           compacting = true;
           onProgress?.("Compacting context");
@@ -1837,7 +1843,11 @@ export async function claudeCodeChat(
         return;
       }
 
-      if (ev.type === "stream_event" && ev.event?.type === "message_start") messageId = String(ev.event.message?.id ?? "");
+      if (ev.type === "stream_event" && ev.event?.type === "message_start") {
+        messageId = String(ev.event.message?.id ?? "");
+        if (retrying) onProgress?.("Thinking");
+        retrying = false;
+      }
       if (ev.type === "stream_event" && ev.event?.type === "content_block_start") {
         thinking = "";
         const cb = ev.event.content_block;
