@@ -420,6 +420,7 @@ import {
   isLoopbackEndpoint,
   newId,
   sameMemory,
+  textHash,
   scheduleLabel,
   connectorKey,
   connectorServers,
@@ -2820,6 +2821,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           else if (goal?.status === "blocked") setConvInfo(convId!, "Codex reports that the goal is blocked. Read its last answer, then send /goal resume.");
           else if (note) setConvInfo(convId!, note);
         };
+        const toldBefore = prior ? priorMessages.filter(m => m.sessionPoint?.session === prior).pop()?.sessionPoint?.project : undefined;
+        const current = projectInstructions ? textHash(projectInstructions) : "";
+        const tellsProject = !goalAsk && !userMsg.woke && !opts?.reattach && !apiText.startsWith("/");
         const promptFor = (session: string | null) => {
           const blocks: string[] = [];
           const earlier = localTurnContext(historyForAgent, onCodex ? "codex" : "claude",
@@ -2828,14 +2832,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (!session) {
             if (memories.length > 0) blocks.push(memories.map((m) => `- ${m.text}`).join("\n"));
             if (projectInstructions) blocks.push(`Project "${proj!.name}":\n${projectInstructions}`);
-          }
+          } else if (tellsProject && projectInstructions && toldBefore !== current)
+            blocks.push(`Project "${proj!.name}". These replace the earlier project instructions:\n${projectInstructions}`);
+          else if (tellsProject && toldBefore && !projectInstructions) blocks.push("The earlier project instructions no longer apply.");
           const text = blocks.length ? `${fenced("context", blocks.join("\n\n"))}\n\n${apiText}` : apiText;
           return text.trim() ? text : images.length ? "(see attached image)" : text;
         };
         const ccPrompt = promptFor(prior);
         const rewind = point ? { at: point.at, prompt: promptFor(null) } : null;
         const pointAt = (session: string | null | undefined, at: string | undefined) =>
-          session && at ? { session, at, folder: workDir, profile: alterProfile } : undefined;
+          session && at ? { session, at, folder: workDir, profile: alterProfile, project: !prior || tellsProject ? current : toldBefore } : undefined;
         const ccImages = images
           .map((a) => {
             const m = a.dataUrl!.match(/^data:([^;]+);base64,(.*)$/);
