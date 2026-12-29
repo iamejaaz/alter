@@ -75,6 +75,7 @@ test("Codex records current usage and window for the matching thread only", asyn
   });
   const result = await provider([
     reading("session", 123456), reading("other", 999),
+    { method: "item/agentMessage/delta", params: { itemId: "answer", delta: "Answer" } },
     { method: "turn/completed", params: { turn: { status: "completed" } } },
   ]).codexChat(...start, "run", ...args);
   assert.equal(result.tokens, 123456);
