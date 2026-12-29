@@ -4410,6 +4410,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     add: chat => flushSync(() => setConversations(prev => [chat, ...prev])),
     update: (id, change) => flushSync(() => updateConversation(id, change)),
     updateLater: updateConversation,
+    setModel: (id, model) => flushSync(() => setChatModel(id, model)),
     send: (id, item) => flushSync(() => void sendRef.current({ ...item, targetConvId: id })),
     followUp: (id, item) => {
       const run = liveRuns.current[id];

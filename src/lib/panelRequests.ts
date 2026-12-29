@@ -32,6 +32,7 @@ export interface PanelApp {
   add: (chat: Conversation) => void;
   update: (chat: string, change: (c: Conversation) => Conversation) => void;
   updateLater: (chat: string, change: (c: Conversation) => Conversation) => void;
+  setModel: (chat: string, model: string) => void;
   send: (chat: string, item: Queued) => void;
   followUp: (chat: string, item: Queued) => Promise<boolean> | undefined;
   title: (chat: string, text: string, connection: string) => void;
@@ -191,7 +192,7 @@ export function createPanel(now: () => PanelApp) {
       await publishNow(id);
       return { chat: id, how: "started" };
     }
-    if (old.model !== model) now().update(id, c => ({ ...c, model }));
+    if (old.model !== model) now().setModel(id, model);
     const chat = panelChat(id);
     let how = "started";
     if (!working(chat) && chat.queueHeld === "stopped" && chat.queue?.length && chat.queue.every(q => q.from === "panel")) {
