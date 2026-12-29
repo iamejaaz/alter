@@ -654,6 +654,19 @@ function save(key: string, value: unknown): boolean {
   }
 }
 
+const unsaved = new Set<string>();
+let reportUnsaved: (full: boolean) => void = () => {};
+
+function keep(key: string, value: unknown): boolean {
+  const saved = save(key, value);
+  if (saved === unsaved.has(key)) {
+    if (saved) unsaved.delete(key);
+    else unsaved.add(key);
+    queueMicrotask(() => reportUnsaved(!!unsaved.size));
+  }
+  return saved;
+}
+
 const olderMode = "alter.olderChatMode";
 
 export const storage = {
@@ -690,7 +703,11 @@ export const storage = {
     });
     return s;
   },
-  saveSettings: (s: Settings) => save("alter.settings", s),
+  saveSettings: (s: Settings) => keep("alter.settings", s),
+  onUnsaved: (report: typeof reportUnsaved) => {
+    reportUnsaved = report;
+    report(!!unsaved.size);
+  },
   loadAppSignins: () => load<Record<string, AppSignin>>("alter.appSignins", {}),
   saveAppSignins: (s: Record<string, AppSignin>) => save("alter.appSignins", s),
   loadConversations: () => {
@@ -709,11 +726,11 @@ export const storage = {
     if (chatWriting || chatPending) throw new Error("Chats are still saving. Try again in a moment.");
   },
   loadMemories: () => load<MemoryItem[]>("alter.memories", []),
-  saveMemories: (m: MemoryItem[]) => save("alter.memories", m),
+  saveMemories: (m: MemoryItem[]) => keep("alter.memories", m),
   loadRoutines: () => load<Routine[]>("alter.routines", []),
-  saveRoutines: (r: Routine[]) => save("alter.routines", r),
+  saveRoutines: (r: Routine[]) => keep("alter.routines", r),
   loadScheduled: () => load<Scheduled[]>("alter.scheduled", []),
-  saveScheduled: (s: Scheduled[]) => save("alter.scheduled", s),
+  saveScheduled: (s: Scheduled[]) => keep("alter.scheduled", s),
   loadSkills: () => {
     const s = load<Skill[]>("alter.skills", []);
     if (s.length === 0 && !localStorage.getItem("alter.skillsSeeded")) {
@@ -722,9 +739,9 @@ export const storage = {
     }
     return s;
   },
-  saveSkills: (s: Skill[]) => save("alter.skills", s),
+  saveSkills: (s: Skill[]) => keep("alter.skills", s),
   loadProjects: () => load<Project[]>("alter.projects", []),
-  saveProjects: (p: Project[]) => save("alter.projects", p),
+  saveProjects: (p: Project[]) => keep("alter.projects", p),
 };
 
 export function newId(): string {

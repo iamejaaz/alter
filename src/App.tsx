@@ -526,6 +526,8 @@ export default function App() {
   const [showImport, setShowImport] = useState(false);
   const [accountUsage, setAccountUsage] = useSavedUsage();
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [storageFull, setStorageFull] = useState(false);
+  useEffect(() => storage.onUnsaved(setStorageFull), []);
   const [conversations, setConversations] = useState<Conversation[]>(() => storage.loadConversations().map(c => {
     const snapshot = c.taskSnapshot;
     if (!snapshot?.tasks.some(t => t.status === "running")) return c;
@@ -1416,6 +1418,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     storage.saveScheduled(scheduled);
   }, [scheduled]);
+  const saveAll = () => {
+    storage.saveSettings(settingsRef.current);
+    storage.saveMemories(memories);
+    storage.saveRoutines(routines);
+    storage.saveScheduled(scheduled);
+    storage.saveSkills(skills);
+    storage.saveProjects(projects);
+  };
   const connectorsKey = JSON.stringify(settings.connectors ?? []);
   const apps = useApps(settings.connectors ?? [], (edit) => setSettings((s) => {
     const next = { ...s, connectors: edit(s.connectors ?? []) };
@@ -5412,13 +5422,22 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   return (
     <div className="alter-shell flex h-full bg-[var(--bg)] text-[var(--txt)]">
+      {(saveError || storageFull) && <div className="fixed inset-x-4 top-10 z-[100] mx-auto flex max-w-xl flex-col gap-2">
+      {storageFull && (
+        <div role="alert" className="rounded-xl border border-[var(--bd)] bg-[var(--modal)] p-3 text-[0.8125rem] shadow-lg">
+          <strong>Your last changes aren’t saved.</strong> Alter’s storage is full, so they are lost when Alter restarts.
+          <div className="text-[var(--txt-dim)]">Remove long drafts, messages you set aside or skills you don’t use, then try again.</div>
+          <button className="mt-2 underline" onClick={saveAll}>Try again</button>
+        </div>
+      )}
       {saveError && (
-        <div role="alert" className="fixed inset-x-4 top-10 z-[100] mx-auto max-w-xl rounded-xl border border-[var(--bd)] bg-[var(--modal)] p-3 text-[0.8125rem] shadow-lg">
+        <div role="alert" className="rounded-xl border border-[var(--bd)] bg-[var(--modal)] p-3 text-[0.8125rem] shadow-lg">
           <strong>Chat changes aren’t saved yet.</strong> Keep Alter open while it retries.
           <div className="break-words text-[0.8125rem] text-[var(--txt-dim)]">{saveError}</div>
           <button className="mt-2 underline" onClick={() => void storage.retryChatSave()}>Retry save</button>
         </div>
       )}
+      </div>}
       <div className="contents" {...(showPalette ? { inert: "" } : {})}>
       <NavigationRail active={view === "settings" ? settingsTab : null} hidden={hideSidebar} waiting={waitingChats} toggle={toggleSidebar} create={startChat}
         switchChat={() => showCommands(true)} usage={() => setShowUsage("all")} commands={() => showCommands()} settings={openSettings} />
