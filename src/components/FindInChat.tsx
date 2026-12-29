@@ -1,4 +1,5 @@
 import { RefObject, useEffect, useLayoutEffect, useState } from "react";
+import { foldPlaces, fold } from "../lib/chatSearch";
 import { composing } from "../lib/escape";
 import { IconArrowUp, IconClose, IconSearch } from "./Icons";
 
@@ -8,20 +9,23 @@ function messageMatch(el: HTMLElement, term: string) {
       node.parentElement?.closest("button, time[data-message-time], .katex-mathml, .sr-only") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
   });
   const nodes: Text[] = [];
-  let text = "";
+  let raw = "";
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     nodes.push(node as Text);
-    text += (node.nodeValue ?? "").replace(/İ/g, "I").toLowerCase();
+    raw += node.nodeValue ?? "";
   }
+  const { low: text, at: place } = foldPlaces(raw);
   const found: { el: HTMLElement; node: Text; offset: number; end: Text; endOffset: number }[] = [];
-  let at = 0;
+  let node = 0;
   let before = 0;
   for (let from = text.indexOf(term); from >= 0; from = text.indexOf(term, from + term.length)) {
-    while (from >= before + nodes[at].length) before += nodes[at++].length;
-    let last = at;
+    const start = place(from);
+    const end = place(from + term.length);
+    while (start >= before + nodes[node].length) before += nodes[node++].length;
+    let last = node;
     let lastBefore = before;
-    while (from + term.length > lastBefore + nodes[last].length) lastBefore += nodes[last++].length;
-    found.push({ el, node: nodes[at], offset: from - before, end: nodes[last], endOffset: from + term.length - lastBefore });
+    while (end > lastBefore + nodes[last].length) lastBefore += nodes[last++].length;
+    found.push({ el, node: nodes[node], offset: start - before, end: nodes[last], endOffset: end - lastBefore });
   }
   return found;
 }
@@ -73,8 +77,8 @@ export default function FindInChat({ container, onSearch, onClose, initial = "" 
   onClose: () => void;
 }) {
   const [query, setQuery] = useState(initial);
-  const [term, setTerm] = useState(initial.toLowerCase().trim());
-  const wanted = query.toLowerCase().trim();
+  const [term, setTerm] = useState(fold(initial).trim());
+  const wanted = fold(query).trim();
   const search = () => {
     if (wanted) onSearch();
     setTerm(wanted);

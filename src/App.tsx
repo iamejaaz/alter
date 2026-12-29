@@ -2,7 +2,7 @@ import { flushSync } from "react-dom";
 import Companion from "./components/Companion";
 import { reconcileReplay } from "./lib/reconcileReplay";
 import { helpUrl } from "./lib/release";
-import { findTerm, hasWords, messageSnippet } from "./lib/chatSearch";
+import { findTerm, messageSnippet, missingWords } from "./lib/chatSearch";
 import { liveLabel } from "./lib/activity";
 import { lostResult, stepsOf, withOutput, withThought, type Step } from "./lib/steps";
 import ToolSteps from "./components/ToolSteps";
@@ -6907,9 +6907,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           chatsOnly={quickSwitch}
           chats={conversations}
           findInside={(c, q) => {
-            const hint = hasWords(c.title, q) ? "" : messageSnippet(c, q);
+            const missing = missingWords(c.title, q);
+            const whole = missing && messageSnippet(c, q);
+            const hint = whole || (missing && missing !== q ? messageSnippet(c, missing) : "");
             return hint ? { id: `inside-${c.id}`, label: c.title, at: routineOf(c, routines) ? c.createdAt : undefined, detail: [placeName(c), c.archived && "Archived"].filter(Boolean).join(" · "), hint, kind: "chat", section: "Messages", run: () => {
-              findSeed.current = { chat: c.id, text: findTerm(c, q) };
+              findSeed.current = { chat: c.id, text: findTerm(c, whole ? q : missing) };
               openChat(c.id);
               setFinding(true);
             } } : undefined;

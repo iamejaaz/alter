@@ -1,6 +1,6 @@
 import { type ReactNode, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { composing } from "../lib/escape";
-import { hasWords } from "../lib/chatSearch";
+import { fold, hasWords } from "../lib/chatSearch";
 import type { Conversation } from "../lib/store";
 import { lastUsed } from "../lib/tidyChats";
 import { IconClock, IconClose, IconCommand, IconComment, IconFolder } from "./Icons";
@@ -70,7 +70,7 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
     const shown = tab === "all" ? commands : commands.filter((c) => c.kind === tab);
     if (!q) return shown.filter((c) => !c.typedOnly && (tab !== "all" || !c.extra));
     const hits = shown.filter((c) => hasWords([c.label, c.detail, c.hint].filter(Boolean).join(" "), q));
-    const best = hits.find((c) => c.label.trim().toLowerCase() === q);
+    const best = hits.find((c) => fold(c.label).trim() === fold(q));
     const found = [...(best ? [{ ...best, section: "Best match" }] : []), ...hits.filter((c) => c !== best), ...(inside.q === q && (tab === "all" || tab === "chat") ? inside.hits.filter((c) => !hasWords(c.label, q)) : [])];
     if (!chatsOnly || searching || found.length || (tab !== "all" && tab !== "action")) return found;
     return [{ id: "all", label: `Search all commands for "${query.trim()}"`, kind: "action" as const, section: "Actions", run: () => onAll(query.trim()) }];
