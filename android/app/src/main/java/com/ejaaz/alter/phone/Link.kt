@@ -138,7 +138,7 @@ object Link {
                 if (state == State.OFF || state == State.OLD || !Store.paired) return
                 set(if (network == null) State.NO_INTERNET else State.AWAY)
                 withTimeoutOrNull(pause) { kick.receive() }
-                pause = minOf(pause * 2, 15_000)
+                pause = minOf(pause * 2, 5000)
                 continue
             }
             pause = 1000
