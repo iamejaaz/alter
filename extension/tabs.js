@@ -174,6 +174,10 @@ async function shareTab(tabId) {
   pollTabs();
 }
 
+function requireApproved(ctx, url) {
+  if (ctx.site && siteOf(url) !== ctx.site) throw new Error(`The user said yes for ${ctx.site}, but tab ${ctx.tab} is now on ${siteOf(url) || "another page"}, so nothing was done. Ask again if it is still needed.`);
+}
+
 const othersTab = (ctx, tabId) => opened[tabId] !== undefined && opened[tabId] !== ctx.chat;
 
 async function useTab(ctx, { anySite, act } = {}) {
@@ -193,7 +197,7 @@ async function useTab(ctx, { anySite, act } = {}) {
   tab = tab || mine.find((t) => t.active) || mine[0];
   if (!tab) throw new Error("No tab is shared with this chat yet. Use tab_open with a URL, or ask the user to click the Alter extension button on a tab and choose \"Let Alter use this tab\".");
   ctx.tab = tab.id;
-  if (ctx.site && act && siteOf(tab.url) !== ctx.site) throw new Error(`The user said yes for ${ctx.site}, but tab ${tab.id} is now on ${siteOf(tab.url) || "another page"}, so nothing was done. Ask again if it is still needed.`);
+  if (act) requireApproved(ctx, tab.url);
   if (!anySite) {
     if (crashed.has(tab.id)) throw new Error(`The page in tab ${tab.id} crashed. Use navigate to load it again.`);
     await requireSite(ctx, tab.url);
