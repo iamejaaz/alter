@@ -65,6 +65,7 @@ For Mac builds installed from source, **Settings → General → Update** checks
 | Chats | One file per chat in `~/Library/Application Support/com.ejaaz.alter/chats/` |
 | Settings, memories, routines, skills, projects, scheduled messages | The app's web storage, keys prefixed `alter.` (`alter.settings`, `alter.conversations`, `alter.memories`, `alter.routines`, `alter.skills`, `alter.projects`, `alter.scheduled`, `alter.theme`, `alter.folder`, `alter.activeProject`) |
 | Files of panel chats | `~/Library/Application Support/com.ejaaz.alter/panel/<chat>`, deleted with the chat |
+| Phones of remote control | `~/Library/Application Support/com.ejaaz.alter/remote.json`, and `remote.log` for what they did, without chat text |
 | Bridge pairing token | `~/Library/Application Support/com.ejaaz.alter/bridge.token` (dev builds use the `alter` identifier) |
 | Image attachments, snapshots, routine schedules | `~/Library/Application Support/com.ejaaz.alter/attachments`, `snapshots`, `state.json`, `runs.json` |
 | Bundled skills | `plain-writing` and `alter-plugin` are installed into `~/.claude/skills` on every start, and refreshed when the bundled copy changed. Other skills come from the plugins in **Settings → Plugins** |
@@ -85,6 +86,8 @@ Alter has no telemetry, analytics or crash reports. There is no Alter server. Al
 | npm or Homebrew | When you open Connections in Settings, for the newest version, at most once a day for each | The usual request |
 | Your git remotes | When a worktree or a plugin is made or updated | What git sends |
 | Playwright on npm | When the agent browser is used and has no Chromium yet | The download request |
+| iroh relay servers | Only on a Mac with remote control on. They connect your phone and your Mac | Encrypted data they cannot read, and the internet addresses of both |
+| Google | Only when your phone gets a notice from your Mac | An encrypted notice, no chat text |
 | Apple | Only while you dictate on a Mac. macOS decides whether it recognizes speech on the Mac or on Apple's servers | Your voice |
 | Sites, search, tools and connectors | When you or an agent open or call them. Agents search the web through DuckDuckGo or their own provider | What the page, search or tool needs |
 

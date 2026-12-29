@@ -109,6 +109,20 @@ The stream checks run the TypeScript provider code against simulated Tauri chann
 
 Then check the change itself in the running app when it is something a user sees or a regression someone reported. Say plainly what you did not check.
 
+### Phone app
+
+`android/` holds the phone app in plain Kotlin. `src-tauri/src/remote.rs` and `src-tauri/src/remote/` hold the Mac side. It needs JDK 17 or newer and the Android SDK.
+
+```sh
+cd android
+./gradlew assembleDebug     # own app id, no fingerprint, for the emulator
+./gradlew assembleRelease   # signed when a key folder exists, otherwise unsigned
+```
+
+The release build reads `keystore.properties` from the folder in `ALTER_ANDROID_KEYS`, or from `~/.alter-android-release`. Never commit the key or put it in CI. CI builds the app unsigned and fails above 7 MB. Every library is checked against `gradle/verification-metadata.xml`. After a version change, run `./gradlew --write-verification-metadata sha256 assembleRelease` and add the Linux hash of `aapt2`.
+
+To try both sides, build Alter with `--features remote-test`, an own identifier in `TAURI_CONFIG` and an own home folder. That feature replaces Touch ID by a stand in and does not compile in a release build. `node scripts/ui-harness/remote.cjs` checks the Remote control page.
+
 ### UI harness
 
 To see and click through a UI change without building the app, run the real front end in a browser with the Rust backend replaced by a stand-in (`scripts/ui-harness/mock.js`):

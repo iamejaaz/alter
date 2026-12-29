@@ -569,11 +569,9 @@ Switching chats closes the previous code preview. A deleted handoff keeps its su
 
 Open Work and expand a running Codex agent. Send a short instruction there to target that worker. The panel keeps accepted instructions alongside its result. If Codex has no matching live worker turn, Alter leaves the text in place instead of forwarding it to the main chat. For other providers, send follow-ups in the main chat.
 
-### Follow one chat from a second device
+### Open your chats on your phone
 
-Select **Follow chat on another device** in the command palette. This experimental view shares the latest reply and task names. Leave approvals off unless you trust the second device with command details and one-time decisions. Keep Alter running on the host.
-
-Use your own SSH client on the second device. Replace PORT in `ssh -N -L 127.0.0.1:PORT:127.0.0.1:PORT user@host` with the displayed port on both sides. Open the displayed loopback address there and enter the private pairing code within five minutes. Never publish the port or share the code. Sharing ends after four hours or when you select **Stop sharing**. Only one chat can be shared at a time. Before you start pairing, the setup shows only in its own chat and Escape closes it. While sharing, other chats show one line with **Stop sharing**. This view cannot start a new chat or move execution to another computer.
+On a Mac, **Settings → Remote control** connects an Android phone to Alter. See [remote control](remote-control.md).
 
 ### Waiting chats
 
