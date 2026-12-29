@@ -531,7 +531,9 @@ mod bridge_file_tests {
         }
         let key = vec![("Authorization", format!("Bearer {}", chat_key("chat-1")))];
         assert_eq!(send("POST", "/mcp/chat-1", &key, "{", (4 << 20) + 1).0, 413);
-        assert_eq!(send("POST", "/chat/do", &headers(), "{", 1 << 60).0, 413);
+        for (method, path) in [("POST", "/chat/do"), ("POST", "/nothing"), ("OPTIONS", "/chat/do"), ("GET", "/panels")] {
+            assert_eq!(send(method, path, &[], "{", 1 << 60).0, 413, "{method} {path}");
+        }
         let chunked: Vec<_> = headers().into_iter().chain([("Transfer-Encoding", "chunked".to_string())]).collect();
         let body = format!("1388\r\n{}\r\n0\r\n\r\n", "a".repeat(5000));
         assert_eq!(send("POST", "/chat/watch", &chunked, &body, body.len()).0, 413);
@@ -636,13 +638,8 @@ fn read_body(req: &mut tiny_http::Request, most: usize) -> Option<String> {
     (body.len() <= most).then(|| String::from_utf8(body).unwrap_or_default())
 }
 
-fn refuse_long(req: tiny_http::Request) {
-    let answer = json_response(413, serde_json::json!({ "error": "This message is too long.", "code": "too_big" }).to_string());
-    if req.body_length().is_some_and(|len| len > MOST_DRAINED) {
-        std::mem::forget(req.upgrade("close", answer));
-    } else {
-        let _ = req.respond(answer);
-    }
+fn too_long() -> tiny_http::Response<std::io::Cursor<Vec<u8>>> {
+    json_response(413, serde_json::json!({ "error": "This message is too long.", "code": "too_big" }).to_string())
 }
 
 fn serve(mut req: tiny_http::Request, app: Option<&AppHandle>) {
@@ -650,6 +647,10 @@ fn serve(mut req: tiny_http::Request, app: Option<&AppHandle>) {
     let url = req.url().to_string();
     let path = url.split('?').next().unwrap_or("").to_string();
 
+    if req.body_length().is_some_and(|len| len > MOST_DRAINED) {
+        std::mem::forget(req.upgrade("close", too_long()));
+        return;
+    }
     if method == tiny_http::Method::Options {
         let _ = req.respond(cors_empty(204));
         return;
@@ -682,7 +683,10 @@ fn serve(mut req: tiny_http::Request, app: Option<&AppHandle>) {
         return;
     }
     let body = if method == tiny_http::Method::Get { Some(String::new()) } else { read_body(&mut req, most(&path)) };
-    let Some(body) = body else { return refuse_long(req) };
+    let Some(body) = body else {
+        let _ = req.respond(too_long());
+        return;
+    };
     if pairs || chat.is_some() {
         let (status, out) = match chat {
             Some(chat) if method == tiny_http::Method::Post => crate::tab_control::mcp(app, chat, &body),
