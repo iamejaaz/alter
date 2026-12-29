@@ -31,12 +31,11 @@ function tableText(table: HTMLTableElement) {
 
 function linkImage(img: HTMLImageElement) {
   const src = (img.getAttribute("src") ?? "").trim().replace(/^\/\//, "https://");
-  if (/^http:\/\/asset\.localhost\//i.test(src)) return;
+  if (/^data:image\//i.test(src)) return;
   const file = linkedFile(src);
   const href = /^https?:\/\//i.test(src) ? src : file && fileLink(src);
-  if (!href) return;
-  const text = img.alt.trim() || (file ? refLabel(file) : src);
-  if (img.closest("a")) return img.replaceWith(text);
+  const text = img.alt.trim() || (file ? refLabel(file) : href || "");
+  if (!href || img.closest("a")) return img.replaceWith(text);
   const link = img.ownerDocument.createElement("a");
   link.href = href;
   link.textContent = text;
@@ -81,8 +80,8 @@ function Block({ raw, links, heading, tail, onGrow }: { raw: string; links: stri
     marked.walkTokens(tokens, token => { if (token.type === "link") token.href = fileLink(token.href) ?? token.href; });
     const body = DOMPurify.sanitize(marked.parser(tokens), {
       USE_PROFILES: { html: true },
-      FORBID_TAGS: ["style", "form", "button", "input", "select", "textarea", "dialog", "base", "link", "meta", "map", "area"],
-      FORBID_ATTR: ["style", "autofocus", "contenteditable", "popover", "tabindex", "usemap"],
+      FORBID_TAGS: ["style", "form", "button", "input", "select", "textarea", "dialog", "base", "link", "meta", "map", "area", "video", "audio"],
+      FORBID_ATTR: ["style", "autofocus", "contenteditable", "popover", "tabindex", "usemap", "srcset", "background"],
       ALLOW_DATA_ATTR: false,
       RETURN_DOM: true,
     }) as HTMLElement;

@@ -12,6 +12,8 @@ const active = `<svg viewBox="0 0 100 50"><script>window.top.hacked = 1; fetch("
 const bomb = `<svg viewBox="0 0 9 9"><defs><g id="u0"><rect width="1" height="1"/></g>${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<g id="u${n}">${`<use href="#u${n - 1}"/>`.repeat(10)}</g>`).join("")}</defs><use href="#u8"/></svg>`;
 const nested = `<svg viewBox="0 0 99 99"><defs><marker id="m0"><path d="M0 0L9 9"/></marker>${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<marker id="m${n}">${`<path d="M0 0L5 5 9 9" marker-end="url(#m${n - 1})"/>`.repeat(10)}</marker>`).join("")}</defs><path d="M0 0L9 9" marker-end="url(#m8)"/></svg>`;
 const rough = `<svg id="map" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"><title>Rough\ud83d</title><!-- -- parts -- --><defs><g id="dot"><circle cx="20" cy="20" r="9" inkscape:label="dot"/></g></defs><use href="#dot"/><text x="40" y="25">A\u0001B\ud83d</text></svg>`;
+const away = "http://asset.localhost/a.png";
+const pictures = `<img src="${away}" alt="Away"><img src="${away.replace("//", "\\\\")}"><img srcset="${away} 1x"><picture><source srcset="${away}"><img></picture><table background="${away}"><tr><td>x</td></tr></table><video src="${away}" poster="${away}"></video><audio src="${away}"></audio><img alt="Dot" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">`;
 const fence = code => "```svg\n" + code + "\n```";
 
 (async () => {
@@ -32,12 +34,12 @@ const fence = code => "```svg\n" + code + "\n```";
       page.setDefaultTimeout(8000);
       const errors = [], asked = [];
       page.on("pageerror", e => errors.push(e.message));
-      page.on("request", r => { if (/example\.com/.test(r.url()) && !r.url().startsWith("data:")) asked.push(r.url()); });
+      page.on("request", r => { if (/example\.com|asset\.localhost/.test(r.url()) && !r.url().startsWith("data:")) asked.push(r.url()); });
       const messages = [
         { role: "user", content: "Show the orders" },
         { role: "assistant", content: `Orders grew.\n\n${fence(chart)}\n\nAnd the parts:\n\n${fence(plain)}\n\n${fence(rough)}` },
         { role: "user", content: "More" },
-        { role: "assistant", content: `${fence(active)}\n\n${fence(bomb)}\n\n${fence(nested)}\n\n${fence('<svg viewBox="0 0 10 10"><rect width="4"')}\n\n\`\`\`mermaid\ngraph TD\n\`\`\`` },
+        { role: "assistant", content: `${fence(active)}\n\n${fence(bomb)}\n\n${fence(nested)}\n\n${fence('<svg viewBox="0 0 10 10"><rect width="4"')}\n\n\`\`\`mermaid\ngraph TD\n\`\`\`\n\n${pictures}` },
       ];
       await page.route("**/@harness/boot.js", async route => {
         const response = await route.fetch();
@@ -55,6 +57,8 @@ const fence = code => "```svg\n" + code + "\n```";
       const box = await picture.boundingBox();
       assert.ok(Math.abs(box.width / box.height - 7 / 3) < 0.05 && box.width > 500, JSON.stringify(box));
       assert.equal(await page.locator(".drawing").count(), 4);
+      assert.equal(await page.getByRole("link", { name: "Away", exact: true }).count(), 1);
+      assert.deepEqual(await page.locator(".md-block > img, .md-block p img").evaluateAll(all => all.map(img => img.alt)), ["Dot"]);
       assert.deepEqual(await page.locator(".code-box:visible").evaluateAll(all => all.map(el => el.innerText.split("\n")[0])), ["svg", "svg", "svg", "mermaid"]);
       const ink = () => picture.evaluate(img => {
         const c = document.createElement("canvas");
