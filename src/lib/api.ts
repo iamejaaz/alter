@@ -883,8 +883,10 @@ const codexLabel = (item: Record<string, unknown>, cwd: string | null): string |
       if (item.server === "alter-bridge" && item.tool === "bridge_send") return "Sending a message to Claude";
       if (item.server === "alter-bridge" && item.tool === "bridge_read") return "Checking for a reply from Claude";
       return `${item.server ?? "mcp"}.${item.tool ?? "tool"}`;
-    case "webSearch":
-      return `Search "${clip(item.query, 48)}"`;
+    case "webSearch": {
+      const page = (item.action as { url?: string | null } | null | undefined)?.url;
+      return page ? `Fetch ${clip(page)}` : item.query ? `Search "${clip(item.query, 48)}"` : "Searched the web";
+    }
     default:
       return null;
   }
@@ -1303,7 +1305,8 @@ export async function codexChat(
           const failed = ev.method === "item/completed" && (item.status === "failed" || (typeof item.exitCode === "number" && item.exitCode !== 0));
           if (failed && item.status !== "declined") failureLabels.get(id)?.();
           if (ev.method === "item/completed" && item.type !== "fileChange") onDetail?.(id + "/0", stepOutput(codexOutput(item)));
-          const atStart = item.type === "commandExecution" || item.type === "mcpToolCall" || item.type === "webSearch";
+          const atStart = item.type === "commandExecution" || item.type === "mcpToolCall";
+          if (item.type === "webSearch" && ev.method === "item/started") onProgress?.("Searching the web");
           if (atStart !== (ev.method === "item/started")) return;
           if (item.status === "declined") return;
           if (id && shown.has(id)) return;
