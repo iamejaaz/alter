@@ -388,6 +388,9 @@ const thoughtText = (text: string) => clipText(text.replace(/\*\*/g, "").trim(),
 const contentText = (content: unknown): string => typeof content === "string" ? content : Array.isArray(content)
   ? content.map((c: { type?: string; text?: string }) => c.text ?? (c.type === "image" ? "[Image]" : "")).filter(Boolean).join("\n") : "";
 
+const resultText = (content: unknown) =>
+  contentText(content).replace(/^\s*<(tool_use_error|persisted-output)>\n?([\s\S]*?)\n?<\/\1>\s*$/, "$2");
+
 const editText = (name: string, input: Record<string, unknown>): string => {
   if (name === "Write") return String(input.content ?? "");
   if (name === "NotebookEdit") return String(input.new_source ?? "");
@@ -889,8 +892,12 @@ const codexLabel = (item: Record<string, unknown>, cwd: string | null): string |
       if (item.server === "alter-bridge" && item.tool === "bridge_send") return "Sending a message to Claude";
       if (item.server === "alter-bridge" && item.tool === "bridge_read") return "Checking for a reply from Claude";
       return `${item.server ?? "mcp"}.${item.tool ?? "tool"}`;
-    case "webSearch":
-      return `Search "${clip(item.query, 48)}"`;
+    case "webSearch": {
+      const page = (item.action as { url?: string | null } | null | undefined)?.url;
+      return page ? `Fetch ${clip(page)}` : item.query ? `Search "${clip(item.query, 48)}"` : "Searched the web";
+    }
+    case "imageGeneration":
+      return item.failure ? "Could not make a picture" : "Made a picture";
     default:
       return null;
   }
@@ -1048,8 +1055,9 @@ export async function codexChat(
   rewind: Rewind | null = null,
   goal?: GoalCommand,
   onGoal?: (goal: Goal | undefined) => void,
-  unattended = false
-): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number; at?: string }> {
+  unattended = false,
+  onModelSwitch?: (from: string, to: string) => void
+): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number; at?: string; pictures: string[] }> {
   let at: string | undefined;
   let streamed = "";
   let base = "";
@@ -1060,6 +1068,8 @@ export async function codexChat(
   let usageError: string | undefined;
   let tokens: number | null = null;
   let capacity: number | undefined;
+  let answered = false;
+  const pictures: string[] = [];
   const failureLabels = new Map<string, () => void>();
   const shown = new Set<string>();
   const items = new Map<string, Record<string, unknown>>();
@@ -1073,6 +1083,7 @@ export async function codexChat(
       current = id;
     }
     streamed = append ? streamed + text : base + text;
+    answered ||= !!text.trim();
     smoother.push(streamed);
   };
 
@@ -1227,6 +1238,9 @@ export async function codexChat(
         case "thread/goal/cleared":
           onGoal?.(undefined);
           return;
+        case "model/rerouted":
+          onModelSwitch?.(String(p.fromModel), String(p.toModel));
+          return;
         case "error":
           if (p.willRetry === true) onProgress?.("Codex is reconnecting");
           return;
@@ -1295,6 +1309,13 @@ export async function codexChat(
             return;
           }
           if (item.type === "collabAgentToolCall") return collaboration(item);
+          if (item.type === "subAgentActivity") {
+            const agent = agents.get(String(item.agentThreadId));
+            if (agent?.status !== "running" || (item.kind !== "completed" && item.kind !== "interrupted")) return;
+            agents.set(agent.id, { ...agent, status: item.kind === "completed" ? "completed" : "stopped" });
+            onAgents?.([...agents.values()]);
+            return;
+          }
           if (id) items.set(id, item);
           if (item.type === "agentMessage") {
             if (ev.method === "item/completed" && typeof item.text === "string") say(id, item.text, false);
@@ -1309,7 +1330,10 @@ export async function codexChat(
           const failed = ev.method === "item/completed" && (item.status === "failed" || (typeof item.exitCode === "number" && item.exitCode !== 0));
           if (failed && item.status !== "declined") failureLabels.get(id)?.();
           if (ev.method === "item/completed" && item.type !== "fileChange") onDetail?.(id + "/0", stepOutput(codexOutput(item)));
-          const atStart = item.type === "commandExecution" || item.type === "mcpToolCall" || item.type === "webSearch";
+          const atStart = item.type === "commandExecution" || item.type === "mcpToolCall";
+          if (item.type === "webSearch" && ev.method === "item/started") onProgress?.("Searching the web");
+          if (item.type === "imageGeneration" && ev.method === "item/started") onProgress?.("Making a picture");
+          if (item.type === "imageGeneration" && ev.method === "item/completed" && item.savedPath && !item.failure && !shown.has(id)) pictures.push(String(item.savedPath));
           if (atStart !== (ev.method === "item/started")) return;
           if (item.status === "declined") return;
           if (id && shown.has(id)) return;
@@ -1320,6 +1344,7 @@ export async function codexChat(
           if (failed) markFailed();
           else if (id) failureLabels.set(id, markFailed);
           if (item.type === "fileChange") codexChanges(item).forEach((change, i) => onDetail?.(id + "/" + i, stepOutput(change.diff)));
+          if (item.type === "imageGeneration") onDetail?.(id + "/0", String(item.savedPath ?? ""));
           return;
         }
       }
@@ -1346,7 +1371,11 @@ export async function codexChat(
     smoother.finish();
   }
   if (failure && !signal.aborted) throw new Error(usageError ?? failure);
-  return { content: streamed, threadId: thread, tokens, capacity, interrupted, at };
+  if (!streamed.trim() && pictures.length) streamed = "Made a picture.";
+  else if (prompt !== "/compact" && !interrupted && !signal.aborted && !streamed.trim() && !answered) {
+    throw new Error("Codex ended without an answer. Check the last steps before trying again.");
+  }
+  return { content: streamed, threadId: thread, tokens, capacity, interrupted, at, pictures };
 }
 
 export interface AgentStep {
@@ -1561,6 +1590,7 @@ export async function claudeCodeChat(
     }
   };
   let compacting = false;
+  let retrying = false;
   let answered = false;
   let turnError = "";
   let interrupted = false;
@@ -1573,6 +1603,7 @@ export async function claudeCodeChat(
   const agentCalls = new Map<string, string>();
   let goalNow = goalText;
   let goalOpen = "";
+  let goalChecked = false;
   let sideDone = false;
   const said = new Map<string, string>();
   const withdraw = (ids: unknown) => {
@@ -1622,6 +1653,11 @@ export async function claudeCodeChat(
 
       if (ev.type === "system" && !ev.parent_tool_use_id) {
         if (ev.subtype === "init" && Array.isArray(ev.mcp_servers)) onServers?.(ev.mcp_servers);
+        if (ev.subtype === "api_retry" && ev.attempt > 2) {
+          retrying = true;
+          onProgress?.(`${ev.error_status == null ? "Can't reach Claude" : "Claude is not answering"}. Trying again, ${ev.attempt} of ${ev.max_retries}`);
+          return;
+        }
         if (ev.subtype === "status" && ev.status === "compacting") {
           compacting = true;
           onProgress?.("Compacting context");
@@ -1813,6 +1849,10 @@ export async function claudeCodeChat(
         return;
       }
 
+      if (retrying && (ev.type === "assistant" || (ev.type === "stream_event" && ev.event?.type === "message_start"))) {
+        retrying = false;
+        onProgress?.("Thinking");
+      }
       if (ev.type === "stream_event" && ev.event?.type === "message_start") messageId = String(ev.event.message?.id ?? "");
       if (ev.type === "stream_event" && ev.event?.type === "content_block_start") {
         thinking = "";
@@ -1881,8 +1921,8 @@ export async function claudeCodeChat(
           const markFailed = failureLabels.get(item.tool_use_id);
           failureLabels.delete(item.tool_use_id);
           if (item.is_error === true) markFailed?.();
-          const text = contentText(item.content);
-          onDetail?.(item.tool_use_id, (!item.is_error && changed.get(item.tool_use_id)) || stepOutput(text));
+          const text = resultText(item.content);
+          if (!agentCalls.has(item.tool_use_id) || !text.startsWith("Async agent launched successfully")) onDetail?.(item.tool_use_id, (!item.is_error && changed.get(item.tool_use_id)) || stepOutput(text));
           changed.delete(item.tool_use_id);
           const path = edits.get(item.tool_use_id);
           edits.delete(item.tool_use_id);
@@ -1944,7 +1984,7 @@ export async function claudeCodeChat(
           /^(?:you['’]ve hit your (?:usage|5-hour|session) limit|usage limit reached)\.?$/i.test(result.trim());
         limitMessage = shortLimit || limitNotice.test(result.trim()) ? result.trim() : undefined;
         turnError = limitMessage ?? "";
-        if (goalNow && ev.num_turns > 0 && !limitMessage) onGoal?.({ text: goalNow, status: goalOpen ? "open" : "met", session: sid ?? undefined }, goalOpen);
+        if (goalNow && ev.num_turns > 0 && !limitMessage) goalChecked = true;
         if (limitMessage && streamed && streamed.trim() !== result.trim()) {
           const partial = streamed.trimEnd();
           streamed = result.startsWith(partial) ? result : partial + "\n\n" + result;
@@ -1973,9 +2013,15 @@ export async function claudeCodeChat(
   } finally {
     signal.removeEventListener("abort", onAbort);
     smoother.finish();
+    if (goalNow && goalChecked) {
+      const saved = await invoke<"met" | "failed" | "open" | null>("claude_goal", { sessionId: sid, alterProfile: !apiKey && alterProfile }).catch(() => null);
+      const status = saved === "met" || saved === "failed" ? saved : saved === "open" || goalOpen ? "open" : "ended";
+      const note = status === "open" && !interrupted && !signal.aborted ? goalOpen || "Claude stopped before the goal was met. Send /goal resume to go on." : undefined;
+      onGoal?.({ text: goalNow, status, session: sid ?? undefined }, note);
+    }
   }
   if (failure && !signal.aborted && !interrupted) throw new Error(failure);
-  if (!wake && prompt !== "/compact" && !interrupted && !signal.aborted && !streamed.trim() && !result.trim()) {
+  if (!wake && !goalOpen && prompt !== "/compact" && !interrupted && !signal.aborted && !streamed.trim() && !result.trim()) {
     throw new Error("Claude Code ended without an answer. Check the last steps before trying again.");
   }
   return { content: streamed.trim() ? streamed : result, sessionId: sid, costUsd, tokens, capacity, interrupted, limitMessage, at: interrupted || limitMessage ? undefined : at };

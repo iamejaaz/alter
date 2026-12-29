@@ -116,7 +116,7 @@ function check(provider, name, lines, expected, { painted, offline, cancelled, u
 test("the user's own browser stays out of a run nobody watches", async () => {
   const api = {};
   const identities = [];
-  loadApi(api, (id) => ({ "@tauri-apps/api/core": { Channel: class {}, invoke: async (_, { identity, onChunk }) => { identities.push(identity); onChunk.onmessage(JSON.stringify(turn("completed"))); } }, "./store": {}, "./tools": tools })[id], () => 1);
+  loadApi(api, (id) => ({ "@tauri-apps/api/core": { Channel: class {}, invoke: async (_, { identity, onChunk }) => { identities.push(identity); for (const line of [codex, turn("completed")]) onChunk.onmessage(JSON.stringify(line)); } }, "./store": {}, "./tools": tools })[id], () => 1);
   api.setChatMcp({ browser: { command: "fixture" }, tabs: { url: "fixture" } });
   for (const alone of [false, true]) {
     await api.codexChat("", [], null, "chat", "run", null, null, null, "auto", () => {}, () => {}, new AbortController().signal, ...Array(19).fill(undefined), alone);

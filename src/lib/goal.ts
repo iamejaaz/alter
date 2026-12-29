@@ -2,7 +2,7 @@ import type { Conversation } from "./store";
 
 export interface Goal {
   text: string;
-  status: "open" | "met" | "blocked";
+  status: "open" | "met" | "blocked" | "failed" | "ended";
   session?: string;
   codex?: boolean;
 }
@@ -35,8 +35,10 @@ export const goalProblem = (goal: GoalCommand, mode: string | undefined, side: b
     : goal.action === "set" && goal.text.length > LONGEST ? `Keep the goal under ${LONGEST.toLocaleString()} characters. This one has ${goal.text.length.toLocaleString()}.`
     : undefined;
 
+export const goalOver = (goal: Goal) => goal.status === "met" || goal.status === "failed" || goal.status === "ended";
+
 export const goalState = (goal: Goal, running: boolean) =>
-  goal.status === "met" ? "Met" : goal.status === "blocked" ? "Blocked" : running ? "Working" : "Paused";
+  goal.status === "met" ? "Met" : goal.status === "failed" ? "Cannot be met" : goal.status === "ended" ? "Ended" : goal.status === "blocked" ? "Blocked" : running ? "Working" : "Paused";
 
 export const goalLine = (goal: Goal | undefined, running: boolean) =>
   goal ? `Goal, ${goalState(goal, running).toLowerCase()}: ${goal.text}` : "No goal in this chat. Type /goal and what must be true when the work is done.";

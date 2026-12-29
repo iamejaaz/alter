@@ -44,6 +44,7 @@ export interface Message {
   tool_call_id?: string;
   toolResults?: { id: string; name: string; output: string }[];
   attachments?: Attachment[];
+  pictures?: string[];
   peer?: { pid?: number; routeId?: string; name: string; dir: "in" | "out"; status?: string; msgId?: string }; // exchanged with a Claude Code session, not the model
   peerPrompt?: boolean;
   sentTo?: { pid?: number; routeId?: string; name: string; status?: string; msgId?: string };

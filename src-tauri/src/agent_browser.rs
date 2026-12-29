@@ -170,7 +170,7 @@ pub fn profile_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathB
     Ok(dir)
 }
 
-pub fn media_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub fn media_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("media");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
@@ -746,6 +746,23 @@ fn local_media_path(raw: &str, base: Option<&str>, media: Option<PathBuf>) -> Op
     (allowed && path.is_file()).then_some(path)
 }
 
+pub fn keep_codex_picture(event: &serde_json::Value, folder: &str, media: PathBuf) -> Option<String> {
+    let item = &event["params"]["item"];
+    let data = item["result"].as_str().filter(|data| !data.is_empty() && item["type"] == "imageGeneration")?;
+    let saved = item["savedPath"].as_str().unwrap_or_default();
+    let mut event = event.clone();
+    if local_media_path(saved, Some(folder), Some(media.clone())).is_none() {
+        let ext = std::path::Path::new(saved).extension().and_then(|ext| ext.to_str()).filter(|ext| IMAGE_EXT.contains(ext)).unwrap_or("png");
+        let path = media.join(format!("codex-{}.{ext}", uuid::Uuid::new_v4()));
+        let bytes = crate::bridge::base64_decode(data.rsplit(',').next()?).filter(|bytes| !bytes.is_empty());
+        if bytes.is_some_and(|bytes| std::fs::write(&path, bytes).is_ok()) {
+            event["params"]["item"]["savedPath"] = path.display().to_string().into();
+        }
+    }
+    event["params"]["item"]["result"] = "".into();
+    Some(event.to_string())
+}
+
 #[cfg(test)]
 mod media_tests {
     use super::*;
@@ -782,7 +799,7 @@ mod media_tests {
             std::fs::write(path, b"fixture").unwrap();
         }
         assert!(local_media_path("./inside.png", base, None).is_some());
-        assert!(local_media_path(shot.to_str().unwrap(), None, Some(media)).is_some());
+        assert!(local_media_path(shot.to_str().unwrap(), None, Some(media.clone())).is_some());
         assert!(local_media_path("../outside.png", base, None).is_none());
         assert!(local_media_path(outside.to_str().unwrap(), base, None).is_none());
         #[cfg(unix)]
@@ -790,6 +807,16 @@ mod media_tests {
             std::os::unix::fs::symlink(outside, folder.join("link.png")).unwrap();
             assert!(local_media_path("link.png", base, None).is_none());
         }
+        let picture = |saved: &std::path::Path| {
+            let event = serde_json::json!({ "params": { "item": { "type": "imageGeneration", "savedPath": saved, "result": "aGk=" } } });
+            let kept: serde_json::Value = serde_json::from_str(&keep_codex_picture(&event, base.unwrap(), media.clone()).unwrap()).unwrap();
+            assert_eq!(kept["params"]["item"]["result"], "");
+            PathBuf::from(kept["params"]["item"]["savedPath"].as_str().unwrap())
+        };
+        assert_eq!(picture(&folder.join("inside.png")), folder.join("inside.png"));
+        let copy = picture(&tmp.path().join("outside.png"));
+        assert!(copy.starts_with(&media));
+        assert_eq!(std::fs::read(copy).unwrap(), b"hi");
     }
 }
 

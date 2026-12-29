@@ -2857,7 +2857,8 @@ async fn run_codex<R: tauri::Runtime>(
                     }
                 }
             }
-            on_chunk.send(line);
+            let picture = if method == "item/completed" { agent_browser::media_dir(&app).ok().and_then(|media| agent_browser::keep_codex_picture(&v, own_folder, media)) } else { None };
+            on_chunk.send(picture.unwrap_or(line));
             if carry_on {
                 turn_id = None;
                 goal_next = true;
@@ -4910,14 +4911,38 @@ fn routine_runs(path: &std::path::Path) -> Option<std::collections::HashMap<Stri
     }
 }
 
+fn corrected_run(id: &str) -> String {
+    format!("{id} corrected")
+}
+
 fn claim_routine(
     path: &std::path::Path,
     runs: &mut std::collections::HashMap<String, u64>,
     id: &str,
     start: u64,
 ) -> Result<(), String> {
+    runs.remove(&corrected_run(id));
     runs.insert(id.to_owned(), start);
     replace_storage_file(path, &serde_json::to_vec(runs).map_err(|e| e.to_string())?)
+}
+
+fn last_routine_run(
+    path: &std::path::Path,
+    runs: &mut std::collections::HashMap<String, u64>,
+    id: &str,
+    set: u64,
+    now: u64,
+) -> Result<u64, String> {
+    let ahead = |at: u64| at > now + 3_600_000;
+    let mut last = runs.get(id).copied().unwrap_or(set);
+    if ahead(last) {
+        let corrected = corrected_run(id);
+        if runs.get(&corrected).copied().map_or(true, ahead) {
+            claim_routine(path, runs, &corrected, now)?;
+        }
+        last = runs[&corrected];
+    }
+    Ok(last.max(if ahead(set) { 0 } else { set }))
 }
 
 fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks: &mut RoutineChecks) {
@@ -4952,7 +4977,8 @@ fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks: &mut 
         }
         let id = r["id"].as_str().unwrap_or("");
 
-        let last = runs.get(id).copied().unwrap_or(0).max(r["since"].as_u64().unwrap_or(0));
+        let set = r["since"].as_u64().unwrap_or(0);
+        let Ok(last) = last_routine_run(&runs_path, &mut runs, id, set, now) else { continue };
         let since = previous.get(id).filter(|(schedule, _)| schedule == &r["schedule"]).map(|(_, at)| *at);
         if !routine_due(&r["schedule"], r["everyMinutes"].as_u64().unwrap_or(60), last, now, since) {
             checks.insert(id.to_string(), (r["schedule"].clone(), now));
@@ -5047,6 +5073,20 @@ fn routine_claim_survives_restart_before_provider_result() {
     let schedule = serde_json::json!({"kind": "interval", "everyMinutes": 1});
     assert!(!routine_due(&schedule, 60, saved["first"], 159_999, None));
     assert!(routine_due(&schedule, 60, saved["first"], 160_000, None));
+    let now = 200_000;
+    let wrong = now + 30 * 86_400_000;
+    runs.insert("wrong clock".into(), wrong);
+    assert_eq!(last_routine_run(&path, &mut runs, "wrong clock", 0, now), Ok(now));
+    assert_eq!(last_routine_run(&path, &mut routine_runs(&path).unwrap(), "wrong clock", wrong, now + 60_000), Ok(now));
+    claim_routine(&path, &mut runs, "wrong clock", now + 60_000).unwrap();
+    assert_eq!(last_routine_run(&path, &mut routine_runs(&path).unwrap(), "wrong clock", wrong, now + 60_000), Ok(now + 60_000));
+    assert_eq!(last_routine_run(&path, &mut runs, "new", wrong, now), Ok(now));
+    assert_eq!(last_routine_run(&path, &mut runs, "second", now + 5_000, now), Ok(now + 5_000));
+    let behind = now - 100_000;
+    claim_routine(&path, &mut runs, "clock behind", behind + 3_700_000).unwrap();
+    assert_eq!(last_routine_run(&path, &mut runs, "clock behind", 0, behind), Ok(behind));
+    assert_eq!(last_routine_run(&path, &mut runs, "clock behind", 0, behind + 60_000), Ok(behind));
+    assert_eq!(last_routine_run(&path, &mut runs, "clock behind", 0, behind + 3_800_000), Ok(behind + 3_700_000));
     std::fs::write(&path, b"{").unwrap();
     assert!(routine_runs(&path).is_none());
     assert!(claim_routine(dir.path(), &mut runs, "third", 150_000).is_err());
@@ -5937,6 +5977,7 @@ pub fn run() {
             import_frappe_credentials,
             open_external,
             account_info::account_limits,
+            rewind::claude_goal,
             account_info::claude_fast_models,
             app_signin::codex_config_servers,
             app_signin::app_signin_states,
