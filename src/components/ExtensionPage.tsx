@@ -101,7 +101,7 @@ export default function ExtensionPage({ state }: { state: ExtensionState }) {
       {at === 0 && (
         <Row
           title={linked ? "Add to another browser" : "Add to your browser"}
-          desc={browsers?.length === 0 ? "Alter found no Chromium browser on this computer. Install Brave, Chrome or Edge first." : "Four short steps. Alter shows you one at a time."}
+          desc={browsers?.length === 0 ? "Alter found no Chromium browser on this computer. Install Brave, Chrome or Edge first." : <>Four short steps. Alter shows you one at a time. <a href="https://alter.frappe.page/#browser" className={link}>Watch the video</a></>}
           control={!!browsers?.length && (
             <div className="flex items-center gap-2">
               {browsers.length > 1 && <SelectField title="Browser to set up" className="w-32" value={browser} options={browsers.map(b => ({ value: b.id, label: b.name }))} onChange={next => change({ browser: next })} />}

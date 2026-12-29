@@ -80,7 +80,7 @@ All changes are in [Releases](https://github.com/iamejaaz/alter/releases).
 - It is a normal Alter chat on your own connections and skills, so you can go on in the app. Commands, clicks and changes ask first.
 - Chats can also read, click and type in your tabs, on sites you allow.
 - No keys in the browser. The extension talks to the app on `127.0.0.1` with signed requests.
-- Details and setup in [`extension/`](extension/README.md).
+- [Watch how to set it up](https://alter.frappe.page/#browser). Details in [`extension/`](extension/README.md).
 
 ![Codex drafting release notes in Alter’s light theme](docs/screenshot-light.png)
 
