@@ -1,6 +1,7 @@
 import { type ReactNode, startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { hasWords } from "../lib/chatSearch";
 import type { Conversation } from "../lib/store";
+import { lastUsed } from "../lib/tidyChats";
 import { IconClock, IconClose, IconCommand, IconComment, IconFolder } from "./Icons";
 
 export interface Command {
@@ -43,6 +44,8 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
 
   const q = query.trim().toLowerCase();
   const [inside, setInside] = useState<{ q: string; hits: Command[] }>({ q: "", hits: [] });
+  const ordered = useMemo(() => !chatsOnly || !q ? [] : chats.map((chat) => ({ chat, used: lastUsed(chat) }))
+    .sort((a, b) => Number(!!a.chat.archived) - Number(!!b.chat.archived) || b.used - a.used).map((x) => x.chat), [chatsOnly, q]);
   const searching = !!chatsOnly && !!q && inside.q !== q;
   useEffect(() => {
     if (!chatsOnly || !q) return setInside({ q: "", hits: [] });
@@ -50,11 +53,11 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
     let next = 0;
     const search = () => {
       const pause = performance.now() + 8;
-      while (next < chats.length && performance.now() < pause) {
-        const hit = findInside(chats[next++], q);
+      while (next < ordered.length && performance.now() < pause) {
+        const hit = findInside(ordered[next++], q);
         if (hit) hits.push(hit);
       }
-      if (next < chats.length) timer = setTimeout(search);
+      if (next < ordered.length) timer = setTimeout(search);
       else startTransition(() => setInside({ q, hits }));
     };
     let timer = setTimeout(search, 150);
@@ -135,7 +138,7 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
               let pick: Command | undefined = filtered[idx];
               if (searching && !idx && (tab === "all" || tab === "chat") && (!pick || pick.section === "Messages")) {
                 pick = undefined;
-                for (const chat of chats) {
+                for (const chat of ordered) {
                   const found = findInside(chat, q);
                   if (found) { pick = found; break; }
                 }

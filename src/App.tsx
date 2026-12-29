@@ -5244,6 +5244,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     return true;
   };
+  const placeName = (c: Conversation) => projects.find((p) => p.id === c.projectId)?.name ?? (c.folder ? baseName(c.folder) : undefined);
   const paletteCommands: Command[] = !showPalette ? [] : pickAside ? stashed().map(s => ({
     id: s.id, label: stashLabel(s), section: "Newest first",
     hint: [s.attachments.length && `${s.attachments.length} ${s.attachments.length === 1 ? "file" : "files"}`, s.from, new Date(s.at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })].filter(Boolean).join(" · "),
@@ -5258,7 +5259,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return {
         id: c.id,
         label: c.title,
-        detail: projects.find((p) => p.id === c.projectId)?.name ?? (c.folder ? baseName(c.folder) : undefined),
+        detail: placeName(c),
         hint: current ? "Current" : waits ? "Needs input" : jobs[c.id]?.step ?? (pr ? `PR #${pr}` : undefined),
         kind: "chat",
         dot: !current && (waits || c.unread),
@@ -6893,7 +6894,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           chats={conversations}
           findInside={(c, q) => {
             const hint = hasWords(c.title, q) ? "" : messageSnippet(c, q);
-            return hint ? { id: `inside-${c.id}`, label: c.title, hint, kind: "chat", section: "Messages", run: () => {
+            return hint ? { id: `inside-${c.id}`, label: c.title, detail: [placeName(c), c.archived && "Archived"].filter(Boolean).join(" · "), hint, kind: "chat", section: "Messages", run: () => {
               findSeed.current = findTerm(c, q);
               openChat(c.id);
               setFinding(true);
