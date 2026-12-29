@@ -562,9 +562,13 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
   const pluginPages = (plugins ?? []).filter((p) => p.page);
   const pagePlugin = pluginPages.find((p) => tab === `plugin:${p.name}`);
   const [draft, setDraft] = useState<Settings>(settings);
+  const seen = useRef(settings);
   useEffect(() => {
-    setDraft((d) => (d.connectors === settings.connectors ? d : { ...d, connectors: settings.connectors }));
-  }, [settings.connectors]);
+    const before = seen.current;
+    seen.current = settings;
+    const changed = (Object.keys({ ...before, ...settings }) as (keyof Settings)[]).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(settings[k]));
+    if (changed.length) setDraft((d) => ({ ...d, ...Object.fromEntries(changed.map((k) => [k, settings[k]])) }));
+  }, [settings]);
   const [newMemory, setNewMemory] = useState("");
   const [autostart, setAutostart] = useState<boolean | null>(null);
   const [languages, setLanguages] = useState<[string, string][]>([]);
@@ -1016,7 +1020,8 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
       mounted.current = true;
       return;
     }
-    onSave({ ...draft, connections: syncedConnections() });
+    seen.current = { ...draft, connections: syncedConnections() };
+    onSave(seen.current);
   }, [draft]);
 
   const title = nav.flatMap((g) => g.items).find((i) => i.id === tab)?.label ?? "Settings";
