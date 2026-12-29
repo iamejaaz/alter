@@ -380,7 +380,9 @@ const topUpUrl = (baseUrl: string) =>
         ? "https://platform.moonshot.ai/console/pay"
         : /openai\.com/.test(baseUrl)
           ? "https://platform.openai.com/settings/organization/billing"
-          : "";
+          : /api\.anthropic\.com/.test(baseUrl)
+            ? "https://platform.claude.com/settings/billing"
+            : "";
 
 import { askTitle } from "./lib/askText";
 import { fenced } from "./lib/fenced";
@@ -1907,8 +1909,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return "Claude Code weekly limit reached. All Claude models share it, so switch to another connection below to keep going, or continue after the reset.";
     if (limit || /hit your (?:session|usage|weekly) limit|limit reached/i.test(raw))
       return `Claude Code session limit reached. All Claude models share it, so switch to another connection below to keep going. It ${limit?.[1]?.trim() ?? "resets on a rolling 5-hour window."}`;
-    if (!isLocalAgentUrl(settings.baseUrl) && (/\b402\b/.test(raw) || /payment|insufficient.?(balance|credit|fund)|out of credits/i.test(raw)))
-      return `${connLabel(settings)} is out of credits (HTTP 402). Top it up, or pick another model or connection below.`;
+    if (!isLocalAgentUrl(settings.baseUrl) && (/\b402\b/.test(raw) || /payment|insufficient.?(balance|credit|fund|quota)|credit balance is too low|out of credits/i.test(raw)))
+      return `${connLabel(settings)} is out of credits. Top it up, or pick another model or connection below.`;
     if (/thought_signature/i.test(raw))
       return "Alter can't run tools with this Gemini model. Send again to chat without tools, or switch to another connection for files and web.";
     if (/image input|support image|no endpoints.*image/i.test(raw))
@@ -4295,7 +4297,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const bannerText = (activeId && convErrors[activeId]) || error || "";
   const bannerAction = !!activeId && !!offeredReset(bannerText, usageProvider?.reading) && !scheduled.some(x => x.convId === activeId && x.resume) || !!outdatedAgent(bannerText) ||
-    (/out of credits \(HTTP 402\)/.test(bannerText) && !!topUpUrl(settings.baseUrl)) ||
+    (/is out of credits\b/.test(bannerText) && !!topUpUrl(settings.baseUrl)) ||
     (!!usageProvider && !!usageConnection && bannerText === loginError(usageConnection.baseUrl));
   const lastAsked = active?.messages.filter(m => m.role === "user" && !m.hidden).pop();
   const [spoken, setSpoken] = useState("");
@@ -5990,7 +5992,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     {updatingAgent ? "Updating…" : `Update ${agentName(outdatedAgent(bannerText)!)}`}
                   </button>
                 )}
-                {/out of credits \(HTTP 402\)/.test((activeId && convErrors[activeId]) || error || "") && topUpUrl(settings.baseUrl) && (
+                {/is out of credits\b/.test((activeId && convErrors[activeId]) || error || "") && topUpUrl(settings.baseUrl) && (
                   <button
                     onClick={() => void invoke("open_external", { url: topUpUrl(settings.baseUrl) })}
                     className="shrink-0 rounded-md border border-[var(--danger-bd)] px-2.5 py-1 text-[var(--danger)] hover:bg-[var(--danger-bg)]"
