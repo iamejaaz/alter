@@ -134,8 +134,8 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
           return;
         }
         if (bytes.length) await new Promise<void>(resolve => terminal.write(Uint8Array.from(bytes), resolve));
-        quiet = bytes.length ? 0 : Math.min(quiet + 1, 4);
-        if (!closed) timer = window.setTimeout(poll, pending || resize || bytes.length ? 0 : document.hidden || !root.clientWidth ? 500 * 2 ** quiet : 50);
+        quiet = bytes.length ? 0 : quiet + 1;
+        if (!closed) timer = window.setTimeout(poll, pending || resize || bytes.length ? 0 : document.hidden || !root.clientWidth ? 500 * 2 ** Math.min(quiet, 4) : quiet < 20 ? 50 : 250);
       } catch (e) {
         const failed = !closed;
         close();
@@ -144,7 +144,11 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
         busy = false;
       }
     };
-    terminal.onResize(({cols,rows}) => { resize = [cols,rows]; void poll(); });
+    const pollNow = () => {
+      quiet = 0;
+      void poll();
+    };
+    terminal.onResize(({cols,rows}) => { resize = [cols,rows]; pollNow(); });
     for (const name of ["keydown", "keypress", "input", "mousedown", "wheel"])
       root.addEventListener(name, event => { if (!event.isTrusted) event.stopImmediatePropagation(); }, true);
     const { coreService } = (terminal as unknown as { _core: { coreService: { onUserInput: (fired: () => void) => void } } })._core;
@@ -154,7 +158,7 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
       if (closed) return;
       if (shell.message) setMessage("");
       pending += text;
-      void poll();
+      pollNow();
     };
     terminal.onData(text => {
       if (byUser) type(text);
@@ -187,15 +191,15 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
       }
       if (shell.message) setMessage("");
       pending += terminal.modes.bracketedPasteMode ? `\x1b[200~${text}\x1b[201~` : text;
-      void poll();
+      pollNow();
     };
     root.addEventListener("paste", paste, true);
-    const shown = () => { if (!document.hidden) void poll(); };
+    const shown = () => { if (!document.hidden) pollNow(); };
     wake = shown;
     document.addEventListener("visibilitychange", shown);
     dispose = () => { document.removeEventListener("visibilitychange", shown); root.removeEventListener("paste", paste, true); unsize(); themed.disconnect(); observer.disconnect(); terminal.dispose(); };
     if (root.clientWidth) terminal.focus();
-    send = () => void poll();
+    send = pollNow;
     void poll();
   }
   const open = projectShells(chat);
