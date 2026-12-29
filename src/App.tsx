@@ -5947,7 +5947,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             <button type="button" className="min-h-6 text-[var(--txt)] underline" onClick={() => { updateConversation(activeId, c => ({ ...c, queueHeld: undefined })); focusComposer(); }}>Resume queue</button>
                           )}
                           {activeStreaming && k === 0 && !q.autoFixPr && runningTasks === 0 && (
-                            <button type="button" className="min-h-6 text-[var(--txt)] underline" onClick={() => { interrupt(activeId); focusComposer(); }} title="Interrupt the current turn and send this message">Interrupt and send</button>
+                            <button type="button" className="min-h-6 text-[var(--txt)] underline" onClick={() => { updateConversation(activeId, c => ({ ...c, queueHeld: undefined })); interrupt(activeId); focusComposer(); }} title="Interrupt the current turn and send this message">Interrupt and send</button>
                           )}
                           {!q.autoFixPr && <button type="button" disabled={composerBusy} className="min-h-6 enabled:hover:text-[var(--txt)] disabled:opacity-50"
                             title={composerBusy ? "Finish your current draft before editing this message" : "Edit queued message"}
