@@ -8,12 +8,12 @@ on:
         required: true
         type: string
       mac_tested:
-        description: I verified both browser downloads and native launch results and approve publishing these artifacts
+        description: I verified both Mac downloads and native launch results and approve publishing these artifacts
         required: true
         type: boolean
         default: false
-      arm_sha256:
-        description: Output of scripts/macos/verify-local.sh from the Apple Silicon Mac that tested this build
+      mac_sha256:
+        description: SHA-256 lines from scripts/macos/release-local.sh on the Apple Silicon Mac that tested this build
         required: true
         type: string
 
@@ -57,16 +57,49 @@ jobs:
           pattern: verified-macos-*
           path: verified
           merge-multiple: true
-      - name: Require exactly the Mac files tested on both Macs
+      - name: Find where the Mac files were built
+        id: mac
+        run: |
+          if compgen -G 'installers/*/*.dmg' || compgen -G 'verified/*'; then
+            echo "source=github" >> "$GITHUB_OUTPUT"
+          else
+            echo "source=local" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Take the unsigned Mac files from the draft
+        if: steps.mac.outputs.source == 'local'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p installers/dmg installers/macos
+          gh release download "mac-$GITHUB_REF_NAME" --dir installers/dmg --pattern "Alter_${GITHUB_REF_NAME#v}_*.dmg"
+          gh release download "mac-$GITHUB_REF_NAME" --dir installers/macos --pattern "Alter_${GITHUB_REF_NAME#v}_*.app.tar.gz"
+      - name: Require exactly the Mac files that were tested
         working-directory: installers
         env:
-          ARM_SHA256: ${{ inputs.arm_sha256 }}
+          MAC_SHA256: ${{ inputs.mac_sha256 }}
+          SOURCE: ${{ steps.mac.outputs.source }}
         run: |
-          printf '%s\n' "$ARM_SHA256" | sed '/^[[:space:]]*$/d' > ../verified/verified-macos-aarch64.sha256
-          grep -Eq '^[0-9a-f]{64}  dmg/Alter_[0-9.]+_aarch64\.dmg$' ../verified/verified-macos-aarch64.sha256
-          cat ../verified/verified-macos-aarch64.sha256 ../verified/verified-macos-x64.sha256 | LC_ALL=C sort > ../expected.sha256
-          sha256sum dmg/*.dmg macos/*.app.tar.gz macos/*.app.tar.gz.sig | LC_ALL=C sort > ../actual.sha256
+          printf '%s\n' "$MAC_SHA256" | sed '/^[[:space:]]*$/d' > ../tested.sha256
+          grep -Eq '^[0-9a-f]{64}  dmg/Alter_[0-9.]+_aarch64\.dmg$' ../tested.sha256
+          if [[ "$SOURCE" == github ]]; then
+            cat ../verified/verified-macos-x64.sha256 >> ../tested.sha256
+          fi
+          LC_ALL=C sort ../tested.sha256 > ../expected.sha256
+          sha256sum dmg/* macos/* | LC_ALL=C sort > ../actual.sha256
           diff -u ../expected.sha256 ../actual.sha256
+      - name: Install the update signer
+        if: steps.mac.outputs.source == 'local'
+        run: npm ci --ignore-scripts
+      - name: Sign the tested Mac updater archives
+        if: steps.mac.outputs.source == 'local'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          test -n "$TAURI_SIGNING_PRIVATE_KEY" || { echo "Missing updater signing key"; exit 1; }
+          for archive in installers/macos/*.app.tar.gz; do
+            npm run tauri signer sign -- "$archive"
+          done
       - name: Install update signature verifier
         run: sudo apt-get update && sudo apt-get install -y minisign
       - name: Verify installers and publish the release
@@ -102,3 +135,8 @@ jobs:
           done
           gh release create "$tag" "${files[@]}" --draft --target "$GITHUB_SHA" --title "Alter $tag" --generate-notes
           gh release edit "$tag" --draft=false --latest
+      - name: Remove the draft with the unsigned Mac files
+        if: steps.mac.outputs.source == 'local'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete "mac-$GITHUB_REF_NAME" --yes || echo "::warning::Delete the draft mac-$GITHUB_REF_NAME by hand"

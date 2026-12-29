@@ -255,7 +255,7 @@ To check this on a desktop, start two chats that take longer than the idle sleep
 
 On pull requests and pushes to `master`, `.github/workflows/checks.yml` runs the Node tests, TypeScript and Vite build, and locked Rust check on Linux. Pull requests do not package installers.
 
-A `v*` tag or manual run starts `.github/workflows/release.yml`. It reuses successful Checks from a push to `master` only for the exact release commit. For a simultaneous push and tag it waits up to ten minutes for Checks. If that result is unavailable or unsuccessful, the release runs Checks once before packaging. Each runner rebuilds the frontend assets with Vite and compiles the native app. The macOS messaging test and Windows startup check still run. Manual runs on master sign and test Mac installers without creating a release or signing updater archives. A release tag must point to a commit on `master` and match the app version. Windows SmartScreen may still warn because updater signatures are separate from Windows code signing.
+A `v*` tag or manual run starts `.github/workflows/release.yml`. It reuses successful Checks from a push to `master` only for the exact release commit. For a simultaneous push and tag it waits up to ten minutes for Checks. If that result is unavailable or unsuccessful, the release runs Checks once before packaging. Each runner rebuilds the frontend assets with Vite and compiles the native app. The macOS messaging test and Windows startup check still run. A tag builds Windows and Linux only, because the Mac versions come from an Apple Silicon Mac. A manual run on master with the `mac` input signs and tests Mac installers without creating a release or signing updater archives. A release tag must point to a commit on `master` and match the app version. Windows SmartScreen may still warn because updater signatures are separate from Windows code signing.
 
 ## macOS installer verification
 
@@ -267,7 +267,7 @@ For notarized builds only, set the repository variable `MAC_SIGNING_MODE` to `de
 - `APPLE_SIGNING_IDENTITY` is the complete name from `security find-identity -v -p codesigning`, including the team in parentheses. Set `APPLE_TEAM_ID` to that team ID.
 - `APPLE_ID` and `APPLE_PASSWORD` are the Apple Account email and an app-specific password for notarization. The Tauri updater uses its own key.
 
-Run Build manually on master before tagging. Fresh Mac runners download the artifacts, check the image and Finder metadata, copy Alter into Applications, eject the image, verify the app signature, start Alter and require its own bridge to respond before quitting. Developer ID builds additionally require notarization tickets and Gatekeeper acceptance. The tag run also verifies that the updater archive contains the same app.
+To test the Mac installers on GitHub, run `gh workflow run release.yml --ref master -f mac=true`. A fresh Mac runner downloads the artifacts, checks the image and Finder metadata, copies Alter into Applications, ejects the image, verifies the app signature, starts Alter and requires its own bridge to respond before quitting. Developer ID builds additionally require notarization tickets and Gatekeeper acceptance. The tag run also verifies that the updater archive contains the same app.
 
 CI downloads do not reproduce browser quarantine. For each Mac architecture, download the candidate artifact in a browser on a clean test Mac, compare the DMG digest with the verified build and check the quarantine attribute. Open it in Finder, drag Alter into Applications. Verify the installed bundle with `codesign --verify --deep --strict /Applications/Alter.app`. Confirm quarantine is intact. For ad hoc signing, verify that first launch offers Done, then use the Privacy & Security shortcut on the disk image to check for Open Anyway. Confirm locally, check that the app opens, eject the disk image and relaunch it. A damage warning, a missing approval option or a failed launch blocks publication. Never remove quarantine for this test.
 
@@ -287,8 +287,37 @@ Commit to `master` and push right away. After every fix, publish a new GitHub re
 
 1. Bump the patch version in package.json, package-lock.json, src-tauri/Cargo.toml, src-tauri/Cargo.lock, src-tauri/tauri.conf.json and extension/manifest.json. `scripts/pack-extension.test.mjs` fails when the extension has another version. Run the checks above.
 2. Commit the version change and push the matching `vX.Y.Z` tag with `master`.
-3. Wait for all builds and the Intel Mac verification job. Both Mac builds run on Intel runners: the Apple Silicon one is cross-compiled because GitHub often has no free Apple Silicon runner. A tag build reuses the compiled dependencies that the last **Build** run on `master` saved. Run it there again (`gh workflow run release.yml --ref master`) after a dependency or Rust update, or when a tag build compiles everything. The Mac builds run at the same time. GitHub cancels a job that waits 15 minutes for a runner: if that happens to one of them, run `gh run rerun <Build run ID> --failed`, which starts only that job and the Intel Mac verification again. On an Apple Silicon Mac, run `scripts/macos/verify-local.sh <Build run ID>`. It downloads the Apple Silicon artifact, installs it with the same checks as CI (layout, signature, updater archive, native launch and quit) and prints the publish command with its SHA-256 digests. The tag leaves artifacts for manual testing. Verify the exact browser downloads and both native launch results. For a release approved for website testing, record which Open Anyway checks were performed on a prior candidate and which remain for the public download.
-4. Run **Publish tested installers** against the same tag with the successful Build run ID, the Mac test confirmation and the Apple Silicon digests from step 3. The workflow checks the tag, commit, run status and the SHA-256 digests of both Mac installers, updater archives and signatures before creating a release. Check the public download links.
+3. As soon as the tag is on GitHub, build both Mac versions on an Apple Silicon Mac while GitHub builds Windows and Linux. Alter can stay open.
+
+   ```bash
+   scripts/macos/release-local.sh build vX.Y.Z
+   ```
+
+   It fetches exactly the tagged commit, builds, signs ad hoc, makes both disk images and prints the SHA-256 of the four files. It needs Node, Rust, Python 3 and the macOS 15.5 SDK of the Command Line Tools, the SDK the GitHub Mac builds use. A newer SDK can change how the window looks. Run `rustup update stable` now and then, because GitHub always builds with the newest stable Rust. Compiled packages stay in `~/Library/Caches/alter-release` for the next release. The script starts that cache again when it passes 6 GB and keeps the files of the last built tag only. You can delete the folder at any time.
+4. When Alter can close, test both versions. The script asks before it quits Alter.
+
+   ```bash
+   scripts/macos/release-local.sh test vX.Y.Z
+   ```
+
+   It installs, starts and quits the Intel version through Rosetta and then the Apple Silicon version, with the same checks as CI (layout, signature, updater archive, launch and quit). The Apple Silicon version stays installed. The script prints where it keeps the previous copy.
+5. Upload the tested files and publish.
+
+   ```bash
+   scripts/macos/release-local.sh upload vX.Y.Z
+   ```
+
+   This puts the four files in the draft prerelease `mac-vX.Y.Z`. Only people with write access see a draft, and neither the updater nor the download links look at it. If an upload stops halfway, run the command again. It prints the `gh workflow run publish.yml` command with the Build run ID and the digests. Run that once the Build run has succeeded.
+6. **Publish tested installers** checks the tag, commit and run status, accepts only Mac files with the given SHA-256 digests, signs both updater archives with the key that exists only on GitHub, verifies every updater signature, creates the release and deletes the draft. Check the public download links. For a release approved for website testing, record which Open Anyway checks were performed on a prior candidate and which remain for the public download.
+
+### Mac builds on GitHub
+
+This is the backup for when no Apple Silicon Mac is free. Notarized builds always use it.
+
+1. Before pushing the tag, run `gh variable set MAC_BUILD --body github`. The tag then builds and signs both Mac versions on Intel runners and tests the Intel one. Run `gh variable delete MAC_BUILD` after the release.
+2. A tag build reuses the compiled dependencies that the last **Build** run on `master` saved. Run `gh workflow run release.yml --ref master -f mac=true` after a dependency or Rust update, or when a tag build compiles everything. Without `mac` it saves the Windows and Linux ones only.
+3. GitHub cancels a job that waits 15 minutes for a runner. If that happens, run `gh run rerun <Build run ID> --failed`, which starts only that job and the Intel Mac verification again.
+4. Run `scripts/macos/release-local.sh test <Build run ID>` on an Apple Silicon Mac. It downloads the Apple Silicon artifact, tests it the same way and prints the publish command. The digests of the Intel files come from the Build run.
 
 ### Downloaded builds
 
@@ -296,7 +325,7 @@ When a manually requested signed update is waiting for work, **Force update** of
 
 Set the GitHub Actions secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` for the updater key whose public half is in `src-tauri/tauri.conf.json`. Keep a secure backup. Existing installs only accept updates signed with the matching private key. Keep it out of source control, logs and release assets.
 
-Tagged packaging enables [Tauri updater artifacts](https://v2.tauri.app/plugin/updater/) and gives the two Mac archives distinct architecture names. The draft job runs `scripts/update-manifest.mjs` to check the six installers and verify each signed update with Minisign before writing `latest.json`. It points Apple Silicon and Intel Macs to separate archives, AppImage users to the AppImage and Windows users to the matching MSI or NSIS installer. Linux deb users update manually. Older builds without the signed updater need one manual upgrade.
+Tagged packaging enables [Tauri updater artifacts](https://v2.tauri.app/plugin/updater/) and the two Mac archives have distinct architecture names. The Mac script needs a key to make the archives, so it uses a new one that it deletes, and drops those signatures. The draft job runs `scripts/update-manifest.mjs` to check the six installers and verify each signed update with Minisign before writing `latest.json`. It points Apple Silicon and Intel Macs to separate archives, AppImage users to the AppImage and Windows users to the matching MSI or NSIS installer. Linux deb users update manually. Older builds without the signed updater need one manual upgrade.
 
 ### Local macOS source builds
 
