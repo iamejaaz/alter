@@ -427,6 +427,7 @@ mod peers;
 #[path = "peers_windows.rs"]
 mod peers;
 mod updater;
+mod window;
 mod worktree;
 mod repos;
 mod new_repo;
@@ -6410,10 +6411,13 @@ pub fn run() {
                 std::process::exit(0);
             });
             if !updater::signed::background_restart() && !std::env::args().any(|a| a == "--background") {
+                window::opened();
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.show();
                 }
             }
+            #[cfg(target_os = "macos")]
+            window::hide_after_full_screen(app.handle());
             #[cfg(not(target_os = "macos"))]
             let relaunched = app.handle().clone();
             #[cfg(not(target_os = "macos"))]
@@ -6422,11 +6426,7 @@ pub fn run() {
                 loop {
                     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                     if std::fs::remove_file(&request).is_ok() {
-                        if let Some(w) = relaunched.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.unminimize();
-                            let _ = w.set_focus();
-                        }
+                        window::show(&relaunched);
                     }
                 }
             });
@@ -6466,12 +6466,7 @@ pub fn run() {
                 .menu(&menu)
                 .tooltip("Alter — running in background")
                 .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => {
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
-                        }
-                    }
+                    "show" => window::show(app),
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -6483,12 +6478,11 @@ pub fn run() {
             let registered = app.global_shortcut().on_shortcut(toggle, |app, _shortcut, event| {
                 if event.state == ShortcutState::Pressed {
                     if let Some(w) = app.get_webview_window("main") {
-                        let up = w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false);
+                        let up = !window::closed() && w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false);
                         if up {
-                            let _ = w.hide();
+                            window::hide(app);
                         } else {
-                            let _ = w.show();
-                            let _ = w.set_focus();
+                            window::show(app);
                         }
                     }
                 }
@@ -6499,9 +6493,9 @@ pub fn run() {
             let _ = registered;
             Ok(())
         })
-        .on_window_event(|window, event| {
+        .on_window_event(|w, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                let _ = window.hide();
+                window::hide(w.app_handle());
                 api.prevent_close();
             }
         })
@@ -6513,10 +6507,7 @@ pub fn run() {
             // unless we take them down here.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.show();
-                    let _ = w.set_focus();
-                }
+                window::show(app);
             }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { ref urls } = event {

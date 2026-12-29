@@ -345,7 +345,7 @@ pub fn pair(app: &AppHandle, path: &str, origin: &str, body: &str, token: &str) 
         let out = pairing().ask(origin, text("browser"), text("from"), now);
         if out.0 == 200 {
             let _ = app.emit("alter://extension-pair", ());
-            crate::bridge::show_window(app);
+            crate::window::show(app);
         }
         out
     } else {
