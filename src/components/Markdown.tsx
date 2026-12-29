@@ -4,6 +4,7 @@ import { githubTarget } from "./LinkPreview";
 import { lexBlocks, type Lexed } from "../lib/markdownBlocks";
 import { fileLink, linkedFile, namedFile, refLabel } from "../lib/fileRef";
 import { showDrawing } from "../lib/drawing";
+import { mathAsSource } from "../lib/passage";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
@@ -14,9 +15,17 @@ marked.use({
   renderer: { checkbox: ({ checked }) => `<span role="img" aria-label="${checked ? "Done" : "Open"}">${checked ? "☑" : "☐"}\uFE0E</span> ` },
 });
 
+function cellText(cell: HTMLTableCellElement) {
+  if (!cell.querySelector(".katex")) return cell.innerText;
+  const copy = cell.cloneNode(true) as HTMLElement;
+  mathAsSource(copy);
+  copy.querySelectorAll("br").forEach(br => br.replaceWith(" "));
+  return copy.textContent ?? "";
+}
+
 function tableText(table: HTMLTableElement) {
   return Array.from(table.rows, row =>
-    Array.from(row.cells, cell => cell.innerText.replace(/[\t\r\n]+/g, " ").trim()).join("\t")
+    Array.from(row.cells, cell => cellText(cell).replace(/[\t\r\n]+/g, " ").trim()).join("\t")
   ).join("\n");
 }
 
