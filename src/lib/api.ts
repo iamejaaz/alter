@@ -1291,6 +1291,13 @@ export async function codexChat(
             return;
           }
           if (item.type === "collabAgentToolCall") return collaboration(item);
+          if (item.type === "subAgentActivity") {
+            const agent = agents.get(String(item.agentThreadId));
+            if (agent?.status !== "running" || (item.kind !== "completed" && item.kind !== "interrupted")) return;
+            agents.set(agent.id, { ...agent, status: item.kind === "completed" ? "completed" : "stopped" });
+            onAgents?.([...agents.values()]);
+            return;
+          }
           if (id) items.set(id, item);
           if (item.type === "agentMessage") {
             if (ev.method === "item/completed" && typeof item.text === "string") say(id, item.text, false);
