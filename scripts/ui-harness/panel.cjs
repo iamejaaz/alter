@@ -209,6 +209,41 @@ const scenarios = {
     await until(() => replies.length === 6);
     assert.deepEqual(await evaluate(() => replies.slice(3)), [{ decision: "decline" }, { decision: "accept" }, { action: "accept", content: null, _meta: null }]);
   },
+  async desktop({ request, view, evaluate, end, until, tab }) {
+    await request("send", { chat: "p1", text: "hello there", connection: "conn-cc" });
+    await until(() => runs.p1);
+    await end("p1", "Hello.");
+    await view("p1", v => !v.running);
+    await tab.getByText("hello there", { exact: true }).first().click();
+    const box = tab.getByLabel("Message Alter", { exact: true });
+    await box.fill("/btw what is this");
+    await box.press("Enter");
+    await until(() => Object.keys(runs).length === 2);
+    const side = await evaluate(() => { const { onChunk, ...run } = runs[Object.keys(runs).find(id => id !== "p1")]; return run; });
+    assert.equal(side.cwd, data + "/panel/" + side.convId);
+    assert.ok(!side.sessionId && !side.resume, JSON.stringify(side));
+    assert.ok(await evaluate(id => calls.some(c => c[0] === "panel_known" && c[1].chats.includes(id)), side.convId));
+    await end(side.convId, "A side answer.");
+    assert.equal((await request("home")).ok.recent.length, 1);
+    await tab.waitForTimeout(1200);
+    await evaluate(() => {
+      const chats = JSON.parse(localStorage.getItem("h.saved"));
+      chats.find(c => c.id === "p1").folder = "/Users/example/work";
+      localStorage.setItem("h.saved", JSON.stringify(chats));
+    });
+    await tab.reload();
+    await until(() => calls.some(c => c[0] === "panel_take"));
+    assert.equal((await request("send", { chat: "p1", text: "more" })).code, "has_folder");
+    await request("open", { chat: "p1" });
+    assert.equal((await view("p1", v => v.blocked)).blocked, "has_folder");
+    await tab.getByText("hello there", { exact: true }).first().click();
+    await box.fill("go on here");
+    await box.press("Enter");
+    await until(() => runs.p1);
+    assert.equal(await evaluate(() => runs.p1.cwd), "/Users/example/work");
+    assert.equal(await evaluate(() => calls.filter(c => c[0] === "panel_folder").length), 0);
+    await end("p1", "Done.");
+  },
   async plugin({ request, view, evaluate, end, until, tab }) {
     const sent = { chat: "p1", connection: "conn-cc", page: { ...page, text: "" }, plugin: { key: "demo/page", action: "check" }, prompt: "Prompt of the plugin", shown: "Check", title: "Check example.com" };
     await request("send", sent);
