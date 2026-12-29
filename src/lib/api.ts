@@ -1120,6 +1120,14 @@ export async function codexChat(
     if (agents.size) onAgents?.([...agents.values()]);
   };
 
+  const setHelper = (id: string, desc: string, status: AgentRun["status"]) => {
+    const prev = agents.get(id);
+    if (prev?.status === status) return;
+    agents.set(id, { step: "Working", ...prev, id, desc, type: "Codex", status });
+    if (status === "running") activity(`${desc} started`);
+    onAgents?.([...agents.values()]);
+  };
+
   const ask = (ev: { id: number | string; method: string; params?: Record<string, unknown> }) => {
     const p = ev.params ?? {};
     const item = items.get(String(p.itemId ?? "")) ?? {};
@@ -1225,6 +1233,8 @@ export async function codexChat(
         const worker = agents.get(String(p.threadId));
         const item = p.item as Record<string, unknown> | undefined;
         if (item?.id) items.set(String(item.id), item);
+        if (ev.method === "item/completed" && item?.type === "fileChange" && item.status === "completed") onFiles?.(codexChanges(item).map(c => c.path));
+        if (worker && ev.method === "thread/status/changed" && (p.status as { type?: string } | undefined)?.type === "active") setHelper(worker.id, worker.desc, "running");
         if (!worker || !item || ev.method !== "item/completed") return;
         if (item.type === "agentMessage") addToLog(worker, String(item.text ?? ""), true);
         else (codexLabel(item, cwd) ?? "").split("\n").forEach(label => addToLog(worker, label && (item.status === "failed" || item.exitCode ? "Failed · " : "") + label));
@@ -1312,10 +1322,10 @@ export async function codexChat(
           }
           if (item.type === "collabAgentToolCall") return collaboration(item);
           if (item.type === "subAgentActivity") {
-            const agent = agents.get(String(item.agentThreadId));
-            if (agent?.status !== "running" || (item.kind !== "completed" && item.kind !== "interrupted")) return;
-            agents.set(agent.id, { ...agent, status: item.kind === "completed" ? "completed" : "stopped" });
-            onAgents?.([...agents.values()]);
+            const helper = String(item.agentThreadId);
+            const agent = agents.get(helper);
+            if (item.kind === "started" && !agent) setHelper(helper, String(item.agentPath ?? "").split("/").pop() || `Agent ${agents.size + 1}`, "running");
+            else if (agent?.status === "running" && (item.kind === "completed" || item.kind === "interrupted")) setHelper(helper, agent.desc, item.kind === "completed" ? "completed" : "stopped");
             return;
           }
           if (id) items.set(id, item);
