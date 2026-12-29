@@ -427,6 +427,7 @@ mod peers;
 #[path = "peers_windows.rs"]
 mod peers;
 mod updater;
+mod window_place;
 mod worktree;
 mod repos;
 mod new_repo;
@@ -6183,6 +6184,9 @@ pub fn run() {
                 children::kill_all();
                 std::process::exit(0);
             });
+            if let Some(w) = app.get_webview_window("main") {
+                window_place::restore(&w);
+            }
             if !updater::signed::background_restart() && !std::env::args().any(|a| a == "--background") {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.show();
@@ -6274,6 +6278,11 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Focused(false)) {
+                if let Some(w) = window.app_handle().get_webview_window(window.label()) {
+                    window_place::save(&w);
+                }
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let _ = window.hide();
                 api.prevent_close();
@@ -6297,6 +6306,9 @@ pub fn run() {
                 link_draft::opened(app, urls);
             }
             if let tauri::RunEvent::ExitRequested { ref api, .. } = event {
+                if let Some(w) = app.get_webview_window("main") {
+                    window_place::save(&w);
+                }
                 if updater::signed::before_exit(app) {
                     api.prevent_exit();
                 }
