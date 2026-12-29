@@ -386,7 +386,7 @@ Alter keeps this on disk in its own data folder, so it is still there after a re
 
 ## Send one message to several models
 
-Write a message, open the **+** menu and choose **Send to several models…**, or use the command palette. Pick two to four models, from the same or different connections, then send. Each model answers in its own new chat, named after the model. They get this message with its quote and attachments, but not the earlier messages of the open chat. Alter remembers the models for next time. Each chat uses its own limits or credit.
+Write a message, open the **+** menu and choose **Send to several models…**, or use the command palette. Pick two to four models, from the same or different connections, then send. Each model answers in its own new chat, named after the model. They get this message with its quote and attachments, but not the earlier messages of the open chat. Alter remembers the models for next time. If a connection signs out while the window is open, its row says **Signed out** and you choose another one before you send. Each chat uses its own limits or credit.
 
 In Auto, Accept edits and Ask first, each chat gets its own [Git worktree](#separate-git-worktrees) and branch from the current commit, so the models never change the same files. Your uncommitted changes are not in them. If one worktree cannot be made, nothing is sent and your message stays. In a folder without Git the chats start in Plan mode, where they only read. In Chat only and Plan mode no worktree is made. A project’s setup command can run in each worktree.
 

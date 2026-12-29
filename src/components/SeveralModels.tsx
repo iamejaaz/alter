@@ -29,6 +29,7 @@ const lastPicks = (): { id: string; model: string }[] => {
 interface Props {
   message: string;
   connections: Connection[];
+  known: Connection[];
   labels: Map<string, string>;
   current?: { id: string; model: string };
   claudeModels: { id: string; label: string }[];
@@ -39,7 +40,7 @@ interface Props {
   onClose: () => void;
 }
 
-export default function SeveralModels({ message, connections, labels, current, claudeModels, mode, cwd, setup, onStart, onClose }: Props) {
+export default function SeveralModels({ message, connections, known, labels, current, claudeModels, mode, cwd, setup, onStart, onClose }: Props) {
   const box = useRef<HTMLFormElement>(null);
   const [starting, setStarting] = useState(false);
   const close = () => { if (!starting) onClose(); };
@@ -50,12 +51,13 @@ export default function SeveralModels({ message, connections, labels, current, c
   const [runSetup, setRunSetup] = useState(true);
   const [error, setError] = useState("");
   const nextKey = useRef(0);
-  const byId = (id: string) => connections.find(c => c.id === id);
+  const byId = (id: string) => known.find(c => c.id === id);
+  const signedOut = (id: string) => !connections.some(c => c.id === id);
   const modelOf = defaultModel;
   const optionsFor = (c: Connection, chosen: string) => modelOptions(c, claudeModels, codex[codexKey(c)], chosen);
   const [choices, setChoices] = useState<Choice[]>(() => {
-    const saved = lastPicks().filter(p => byId(p.id));
-    const own = current && byId(current.id) ? [current] : [];
+    const saved = lastPicks().filter(p => !signedOut(p.id));
+    const own = current && !signedOut(current.id) ? [current] : [];
     const start = saved.length > 1 ? saved : [...own, ...connections.filter(c => c.id !== own[0]?.id).map(c => ({ id: c.id, model: modelOf(c) }))].slice(0, 2);
     const picks = start.length > 1 ? start : [...start, ...start];
     return picks.map(p => ({ ...p, key: nextKey.current++ }));
@@ -64,7 +66,7 @@ export default function SeveralModels({ message, connections, labels, current, c
   useEffect(() => {
     let live = true;
     for (const key of wanted.split(",").filter(k => k && !codex[k])) {
-      void codexModels(profileOf(connections.find(c => isCodexUrl(c.baseUrl) && codexKey(c) === key)!)).then(models => {
+      void codexModels(profileOf(known.find(c => isCodexUrl(c.baseUrl) && codexKey(c) === key)!)).then(models => {
         if (live) setCodex(all => ({ ...all, [key]: codexOptions(models) }));
       }).catch(() => {});
     }
@@ -82,9 +84,9 @@ export default function SeveralModels({ message, connections, labels, current, c
     return () => { live = false; };
   }, [cwd, edits]);
   const change = (key: number, next: Partial<Choice>) => setChoices(all => all.map(p => p.key === key ? { ...p, ...next } : p));
-  const missingModel = choices.some(p => !p.model);
+  const unready = choices.some(p => !p.model || signedOut(p.id));
   const start = async () => {
-    if (starting || !repos || missingModel) return;
+    if (starting || !repos || unready) return;
     setStarting(true);
     setError("");
     try { localStorage.setItem(storageKey, JSON.stringify(choices.map(({ id, model }) => ({ id, model })))); } catch {}
@@ -115,12 +117,15 @@ export default function SeveralModels({ message, connections, labels, current, c
           <p className="line-clamp-2 rounded-lg bg-[var(--panel-2)] px-3 py-2 text-[0.8125rem] leading-snug text-[var(--txt)] [overflow-wrap:anywhere]">{message}</p>
           <div className="space-y-2">
             {choices.map((choice, at) => {
-              const connection = byId(choice.id)!;
+              const connection = byId(choice.id);
               return (
                 <div key={choice.key} role="group" aria-label={`Model ${at + 1}`} className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_1.75rem] items-center gap-2">
-                  <SelectField title={`Connection ${at + 1}`} value={choice.id} options={connections.map(c => ({ value: c.id, label: labels.get(c.id) ?? c.name }))}
+                  <SelectField title={`Connection ${at + 1}`} value={choice.id} options={[
+                    ...connections.map(c => ({ value: c.id, label: labels.get(c.id) ?? c.name })),
+                    ...(signedOut(choice.id) ? [{ value: choice.id, label: connection ? `Signed out: ${labels.get(choice.id) ?? connection.name}` : "Removed connection" }] : []),
+                  ]}
                     onChange={id => change(choice.key, { id, model: modelOf(byId(id)!) })} />
-                  <SelectField title={`Model ${at + 1}`} value={choice.model} options={optionsFor(connection, choice.model)} onChange={model => change(choice.key, { model })} />
+                  <SelectField title={`Model ${at + 1}`} value={choice.model} options={connection ? optionsFor(connection, choice.model) : []} onChange={model => change(choice.key, { model })} />
                   {choices.length > 2 ? <button type="button" aria-label={`Remove model ${at + 1}`} title="Remove" onClick={() => setChoices(all => all.filter(p => p.key !== choice.key))}
                     className="grid h-7 w-7 place-items-center rounded-md text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"><IconClose /></button> : <span />}
                 </div>
@@ -147,7 +152,7 @@ export default function SeveralModels({ message, connections, labels, current, c
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-[var(--bd-soft)] px-5 py-3">
           <button type="button" disabled={starting} onClick={close} className={`${cancelAction} disabled:opacity-50`}>Cancel</button>
-          <button type="submit" disabled={starting || !repos || missingModel} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50">
+          <button type="submit" disabled={starting || !repos || unready} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50">
             {starting ? repo ? "Creating worktrees…" : "Starting…" : `Send to ${choices.length} models`}
           </button>
         </div>

@@ -483,8 +483,11 @@ function useChatConnections(connections: NonNullable<Settings["connections"]>, i
     const status = await cliStatus(kind, account.alterProfile, true).catch(() => null);
     if (checks.current.get(account.id) !== token) return;
     checks.current.delete(account.id);
-    const ready = !!status?.installed && status.signedIn === true;
-    setLogins(prev => prev[account.id] === ready ? prev : { ...prev, [account.id]: ready });
+    const unknown = !status || (status.installed && status.signedIn === null);
+    setLogins(prev => {
+      const ready = unknown ? prev[account.id] ?? false : status.installed && status.signedIn === true;
+      return prev[account.id] === ready ? prev : { ...prev, [account.id]: ready };
+    });
     return status;
   }, []);
   useEffect(() => {
@@ -6758,7 +6761,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       <LinkPreview />
       <LinkDraftDialog mode={modeLabels[settings.mode ?? "auto"]} onUse={takeLinkDraft} onOpen={() => setShowPalette(false)} />
       {repoDialog && <NewRepoDialog clone={repoDialog === "clone"} near={active?.worktree?.source ?? cwd ?? undefined} onReady={openRepo} onClose={() => setRepoDialog(null)} />}
-      {showSeveral && <SeveralModels message={input.trim()} connections={available} labels={labels} claudeModels={CLAUDE_MODELS} mode={chatMode} cwd={cwd} setup={worktreeProject?.setup?.trim()}
+      {showSeveral && <SeveralModels message={input.trim()} connections={available} known={connections} labels={labels} claudeModels={CLAUDE_MODELS} mode={chatMode} cwd={cwd} setup={worktreeProject?.setup?.trim()}
         current={missingConnection || !settings.activeConnectionId ? undefined : { id: settings.activeConnectionId, model: settings.model }} onStart={startSeveral} onClose={() => setShowSeveral(false)} />}
       {worktreeFor && <WorktreeDialog key={worktreeFor} cwd={worktreeFor} setup={worktreeProject?.setup?.trim()} onCreate={newWorktreeChat} onClose={() => setWorktreeFor(null)} />}
       <ConfirmHost />
