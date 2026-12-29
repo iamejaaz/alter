@@ -1457,6 +1457,10 @@ async fn dictation_start(app: tauri::AppHandle, session: u64, sample_rate: f64, 
             }
             let request: *mut AnyObject = msg_send![class!(SFSpeechAudioBufferRecognitionRequest), new];
             let _: () = msg_send![request, setShouldReportPartialResults: Bool::YES];
+            let punctuates: Bool = msg_send![request, respondsToSelector: objc2::sel!(setAddsPunctuation:)];
+            if punctuates.as_bool() {
+                let _: () = msg_send![request, setAddsPunctuation: Bool::YES];
+            }
             dictation::expect_words(request, &words);
             let fmt_alloc: *mut AnyObject = msg_send![class!(AVAudioFormat), alloc];
             let format: *mut AnyObject = msg_send![fmt_alloc, initStandardFormatWithSampleRate: sample_rate, channels: 1u32];
