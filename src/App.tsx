@@ -3576,6 +3576,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const stop = () => { if (activeId) stopChat(activeId); };
+  const commandRuns = (c: Conversation) => !!c.taskSnapshot?.tasks.some(t => t.backgroundTask && t.status === "running");
   const undoArchive = (chats: Conversation[]) => {
     const before = new Map(chats.map(c => [c.id, c]));
     before.forEach((_, id) => archiving.current.delete(id));
@@ -3587,13 +3588,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const archiveChats = async (ids: string[], on: boolean) => {
     const chats = conversations.filter(c => ids.includes(c.id) && !!c.archived !== on);
     const working = on ? chats.filter(c => streamingIds.includes(c.id) || asks[c.id]?.length) : [];
-    if (working.length) {
-      const question = chats.length === 1 ? `Archive "${chats[0].title}"? It is still working and will be stopped.`
-        : `Archive ${chats.length} chats? ${working.length} ${working.length === 1 ? "is" : "are"} still working and will be stopped.`;
+    const commands = on ? chats.filter(c => !working.includes(c) && commandRuns(c)) : [];
+    const stopping = working.length + commands.length;
+    if (stopping) {
+      const question = chats.length === 1 ? `Archive "${chats[0].title}"? ${working.length ? "It is still working" : "A command is still running in the background"} and will be stopped.`
+        : `Archive ${chats.length} chats? ${stopping} ${stopping === 1 ? "is" : "are"} still ${commands.length ? "working or running a command" : "working"} and will be stopped.`;
       if (!(await confirmDialog(question, { confirmLabel: "Stop and archive" }))) return false;
       for (const c of working) {
         archiving.current.add(c.id);
         stopChat(c.id);
+      }
+      for (const c of commands) {
+        claudeClose(c.id);
+        updateConversation(c.id, x => x.taskSnapshot ? { ...x, taskSnapshot: { ...x.taskSnapshot, tasks: x.taskSnapshot.tasks.map(t => t.backgroundTask && t.status === "running" ? { ...t, status: "stopped" } : t) } } : x);
       }
     }
     const idle = new Set(chats.filter(c => !working.includes(c)).map(c => c.id));
@@ -3614,7 +3621,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const days = settings.archiveAfter;
     if (!days || view !== "chat" || recovering.length || !document.hasFocus() || Date.now() - tidiedAt.current < 600_000) return;
     tidiedAt.current = Date.now();
-    const chats = finishedChats(conversations, days, c => chatInUse(c.id) || archiving.current.has(c.id) || !!asks[c.id]?.length || !!fileReads[c.id]);
+    const chats = finishedChats(conversations, days, c => chatInUse(c.id) || commandRuns(c) || archiving.current.has(c.id) || !!asks[c.id]?.length || !!fileReads[c.id]);
     if (!chats.length) return;
     const ids = new Set(chats.map(c => c.id));
     setConversations(prev => prev.map(c => ids.has(c.id) ? { ...c, archived: true } : c));
