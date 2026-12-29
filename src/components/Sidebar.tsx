@@ -360,7 +360,7 @@ export default function Sidebar({
     onSelect(id);
   };
   const renderChat = (c: Conversation, nested: boolean) => {
-    const dim = c.id === activeId ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]";
+    const dim = c.id === activeId || selection.has(c.id) ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]";
     const twoLines = editingId !== c.id && (!!c.snoozedUntil || !!waitsFor(c));
     const bulk = selection.ids.length > 1 && selection.has(c.id);
     const onTitle = twoLines ? "self-start mt-[0.6875em] -translate-y-1/2" : "";
