@@ -127,7 +127,8 @@ const assert = require("node:assert/strict");
     assert.ok(await sidebar.evaluate((el) => el.scrollWidth <= el.clientWidth));
     const icon = project.locator("svg").first();
     const expanded = await icon.innerHTML();
-    assert.ok(Math.abs((await chat.boundingBox()).x - (await project.getByText("Demo").boundingBox()).x) < 2);
+    const inset = (await chat.boundingBox()).x - (await project.locator("svg").first().boundingBox()).x;
+    assert.ok(inset >= 0 && inset < 10, `chat names start ${inset}px after the folder icon`);
     const sidebarColumns = async () => {
       const filter = await sidebar.getByTitle("Project", { exact: true }).boundingBox();
       const routine = await button("Daily checks", sidebar).boundingBox();
