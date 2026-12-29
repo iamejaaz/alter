@@ -728,6 +728,10 @@ textarea.composer-text {
   color: var(--txt);
 }
 
+.prose-alter :is(h4, h5, h6) {
+  font-weight: 600;
+}
+
 .prose-alter hr {
   border-color: var(--bd);
   margin-block: 1.5rem;
