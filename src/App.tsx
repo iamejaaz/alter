@@ -2660,7 +2660,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           .map(m => m.id) : undefined;
         const item: Scheduled = {
           id: newId(), convId: convId!, at, text: "Continue from where you stopped.",
-          resume: { ...context, weekly: weekly || undefined, pendingIds: pendingIds?.length ? pendingIds : undefined, corrected: retry ? true : undefined, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId, model: settings.model, userAt: lastRequest, mode, goal: (goalAsk ? goalAsk.action !== "clear" : !!restore?.goal && parseGoal(userMsg.content)?.action !== "clear") || undefined },
+          resume: { ...context, weekly: weekly || undefined, pendingIds: pendingIds?.length ? pendingIds : undefined, corrected: retry ? true : undefined, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId, model: liveRuns.current[convId!]?.model ?? settings.model, userAt: lastRequest, mode, goal: (goalAsk ? goalAsk.action !== "clear" : !!restore?.goal && parseGoal(userMsg.content)?.action !== "clear") || undefined },
         };
         setScheduled(prev => prev.some(x => x.convId === item.convId && (x.resume || (x.text === item.text && Math.abs(x.at - at) < 120000)))
           ? prev : [...prev, item].sort((a, b) => a.at - b.at));
