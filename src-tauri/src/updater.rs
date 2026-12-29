@@ -17,6 +17,7 @@ static CHECK: Mutex<()> = Mutex::new(());
 static SWAPPING: AtomicBool = AtomicBool::new(false);
 static WANTED: AtomicBool = AtomicBool::new(false);
 
+const WAITING: &str = "The new version is ready. Alter restarts into it as soon as no chat or terminal program is running.";
 const REPO: &str = "https://github.com/iamejaaz/alter.git";
 
 pub fn use_releases() -> bool {
@@ -80,6 +81,10 @@ pub fn busy(app: &AppHandle) -> bool {
         || crate::cli_updates::updating("codex")
         || app.try_state::<crate::local_runs::Registry>().is_some_and(|runs| runs.running())
         || app.try_state::<crate::ClaudeState>().is_some_and(|chats| chats.waking())
+}
+
+fn restart_blocked(app: &AppHandle) -> bool {
+    busy(app) || crate::project_terminal::any_busy()
 }
 
 fn stage_update(built: &std::path::Path) -> std::io::Result<PathBuf> {
@@ -169,7 +174,7 @@ fn check(app: &AppHandle) {
         };
         *READY.lock().unwrap_or_else(|e| e.into_inner()) = Some((head, pending));
         if WANTED.load(Ordering::SeqCst) {
-            status(app, "ready", "The new version is built. Alter restarts into it as soon as no chat is running.");
+            status(app, "ready", WAITING);
         } else {
             status(app, "idle", "A new version of Alter is ready. It installs when you quit Alter or close its window. Settings, Update installs it now.");
         }
@@ -177,12 +182,6 @@ fn check(app: &AppHandle) {
         WANTED.store(false, Ordering::SeqCst);
         status(app, "idle", "Building the update failed. Details are in update.log in Alter's data folder.");
     }
-}
-
-fn window_shown(app: &AppHandle) -> bool {
-    app.get_webview_window("main")
-        .map(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
-        .unwrap_or(false)
 }
 
 pub fn install_on_exit() {
@@ -193,13 +192,21 @@ pub fn install_on_exit() {
 }
 
 fn swap(app: &AppHandle, new_app: &std::path::Path, head: &str) {
-    let mode = if window_shown(app) { "window" } else { "background" };
+    let mode = if crate::window::closed() { "background" } else { "window" };
     if write_swap(new_app, head, mode) {
         app.exit(0);
     } else if !SWAPPING.load(Ordering::SeqCst) {
         WANTED.store(false, Ordering::SeqCst);
         status(app, "idle", "Couldn’t start the update. Try again when the app folder is writable.");
     }
+}
+
+fn force(app: &AppHandle) -> bool {
+    let ready = READY.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some((head, path)) = ready.filter(|_| WANTED.load(Ordering::SeqCst)) else { return false };
+    status(app, "installing", "Restarting into the new version…");
+    swap(app, &path, &head);
+    true
 }
 
 fn write_swap(new_app: &std::path::Path, head: &str, mode: &str) -> bool {
@@ -245,7 +252,7 @@ pub fn start(app: AppHandle) {
         std::thread::sleep(Duration::from_secs(20));
         let ready = READY.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some((head, path)) = ready {
-            if !busy(&app) && (!window_shown(&app) || WANTED.load(Ordering::SeqCst)) {
+            if !restart_blocked(&app) && (crate::window::closed() || WANTED.load(Ordering::SeqCst)) {
                 swap(&app, &path, &head);
             }
         }
@@ -266,16 +273,16 @@ pub fn update_now(app: AppHandle) -> String {
     let ready = READY.lock().unwrap_or_else(|e| e.into_inner()).clone();
     WANTED.store(true, Ordering::SeqCst);
     if let Some((head, path)) = ready {
-        if busy(&app) {
-            status(&app, "ready", "The new version is ready. Alter restarts into it as soon as no chat is running.");
-            return "The new version is ready. Alter restarts into it as soon as no chat is running.".into();
+        if restart_blocked(&app) {
+            status(&app, "ready", WAITING);
+            return WAITING.into();
         }
-        status(&app, "ready", "Restarting into the new version…");
+        status(&app, "installing", "Restarting into the new version…");
         swap(&app, &path, &head);
         return "Restarting into the new version.".into();
     }
     if LAST.lock().unwrap_or_else(|e| e.into_inner()).0 == "building" {
-        status(&app, "building", "Building the new version of Alter. It installs when no chat is running.");
+        status(&app, "building", "Building the new version of Alter. It installs when no chat or terminal program is running.");
         return "Building the new version of Alter.".into();
     }
     status(&app, "checking", "Checking for a new version…");

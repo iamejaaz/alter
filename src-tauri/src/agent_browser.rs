@@ -731,7 +731,15 @@ pub fn codex_overrides(mcp: &Option<serde_json::Value>) -> Vec<String> {
 const IMAGE_EXT: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
 const VIDEO_EXT: [&str; 4] = ["mp4", "mov", "webm", "m4v"];
 
+fn on_other_computer(path: &str) -> bool {
+    use std::path::{Component, Path, Prefix};
+    matches!(Path::new(path).components().next(), Some(Component::Prefix(p)) if !matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+}
+
 fn local_media_path(raw: &str, base: Option<&str>, media: Option<PathBuf>) -> Option<PathBuf> {
+    if on_other_computer(raw.strip_prefix("~/").unwrap_or(raw)) {
+        return None;
+    }
     let base = base.filter(|b| !b.is_empty()).and_then(|b| PathBuf::from(b).canonicalize().ok());
     let path = if let Some(rest) = raw.strip_prefix("~/") {
         home().join(rest)
@@ -801,6 +809,8 @@ mod media_tests {
         assert!(local_media_path("./inside.png", base, None).is_some());
         assert!(local_media_path(shot.to_str().unwrap(), None, Some(media.clone())).is_some());
         assert!(local_media_path("../outside.png", base, None).is_none());
+        #[cfg(windows)]
+        assert!([r"\\host\share\a.png", "//host/share/a.png", r"/\host/share/a.png", r"\\?\UNC\host\share\a.png"].into_iter().all(on_other_computer) && !on_other_computer(r"C:\a.png"));
         assert!(local_media_path(outside.to_str().unwrap(), base, None).is_none());
         #[cfg(unix)]
         {

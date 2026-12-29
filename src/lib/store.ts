@@ -35,6 +35,7 @@ export interface Message {
   localStepId?: string;
   output?: string;
   thought?: boolean;
+  reasoning?: string;
   createdAt?: number;
   localReply?: "codex" | "claude";
   sessionPoint?: { session: string; at: string; folder: string | null; profile: Profile; project?: string };
@@ -75,7 +76,7 @@ export interface PlanItem {
 
 export interface Conversation {
   worktree?: { source: string; branch: string };
-  activeRun?: { id: string; start: number; mode: Mode; retry: boolean; connection?: string; model: string; effort?: string; speed?: string; folder?: string; checkpointId?: string; waiting?: boolean; goal?: boolean };
+  activeRun?: { id: string; start: number; mode: Mode; retry: boolean; connection?: string; model: string; effort?: string; speed?: string; folder?: string; checkpointId?: string; waiting?: boolean; goal?: boolean; routine?: boolean };
   goal?: import("./goal").Goal;
   checkpoint?: { id: string; folder: string };
   replaced?: { start: number } & Pick<Conversation, "messages" | "folder" | "handoffDone" | "taskSnapshot" | "plan" | "lastTokens" | "httpUsage" |
@@ -105,6 +106,7 @@ export interface Conversation {
   pinned?: boolean;
   pinOrder?: number;
   snoozedUntil?: number;
+  wokeAt?: number;
   archived?: boolean;
   keptAt?: number;
   cost?: import("./context").ChatCost;
@@ -123,6 +125,7 @@ export interface Conversation {
   parentId?: string;
   importedFrom?: string;
   plan?: PlanItem[];
+  asked?: { id: string; title?: string; options?: string[]; done?: boolean }[];
   codexPlan?: { thread?: string; items: PlanItem[] };
   lastAt?: number;
   handoffDone?: boolean;
@@ -368,6 +371,7 @@ export interface Routine {
   projectId?: string;
   folder?: string;
   problem?: string;
+  failed?: "failed" | "limited";
   keepChat?: boolean;
   chatId?: string;
   lastRun: number | null;
@@ -433,7 +437,7 @@ export function isLoopbackEndpoint(url: string): boolean {
 export const PROVIDER_PRESETS: Record<string, { baseUrl: string; models: string[]; alterProfile?: boolean }> = {
   DeepSeek: {
     baseUrl: "https://api.deepseek.com",
-    models: ["deepseek-chat", "deepseek-reasoner"],
+    models: ["deepseek-flash", "deepseek-v4-pro"],
   },
   Ollama: { baseUrl: "http://localhost:11434/v1", models: [] },
   "LM Studio": { baseUrl: "http://localhost:1234/v1", models: [] },
@@ -450,10 +454,10 @@ export const PROVIDER_PRESETS: Record<string, { baseUrl: string; models: string[
     baseUrl: "https://openrouter.ai/api/v1",
     // Free models — they share rate-limit pools, so keep a couple as fallbacks.
     models: [
-      "minimax/minimax-m2.7:free",
-      "minimax/minimax-m3:free",
+      "z-ai/glm-5.3:free",
       "google/gemma-4-31b-it:free",
-      "z-ai/glm-5.2:free",
+      "nvidia/nemotron-3.5-super-vl:free",
+      "nvidia/nemotron-3-ultra-550b-a55b:free",
     ],
   },
   "Claude Code (local)": {
@@ -483,7 +487,7 @@ export const PROVIDER_PRESETS: Record<string, { baseUrl: string; models: string[
 export const DEFAULT_SETTINGS: Settings = {
   baseUrl: PROVIDER_PRESETS.DeepSeek.baseUrl,
   apiKey: "",
-  model: "deepseek-chat",
+  model: "deepseek-flash",
   mode: "auto",
 };
 
@@ -512,8 +516,21 @@ function openSaved([size, { rev, ...chat }, tail]: SavedChat, bases?: Map<string
   return chat;
 }
 
+const OPEN_KEY = "alter.openChat";
+
+export const keepOpenChat = (key: string) => {
+  try { localStorage.setItem(OPEN_KEY, key); } catch {}
+};
+
+export function openChatKey(chats: Conversation[]): string {
+  const key = localStorage.getItem(OPEN_KEY);
+  if (key?.startsWith("new:")) return key;
+  const chat = chats.find((c) => c.id === key && !c.archived) ?? chats.find((c) => !c.archived && !c.routineId);
+  return chat?.id ?? `new:${localStorage.getItem("alter.activeProject") ?? ""}`;
+}
+
 export async function bootChats(showFirst: (chat?: Conversation) => void) {
-  const index = await invoke<{ order: string[]; first: SavedChat | null } | null>("chat_index");
+  const index = await invoke<{ order: string[]; first: SavedChat | null } | null>("chat_index", { open: localStorage.getItem(OPEN_KEY) });
   if (!index) {
     const raw = await invoke<string | null>("load_conversations");
     const data = JSON.parse(raw ?? localStorage.getItem("alter.conversations") ?? "[]");
@@ -521,7 +538,8 @@ export async function bootChats(showFirst: (chat?: Conversation) => void) {
     fileChats = data;
     return;
   }
-  showFirst(index.first ? openSaved(index.first) : undefined);
+  const first = index.first ? openSaved(index.first) : undefined;
+  showFirst(first && openChatKey([first]) === first.id ? first : undefined);
   const order = [...new Set(index.order)];
   const chats: Conversation[] = [];
   const bases = new Map<string, ChatBase>();
@@ -640,6 +658,19 @@ function save(key: string, value: unknown): boolean {
   }
 }
 
+const unsaved = new Set<string>();
+let reportUnsaved: (full: boolean) => void = () => {};
+
+function keep(key: string, value: unknown): boolean {
+  const saved = save(key, value);
+  if (saved === unsaved.has(key)) {
+    if (saved) unsaved.delete(key);
+    else unsaved.add(key);
+    queueMicrotask(() => reportUnsaved(!!unsaved.size));
+  }
+  return saved;
+}
+
 const olderMode = "alter.olderChatMode";
 
 export const storage = {
@@ -676,7 +707,11 @@ export const storage = {
     });
     return s;
   },
-  saveSettings: (s: Settings) => save("alter.settings", s),
+  saveSettings: (s: Settings) => keep("alter.settings", s),
+  onUnsaved: (report: typeof reportUnsaved) => {
+    reportUnsaved = report;
+    report(!!unsaved.size);
+  },
   loadAppSignins: () => load<Record<string, AppSignin>>("alter.appSignins", {}),
   saveAppSignins: (s: Record<string, AppSignin>) => save("alter.appSignins", s),
   loadConversations: () => {
@@ -695,11 +730,11 @@ export const storage = {
     if (chatWriting || chatPending) throw new Error("Chats are still saving. Try again in a moment.");
   },
   loadMemories: () => load<MemoryItem[]>("alter.memories", []),
-  saveMemories: (m: MemoryItem[]) => save("alter.memories", m),
+  saveMemories: (m: MemoryItem[]) => keep("alter.memories", m),
   loadRoutines: () => load<Routine[]>("alter.routines", []),
-  saveRoutines: (r: Routine[]) => save("alter.routines", r),
+  saveRoutines: (r: Routine[]) => keep("alter.routines", r),
   loadScheduled: () => load<Scheduled[]>("alter.scheduled", []),
-  saveScheduled: (s: Scheduled[]) => save("alter.scheduled", s),
+  saveScheduled: (s: Scheduled[]) => keep("alter.scheduled", s),
   loadSkills: () => {
     const s = load<Skill[]>("alter.skills", []);
     if (s.length === 0 && !localStorage.getItem("alter.skillsSeeded")) {
@@ -708,9 +743,9 @@ export const storage = {
     }
     return s;
   },
-  saveSkills: (s: Skill[]) => save("alter.skills", s),
+  saveSkills: (s: Skill[]) => keep("alter.skills", s),
   loadProjects: () => load<Project[]>("alter.projects", []),
-  saveProjects: (p: Project[]) => save("alter.projects", p),
+  saveProjects: (p: Project[]) => keep("alter.projects", p),
 };
 
 export function newId(): string {

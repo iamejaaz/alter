@@ -12,7 +12,7 @@ const fixed: [string, string][] = [
   ["Start a new chat in the background, or Send and Queue the other way", `${mod}${enter}`],
   ["Bring back an earlier message, in an empty box", "↑"],
   ["Stop the task", "Esc"],
-  ["Undo an archive or snooze", `${mod}Z`],
+  ["Undo an archive, snooze or move", `${mod}Z`],
   ["Select several chats", `${mod}click`],
   ["Text size", `${mod}+  ${mod}−  ${mod}0`],
 ];

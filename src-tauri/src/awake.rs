@@ -1,18 +1,22 @@
-use std::sync::{atomic::Ordering, Mutex};
+use std::sync::Mutex;
 
 static STATE: Mutex<State> = Mutex::new(State {
-    jobs: 0,
+    jobs: Vec::new(),
+    waiting: Vec::new(),
+    chats: false,
     request: None,
 });
 
 struct State {
-    jobs: usize,
+    jobs: Vec<String>,
+    waiting: Vec<String>,
+    chats: bool,
     request: Option<platform::Request>,
 }
 
 impl State {
-    fn update(&mut self, chat: bool) {
-        if !chat && self.jobs == 0 {
+    fn update(&mut self) {
+        if !self.chats && self.jobs.iter().all(|chat| self.waiting.contains(chat)) {
             self.request = None;
         } else if !self.request.as_mut().is_some_and(platform::Request::active) {
             self.request = platform::Request::acquire();
@@ -23,23 +27,38 @@ impl State {
 fn reconcile(change: impl FnOnce(&mut State)) {
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     change(&mut state);
-    state.update(crate::updater::BUSY.load(Ordering::SeqCst));
+    state.update();
 }
 
 pub fn refresh() {
     reconcile(|_| {});
 }
 
-pub struct Job(());
+pub fn chats(working: bool, waiting: Vec<String>) {
+    reconcile(|state| {
+        state.chats = working;
+        state.waiting = waiting;
+    });
+}
+
+pub struct Job(String);
 
 pub fn job() -> Job {
-    reconcile(|state| state.jobs += 1);
-    Job(())
+    chat_job("")
+}
+
+pub fn chat_job(chat: &str) -> Job {
+    reconcile(|state| state.jobs.push(chat.into()));
+    Job(chat.into())
 }
 
 impl Drop for Job {
     fn drop(&mut self) {
-        reconcile(|state| state.jobs -= 1);
+        reconcile(|state| {
+            if let Some(at) = state.jobs.iter().position(|chat| *chat == self.0) {
+                state.jobs.swap_remove(at);
+            }
+        });
     }
 }
 
@@ -206,42 +225,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn release_only_after_last_job_and_chat() {
+    fn release_only_when_every_job_and_chat_ended_or_waits() {
         let mut state = State {
-            jobs: 2,
+            jobs: vec!["one".into(), "two".into()],
+            waiting: vec!["one".into()],
+            chats: false,
             request: None,
         };
-        state.update(false);
-        assert!(state.request.is_some());
-        state.jobs -= 1;
-        state.update(false);
-        assert!(state.request.is_some());
-        state.jobs -= 1;
-        state.update(true);
-        assert!(state.request.is_some());
-        state.update(false);
-        assert!(state.request.is_none());
-        state.update(false);
-        assert!(state.request.is_none());
+        let mut held = |change: fn(&mut State)| {
+            change(&mut state);
+            state.update();
+            state.request.is_some()
+        };
+        assert!(held(|_| {}));
+        assert!(!held(|state| state.waiting.push("two".into())));
+        assert!(held(|state| state.waiting.clear()));
+        assert!(held(|state| state.jobs.truncate(1)));
+        assert!(!held(|state| state.jobs.clear()));
+        assert!(held(|state| state.chats = true));
+        assert!(!held(|state| state.chats = false));
     }
 
     #[cfg(target_os = "macos")]
     #[test]
     fn keep_awake_replaces_exited_helper_and_releases_when_idle() {
         let mut state = State {
-            jobs: 0,
+            jobs: Vec::new(),
+            waiting: Vec::new(),
+            chats: true,
             request: None,
         };
-        state.update(true);
+        state.update();
         let first = state.request.as_ref().unwrap().0.id();
-        state.update(true);
+        state.update();
         assert_eq!(state.request.as_ref().unwrap().0.id(), first);
         let child = &mut state.request.as_mut().unwrap().0;
         child.kill().unwrap();
         child.wait().unwrap();
-        state.update(true);
+        state.update();
         assert_ne!(state.request.as_ref().unwrap().0.id(), first);
-        state.update(false);
+        state.chats = false;
+        state.update();
         assert!(state.request.is_none());
     }
 }

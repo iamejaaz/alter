@@ -1,10 +1,19 @@
 import { useLayoutEffect, useRef } from "react";
-import { attachedText, localTurnContext, type UsageReading } from "../lib/api";
+import { attachedText, localTurnContext, sinceSummary, type UsageReading } from "../lib/api";
 import { localSession } from "../lib/forkChat";
 import { connectionLabel, isCodexUrl, isLocalAgentUrl, profileOf, type Attachment, type Connection, type Conversation, type Message } from "../lib/store";
 import { ProviderLimits } from "./UsageDialog";
 
 export { attachedText };
+
+const filesOf = (messages: Message[]) => messages.flatMap(m => m.role === "user" && !m.hidden && !m.peer && !m.peerPrompt && !m.sentTo ? m.attachments ?? [] : []);
+
+export function earlierFiles(history: Message[], api: boolean) {
+  const sent = api ? filesOf(sinceSummary(history).rest).filter(a => a.kind !== "image") : [];
+  return { sent, left: filesOf(history).filter(a => !sent.includes(a)) };
+}
+
+const names = (files: Attachment[]) => [...new Set(files.map(f => f.name))].join(", ");
 
 export default function ProviderSwitch({ target, chat, history, text, files, reading, retry, scheduled, cancel, confirm }: {
   target: Connection;
@@ -29,8 +38,9 @@ export default function ProviderSwitch({ target, chat, history, text, files, rea
   const session = localSession(chat, codex, profileOf(target));
   const earlier = localTurnContext(history, codex ? "codex" : "claude", session,
     target.model, text + attachedText(files), files.filter(f => f.kind === "image").length);
-  const previous = history.flatMap(m => m.role === "user" && !m.hidden && !m.peer && !m.peerPrompt && !m.sentTo
-    ? m.attachments?.map(a => a.name) ?? [] : []);
+  const { sent, left } = earlierFiles(history, api);
+  const texts = sent.filter(a => a.kind !== "file");
+  const paths = sent.filter(a => a.kind === "file");
   return (
     <dialog ref={dialog} aria-labelledby="switch-title" onClose={cancel} onKeyDown={event => event.stopPropagation()}
       className="m-auto max-h-[88vh] w-[30rem] max-w-[92vw] overflow-y-auto rounded-2xl border border-[var(--bd)] bg-[var(--modal)] p-5 text-sm text-[var(--txt)] shadow-2xl backdrop:bg-black/50">
@@ -42,7 +52,9 @@ export default function ProviderSwitch({ target, chat, history, text, files, rea
         <pre className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-sans text-[length:var(--type-meta)]">{earlier}</pre>
       </details> : <p className="mt-3">No additional chat history will be sent.</p>}
       <p className="mt-3 break-words">Files to send · {files.map(f => f.name).join(", ") || "None"}</p>
-      {!!previous.length && <p className="mt-1 break-words text-[var(--txt-dim)]">Earlier files are not resent automatically. Reattach as needed · {previous.join(", ")}</p>}
+      {!!texts.length && <p className="mt-1 break-words">Earlier files sent with the chat · {names(texts)}</p>}
+      {!!paths.length && <p className="mt-1 break-words text-[var(--txt-dim)]">Only the path is sent · {names(paths)}</p>}
+      {!!left.length && <p className="mt-1 break-words text-[var(--txt-dim)]">{api ? "These are" : "Earlier files are"} not resent automatically. Reattach as needed · {names(left)}</p>}
       {target.apiKey ? <p className="mt-3">Account limits unavailable for API keys.</p>
         : <ProviderLimits name="Account limits" reading={reading} />}
       {scheduled && <p className="mt-3">Switching cancels this chat’s automatic retry.</p>}

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { composing } from "../lib/escape";
 import { Conversation, IS_MAC, Project, Routine, routineLabels } from "../lib/store";
 import { projectLabel, sidebarProject } from "../lib/chatProject";
+import { routineOf as findRoutine } from "../lib/routineState";
 import { confirmDialog } from "../lib/confirm";
 import type { ToolAsk } from "../lib/api";
 import { useSideWidth } from "../lib/useSideWidth";
@@ -11,6 +13,7 @@ import { IconBellOff, IconCheck, IconChevronRight, IconClock, IconFolder, IconFo
 
 interface Props {
   hidden: boolean;
+  covered: boolean;
   conversations: Conversation[];
   activeId: string | null;
   routines: Routine[];
@@ -21,7 +24,7 @@ interface Props {
   activeProjectId: string | null;
   onSelectProject: (id: string | null) => void;
   onNewProject: () => void;
-  onMoveToProject: (id: string, projectId: string | null) => void;
+  onMoveToProject: (ids: string[], projectId: string | null) => void;
   onSelect: (id: string) => void;
   onNewIn?: (projectId: string | null, folder?: string) => void;
   onDelete: (ids: string[]) => void;
@@ -85,6 +88,7 @@ function GroupHeader({
 
 export default function Sidebar({
   hidden,
+  covered,
   conversations,
   activeId,
   routines,
@@ -128,7 +132,7 @@ export default function Sidebar({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; up: boolean; moving: boolean; snoozing?: boolean } | null>(null);
-  useEffect(() => { if (hidden) setMenu(null); }, [hidden]);
+  useEffect(() => { if (hidden || covered) setMenu(null); }, [hidden, covered]);
   useEffect(() => {
     if (!menu) return;
     menuRef.current?.querySelector<HTMLElement>(menu.snoozing ? "input" : "button")?.focus();
@@ -177,7 +181,7 @@ export default function Sidebar({
   const usedAt = new Map(conversations.map((c) => {
     let i = c.messages.length - 1;
     while (i >= 0 && (c.messages[i].role !== "user" || c.messages[i].hidden)) i--;
-    return [c.id, c.messages[i]?.createdAt ?? c.createdAt];
+    return [c.id, Math.max(c.messages[i]?.createdAt ?? c.createdAt, c.wokeAt ?? 0)];
   }));
   const recent = [...conversations].sort((a, b) => usedAt.get(b.id)! - usedAt.get(a.id)!);
   const inFilter = (c: Conversation) => !activeProjectId || sidebarProject(c, projects)?.id === activeProjectId;
@@ -186,8 +190,7 @@ export default function Sidebar({
   // A routine's runs belong under the routine, not loose in Recent — one row per
   // routine instead of one per run. Chats made before `routineId` existed are
   // matched by the "⏱ <name>" title they were given.
-  const routineOf = (c: Conversation) =>
-    routines.find((r) => (c.routineId ? r.id === c.routineId : c.title === `⏱ ${r.name}`)) ?? null;
+  const routineOf = (c: Conversation) => findRoutine(c, routines);
   const runsByRoutine = new Map<string, Conversation[]>();
   const snoozed: Conversation[] = [];
   const archived: Conversation[] = [];
@@ -268,6 +271,11 @@ export default function Sidebar({
       return next;
     });
   const needsInput = (c: Conversation) => !!asks[c.id]?.length;
+  const waitsFor = (c: Conversation) => {
+    if (needsInput(c)) return asks[c.id][0].questions ? "Waiting for your answer" : "Waiting for approval";
+    const open = c.unread && c.id !== activeId ? c.asked?.filter(a => !a.done) : undefined;
+    return open?.length ? open.some(a => a.options) ? "Has a question for you" : "Has a message for you" : "";
+  };
   const selection = useChatSelection(sections.flatMap((s) => isFolded(s.key) ? [] : s.items.map((c) => c.id)), activeId, navRef);
   useEffect(() => { if (hidden) selection.clear(); }, [hidden]);
   const selected = conversations.filter((c) => selection.ids.includes(c.id));
@@ -353,7 +361,7 @@ export default function Sidebar({
   };
   const renderChat = (c: Conversation, nested: boolean) => {
     const dim = c.id === activeId ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]";
-    const twoLines = editingId !== c.id && (!!c.snoozedUntil || needsInput(c));
+    const twoLines = editingId !== c.id && (!!c.snoozedUntil || !!waitsFor(c));
     const bulk = selection.ids.length > 1 && selection.has(c.id);
     const onTitle = twoLines ? "self-start mt-[0.6875em] -translate-y-1/2" : "";
     return (
@@ -407,7 +415,7 @@ export default function Sidebar({
           onClick={(e) => e.stopPropagation()}
           onBlur={commitRename}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
+            if (composing(e.nativeEvent)) return;
             if (e.key === "Enter") {
               commitRename();
               focusChat(c.id);
@@ -432,6 +440,12 @@ export default function Sidebar({
             if (e.key === "F2") {
               e.preventDefault();
               startRename(c);
+            }
+            if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key) && !e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+              e.preventDefault();
+              const rows = Array.from(navRef.current?.querySelectorAll<HTMLElement>("[data-chat]") ?? []);
+              const at = rows.indexOf(e.currentTarget);
+              rows[e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : at + (e.key === "ArrowUp" ? -1 : 1)]?.focus();
             }
             if (e.altKey && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && pinned.includes(c)) {
               e.preventDefault();
@@ -460,9 +474,9 @@ export default function Sidebar({
                 Until {new Date(c.snoozedUntil).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}
               </span>
             )}
-            {needsInput(c) && (
+            {waitsFor(c) && (
               <span className="block pb-1 text-xs font-medium leading-4 text-[var(--txt)]">
-                {asks[c.id][0].questions ? "Waiting for your answer" : "Waiting for approval"}
+                {waitsFor(c)}
               </span>
             )}
           </span>
@@ -560,7 +574,7 @@ export default function Sidebar({
                   <button
                     key={p.id ?? "none"}
                     onClick={(e) => {
-                      (bulk ? selection.ids : [c.id]).forEach((id) => onMoveToProject(id, p.id));
+                      onMoveToProject(bulk ? selection.ids : [c.id], p.id);
                       if (bulk) selection.clear();
                       closeMenu(c.id, e);
                     }}

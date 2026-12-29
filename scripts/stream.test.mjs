@@ -138,6 +138,12 @@ check("http", "malformed SSE", ['data: {"choices":', done], /unreadable response
 check("http", "SSE metadata", [": ping", "event: message", "id: 2", "data: " + JSON.stringify(delta), done], "Hello");
 check("http", "finish without sentinel", [delta, finish("stop")], "Hello");
 check("http", "complete JSON response", [{ choices: [{ message: { content: "full" } }] }], "full");
+const said = (...parts) => [...parts.map(content => ({ choices: [{ delta: { content } }] })), finish("stop")];
+check("http", "thinking tags at the start", said("\n<th", "ink>\nParis is", " the capital.\n</thi", "nk>\n\nPa", "ris"), "Paris", { painted: "Paris" });
+check("http", "thinking without its opening tag", said("It is Paris.\n</think>\n\n", "Paris"), "Paris", { painted: "Paris" });
+check("http", "thinking that never ends", said("<think>Paris"), "", { painted: "" });
+check("http", "an answer about thinking tags", said("Put <think> first and\n</think>\nlast."), "Put <think> first and\n</think>\nlast.");
+check("http", "a code block with a closing tag", said("```\n</think>\n```"), "```\n</think>\n```");
 check("http", "text at output limit", [delta, finish("length")], "Hello");
 check("http", "missing arguments", [tool(""), done], /incomplete tool call/);
 check("http", "truncated arguments", [tool('{"a":'), done], /incomplete tool call/);
@@ -180,7 +186,7 @@ check("codex", "interrupt fallback", [codex, { type: "alter_interrupted" }], "He
 check("claude", "paused animation frames", [claude, result], "Hello", partial);
 check("claude", "failed result", [claude, { ...result, is_error: true, result: "Max turns" }], /Max turns/, partial);
 check("claude", "error list", [{ type: "result", subtype: "error_during_execution", errors: ["limit reached"] }], /limit reached/);
-check("claude", "interrupted turn", [claude, { type: "alter_interrupted" }, { ...result, is_error: true }], "", partial);
+check("claude", "interrupted turn", [claude, { type: "alter_interrupted" }, { ...result, is_error: true }], "Hello", partial);
 
 const stoppedAgents = ["a", "b"].map(task_id => ({ type: "system", subtype: "task_notification", task_id, status: "stopped" }));
 check("claude", "stopped agents alone cannot complete a follow-up", [...stoppedAgents, { type: "result", result: "" }], /without an answer/);
@@ -214,6 +220,7 @@ test("direct peer exchanges are excluded from ordinary provider history and comp
     { role: "user", content: "\n\n--- Attached file: notes.txt ---\nLine one" },
     { role: "user", content: "Read it\n\n--- Attached file: notes.txt ---\nLine one\n\n[Image a.png was attached here. You can no longer see it. Ask for it again if you need it.]" },
   ]);
+  assert.deepEqual(api.buildHistory([user, { role: "assistant", content: "<think>\nParis?\n</think>\n\nParis" }], true)[1], { role: "assistant", content: "Paris" });
   const quoted = [{ role: "user", content: "/daily-notes monday", skillText: "Write three bullets", quote: "Option two" }];
   assert.deepEqual(api.buildHistory(quoted, true), [{ role: "user", content: "> Option two\n\nWrite three bullets" }]);
   assert.equal(api.transcriptOf(quoted), "User: > Option two\n\n/daily-notes monday");
@@ -331,6 +338,7 @@ const week = { windowDurationMins: 10080, usedPercent: 63, resetsAt: reset + 1 }
 for (const notice of [
   "You've hit your 5-hour limit • resets 3pm",
   "You’ve hit your weekly limit - resets Friday",
+  "You've hit your Opus limit · resets 3pm",
   "You've hit your session limit·reset 10am",
 ]) {
   const quote = "Example:\n\n" + notice;

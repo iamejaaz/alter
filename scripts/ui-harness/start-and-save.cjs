@@ -34,7 +34,8 @@ const chat = (id, title, messages, more = {}) => ({ id, title, messages, created
     await context.exposeFunction("disk", async (cmd, args) => {
       if (cmd === "chat_index") {
         disk.index++;
-        const first = disk.order.find(id => { try { return !JSON.parse(disk.files[id]).archived; } catch { return false; } });
+        const shown = id => { try { return !JSON.parse(disk.files[id]).archived; } catch { return false; } };
+        const first = disk.order.find(id => id === args.open && shown(id)) ?? disk.order.find(shown);
         return `{"order":${JSON.stringify(disk.order)},"first":${first ? read(first) : "null"}}`;
       }
       if (cmd === "load_chats") {
@@ -165,6 +166,8 @@ const chat = (id, title, messages, more = {}) => ({ id, title, messages, created
     reject = false;
     await page.getByRole("button", { name: "Try again" }).click();
     await row(page, "Weekly summary").waitFor();
+    assert.equal(await row(page, "Export button").getAttribute("aria-current"), "page");
+    await row(page, "Order rates").click();
 
     const full = () => disk.saves.flatMap(s => s.changed).filter(([id]) => id === "last");
     await box(page).fill("Run the steps");

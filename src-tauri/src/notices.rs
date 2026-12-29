@@ -1,14 +1,10 @@
 use std::sync::Mutex;
-use tauri::{Emitter, Manager};
+use tauri::Emitter;
 
 static CLICKED: Mutex<Option<String>> = Mutex::new(None);
 
 pub(crate) fn opened(app: &tauri::AppHandle, chat: String) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    crate::window::show(app);
     if !chat.is_empty() {
         *CLICKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(chat);
         let _ = app.emit("alter://notice-clicked", ());

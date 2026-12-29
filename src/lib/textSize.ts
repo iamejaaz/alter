@@ -1,3 +1,5 @@
+import { IS_MAC } from "./store";
+
 export const sizes = [14, 16, 18, 20] as const;
 const key = "alter.textSize";
 const saved = Number(localStorage.getItem(key));
@@ -19,7 +21,7 @@ export function setTextSize(value: number) {
 }
 
 export function sizeShortcut(e: KeyboardEvent) {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey || !["+", "=", "-", "0"].includes(e.key)) return false;
+  if (!(IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey) || e.altKey || !["+", "=", "-", "0"].includes(e.key)) return false;
   e.preventDefault();
   setTextSize(e.key === "0" ? 16 : Math.min(20, Math.max(14, size + (e.key === "-" ? -2 : 2))));
   return true;

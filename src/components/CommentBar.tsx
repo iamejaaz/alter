@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { composing } from "../lib/escape";
 
 export interface PickedCode {
   view: "file" | "changes";
@@ -62,7 +63,7 @@ export default function CommentBar({ draft: { picked, text }, focus, change, onA
         className="block w-full resize-none rounded-lg border border-[var(--bd)] bg-[var(--input)] px-2.5 py-1.5 text-sm text-[var(--txt)] focus:border-[var(--txt-faint)] focus:outline-none"
         onChange={event => change({ picked, text: event.target.value })}
         onKeyDown={event => {
-          if (event.nativeEvent.isComposing) return;
+          if (composing(event.nativeEvent)) return;
           if (event.key === "Enter" && !event.shiftKey) {
             event.preventDefault();
             add();

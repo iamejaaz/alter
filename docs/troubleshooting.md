@@ -26,6 +26,7 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | `Claude Code isn't signed in, or its login expired. Sign in to continue.` in a chat | The CLI refused with an auth error | The Sign in button appears next to the error. Same flow |
 | `Couldn't start Claude Code — is the claude CLI installed and on your PATH?` | The binary was found but did not start | Run `claude --version` in Terminal. Reinstall if it fails |
 | `Can't reach Claude. Trying again, 4 of 10` while a Claude Code chat works | No internet, or a network that blocks Claude | Check the connection. Claude Code tries again by itself and the text goes away when it answers. `Claude is not answering` means its servers returned an error |
+| `Claude Code could not start.` in a chat | Claude Code closed before it answered, for example because of a connector or a setting it cannot read | Read the Claude Code error output under the message. Alter hides the connection's API key and connector keys in it. Fix what it names, then send again |
 | `Claude Code process closed — try again.` | The CLI exited mid turn | Send the message again. The chat resumes its session |
 | `Sign in timed out after 5 minutes. Try again.` | The browser flow was not completed | Click Sign in again and finish in the browser |
 | `Codex isn't installed.` | Neither `codex` in PATH nor `/Applications/Codex.app` | Install the Codex app or `codex` CLI |
@@ -42,7 +43,8 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| Alter couldn’t open your chats | The index or a chat file couldn’t be read. Alter pauses startup before writing anything. | Check the file named in the error and its permissions, then choose **Try again**. Keep the original files when restoring from a backup. |
+| Alter couldn’t open your chats | The chat folder or its index couldn’t be read. Alter pauses startup before writing anything. An index with damaged text does not stop Alter: it lists the chats from their files, last used first, and keeps the old index as `_order.json.damaged`. | Check the file named in the error and its permissions, then choose **Try again**. Keep the original files when restoring from a backup. |
+| Your last changes aren’t saved. Alter’s storage is full | Settings, routines, projects, memories, skills and scheduled messages share about 5 MB with your drafts and the messages you set aside. Chats are kept in files and do not count | Remove long drafts, messages you set aside or skills you don’t use, then choose **Try again** before you quit |
 | Chat changes aren’t saved yet | A disk write failed. The latest changes are still in memory. | Keep Alter open, check available space and write access, then choose **Retry save**. Alter also retries automatically. |
 | `Folder picker is only available in the desktop app` | You are on the Vite dev page in a browser | Use the Tauri window |
 | `The app was quit while you were working. Please continue from where you left off.` appears in a chat | Alter quit or restarted while that chat was running, on Claude Code, Codex or an API connection, so it resumes the turn on the next start, every time this happens. If three resumes in a row end without any answer or step, it stops and waits for you. The dead turn's empty reply is removed first, so only one resume shows | Nothing to do. In development every Rust change restarts the app, so avoid long jobs while editing `src-tauri` |
@@ -66,7 +68,7 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| Update is waiting | A chat or background task is still running | Let it finish. For automatic installation, close the window or quit Alter when your work is done |
+| Update is waiting | A chat, a background task or a program in a terminal of Alter is still running | Let it finish or stop it, or choose **Force update** in **Settings → General**, which stops it. For automatic installation, close the window or quit Alter when your work is done |
 | No **Update automatically** switch | This build uses another update method | Use **Check for updates** or **View releases** for downloaded copies. Mac builds from a local checkout use **Update** to rebuild from source |
 | Update reports a missing Git checkout or a connection error on a downloaded copy | Earlier downloaded builds expected the source checkout | Install the [latest release](https://github.com/iamejaaz/alter/releases/latest) for your platform. Use **Check for updates** in General or **View releases** on older versions |
 | `Your local branch has commits that are not on the remote` | You committed locally, so a fast forward is not possible | `git pull --rebase` by hand in the repo |

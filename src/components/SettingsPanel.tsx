@@ -10,6 +10,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { CLAUDE_CODE_URL, CODEX_URL, freeProfile, Profile, profileName, storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId, sameMemory } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
 import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, streamChat, testConnection } from "../lib/api";
+import { isUnreachable, serverOrigin, unreachable } from "../lib/unreachable";
 import { IconGlobe, IconBlocks, IconChevronRight, IconBookmark, IconClock, IconCommand, IconFolder, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
 import ShortcutsPage from "./ShortcutsPage";
 import SkillsPage from "./SkillsPage";
@@ -35,7 +36,7 @@ import { confirmDialog, stopsText } from "../lib/confirm";
 import { keepAllLive } from "../lib/liveText";
 import type { Apps } from "../lib/apps";
 import { focusNear } from "../lib/focusNear";
-import { useEscapeHold } from "../lib/escape";
+import { composing, useEscapeHold } from "../lib/escape";
 
 function accountLabel(account = "", prefix = "Connected") {
   const identity = (account ?? "").trim().replace(/^logged in(?: using| with)?(?:\s+|$)/i, "");
@@ -359,9 +360,6 @@ const NAV: { heading: string; items: { id: SettingsTab; label: string; icon: Rea
 
 
 const keyLocation = (value: string) => isSystemKey(value) ? "System credential store" : "Alter settings";
-function serverOrigin(value: string) {
-  try { return new URL(value).origin; } catch { return ""; }
-}
 
 export type ConnectionForm = Connection & { envForm: EnvForm; systemKey?: boolean; isNew: boolean; claudeApi: boolean; local: boolean };
 
@@ -502,6 +500,9 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
 const bareUrl = (url: string) => url.trim().replace(/\/(v1\/?)?$/, "");
 const presetModels = (baseUrl: string) => Object.values(PROVIDER_PRESETS).find(p => bareUrl(p.baseUrl) === bareUrl(baseUrl))?.models ?? [];
 
+const modelList = (ids: string[]) => [...new Set(ids.map(id => id.trim()).filter(Boolean))];
+const modelId = (id: string) => id.trim().replace(/^models\/|:(?:latest|nitro|floor|online|exacto)$|-\d{8}$/g, "");
+
 function chatEndpoint(value: string): { base?: string; problem?: string; suggestion?: string } {
   try {
     const url = new URL(value.trim());
@@ -528,13 +529,7 @@ function chatEndpoint(value: string): { base?: string; problem?: string; suggest
 const CLAUDE_API = "https://api.anthropic.com";
 
 function connectionFailure(raw: string, finding: boolean, baseUrl: string) {
-  if (/error sending request/i.test(raw)) {
-    let host = "";
-    try { host = new URL(baseUrl).host; } catch {}
-    if (!isLoopbackEndpoint(baseUrl)) return `Alter couldn't reach ${host || "the server"}. Check ${baseUrl === CLAUDE_API ? "" : "the Base URL and "}your internet connection.`;
-    const app = ["Ollama", "LM Studio"].find((name) => serverOrigin(PROVIDER_PRESETS[name].baseUrl) === serverOrigin(baseUrl));
-    return `Nothing is running at ${host}. Start ${app ?? "your local server"}, then try again.`;
-  }
+  if (isUnreachable(raw)) return unreachable(baseUrl, `${baseUrl === CLAUDE_API ? "" : "the Base URL and "}your internet connection`);
   const status = raw.match(/^HTTP (\d{3})\b/)?.[1];
   if (status === "401" && baseUrl === CLAUDE_API) return "Claude rejected this API key (HTTP 401). Check the key and try again.";
   if (status === "401") return "The server rejected the API key (HTTP 401). Check the key and Base URL.";
@@ -584,6 +579,7 @@ function MemoryText({ text, save }: { text: string; save: (typed: string) => boo
         fit(e.target);
       }}
       onKeyDown={(e) => {
+        if (composing(e.nativeEvent)) return;
         if (e.key === "Enter") {
           e.preventDefault();
           e.currentTarget.blur();
@@ -700,13 +696,12 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
     checking: "Checking…",
     building: "Building…",
     downloading: "Downloading…",
-    ready: version?.autoSupported ? "Waiting…" : "Restarting…",
     installing: "Installing…",
   };
   const updateLabel = phaseLabels[updatePhase] || (updating ? "Checking…" : "");
-  const forceReady = version?.autoSupported && updatePhase === "ready";
+  const forceReady = updatePhase === "ready";
   const forceUpdate = async () => {
-    if (!await confirmDialog("Stop all running chats and background tasks to update Alter now? Unfinished work may be lost. Cancel to keep waiting.", { confirmLabel: "Stop and update", destructive: true })) return;
+    if (!await confirmDialog("Stop all running chats, background tasks and terminal programs to update Alter now? Unfinished work may be lost. Cancel to keep waiting.", { confirmLabel: "Stop and update", destructive: true })) return;
     setUpdating(true);
     try {
       keepAllLive();
@@ -816,7 +811,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
       const result = await testConnection(settings, form.alterProfile);
       if (version !== testVersion.current) return;
       if (Array.isArray(result)) {
-        const models = [...new Set(result.map(id => id.trim()).filter(Boolean))];
+        const models = modelList(result);
         setFoundModels(models);
         const msg = models.length
           ? `${models.length} model${models.length === 1 ? "" : "s"} found. Choose one in Model.`
@@ -871,7 +866,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
   const currentId = draft.activeConnectionId ?? conns[0]?.id;
   const activeId = draft.defaultConnectionId ?? currentId;
   const firstSetup = conns.length === 0 || (conns.length === 1 && conns[0].name === "Default" && !conns[0].apiKey &&
-    conns[0].baseUrl === DEFAULT_SETTINGS.baseUrl && conns[0].model === DEFAULT_SETTINGS.model);
+    conns[0].baseUrl === DEFAULT_SETTINGS.baseUrl);
   const syncedConnections = () =>
     conns.map((c) =>
       c.id === currentId ? { ...c, baseUrl: draft.baseUrl, apiKey: draft.apiKey } : c
@@ -929,11 +924,13 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
     const version = testVersion.current;
     const old = syncedConnections().find((c) => c.id === form.id);
     const changed = form.isNew || old?.apiKey !== conn.apiKey || old?.baseUrl !== conn.baseUrl;
+    let listed = foundModels;
     if (changed && (!form.local || (form.claudeApi && !ownAddress(form.envForm.env))) && !foundModels && !saveAnyway) {
       setCheckingKey(true);
       setTestResult(null);
       try {
-        await testConnection({ baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: "" });
+        const result = await testConnection({ baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: "" });
+        if (Array.isArray(result)) listed = modelList(result);
       } catch (e) {
         if (testVersion.current !== version) return;
         const raw = e instanceof Error ? e.message : String(e);
@@ -945,6 +942,13 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
         setCheckingKey(false);
       }
       if (testVersion.current !== version) return;
+    }
+    if (!form.local && !saveAnyway && (changed || old?.model !== conn.model) && listed?.length && !listed.some(id => modelId(id) === modelId(conn.model))) {
+      setFoundModels(listed);
+      setTestResult({ ok: false, msg: `This server does not list ${conn.model}. Choose one of its models in Model, or save anyway.` });
+      setSaveAnyway(true);
+      requestAnimationFrame(() => testMessage.current?.scrollIntoView({ block: "center" }));
+      return;
     }
     let created: string | undefined;
     if (form.systemKey && conn.apiKey && !isSystemKey(conn.apiKey)) {
@@ -1385,7 +1389,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
               const canSave = !savingKey && !checkingKey && !testing && !needsLogin && !needsCli && dirty && !problem && !envIssue;
               return (
                 <div onKeyDown={(e) => {
-                  if (e.key !== "Enter" || e.nativeEvent.isComposing || !canSave || !(e.target instanceof HTMLInputElement) || !["connection-name", "connection-url", "connection-key"].includes(e.target.id)) return;
+                  if (e.key !== "Enter" || composing(e.nativeEvent) || !canSave || !(e.target instanceof HTMLInputElement) || !["connection-name", "connection-url", "connection-key"].includes(e.target.id)) return;
                   e.preventDefault();
                   void saveForm();
                 }}>
@@ -1633,7 +1637,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
                       value={newMemory}
                       onChange={(e) => setNewMemory(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.nativeEvent.isComposing && !duplicateMemory && newMemory.trim()) {
+                        if (e.key === "Enter" && !composing(e.nativeEvent) && !duplicateMemory && newMemory.trim()) {
                           onAddMemory(newMemory.trim());
                           setNewMemory("");
                         }

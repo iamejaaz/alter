@@ -3,8 +3,8 @@ set -euo pipefail
 
 [[ "${GITHUB_ACTIONS:-}" == true && "$RUNNER_OS" == macOS ]]
 case "$RUNNER_ARCH" in
-  ARM64) arch=aarch64 ;;
-  X64) arch=x64 ;;
+  ARM64) arch=aarch64 cpu=arm64 ;;
+  X64) arch=x64 cpu=x86_64 ;;
   *) exit 1 ;;
 esac
 version=$(node -p "require('./src-tauri/tauri.conf.json').version")
@@ -46,7 +46,7 @@ verify_app() {
     *) exit 1 ;;
   esac
   test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist")" = "$version"
-  lipo "$1/Contents/MacOS/alter" -verify_arch "$(uname -m)"
+  lipo "$1/Contents/MacOS/alter" -verify_arch "$cpu"
 }
 verify_app "$installed"
 if [[ "$GITHUB_EVENT_NAME" == push ]]; then

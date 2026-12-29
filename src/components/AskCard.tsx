@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { composing } from "../lib/escape";
 import { isShortcut, shortcutHint } from "../lib/shortcuts";
 import { ToolAsk } from "../lib/api";
 import { askTitle, describe, fileChanges, str } from "../lib/askText";
 import { deletesFiles, forcePushes } from "../lib/tools";
+import { IconClose } from "./Icons";
 import Markdown from "./Markdown";
 
 type Answer = Record<string, unknown>;
@@ -142,7 +144,10 @@ const LOCAL_SCOPE: Record<string, string> = {
 };
 
 function ruleScope(ask: ToolAsk, rule: Record<string, unknown>): string {
-  if (ask.engine === "codex") return "";
+  if (ask.engine === "codex") {
+    if (rule.type !== "addRules" || ask.elicitation || ask.moreRights) return "";
+    return ask.tool === "Bash" ? "this exact command" : fileChanges(ask).length > 1 ? "these files" : "this file";
+  }
   if (rule.type === "addDirectories" && Array.isArray(rule.directories)) return rule.directories.join(", ");
   if (rule.type !== "addRules") return "";
   if (ask.engine === "local") return LOCAL_SCOPE[ask.tool] ?? `every use of ${ask.tool} in this chat`;
@@ -178,7 +183,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
     const ready = Date.now() + 800;
     const onKey = (e: KeyboardEvent) => {
       const allow = isShortcut(e, "allow");
-      if (e.repeat || e.isComposing || (!allow && !isShortcut(e, "deny"))) return;
+      if (e.repeat || composing(e) || (!allow && !isShortcut(e, "deny"))) return;
       if (document.querySelector('[aria-modal="true"]')) return;
       e.preventDefault();
       e.stopPropagation();
@@ -274,7 +279,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
           <button
             key={k}
             className={plain}
-            title={ask.engine === "codex" && s.type === "setMode" ? "Stops asking in this chat, also for new and deleted files" : "Stops asking for this in this chat"}
+            title={ask.engine === "codex" && s.type === "setMode" ? "Stops asking for edits inside this folder" : "Stops asking for this in this chat"}
             onClick={() => onAnswer({ behavior: "allow", updatedInput: ask.input, updatedPermissions: [{ ...s, destination: "session" }] })}
           >
             {RULE_LABEL[str(s.type)]}
@@ -362,7 +367,7 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
             if (!q.multiSelect) setPicked((p) => ({ ...p, [q.question]: [] }));
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) advance();
+            if (e.key === "Enter" && !composing(e.nativeEvent)) advance();
           }}
           placeholder="Something else…"
           className="rounded-md border border-[var(--bd-soft)] bg-transparent px-2.5 py-1.5 text-[0.8125rem] text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:border-[var(--txt-faint)] focus:outline-none"
@@ -411,6 +416,20 @@ export default function AskCard({ ask, first, nextTitle, onAnswer, onLeave }: {
         </label>
       )}
       {ask.questions?.length ? <Questions ask={ask} onAnswer={send} /> : <Permission ask={ask} first={first} onAnswer={send} />}
+    </div>
+  );
+}
+
+export function OpenQuestion({ title, options, onAnswer, onClose }: { title: string; options: string[]; onAnswer: (option: string) => void; onClose: () => void }) {
+  return (
+    <div role="group" aria-label="Question" className="mb-2 flex items-start gap-1.5 rounded-lg border border-[var(--bd)] bg-[var(--panel)] py-2.5 pl-3 pr-1.5">
+      <div className="max-h-40 min-w-0 flex-1 overflow-y-auto overscroll-contain break-words">
+        <p className="text-sm text-[var(--txt)]">{title}</p>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {options.map(option => <button key={option} type="button" className={`${plain} max-w-full text-left`} onClick={() => onAnswer(option)}>{option}</button>)}
+        </div>
+      </div>
+      <button type="button" onClick={onClose} className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]" title="Dismiss"><IconClose /></button>
     </div>
   );
 }

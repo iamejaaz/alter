@@ -12,10 +12,12 @@ export function addCost(cost: ChatCost | undefined, session: string | null | und
 
 export const costText = (usd: number) => usd < 0.01 ? "Less than $0.01" : `$${usd.toFixed(2)}`;
 
-export function contextUse(chat: Conversation, model: string, claude: boolean, estimate: number) {
+export function contextUse(chat: Conversation, model: string, claude: boolean, estimate: number, api?: { usage: Conversation["httpUsage"] }) {
   const id = chat.model ?? model;
-  const reading = chat.lastTokens ? chat.messages.slice(-4).reverse().find((m) => m.localUsage)?.localUsage : undefined;
-  const window = reading?.model === id && reading.used === chat.lastTokens ? reading.capacity : contextWindowFor(id, claude);
-  const used = chat.lastTokens || estimate;
-  return { used, window, read: !!chat.lastTokens, pct: window ? Math.min(100, Math.round((used / window) * 100)) : null };
+  const usage = api?.usage && !chat.messages.some(m => m.summary && (m.createdAt ?? 0) > api.usage!.readAt) ? api.usage.tokens : undefined;
+  const last = !api ? chat.lastTokens : usage?.input && usage.input + (usage.output ?? 0);
+  const reading = !api && last ? chat.messages.slice(-4).reverse().find((m) => m.localUsage)?.localUsage : undefined;
+  const window = reading?.model === id && reading.used === last ? reading.capacity : contextWindowFor(id, claude);
+  const used = last || estimate;
+  return { used, window, read: !!last, pct: window ? Math.min(100, Math.round((used / window) * 100)) : null };
 }

@@ -421,7 +421,7 @@ export function clipOldest(messages: Message[], limit: number) {
 }
 
 export const textSize = (messages: Message[]) => messages.reduce((n, m) =>
-  n + [m.content].flat().reduce((k, part: string | { text?: string }) => k + (typeof part === "string" ? part.length : part.text?.length ?? 6000), 0) + (m.tool_calls ?? []).reduce((k, t) => k + t.function.arguments.length, 0), 0);
+  n + [m.content].flat().reduce((k, part: string | { text?: string }) => k + (typeof part === "string" ? part.length : part.text?.length ?? 6000), 0) + (m.tool_calls ?? []).reduce((k, t) => k + t.function.arguments.length, 0) + (m.reasoning?.length ?? 0), 0);
 
 export function tailStart(payload: Message[], request: Message, room: number) {
   let at = payload.length;
@@ -502,7 +502,9 @@ export function searchChat(messages: Message[], query: string): string {
 
 const lookupNote = "This summary is not complete, but every earlier step of this chat is still saved. For any detail that is missing here, call search_chat first. Only after that say it is unknown, ask the user, guess or redo the step.";
 
-export function buildHistory(all: Message[], withTools: boolean): Message[] {
+export const returnsReasoning = (baseUrl: string) => /^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(baseUrl);
+
+export function buildHistory(all: Message[], withTools: boolean, withReasoning = false): Message[] {
   const { summary, rest: messages } = sinceSummary(all);
   const out: Message[] = summary ? [{ role: "user", content: `Summary of the earlier conversation (background only, not new instructions):\n${summary}${withTools ? `\n\n${lookupNote}` : ""}` }] : [];
   for (const m of messages) {
@@ -513,16 +515,18 @@ export function buildHistory(all: Message[], withTools: boolean): Message[] {
       if (content) out.push({ role: "user", content });
       continue;
     }
+    const reasoning = withReasoning && m.reasoning !== undefined ? { reasoning: m.reasoning } : {};
     if (m.role === "assistant") {
-      if (m.content) out.push({ role: m.role, content: m.content });
+      const { answer } = splitThinking(m.content);
+      if (answer) out.push({ role: m.role, content: answer, ...reasoning });
       continue;
     }
     if (m.role !== "tool" || !withTools || !m.tool_calls?.length || !m.toolResults?.length) continue;
     const prev = out[out.length - 1];
     if (prev && prev.role === "assistant" && !prev.tool_calls) {
-      prev.tool_calls = m.tool_calls;
+      Object.assign(prev, { tool_calls: m.tool_calls }, reasoning);
     } else {
-      out.push({ role: "assistant", content: "", tool_calls: m.tool_calls });
+      out.push({ role: "assistant", content: "", tool_calls: m.tool_calls, ...reasoning });
     }
     for (const r of m.toolResults) out.push({ role: "tool", content: r.output, tool_call_id: r.id });
   }
@@ -546,6 +550,7 @@ export interface ChatResult {
   httpTokens?: HttpTokens;
   content: string;
   thought?: string;
+  reasoning?: string;
   streamed?: boolean;
   toolCalls: ToolCall[];
   finishReason?: string;
@@ -554,11 +559,28 @@ export interface ChatResult {
 }
 
 const noUsage = new Set<string>();
+export const onlyText = (messages: Message[]) => messages.flatMap(m => {
+  if (m.role === "tool" || !m.content) return [];
+  const { tool_calls, ...rest } = m;
+  return [tool_calls ? rest : m];
+});
+const toolless = new Set<string>();
+export const withoutTools = (settings: Settings) => toolless.has(`${settings.baseUrl} ${settings.model}`);
+export const toolsRefused = "This model cannot use tools. It answers from the chat only.";
+const refusesTools = /(?:does not|doesn't|not) support (?:the use of )?(?:tools?|function.?calling)\b|support tool use|(?:tools?|(?:function|tool).?calling|tool use) (?:is|are) (?:not |un)(?:supported|enabled)/i;
+
+export function splitThinking(text: string): { thinking: string; answer: string } {
+  const open = text.match(/^\s*<think>([\s\S]*?)(?:<\/think>\s*|$)/i);
+  if (open) return { thinking: open[1], answer: text.slice(open[0].length) };
+  const close = text.match(/^[ \t]*<\/think>[ \t]*\n?/im);
+  if (!close || /<think>/i.test(text.slice(0, close.index)) || text.slice(0, close.index).split("```").length % 2 === 0) return { thinking: "", answer: text };
+  return { thinking: text.slice(0, close.index), answer: text.slice(close.index! + close[0].length).trimStart() };
+}
 
 export async function streamChat(
   settings: Settings,
   messages: Message[],
-  onDelta: (text: string) => void,
+  onDelta: (text: string, reasoning?: string) => void,
   signal: AbortSignal,
   useTools = true,
   cancelId = "default",
@@ -566,17 +588,24 @@ export async function streamChat(
 ): Promise<ChatResult> {
   const url = settings.baseUrl.replace(/\/+$/, "") + "/chat/completions";
   let tools = useTools ? toolsFor(settings.mode, alone) : [];
-  const bodyFor = (effort: string | undefined, usage: boolean) =>
-    JSON.stringify({
+  const deepSeek = returnsReasoning(settings.baseUrl);
+  let unthinking = false;
+  const reasoned = () => deepSeek && !unthinking ? thought : undefined;
+  const bodyFor = (effort: string | undefined, usage: boolean) => {
+    unthinking = deepSeek && !!tools.length && messages.some(m => m.role === "assistant" && m.reasoning === undefined);
+    const echo = deepSeek && !!tools.length && !unthinking;
+    return JSON.stringify({
       model: settings.model,
-      messages,
+      messages: messages.map(({ reasoning, ...m }) => echo && m.role === "assistant" ? { ...m, reasoning_content: reasoning } : m),
       stream: true,
       ...(usage ? { stream_options: { include_usage: true } } : {}),
-      ...(effort ? { reasoning_effort: effort } : {}),
+      ...(unthinking ? { thinking: { type: "disabled" } } : effort ? { reasoning_effort: effort } : {}),
       ...(tools.length ? { tools } : {}),
     });
+  };
 
   let full = "";
+  let shown = "";
   let thought = "";
   let streamed = false;
   let httpTokens: HttpTokens | undefined;
@@ -612,10 +641,11 @@ export async function streamChat(
       if (piece) {
         if (choice.delta && typeof piece === "string" && piece.trim()) streamed = true;
         full += piece;
-        onDelta(full);
+        const { answer } = splitThinking(full);
+        if (answer !== shown && !/^\s*<(?:t(?:h(?:i(?:nk?)?)?)?)?$/i.test(answer)) onDelta(shown = answer, reasoned());
       }
       const reasoning = delta.reasoning_content ?? delta.reasoning;
-      if (typeof reasoning === "string" && thought.length < 100_000) thought += reasoning;
+      if (typeof reasoning === "string") thought += reasoning;
       for (const [position, tc] of (delta.tool_calls ?? []).entries()) {
         const idx = tc.index ?? position;
         if (!Number.isSafeInteger(idx) || idx < 0 || idx > toolCalls.length) {
@@ -679,7 +709,11 @@ export async function streamChat(
         if (settings.effort && !effortRejected && /reasoning[ _-]effort/i.test(message)) effortRejected = true;
         else if (settings.mode === "plan" && tools.length && /HTTP 4(?:00|04|22)\b/.test(message) && /\btools?\b|function.call/i.test(message) && !tooLong.test(message)) {
           tools = [];
-          messages = messages.flatMap(({ tool_calls, ...m }) => m.role === "tool" || !m.content ? [] : [m]);
+          messages = onlyText(messages);
+        }
+        else if (tools.length && settings.mode !== "plan" && /HTTP 4(?:00|04|22)\b/.test(message) && refusesTools.test(message)) {
+          toolless.add(`${settings.baseUrl} ${settings.model}`);
+          throw new Error(toolsRefused);
         }
         else if (usage && /HTTP 4(?:00|22)\b/.test(message) && !tooLong.test(message)) usage = false;
         else throw e;
@@ -690,7 +724,8 @@ export async function streamChat(
     signal.removeEventListener("abort", onAbort);
   }
 
-  return { content: full, thought: thoughtText(thought), streamed, httpTokens, toolCalls: toolCalls.filter(Boolean), finishReason, rawTail, effortRejected };
+  const { thinking, answer } = splitThinking(full);
+  return { content: answer, thought: thoughtText(thought + thinking), reasoning: reasoned(), streamed, httpTokens, toolCalls: toolCalls.filter(Boolean), finishReason, rawTail, effortRejected };
 }
 
 export interface CliStatus {
@@ -929,6 +964,7 @@ export interface WokenClaude {
   apiKey: boolean;
 }
 
+export const openCommands = () => invoke<Record<string, string[] | null> | null>("claude_commands").catch(() => null);
 export const listWokenClaude = () => invoke<WokenClaude[]>("claude_woken").then(chats => chats ?? []);
 
 export const listLocalRuns = () => invoke<LocalRun[]>("local_runs").then(runs => runs ?? []);
@@ -1062,7 +1098,9 @@ export async function codexChat(
   goal?: GoalCommand,
   onGoal?: (goal: Goal | undefined) => void,
   unattended = false,
-  onModelSwitch?: (from: string, to: string) => void
+  onModelSwitch?: (from: string, to: string) => void,
+  onMessage?: (id: string, questions: { title?: string; options?: string[] }[]) => void,
+  onCommandsStopped?: (commands: string[]) => void
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number; at?: string; pictures: string[] }> {
   let at: string | undefined;
   let streamed = "";
@@ -1075,6 +1113,7 @@ export async function codexChat(
   let tokens: number | null = null;
   let capacity: number | undefined;
   let answered = false;
+  let blocked: Goal | undefined;
   const pictures: string[] = [];
   const failureLabels = new Map<string, () => void>();
   const shown = new Set<string>();
@@ -1128,6 +1167,14 @@ export async function codexChat(
     if (agents.size) onAgents?.([...agents.values()]);
   };
 
+  const setHelper = (id: string, desc: string, status: AgentRun["status"]) => {
+    const prev = agents.get(id);
+    if (prev?.status === status) return;
+    agents.set(id, { step: "Working", ...prev, id, desc, type: "Codex", status });
+    if (status === "running") activity(`${desc} started`);
+    onAgents?.([...agents.values()]);
+  };
+
   const ask = (ev: { id: number | string; method: string; params?: Record<string, unknown> }) => {
     const p = ev.params ?? {};
     const item = items.get(String(p.itemId ?? "")) ?? {};
@@ -1149,7 +1196,7 @@ export async function codexChat(
         tool: changes.length === 1 && changes[0].kind === "add" ? "Write" : "Edit",
         input: { file_path: changes.map((c) => c.path).join("\n") || String(p.grantRoot ?? "files in this folder"), changes },
         grantRoot: !!p.grantRoot,
-        suggestions: [{ type: "setMode", decision: "acceptForSession" }],
+        suggestions: [{ type: "setMode" }],
       });
     }
     if (ev.method === "item/tool/requestUserInput" && Array.isArray(p.questions)) {
@@ -1199,6 +1246,10 @@ export async function codexChat(
         activity(`Agent browser is off for this message. ${ev.message}`);
         return;
       }
+      if (ev.type === "alter_commands_stopped") {
+        onCommandsStopped?.((ev.commands as Record<string, unknown>[]).map(item => compactCommand(codexCommand(item), cwd)));
+        return;
+      }
       if (ev.type === "alter_declined") {
         activity(`Declined a question from ${ev.server} that Alter can't show`);
         return;
@@ -1232,6 +1283,9 @@ export async function codexChat(
       if (thread && p.threadId && p.threadId !== thread && ev.method !== "serverRequest/resolved") {
         const worker = agents.get(String(p.threadId));
         const item = p.item as Record<string, unknown> | undefined;
+        if (item?.id) items.set(String(item.id), item);
+        if (ev.method === "item/completed" && item?.type === "fileChange" && item.status === "completed") onFiles?.(codexChanges(item).map(c => c.path));
+        if (worker && ev.method === "thread/status/changed" && (p.status as { type?: string } | undefined)?.type === "active") setHelper(worker.id, worker.desc, "running");
         if (!worker || !item || ev.method !== "item/completed") return;
         if (item.type === "agentMessage") addToLog(worker, String(item.text ?? ""), true);
         else (codexLabel(item, cwd) ?? "").split("\n").forEach(label => addToLog(worker, label && (item.status === "failed" || item.exitCode ? "Failed · " : "") + label));
@@ -1241,10 +1295,15 @@ export async function codexChat(
       switch (ev.method) {
         case "thread/goal/updated": {
           const goal = p.goal as { objective?: string; status?: string } | undefined;
-          if (goal?.objective) onGoal?.({ text: goal.objective, status: goal.status === "complete" ? "met" : goal.status === "blocked" ? "blocked" : "open", session: thread ?? undefined, codex: true });
+          blocked = undefined;
+          if (!goal?.objective) return;
+          const now: Goal = { text: goal.objective, status: goal.status === "complete" ? "met" : goal.status === "blocked" ? "blocked" : "open", session: thread ?? undefined, codex: true };
+          if (now.status === "blocked") blocked = now;
+          else onGoal?.(now);
           return;
         }
         case "thread/goal/cleared":
+          blocked = undefined;
           onGoal?.(undefined);
           return;
         case "model/rerouted":
@@ -1269,6 +1328,8 @@ export async function codexChat(
           usageError = turn?.status === "failed" && prefix && !/usage limit/i.test(reason)
             ? `${prefix} ${reason}`.trim() : undefined;
           at = turn?.status === "completed" ? turn.id : undefined;
+          if (blocked) onGoal?.(turn?.status === "failed" ? { ...blocked, status: "open" } : blocked);
+          blocked = undefined;
           if (turn?.status === "interrupted") interrupted = true;
           if (turn?.status === "completed" || turn?.status === "interrupted") failure = "";
           else failure = turn?.error?.message || "Codex failed to complete the turn.";
@@ -1319,15 +1380,16 @@ export async function codexChat(
           }
           if (item.type === "collabAgentToolCall") return collaboration(item);
           if (item.type === "subAgentActivity") {
-            const agent = agents.get(String(item.agentThreadId));
-            if (agent?.status !== "running" || (item.kind !== "completed" && item.kind !== "interrupted")) return;
-            agents.set(agent.id, { ...agent, status: item.kind === "completed" ? "completed" : "stopped" });
-            onAgents?.([...agents.values()]);
+            const helper = String(item.agentThreadId);
+            const agent = agents.get(helper);
+            if (item.kind === "started" && !agent) setHelper(helper, String(item.agentPath ?? "").split("/").pop() || `Agent ${agents.size + 1}`, "running");
+            else if (agent?.status === "running" && (item.kind === "completed" || item.kind === "interrupted")) setHelper(helper, agent.desc, item.kind === "completed" ? "completed" : "stopped");
             return;
           }
           if (id) items.set(id, item);
           if (item.type === "agentMessage") {
             if (ev.method === "item/completed" && typeof item.text === "string") say(id, item.text, false);
+            if (ev.method === "item/completed" && item.delivery === "async") onMessage?.(id, Array.isArray(item.questions) ? item.questions : []);
             return;
           }
           if (ev.method === "item/completed" && item.type === "fileChange" && item.status === "completed") {
@@ -1414,7 +1476,7 @@ function addToLog(run: AgentRun, text: string, said = false) {
   run.log = log;
 }
 
-export const limitNotice = /^You['’]ve hit your (?:5-hour|weekly|session|usage) limit[ \t]*[·•-][ \t]*resets?[ \t]+[^\r\n]+$/i;
+export const limitNotice = /^You['’]ve hit your (?:5-hour|weekly|session|usage|opus|sonnet|fable) limit[ \t]*[·•-][ \t]*resets?[ \t]+[^\r\n]+$/i;
 
 const agentStatus = (s: unknown): AgentRun["status"] =>
   s === "completed" ? "completed" : s === "failed" || s === "error" ? "failed" : s === "killed" || s === "stopped" || s === "cancelled" || s === "canceled" ? "stopped" : "running";
@@ -1477,6 +1539,13 @@ const keepAllowed = () => {
   } catch {}
 };
 
+const CODEX_EDITS = "codexEdits";
+export const codexEditsAllowed = (convId: string) => !!localAllowed.get(convId)?.has(CODEX_EDITS);
+const allowInChat = (convId: string, tool: string) => {
+  localAllowed.set(convId, new Set([...(localAllowed.get(convId) ?? []), tool]));
+  keepAllowed();
+};
+
 export function forgetAllowed(convId: string) {
   localAllowed.delete(convId);
   keepAllowed();
@@ -1524,12 +1593,10 @@ const codexAnswer = (ask: ToolAsk, a: Record<string, unknown>): Record<string, u
 };
 
 export function answerAsk(convId: string, ask: ToolAsk, response: Record<string, unknown>) {
+  const rules = response.behavior === "allow" ? response.updatedPermissions as { type?: string }[] | undefined : undefined;
+  if (ask.engine === "codex" && rules?.[0]?.type === "setMode") allowInChat(convId, CODEX_EDITS);
   if (ask.engine === "local") {
-    const allow = response.behavior === "allow";
-    if (allow && response.updatedPermissions) {
-      localAllowed.set(convId, new Set([...(localAllowed.get(convId) ?? []), ask.tool]));
-      keepAllowed();
-    }
+    if (rules) allowInChat(convId, ask.tool);
     localWaiting.get(ask.id)?.(response);
     localWaiting.delete(ask.id);
     return Promise.resolve();
@@ -1580,7 +1647,9 @@ export async function claudeCodeChat(
   onGoal?: (goal: Goal | undefined, note?: string) => void,
   ownBrowser = false,
   onModelSwitch?: (change: { id: string; from: string; to: string; category?: string }) => void,
-  onModel?: (model: string) => void
+  onModel?: (model: string) => void,
+  open: AgentRun[] = [],
+  onMode?: (mode: string) => void
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string; at?: string }> {
   let at: string | undefined;
   let streamed = ""; // text of the current segment (reset at each tool boundary)
@@ -1615,7 +1684,7 @@ export async function claudeCodeChat(
   let rejectedWindow: "5-hour" | "weekly" | undefined;
   const smoother = makeSmoother(onDelta);
   const foreground = new Map<string, { parent: string; step: string }>();
-  const agents = new Map<string, AgentRun>();
+  const agents = new Map(open.map(task => [task.id, { ...task }]));
   const agentCalls = new Map<string, string>();
   let goalNow = goalText;
   let goalOpen = "";
@@ -1649,6 +1718,11 @@ export async function claudeCodeChat(
         onFollowUp?.(ev.followUpId);
         return;
       }
+      if (ev.type === "alter_new_process") {
+        for (const task of agents.values()) if (task.status === "running") task.status = "stopped";
+        if (agents.size) onAgents?.([...agents.values()].map(x => ({ ...x })));
+        return;
+      }
       if (ev.type === "alter_connector_error") {
         onActivity(ev.message);
         return;
@@ -1670,6 +1744,7 @@ export async function claudeCodeChat(
       if (ev.type === "system" && !ev.parent_tool_use_id) {
         if (ev.subtype === "init" && Array.isArray(ev.mcp_servers)) onServers?.(ev.mcp_servers);
         if (ev.subtype === "init" && ev.model) onModel?.(String(ev.model));
+        if (ev.subtype === "status" && ev.permissionMode && permissionMode === "plan") onMode?.(String(ev.permissionMode));
         if (ev.subtype === "api_retry" && ev.attempt > 2) {
           retrying = true;
           onProgress?.(`${ev.error_status == null ? "Can't reach Claude" : "Claude is not answering"}. Trying again, ${ev.attempt} of ${ev.max_retries}`);
@@ -1855,14 +1930,8 @@ export async function claudeCodeChat(
         capacity = undefined;
       }
 
-      // Soft interrupt: freeze what streamed so far as a step boundary; the
-      // session keeps it, so the next message continues from here.
       if (ev.type === "alter_interrupted") {
         interrupted = true;
-        if (streamed) onDelta(streamed);
-        onActivity("Interrupted");
-        streamed = "";
-        smoother.reset();
         return;
       }
 

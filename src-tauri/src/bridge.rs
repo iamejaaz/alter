@@ -761,17 +761,6 @@ pub(crate) fn join_lines(v: &serde_json::Value) -> String {
     }
 }
 
-pub(crate) fn show_window(app: &AppHandle) {
-    if let Some(w) = app
-        .get_webview_window("main")
-        .or_else(|| app.webview_windows().into_values().next())
-    {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-    }
-}
-
 fn handle(app: Option<&AppHandle>, method: &tiny_http::Method, path: &str, body: &str) -> (u16, String) {
     match (method, path) {
         (tiny_http::Method::Post, "/update") => {
@@ -791,7 +780,7 @@ fn handle(app: Option<&AppHandle>, method: &tiny_http::Method, path: &str, body:
         (tiny_http::Method::Post, "/browser/result") => crate::tab_control::put_result(body),
         (tiny_http::Method::Post, "/chat/do") => {
             let running = app.and_then(|app| app.try_state::<crate::local_runs::Registry>()).map(|runs| runs.running_chats()).unwrap_or_default();
-            crate::panel_chat::do_request(body, &running, &|| app.into_iter().for_each(show_window))
+            crate::panel_chat::do_request(body, &running, &|| app.into_iter().for_each(crate::window::show))
         }
         (tiny_http::Method::Post, "/chat/watch") => crate::panel_chat::watch(body),
         (tiny_http::Method::Get, "/ext-version") => {

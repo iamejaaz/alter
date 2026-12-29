@@ -1,6 +1,8 @@
-import { type ReactNode, startTransition, useEffect, useMemo, useRef, useState } from "react";
-import { hasWords } from "../lib/chatSearch";
+import { type ReactNode, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { composing } from "../lib/escape";
+import { fold, hasWords } from "../lib/chatSearch";
 import type { Conversation } from "../lib/store";
+import { lastUsed } from "../lib/tidyChats";
 import { IconClock, IconClose, IconCommand, IconComment, IconFolder } from "./Icons";
 
 export interface Command {
@@ -13,6 +15,8 @@ export interface Command {
   dot?: boolean;
   icon?: ReactNode;
   extra?: boolean;
+  typedOnly?: boolean;
+  at?: number;
   run: () => void;
 }
 
@@ -43,6 +47,8 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
 
   const q = query.trim().toLowerCase();
   const [inside, setInside] = useState<{ q: string; hits: Command[] }>({ q: "", hits: [] });
+  const ordered = useMemo(() => !chatsOnly || !q ? [] : chats.map((chat) => ({ chat, used: lastUsed(chat) }))
+    .sort((a, b) => Number(!!a.chat.archived) - Number(!!b.chat.archived) || b.used - a.used).map((x) => x.chat), [chatsOnly, q]);
   const searching = !!chatsOnly && !!q && inside.q !== q;
   useEffect(() => {
     if (!chatsOnly || !q) return setInside({ q: "", hits: [] });
@@ -50,11 +56,11 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
     let next = 0;
     const search = () => {
       const pause = performance.now() + 8;
-      while (next < chats.length && performance.now() < pause) {
-        const hit = findInside(chats[next++], q);
+      while (next < ordered.length && performance.now() < pause) {
+        const hit = findInside(ordered[next++], q);
         if (hit) hits.push(hit);
       }
-      if (next < chats.length) timer = setTimeout(search);
+      if (next < ordered.length) timer = setTimeout(search);
       else startTransition(() => setInside({ q, hits }));
     };
     let timer = setTimeout(search, 150);
@@ -62,19 +68,24 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
   }, [chatsOnly, q]);
   const filtered = useMemo(() => {
     const shown = tab === "all" ? commands : commands.filter((c) => c.kind === tab);
-    if (!q) return tab === "all" ? shown.filter((c) => !c.extra) : shown;
+    if (!q) return shown.filter((c) => !c.typedOnly && (tab !== "all" || !c.extra));
     const hits = shown.filter((c) => hasWords([c.label, c.detail, c.hint].filter(Boolean).join(" "), q));
-    const best = hits.find((c) => c.label.trim().toLowerCase() === q);
+    const best = hits.find((c) => fold(c.label).trim() === fold(q));
     const found = [...(best ? [{ ...best, section: "Best match" }] : []), ...hits.filter((c) => c !== best), ...(inside.q === q && (tab === "all" || tab === "chat") ? inside.hits.filter((c) => !hasWords(c.label, q)) : [])];
     if (!chatsOnly || searching || found.length || (tab !== "all" && tab !== "action")) return found;
     return [{ id: "all", label: `Search all commands for "${query.trim()}"`, kind: "action" as const, section: "Actions", run: () => onAll(query.trim()) }];
   }, [commands, q, inside, tab]);
 
-  useEffect(() => {
-    setIdx(0);
-    setMost(PAGE);
-  }, [q, tab]);
-  useEffect(() => setIdx((i) => Math.max(0, Math.min(i, filtered.length - 1))), [filtered]);
+  const picked = useRef({ q, tab, id: filtered[0]?.id });
+  useLayoutEffect(() => {
+    const same = picked.current.q === q && picked.current.tab === tab;
+    const at = same ? filtered.findIndex((c) => c.id === picked.current.id) : 0;
+    const next = at >= 0 ? at : Math.max(0, Math.min(idx, filtered.length - 1));
+    picked.current = { q, tab, id: filtered[next]?.id };
+    setIdx(next);
+    if (!same) setMost(PAGE);
+  }, [filtered, q, tab]);
+  useLayoutEffect(() => { picked.current.id = filtered[idx]?.id; }, [idx]);
   useEffect(() => {
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
   }, [idx]);
@@ -99,7 +110,7 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
         data-palette
         aria-label={title}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
+          if (composing(e.nativeEvent)) return;
           if (e.key === "Escape") {
             e.preventDefault();
             onClose();
@@ -120,7 +131,7 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
+            if (composing(e.nativeEvent)) return;
             if (e.key === "ArrowDown") {
               e.preventDefault();
               setIdx((i) => Math.max(0, Math.min(i + 1, filtered.length - 1)));
@@ -135,7 +146,7 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
               let pick: Command | undefined = filtered[idx];
               if (searching && !idx && (tab === "all" || tab === "chat") && (!pick || pick.section === "Messages")) {
                 pick = undefined;
-                for (const chat of chats) {
+                for (const chat of ordered) {
                   const found = findInside(chat, q);
                   if (found) { pick = found; break; }
                 }
@@ -196,7 +207,7 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
                         {c.dot && <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-[var(--txt)]" />}
                       </span>
                     )}
-                    <span className="min-w-0 flex-1 truncate">{c.label}{c.detail && <span className={i === idx ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]"}> · {c.detail}</span>}</span>
+                    <span className="min-w-0 flex-1 truncate">{c.label}{(c.at || c.detail) && <span className={i === idx ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]"}> · {[c.at && new Date(c.at).toLocaleString([], { dateStyle: "short", timeStyle: "short" }), c.detail].filter(Boolean).join(" · ")}</span>}</span>
                     {c.hint && <span className={`${c.section === "Messages" ? "max-w-[65%]" : "max-w-[45%]"} shrink-0 truncate text-[0.8125rem] ${i === idx ? "text-[var(--selected-dim)]" : "text-[var(--txt-faint)]"}`}>{c.hint}</span>}
                   </button>
                 </div>

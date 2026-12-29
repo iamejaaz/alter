@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { composing } from "../lib/escape";
 import { isShortcut } from "../lib/shortcuts";
 import { FindBar } from "./FindInChat";
 
@@ -72,7 +73,7 @@ export default function FileEditor({ name, text, line, onChange, onSave, onDone 
   };
   return (
     <div ref={root} className="flex min-h-0 flex-1 flex-col bg-[var(--code-bg)]" onKeyDown={event => {
-      if (event.nativeEvent.isComposing) return;
+      if (composing(event.nativeEvent)) return;
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === "s") {
         event.preventDefault();
         return onSave();
@@ -107,7 +108,7 @@ export default function FileEditor({ name, text, line, onChange, onSave, onDone 
               setHit({ found, index: Math.max(0, found.findIndex(at => at >= caret)), jump: false });
             }}
             onKeyDown={event => {
-              if (event.nativeEvent.isComposing) return;
+              if (composing(event.nativeEvent)) return;
               if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.altKey) {
                 event.preventDefault();
                 document.execCommand("insertText", false, indent);

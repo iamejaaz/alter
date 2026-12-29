@@ -7,6 +7,7 @@ const WINDOWS: [RegExp, number][] = [
   [/gpt-5/i, 400_000],
   [/^o[1-4]\b/i, 200_000],
   [/gpt-4o|gpt-4-turbo/i, 128_000],
+  [/deepseek-(?:flash|v4)/i, 1_000_000],
   [/deepseek/i, 128_000],
   [/kimi|moonshot/i, 128_000],
   [/qwen|llama|mistral|mixtral|glm|grok/i, 128_000],

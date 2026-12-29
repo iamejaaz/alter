@@ -119,7 +119,7 @@ export const shortcutLabel = (id: ShortcutId) => id === "jump" && active.jump ? 
 export const shortcutHint = (id: ShortcutId) => shortcutLabel(id) || undefined;
 
 const taken = new Set([
-  ..."acvxzqwhm0=-".split("").map(k => `mod+${k}`), "mod++", "mod+shift+=", "mod+shift+-", "mod+shift+z", "mod+shift+c", "mod+shift+v", "mod+enter", "mod+shift+space", ...(IS_MAC ? ["mod+alt+h", "mod+tab", "mod+space"] : ["mod+y", "alt+tab", "alt+f4", "alt+space"]),
+  ..."acvxzqwhm0=-".split("").map(k => `mod+${k}`), "mod++", "mod+shift+=", "mod+shift+-", "mod+shift+z", "mod+shift+c", "mod+shift+v", "mod+enter", "mod+shift+space", ...(IS_MAC ? ["mod+alt+h", "mod+tab", "mod+space", ..."abdefhknopty".split("").map(k => `ctrl+${k}`)] : ["mod+y", "alt+tab", "alt+f4", "alt+space"]),
 ]);
 
 const editing = IS_MAC ? /^(mod|alt)\+(shift\+)?arrow(left|right)$|^mod\+(shift\+)?arrow(up|down)$|^(mod|alt)\+(backspace|delete)$|^alt\+enter$/

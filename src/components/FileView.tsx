@@ -6,6 +6,7 @@ import OpenIn from "./OpenIn";
 import { panelAction } from "./PanelClose";
 import { IconExternal, IconPencil, IconReload, IconSearch } from "./Icons";
 import type { PickedCode } from "./CommentBar";
+import { composing } from "../lib/escape";
 import { codeLines } from "../lib/codeLines";
 import { hasWords } from "../lib/chatSearch";
 import { confirmDialog } from "../lib/confirm";
@@ -257,7 +258,7 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
             onBlur={() => setQuery(undefined)}
             onChange={event => { setQuery(event.target.value); setIndex(0); }}
             onKeyDown={event => {
-              if (event.nativeEvent.isComposing) return;
+              if (composing(event.nativeEvent)) return;
               if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault();
                 setIndex(i => Math.max(0, Math.min(results.length - 1, i + (event.key === "ArrowDown" ? 1 : -1))));

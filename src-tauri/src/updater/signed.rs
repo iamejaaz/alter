@@ -1,4 +1,4 @@
-use super::{busy, status, AppHandle, AtomicBool, Duration, Manager, Mutex, Ordering};
+use super::{busy, status, AppHandle, AtomicBool, Duration, Mutex, Ordering};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Notify;
 
@@ -129,7 +129,7 @@ async fn check(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
 
 #[tauri::command]
 pub fn force_update(app: AppHandle) -> Result<(), String> {
-    if supported() && install(&app, false, true) {
+    if (supported() && install(&app, false, true)) || super::force(&app) {
         Ok(())
     } else {
         Err("The pending update is no longer available. Check for updates again.".into())
@@ -137,10 +137,7 @@ pub fn force_update(app: AppHandle) -> Result<(), String> {
 }
 
 fn install(app: &AppHandle, quitting: bool, force: bool) -> bool {
-    let visible = !quitting
-        && app
-            .get_webview_window("main")
-            .is_none_or(|window| window.is_visible().unwrap_or(true));
+    let visible = !quitting && !crate::window::closed();
     let mut staged = STAGED.lock().unwrap_or_else(|e| e.into_inner());
     let Some((update, _)) = staged.as_ref() else {
         return INSTALLING.load(Ordering::SeqCst);
@@ -149,9 +146,12 @@ fn install(app: &AppHandle, quitting: bool, force: bool) -> bool {
     if force && !manual {
         return false;
     }
-    if !can_install(enabled(), manual, busy(app), visible, force) {
+    let terminal = !quitting && crate::project_terminal::any_busy();
+    if !can_install(enabled(), manual, terminal || busy(app), visible, force) {
         if !quitting {
-            let (phase, note) = if manual {
+            let (phase, note) = if manual && terminal {
+                ("ready", "A program is still running in a terminal. Alter will restart after it ends.")
+            } else if manual {
                 ("ready", "Alter will restart after active work finishes.")
             } else if enabled() {
                 (

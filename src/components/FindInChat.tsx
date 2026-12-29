@@ -1,12 +1,7 @@
 import { RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { foldPlaces, fold } from "../lib/chatSearch";
+import { composing } from "../lib/escape";
 import { IconArrowUp, IconClose, IconSearch } from "./Icons";
-
-const fold = (text: string) => text.replace(/[\u00c0-\u024f\u0370-\u03ff\u1e00-\u1fff\u02bc\u2018\u2019\u201c\u201d]/g, letter => {
-  if (/[\u02bc\u2018\u2019]/.test(letter)) return "'";
-  if (/[\u201c\u201d]/.test(letter)) return '"';
-  const plain = letter.normalize("NFD").replace(/\p{M}/gu, "");
-  return plain.length === 1 ? plain : letter;
-}).toLowerCase();
 
 function messageMatch(el: HTMLElement, term: string) {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
@@ -14,20 +9,23 @@ function messageMatch(el: HTMLElement, term: string) {
       node.parentElement?.closest("button, time[data-message-time], .katex-mathml, .sr-only") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
   });
   const nodes: Text[] = [];
-  let text = "";
+  let raw = "";
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     nodes.push(node as Text);
-    text += fold(node.nodeValue ?? "");
+    raw += node.nodeValue ?? "";
   }
+  const { low: text, at: place } = foldPlaces(raw);
   const found: { el: HTMLElement; node: Text; offset: number; end: Text; endOffset: number }[] = [];
-  let at = 0;
+  let node = 0;
   let before = 0;
   for (let from = text.indexOf(term); from >= 0; from = text.indexOf(term, from + term.length)) {
-    while (from >= before + nodes[at].length) before += nodes[at++].length;
-    let last = at;
+    const start = place(from);
+    const end = place(from + term.length);
+    while (start >= before + nodes[node].length) before += nodes[node++].length;
+    let last = node;
     let lastBefore = before;
-    while (from + term.length > lastBefore + nodes[last].length) lastBefore += nodes[last++].length;
-    found.push({ el, node: nodes[at], offset: from - before, end: nodes[last], endOffset: from + term.length - lastBefore });
+    while (end > lastBefore + nodes[last].length) lastBefore += nodes[last++].length;
+    found.push({ el, node: nodes[node], offset: start - before, end: nodes[last], endOffset: end - lastBefore });
   }
   return found;
 }
@@ -45,7 +43,7 @@ export function FindBar({ label, query, setQuery, count, index, empty, move, onC
   return (
     <div role="search" className="mr-4 mb-2 flex shrink-0 self-end max-w-[calc(100%-2rem)] items-center gap-2 rounded-xl border border-[var(--bd)] bg-[var(--modal)] pl-3 pr-1 py-1 text-sm shadow-lg"
       onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return;
+        if (composing(event.nativeEvent)) return;
         if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
@@ -56,7 +54,7 @@ export function FindBar({ label, query, setQuery, count, index, empty, move, onC
       <input aria-label={label} autoFocus type="text" placeholder={label} value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.key !== "Enter") return;
+          if (composing(event.nativeEvent) || event.key !== "Enter") return;
           event.preventDefault();
           event.stopPropagation();
           move(event.shiftKey ? -1 : 1);
@@ -80,7 +78,7 @@ export default function FindInChat({ container, onSearch, onClose, initial = "" 
 }) {
   const [query, setQuery] = useState(initial);
   const [term, setTerm] = useState("");
-  const wanted = fold(query.normalize()).trim();
+  const wanted = fold(query).trim();
   const search = () => {
     if (wanted) onSearch();
     setTerm(wanted);

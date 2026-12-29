@@ -183,6 +183,10 @@ pub async fn terminal_busy(id: String) -> bool {
     ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&id).is_some_and(Terminal::busy)
 }
 
+pub fn any_busy() -> bool {
+    ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).values_mut().any(Terminal::busy)
+}
+
 #[tauri::command]
 pub async fn terminal_chat(id: String, chat: String) {
     let _ = tauri::async_runtime::spawn_blocking(move || {

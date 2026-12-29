@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { Routine, Schedule, Connection, Project, newId, routineLabels, routineProblem, scheduleLabel } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
@@ -7,7 +8,7 @@ import { pickFolder } from "../lib/tools";
 import SelectField from "./SelectField";
 import Switch from "./Switch";
 import Row, { action, cancelAction, field, segment, SettingsBack, SettingsHeading } from "./SettingsRow";
-import { useEscapeHold } from "../lib/escape";
+import { composing, useEscapeHold } from "../lib/escape";
 import { confirmDiscard, heldForm, useHeldForm, useReturnFocus } from "../lib/settingsForm";
 
 interface Props {
@@ -95,6 +96,10 @@ export default function RoutinesPage({
   useHeldForm("routine", dirty && { draft, start, desc });
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState("");
+  const [unreadableRuns, setUnreadableRuns] = useState<string | null>(null);
+  useEffect(() => {
+    if (!creating) void invoke<string | null>("unreadable_routine_runs").then(setUnreadableRuns).catch(() => {});
+  }, [creating]);
 
   const generation = useRef(0);
   const opened = useRef(asked);
@@ -233,6 +238,11 @@ export default function RoutinesPage({
         <p className="pb-2 text-[0.8125rem] text-[var(--txt-dim)]">
           Prompts Alter runs on a schedule while it is open. Runs show under the routine in the sidebar. You can also create one by telling Alter in a chat, like "every weekday at 9am, write a short plan for my day".
         </p>
+        {unreadableRuns && (
+          <p role="alert" className="pb-2 text-[0.8125rem] text-[var(--danger)] [overflow-wrap:anywhere]">
+            Scheduled runs are paused, because Alter cannot read when they last ran. Delete {unreadableRuns} to start them again. A routine that already ran today may then run once more.
+          </p>
+        )}
         {routines.length === 0 && <p className="py-8 text-center text-[0.8125rem] text-[var(--txt-dim)]">No routines yet.</p>}
         {routines.map((r) => (
           <div key={r.id} className="group flex items-center gap-4 border-b border-[var(--bd-soft)] py-3.5 last:border-b-0">
@@ -275,7 +285,7 @@ export default function RoutinesPage({
             autoFocus={!draft.id}
             value={desc}
             onChange={(e) => setDesc(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && generate()}
+            onKeyDown={(e) => e.key === "Enter" && !composing(e.nativeEvent) && generate()}
             placeholder="every weekday at 9am, write a short plan for my day"
             className={`${field} min-w-0 flex-1`}
           />
