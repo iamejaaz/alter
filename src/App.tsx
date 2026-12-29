@@ -37,7 +37,7 @@ import { continuation } from "./lib/continuation";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, lazy, Suspense } from "react";
 import Sidebar from "./components/Sidebar";
 import { PutBack, UndoSwitch, useCheckpoints, useGit, type PutBackPlan } from "./components/Checkpoints";
-import AskCard, { askTitle } from "./components/AskCard";
+import AskCard from "./components/AskCard";
 import { useApps } from "./lib/apps";
 import type { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
 import { CopyIconButton, messageAction } from "./components/CopyButton";
@@ -368,6 +368,8 @@ const topUpUrl = (baseUrl: string) =>
           ? "https://platform.openai.com/settings/organization/billing"
           : "";
 
+import { askTitle } from "./lib/askText";
+import { fenced } from "./lib/fenced";
 import { describeToolCall, executeTool, pickFolder, setSharedBrowser, setUserBrowser, toolsFor } from "./lib/tools";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -556,11 +558,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 6. Reply on each thread: what you changed, or why the ask does not hold. Short, plain, no preamble. Resolve the threads you addressed.
 7. Finish with one line per thread: fixed / declined (reason) / needs me.
 `.trim();
-
-  const fenced = (label: string, body: string) => {
-    const tag = `${label}-${crypto.randomUUID().slice(0, 8)}`;
-    return `<${tag}>\n${body}\n</${tag}>`;
-  };
 
   const openProjectSettings = (projectId?: string | null) => {
     setSettingsProjectId(projectId ?? activeProjectId);

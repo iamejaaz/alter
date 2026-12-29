@@ -1131,6 +1131,8 @@ export async function codexChat(
         ...common,
         tool: "Bash",
         input: { command: codexFullCommand({ ...item, ...p }) },
+        folder: typeof (p.cwd ?? item.cwd) === "string" ? String(p.cwd ?? item.cwd) : undefined,
+        moreRights: (typeof p.kind === "string" && p.kind !== "command") || !!p.networkApprovalContext || !!p.additionalPermissions,
         suggestions: [{ type: "addRules", decision: "acceptForSession" }],
       });
     }
@@ -1437,13 +1439,17 @@ export interface ToolAsk {
   rpcId?: number | string;
   elicitation?: boolean;
   grantRoot?: boolean;
-  site?: string;
+  moreRights?: boolean;
+  folder?: string;
+  site?: string | null;
+  target?: string | null;
 }
 
-export async function withSite(convId: string, ask: ToolAsk): Promise<ToolAsk> {
-  if (!BROWSER_ASKS.includes(ask.tool)) return ask;
-  const site = await invoke<string | null>("tab_site", { chat: convId, tool: ask.tool.replace("mcp__tabs__", ""), input: ask.input }).catch(() => null);
-  return site ? { ...ask, site } : ask;
+export async function withSite(convId: string, ask: ToolAsk, everyStep = false): Promise<ToolAsk> {
+  if (ask.site !== undefined || !(everyStep ? ask.tool.startsWith("mcp__tabs__") : BROWSER_ASKS.includes(ask.tool))) return ask;
+  const found = await invoke<{ site: string | null; target: string | null } | null>("tab_site", { chat: convId, tool: ask.tool.replace("mcp__tabs__", ""), input: ask.input }).catch(() => null);
+  if (everyStep) return { ...ask, site: found?.site ?? null, target: found?.target ?? null };
+  return found?.site ? { ...ask, site: found.site } : ask;
 }
 
 const localWaiting = new Map<string, (response: Record<string, unknown>) => void>();
@@ -1467,8 +1473,8 @@ export function forgetAllowed(convId: string) {
   keepAllowed();
 }
 
-export function localAsk(convId: string, tool: string, input: Record<string, unknown>, description: string, show: (ask: ToolAsk) => void): Promise<boolean> {
-  const risky = BROWSER_ASKS.includes(tool) || (tool === "Bash" ? riskyCommand(String(input.command ?? "")) : runsLater(String(input.file_path ?? "")));
+export function localAsk(convId: string, tool: string, input: Record<string, unknown>, description: string, show: (ask: ToolAsk) => void, once = false): Promise<boolean> {
+  const risky = once || BROWSER_ASKS.includes(tool) || (tool === "Bash" ? riskyCommand(String(input.command ?? "")) : runsLater(String(input.file_path ?? "")));
   if (!risky && localAllowed.get(convId)?.has(tool)) return Promise.resolve(true);
   const ask: ToolAsk = { id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`, tool, input, description, suggestions: risky ? [] : [{ type: "addRules" }], engine: "local" };
   return new Promise((resolve) => {

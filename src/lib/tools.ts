@@ -449,7 +449,8 @@ export async function executeTool(
   args: Record<string, unknown>,
   mode: Mode = "auto",
   approve?: (tool: string, input: Record<string, unknown>, description: string) => Promise<boolean>,
-  commandRun?: { convId: string; signal: AbortSignal; onProgress: (bytes: number) => void; folder?: string; turn?: string; wrote?: number }
+  commandRun?: { convId: string; signal: AbortSignal; onProgress: (bytes: number) => void; folder?: string; turn?: string; wrote?: number },
+  askFirst = false
 ): Promise<string> {
   const offered = toolsFor(mode).map((tool) => tool.function.name);
   if (!offered.length) return "Error: Tools are disabled in this mode.";
@@ -471,6 +472,7 @@ export async function executeTool(
     const path = String(args.path ?? "");
     const next = String(args.content ?? "");
     let existing: string | null = null;
+    if (askFirst && mode === "ask" && !(await ask("Write", { file_path: path, content: next }, ""))) return "User denied the write.";
     try {
       existing = await invoke<string>("read_file", { path });
     } catch (e) {
@@ -480,7 +482,7 @@ export async function executeTool(
       existing === null
         ? `Create new file (${next.split("\n").length} lines).`
         : `Overwrite existing file: ${existing.split("\n").length} → ${next.split("\n").length} lines.`;
-    const ok = (mode === "auto" && !runsLater(path)) || (await ask("Write", { file_path: path, content: next }, summary));
+    const ok = (askFirst && mode === "ask") || (mode === "auto" && !runsLater(path)) || (await ask("Write", { file_path: path, content: next }, summary));
     if (!ok) return "User denied the write.";
   }
   if (name === "edit_file") {
@@ -493,6 +495,8 @@ export async function executeTool(
       !n ? "Error: old_string was not found. Read the file again and copy the text exactly."
       : n > 1 && !args.replace_all ? `Error: old_string matches ${n} places. Add more surrounding lines to make it unique, or set replace_all.`
       : "";
+    const input = { file_path: path, old_string: oldS, new_string: newS, ...(askFirst && args.replace_all ? { replace_all: true } : {}) };
+    if (askFirst && mode === "ask" && !(await ask("Edit", input, ""))) return "User denied the edit.";
     let count: number;
     try {
       count = await edit(false);
@@ -500,7 +504,7 @@ export async function executeTool(
       return `Error: ${String(e)}`;
     }
     if (problem(count)) return problem(count);
-    const ok = (mode === "auto" && !runsLater(path)) || (await ask("Edit", { file_path: path, old_string: oldS, new_string: newS }, count > 1 ? `${count} replacements` : ""));
+    const ok = (askFirst && mode === "ask") || (mode === "auto" && !runsLater(path)) || (await ask("Edit", input, count > 1 ? `${count} replacements` : ""));
     if (!ok) return "User denied the edit.";
     try {
       count = await edit(true);
