@@ -105,7 +105,7 @@ The mode menu sits beside the attachment button below the message field. Each ch
 | --- | --- | --- | --- |
 | Auto | File, web and browser tools run freely | `--permission-mode bypassPermissions`. Claude can still request approval. Alter shows the command and highlights common file deletion commands. Profiling instructions ask for fresh output folders to avoid unnecessary cleanup | approval `never`, full access |
 | Accept edits | Like Ask first, but edits and new files inside the chat folder run without a card | `--permission-mode default`, Alter approves the edit cards for files inside the chat folder | approval `untrusted`, workspace write, Alter approves the same edits |
-| Ask first | Reads inside the chat folder run, everything else shows a card | `--permission-mode default`, every command or edit shows a permission card | approval `untrusted`, workspace write |
+| Ask first | Reads inside the chat folder run, everything else shows a card | `--permission-mode default`. Every edit shows a card, and so does every command that can change something. Claude Code runs commands it knows only read or print, such as `ls` and `echo`, and commands your own Claude Code rules allow | approval `untrusted`. Codex runs commands it knows only read without a card, workspace write |
 | Plan | Reads files, searches and web pages, and may ask you a question. No commands, no changes. A model without tool support plans from the conversation | `--permission-mode plan` | read only |
 | Chat only | No tools | No tools | read only |
 

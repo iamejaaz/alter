@@ -85,7 +85,7 @@ Choose **Claude Code → Use a Claude API key** to use API credits instead. This
 
 **Models:** the composer offers Opus, Sonnet and Haiku plus an effort level per chat.
 
-**Permissions:** see [chat.md](chat.md). In Auto mode Claude Code runs with bypassed permissions. In Ask first mode every command or edit shows a card you must answer. In Accept edits, edits inside the chat folder run and commands still show a card.
+**Permissions:** see [chat.md](chat.md). In Auto mode Claude Code runs with bypassed permissions. In Ask first mode every edit and every command that can change something shows a card you must answer. Claude Code runs simple commands that only read or print, such as `ls` and `echo`, without one, and commands your own Claude Code rules allow. In Accept edits, edits inside the chat folder run too.
 
 **Session continuity:** each chat keeps its Claude session id and resumes it, so follow ups are fast. The session is tied to the folder the chat runs in.
 

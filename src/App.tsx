@@ -154,6 +154,12 @@ type TurnOutcome = "finished" | "stopped" | "limited" | "failed";
 
 const claudeModes = { auto: "bypassPermissions", edits: "default", ask: "default", plan: "plan", chat: "chat" };
 const wokenModes: Record<string, Mode> = { bypassPermissions: "auto", default: "ask", plan: "plan", chat: "chat", "review-auto": "auto", "review-ask": "ask", "review-plan": "plan" };
+const modeOptions = [
+  { value: "auto", label: "Auto", description: "Runs tools without asking" },
+  { value: "edits", label: "Accept edits", description: "Edits in the chat folder run, other changes ask" },
+  { value: "ask", label: "Ask first", description: "Asks before changes. Commands that only read may run" },
+  { value: "chat", label: "Chat only", description: "No files, commands or web" },
+];
 const modeLabels = { auto: "Auto", edits: "Accept edits", ask: "Ask first", plan: "Plan", chat: "Chat only" };
 
 const RUNS_KEPT = 50;
@@ -6208,12 +6214,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   value={chatMode}
                   onChange={(v) => applyMode(v as NonNullable<Settings["mode"]>)}
                   options={[
-                    { value: "auto", label: "Auto", description: "Runs tools without asking" },
-                    { value: "edits", label: "Accept edits", description: "Edits in the chat folder run, the rest asks" },
-                    { value: "ask", label: "Ask first", description: "Asks before changes and commands" },
+                    ...modeOptions.filter(o => o.value !== "chat"),
                     ...(chatMode === "plan" ? [{ value: "plan", label: "Plan" }] : []),
-                    { value: "chat", label: "Chat only", description: "No files, commands or web" },
+                    ...modeOptions.filter(o => o.value === "chat"),
                   ]}
+                  tooltip={modeOptions.find(o => o.value === chatMode)?.description}
                   note={active ? "For this chat only" : "Also the default for new chats"}
                   title="How Alter uses tools / permissions"
                 />}
