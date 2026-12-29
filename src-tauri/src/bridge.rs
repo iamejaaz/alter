@@ -217,22 +217,26 @@ fn folder_rules(cwd: &std::path::Path, home: &std::path::Path, mut room: usize) 
     let levels = if cwd.starts_with(&home) { usize::MAX } else { 1 };
     let mut parts = Vec::new();
     for dir in cwd.ancestors().take_while(|dir| *dir != home).take(levels) {
-        let listed = |name: &&str| {
-            let path = dir.join(name);
-            path.is_file() && path.canonicalize().ok() != personal
-        };
-        let mut names: Vec<&str> = ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"].into_iter().filter(listed).collect();
-        if names.is_empty() {
-            names = ["AGENTS.md"].into_iter().filter(listed).collect();
-        }
         let base = dir.ancestors().take_while(|up| *up != home).find(|up| up.join(".git").exists()).unwrap_or(dir);
-        for name in names.into_iter().rev() {
+        let open = |path: &std::path::Path| {
+            let target = path.canonicalize().ok()?;
+            (target.is_file() && Some(&target) != personal.as_ref() && !private_file(&target, &home)).then_some(target)
+        };
+        let listed = |name: &str| {
             let path = dir.join(name);
+            let target = open(&path).filter(|target| target.starts_with(base) || target.extension().is_some_and(|ext| ext == "md"))?;
+            Some((path, target))
+        };
+        let mut files: Vec<_> = ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"].into_iter().filter_map(listed).collect();
+        if files.is_empty() {
+            files.extend(listed("AGENTS.md"));
+        }
+        for (path, target) in files.into_iter().rev() {
             let import = |line: &str| {
-                let target = path.with_file_name(line.trim().strip_prefix('@').filter(|to| to.ends_with(".md"))?).canonicalize().ok()?;
-                (target.starts_with(base) && Some(&target) != personal.as_ref()).then(|| read_rules(&target, room))
+                let target = open(&path.with_file_name(line.trim().strip_prefix('@').filter(|to| to.ends_with(".md"))?))?;
+                target.starts_with(base).then(|| read_rules(&target, room))
             };
-            let text = read_rules(&path, room).lines().map(|line| import(line).unwrap_or_else(|| line.to_string())).collect::<Vec<_>>().join("\n");
+            let text = read_rules(&target, room).lines().map(|line| import(line).unwrap_or_else(|| line.to_string())).collect::<Vec<_>>().join("\n");
             let text: String = text.chars().take(room).collect();
             if text.trim().is_empty() {
                 continue;
@@ -293,6 +297,28 @@ fn project_rules_come_from_the_folder_up_to_home_without_the_personal_file() {
     ]);
     for cwd in [home.clone(), home.join(".claude"), home.join("missing")] {
         assert_eq!(folder_rules(&cwd, &home, 1000), "");
+    }
+    #[cfg(unix)]
+    {
+        let links = home.join("work/links");
+        for dir in [links.join(".git"), home.join(".aws"), home.join("dotfiles")] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        for (path, text) in [(".aws/credentials", "placeholder"), ("notes.txt", "placeholder"), ("dotfiles/rules.md", "shared rules"), ("work/links/.env", "placeholder"), ("work/links/.cursorrules", "in the repository"), ("work/links/AGENTS.md", "agents text")] {
+            std::fs::write(home.join(path), text).unwrap();
+        }
+        let rules = links.join("CLAUDE.md");
+        for (to, text) in [
+            ("../../.aws/credentials", "agents text"), ("../../notes.txt", "agents text"), (".env", "agents text"), ("../../.claude/CLAUDE.md", "agents text"),
+            ("AGENTS.md", "agents text"), (".cursorrules", "in the repository"), ("../../dotfiles/rules.md", "shared rules"),
+        ] {
+            std::os::unix::fs::symlink(to, &rules).unwrap();
+            assert_eq!(bodies(&links, 1000), ["outer agents", text], "{to}");
+            std::fs::remove_file(&rules).unwrap();
+        }
+        std::fs::remove_file(links.join("AGENTS.md")).unwrap();
+        std::os::unix::fs::symlink("../../.aws/credentials", links.join("AGENTS.md")).unwrap();
+        assert_eq!(bodies(&links, 1000), ["outer agents"]);
     }
 }
 
