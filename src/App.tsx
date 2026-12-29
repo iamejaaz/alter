@@ -709,6 +709,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const [changingTime, setChangingTime] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState<{ kind: "claude" | "codex"; profile: Profile; url?: string }>();
+  const [signInFailed, setSignInFailed] = useState<{ chat: string; text: string }>();
   const [updatingAgent, setUpdatingAgent] = useState(false);
   const work = useWorkPanels();
   const [sharing, setSharing] = useState<string>();
@@ -811,13 +812,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     delete next[id];
     return next;
   });
-  const setConvError = (id: string, msg: string | null) =>
+  const setConvError = (id: string, msg: string | null) => {
+    setSignInFailed((failed) => failed?.chat === id ? undefined : failed);
     setConvErrors((e) => {
       const next = { ...e };
       if (msg) next[id] = msg;
       else delete next[id];
       return next;
     });
+  };
   const setConvInfo = (id: string, msg: string | null) =>
     setConvInfos((e) => {
       const next = { ...e };
@@ -4409,6 +4412,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const bannerAction = !!activeId && !!offeredReset(bannerText, usageProvider?.reading) && !scheduled.some(x => x.convId === activeId && x.resume) || !!outdatedAgent(bannerText) ||
     (/is out of credits\b/.test(bannerText) && !!topUpUrl(settings.baseUrl)) ||
     (!!usageProvider && !!usageConnection && bannerText === loginError(usageConnection.baseUrl));
+  const signInNote = !!usageConnection && bannerText === loginError(usageConnection.baseUrl) && signInFailed?.chat === activeId ? signInFailed?.text : undefined;
   const lastAsked = active?.messages.filter(m => m.role === "user" && !m.hidden).pop();
   const [spoken, setSpoken] = useState("");
   const heard = useRef<{ id: string | null; streaming: boolean; ask?: ToolAsk }>({ id: activeId, streaming: activeStreaming });
@@ -6132,8 +6136,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               <FolderGone key={cwd} folder={cwd} worktree={!!active?.worktree} onChoose={() => void chooseFolder()} onCheck={folderGone.check} />
             )}
             {showBanner && (
-              <div role={lastAsked?.failed === bannerText ? undefined : "alert"} className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--danger-bd)] bg-[var(--danger-bg)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--danger)]">
-                <span className="min-w-0 flex-[1_1_10rem] [overflow-wrap:anywhere]">{(activeId && convErrors[activeId]) || error}</span>
+              <div role={lastAsked?.failed === bannerText && !signInNote ? undefined : "alert"} className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--danger-bd)] bg-[var(--danger-bg)] pl-3 pr-1.5 py-1.5 text-[0.8125rem] text-[var(--danger)]">
+                <span className="min-w-0 flex-[1_1_10rem] [overflow-wrap:anywhere]">{signInNote || bannerText}</span>
                 {activeId && (
                   <ResumeButton
                     convId={activeId}
@@ -6177,6 +6181,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       const kind = isCodexUrl(usageConnection.baseUrl) ? "codex" : "claude";
                       const profile = usageConnection.alterProfile || false;
                       setSigningIn({ kind, profile });
+                      setSignInFailed(undefined);
                       const watching = listen<{ kind: string; url: string; alterProfile?: Profile }>("alter://cli-login-url", ({ payload }) => {
                         if (payload.kind === kind && (payload.alterProfile || false) === profile) setSigningIn({ kind, profile, url: payload.url });
                       });
@@ -6184,12 +6189,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         await watching;
                         if (await cliLogin(kind, profile) === false) return;
                         const status = await checkLogin(usageConnection);
-                        if (!status?.installed || status.signedIn !== true) return;
-                        if (activeId) setConvError(activeId, null);
+                        if (!status?.installed || status.signedIn !== true) return setSignInFailed({ chat: activeId, text: "Couldn’t confirm the sign in. Try again." });
+                        setConvError(activeId, null);
                         setError(null);
                         setInfo(`${kind === "codex" ? "Codex" : "Claude Code"} is signed in. Send your message again.`);
                       } catch (e) {
-                        if (activeId) setConvError(activeId, e instanceof Error ? e.message : String(e));
+                        setSignInFailed({ chat: activeId, text: e instanceof Error ? e.message : String(e) });
                       } finally {
                         setSigningIn(undefined);
                         void watching.then(stop => stop());
