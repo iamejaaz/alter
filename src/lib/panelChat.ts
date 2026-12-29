@@ -170,7 +170,7 @@ export function mayAnswer(card: PanelCard, { allow, forChat }: { allow: boolean;
   return forChat && !card.always ? "not_for_chat" : "ok";
 }
 
-const spoken = (m: Message) => (m.role === "user" || m.role === "assistant") && !!m.content && !m.hidden && !m.peer && !m.peerPrompt && !m.handoff;
+const spoken = (m: Message) => (m.role === "user" || m.role === "assistant") && !!m.content && !m.hidden && !m.summary && !m.peer && !m.peerPrompt && !m.handoff;
 const withoutNotes = (text: string) => text.replace(/<memory>[\s\S]*?(?:<\/memory>|$)/g, "").trimEnd();
 function withoutJson(text: string) {
   const at = ("\n" + text).lastIndexOf("\n```json");

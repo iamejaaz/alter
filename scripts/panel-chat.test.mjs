@@ -162,6 +162,7 @@ test("the view holds only what the panel may show", () => {
       { role: "tool", content: "▸ Read a.txt", output: secret, toolResults: [{ output: secret }] },
       { role: "tool", thought: true, content: secret },
       { role: "user", content: secret, hidden: true },
+      { role: "assistant", content: secret, summary: secret },
       { role: "assistant", content: "Answer <memory>" + secret + "</memory>", tool_calls: [{ function: { arguments: secret } }] },
       { role: "assistant", content: "Now <memory>" + secret },
     ],
