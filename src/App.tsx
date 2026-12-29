@@ -2518,7 +2518,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }).catch(() => {});
     const images = atts.filter((a) => a.kind === "image");
     const asGoal = goalAsk?.action === "set" ? goalAsk.text : undefined;
-    const apiText = (asGoal ? withQuote(q, goalPrompt(asGoal)) : goalAsk?.action === "resume" ? opts?.resumed ? text : GOAL_RESUME : text) + attachedText(atts);
+    const apiText = (asGoal ? withQuote(q, goalPrompt(asGoal)) : goalAsk?.action === "resume" && parseGoal(typed) ? GOAL_RESUME : text) + attachedText(atts);
     // One AbortController per conversation so multiple chats can generate at once.
     const controller = new AbortController();
     abortsRef.current[convId] = controller;
@@ -3809,6 +3809,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const m = active.messages[idx];
     if (active.messages.slice(idx + 1).some((step) => !step.thought && (step.role === "tool" || step.content))) {
       const historyOverride = active.messages.map((step, i) => i === idx ? { ...step, failed: undefined } : step);
+      const opened = active.messages.slice(0, idx + 1).filter(x => x.role === "user" && !x.followUpId).pop();
+      const asked = opened && parseGoal(opened.prompt ?? opened.content)?.action;
       void send({
         text: active.messages[active.messages.length - 1].stopped
           ? "Your last answer was stopped part way. Go on from exactly where it ends and do not repeat the part the user already has. If you were working on a task, check the current state before retrying any action and do not repeat finished work."
@@ -3817,6 +3819,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         attachments: m.attachments,
         mode: m.mode,
         autoFixPr: m.autoFixPr,
+        goal: opened?.goal || asked === "set" || asked === "resume" || undefined,
         targetConvId: active.id,
         historyOverride,
       });
