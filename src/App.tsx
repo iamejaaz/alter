@@ -36,7 +36,7 @@ import { checkPlace, placeLabel, placeOf, routineChat, scheduleReader, type Plac
 import { continuation } from "./lib/continuation";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, lazy, Suspense } from "react";
 import Sidebar from "./components/Sidebar";
-import { PutBack, UndoSwitch, useCheckpoints, type PutBackPlan } from "./components/Checkpoints";
+import { PutBack, UndoSwitch, useCheckpoints, useGit, type PutBackPlan } from "./components/Checkpoints";
 import AskCard, { askTitle } from "./components/AskCard";
 import { useApps } from "./lib/apps";
 import type { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
@@ -1856,6 +1856,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const humanizeError = (raw: string, settings: Settings = settingsFor(activeId ?? undefined)): string => {
     if (limitNotice.test(raw.trim())) return raw.trim();
+    if (/^API Error: .*(?:\((?:ECONNREFUSED|ConnectionRefused|ENOTFOUND|EAI_AGAIN|FailedToOpenSocket|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EHOSTDOWN)\)|Check your internet connection)/.test(raw))
+      return "Alter couldn't reach Claude. Check your internet connection, VPN or proxy, then try again.";
     if (!isClaudeCodeUrl(settings.baseUrl) && /(?:session|usage|weekly) limit|limit reached/i.test(raw)) return raw.length > 420 ? raw.slice(0, 420) + "…" : raw;
     const limit = raw.match(/(?:session|usage)\s+limit[^\n.]*?(resets?[^\n.]*)/i);
     if (/weekly (?:usage )?limit/i.test(raw))
@@ -3832,11 +3834,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setShowSeveral(false);
   };
 
-  const chooseFolder = async () => {
+  const [summarizeFolder, setSummarizeFolder] = useState<string | null>(null);
+  useEffect(() => {
+    if (!summarizeFolder) return;
+    setSummarizeFolder(null);
+    if (cwd === summarizeFolder && !active?.messages.length) void send({ text: "Summarize this folder" });
+  }, [summarizeFolder]);
+  const chooseFolder = async (summarize = false) => {
     try {
       const dir = await pickFolder();
       if (dir) {
         setFolder(dir);
+        if (summarize) setSummarizeFolder(dir);
         localStorage.setItem("alter.folder", dir);
         if (active && convErrors[active.id] === FOLDER_GONE) setConvError(active.id, null);
         const old = folderGone.gone && active && !active.worktree ? active.folder : undefined;
@@ -4871,7 +4880,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     : settings.model === "codex" ? "Codex"
     : codexCatalog.find((m) => m.id === settings.model)?.displayName || modelLabel(settings.model?.split("/").pop() || "Choose model");
   const attachStarter = "Summarize the folder I attach";
-  const suggestions = cwd ? [
+  const folderHasGit = useGit(active?.messages.length ? null : cwd);
+  const suggestions = cwd && !folderHasGit ? [
+    "Summarize this folder",
+    "Show the newest files",
+    "Find the largest files",
+  ] : cwd ? [
     "Explain this project",
     "Review my changes",
     "Find failing tests",
@@ -5263,7 +5277,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   {suggestions.map((s) => (
                     <button
                       key={s}
-                      onClick={() => s === attachStarter ? void chooseFolder() : void send({ text: s })}
+                      onClick={() => s === attachStarter ? void chooseFolder(true) : void send({ text: s })}
                       className="rounded-full border border-[var(--bd)] bg-[var(--panel)] hover:bg-[var(--panel-2)] px-3.5 py-1.5 text-[0.8125rem] text-[var(--txt)] transition-colors"
                     >
                       {s}

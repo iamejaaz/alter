@@ -144,6 +144,8 @@ A new chat gets a short title from its first message. Claude Code chats use Haik
 
 When a chat has moved on to something else, choose **New title** in its row menu or in the command palette. Alter writes one from your first and latest messages, with one short request on the chat's own connection. **Undo** brings the old title back. A chat with a title you asked for or typed keeps it.
 
+An empty chat offers three first messages. In a folder without Git they are about its files instead of code. **Summarize the folder I attach** starts the summary as soon as you pick the folder.
+
 After a reply that asks or offers something, Alter can suggest your next message in the empty message field. Press **Tab** to accept it. It suggests nothing after you stop an answer. Each suggestion is one short request on the chat's own connection.
 
 ## Side questions
@@ -185,7 +187,7 @@ A fork from the last answer keeps the full Claude Code or Codex session, as long
 - **Queue** saves a follow-up when the provider cannot take it yet, including during startup, for attachments, after a model or mode change, or when a message the agent could not take is already queued. The current task keeps running. The queued message goes next, including after a reload. If its connection was removed, choose a replacement in that chat before delivery.
 - **Interrupt and send** is unavailable while background tasks run or for an automatic PR fix. Otherwise it interrupts the current task and delivers the first queued message. After an interruption, Alter resumes the same Claude session in a fresh process so late events from stopped agents cannot finish the new message. Remove a queued message with ×.
 - **Stop** or **Esc** in the composer stops the turn, dismisses pending questions and pauses the queue. The part already written stays, marked as stopped, with **Resume**. Select **Resume queue** when you're ready or remove individual messages with ×.
-- **A task that fails** shows the reason after the last part of its answer, with **Resume**. When nothing was written yet, the reason is under your message, with **Retry**.
+- **A task that fails** shows the reason after the last part of its answer, with **Resume**. When nothing was written yet, the reason is under your message, with **Retry**. An error from Claude Code is shown once, as the reason, and not as an answer. When Claude Code cannot connect, the reason says to check your internet connection, VPN or proxy.
 
 ## Long jobs
 
@@ -290,7 +292,7 @@ The project filter sits at the top of the sidebar. Pinned chats and routines app
 - Alter shows suggested memories for review. Select **Save** to include a fact in future chats and routines, or **Dismiss** to discard it.
 - Alter no longer reads or edits `~/.claude/CLAUDE.md` for memory sharing. Claude Code can still load its own instructions. Existing files stay untouched.
 - Settings, Memory lists everything, with edit in place and Forget.
-- **Import memory** from another assistant: copy the prompt, paste the answer, review the list, add. Imported lines stay in Alter and are not written to CLAUDE.md. Duplicates are skipped. Alter asks before it discards a pasted answer. While you review the list, shortcuts for New chat, Search chats and the command palette stay off so you keep your pasted text.
+- **Import memory** from another assistant: copy the prompt, paste the answer, review the list, add. When the answer has a bullet list, only the bullets and numbered facts are taken. A number that is the heading of a bullet list is left out. Imported lines stay in Alter and are not written to CLAUDE.md. Duplicates are skipped. Alter asks before it discards a pasted answer. While you review the list, shortcuts for New chat, Search chats and the command palette stay off so you keep your pasted text.
 
 ## Skills
 
@@ -348,7 +350,7 @@ Choose **Work** in a routine chat to open its run history. Closing history retur
 
 ## Local previews
 
-On macOS and Linux, **Work → Previews** shows recognized development servers running under the chat’s local agent, its shell commands or its terminals. **Open** shows the server in the Browser pane beside the chat, in its tab if one is open already. The arrow icon opens it in your default browser. If the agent browser is off in Settings, **Open** uses your default browser. Both use the loopback address. **Stop** targets that server only. Closing Work leaves it running. A server that a shell command left running in the background stays listed after the command returns, so you can still stop it here, and it stops when you delete the chat or quit Alter. Servers started outside the chat and servers that detach into their own session are excluded. Alter never changes which network interfaces the server listens on.
+On macOS and Linux, **Work → Previews** shows development servers running under the chat’s local agent, its shell commands or its terminals. It recognizes Vite, Next.js, Nuxt, Astro, SvelteKit, Angular, Create React App, Storybook, webpack-dev-server, Parcel, `serve`, `http-server`, Flask, FastAPI, Uvicorn, Django, `python -m http.server`, `php -S` and Frappe Bench. Other programs that listen on a port, such as `node server.js` or a helper of the agent, are not listed. **Open** shows the server in the Browser pane beside the chat, in its tab if one is open already. The arrow icon opens it in your default browser. If the agent browser is off in Settings, **Open** uses your default browser. Both use the loopback address. **Stop** targets that server only. Closing Work leaves it running. A server that a shell command left running in the background stays listed after the command returns, so you can still stop it here, and it stops when you delete the chat or quit Alter. Servers started outside the chat and servers that detach into their own session are excluded. Alter never changes which network interfaces the server listens on.
 
 When you run `bench start`, Work can show the Frappe web and Socket.IO ports separately. Open the web port for Desk. Stopping a service may cause the Bench supervisor to shut down the rest of the stack.
 

@@ -639,10 +639,15 @@ pub fn shell_path_arg(path: &std::path::Path) -> String {
     format!("'{}'", path.display().to_string().replace('\'', "'\\''"))
 }
 
+const INSTALL_DONE: &str = "Done. Go back to Alter and run it again.";
+const INSTALL_FAILED: &str = "This did not finish. Read the error above, then try again in Alter.";
+#[cfg(unix)]
+const CLAUDE_INSTALL: &str = "curl -fsSL https://claude.ai/install.sh | bash";
+
 #[cfg(unix)]
 fn install_command(name: &str) -> Result<String, String> {
     if name == "claude" {
-        return Ok("curl -fsSL https://claude.ai/install.sh | bash".into());
+        return Ok(CLAUDE_INSTALL.into());
     }
     if let Some(npm) = find("npm") {
         return Ok(format!("{} install -g @openai/codex", shell_path_arg(&npm)));
@@ -719,7 +724,12 @@ mod powershell {
         Login,
     }
 
+    fn outcome() -> String {
+        format!("if ($LASTEXITCODE -eq 0) {{ Write-Host '{INSTALL_DONE}' }} else {{ Write-Host '{INSTALL_FAILED}' }}; ")
+    }
+
     fn command(kind: &str, action: Action, lookup: impl Fn(&str) -> Option<PathBuf>) -> Result<(Command, String), String> {
+        let login = matches!(action, Action::Login);
         let (program, args) = match (kind, action) {
             ("claude", Action::Install) => (None, CLAUDE_INSTALL),
             ("claude", Action::Update) => match lookup("claude") {
@@ -744,9 +754,10 @@ mod powershell {
             cmd.env("ALTER_CLI_PROGRAM", &bin);
             (format!("& $env:ALTER_CLI_PROGRAM {args}"), format!("{} {args}", shell_path_arg(&bin)))
         } else {
-            (args.to_string(), args.to_string())
+            (format!(r"& $PSHOME\powershell.exe -NoLogo -NoProfile -Command '{args}'"), args.to_string())
         };
-        cmd.arg(format!("{script}; Read-Host 'Press Enter to return to Alter'"));
+        let ending = if login { String::new() } else { outcome() };
+        cmd.arg(format!("{script}; {ending}Read-Host 'Press Enter to return to Alter'"));
         Ok((cmd, display))
     }
 
@@ -772,9 +783,10 @@ mod powershell {
             ("codex", Action::Install, "npm", "install -g '@openai/codex'"),
             ("codex", Action::Update, "npm", "install -g '@openai/codex@latest'"),
         ] {
+            let ending = if matches!(action, Action::Login) { String::new() } else { outcome() };
             let (cmd, _) = command(kind, action, |name| (name == tool).then(|| path.clone())).unwrap();
             assert!(cmd.get_envs().any(|(k, v)| k == "ALTER_CLI_PROGRAM" && v == Some(path.as_os_str())));
-            let expected = format!("& $env:ALTER_CLI_PROGRAM {args}; Read-Host 'Press Enter to return to Alter'");
+            let expected = format!("& $env:ALTER_CLI_PROGRAM {args}; {ending}Read-Host 'Press Enter to return to Alter'");
             assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["-NoLogo", "-NoProfile", "-Command", expected.as_str()]);
         }
     }
@@ -813,8 +825,9 @@ fn install_terminal(kind: &str, update: Option<bool>) -> Result<String, String> 
     let cmd = if updating { update_command(name)? } else { install_command(name)? };
     let label = if name == "claude" { "Claude Code" } else { "Codex" };
     let verb = if updating { "Updating" } else { "Installing" };
+    let run = if cmd == CLAUDE_INSTALL { format!("bash -o pipefail -c '{cmd}'") } else { cmd.clone() };
     let script = format!(
-        "clear\necho '{verb} the {label} CLI for Alter:'\necho '  {}'\necho\n{cmd}\necho\necho 'Done. Go back to Alter and run it again.'\n",
+        "clear\necho '{verb} the {label} CLI for Alter:'\necho '  {}'\necho\nif {run}; then\necho\necho '{INSTALL_DONE}'\nelse\necho\necho '{INSTALL_FAILED}'\nfi\n",
         cmd.replace('\'', "")
     );
     run_in_terminal(&script)?;

@@ -90,18 +90,23 @@ export function useCheckpoints(chat: string | null) {
   return { turns: (chat && turns[chat]) || [], load, on: (folder: string) => folders[folder] ?? true, set, start, finish, plan, rewind, forget };
 }
 
-export function UndoSwitch({ folder, on, onChange }: { folder: string; on: boolean; onChange: (on: boolean) => void }) {
-  const [git, setGit] = useState(true);
+export function useGit(folder: string | null) {
+  const [plain, setPlain] = useState<string | null>(null);
   useEffect(() => {
+    if (!folder) return;
     let live = true;
-    setGit(true);
-    invoke("worktree_branch", { cwd: folder }).catch(async e => {
-      if (!/not a git repository/i.test(String(e))) return;
+    void invoke("worktree_branch", { cwd: folder }).then(() => true, async e => {
+      if (!/not a git repository/i.test(String(e))) return true;
       const repos = await invoke<unknown[] | null>("project_repos", { cwd: folder }).catch(() => null);
-      if (live) setGit(!!repos?.length);
-    });
+      return !!repos?.length;
+    }).then(git => { if (live) setPlain(git ? null : folder); });
     return () => { live = false; };
   }, [folder]);
+  return plain !== folder;
+}
+
+export function UndoSwitch({ folder, on, onChange }: { folder: string; on: boolean; onChange: (on: boolean) => void }) {
+  const git = useGit(folder);
   return (
     <button role="switch" aria-checked={git && on} aria-label="Undo file changes" disabled={!git} onClick={() => onChange(!on)}
       title={git ? "Remember the files before each turn, so you can put them back" : "Undo works in folders that use Git"}
