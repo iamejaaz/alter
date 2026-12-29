@@ -439,12 +439,13 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     void mouse(kind, p.x, p.y, Math.max(1, lastPress.current.clicks));
   };
 
-  const wheel = useRef<{ x: number; y: number; dy: number; target: string } | null>(null);
+  const wheel = useRef<{ x: number; y: number; dx: number; dy: number; target: string } | null>(null);
   const scrolling = useRef(false);
   const scrolled = useRef(0);
-  const scroll = async (x: number, y: number, dy: number) => {
+  const scroll = async (x: number, y: number, dx: number, dy: number) => {
     if (!shot) return;
-    wheel.current = { x, y, target: shot.target, dy: dy + (wheel.current?.target === shot.target ? wheel.current.dy : 0) };
+    const waiting = wheel.current?.target === shot.target ? wheel.current : null;
+    wheel.current = { x, y, target: shot.target, dx: dx + (waiting?.dx ?? 0), dy: dy + (waiting?.dy ?? 0) };
     if (scrolling.current) return;
     scrolling.current = true;
     while (wheel.current) {
@@ -647,7 +648,8 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
               const p = point(e);
               picker.clear();
               if (choices) focusPage();
-              if (p) void scroll(p.x, p.y, e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? shot.height : 1));
+              const step = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? shot.height : 1;
+              if (p) void scroll(p.x, p.y, e.deltaX * step, e.deltaY * step);
             }}
             style={phone ? { width: phoneWidth } : undefined}
             className={`relative outline-none ${phone ? "mx-auto" : ""} ${focused ? "ring-1 ring-inset ring-[var(--txt-faint)]" : ""}`}

@@ -600,22 +600,22 @@ pub async fn pane_key(state: tauri::State<'_, PaneState>, target: String, key: S
 }
 
 #[tauri::command]
-pub async fn pane_scroll(state: tauri::State<'_, PaneState>, target: String, x: f64, y: f64, dy: f64) -> Result<(), String> {
+pub async fn pane_scroll(state: tauri::State<'_, PaneState>, target: String, x: f64, y: f64, dx: f64, dy: f64) -> Result<(), String> {
     blocking(state.inner(), move |state| {
-        let r = tab(state, &target).and_then(|t| scroll_page(&t, x, y, dy));
+        let r = tab(state, &target).and_then(|t| scroll_page(&t, x, y, dx, dy));
         drop_on_error(state, r)
     }).await
 }
 
-fn scroll_page(tab: &Tab, x: f64, y: f64, dy: f64) -> Result<(), String> {
+fn scroll_page(tab: &Tab, x: f64, y: f64, dx: f64, dy: f64) -> Result<(), String> {
     if crate::pane_link::send(tab.get_target_id(), "Input.dispatchMouseEvent", serde_json::json!({
-        "type": "mouseWheel", "x": x, "y": y, "deltaX": 0, "deltaY": dy,
+        "type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy,
     })) {
         return Ok(());
     }
     tab.call_method(Input::DispatchMouseEvent {
         Type: Input::DispatchMouseEventTypeOption::MouseWheel,
-        x, y, delta_x: Some(0.0), delta_y: Some(dy),
+        x, y, delta_x: Some(dx), delta_y: Some(dy),
         modifiers: None, timestamp: None, button: None, buttons: None,
         click_count: None, force: None, tangential_pressure: None,
         tilt_x: None, tilt_y: None, twist: None, pointer_Type: None,
@@ -811,7 +811,7 @@ mod tests {
         tab.find_element("button").unwrap().click().unwrap();
         assert_eq!(tab.get_title().unwrap(), "Alter");
         for (y, expression) in [(80., "document.querySelector('div').scrollTop"), (210., "scrollY")] {
-            scroll_page(&tab, 80., y, 240.).unwrap();
+            scroll_page(&tab, 80., y, 0., 240.).unwrap();
             assert!((0..50).any(|_| {
                 std::thread::sleep(Duration::from_millis(20));
                 tab.evaluate(expression, false).unwrap().value.unwrap().as_f64().unwrap() > 0.
