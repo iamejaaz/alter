@@ -209,10 +209,10 @@ pub async fn transcribe_dictation(request: tauri::ipc::Request<'_>) -> Result<St
     let text = String::from_utf8_lossy(&output.stdout)
         .lines()
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty() && *s != "[BLANK_AUDIO]")
         .collect::<Vec<_>>()
         .join(" ");
-    if text.is_empty() || text == "[BLANK_AUDIO]" {
+    if text.is_empty() {
         return Err("No speech detected. Try again.".into());
     }
     Ok(text)
