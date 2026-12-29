@@ -351,7 +351,7 @@ impl Relay {
             state.waiting += 1;
             drop(state);
             if kind == "stop" {
-                crate::tab_control::take_back(&chat);
+                crate::tab_control::stopped(&chat);
             }
             self.told();
             state = self.lock();

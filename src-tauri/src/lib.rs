@@ -1111,7 +1111,7 @@ fn agent_reply(registry: tauri::State<'_, local_runs::Registry>, replies: tauri:
 
 #[tauri::command]
 fn claude_interrupt(registry: tauri::State<'_, local_runs::Registry>, conv_id: String, run_id: String) {
-    tab_control::take_back(&conv_id);
+    tab_control::stopped(&conv_id);
     registry.stop(&conv_id, Some(&run_id), Some("claude"));
 }
 
@@ -1130,13 +1130,14 @@ async fn claude_close(
 
 #[tauri::command]
 fn cancel_chat(registry: tauri::State<'_, local_runs::Registry>, state: tauri::State<ChatCancel>, id: String, run_id: Option<String>) {
+    tab_control::stopped(&id);
     if let Some(run_id) = run_id.as_deref() { registry.stop(&id, Some(run_id), None); }
     state.request(run_id.as_deref().unwrap_or(&id));
 }
 
 #[tauri::command]
 fn codex_interrupt(registry: tauri::State<'_, local_runs::Registry>, conv_id: String, run_id: String) {
-    tab_control::take_back(&conv_id);
+    tab_control::stopped(&conv_id);
     registry.stop(&conv_id, Some(&run_id), Some("codex"));
 }
 

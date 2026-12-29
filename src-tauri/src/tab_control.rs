@@ -103,6 +103,7 @@ fn wait(state: MutexGuard<'static, State>, until: Instant) -> MutexGuard<'static
 
 static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static BUILT_IN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+const STOPPED: &str = "The user stopped this step.";
 const TURNED_OFF: &str = "Your browser is turned off in Alter > Settings > General.";
 fn built_in() -> bool {
     BUILT_IN.load(std::sync::atomic::Ordering::Relaxed)
@@ -156,6 +157,15 @@ pub fn tie(chat: &str, browser: &str) {
 
 pub fn take_back(chat: &str) {
     state().sites.retain(|(owner, _, _), _| owner != chat);
+}
+
+pub fn stopped(chat: &str) {
+    take_back(chat);
+    let mut s = state();
+    let State { queue, jobs, .. } = &mut *s;
+    jobs.retain(|_, job| job.chat != chat || job.step == Step::Running);
+    queue.retain(|id| jobs.contains_key(id));
+    hub().changed.notify_all();
 }
 
 fn connected() -> Vec<String> {
@@ -254,17 +264,24 @@ const FREE: [&str; 13] = [
 ];
 const NOT_ALLOWED: &str = "The user has not allowed this step. Try again.";
 
+fn may_run(s: &State, chat: &str, tool: &str, args: &Value) -> bool {
+    !panel_chat::is_panel(chat) || FREE.contains(&tool) || s.chats.get(chat).is_some_and(|c| c.full_access) || s.sites.get(&site_key(chat, tool, args, true)).is_some_and(|entry| entry.yes)
+}
+
 fn call(chat: &str, tool: &str, mut args: serde_json::Value, files: Option<serde_json::Value>, limits: Limits) -> Result<serde_json::Value, String> {
     let id = crate::bridge::gen_token();
     let start = Instant::now();
     let until = start + limits.total;
     let mut s = state();
-    if !ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+    if !enabled() {
         return Err(TURNED_OFF.into());
     }
     let panel = panel_chat::is_panel(chat);
     let full_access = s.chats.get(chat).is_some_and(|c| c.full_access);
     let key = site_key(chat, tool, &args, panel);
+    if !may_run(&s, chat, tool, &args) {
+        return Err(NOT_ALLOWED.into());
+    }
     if let Some(args) = args.as_object_mut() {
         args.remove("panel");
         args.remove("target");
@@ -278,8 +295,7 @@ fn call(chat: &str, tool: &str, mut args: serde_json::Value, files: Option<serde
     let (site, target) = if panel {
         match s.sites.get(&key).is_some_and(|entry| entry.yes).then(|| s.sites.remove(&key)).flatten() {
             Some(entry) => (entry.site, entry.target),
-            None if full_access || FREE.contains(&tool) => (None, None),
-            None => return Err(NOT_ALLOWED.into()),
+            None => (None, None),
         }
     } else {
         (s.sites.get(&key).filter(|_| !full_access).and_then(|entry| entry.site.clone()), None)
@@ -293,7 +309,7 @@ fn call(chat: &str, tool: &str, mut args: serde_json::Value, files: Option<serde
     s.queue.push_back(id.clone());
     hub().changed.notify_all();
     loop {
-        let Some(job) = s.jobs.get_mut(&id) else { return Err(TURNED_OFF.into()) };
+        let Some(job) = s.jobs.get_mut(&id) else { return Err(if enabled() { STOPPED } else { TURNED_OFF }.into()) };
         if let Some(r) = job.result.take() {
             s.jobs.remove(&id);
             return if r["ok"] == true { Ok(r["result"].clone()) } else { Err(r["error"].as_str().unwrap_or("The browser action failed.").to_string()) };
@@ -535,6 +551,9 @@ fn mime(ext: &str) -> &'static str {
 
 fn run_tool(app: Option<&tauri::AppHandle>, chat: &str, tool: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
     let files = if tool == "upload_file" {
+        if !may_run(&state(), chat, tool, &args) {
+            return Err(NOT_ALLOWED.into());
+        }
         let known = state().chats.get(chat).cloned().ok_or("This chat cannot upload files. Ask the user to choose the file in the browser.")?;
         let home = PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default());
         let ours = app.and_then(|a| a.path().app_data_dir().ok()).ok_or("Alter could not find its own folder.")?;
@@ -935,6 +954,34 @@ mod tests {
         }
         note_turn("panel-1", "turn", "/work", true);
         assert_eq!(step("panel-1", "click", click).unwrap()["site"], Value::Null);
+    }
+
+    #[test]
+    fn a_stop_ends_the_steps_that_did_not_start() {
+        let _one = alone();
+        panel("panel-5");
+        let click = serde_json::json!({ "tab": 7, "ref": 3 });
+        look("panel-5", "click", click.clone(), "https://example.com");
+        tab_yes("panel-5".into(), "click".into(), click.clone()).unwrap();
+        let waiting = std::thread::spawn(move || call("panel-5", "click", click, None, LIMITS));
+        let other = ask("a", "wait", LIMITS);
+        while state().queue.len() < 2 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        stopped("panel-5");
+        assert_eq!(waiting.join().unwrap().unwrap_err(), STOPPED);
+        let cmd = next_command(r#"{"browser":"brave"}"#);
+        assert_eq!(cmd["chat"], "a");
+        assert!(started(&cmd, "brave"));
+        stopped("a");
+        answer(&cmd, "ok");
+        assert!(other.join().unwrap().is_ok());
+        let sent = ask("a", "click", LIMITS);
+        let cmd = next_command(r#"{"browser":"brave"}"#);
+        stopped("a");
+        assert!(!started(&cmd, "brave"));
+        assert_eq!(sent.join().unwrap().unwrap_err(), STOPPED);
+        assert_eq!(run_tool(None, "panel-5", "upload_file", serde_json::json!({ "paths": ["/none"] })).unwrap_err(), NOT_ALLOWED);
     }
 
     #[test]
