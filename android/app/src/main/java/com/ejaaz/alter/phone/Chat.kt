@@ -175,6 +175,9 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             pad(12, 0, 12, 0)
             press(look, 16)
             asButton()
+            val ripple = background
+            background = android.graphics.drawable.InsetDrawable(shape(look.bubble, dp(16).toFloat()), 0, dp(8), 0, dp(8))
+            foreground = ripple
             setOnClickListener { modes() }
         }
         stop = round(R.drawable.ic_stop, "Stop", look.bubble, look.text) { stop() }
@@ -295,7 +298,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             var key = ""
             var top = 0
             if (!stuck && lines.isNotEmpty()) {
-                val first = (0 until list.childCount).firstOrNull { n -> lines.getOrNull(list.firstVisiblePosition + n).let { it != null && it !is Line.Older } } ?: 0
+                val first = (0 until list.childCount).firstOrNull { n -> lines.getOrNull(list.firstVisiblePosition + n).let { it != null && it !is Line.Older && (list.isInTouchMode || able(it)) } } ?: 0
                 key = lines.getOrNull(list.firstVisiblePosition + first)?.key ?: ""
                 top = list.getChildAt(first)?.top ?: 0
             }
@@ -468,11 +471,13 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
     private val adapter = object : BaseAdapter() {
         override fun getCount() = lines.size
         override fun getItem(p: Int) = lines[p]
+    private fun able(l: Line) = l is Line.Mine || l is Line.Words || l is Line.Item || l is Line.Quote || l is Line.End
+
         override fun getItemId(p: Int) = p.toLong()
         override fun getViewTypeCount() = 12
         override fun getItemViewType(p: Int) = lines[p].type
         override fun areAllItemsEnabled() = false
-        override fun isEnabled(p: Int) = lines[p].let { it is Line.Mine || it is Line.Words || it is Line.Item || it is Line.Quote }
+        override fun isEnabled(p: Int) = able(lines[p])
 
         override fun getView(p: Int, old: View?, parent: ViewGroup): View {
             val line = lines[p]
@@ -501,7 +506,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         is Line.Rule -> FrameLayout(app).apply { addView(View(app).apply { setBackgroundColor(look.line) }.over(FILL, 1, Gravity.CENTER)); pad(20, 14, 20, 14) }
         is Line.Note -> app.label(look, 14f, look.dim).apply { pad(20, 8, 20, 8) }
         is Line.Work -> app.row(Spinner(app, look.accent, 16).at(16, 16, r = 12), app.label(look, 15f, look.dim).one().apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }.at(0, WRAP, 1f)).apply { pad(20, 12, 20, 12) }
-        is Line.End -> View(app).apply { minimumHeight = dp(16); layoutParams = AbsListView.LayoutParams(FILL, dp(16)) }
+        is Line.End -> View(app).apply { minimumHeight = dp(16); layoutParams = AbsListView.LayoutParams(FILL, dp(16)); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
     }
 
     private fun fill(view: View, line: Line) {
