@@ -7092,7 +7092,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         />
       )}
       {showUsage && (
-        <UsageDialog providers={usageProviders} apiUsage={apiUsage} onClose={() => { setShowUsage(null); if (view === "chat" && document.activeElement === document.body) focusComposer(); }} />
+        <UsageDialog providers={usageProviders} apiUsage={apiUsage} onClose={() => { setShowUsage(null); if (view === "chat" && (document.activeElement === document.body || document.activeElement?.closest("dialog"))) focusComposer(); }} />
       )}
       {showImport && <ImportChats settings={settings} chats={conversations} onClose={() => { setShowImport(false); if (view === "chat") focusComposer(); }} onImport={(chats) => {
         setConversations(prev => [...chats, ...prev]);
