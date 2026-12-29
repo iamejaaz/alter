@@ -1722,6 +1722,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, []);
   useLayoutEffect(() => {
     if (atBottomRef.current && !finding && historyPage) setHistoryPage(undefined);
+    pinLatest();
     keepLatest();
   }, [active?.messages, active?.queue, active?.followUps, scheduled, historyStart, finding]);
   useEffect(() => {
