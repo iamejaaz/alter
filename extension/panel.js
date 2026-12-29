@@ -219,7 +219,7 @@ async function send({ text, fromBox, page, withPage, plugin, label }) {
   render();
 }
 
-const pageToSend = () => (S.page?.readable && S.page.url !== S.off && S.page.url !== S.unreadable ? S.page : null);
+const pageToSend = () => (S.page?.readable && S.page.full !== S.off && S.page.url !== S.unreadable ? S.page : null);
 
 async function submit(withoutPage) {
   if (!box.value.trim() || S.sending || blocked()) return;
@@ -376,7 +376,7 @@ const blocked = () => !!S.view?.blocked || S.gone;
 async function lookAtPage() {
   const [tab] = await chrome.tabs.query({ active: true, windowId: S.windowId }).catch(() => []);
   const page = pageOf(tab);
-  if (page && S.off && S.off !== page.url) {
+  if (page && S.off && S.off !== page.full) {
     S.off = null;
     void save();
   }
@@ -622,9 +622,9 @@ function drawQuestion(ask, at, answers) {
 function renderPage() {
   const line = $("page");
   const { page } = S;
-  const off = page && page.url === S.off;
+  const off = page?.readable && page.full === S.off;
   const state = !page ? "none" : !page.readable || page.url === S.unreadable ? "unreadable" : off ? "off" : "on";
-  const key = JSON.stringify([state, page?.url, page?.title, page?.icon]);
+  const key = JSON.stringify([state, page?.full, page?.title, page?.icon]);
   if (line.dataset.key === key) return;
   line.dataset.key = key;
   line.replaceChildren();
@@ -648,7 +648,7 @@ function renderPage() {
   icon.addEventListener("error", () => icon.replaceWith(blank()));
   const name = make("span", { className: "name", title: `${page.title} ${page.url}` }, make("strong", { textContent: page.title }), make("span", { textContent: page.site }));
   line.append(icon, name, make("span", { className: "gap" }), iconButton("x", "Do not send this page", () => {
-    S.off = page.url;
+    S.off = page.full;
     if (S.chat) void ALTER.send({ type: "panel-share", chat: S.chat, read: false });
     void save();
     renderPage();

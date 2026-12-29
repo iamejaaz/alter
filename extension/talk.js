@@ -250,7 +250,7 @@ function pageOf(tab) {
   const store = web && (address.host === "chromewebstore.google.com" || (address.host === "chrome.google.com" && address.pathname.startsWith("/webstore")));
   if (!web || store) return { tabId: tab.id, url: tab.url || "", readable: false };
   const site = address.host.replace(/^www\./, "");
-  return { tabId: tab.id, url: address.origin + address.pathname, origin: address.origin, path: address.pathname, site, title: tab.title || site, icon: tab.favIconUrl || "", readable: true };
+  return { tabId: tab.id, url: address.origin + address.pathname, full: address.href.split("#")[0], origin: address.origin, path: address.pathname, site, title: tab.title || site, icon: tab.favIconUrl || "", readable: true };
 }
 
 function modelRows(connections, only) {
