@@ -1717,11 +1717,14 @@ fn reap(mut child: std::process::Child) {
     });
 }
 fn external_url(raw: &str) -> Result<reqwest::Url, String> {
-    let invalid = "Only valid HTTP or HTTPS links can be opened.";
+    let invalid = "Only valid web and mail links can be opened.";
     if raw.chars().any(char::is_control) || raw.contains('\\') {
         return Err(invalid.into());
     }
     let url = reqwest::Url::parse(raw).map_err(|_| invalid)?;
+    if url.scheme() == "mailto" && !url.has_host() && url.path().contains('@') {
+        return Ok(url);
+    }
     if !matches!(url.scheme(), "http" | "https") || !url.has_host() || !raw.contains("://")
         || !url.username().is_empty() || url.password().is_some()
     {
@@ -1757,7 +1760,7 @@ fn open_default(target: &std::ffi::OsStr) -> Result<(), String> {
 }
 
 // If the working folder is a git repo with an open PR for the current branch,
-// return its {number,title,url} JSON (empty string otherwise) via `gh`.
+// return its {number,title,url} JSON via `gh`, or an empty string without a PR.
 #[tauri::command]
 async fn git_pr(cwd: String) -> Result<String, String> {
     use std::process::Command;
@@ -1772,7 +1775,12 @@ async fn git_pr(cwd: String) -> Result<String, String> {
         .current_dir(&cwd), bridge::CLI_SECS);
     match out {
         Ok(o) if o.status.success() => Ok(String::from_utf8_lossy(&o.stdout).trim().to_string()),
-        _ => Ok(String::new()), // no PR, not a repo, or gh unavailable
+        Ok(o) => {
+            let error = String::from_utf8_lossy(&o.stderr).trim().to_string();
+            let none = ["no pull requests found", "not on any branch"].iter().any(|text| error.contains(text));
+            if none { Ok(String::new()) } else { Err(error) }
+        }
+        Err(e) => Err(e.to_string()),
     }
     })
     .await
@@ -2148,12 +2156,14 @@ mod local_boundary_tests {
     use std::fs;
 
     #[test]
-    fn external_links_only_accept_web_urls_without_credentials() {
-        for raw in ["file:///tmp/example", "javascript:alert(1)", "https://", "https://a@b.example", "https://a.example/\na", "https://a.example\\b"] {
+    fn external_links_only_accept_mail_and_web_urls_without_credentials() {
+        for raw in ["file:///tmp/example", "javascript:alert(1)", "https://", "https://a@b.example", "https://a.example/\na", "https://a.example\\b", "mailto:", "mailto://a@b.example", "mailto:a@b.example\nx"] {
             assert!(external_url(raw).is_err(), "{raw}");
         }
         let link = "https://example.com/search?q=two%20words&lang=en#results";
         assert_eq!(external_url(link).unwrap().as_str(), link);
+        let mail = "mailto:help@example.com?subject=Hello";
+        assert_eq!(external_url(mail).unwrap().as_str(), mail);
     }
 
     #[test]

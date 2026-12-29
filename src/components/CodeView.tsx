@@ -14,7 +14,7 @@ interface Props {
   lines: CodeLine[];
   picked?: LineRange;
   shown?: LineRange;
-  onPick: (range: LineRange, focus: boolean) => void;
+  onPick: (range: LineRange, focus: boolean, look?: boolean) => boolean;
 }
 
 const BLOCK = 200;
@@ -61,12 +61,13 @@ export default function CodeView({ label, lines, picked, shown, onPick }: Props)
     const line = target instanceof Element ? target.closest<HTMLElement>(".code-line") : null;
     return line && root.current?.contains(line) && !line.classList.contains("note") ? Number(line.dataset.i) : undefined;
   };
-  const pick = (to: number, extend: boolean, focus: boolean) => {
+  const pick = (to: number, extend: boolean, focus: boolean, look?: boolean) => {
+    const before = start.current;
     if (!extend) start.current = to;
     let [from, end] = [Math.min(start.current, to), Math.max(start.current, to)];
     while (lines[from]?.kind === "note") from++;
     while (lines[end]?.kind === "note") end--;
-    if (from <= end) onPick([from, end], focus);
+    if (from <= end && !onPick([from, end], focus, look)) start.current = before;
   };
   const inNumbers = (event: MouseEvent) => {
     const half = split && (event.target as Element).closest(".half");
@@ -97,13 +98,13 @@ export default function CodeView({ label, lines, picked, shown, onPick }: Props)
   const click = (event: MouseEvent) => {
     const line = at(event.target);
     if (line === undefined || inNumbers(event) || !event.shiftKey && !getSelection()?.isCollapsed) return;
-    pick(line, event.shiftKey && !!picked, true);
+    pick(line, event.shiftKey && !!picked, true, !event.shiftKey);
   };
   const key = (event: KeyboardEvent) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === "Enter") {
       event.preventDefault();
-      if (picked) return onPick(picked, true);
+      if (picked) return void onPick(picked, true);
       const top = root.current!.parentElement!.getBoundingClientRect().top;
       const first = [...linesIn(root.current!)].findIndex((line, i) => lines[i].kind !== "note" && line.getBoundingClientRect().bottom > top + 1);
       if (first >= 0) pick(first, false, false);

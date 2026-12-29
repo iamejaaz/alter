@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { linkedFile } from "../lib/fileRef";
 
 const PATH = /(?:^|[\s`'"(<\[])((?:~\/|\/|\.\/)[^\s`'"()<>\[\]]+?\.(?:png|jpe?g|gif|webp|svg|mp4|mov|webm|m4v))(?=$|[\s`'"),.:;!?>\]])/gim;
+const IMAGE = /!\[[^\]]*\]\((?:<([^<>\n]+)>|((?:[^\s()<>]|\([^\s()]*\))+))/g;
 
 export function mediaPaths(text: string): string[] {
-  const out: string[] = [];
-  for (const m of text.matchAll(PATH)) if (!out.includes(m[1])) out.push(m[1]);
-  return out.slice(0, 12);
+  const images = Array.from(text.matchAll(IMAGE), m => linkedFile(m[1] ?? m[2])?.path ?? "");
+  const named = Array.from(text.matchAll(PATH), m => m[1]);
+  return [...new Set([...images, ...named])].filter(Boolean).slice(0, 12);
 }
 
 interface Item {

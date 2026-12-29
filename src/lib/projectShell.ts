@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { IS_WINDOWS } from "./store";
 import type { Terminal } from "@xterm/xterm";
 import { confirmDialog } from "./confirm";
+import { subscribeSize, textSize } from "./textSize";
 import { nextChunk, PASTE_LIMIT, pasteLines, pasteText } from "./terminalPaste";
 
 export interface ProjectShell {
@@ -92,7 +93,8 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
       background: color("--code-bg"), foreground: color("--code-txt"), cursor: color("--txt"), cursorAccent: color("--code-bg"),
       selectionBackground: color("--txt") + "33",
     });
-    const terminal = new Terminal({ cursorBlink: true, fontSize: 13, scrollback: 3000, minimumContrastRatio: 4.5, theme: theme() });
+    const fontSize = () => Math.round(textSize() * 13 / 16);
+    const terminal = new Terminal({ cursorBlink: true, fontSize: fontSize(), scrollback: 3000, minimumContrastRatio: 4.5, theme: theme() });
     shell.terminal = terminal;
     const fit = new FitAddon();
     terminal.loadAddon(fit);
@@ -103,7 +105,11 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
     observer.observe(root);
     const themed = new MutationObserver(() => { terminal.options.theme = theme(); });
     themed.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    dispose = () => { themed.disconnect(); observer.disconnect(); terminal.dispose(); };
+    const unsize = subscribeSize(() => {
+      terminal.options.fontSize = fontSize();
+      if (root.clientWidth) fit.fit();
+    });
+    dispose = () => { unsize(); themed.disconnect(); observer.disconnect(); terminal.dispose(); };
     id = await invoke<string>("terminal_start", { cwd, cols: terminal.cols, rows: terminal.rows });
     if (closed) return close();
     shell.id = id;
@@ -139,12 +145,22 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
       }
     };
     terminal.onResize(({cols,rows}) => { resize = [cols,rows]; void poll(); });
-    terminal.onKey(({ key, domEvent }) => {
-      if (closed || !domEvent.isTrusted || !root.contains(document.activeElement)) return;
+    for (const name of ["keydown", "keypress", "input", "mousedown", "wheel"])
+      root.addEventListener(name, event => { if (!event.isTrusted) event.stopImmediatePropagation(); }, true);
+    const { coreService } = (terminal as unknown as { _core: { coreService: { onUserInput: (fired: () => void) => void } } })._core;
+    let byUser = false;
+    coreService.onUserInput(() => { byUser = true; });
+    const type = (text: string) => {
+      if (closed) return;
       if (shell.message) setMessage("");
-      pending += key;
+      pending += text;
       void poll();
+    };
+    terminal.onData(text => {
+      if (byUser) type(text);
+      byUser = false;
     });
+    terminal.onBinary(text => { if (!/[^\x00-\x7f]/.test(text)) type(text); });
     const reply = (text: string) => {
       if (!closed && pending.length < 4096) pending += text;
       return true;
@@ -177,7 +193,7 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
     const shown = () => { if (!document.hidden) void poll(); };
     wake = shown;
     document.addEventListener("visibilitychange", shown);
-    dispose = () => { document.removeEventListener("visibilitychange", shown); root.removeEventListener("paste", paste, true); themed.disconnect(); observer.disconnect(); terminal.dispose(); };
+    dispose = () => { document.removeEventListener("visibilitychange", shown); root.removeEventListener("paste", paste, true); unsize(); themed.disconnect(); observer.disconnect(); terminal.dispose(); };
     if (root.clientWidth) terminal.focus();
     send = () => void poll();
     void poll();

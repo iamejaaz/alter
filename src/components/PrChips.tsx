@@ -177,7 +177,8 @@ export function useBranchPr(cwd: string | null, chat: string | null, working: bo
     const check = () => {
       checked.current = { at: Date.now(), place };
       void invoke<string>("git_pr", { cwd }).then(raw => {
-        if (!live || !raw) return;
+        if (!live) return;
+        if (!raw) return setBranch(undefined);
         const match = String(JSON.parse(raw).url).match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\b/);
         if (match) setBranch({ cwd, chat, key: match[1] + "#" + match[2] });
       }).catch(() => {});
@@ -259,7 +260,7 @@ export default function PrChips({
         const w = watch[p.key] ?? {};
         const done = CLOSED_STYLE[p.state];
         const stopped = !!w.stopped && !w.autoFix;
-        const modes = [w.autoFix && "Auto-fix on", w.autoMerge && "Auto-merge on"].filter(Boolean).join(" · ");
+        const modes = [w.autoFix && monitor.owners.has(p.key) && "Auto-fix on", w.autoMerge && "Auto-merge on"].filter(Boolean).join(" · ");
         return (
           <div key={p.key} className="relative px-2 py-3 first:pt-1.5">
             {branch}
@@ -328,8 +329,8 @@ export default function PrChips({
                     <span className="rotate-45"><IconArrowUp /></span>
                   </button>
                 </div>
-                {w.autoFix && !w.chatId && !monitor.owners.has(p.key) && (
-                  <button className="px-2 text-xs text-[var(--warn)]" onClick={() => chatId && setFlag(p.key, { chatId })}>
+                {w.autoFix && chatId && !monitor.owners.has(p.key) && (
+                  <button className="px-2 text-xs text-[var(--warn)]" onClick={() => setFlag(p.key, { chatId })}>
                     Use this chat for Auto-fix
                   </button>
                 )}

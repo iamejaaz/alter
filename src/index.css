@@ -167,6 +167,7 @@ body,
   display: none;
 }
 .drawing > button {
+  user-select: none;
   margin: 0.25rem 0;
   font-size: var(--type-label);
   color: var(--txt-faint);
@@ -687,6 +688,7 @@ textarea.composer-text {
 
 .folded-text > button {
   display: none;
+  user-select: none;
   margin-top: var(--space-2);
   font-size: var(--type-meta);
   color: var(--txt-dim);
@@ -726,6 +728,10 @@ textarea.composer-text {
   color: var(--txt);
 }
 
+.prose-alter :is(h4, h5, h6) {
+  font-weight: 600;
+}
+
 .prose-alter hr {
   border-color: var(--bd);
   margin-block: 1.5rem;
@@ -762,6 +768,11 @@ textarea.composer-text {
 
 .prose-alter :is(li, blockquote) > p + p {
   margin-block-start: 0.5rem;
+}
+
+.prose-alter .katex {
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .prose-alter .katex-display {

@@ -60,6 +60,7 @@ import OpenIn from "./components/OpenIn";
 import AttachmentLabel from "./components/AttachmentLabel";
 import WorkPane, { openProjectChanges, openProjectFile, openProjectTerminal, runInProject, useWorkPanels } from "./components/WorkPane";
 import { linkedFile, namedFile, type FileRef } from "./lib/fileRef";
+import { passage } from "./lib/passage";
 import { closeProjectShells } from "./lib/projectShell";
 import LinkDraftDialog from "./components/LinkDraftDialog";
 import NewRepoDialog from "./components/NewRepoDialog";
@@ -121,6 +122,12 @@ const unreadBridgeNotice = "A bridge message is still unread.";
 
 
 type RenderItem = { kind: "tools"; steps: Step[]; key: string; live: boolean; start?: number; end?: number } | { kind: "msg"; m: Message; i: number } | { kind: "stopped"; key: string; index: number; partial?: boolean; begun?: boolean } | { kind: "failed"; key: string; index: number };
+
+type ReadingPlace = { top: number; start: number; index?: string; offset: number };
+const firstShown = (el: HTMLElement) => {
+  const top = el.getBoundingClientRect().top;
+  return Array.from(el.querySelectorAll<HTMLElement>("[data-chat-message]")).find(row => row.getBoundingClientRect().bottom > top);
+};
 
 const savedUsage = (name: string): UsageReading | undefined => {
   try {
@@ -988,7 +995,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [quickSwitch, setQuickSwitch] = useState(false);
   const [finding, setFinding] = useState(false);
   const findSeed = useRef<{ chat: string; text: string }>();
-  const scrollPositions = useRef(new Map<string, { top: number; start: number }>());
+  const scrollPositions = useRef(new Map<string, ReadingPlace>());
   const [historyPage, setHistoryPage] = useState<{ chat: string; start: number }>();
   const recentChats = useRef<string[]>([]);
   const paletteText = useRef("");
@@ -1066,11 +1073,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const atBottomRef = useRef(true);
   const pinnedHeight = useRef(0);
   const seenHeight = useRef(0);
+  const seenTop = useRef(0);
+  const returning = useRef<ReadingPlace>();
   const pinLatest = () => {
     const el = scrollRef.current;
-    if (!el || !atBottomRef.current) return;
-    el.scrollTop = el.scrollHeight;
+    if (atBottomRef.current) returning.current = undefined;
+    const place = returning.current;
+    if (!el || (!atBottomRef.current && !place)) return;
+    const row = place && el.querySelector(`[data-chat-message][data-index="${place.index}"]`);
+    if (row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - place.offset;
+    else el.scrollTop = place ? place.top : el.scrollHeight;
     seenHeight.current = el.scrollHeight;
+    seenTop.current = el.scrollTop;
   };
 
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -1132,8 +1146,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const closeFind = () => {
     findSeed.current = undefined;
     const el = scrollRef.current;
-    const top = el?.getBoundingClientRect().top ?? 0;
-    const reading = Array.from(el?.querySelectorAll<HTMLElement>("[data-chat-message]") ?? []).find(m => m.getBoundingClientRect().bottom > top);
+    const reading = el ? firstShown(el) : undefined;
     const at = renderItems.findIndex(item => item.kind === "msg" && String(item.i) === reading?.dataset.index);
     loadEarlier(Math.max(historyStart, at - historyPageSize), reading);
     setFinding(false);
@@ -1275,6 +1288,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const a = (e.target as HTMLElement | null)?.closest?.("a") as HTMLAnchorElement | null;
       const code = !a && (e.target as HTMLElement | null)?.closest?.<HTMLElement>(".prose-alter .file-ref");
       if (code) return void (getSelection()?.isCollapsed && openFile.current(namedFile(code.textContent ?? "")));
+      if (a && /^mailto:/i.test(a.href)) {
+        e.preventDefault();
+        void invoke("open_external", { url: a.href }).catch(() => {});
+        return;
+      }
       if (a?.closest(".prose-alter") && !/^https?:\/\//i.test(a.getAttribute("href") ?? "")) {
         e.preventDefault();
         openFile.current(linkedFile(a.getAttribute("href") ?? ""));
@@ -1730,15 +1748,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     restoreDraft(saved);
     savedChoice.current = hasContent(saved) ? saved.choice : undefined;
     setSelMenu(null);
-    const top = scrollPositions.current.get(next)?.top;
+    const place = scrollPositions.current.get(next);
+    returning.current = place;
     setHistoryPage(undefined);
-    atBottomRef.current = top === undefined;
+    atBottomRef.current = !place;
     const el = scrollRef.current;
     if (el) {
-      if (top === undefined) pinLatest();
-      else el.scrollTop = top;
+      pinLatest();
       setFarFromBottom(el.scrollHeight - el.clientHeight - el.scrollTop >= 50);
     }
+    if (findSeed.current) returning.current = undefined;
   }, [draftKey]);
   const question = activeId && asks[activeId]?.length === 1 && asks[activeId][0].questions?.length === 1 ? asks[activeId][0] : undefined;
   const answerable = useRef(new WeakSet<ToolAsk>());
@@ -1752,6 +1771,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, []);
   useLayoutEffect(() => {
     if (atBottomRef.current && !finding && historyPage) setHistoryPage(undefined);
+    pinLatest();
     keepLatest();
   }, [active?.messages, active?.queue, active?.followUps, scheduled, historyStart, finding]);
   useEffect(() => {
@@ -1765,6 +1785,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (el.firstElementChild) observer.observe(el.firstElementChild);
     return () => observer.disconnect();
   }, [draftKey, !active?.messages.length]);
+  useEffect(() => {
+    const events = ["wheel", "touchstart", "pointerdown", "keydown", "click"];
+    const leave = () => { returning.current = undefined; };
+    events.forEach(name => document.addEventListener(name, leave, { capture: true, passive: true }));
+    return () => events.forEach(name => document.removeEventListener(name, leave, true));
+  }, []);
 
   const updateConversation = (id: string, fn: (c: Conversation) => Conversation) => {
     const text = closeLive(id);
@@ -3930,8 +3956,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const conversationMarkdown = (c: Conversation) =>
     `# ${c.title}\n\n` +
     c.messages
-      .filter((m) => !m.hidden && (m.role === "user" || m.role === "assistant"))
-      .map((m) => `**${m.role === "user" ? "You" : "Alter"}:**\n\n${m.quote ? "> " + m.quote.replace(/\n/g, "\n> ") + "\n\n" : ""}${m.content}`)
+      .filter((m) => !m.hidden && (m.role === "user" || m.role === "assistant" || m.handoff))
+      .flatMap((m) => {
+        const parts = [
+          m.attachments?.length ? `Attached: ${m.attachments.map(a => a.name).join(", ")}` : "",
+          m.quote ? "> " + m.quote.replace(/\n/g, "\n> ") : "",
+          m.handoff ? `${m.handoff.failed ? "Handoff failed" : "Handoff finished"} · ${m.handoff.title.replace(/^↳\s*/, "")}` : "",
+          m.handoff?.summary,
+          m.handoff ? "" : m.content,
+        ].filter(Boolean);
+        return parts.length ? [`**${m.role === "user" ? "You" : m.peer?.name ?? "Alter"}:**\n\n${parts.join("\n\n")}`] : [];
+      })
       .join("\n\n---\n\n");
 
   const copyConversation = async () => {
@@ -3950,7 +3985,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     let path: string | null;
     try {
       path = await save({
-        defaultPath: `${active.title}.md`,
+        defaultPath: `${active.title.replace(/[\\/:]/g, "-")}.md`,
         filters: [{ name: "Markdown", extensions: ["md"] }],
       });
     } catch {
@@ -4833,7 +4868,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const onUp = () => {
       setTimeout(() => {
         const sel = window.getSelection();
-        const text = sel?.toString().trim() ?? "";
+        const text = sel ? passage(sel).text : "";
         if (!text || !sel || sel.rangeCount === 0) return setSelMenu(null);
         const node = sel.anchorNode instanceof Element ? sel.anchorNode : sel.anchorNode?.parentElement;
         if (!node?.closest('[data-role="assistant"]')) return setSelMenu(null);
@@ -4844,13 +4879,30 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const onDown = (e: MouseEvent) => {
       if (!(e.target as Element).closest?.("[data-sel-menu]")) setSelMenu(null);
     };
+    const onCopy = (e: ClipboardEvent) => {
+      const sel = window.getSelection();
+      const { text, html } = sel ? passage(sel) : { text: "" };
+      if (e.defaultPrevented || !html || !e.clipboardData) return;
+      e.preventDefault();
+      e.clipboardData.setData("text/plain", text);
+      e.clipboardData.setData("text/html", html);
+    };
     document.addEventListener("mouseup", onUp);
     document.addEventListener("mousedown", onDown);
+    document.addEventListener("copy", onCopy);
     return () => {
+      document.removeEventListener("copy", onCopy);
       document.removeEventListener("mouseup", onUp);
       document.removeEventListener("mousedown", onDown);
     };
   }, []);
+  const placeSelMenu = (menu: HTMLDivElement | null) => {
+    const box = scrollRef.current?.getBoundingClientRect();
+    if (!menu || !box || !selMenu) return;
+    const { width, height } = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(box.left + width / 2 + 8, Math.min(selMenu.x, box.right - width / 2 - 8))}px`;
+    menu.style.top = `${Math.max(box.top + height + 8, selMenu.y - 8)}px`;
+  };
   const replyTo = (text: string, sideChat: boolean) => {
     setSelMenu(null);
     window.getSelection()?.removeAllRanges();
@@ -5576,24 +5628,30 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           onWheel={(e) => {
             if (e.deltaY < 0) atBottomRef.current = false;
           }}
-          onTouchMove={() => {
-            const el = scrollRef.current;
-            if (el) atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-          }}
           onScroll={() => {
             const el = scrollRef.current;
             if (!el) return;
             if (selMenu) setSelMenu(null);
+            const end = el.scrollHeight - el.clientHeight;
+            if (returning.current && !atBottomRef.current) {
+              const settled = el.scrollHeight === seenHeight.current && el.clientHeight === pinnedHeight.current;
+              if (!settled || el.scrollTop === seenTop.current) return setFarFromBottom(end - el.scrollTop >= 50);
+              returning.current = undefined;
+            }
+            if (el.scrollTop < seenTop.current && end - el.scrollTop >= 1 && el.scrollHeight >= seenHeight.current && el.clientHeight === pinnedHeight.current) atBottomRef.current = false;
+            const down = el.scrollTop > seenTop.current;
             if (atBottomRef.current && !finding && el.scrollHeight !== seenHeight.current) pinLatest();
             seenHeight.current = el.scrollHeight;
-            const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
-            atBottomRef.current = gap < 50 || (atBottomRef.current && el.clientHeight !== pinnedHeight.current);
+            seenTop.current = Math.min(el.scrollTop, end);
+            const gap = end - el.scrollTop;
+            atBottomRef.current = gap < 1 || (gap < 50 && down) || (atBottomRef.current && (gap < 50 || el.clientHeight !== pinnedHeight.current));
             if (activeId) {
               if (atBottomRef.current) {
                 scrollPositions.current.delete(activeId);
                 if (!finding) setHistoryPage(undefined);
               } else {
-                scrollPositions.current.set(activeId, { top: el.scrollTop, start: historyStart });
+                const row = firstShown(el);
+                scrollPositions.current.set(activeId, { top: el.scrollTop, start: historyStart, index: row?.dataset.index, offset: (row?.getBoundingClientRect().top ?? 0) - el.getBoundingClientRect().top });
                 if (historyPage?.chat !== activeId || historyPage.start !== historyStart)
                   setHistoryPage({ chat: activeId, start: historyStart });
               }
@@ -5640,7 +5698,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               {selMenu && (
                 <div
                   data-sel-menu
-                  style={{ left: selMenu.x, top: selMenu.y - 8 }}
+                  ref={placeSelMenu}
                   className="fixed z-30 flex -translate-x-1/2 -translate-y-full items-center overflow-hidden rounded-lg border border-[var(--bd)] bg-[var(--modal)] text-[0.8125rem] shadow-xl"
                 >
                   <button onClick={() => replyTo(selMenu.text, true)} className="px-3 py-1.5 text-[var(--txt)] hover:bg-[var(--panel-2)]">
@@ -5652,7 +5710,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </button>
                 </div>
               )}
-            <div className="chat-flow mx-auto">
+            <div key={draftKey} className="chat-flow mx-auto">
               {historyStart > 0 && !filling && (
                 <button ref={earlierRef} type="button" className="mx-auto block rounded-lg px-3 py-2 text-sm text-[var(--txt-dim)] hover:bg-[var(--panel)] hover:text-[var(--txt)]" onClick={() => loadEarlier(Math.max(0, historyStart - historyPageSize))}>
                   Show earlier messages
@@ -5760,7 +5818,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       )}
                       {m.content ? (
                         <>
-                          <LiveAnswer key={activeId} id={active.id} text={m.content} saved={active.messages[i].content} live={activeStreaming && i === active.messages.length - 1} onGrow={keepLatest} />
+                          <LiveAnswer id={active.id} text={m.content} saved={active.messages[i].content} live={activeStreaming && i === active.messages.length - 1} onGrow={keepLatest} />
                           {!(activeStreaming && i === active.messages.length - 1) && (
                             <MediaStrip text={m.content} pictures={m.pictures} base={active.folder || undefined} onPreview={setPreview} />
                           )}

@@ -24,7 +24,7 @@ interface Props {
   onFind: () => void;
   picked?: PickedCode;
   onOpen: (ref: FileRef) => void;
-  onPick: (picked: PickedCode, focus: boolean) => void;
+  onPick: (picked: PickedCode, focus: boolean, look?: boolean) => boolean;
   onError: (message: string) => void;
 }
 
@@ -92,7 +92,7 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
     } catch (e) {
       if (!current()) return;
       const message = String(e);
-      if (change && message === GONE) {
+      if (change && message === GONE && !fileEdit(cwd, name)) {
         const end = "/" + name.replace(/^(?:\.\/|[ab]\/|\/)+/, "");
         const found = (await readList().catch(() => [])).filter(file => ("/" + file).endsWith(end));
         if (!current()) return;
@@ -121,6 +121,8 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
     else {
       setData(undefined);
       setEditing(false);
+      setEdited(false);
+      setConflict(false);
       topLine.current = target.line ?? 1;
       void load(path, true);
     }
@@ -149,6 +151,7 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
     const width = Math.max(3, String(html.length).length);
     return html.map((html, i) => ({ html, number: String(i + 1).padStart(width) }));
   }, [text, data?.file]);
+  const codeAt = ([from, to]: LineRange) => text.split("\n").slice(from, to + 1).join("\n");
   const shown = useMemo<LineRange | undefined>(() => target?.line ? [target.line - 1, (target.end ?? target.line) - 1] : undefined, [target]);
   useLayoutEffect(() => {
     if (!data || data.file !== path || hidden || editing || shownFor.current === target) return;
@@ -211,6 +214,7 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
     setEdited(false);
     setConflict(false);
     finish();
+    if (problem === GONE) setData(undefined);
     void load(data.file, false);
   };
   const pencil = useRef<HTMLButtonElement>(null);
@@ -311,11 +315,11 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
         {data && editing && <FileEditor key={data.file + stamp} name={baseName(data.file)} text={plain(fileEdit(cwd, data.file)?.text ?? data.text)} line={topLine} onChange={type} onSave={() => void save()} onDone={leave} />}
         {data && !editing && (
           <div ref={scroller} className="min-h-0 flex-1 overflow-auto bg-[var(--code-bg)]">
-            <CodeView label={`Contents of ${data.file}`} lines={lines} shown={shown} picked={picked?.view === "file" && picked.file === data.file ? picked.range : undefined}
-              onPick={([from, to], focus) => onPick({
+            <CodeView label={`Contents of ${data.file}`} lines={lines} shown={shown} picked={picked?.view === "file" && picked.file === data.file && picked.code === codeAt(picked.range) ? picked.range : undefined}
+              onPick={([from, to], focus, look) => onPick({
                 view: "file", file: data.file, range: [from, to], place: `${data.file}:${from + 1}${to > from ? `-${to + 1}` : ""}`,
-                code: text.split("\n").slice(from, to + 1).join("\n"),
-              }, focus)} />
+                code: codeAt([from, to]),
+              }, focus, look)} />
           </div>
         )}
       </div>

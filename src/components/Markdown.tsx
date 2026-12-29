@@ -4,6 +4,7 @@ import { githubTarget } from "./LinkPreview";
 import { lexBlocks, type Lexed } from "../lib/markdownBlocks";
 import { fileLink, linkedFile, namedFile, refLabel } from "../lib/fileRef";
 import { showDrawing } from "../lib/drawing";
+import { mathAsSource } from "../lib/passage";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
@@ -14,19 +15,30 @@ marked.use({
   renderer: { checkbox: ({ checked }) => `<span role="img" aria-label="${checked ? "Done" : "Open"}">${checked ? "☑" : "☐"}\uFE0E</span> ` },
 });
 
+function cellText(cell: HTMLTableCellElement) {
+  if (!cell.querySelector(".katex")) return cell.innerText;
+  const copy = cell.cloneNode(true) as HTMLElement;
+  mathAsSource(copy);
+  copy.querySelectorAll("br").forEach(br => br.replaceWith(" "));
+  return copy.textContent ?? "";
+}
+
 function tableText(table: HTMLTableElement) {
   return Array.from(table.rows, row =>
-    Array.from(row.cells, cell => cell.innerText.replace(/[\t\r\n]+/g, " ").trim()).join("\t")
+    Array.from(row.cells, cell => cellText(cell).replace(/[\t\r\n]+/g, " ").trim()).join("\t")
   ).join("\n");
 }
 
-function linkRemoteImage(img: HTMLImageElement) {
+function linkImage(img: HTMLImageElement) {
   const src = (img.getAttribute("src") ?? "").trim().replace(/^\/\//, "https://");
-  if (!/^https?:\/\//i.test(src) || /^http:\/\/asset\.localhost\//i.test(src)) return;
-  const text = img.alt.trim() || src;
+  if (/^http:\/\/asset\.localhost\//i.test(src)) return;
+  const file = linkedFile(src);
+  const href = /^https?:\/\//i.test(src) ? src : file && fileLink(src);
+  if (!href) return;
+  const text = img.alt.trim() || (file ? refLabel(file) : src);
   if (img.closest("a")) return img.replaceWith(text);
   const link = img.ownerDocument.createElement("a");
-  link.href = src;
+  link.href = href;
   link.textContent = text;
   img.replaceWith(link);
 }
@@ -35,6 +47,7 @@ function nameLink(link: HTMLAnchorElement) {
   const href = link.getAttribute("href")!;
   const file = linkedFile(href);
   if (file) return void (link.title = `Open ${refLabel(file)}`);
+  if (!/^(?:https?:\/\/|mailto:)/i.test(href)) return link.replaceWith(...link.childNodes);
   const url = /^https?:/i.test(href) ? link.href : href;
   if (githubTarget(url)) link.removeAttribute("title");
   else link.title = link.title ? `${link.title}\n${url}` : url;
@@ -73,7 +86,9 @@ function Block({ raw, links, heading, tail, onGrow }: { raw: string; links: stri
       ALLOW_DATA_ATTR: false,
       RETURN_DOM: true,
     }) as HTMLElement;
-    body.querySelectorAll("img").forEach(linkRemoteImage);
+    for (const block of body.children) if (block instanceof HTMLElement) block.dir = "auto";
+    body.querySelectorAll<HTMLElement>("pre, code").forEach(code => { code.dir = "ltr"; });
+    body.querySelectorAll("img").forEach(linkImage);
     body.querySelectorAll<HTMLAnchorElement>("a[href]").forEach(nameLink);
     body.querySelectorAll<HTMLElement>("code").forEach(code => {
       const file = !code.closest("pre, a") && namedFile(code.textContent ?? "");
@@ -154,7 +169,7 @@ function Block({ raw, links, heading, tail, onGrow }: { raw: string; links: stri
       const box = document.createElement("div");
       box.className = "code-box overflow-hidden rounded-lg bg-[var(--code-bg)]";
       const head = document.createElement("div");
-      head.className = "flex items-center justify-between px-3 pt-1.5 text-xs text-[var(--txt-faint)]";
+      head.className = "flex select-none items-center justify-between px-3 pt-1.5 text-xs text-[var(--txt-faint)]";
       const lang = document.createElement("span");
       lang.textContent = given.replace(/^plaintext$/, "");
       const btn = document.createElement("button");
@@ -169,7 +184,7 @@ function Block({ raw, links, heading, tail, onGrow }: { raw: string; links: stri
       const limit = "max-h-[15lh]";
       if (!isOpen) el.classList.add(limit);
       const more = document.createElement("button");
-      more.className = "w-full border-t border-[var(--bd)] py-1 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)]";
+      more.className = "w-full select-none border-t border-[var(--bd)] py-1 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)]";
       more.setAttribute("aria-expanded", String(isOpen));
       more.textContent = isOpen ? "Show less" : "Show more";
       more.onclick = () => {
@@ -232,7 +247,7 @@ function Markdown({ text: latest, live, onGrow }: { text: string; live?: boolean
     return () => clearTimeout(timer);
   }, [text, latest, tick]);
   return (
-    <div className="prose-alter [&_pre]:text-[length:var(--type-meta)] [&_pre]:leading-[1.55] break-words [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-[var(--code-bg)] [&_pre]:p-3 [&_code]:font-mono [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-[var(--input)] [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-px [&_:not(pre)>code]:text-[0.86em] [&_a]:text-[var(--link)] [&_a]:underline [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:list-decimal [&_ol]:pl-6 [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:text-[1.0625rem] [&_h2]:font-semibold [&_h3]:text-[1rem] [&_h3]:font-semibold [&_table]:block [&_table]:overflow-x-auto [&_th]:border [&_th]:border-[var(--bd)] [&_th]:px-2 [&_th]:py-1 [&_td]:border [&_td]:border-[var(--bd)] [&_td]:px-2 [&_td]:py-1 [&_blockquote]:border-l-2 [&_blockquote]:border-[var(--bd)] [&_blockquote]:pl-3 [&_blockquote]:text-[var(--txt-dim)] [&_details]:my-2 [&_details]:rounded-lg [&_details]:border [&_details]:border-[var(--bd)] [&_details]:bg-[var(--panel)] [&_summary]:cursor-pointer [&_summary]:select-none [&_summary]:px-3 [&_summary]:py-1.5 [&_summary]:text-[0.8125rem] [&_summary]:text-[var(--txt-dim)] [&_summary]:marker:text-[var(--txt-faint)] [&_details[open]>summary]:border-b [&_details[open]>summary]:border-[var(--bd)] [&_details[open]>summary]:text-[var(--txt)] [&_details>*:not(summary)]:px-3 [&_details>*:not(summary)]:py-1">
+    <div className="prose-alter [&_pre]:text-[length:var(--type-meta)] [&_pre]:leading-[1.55] break-words [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-[var(--code-bg)] [&_pre]:p-3 [&_code]:font-mono [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-[var(--input)] [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-px [&_:not(pre)>code]:text-[0.86em] [&_a]:text-[var(--link)] [&_a]:underline [&_ul]:list-disc [&_ul]:ps-6 [&_ol]:list-decimal [&_ol]:ps-6 [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:text-[1.0625rem] [&_h2]:font-semibold [&_h3]:text-[1rem] [&_h3]:font-semibold [&_table]:block [&_table]:overflow-x-auto [&_th]:border [&_th]:border-[var(--bd)] [&_th]:px-2 [&_th]:py-1 [&_td]:border [&_td]:border-[var(--bd)] [&_td]:px-2 [&_td]:py-1 [&_blockquote]:border-s-2 [&_blockquote]:border-[var(--bd)] [&_blockquote]:ps-3 [&_blockquote]:text-[var(--txt-dim)] [&_details]:my-2 [&_details]:rounded-lg [&_details]:border [&_details]:border-[var(--bd)] [&_details]:bg-[var(--panel)] [&_summary]:cursor-pointer [&_summary]:select-none [&_summary]:px-3 [&_summary]:py-1.5 [&_summary]:text-[0.8125rem] [&_summary]:text-[var(--txt-dim)] [&_summary]:marker:text-[var(--txt-faint)] [&_details[open]>summary]:border-b [&_details[open]>summary]:border-[var(--bd)] [&_details[open]>summary]:text-[var(--txt)] [&_details>*:not(summary)]:px-3 [&_details>*:not(summary)]:py-1">
       {blocks.map((block, index) => <MemoBlock key={index} raw={block.raw} links={links} heading={block.heading} tail={!!live && index === blocks.length - 1} onGrow={onGrow} />)}
     </div>
   );

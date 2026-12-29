@@ -30,7 +30,7 @@ interface Props {
   hidden: boolean;
   busy: boolean;
   picked?: PickedCode;
-  onPick: (picked: PickedCode, focus: boolean) => void;
+  onPick: (picked: PickedCode, focus: boolean, look?: boolean) => boolean;
   onOpen: (ref: FileRef) => void;
   onShip: (action: Ship, clean: boolean, where?: ShipPlace) => void;
   onError: (message: string) => void;
@@ -82,6 +82,9 @@ function FileChanges({ cwd, file, source, from, folded, onFold, hideSpace, split
     height.current = now;
   }, [lines, folded]);
   const line = rows.find(row => row.kind === "add")?.after ?? rows.find(row => row.after)?.after;
+  const chosen = picked?.view === "changes" && picked.file === file && picked.source === from ? picked : undefined;
+  const now = chosen && patchPlace(rows, chosen.range, file);
+  const marked = now && now.place === chosen.place && now.code === chosen.code ? chosen.range : undefined;
   const gone = !!patch && !added && removed > 0 && !rows.some(row => row.after);
   return (
     <section ref={root} data-changes={file} aria-label={`Changes in ${file}`} className="border-b border-[var(--bd-soft)]">
@@ -99,8 +102,8 @@ function FileChanges({ cwd, file, source, from, folded, onFold, hideSpace, split
         {patch === undefined ? <p className="h-40 px-3 py-2 text-sm text-[var(--txt-faint)]">Reading changes…</p>
           : error || !rows.length ? <p className="px-3 pb-3 pt-1 text-sm text-[var(--txt-dim)]">{error || (hideSpace ? "Only whitespace changes" : "No text changes")}</p>
           : <div className="overflow-x-auto overflow-y-hidden bg-[var(--code-bg)]">
-            <CodeView label={`Changes in ${file}`} lines={lines} picked={picked?.view === "changes" && picked.file === file && picked.source === from ? picked.range : undefined}
-              onPick={(range, focus) => onPick({ view: "changes", source: from, file, range, ...patchPlace(rows, range, file) }, focus)} />
+            <CodeView label={`Changes in ${file}`} lines={lines} picked={marked}
+              onPick={(range, focus, look) => onPick({ view: "changes", source: from, file, range, ...patchPlace(rows, range, file) }, focus, look)} />
           </div>}
         {cut && <p className="px-3 py-2 text-sm text-[var(--txt-dim)]">Preview limited to 5,000 lines.</p>}
       </div>}
@@ -119,7 +122,8 @@ export default function DiffView({ cwd, file, scope: edited, chat, turns = [], h
   const [most, setMost] = useState(PAGE);
   const [stamp, setStamp] = useState(0);
   const fresh = useRef(false);
-  const scope = source ? undefined : edited;
+  const [whole, setWhole] = useState(false);
+  const scope = source || whole ? undefined : edited;
   const [hideSpace, setHideSpace] = useState(() => localStorage.getItem(spaceKey) === "1");
   const [oneColumn, setOneColumn] = useState(() => localStorage.getItem(columnKey) === "1");
   const [wide, setWide] = useState(false);
@@ -165,11 +169,11 @@ export default function DiffView({ cwd, file, scope: edited, chat, turns = [], h
   const clean = !scope && !files?.length;
   const several = groups.length > 1 || repo !== undefined;
   const where = several ? { repo, repos: groups.filter(group => group.count).map(group => group.name) } : undefined;
-  const counted = !files?.length ? "" : files.length === 1 ? "1 changed file" : `${files.length} changed files`;
+  const counted = !files?.length ? "" : scope ? `${files.length} ${files.length === 1 ? "file" : "files"} from this chat` : files.length === 1 ? "1 changed file" : `${files.length} changed files`;
   const allFolded = !!files?.length && files.every(f => folded.has(f));
   return (
     <div className={hidden ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
-      <div className="flex items-center gap-1 px-2 pt-2">
+      <div className="flex flex-wrap items-center gap-1 px-2 pt-2">
         <SourceField chat={chat} turns={turns} value={source} base={base} onChange={next => {
           started.current = false;
           setRepo(undefined);
@@ -177,9 +181,10 @@ export default function DiffView({ cwd, file, scope: edited, chat, turns = [], h
           setMost(PAGE);
           setError("");
           setFiles(undefined);
+          setWhole(true);
           setSource(next);
         }} />
-        <p className="min-w-0 flex-1 truncate pl-1 text-xs text-[var(--txt-faint)]">{!error && counted}</p>
+        <p className="min-w-0 flex-1 basis-16 truncate pl-1 text-xs text-[var(--txt-faint)]">{!error && counted}</p>
         {!!files?.length && <ActionMenu label="View changes as" title="Fold files, hide whitespace changes or change the columns" className={menu}
           options={[{ value: "fold", label: allFolded ? "Unfold all files" : "Fold all files" }, { value: "space", label: hideSpace ? "Show whitespace changes" : "Hide whitespace changes" },
             ...(wide ? [{ value: "columns", label: oneColumn ? "Show side by side" : "Show in one column" }] : [])]}
