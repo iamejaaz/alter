@@ -259,14 +259,21 @@ class PairScreen(app: Main) : Screen(app) {
             kept = true
             go(Step.Done(Store.macName))
             Push.register(app)
-            Link.scope.launch(Dispatchers.IO) {
-                withTimeoutOrNull(50_000) {
-                    while (Store.pushUrl.isEmpty()) delay(300)
-                    val url = Store.pushUrl
-                    wire.send(JSONObject().put("push", url).toString())
-                    if (wire.next().optBoolean("ok")) Store.pushSent = url
+            Link.pairing = Link.scope.launch(Dispatchers.IO) {
+                try {
+                    withTimeoutOrNull(50_000) {
+                        while (Store.pushUrl.isEmpty()) delay(300)
+                        val url = Store.pushUrl
+                        wire.send(JSONObject().put("push", url).toString())
+                        if (wire.next().optBoolean("ok")) Store.pushSent = url
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    Store.changed()
+                } finally {
+                    wire.close()
                 }
-                wire.close()
             }
         } finally {
             if (!kept) Link.scope.launch(Dispatchers.IO) { wire.close() }

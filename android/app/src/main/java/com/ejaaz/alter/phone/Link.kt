@@ -49,6 +49,7 @@ object Link {
     var oldText = ""
         private set
     var leaving = false
+    var pairing: Job? = null
     private var wanted = false
     private var held = 0
     private var job: Job? = null
@@ -121,6 +122,9 @@ object Link {
     }
 
     private suspend fun loop(app: Context) {
+        withTimeoutOrNull(6000) { pairing?.join() }
+        pairing?.cancel()
+        pairing = null
         var pause = 1000L
         while (scope.isActive) {
             if (network == null) {
