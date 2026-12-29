@@ -97,7 +97,7 @@ $("describe-page").addEventListener("click", async () => {
     out.textContent = r.data.content;
   } else {
     out.style.color = "var(--danger)";
-    out.textContent = window.ALTER.humanizeErr(r && r.error);
+    out.textContent = window.ALTER.humanizeErr(r && r.error) + (r?.setup ? " Open Settings above." : "");
   }
 });
 
