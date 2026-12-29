@@ -4397,7 +4397,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const [fb, vb] = versionKey(b);
         return fa - fb || va - vb;
       })
-      .filter((id, i, all) => all.findIndex((o) => modelLabel(o) === modelLabel(id)) === i)
+      .filter((id, _, all) => {
+        const same = all.filter(o => modelLabel(o) === modelLabel(id));
+        return id === (same.find(o => o === settings.model) ?? same[0]);
+      })
       .map((id) => ({ id, label: modelLabel(id) })),
     ...(FAMILIES.includes(settings.model) ? [{ id: settings.model, label: `${settings.model[0].toUpperCase()}${settings.model.slice(1)}` }] : []),
   ];
