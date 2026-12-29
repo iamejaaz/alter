@@ -667,7 +667,7 @@ function renderBox() {
   const now = choice();
   const c = S.home?.connections.find((one) => one.id === now?.connection);
   const model = c?.models.find((one) => one.id === now.model);
-  const name = model?.label || now?.model || c?.label || "";
+  const name = (model?.label !== "Default" && (model?.label || now?.model)) || c?.label || "";
   const pick = $("model");
   if (pick.textContent !== name) pick.textContent = name;
   pick.disabled = !name;
