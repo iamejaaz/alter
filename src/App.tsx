@@ -2494,6 +2494,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     dismissFileReminder(convId);
     const runId = opts?.reattach?.runId ?? newId();
     const restore = opts?.reattach && destination?.activeRun;
+    const byRoutine = restore ? !!restore.routine : !!opts?.routineId || (!!(opts?.resumed || woken) && !!destination?.routineId);
     const autoFixPr = opts?.autoFixPr ?? (opts?.resumed || opts?.text === RESUME_TEXT ? destination?.messages.filter(m => m.role === "user" && !m.hidden).pop()?.autoFixPr : undefined);
     const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, autoFixPr, goal: opts?.goal || opts?.resumed?.goal || undefined, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, page: opts?.page, hidden: opts?.hidden, woke: !!woken || undefined, peerPrompt: !!opts?.onPeerReply || undefined };
     const putBack = cut !== null && editAt?.putBack ? editAt.undo?.from : undefined;
@@ -2515,6 +2516,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       activeRun: restore || {
         id: runId, start: priorMessages.length, mode: settings.mode ?? "auto",
         retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, effort: settings.effort, speed, folder: context.folder, goal: !!goalAsk || undefined,
+        routine: byRoutine || undefined,
       },
       taskSnapshot: restore ? c.taskSnapshot : open.length ? { runId, tasks: open } : undefined,
       plan: opts?.hidden ? c.plan : undefined,
@@ -4250,7 +4252,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!due.length) return;
     setConversations((prev) => keepRecentRuns(prev, (id) => chatInUseRef.current(id)));
     for (const r of routines) {
-      const working = conversations.some((c) => c.routineId === r.id && abortsRef.current[c.id]);
+      const working = conversations.some((c) => c.routineId === r.id && c.activeRun?.routine && abortsRef.current[c.id]);
       if (due.includes(r.id) && r.enabled && !working && !routineProblem(settings.connections ?? [], r.connectionId || settings.activeConnectionId)) void runRoutine(r, true);
     }
   };
