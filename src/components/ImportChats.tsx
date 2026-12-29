@@ -68,39 +68,41 @@ export default function ImportChats({ settings, chats, onImport, onClose }: {
     <dialog ref={dialog} aria-labelledby="import-title" onKeyDown={(e) => e.stopPropagation()} onClose={onClose}
       className="m-auto max-h-[88vh] w-[36rem] max-w-[92vw] overflow-hidden rounded-2xl border border-[var(--bd)] bg-[var(--modal)] p-0 text-sm text-[var(--txt)] shadow-2xl backdrop:bg-black/50">
       <div className="flex max-h-[88vh] flex-col p-5">
-        <div className="flex items-center justify-between">
+        <div className="flex shrink-0 items-center justify-between">
           <h2 id="import-title" className="text-base font-semibold">Import chats</h2>
           <PanelClose label="Close import" onClose={() => dialog.current?.close()} />
         </div>
-        <p className="mt-1 text-[0.8125rem] text-[var(--txt-dim)]">
-          Continue a Claude Code or Codex conversation from this computer. Alter works on a copy, so the original does not change. The last 200 messages are shown.
-        </p>
-        <input ref={search} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by title or folder" aria-label="Search conversations"
-          className="mt-3 w-full rounded-lg border border-[var(--bd)] bg-[var(--input)] px-3 py-1.5 text-sm focus:outline-none focus:border-[var(--txt-faint)]" />
-        <div className="mt-3 min-h-40 flex-1 overflow-y-auto" aria-busy={!sessions}>
-          {!sessions ? <p role="status" className="px-2 py-3 text-[var(--txt-dim)]">Looking for conversations…</p>
-            : !shown.length ? <p role="status" className="px-2 py-3 text-[var(--txt-dim)]">{sessions.length ? "No conversation matches." : "No Claude Code or Codex conversations found on this computer."}</p>
-            : shown.map((s) => {
-              const key = sessionKey(s);
-              const here = known.has(key);
-              return (
-                <label key={key} title={s.folder} className={`flex items-center gap-3 rounded-lg px-2 py-1.5 ${here ? "opacity-60" : "cursor-pointer hover:bg-[var(--panel)]"}`}>
-                  <input type="checkbox" className="shrink-0 accent-[var(--txt-dim)]" checked={!here && picked.has(key)} disabled={here || busy} onChange={() => toggle(key)} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{s.title}</span>
-                    <span className="block truncate text-xs text-[var(--txt-dim)]">
-                      {names[s.agent]} · {baseName(s.folder) || s.folder}{!s.folderExists && " · folder is gone, continues from the text only"}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <p className="mt-1 text-[0.8125rem] text-[var(--txt-dim)]">
+            Continue a Claude Code or Codex conversation from this computer. Alter works on a copy, so the original does not change. The last 200 messages are shown.
+          </p>
+          <input ref={search} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by title or folder" aria-label="Search conversations"
+            className="mt-3 w-full rounded-lg border border-[var(--bd)] bg-[var(--input)] px-3 py-1.5 text-sm focus:outline-none focus:border-[var(--txt-faint)]" />
+          <div className="mt-3 min-h-40 flex-1 overflow-y-auto" aria-busy={!sessions}>
+            {!sessions ? <p role="status" className="px-2 py-3 text-[var(--txt-dim)]">Looking for conversations…</p>
+              : !shown.length ? <p role="status" className="px-2 py-3 text-[var(--txt-dim)]">{sessions.length ? "No conversation matches." : "No Claude Code or Codex conversations found on this computer."}</p>
+              : shown.map((s) => {
+                const key = sessionKey(s);
+                const here = known.has(key);
+                return (
+                  <label key={key} title={s.folder} className={`flex items-center gap-3 rounded-lg px-2 py-1.5 ${here ? "opacity-60" : "cursor-pointer hover:bg-[var(--panel)]"}`}>
+                    <input type="checkbox" className="shrink-0 accent-[var(--txt-dim)]" checked={!here && picked.has(key)} disabled={here || busy} onChange={() => toggle(key)} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{s.title}</span>
+                      <span className="block truncate text-xs text-[var(--txt-dim)]">
+                        {names[s.agent]} · {baseName(s.folder) || s.folder}{!s.folderExists && " · folder is gone, continues from the text only"}
+                      </span>
                     </span>
-                  </span>
-                  <span className="shrink-0 text-xs text-[var(--txt-dim)]">{here ? "In Alter" : day(s.at)}</span>
-                </label>
-              );
-            })}
+                    <span className="shrink-0 text-xs text-[var(--txt-dim)]">{here ? "In Alter" : day(s.at)}</span>
+                  </label>
+                );
+              })}
+          </div>
+          {missing.length > 0 && <p className="mt-3 text-[0.8125rem] text-[var(--txt-dim)]">You have no {missing.map((a) => names[a]).join(" or ")} connection. Those chats continue on your default connection, from the text only.</p>}
+          {compressed && <p className="mt-3 text-[0.8125rem] text-[var(--txt-dim)]">Older Codex conversations that Codex has compressed are not listed.</p>}
         </div>
-        {missing.length > 0 && <p className="mt-3 text-[0.8125rem] text-[var(--txt-dim)]">You have no {missing.map((a) => names[a]).join(" or ")} connection. Those chats continue on your default connection, from the text only.</p>}
-        {compressed && <p className="mt-3 text-[0.8125rem] text-[var(--txt-dim)]">Older Codex conversations that Codex has compressed are not listed.</p>}
-        {error && <p role="alert" className="mt-3 break-words text-[0.8125rem] text-[var(--danger)]">{error}</p>}
-        <div className="mt-4 flex justify-end gap-2">
+        {error && <p role="alert" className="mt-3 max-h-24 shrink-0 overflow-y-auto break-words text-[0.8125rem] text-[var(--danger)]">{error}</p>}
+        <div className="mt-4 flex shrink-0 justify-end gap-2">
           <button onClick={() => dialog.current?.close()} className="rounded-lg px-3 py-2 hover:bg-[var(--panel)]">Cancel</button>
           <button onClick={() => void run()} disabled={!picked.size || busy} className="rounded-lg bg-indigo-600 px-3 py-2 font-medium text-white hover:bg-indigo-500 disabled:opacity-50">
             {busy ? "Importing…" : picked.size > 1 ? `Import ${picked.size} chats` : "Import chat"}
