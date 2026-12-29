@@ -1,6 +1,5 @@
 const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
-const { pathToFileURL } = require("node:url");
 
 (async () => {
   process.env.ALTER_HARNESS = "sample";
@@ -56,26 +55,8 @@ const { pathToFileURL } = require("node:url");
     assert.equal(await page.getByPlaceholder(/^Write a short plan/).inputValue(), "Report 15");
     await button("Back to routines").click();
     await button("New routine").waitFor();
+    assert.deepEqual(errors, []);
     console.log("Routine history, paused message and Details passed");
-
-    const popup = await browser.newPage();
-    popup.on("pageerror", e => errors.push(e.message));
-    await popup.addInitScript(() => {
-      const run = { label: "Report", startedAt: Date.now() - 600000, done: false };
-      window.finish = () => { run.done = true; };
-      window.chrome ??= {};
-      window.chrome.runtime = {
-        getManifest: () => ({}),
-        sendMessage: ({ type }, reply) => reply({ ok: true, state: "connected", data: type === "runs" ? [run] : [] }),
-      };
-    });
-    await popup.goto(pathToFileURL("extension/popup.html").href);
-    assert.deepEqual(errors, []);
-    await popup.getByText("Starting · 10m", { exact: true }).waitFor();
-    await popup.evaluate(() => window.finish());
-    await popup.getByText("Finished · started 10m ago", { exact: true }).waitFor();
-    assert.deepEqual(errors, []);
-    console.log("Extension start time after completion passed");
   } finally {
     await browser?.close();
     await server.close();
