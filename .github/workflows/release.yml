@@ -4,6 +4,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Build the Mac versions on GitHub too
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,7 +24,26 @@ jobs:
       contents: read
     outputs:
       verified: ${{ steps.lookup.outputs.verified }}
+      mac: ${{ steps.machines.outputs.mac }}
+      machines: ${{ steps.machines.outputs.machines }}
     steps:
+      - name: Choose the machines
+        id: machines
+        env:
+          MAC: ${{ inputs.mac || vars.MAC_BUILD == 'github' || vars.MAC_SIGNING_MODE == 'developer-id' }}
+        run: |
+          machines='[
+            {"os": "ubuntu-22.04", "bundles": "appimage,deb"},
+            {"os": "windows-latest", "bundles": "msi,nsis"}
+          ]'
+          if [[ "$MAC" == true ]]; then
+            machines=$(jq '[
+              {os: "macos-15-intel", artifact: "macos-aarch64", target: "aarch64-apple-darwin", bundles: "app"},
+              {os: "macos-15-intel", artifact: "macos-x64", bundles: "app"}
+            ] + .' <<< "$machines")
+          fi
+          echo "mac=$MAC" >> "$GITHUB_OUTPUT"
+          echo "machines=$(jq -c . <<< "$machines")" >> "$GITHUB_OUTPUT"
       - name: Require a release commit from master
         if: github.event_name == 'push'
         env:
@@ -64,18 +88,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-15-intel
-            artifact: macos-aarch64
-            target: aarch64-apple-darwin
-            bundles: app
-          - os: macos-15-intel
-            artifact: macos-x64
-            bundles: app
-          - os: ubuntu-22.04
-            bundles: appimage,deb
-          - os: windows-latest
-            bundles: msi,nsis
+        include: ${{ fromJSON(needs.verification.outputs.machines) }}
     runs-on: ${{ matrix.os }}
     env:
       MAC_ARCH: ${{ matrix.target == 'aarch64-apple-darwin' && 'aarch64' || 'x64' }}
@@ -198,8 +211,8 @@ jobs:
           if-no-files-found: error
 
   verify-mac:
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
-    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.verification.outputs.mac == 'true' }}
+    needs: [verification, build]
     runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
