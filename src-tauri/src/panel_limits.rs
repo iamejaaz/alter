@@ -121,7 +121,7 @@ impl Claude {
 }
 
 fn files(folders: &[PathBuf]) -> Value {
-    let mut files = json!({ ":minimal": "read", ":slash_tmp": "deny", ":tmpdir": "deny", ":workspace_roots": { ".": "read" } });
+    let mut files = json!({ ":root": "deny", ":minimal": "read", ":slash_tmp": "deny", ":tmpdir": "deny", ":workspace_roots": { ".": "read" } });
     for dir in folders {
         files[dir.display().to_string()] = "read".into();
     }
@@ -177,7 +177,7 @@ fn holds(bin: &Path, data: &Path) -> std::io::Result<bool> {
     let (panel, other) = (data.join("panel").join(&name), data.join(&name));
     let word = uuid::Uuid::new_v4().to_string();
     let written = [&panel, &other].iter().all(|dir| std::fs::create_dir_all(dir).is_ok() && std::fs::write(dir.join("marker"), &word).is_ok());
-    let profile = format!("permissions.{PROFILE}={{filesystem={{\":minimal\"=\"read\",\":slash_tmp\"=\"deny\",\":tmpdir\"=\"deny\",\":workspace_roots\"={{\".\"=\"read\"}}}},network={{enabled=false}}}}");
+    let profile = format!("permissions.{PROFILE}={{filesystem={{\":root\"=\"deny\",\":minimal\"=\"read\",\":slash_tmp\"=\"deny\",\":tmpdir\"=\"deny\",\":workspace_roots\"={{\".\"=\"read\"}}}},network={{enabled=false}}}}");
     let read = |file: &Path| {
         let mut cmd = crate::agent_cmd(bin);
         cmd.args(["sandbox", "-c", &profile, "-P", PROFILE, "-C"]).arg(&panel).args(["--", "/bin/cat"]).arg(file).current_dir(&panel);
@@ -255,7 +255,7 @@ mod tests {
         assert!(thread.get("sandbox").is_none());
         let config = &thread["config"];
         assert_eq!((&config["default_permissions"], &config["shell_environment_policy.inherit"], &config["web_search"]), (&json!("alter_panel"), &json!("core"), &json!("disabled")));
-        assert_eq!(config["permissions.alter_panel"]["filesystem"], json!({ ":minimal": "read", ":slash_tmp": "deny", ":tmpdir": "deny", ":workspace_roots": { ".": "read" } }));
+        assert_eq!(config["permissions.alter_panel"]["filesystem"], json!({ ":root": "deny", ":minimal": "read", ":slash_tmp": "deny", ":tmpdir": "deny", ":workspace_roots": { ".": "read" } }));
         assert_eq!(config["permissions.alter_panel"]["network"]["enabled"], false);
         assert_eq!((&config["mcp_servers.mine.enabled"], &config["mcp_servers.\"my.server \\\"x\\\"\".enabled"]), (&json!(false), &json!(false)));
         assert!(config.get("mcp_servers.tabs.enabled").is_none() && config["skills.config"].is_array());
