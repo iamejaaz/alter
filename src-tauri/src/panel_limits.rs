@@ -15,6 +15,11 @@ fn full(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.into())
 }
 
+fn plain(path: &Path) -> String {
+    let text = path.display().to_string();
+    text.strip_prefix(r"\\?\").filter(|rest| rest.as_bytes().get(1) == Some(&b':')).map(str::to_string).unwrap_or(text)
+}
+
 fn plugin_skills(home: &Path) -> Vec<PathBuf> {
     let file = home.join(".claude/plugins/installed_plugins.json");
     let list: Value = std::fs::read_to_string(file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
@@ -97,7 +102,7 @@ impl Claude {
             args.extend(["--tools".into(), if perm == "plan" { format!("{TOOLS},ExitPlanMode") } else { TOOLS.into() }]);
         }
         for dir in &self.folders {
-            args.extend(["--add-dir".into(), dir.display().to_string()]);
+            args.extend(["--add-dir".into(), plain(dir)]);
         }
         args
     }
@@ -239,6 +244,7 @@ mod tests {
         assert_eq!(args[..4], ["--setting-sources", "user", "--tools", TOOLS]);
         assert_eq!(args[4..], ["--add-dir", "/skills/one", "--add-dir", "/skills/two words"]);
         assert!(!args.contains(&"--allowedTools".to_string()));
+        assert_eq!([r"\\?\C:\skills\one", r"\\?\UNC\host\one", "/skills/one"].map(|dir| plain(Path::new(dir))), [r"C:\skills\one", r"\\?\UNC\host\one", "/skills/one"]);
     }
 
     #[test]
