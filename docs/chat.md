@@ -563,7 +563,7 @@ DeepSeek, OpenRouter and other HTTP connections get the same kind of reach as Cl
 
 ## Moving between chats
 
-Switching chats closes the previous code preview. A deleted handoff keeps its summary without an active link. Find in chat expands matching code and keeps the selected line below the search bar. Copy chat as Markdown includes quoted replies. Select **No project** to opt out of automatic grouping without changing the working folder. Choose **By folder** to restore it. Skill names can include letters and combining marks from any language.
+Switching chats closes the previous code preview. A deleted handoff keeps its summary without an active link. Find in chat expands matching code and keeps the selected line below the search bar. Copy chat as Markdown and Export include quoted replies, the names of attached files and the results of handoffs. Select **No project** to opt out of automatic grouping without changing the working folder. Choose **By folder** to restore it. Skill names can include letters and combining marks from any language.
 
 ### Message a running Codex worker
 
