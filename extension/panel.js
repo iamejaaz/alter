@@ -165,9 +165,9 @@ function lost(r) {
   render();
 }
 
-function whyNot(r, page) {
+function whyNot(r, page, plugin) {
   if (r.why === "moved" || r.why === "closed") {
-    return void lookAtPage().then(() => flash(MOVED));
+    return void lookAtPage().then(() => flash(!plugin ? MOVED : r.why === "closed" ? "The page was closed." : "The page changed. Click the button on the page again."));
   }
   if (r.why === "unreadable") {
     S.unreadable = page?.url;
@@ -213,7 +213,7 @@ async function send({ text, fromBox, page, withPage, plugin, label }) {
     if (mine && isNew && !S.retry) S.chat = null;
     if (fromBox) box.value = joined(text, box.value);
     if (r.why === "empty") S.empty = { text, fromBox };
-    else whyNot(r, page);
+    else whyNot(r, page, plugin);
   }
   void save(true);
   tell();
