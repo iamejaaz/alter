@@ -109,7 +109,10 @@ async function viewChanged(port, before, now) {
   if (now?.chat) (chats[now.chat] ||= {}).window = now.windowId;
   const moved = before?.chat !== now?.chat;
   if (before?.chat && moved && before.running === false) chatEnded(before.chat);
-  if (now?.chat && now.running === false && (moved || before.running !== false)) turnOver(now.chat);
+  if (now?.chat && now.running === false && (moved || before.running !== false)) {
+    worked.delete(now.chat);
+    turnOver(now.chat);
+  }
   if (now && moved) tellSites(now.chat, port);
   showBadge();
   if (now) await hand(now.windowId);
