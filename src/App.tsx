@@ -437,6 +437,8 @@ import {
   profileName,
   profileOf,
   type SentPage,
+  keepOpenChat,
+  openChatKey,
 } from "./lib/store";
 
 import { useBranchPr, usePrMonitor } from "./components/PrChips";
@@ -606,14 +608,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (fileChatId) updateConversation(fileChatId, (c) => ({ ...c, projectId: p.id }));
     openProjectSettings(p.id);
   };
-  const [activeId, setActiveId] = useState<string | null>(conversations.find(c => !c.archived)?.id ?? null);
+  const [activeId, setActiveId] = useState<string | null>(() => {
+    const key = openChatKey(conversations);
+    return key.startsWith("new:") ? null : key;
+  });
   const sideDrafts = useRef(new Map<string, string>());
   // Selecting or starting a chat must also leave whatever page (routines/settings/
   // skills) is open — otherwise the chat changes underneath a hidden main view.
-  const [draftProjectId, setDraftProjectId] = useState<string | null>(null);
+  const [draftProjectId, setDraftProjectId] = useState<string | null>(() =>
+    activeId ? null : projects.find((p) => openChatKey([]) === `new:${p.id}`)?.id ?? null);
   const draftKey = activeId ?? `new:${draftProjectId ?? activeProjectId ?? ""}`;
   const draftKeyRef = useRef(draftKey);
   draftKeyRef.current = draftKey;
+  useEffect(() => keepOpenChat(draftKey), [draftKey]);
   const openChat = (id: string | null) => {
     setRunsRoutineId(null);
     setDraftProjectId(null);

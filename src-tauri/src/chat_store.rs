@@ -11,10 +11,13 @@ struct Head {
     #[serde(rename = "messages")]
     _messages: Vec<serde::de::IgnoredAny>,
     archived: Option<bool>,
+    #[serde(rename = "routineId")]
+    routine: Option<String>,
 }
 
 struct Saved {
     archived: bool,
+    routine: bool,
     size: usize,
     json: String,
 }
@@ -44,10 +47,10 @@ fn read_chat(dir: &Path, id: &str) -> Result<Saved, String> {
         Err(e) if e.kind() == ErrorKind::NotFound => "null".into(),
         Err(e) => return Err(format!("Cannot read {id}.tail.json: {e}")),
     };
-    Ok(Saved { archived: head.archived == Some(true), size, json: format!("[{size},{data},{tail}]") })
+    Ok(Saved { archived: head.archived == Some(true), routine: head.routine.is_some(), size, json: format!("[{size},{data},{tail}]") })
 }
 
-fn index(dir: &Path) -> Result<Option<String>, String> {
+fn index(dir: &Path, open: Option<&str>) -> Result<Option<String>, String> {
     let order = match std::fs::read_to_string(storage_file(dir.join("_order.json"))?) {
         Ok(data) => data,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -57,7 +60,9 @@ fn index(dir: &Path) -> Result<Option<String>, String> {
     if ids.iter().any(|id| id.eq_ignore_ascii_case("_order") || !storage_id(id)) {
         return Err("bad chat id".into());
     }
-    let first = ids.iter().filter_map(|id| read_chat(dir, id).ok()).find(|chat| !chat.archived).map(|chat| chat.json);
+    let read = |id: &String| read_chat(dir, id).ok().filter(|chat| !chat.archived);
+    let first = ids.iter().find(|id| open == Some(id.as_str())).and_then(read)
+        .or_else(|| ids.iter().filter_map(read).find(|chat| !chat.routine)).map(|chat| chat.json);
     let order = serde_json::to_string(&ids).map_err(|e| e.to_string())?;
     Ok(Some(format!(r#"{{"order":{order},"first":{}}}"#, first.as_deref().unwrap_or("null"))))
 }
@@ -86,9 +91,9 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
 }
 
 #[tauri::command]
-pub async fn chat_index(app: tauri::AppHandle) -> Result<Response, String> {
+pub async fn chat_index(app: tauri::AppHandle, open: Option<String>) -> Result<Response, String> {
     let dir = chats_dir(&app)?;
-    let json = blocking(move || index(&dir)).await?;
+    let json = blocking(move || index(&dir, open.as_deref())).await?;
     Ok(Response::new(json.unwrap_or_else(|| "null".into())))
 }
 
@@ -176,7 +181,7 @@ mod tests {
     use std::fs;
 
     fn load(dir: &Path) -> Result<Option<Value>, String> {
-        let Some(index) = index(dir)? else { return Ok(None) };
+        let Some(index) = index(dir, None)? else { return Ok(None) };
         let index: Value = serde_json::from_str(&index).unwrap();
         let ids: Vec<String> = serde_json::from_value(index["order"].clone()).unwrap();
         Ok(Some(serde_json::from_str(&batch(dir, &ids)).unwrap()))
@@ -187,7 +192,7 @@ mod tests {
         let base = tempfile::tempdir().unwrap();
         let dir = base.path().join("chats");
         fs::create_dir(&dir).unwrap();
-        assert_eq!(index(&dir).unwrap(), None);
+        assert_eq!(index(&dir, None).unwrap(), None);
         assert_eq!(legacy(&dir).unwrap(), None);
         let old = r#"[{"id":"old","messages":[]}]"#;
         fs::write(base.path().join("conversations.json"), old).unwrap();
@@ -196,7 +201,7 @@ mod tests {
         save().unwrap();
         fs::write(dir.join("unlisted.json"), "preserved").unwrap();
         fs::write(dir.join("_order.json"), "[").unwrap();
-        assert!(index(&dir).is_err());
+        assert!(index(&dir, None).is_err());
         save().unwrap();
         for broken in ["{", r#"{"id":"new","messages":{}}"#, r#"{"id":"other","messages":[]}"#] {
             fs::write(dir.join("new.json"), broken).unwrap();
@@ -219,15 +224,18 @@ mod tests {
     fn the_first_open_chat_comes_with_the_index() {
         let dir = tempfile::tempdir().unwrap();
         let chat = |id: &str, archived: bool| (id.to_string(), json!({ "id": id, "messages": [], "archived": archived }).to_string());
-        let ids = ["broken", "old", "open", "last"].map(String::from).to_vec();
-        write_chats(dir.path(), ids.clone(), vec![chat("old", true), chat("open", false), chat("last", false)], vec![], vec![]).unwrap();
+        let run = ("run".to_string(), json!({ "id": "run", "messages": [], "routineId": "mail" }).to_string());
+        let ids = ["broken", "old", "run", "open", "last"].map(String::from).to_vec();
+        write_chats(dir.path(), ids.clone(), vec![chat("old", true), run, chat("open", false), chat("last", false)], vec![], vec![]).unwrap();
         fs::write(dir.path().join("broken.json"), "").unwrap();
-        let index: Value = serde_json::from_str(&index(dir.path()).unwrap().unwrap()).unwrap();
-        assert_eq!(index["order"], json!(ids));
-        assert_eq!(index["first"][1]["id"], "open");
+        for (open, first) in [(None, "open"), (Some("last"), "last"), (Some("run"), "run"), (Some("old"), "open"), (Some("broken"), "open"), (Some("gone"), "open")] {
+            let index: Value = serde_json::from_str(&index(dir.path(), open).unwrap().unwrap()).unwrap();
+            assert_eq!(index["order"], json!(ids));
+            assert_eq!(index["first"][1]["id"], first);
+        }
         let read = load(dir.path()).unwrap().unwrap();
-        assert_eq!(read["read"], 4);
-        assert_eq!(read["chats"].as_array().unwrap().len(), 3);
+        assert_eq!(read["read"], 5);
+        assert_eq!(read["chats"].as_array().unwrap().len(), 4);
         assert_eq!(read["failed"][0][0], "broken");
     }
 

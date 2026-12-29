@@ -510,8 +510,21 @@ function openSaved([size, { rev, ...chat }, tail]: SavedChat, bases?: Map<string
   return chat;
 }
 
+const OPEN_KEY = "alter.openChat";
+
+export const keepOpenChat = (key: string) => {
+  try { localStorage.setItem(OPEN_KEY, key); } catch {}
+};
+
+export function openChatKey(chats: Conversation[]): string {
+  const key = localStorage.getItem(OPEN_KEY);
+  if (key?.startsWith("new:")) return key;
+  const chat = chats.find((c) => c.id === key && !c.archived) ?? chats.find((c) => !c.archived && !c.routineId);
+  return chat?.id ?? `new:${localStorage.getItem("alter.activeProject") ?? ""}`;
+}
+
 export async function bootChats(showFirst: (chat?: Conversation) => void) {
-  const index = await invoke<{ order: string[]; first: SavedChat | null } | null>("chat_index");
+  const index = await invoke<{ order: string[]; first: SavedChat | null } | null>("chat_index", { open: localStorage.getItem(OPEN_KEY) });
   if (!index) {
     const raw = await invoke<string | null>("load_conversations");
     const data = JSON.parse(raw ?? localStorage.getItem("alter.conversations") ?? "[]");
@@ -519,7 +532,8 @@ export async function bootChats(showFirst: (chat?: Conversation) => void) {
     fileChats = data;
     return;
   }
-  showFirst(index.first ? openSaved(index.first) : undefined);
+  const first = index.first ? openSaved(index.first) : undefined;
+  showFirst(first && openChatKey([first]) === first.id ? first : undefined);
   const order = [...new Set(index.order)];
   const chats: Conversation[] = [];
   const bases = new Map<string, ChatBase>();

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { groupMessages } from "../App";
-import { IS_MAC, storage, type Conversation } from "../lib/store";
+import { IS_MAC, openChatKey, storage, type Conversation } from "../lib/store";
 import FoldedText from "./FoldedText";
 import { IconArrowUp } from "./Icons";
 import Markdown from "./Markdown";
@@ -27,7 +27,7 @@ function lastItems(chat: Conversation) {
 }
 
 export default function BootScreen({ chat }: { chat?: Conversation }) {
-  const draftKey = chat?.id ?? `new:${localStorage.getItem("alter.activeProject") ?? ""}`;
+  const draftKey = chat?.id ?? openChatKey([]);
   const [text, setText] = useState(() => loadDrafts()[draftKey] ?? "");
   const [activity] = useState(() => storage.loadSettings().activity);
   const [waiting, setWaiting] = useState(false);
