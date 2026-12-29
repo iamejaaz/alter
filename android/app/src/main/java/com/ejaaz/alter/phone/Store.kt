@@ -108,6 +108,7 @@ fun JSONArray?.words(): List<String> = if (this == null) emptyList() else (0 unt
 
 @SuppressLint("StaticFieldLeak")
 object Store {
+    private const val JUST_READ = -1L
     private lateinit var context: Context
     private lateinit var prefs: SharedPreferences
     private lateinit var saved: File
@@ -125,6 +126,7 @@ object Store {
         private set
     val drafts = HashMap<String, String>()
     val outs = ArrayList<Out>()
+    private val read = HashMap<String, Long>()
     var message = ""
     var openWaiting = false
 
@@ -192,6 +194,7 @@ object Store {
         if (old != null && rows == null) {
             rows = old.optJSONArray("chats").objects().map(ChatRow::of)
             old.optJSONObject("drafts")?.let { d -> d.keys().forEach { drafts[it] = d.optString(it) } }
+            old.optJSONObject("read")?.let { r -> r.keys().forEach { read[it] = r.optLong(it) } }
             old.optJSONArray("outs").objects().forEach { outs += Out(it.optString("id"), it.optString("chat"), it.optString("text"), it.optString("mode"), Going.UNSURE) }
         }
         changed()
@@ -202,7 +205,7 @@ object Store {
         saving?.cancel()
         saving = Link.scope.launch {
             if (!now) delay(1500)
-            val all = JSONObject().put("chats", JSONArray((rows ?: return@launch).map { it.json() })).put("drafts", JSONObject(drafts.filterValues { it.isNotBlank() }))
+            val all = JSONObject().put("chats", JSONArray((rows ?: return@launch).map { it.json() })).put("drafts", JSONObject(drafts.filterValues { it.isNotBlank() })).put("read", JSONObject(read.filterValues { it > 0 }))
                 .put("outs", JSONArray(outs.map { JSONObject().put("id", it.id).put("chat", it.chat).put("text", it.text).put("mode", it.mode) }))
             withContext(Dispatchers.IO) {
                 if (!paired) return@withContext
@@ -221,6 +224,7 @@ object Store {
         listRev = ""
         talk = null
         drafts.clear()
+        read.clear()
         outs.clear()
         changed()
     }
@@ -260,7 +264,10 @@ object Store {
         seenNow()
         if (reply.optBoolean("same")) return
         listRev = reply.optString("rev")
-        rows = reply.optJSONArray("chats").objects().map(ChatRow::of)
+        val now = reply.optJSONArray("chats").objects().map(ChatRow::of)
+        read.keys.retainAll(now.map { it.chat }.toSet())
+        now.forEach { if (read[it.chat] == JUST_READ) read[it.chat] = it.at }
+        rows = now.map { if (it.unread && it.at <= (read[it.chat] ?: 0)) it.copy(unread = false) else it }
         if (rows!!.none { it.state == "waiting" }) Push.clear(context)
         if (openWaiting) {
             openWaiting = false
@@ -284,7 +291,7 @@ object Store {
     }
 
     fun closeChat() {
-        if (talk == null) return
+        if (talk?.loaded == true && Link.state == Link.State.UP) read[talk!!.chat] = JUST_READ
         talk = null
         if (Link.state == Link.State.UP) Link.scope.launch { Link.ask("unfollow") }
         poll()
