@@ -48,7 +48,8 @@ const untilSeen = async () => {
   while (!seen()) await pause(200);
 };
 
-const running = () => (S.sending && !S.sending.asked ? S.view?.running ?? false : S.started || S.view?.running) ?? null;
+const sendingHere = () => (S.sending?.chat === S.chat ? S.sending : null);
+const running = () => (sendingHere() && !S.sending.asked ? S.view?.running ?? false : S.started || S.view?.running) ?? null;
 const asks = () => (S.view?.asks || []).filter((ask) => !S.done.has(ask.id));
 
 let said = "";
@@ -117,6 +118,7 @@ const openAlter = async (chat) => {
 };
 
 function setChat(chat, known) {
+  if (S.sending?.done) S.sending = null;
   Object.assign(S, { chat, known, view: null, gone: false, stopped: false, started: false, model: "", siteAsks: [], empty: null, flash: null, scroll: null });
   switched();
   tell();
@@ -173,7 +175,7 @@ async function send({ text, fromBox, page, withPage, plugin, label }) {
   const chat = S.chat;
   const id = S.retry?.chat === chat && S.retry.text === text ? S.retry.id : uuid();
   const at = S.view?.count || 0;
-  S.sending = { text, label: label || text, fromBox, page: page && { title: page.title, site: page.site }, at };
+  S.sending = { chat, text, label: label || text, fromBox, page: page && { title: page.title, site: page.site }, at };
   Object.assign(S, { flash: null, empty: null, stopped: false, gone: false });
   if (fromBox) box.value = "";
   tell();
@@ -246,10 +248,15 @@ async function loadHome() {
   return r;
 }
 
+function chatGone() {
+  if (S.sending?.done) S.sending = null;
+  Object.assign(S, { gone: true, known: false, view: null, stopped: false });
+}
+
 async function openChat() {
   const chat = S.chat;
   const r = await talk.act({ do: "open", chat });
-  if (S.chat === chat && r.code === "unknown_chat") Object.assign(S, { gone: true, known: false, view: null, stopped: false });
+  if (S.chat === chat && r.code === "unknown_chat") chatGone();
   render();
   return r;
 }
@@ -262,7 +269,7 @@ function takeView(got) {
   S.started = false;
   if (now.running && !before?.running) S.stopped = false;
   if (S.model && S.model === now.model) S.model = "";
-  const sending = S.sending;
+  const sending = sendingHere();
   if (sending) {
     const there = [...now.messages.values()].some((m) => m.role === "user" && m.i >= sending.at && (m.text === sending.text || sending.plugin)) || now.queued?.includes(sending.text);
     if (sending.done) S.sending = null;
@@ -293,7 +300,7 @@ async function follow() {
     const r = await talk.watch({ chat, boot: talk.boot, after: same ? S.view.rev : 0 }, signal);
     if (signal.aborted || S.chat !== chat) continue;
     if (r.state !== "connected") return r;
-    if (r.code === "unknown_chat") Object.assign(S, { gone: true, known: false, view: null, stopped: false });
+    if (r.code === "unknown_chat") chatGone();
     else if (!r.ok) await pause(1000);
     else if (r.body.gone) {
       await talk.hello();
@@ -441,7 +448,7 @@ function renderLog() {
     const fold = make("details", { className: "steps", open: !!old?.open }, make("summary", { textContent: `${steps.length} step${steps.length === 1 ? "" : "s"}` }), make("ol", {}, ...steps.map((step) => make("li", { textContent: step }))));
     tail.push(fold);
   }
-  const sending = S.sending && !S.sending.arrived ? S.sending : null;
+  const sending = sendingHere()?.arrived ? null : sendingHere();
   for (const text of view?.queued || []) if (!sending || text !== sending.text) tail.push(drawMessage({ role: "user", text, note: "Waiting" }));
   if (sending) tail.push(drawMessage({ role: "user", text: sending.label, page: sending.page }));
   if (running() || sending) tail.push(make("div", { className: "step" }, make("span", { textContent: view?.running && view.step ? view.step : "Working" })));
@@ -646,7 +653,7 @@ function renderBox() {
   const off = blocked();
   box.disabled = off;
   $("box").classList.toggle("off", off);
-  box.placeholder = S.view?.count || S.sending ? "Reply" : "Ask Alter";
+  box.placeholder = S.view?.count || sendingHere() ? "Reply" : "Ask Alter";
   const busy = !!running() && !off;
   const text = !!box.value.trim();
   $("stop").hidden = !busy;
