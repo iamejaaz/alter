@@ -93,7 +93,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
         if (!hasText && !/no speech|canceled|cancelled/i.test(p.error)) setProblem({ text: p.error });
         return;
       }
-      latest.current = p.text ?? "";
+      if (p.text) latest.current = p.text;
       if (p.final) commit();
       else onInterim(latest.current);
     }).then((u) => (gone ? u() : (un = u)));

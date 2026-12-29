@@ -17,6 +17,59 @@ pub unsafe fn expect_words(request: *mut objc2::runtime::AnyObject, words: &[Str
     });
 }
 
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+pub struct Heard {
+    done: String,
+    current: String,
+    end: f64,
+    changed: Option<std::time::Instant>,
+}
+
+#[cfg(target_os = "macos")]
+impl Heard {
+    pub fn add(&mut self, text: String, start: f64, end: f64) -> String {
+        let quiet = self.changed.is_some_and(|at| at.elapsed().as_secs_f32() >= 1.0);
+        self.join(text, start, end, quiet)
+    }
+
+    fn join(&mut self, text: String, start: f64, end: f64, quiet: bool) -> String {
+        let new = spoken_words(&text);
+        if !new.is_empty() {
+            let old = spoken_words(&self.current);
+            let later = self.end > 0.0 && start >= self.end;
+            let shrunk = old.len() >= 4 && new.len() * 2 <= old.len();
+            let other = !same_start(&old, &new);
+            if other && new.len() > old.len() && same_start(&spoken_words(&self.done), &new) {
+                self.done.clear();
+            } else if later || shrunk || (quiet && other) {
+                self.done = [self.done.as_str(), self.current.as_str()].join(" ").trim().into();
+            }
+            if new != old {
+                self.changed = Some(std::time::Instant::now());
+            }
+            self.current = text;
+            self.end = end;
+        }
+        [self.done.as_str(), self.current.as_str()].join(" ").trim().into()
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn spoken_words(text: &str) -> Vec<String> {
+    text.split_whitespace()
+        .map(|w| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase())
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn same_start(old: &[String], new: &[String]) -> bool {
+    let n = old.len().min(new.len()).min(8);
+    let shared = new[..n].iter().filter(|w| old[..n].contains(w)).count();
+    n > 0 && shared * 2 >= n
+}
+
 static WORDS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 #[cfg(not(target_os = "macos"))]
@@ -112,6 +165,22 @@ mod tests {
             super::prompt_args(&["frappe bench".into(), "-f".into()]),
             ["--prompt", "frappe bench, -f."]
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn words_before_a_pause_are_kept() {
+        let mut heard = super::Heard::default();
+        let mut hear = |text: &str, start, end, quiet| heard.join(text.into(), start, end, quiet);
+        hear("wreck a nice", 0.0, 0.0, false);
+        assert_eq!(hear("recognize speech", 0.0, 0.0, false), "recognize speech");
+        assert_eq!(hear("Recognize speech, and test it", 0.0, 0.0, true), "Recognize speech, and test it");
+        assert_eq!(hear("then", 0.0, 0.0, true), "Recognize speech, and test it then");
+        assert_eq!(hear("then open", 1.0, 2.0, false), "Recognize speech, and test it then open");
+        assert_eq!(hear("", 0.0, 0.0, true), "Recognize speech, and test it then open");
+        assert_eq!(hear("then stop", 3.0, 4.0, false), "Recognize speech, and test it then open then stop");
+        let whole = "Recognize speech, and test it, then open, then stop.";
+        assert_eq!(hear(whole, 0.0, 0.0, false), whole);
     }
 
     #[cfg(target_os = "macos")]

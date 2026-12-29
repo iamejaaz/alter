@@ -1455,12 +1455,23 @@ async fn dictation_start(app: tauri::AppHandle, sample_rate: f64, words: Vec<Str
             dictation::expect_words(request, &words);
             let fmt_alloc: *mut AnyObject = msg_send![class!(AVAudioFormat), alloc];
             let format: *mut AnyObject = msg_send![fmt_alloc, initStandardFormatWithSampleRate: sample_rate, channels: 1u32];
+            let heard = std::sync::Mutex::new(dictation::Heard::default());
             let handler = RcBlock::new(move |result: *mut AnyObject, error: *mut AnyObject| {
                 if !result.is_null() {
                     let best: *mut AnyObject = msg_send![result, bestTranscription];
                     let text: *mut AnyObject = msg_send![best, formattedString];
                     let fin: Bool = msg_send![result, isFinal];
-                    let _ = app.emit("alter://dictation", serde_json::json!({ "text": speech_text(text), "final": fin.as_bool() }));
+                    let segments: *mut AnyObject = msg_send![best, segments];
+                    let first: *mut AnyObject = msg_send![segments, firstObject];
+                    let last: *mut AnyObject = msg_send![segments, lastObject];
+                    let (start, end) = if last.is_null() { (0.0, 0.0) } else {
+                        let start: f64 = msg_send![first, timestamp];
+                        let at: f64 = msg_send![last, timestamp];
+                        let length: f64 = msg_send![last, duration];
+                        (start, at + length)
+                    };
+                    let text = heard.lock().unwrap_or_else(|e| e.into_inner()).add(speech_text(text), start, end);
+                    let _ = app.emit("alter://dictation", serde_json::json!({ "text": text, "final": fin.as_bool() }));
                 } else if !error.is_null() {
                     let desc: *mut AnyObject = msg_send![error, localizedDescription];
                     let _ = app.emit("alter://dictation", serde_json::json!({ "error": speech_text(desc), "final": true }));
