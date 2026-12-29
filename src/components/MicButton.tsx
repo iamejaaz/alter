@@ -20,12 +20,13 @@ interface Props {
   away: boolean;
   stopRef: MutableRefObject<(() => void) | null>;
   toggleRef: MutableRefObject<(() => void) | null>;
+  onFinishing: (finishing: boolean) => void;
   words?: string;
   language?: string;
   focusMessage: () => void;
 }
 
-export default function MicButton({ onInterim, onText, onLeave, onLate, away, stopRef, toggleRef, words, language, focusMessage }: Props) {
+export default function MicButton({ onInterim, onText, onLeave, onLate, away, stopRef, toggleRef, onFinishing, words, language, focusMessage }: Props) {
   const [state, setState] = useState<State>("idle");
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [deviceId, setDeviceId] = useState<string>(() => {
@@ -244,12 +245,30 @@ export default function MicButton({ onInterim, onText, onLeave, onLate, away, st
     }
   };
 
-  stopRef.current = state === "idle" ? null : state === "recording" ? stop : () => {};
+  const cancel = () => {
+    if (state === "working" && IS_MAC) {
+      void invoke("dictation_stop", { session: session.current, cancel: true });
+      return commit();
+    }
+    session.current = 0;
+    release();
+    setState("idle");
+  };
+
+  stopRef.current = state === "idle" ? null : state === "recording" ? stop : state === "working" ? () => {} : () => {
+    cancel();
+    stopRef.current = null;
+  };
+  useEffect(() => {
+    onFinishing(state === "working");
+    return () => onFinishing(false);
+  }, [state]);
   useEffect(() => {
     if (state === "idle") return;
     const onKey = (e: KeyboardEvent) => {
       const escape = e.key === "Escape";
       if ((!escape && e.key !== "Enter") || e.shiftKey || e.isComposing || !(e.target instanceof HTMLTextAreaElement) || !e.target.closest(".chat-composer")) return;
+      if (state === "starting" && !escape) return stopRef.current?.();
       e.preventDefault();
       e.stopPropagation();
       if (escape) toggleRef.current?.();
@@ -280,11 +299,7 @@ export default function MicButton({ onInterim, onText, onLeave, onLate, away, st
   const toggle = () => {
     if (state === "recording") stop();
     else if (state === "idle") void start();
-    else if (state === "starting") {
-      session.current = 0;
-      release();
-      setState("idle");
-    }
+    else if (state === "starting" || IS_MAC) cancel();
   };
   toggleRef.current = toggle;
   useEffect(() => {
@@ -306,20 +321,22 @@ export default function MicButton({ onInterim, onText, onLeave, onLate, away, st
   return (
     <div className="flex shrink-0 items-center">
       <button
-        onClick={toggle}
-        disabled={state === "working"}
+        onClick={(e) => {
+          if (state !== "working") toggle();
+          else if (e.detail < 2) cancel();
+        }}
         className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
           state === "recording"
             ? "animate-pulse bg-red-500/15 text-[var(--danger)]"
-            : state === "working"
-              ? "text-[var(--txt-faint)] opacity-60"
-              : "text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+            : "text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
         }`}
-        title={keys && (state === "idle" || state === "recording") ? `${label} (${keys})` : label}
+        title={keys && (state === "idle" || state === "recording") ? `${label} (${keys})` : state === "working" ? `Finishing. Click to ${IS_MAC ? "stop waiting" : "cancel"}` : label}
         aria-label={label}
         aria-pressed={state === "recording"}
       >
-        <IconMic />
+        {state === "starting" || state === "working"
+          ? <span aria-hidden="true" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          : <IconMic />}
       </button>
       {(deviceId || devices.length > 1) && state === "idle" && (
         <button

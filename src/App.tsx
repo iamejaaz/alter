@@ -1020,6 +1020,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return !!micStopRef.current;
   };
   const [dictating, setDictating] = useState("");
+  const [finishing, setFinishing] = useState(false);
+  const finishingText = finishing ? "Finishing dictation" : "";
   const [farFromBottom, setFarFromBottom] = useState(false);
   const atBottomRef = useRef(true);
   const pinnedHeight = useRef(0);
@@ -3805,7 +3807,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     newChatIn(project.id, folder);
   };
   const severalBlocked = editAt ? "Finish or cancel your edit first" : active?.peer ? "Not in a chat with another session"
-    : readingFiles ? "Wait for the files to load" : folderGone.gone ? "This folder is missing" : !input.trim() ? "Type a message first" : "";
+    : readingFiles ? "Wait for the files to load" : finishing ? finishingText : folderGone.gone ? "This folder is missing" : !input.trim() ? "Type a message first" : "";
   const openSeveral = () => {
     if (finishDictation()) return;
     const command = input.trim().match(/^\/(\S+)/)?.[1].toLowerCase();
@@ -4957,7 +4959,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     c.run?.();
   };
   const queueButton = activeStreaming && !readingFiles && (input.trim() || attachments.length > 0) && (
-    <RunningSend answers={answersQuestion} canSend={canSendNow} queueFirst={settings.whileRunning === "queue"} onSend={later => { if (!finishDictation()) void send({ later }); }} />
+    <RunningSend waiting={finishingText} answers={answersQuestion} canSend={canSendNow} queueFirst={settings.whileRunning === "queue"} onSend={later => { if (!finishDictation()) void send({ later }); }} />
   );
   const composerModel = missingConnection ? "Choose connection"
     : settings.model === "claude-code" ? "Claude Code"
@@ -6297,13 +6299,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--panel)]">
                       <IconFolder /> Attach a folder
                     </button>
-                    {queueButton && !compactSplit && canSendNow && !answersQuestion && <button onClick={() => { close(); if (!finishDictation()) void send({ later: settings.whileRunning !== "queue" }); }}
+                    {queueButton && !finishing && !compactSplit && canSendNow && !answersQuestion && <button onClick={() => { close(); if (!finishDictation()) void send({ later: settings.whileRunning !== "queue" }); }}
                       className="composer-narrow flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--panel)]">
                       {settings.whileRunning === "queue" ? <><IconArrowUp /> Send without stopping work</> : <><IconClock /> Queue for after the task</>}
                     </button>}
                     <SendLater
-                      disabled={!!editAt || !input.trim() || attachments.length > 0 || !!readingFiles}
-                      title={editAt ? "Edits cannot be scheduled" : attachments.length || readingFiles ? "Attachments cannot be scheduled" : !input.trim() ? "Type a message first" : "Send later"}
+                      disabled={!!editAt || !input.trim() || attachments.length > 0 || !!readingFiles || finishing}
+                      title={finishingText || (editAt ? "Edits cannot be scheduled" : attachments.length || readingFiles ? "Attachments cannot be scheduled" : !input.trim() ? "Type a message first" : "Send later")}
                       onPick={(at) => { close(); scheduleSend(at); }}
                     />
                     {available.length > 0 && <button disabled={!!severalBlocked} title={severalBlocked || "One new chat for each model"} onClick={() => { close(); openSeveral(); }}
@@ -6456,6 +6458,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   key={draftKey}
                   stopRef={micStopRef}
                   toggleRef={micToggleRef}
+                  onFinishing={setFinishing}
                   words={settings.dictationWords}
                   language={settings.dictationLanguage}
                   focusMessage={() => composerRef.current?.focus()}
@@ -6486,9 +6489,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 ) : (
                   <button
                     onClick={() => { if (!finishDictation()) void send(); }}
-                    disabled={!!readingFiles || (!input.trim() && attachments.length === 0 && !dictating)}
+                    disabled={!!readingFiles || finishing || (!input.trim() && attachments.length === 0 && !dictating)}
                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--txt)] text-[var(--bg)] hover:opacity-80 disabled:opacity-25 transition-opacity ml-0.5"
-                    title={activeId ? "Send" : `Send. Press ${IS_MAC ? "⌘Enter" : "Ctrl+Enter"} to send and stay here for the next task`}
+                    title={finishingText || (activeId ? "Send" : `Send. Press ${IS_MAC ? "⌘Enter" : "Ctrl+Enter"} to send and stay here for the next task`)}
                     aria-label="Send message"
                   >
                     <IconArrowUp />
