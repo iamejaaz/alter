@@ -376,7 +376,7 @@ import { describeToolCall, executeTool, pickFolder, setSharedBrowser, setUserBro
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
-import { moveEarlierValues, type ApplySettings, type Plugin } from "./lib/pluginPages";
+import { earlierValues, moveEarlierValues, type ApplySettings, type Plugin } from "./lib/pluginPages";
 import { homeDir } from "@tauri-apps/api/path";
 import { extractPdfText } from "./lib/pdf";
 import { confirmDialog } from "./lib/confirm";
@@ -1363,13 +1363,22 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     void tabs.then((t) => {
       if (cancelled) return;
       if (t) extra = { tabs: t, ...extra };
+      else if (settings.userBrowser !== false) void (async () => {
+        for (let tries = 0; tries < 30 && !cancelled; tries++) {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          const late = await invoke<Record<string, unknown>>("tab_control_mcp").catch(() => null);
+          if (!late || cancelled) continue;
+          extra = { tabs: late, ...extra };
+          return setChatMcp(extra);
+        }
+      })();
       setChatMcp(extra);
       if (!on) {
         setBrowserPane(false);
         return;
       }
       invoke<Record<string, unknown>>("agent_browser_mcp")
-        .then(browser => { if (!cancelled) setChatMcp({ browser, ...extra }); })
+        .then(browser => { if (cancelled) return; extra = { browser, ...extra }; setChatMcp(extra); })
         .catch(() => {});
     });
     return () => { cancelled = true; };
@@ -1409,9 +1418,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [plugins, view]);
   useEffect(() => {
     let live = true;
-    void invoke<string[]>("plugin_values_set", { plugins: settings.pluginValues ?? {} }).then((failed) => { if (live) setUnreadable(Array.isArray(failed) ? failed : []); }).catch(() => {});
+    void invoke<string[]>("plugin_values_set", { plugins: settings.pluginValues ?? {}, earlier: earlierValues(settings) }).then((failed) => { if (live) setUnreadable(Array.isArray(failed) ? failed : []); }).catch(() => {});
     return () => { live = false; };
-  }, [settings.pluginValues, plugins]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.pluginValues, JSON.stringify(earlierValues(settings)), plugins]);
   useEffect(() => {
     storage.saveSkills(skills);
   }, [skills]);

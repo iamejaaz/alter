@@ -332,8 +332,8 @@ pub fn bridge_set_skills(skills: Vec<AlterSkill>) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn plugin_values_set(plugins: crate::plugin_page::Values) -> Result<Vec<String>, String> {
-    Ok(crate::plugin_page::set(crate::plugin_page::turn(), crate::plugins::pages(), plugins, Default::default()).await)
+pub async fn plugin_values_set(plugins: crate::plugin_page::Values, earlier: std::collections::BTreeMap<String, String>) -> Result<Vec<String>, String> {
+    Ok(crate::plugin_page::set(crate::plugin_page::turn(), crate::plugins::pages(), plugins, crate::plugin_page::earlier(earlier)).await)
 }
 
 pub fn gen_token() -> String {

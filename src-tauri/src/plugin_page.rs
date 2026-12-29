@@ -9,6 +9,11 @@ const SHARED: [&str; 7] = [
     "ALTER_REPRO_DEVELOP", "ALTER_REPRO_VERSION_16", "ALTER_REPRO_VERSION_15",
     "MYSQL_ROOT_PASSWORD", "FRAPPE_SITE", "FRAPPE_API_KEY", "FRAPPE_API_SECRET",
 ];
+pub fn earlier(mut values: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    values.retain(|name, _| SHARED.contains(&name.as_str()));
+    values
+}
+
 const KINDS: [&str; 5] = ["text", "secret", "folder", "switch", "choice"];
 
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]

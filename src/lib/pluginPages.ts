@@ -52,6 +52,9 @@ const EARLIER: Record<string, { get: (s: Settings) => string | undefined; clear:
   FRAPPE_API_SECRET: plain("frappeApiSecret"),
 };
 
+export const earlierValues = (s: Settings) =>
+  Object.fromEntries(Object.entries(EARLIER).map(([name, place]) => [name, place.get(s)?.trim() || ""]).filter(([, value]) => value));
+
 const earlier = (s: Settings, field: PluginField) => EARLIER[field.env]?.get(s)?.trim() || "";
 const saved = (s: Settings, plugin: string, key: string) => s.pluginValues?.[plugin]?.[key] ?? "";
 export const pluginValue = (s: Settings, plugin: string, field: PluginField) => earlier(s, field) || saved(s, plugin, field.key);
