@@ -1,4 +1,4 @@
-import { type ReactNode, startTransition, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { hasWords } from "../lib/chatSearch";
 import type { Conversation } from "../lib/store";
 import { lastUsed } from "../lib/tidyChats";
@@ -75,11 +75,16 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
     return [{ id: "all", label: `Search all commands for "${query.trim()}"`, kind: "action" as const, section: "Actions", run: () => onAll(query.trim()) }];
   }, [commands, q, inside, tab]);
 
-  useEffect(() => {
-    setIdx(0);
-    setMost(PAGE);
-  }, [q, tab]);
-  useEffect(() => setIdx((i) => Math.max(0, Math.min(i, filtered.length - 1))), [filtered]);
+  const picked = useRef({ q, tab, id: filtered[0]?.id });
+  useLayoutEffect(() => {
+    const same = picked.current.q === q && picked.current.tab === tab;
+    const at = same ? filtered.findIndex((c) => c.id === picked.current.id) : 0;
+    const next = at >= 0 ? at : Math.max(0, Math.min(idx, filtered.length - 1));
+    picked.current = { q, tab, id: filtered[next]?.id };
+    setIdx(next);
+    if (!same) setMost(PAGE);
+  }, [filtered, q, tab]);
+  useLayoutEffect(() => { picked.current.id = filtered[idx]?.id; }, [idx]);
   useEffect(() => {
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
   }, [idx]);
