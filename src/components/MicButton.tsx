@@ -5,6 +5,7 @@ import { IconCheck, IconChevronRight, IconMic } from "./Icons";
 import { IS_MAC, IS_WINDOWS } from "../lib/store";
 import { DictationAudio, dictationWords, speechRate } from "../lib/dictation";
 import { shortcutLabel, useShortcuts } from "../lib/shortcuts";
+import { focusNear } from "../lib/focusNear";
 import PanelClose from "./PanelClose";
 
 type State = "starting" | "idle" | "recording" | "working";
@@ -17,10 +18,10 @@ interface Props {
   stopRef: MutableRefObject<(() => void) | null>;
   toggleRef: MutableRefObject<(() => void) | null>;
   words?: string;
-  onStart?: () => void;
+  focusMessage: () => void;
 }
 
-export default function MicButton({ onInterim, onText, onLeave, away, stopRef, toggleRef, words, onStart }: Props) {
+export default function MicButton({ onInterim, onText, onLeave, away, stopRef, toggleRef, words, focusMessage }: Props) {
   const [state, setState] = useState<State>("idle");
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [deviceId, setDeviceId] = useState<string>(() => {
@@ -57,6 +58,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopImmediatePropagation();
+      if (e.target !== document.body) focusNear(e.target as Element)();
       setMenu(false);
     };
     window.addEventListener("click", close);
@@ -185,7 +187,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
       proc.connect(ctx.destination);
       latest.current = "";
       setState("recording");
-      onStart?.();
+      focusMessage();
     } catch (e) {
       if (session.current !== id) return;
       release();
@@ -305,7 +307,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
             <button
               key={d.deviceId || "default"}
               aria-pressed={deviceId === d.deviceId}
-              onClick={() => choose(d.deviceId)}
+              onClick={event => { const refocus = focusNear(event.currentTarget); choose(d.deviceId); refocus(); }}
               className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[var(--txt)] hover:bg-[var(--panel-2)]"
             >
               <span className="w-4 shrink-0 text-[var(--txt-dim)]">{deviceId === d.deviceId && <IconCheck />}</span>
@@ -317,12 +319,13 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
       {problem && !menu && (
         <div role="alert" className="absolute bottom-full right-0 z-30 mb-2 grid w-72 max-w-full grid-cols-[1fr_auto] items-start gap-x-2 rounded-xl border border-[var(--bd)] bg-[var(--modal)] p-1.5 text-[0.8125rem] text-[var(--txt-dim)] shadow-xl">
           <span className="min-w-0 pl-1.5 py-1 [overflow-wrap:anywhere]">{problem.text}</span>
-          <PanelClose label="Dismiss" onClose={() => setProblem(null)} />
+          <PanelClose label="Dismiss" onClose={() => { setProblem(null); focusMessage(); }} />
           {problem.pane && (
             <button
               onClick={() => {
                 void invoke("open_privacy_settings", { pane: problem.pane });
                 setProblem(null);
+                focusMessage();
               }}
               className="min-h-6 justify-self-start rounded-md px-1.5 text-[var(--txt)] underline hover:bg-[var(--panel-2)]"
             >

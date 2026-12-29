@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { anyChanged, isChanged, keysLabel, keysOf, setShortcut, shortcutGroups, shortcutLabel, shortcutProblem, useShortcuts, type ShortcutId } from "../lib/shortcuts";
+import { focusNear } from "../lib/focusNear";
 import { IS_MAC } from "../lib/store";
 import { action } from "./SettingsRow";
 
@@ -59,7 +60,7 @@ export default function ShortcutsPage() {
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-[0.8125rem] text-[var(--txt-dim)]">Select the keys of an action, then press new ones. Backspace removes them.</p>
-        {anyChanged() && <button type="button" className={action} onClick={() => { setProblem(undefined); setShortcut("all"); }}>Reset all</button>}
+        {anyChanged() && <button type="button" className={action} onClick={event => { const refocus = focusNear(event.currentTarget); setProblem(undefined); setShortcut("all"); refocus(); }}>Reset all</button>}
       </div>
       {shortcutGroups.map(group => (
         <section key={group.name} aria-label={group.name}>
@@ -69,10 +70,12 @@ export default function ShortcutsPage() {
               <div className="flex min-h-10 items-center gap-3 py-1.5 text-sm">
                 <span className="min-w-0 flex-1">{item.label}</span>
                 {isChanged(item.id) && (
-                  <button type="button" aria-label={`Reset ${item.label}`} title={item.keys ? `Back to ${keysLabel(item.keys)}` : "Back to not set"} onClick={() => {
+                  <button type="button" aria-label={`Reset ${item.label}`} title={item.keys ? `Back to ${keysLabel(item.keys)}` : "Back to not set"} onClick={event => {
+                    const refocus = focusNear(event.currentTarget);
                     const text = item.keys ? shortcutProblem(item.id, item.keys) : "";
                     setProblem(text ? { id: item.id, text } : undefined);
                     if (!text) setShortcut(item.id);
+                    refocus();
                   }} className="rounded-md px-1.5 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">Reset</button>
                 )}
                 <Recorder id={item.id} label={item.label} onProblem={text => setProblem(text ? { id: item.id, text } : undefined)} />

@@ -5966,7 +5966,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         </div>
                       )}
                       <button
-                        onClick={() => removeAttachment(a.id)}
+                        onClick={() => { removeAttachment(a.id); focusComposer(); }}
                         className="absolute -top-2.5 -right-2.5 grid h-6 w-6 place-items-center rounded-full border border-[var(--composer)] bg-zinc-700 text-white hover:bg-zinc-600"
                         title="Remove"
                         aria-label={`Remove ${a.name}`}
@@ -6346,7 +6346,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   stopRef={micStopRef}
                   toggleRef={micToggleRef}
                   words={settings.dictationWords}
-                  onStart={() => composerRef.current?.focus()}
+                  focusMessage={() => composerRef.current?.focus()}
                   onInterim={setDictating}
                   away={view !== "chat"}
                   onText={(t) => {

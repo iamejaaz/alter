@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmDialog } from "../lib/confirm";
 import { focusNear } from "../lib/focusNear";
@@ -34,9 +34,16 @@ export default function PluginsPage({ active, onChange, hasValues, onForget, onS
   useEffect(() => {
     if (active) void load();
   }, [active]);
+  const refocus = useRef<() => void>();
+  useEffect(() => {
+    if (busy) return;
+    refocus.current?.();
+    refocus.current = undefined;
+  }, [busy]);
   if (!active) return null;
 
-  const install = async (from: string, key: string) => {
+  const install = async (from: string, key: string, place: Element) => {
+    refocus.current = focusNear(place);
     setBusy(key);
     setNote(null);
     try {
@@ -53,7 +60,8 @@ export default function PluginsPage({ active, onChange, hasValues, onForget, onS
     onChange?.();
     setBusy("");
   };
-  const create = async () => {
+  const create = async (form: Element) => {
+    refocus.current = focusNear(form);
     setBusy("create");
     setNote(null);
     setMade("");
@@ -62,15 +70,16 @@ export default function PluginsPage({ active, onChange, hasValues, onForget, onS
       const dir = await invoke<string>("plugin_create", { title: name.trim() });
       setMade(dir);
       setName("");
-      await install(dir, "create");
+      await install(dir, "create", form);
     } catch (e) {
       setCreateError(String(e).replace(/^Error:\s*/, ""));
       setBusy("");
     }
   };
   const remove = async (plugin: Plugin, button: Element) => {
-    const refocus = focusNear(button);
+    const place = focusNear(button);
     if (!await confirmDialog(`Remove the plugin "${plugin.title}" and its ${count(plugin.skills.length)}?${hasValues(plugin) ? " Its saved settings and secrets are deleted too." : ""}`, { confirmLabel: "Remove", destructive: true })) return;
+    refocus.current = place;
     setBusy(plugin.name);
     setNote(null);
     try {
@@ -82,7 +91,6 @@ export default function PluginsPage({ active, onChange, hasValues, onForget, onS
     await load();
     onChange?.();
     setBusy("");
-    refocus();
   };
   const noteOf = (key: string) => note?.key === key && <p role="status" className={`text-[0.8125rem] [overflow-wrap:anywhere] ${key === "new" ? "mt-2 " : ""}${note.ok ? "text-[var(--txt-dim)]" : "text-[var(--danger)]"}`}>{note.text}</p>;
   const available = AVAILABLE.filter((a) => !plugins.some((p) => p.name === a.name));
@@ -99,7 +107,7 @@ export default function PluginsPage({ active, onChange, hasValues, onForget, onS
           className="flex gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (source.trim() && !busy) void install(source, "new");
+            if (source.trim() && !busy) void install(source, "new", e.currentTarget);
           }}
         >
           <input id="plugin-source" value={source} onChange={(e) => setSource(e.target.value)} placeholder="https://github.com/owner/plugin" className={`${field} min-w-0 flex-1`} />
@@ -115,7 +123,7 @@ export default function PluginsPage({ active, onChange, hasValues, onForget, onS
           className="flex gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (name.trim() && !busy) void create();
+            if (name.trim() && !busy) void create(e.currentTarget);
           }}
         >
           <input id="plugin-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="My plugin" className={`${field} min-w-0 flex-1`} />
@@ -138,7 +146,7 @@ export default function PluginsPage({ active, onChange, hasValues, onForget, onS
           control={
             <div className="flex gap-2">
               {plugin.page && <button onClick={() => onSettings(plugin.name)} className={action} aria-label={`Settings of ${plugin.title}`}>Settings</button>}
-              <button disabled={!!busy || !plugin.source} onClick={() => void install(plugin.source, plugin.name)} className={action} aria-label={`Update ${plugin.title}`}>{busy === plugin.name ? "Working…" : "Update"}</button>
+              <button disabled={!!busy || !plugin.source} onClick={event => void install(plugin.source, plugin.name, event.currentTarget)} className={action} aria-label={`Update ${plugin.title}`}>{busy === plugin.name ? "Working…" : "Update"}</button>
               <button disabled={!!busy} onClick={event => void remove(plugin, event.currentTarget)} className={action} aria-label={`Remove ${plugin.title}`}>Remove</button>
             </div>
           }
@@ -153,7 +161,7 @@ export default function PluginsPage({ active, onChange, hasValues, onForget, onS
           key={a.name}
           title={a.title}
           desc={a.description}
-          control={<button disabled={!!busy} onClick={() => void install(a.source, a.name)} className={action} aria-label={`Install ${a.title}`}>{busy === a.name ? "Installing…" : "Install"}</button>}
+          control={<button disabled={!!busy} onClick={event => void install(a.source, a.name, event.currentTarget)} className={action} aria-label={`Install ${a.title}`}>{busy === a.name ? "Installing…" : "Install"}</button>}
         >
           {noteOf(a.name)}
         </Row>

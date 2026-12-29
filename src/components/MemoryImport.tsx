@@ -3,6 +3,7 @@ import PanelClose from "./PanelClose";
 import { IconClose } from "./Icons";
 import CopyButton from "./CopyButton";
 import { useMemo, useRef, useState } from "react";
+import { focusNear } from "../lib/focusNear";
 import { useDialogFocus } from "../lib/dialogFocus";
 import { confirmDiscard } from "../lib/settingsForm";
 
@@ -113,7 +114,7 @@ export default function MemoryImport({ existing, onImport, onClose }: Props) {
                   <div key={t} className="flex items-start gap-2 border-b border-[var(--bd-soft)] py-1.5 text-[0.8125rem] text-[var(--txt-dim)] last:border-b-0">
                     <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{t}</span>
                     <button
-                      onClick={() => setDropped((d) => [...d, t])}
+                      onClick={event => { const refocus = focusNear(event.currentTarget); setDropped((d) => [...d, t]); refocus(); }}
                       className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
                       title="Leave this one out"
                       aria-label="Leave this one out"

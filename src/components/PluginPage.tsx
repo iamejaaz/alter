@@ -4,6 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { IS_MAC, type Settings } from "../lib/store";
 import { pluginValue, savePluginValue, unsaved, type ApplySettings, type Plugin, type PluginField, type PluginSection } from "../lib/pluginPages";
 import { isSystemKey } from "../lib/systemKeys";
+import { focusNear } from "../lib/focusNear";
 import { IconClose } from "./Icons";
 import Row, { action, field as input } from "./SettingsRow";
 import SelectField from "./SelectField";
@@ -86,7 +87,7 @@ function SecretField({ id: place, field, value, unreadable, save }: FieldProps) 
           onKeyDown={(e) => { if (e.key === "Enter") void commit(); }}
           className={`${input} min-w-0 flex-1 font-mono`}
         />
-        {value && !typed && <button onClick={() => void save("").catch((e) => setError(reason(e)))} className={action} aria-label={`Clear ${field.label}`}>Clear</button>}
+        {value && !typed && <button onClick={event => void save("").then(focusNear(event.currentTarget), (e) => setError(reason(e)))} className={action} aria-label={`Clear ${field.label}`}>Clear</button>}
       </div>
       {field.description && <p className="mt-1 text-xs text-[var(--txt-dim)]">{field.description}</p>}
       {unreadable && !typed && <p role="status" className="mt-1 text-xs text-[var(--danger)]">This saved value could not be read. Enter it again.</p>}
@@ -133,7 +134,7 @@ function PlainField({ field, value, save }: FieldProps) {
           <div className="flex h-[calc(2rem+2px)] min-w-0 flex-1 items-center rounded-lg bg-[var(--input)] pl-2.5 pr-1">
             <code className="min-w-0 flex-1 truncate font-mono text-xs text-[var(--txt-dim)]" title={value || undefined}>{value || "not set"}</code>
             {value && (
-              <button onClick={() => set("")} aria-label={`Clear ${field.label} folder`} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
+              <button onClick={event => { const refocus = focusNear(event.currentTarget); set(""); refocus(); }} aria-label={`Clear ${field.label} folder`} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
                 <IconClose />
               </button>
             )}

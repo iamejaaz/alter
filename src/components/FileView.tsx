@@ -209,10 +209,15 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
     setFileEdit(cwd, data.file);
     setEdited(false);
     setConflict(false);
-    setEditing(false);
+    finish();
     void load(data.file, false);
   };
-  const leave = () => { if (!edited) setEditing(false); };
+  const pencil = useRef<HTMLButtonElement>(null);
+  const finish = () => {
+    setEditing(false);
+    requestAnimationFrame(() => pencil.current?.focus());
+  };
+  const leave = () => { if (!edited) finish(); };
 
   const unsaved = query === undefined ? [] : editedFiles(cwd);
   const results = useMemo(() => {
@@ -262,7 +267,7 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
               }
             }} />
         </div>
-        {data && !editing && <button className={panelAction + " disabled:opacity-40"} disabled={!editable} title={editable ? "Edit this file" : "This file mixes line endings. Edit it in your editor."} aria-label="Edit this file" onClick={edit}><IconPencil /></button>}
+        {data && !editing && <button ref={pencil} className={panelAction + " disabled:opacity-40"} disabled={!editable} title={editable ? "Edit this file" : "This file mixes line endings. Edit it in your editor."} aria-label="Edit this file" onClick={edit}><IconPencil /></button>}
         {data && editing && <>
           {edited ? <button className={quiet} disabled={saving} onClick={() => void discard()}>Discard</button> : <button className={quiet} onClick={leave}>Done</button>}
           <button className="h-7 shrink-0 rounded-md bg-[var(--txt)] px-2.5 text-[0.8125rem] font-medium text-[var(--bg)] hover:opacity-80 disabled:opacity-25"
