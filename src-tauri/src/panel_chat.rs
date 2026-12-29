@@ -347,7 +347,7 @@ impl Relay {
                     Err(code) => return fail(code),
                 }
             }
-            if kind == "open" {
+            if matches!(kind.as_str(), "open" | "send") {
                 state.seen.insert(chat.clone(), Instant::now());
             }
             state.entries.insert(id.clone(), Entry { kind: kind.clone(), chat: chat.clone(), step: Step::Waiting });
