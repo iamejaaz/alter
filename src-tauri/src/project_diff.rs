@@ -200,8 +200,11 @@ fn base(cwd: &Path) -> Result<Base, String> {
     let current = line(cwd, &["symbolic-ref", "-q", "HEAD"]);
     let own = current.as_deref().map(short);
     let since = |name: &str| line(cwd, &["merge-base", "HEAD", name]).map(|sha| Base { name: short(name), sha });
-    if let Some(found) = crate::worktree::started_from(cwd).and_then(|name| since(&name)) {
-        return Ok(found);
+    let ahead = |found: &Base| line(cwd, &["rev-list", "--count", &format!("{}..HEAD", found.sha)])?.parse::<usize>().ok();
+    if let Some((name, found)) = crate::worktree::started_from(cwd).and_then(|name| since(&name).map(|found| (name, found))) {
+        let remote = line(cwd, &["for-each-ref", "--format=%(upstream)", &name]).and_then(|name| since(&name));
+        let closer = remote.filter(|remote| ahead(remote).is_some_and(|own| own > 0 && ahead(&found).is_some_and(|all| own < all)));
+        return Ok(closer.unwrap_or(found));
     }
     let mut candidates = default_branches(cwd);
     let upstream = line(cwd, &["rev-parse", "--symbolic-full-name", "@{upstream}"]);
@@ -211,8 +214,7 @@ fn base(cwd: &Path) -> Result<Base, String> {
         .filter(|name| Some(*name) != current.as_ref())
         .filter_map(|name| {
             let found = since(name)?;
-            let count: usize = line(cwd, &["rev-list", "--count", &format!("{}..HEAD", found.sha)])?.parse().ok()?;
-            Some((count, found))
+            Some((ahead(&found)?, found))
         })
         .min_by_key(|(count, _)| *count)
         .map(|(_, found)| found)
@@ -500,4 +502,8 @@ fn a_branch_is_compared_with_the_closest_main_branch() {
     assert_eq!(whole.repos[0].base.as_deref(), Some("origin/develop"));
     assert!(whole.patch.contains("+c"));
     assert_eq!(changes(&repo, None, None).unwrap().files, ["a", "d"]);
+    std::fs::write(repo.join(".git/alter.json"), r#"{"base":"refs/heads/develop"}"#).unwrap();
+    assert_eq!(base(&repo).unwrap().name, "origin/develop");
+    git(&repo, &["update-ref", "refs/remotes/origin/develop", "HEAD"]).unwrap();
+    assert_eq!(base(&repo).unwrap().name, "develop");
 }
