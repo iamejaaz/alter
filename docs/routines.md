@@ -14,9 +14,11 @@ Set **Project or folder** when the task works with files. Each run then starts i
 
 A scheduled run never stops to ask if you trust a folder. In a folder with its own Claude Code settings that you have not trusted yet, it runs with your own settings only. Open the run to trust the folder.
 
+A run that fails or reaches a usage limit notifies you. When an interval routine keeps failing in the same way, only the first run notifies you, until a run works again. Each failed run still shows as unread.
+
 Set **Chat** to **Keep one** to continue the same chat on every run, for example for a daily check that should remember what it found yesterday. That chat keeps its own connection and model. Alter starts a new one if you deleted it, or after you change the connection, project or folder. If that chat is busy at the scheduled time, the run is skipped. The clean up of old runs never removes it.
 
-Choose **Permissions** in the routine. **Ask first** waits for your approval when a step needs it and notifies you. **Auto** uses tools without asking, even when you are away. On an API connection, a scheduled Auto run does not wait for a risky command such as `git push`, or for an answer to a question. Alter refuses the command, and the run goes on and reports it. **Run now** still shows a card. Existing routines use Ask first until you change them. While a run is still working or waiting for you, the next scheduled run of that routine is skipped.
+Choose **Permissions** in the routine. **Ask first** waits for your approval when a step needs it and notifies you. **Auto** uses tools without asking, even when you are away. On an API connection, a scheduled Auto run does not wait for a risky command such as `git push`, or for an answer to a question. Alter refuses the command, and the run goes on and reports it. **Run now** still shows a card. Existing routines use Ask first until you change them. While a run is still working or waiting for you, the next scheduled run of that routine is skipped. A message you send yourself in an old run does not hold back the next one, unless the routine keeps one chat.
 
 A new routine, a changed schedule and a routine you switch back on all start counting from that moment. A daily routine you create at 15:00 for 09:00 first runs the next day, and an hourly one runs after an hour. Use **Run now** for an immediate run.
 

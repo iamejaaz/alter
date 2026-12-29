@@ -367,6 +367,7 @@ export interface Routine {
   projectId?: string;
   folder?: string;
   problem?: string;
+  failed?: "failed" | "limited";
   keepChat?: boolean;
   chatId?: string;
   lastRun: number | null;

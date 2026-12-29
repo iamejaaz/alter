@@ -2615,7 +2615,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       });
       if (isLocalAgentUrl(settings.baseUrl)) receipts.current.set(convId!, runId);
       updateConversation(convId!, c => ({ ...c, activeRun: undefined, checkpoint: undefined }));
-      finishedTurn(convId!, Date.now() - startedAt, outcome);
+      finishedTurn(convId!, Date.now() - startedAt, outcome, byRoutine);
       setInflight(convId!, false);
       setStreamingIds((ids) => ids.filter((x) => x !== convId));
       delete abortsRef.current[convId!];
@@ -4917,7 +4917,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   convsRef.current = conversations;
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const finishedTurn = (cid: string, ms: number, outcome: TurnOutcome) => {
+  const finishedTurn = (cid: string, ms: number, outcome: TurnOutcome, byRoutine = false) => {
     const side = convsRef.current.find(c => c.id === cid && !c.side?.closed)?.side;
     const viewing = seen(cid) || (!!side && inView(side.of));
     if (side && !viewing) updateConversation(side.of, c => ({ ...c, unread: true }));
@@ -4925,6 +4925,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const conv = convsRef.current.find((c) => c.id === cid);
     const home = side ? convsRef.current.find(c => c.id === side.of) : conv;
     const run = routines.find((r) => r.id === conv?.routineId);
+    const failed = outcome === "failed" || outcome === "limited" ? outcome : undefined;
+    if (byRoutine && run && outcome !== "stopped" && run.failed !== failed) setRoutines(prev => prev.map(r => r.id === run.id ? { ...r, failed } : r));
+    if (byRoutine && failed && run?.failed === failed && run.schedule?.kind === "interval") return;
     if (viewing || home?.muted || (run ? run.schedule?.kind === "interval" && outcome === "finished" : ms < 20000)) return;
     const mins = Math.round(ms / 60000);
     if (outcome === "stopped") return;
