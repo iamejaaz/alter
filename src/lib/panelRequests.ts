@@ -65,6 +65,7 @@ const codexProblem = () => invoke<string>("panel_codex").then(text => text || ""
 export function createPanel(now: () => PanelApp) {
   let watched = new Set<string>();
   const opened = new Set<string>();
+  const starting = new Set<string>();
   const allowed = new Map<string, Set<string>>();
   const origins = new Map<string, string>();
   const askIds = new WeakMap<ToolAsk, string>();
@@ -158,7 +159,8 @@ export function createPanel(now: () => PanelApp) {
     if (old?.folder) throw new Refused("has_folder");
     const off = await offReason(connection);
     if (off) throw new Refused("not_here_model", off);
-    if (!(old && working(old)) && now().chats.filter(c => c.panel && working(c)).length >= 3) throw new Refused("too_many");
+    const busy = new Set([...starting, ...now().chats.filter(c => c.panel && working(c)).map(c => c.id)]);
+    if (!busy.has(id) && busy.size >= 3) throw new Refused("too_many");
 
     const text = r.prompt ?? r.text ?? "";
     const shown = r.shown ?? r.text ?? "";
@@ -173,12 +175,17 @@ export function createPanel(now: () => PanelApp) {
     }
     const model = r.model || old?.model || connection.model;
     if (!old) {
-      await invoke("panel_known", { chats: [id] });
-      now().add({
-        id, title: r.title ?? cut(shown, 40), titled: r.title ? true : undefined, messages: [], createdAt: Date.now(),
-        connectionId: connection.id, model, effort: usualEffort(connection.baseUrl),
-        mode: "ask", projectId: null, panel: true, plugin: r.plugin ? true : undefined, queue: [item],
-      });
+      starting.add(id);
+      try {
+        await invoke("panel_known", { chats: [id] });
+        now().add({
+          id, title: r.title ?? cut(shown, 40), titled: r.title ? true : undefined, messages: [], createdAt: Date.now(),
+          connectionId: connection.id, model, effort: usualEffort(connection.baseUrl),
+          mode: "ask", projectId: null, panel: true, plugin: r.plugin ? true : undefined, queue: [item],
+        });
+      } finally {
+        starting.delete(id);
+      }
       if (!r.title) now().title(id, shown, connection.id);
       await publishNow(id);
       return { chat: id, how: "started" };
