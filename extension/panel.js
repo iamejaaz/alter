@@ -438,7 +438,7 @@ function drawMessage(m, before) {
     page?.cut && "Only the first part of this page was sent.",
     m.note,
   ].filter(Boolean);
-  return make("div", { className: "user" }, make("div", { className: "bubble", textContent: m.text }), ...notes.map((note) => make("small", { textContent: note })));
+  return make("div", { className: "user" }, make("div", { className: "bubble", innerHTML: linked(m.text) }), ...notes.map((note) => make("small", { textContent: note })));
 }
 
 const fold = make("details", { className: "steps" }, make("summary"), make("ol"));

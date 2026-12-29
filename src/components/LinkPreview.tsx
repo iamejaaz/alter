@@ -75,7 +75,7 @@ export default function LinkPreview() {
       if (shown) timer = window.setTimeout(close, 200);
     };
     const enter = (node: EventTarget | null, x: number, keyboard: boolean) => {
-      const anchor = node instanceof Element ? node.closest<HTMLAnchorElement>(".prose-alter a[href]") : null;
+      const anchor = node instanceof Element ? node.closest<HTMLAnchorElement>(".prose-alter a[href], .chat-bubble a[href]") : null;
       const target = anchor && githubTarget(anchor.href);
       if (!anchor || !target) return leave();
       if (anchor === waiting?.anchor) return;

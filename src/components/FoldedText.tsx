@@ -1,4 +1,20 @@
-import { useLayoutEffect, useRef } from "react";
+import { Fragment, useLayoutEffect, useRef } from "react";
+
+const LINK = /(https?:\/\/[^\s<>"'`]+)/i;
+
+function linkEnd(url: string) {
+  let end = url.replace(/[.,;:!?*_]+$/, "");
+  while (end.endsWith(")") && end.split(")").length > end.split("(").length) end = end.slice(0, -1).replace(/[.,;:!?*_]+$/, "");
+  return end;
+}
+
+export function LinkedText({ text }: { text: string }) {
+  return <>{text.split(LINK).map((part, i) => {
+    if (i % 2 === 0) return part;
+    const url = linkEnd(part);
+    return <Fragment key={i}><a href={url} className="underline underline-offset-2">{url}</a>{part.slice(url.length)}</Fragment>;
+  })}</>;
+}
 
 export default function FoldedText({ text }: { text: string }) {
   const root = useRef<HTMLDivElement>(null);
@@ -9,7 +25,7 @@ export default function FoldedText({ text }: { text: string }) {
   }, [text]);
   return (
     <div ref={root} className="folded-text">
-      <div>{text}</div>
+      <div><LinkedText text={text} /></div>
       <button type="button" aria-expanded="false" onClick={(e) => {
         const open = root.current!.toggleAttribute("data-open");
         e.currentTarget.setAttribute("aria-expanded", String(open));

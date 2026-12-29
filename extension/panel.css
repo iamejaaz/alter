@@ -40,7 +40,7 @@ button.text { padding: 0; border: 0; background: none; color: var(--txt); text-d
 .answer :is(ul, ol) { padding-left: 20px; }
 .answer li { margin: 3px 0; }
 .answer li > :is(ul, ol) { margin: 3px 0; }
-.answer a { color: inherit; text-underline-offset: 2px; }
+:is(.answer, .bubble) a { color: inherit; text-underline-offset: 2px; }
 .answer code { padding: 1px 4px; border-radius: 4px; background: var(--input); font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; }
 .answer pre { overflow-x: auto; padding: 10px 12px; border-radius: 8px; background: var(--input); }
 .answer pre code { padding: 0; background: none; white-space: pre; overflow-wrap: normal; }

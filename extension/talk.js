@@ -14,10 +14,20 @@ const uuid = () => crypto.randomUUID();
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const safeText = (text) => String(text ?? "").replace(/[\u0000-\u0008\u000b-\u001f]/g, "").toWellFormed();
 
+const anchor = (url, name) => `<a href="${url}" target="_blank" rel="noreferrer">${name}</a>`;
+const addresses = (html, link) => html.replace(/https?:\/\/(?:(?!&(?:quot|lt|gt|#39);)[^\s\u0000])+/g, (url) => {
+  let at = url.length;
+  let extra = url.split(")").length - url.split("(").length;
+  while (".,:;!?*_~]".includes(url[at - 1]) || (url[at - 1] === ")" && extra-- > 0)) at--;
+  const address = url.slice(0, at);
+  return link(address, address) + url.slice(at);
+});
+const linked = (text) => addresses(ALTER.escapeHtml(String(text ?? "")), anchor);
+
 function inline(text) {
   const kept = [];
   const keep = (html) => `\u0000${kept.push(html) - 1}\u0000`;
-  const link = (url, name) => keep(`<a href="${url}" target="_blank" rel="noreferrer">${name}</a>`);
+  const link = (url, name) => keep(anchor(url, name));
   const words = (s) => s
     .replace(/\*\*(?=\S)([^\n]{0,2000}?\S)\*\*/g, "<strong>$1</strong>")
     .replace(/~~(?=\S)([^\n]{0,2000}?\S)~~/g, "<s>$1</s>")
@@ -25,15 +35,8 @@ function inline(text) {
     .replace(/(^|[^\w_])_(?=[^\s_])([^_\n]*[^\s_])_(?![\w_])/g, "$1<em>$2</em>");
   let out = text.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_, __, code) => keep(`<code>${ALTER.escapeHtml(code)}</code>`));
   out = ALTER.escapeHtml(out)
-    .replace(/!?\[([^\]\n]{1,1000})\]\((https?:\/\/[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+&quot;[^\n]*?&quot;)?\)/g, (_, name, url) => link(url, words(name)))
-    .replace(/https?:\/\/(?:(?!&(?:quot|lt|gt|#39);)[^\s\u0000])+/g, (url) => {
-      let at = url.length;
-      let extra = url.split(")").length - url.split("(").length;
-      while (".,:;!?*_~]".includes(url[at - 1]) || (url[at - 1] === ")" && extra-- > 0)) at--;
-      const address = url.slice(0, at);
-      return link(address, address) + url.slice(at);
-    });
-  out = words(out);
+    .replace(/!?\[([^\]\n]{1,1000})\]\((https?:\/\/[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+&quot;[^\n]*?&quot;)?\)/g, (_, name, url) => link(url, words(name)));
+  out = words(addresses(out, link));
   while (/\u0000\d+\u0000/.test(out)) out = out.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[i]);
   return out;
 }

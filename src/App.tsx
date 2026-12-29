@@ -48,7 +48,7 @@ import ImportChats from "./components/ImportChats";
 import LinkPreview from "./components/LinkPreview";
 import ChatPopover from "./components/ChatPopover";
 import SelectField from "./components/SelectField";
-import FoldedText from "./components/FoldedText";
+import FoldedText, { LinkedText } from "./components/FoldedText";
 import ImagePreview from "./components/ImagePreview";
 import SendLater, { WhenPicker } from "./components/SendLater";
 import MediaStrip from "./components/MediaStrip";
@@ -5562,7 +5562,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               {active?.followUps?.map(m => {
                 const uncertain = m.uncertain || liveRun?.id !== m.runId;
                 return <div key={m.id} className="flex flex-col items-end gap-1">
-                  <div className="max-w-[80%] whitespace-pre-wrap rounded-xl bg-[var(--panel-2)] px-4 py-2.5 text-sm [overflow-wrap:anywhere]">{m.quote && <blockquote className="mb-1 truncate border-l-2 pl-2 text-xs text-[var(--txt-dim)]">{m.quote}</blockquote>}{m.text}</div>
+                  <div className="max-w-[80%] whitespace-pre-wrap rounded-xl bg-[var(--panel-2)] px-4 py-2.5 text-sm [overflow-wrap:anywhere]">{m.quote && <blockquote className="mb-1 truncate border-l-2 pl-2 text-xs text-[var(--txt-dim)]">{m.quote}</blockquote>}<LinkedText text={m.text} /></div>
                   {!uncertain && <span role="status" className="text-xs text-[var(--txt-dim)]">Waiting for {liveRun?.provider === "codex" ? "Codex" : "Claude"} to read this…</span>}
                   {uncertain && <div className="flex items-center gap-2 text-xs text-[var(--txt-dim)]" role="status">
                     {scheduled.some(x => x.convId === active.id && x.resume?.pendingIds?.includes(m.id))
