@@ -4,6 +4,7 @@ use std::path::{Component, Path};
 use std::process::Stdio;
 
 const LIMIT: u64 = 512 * 1024;
+const LIST_LIMIT: u64 = 16 * 1024 * 1024;
 const UNREADABLE: &str = "Could not read changes. Check that this is a Git working folder.";
 
 pub(super) fn folder_filters(cwd: &Path) -> Result<Vec<String>, String> {
@@ -28,6 +29,14 @@ pub(super) fn folder_filters(cwd: &Path) -> Result<Vec<String>, String> {
 }
 
 fn git(cwd: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+    output(cwd, args, LIMIT, "This change is too large for a preview (512 KB).")
+}
+
+fn listed(cwd: &Path, args: &[&str]) -> Result<Vec<String>, String> {
+    output(cwd, args, LIST_LIMIT, "This folder has too many changed files to list.").map(names)
+}
+
+fn output(cwd: &Path, args: &[&str], limit: u64, too_large: &str) -> Result<Vec<u8>, String> {
     let mut cmd = crate::worktree::command(cwd);
     if args.first() == Some(&"diff") {
         let keys = folder_filters(cwd)?;
@@ -50,12 +59,12 @@ fn git(cwd: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         .stdout
         .take()
         .unwrap()
-        .take(LIMIT + 1)
+        .take(limit + 1)
         .read_to_end(&mut bytes);
-    if read.is_err() || bytes.len() > LIMIT as usize {
+    if read.is_err() || bytes.len() > limit as usize {
         let _ = child.kill();
         let _ = child.wait();
-        return Err("This change is too large for a preview (512 KB).".into());
+        return Err(too_large.into());
     }
     if !child.wait().map_err(|e| e.to_string())?.success() {
         return Err(UNREADABLE.into());
@@ -124,10 +133,10 @@ fn list(cwd: &Path, branch: bool) -> Result<List, String> {
         (false, true) => Some(Base { name: "HEAD".into(), sha: "HEAD".into() }),
         (false, false) => None,
     };
-    let mut files = names(git(cwd, &compared(&since, &["--name-only", "-z", "--", "."]))?);
-    let mut new = names(git(cwd, &["ls-files", "--others", "--exclude-standard", "-z", "--", "."])?);
+    let mut files = listed(cwd, &compared(&since, &["--name-only", "-z", "--", "."]))?;
+    let mut new = listed(cwd, &["ls-files", "--others", "--exclude-standard", "-z", "--", "."])?;
     if !committed {
-        new.extend(names(git(cwd, &["ls-files", "--cached", "-z", "--", "."])?));
+        new.extend(listed(cwd, &["ls-files", "--cached", "-z", "--", "."])?);
     }
     files.extend(new.iter().cloned());
     files.sort();
