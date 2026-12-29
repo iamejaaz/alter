@@ -145,14 +145,14 @@ class ChatsScreen(app: Main) : Screen(app) {
         private val spin = Spinner(app, look.accent, 12)
         private val state = app.label(look, 14f, medium = true).one()
         private val project = app.label(look, 14f, look.dim).one()
+        private val under = app.row(spin.at(12, 12, r = 8), state.at(WRAP, WRAP), project.at(0, WRAP, 1f)).at(t = 5)
         private var had: Entry.Chat? = null
 
         init {
-            pad(20, 14, 20, 14)
-            minimumHeight = dp(68)
-            gravity = Gravity.CENTER_VERTICAL
-            addView(app.column(title, app.row(spin.at(12, 12, r = 8), state.at(WRAP, WRAP), project.at(0, WRAP, 1f)).at(t = 5)).at(0, WRAP, 1f))
-            addView(app.column(time.at(WRAP, WRAP), dot.at(9, 9, t = 9, gravity = Gravity.END)).apply { gravity = Gravity.END }.at(WRAP, WRAP, l = 14, gravity = Gravity.TOP))
+            pad(20, 16, 20, 16)
+            gravity = Gravity.TOP
+            addView(app.column(title, under).at(0, WRAP, 1f))
+            addView(app.column(time.at(WRAP, WRAP, t = 2), dot.at(9, 9, t = 9, gravity = Gravity.END)).apply { gravity = Gravity.END }.at(WRAP, WRAP, l = 14, gravity = Gravity.TOP))
         }
 
         fun set(e: Entry.Chat) {
@@ -162,7 +162,7 @@ class ChatsScreen(app: Main) : Screen(app) {
             title.text = r.title
             title.typeface = if (r.unread || r.state == "waiting") MEDIUM else android.graphics.Typeface.DEFAULT
             time.text = e.time
-            dot.visibility = if (r.unread) View.VISIBLE else View.INVISIBLE
+            dot.show(r.unread)
             val (word, color) = when (r.state) {
                 "waiting" -> "Needs you" to look.warn
                 "working" -> "Working" to look.accent
@@ -173,7 +173,8 @@ class ChatsScreen(app: Main) : Screen(app) {
             state.show(word.isNotEmpty())
             state.text = word
             if (word.isNotEmpty()) state.setTextColor(color)
-            project.text = if (word.isNotEmpty() && r.project.isNotEmpty()) "  ·  ${r.project}" else r.project.ifEmpty { if (word.isEmpty()) "No project" else "" }
+            project.text = if (word.isNotEmpty() && r.project.isNotEmpty()) "  ·  ${r.project}" else r.project
+            under.show(word.isNotEmpty() || r.project.isNotEmpty())
             contentDescription = listOf(r.title, word, if (r.unread) "New" else "", r.project, e.time).filter { it.isNotEmpty() }.joinToString(", ")
         }
     }
@@ -228,8 +229,8 @@ class ChatsScreen(app: Main) : Screen(app) {
             part("Today") { daysAgo(it.at) == 0 }
             part("Yesterday") { daysAgo(it.at) == 1 }
             part("Earlier") { true }
-        }
             if (rows.size >= LISTED) next += Entry.Older
+        }
         if (next != entries) {
             entries = next
             adapter.notifyDataSetChanged()

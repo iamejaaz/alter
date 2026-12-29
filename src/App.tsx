@@ -4499,7 +4499,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     mode: chat => settingsFor(chat.id).mode ?? "auto",
     modeName: mode => modeLabels[mode],
     askFirst: !!settings.phoneAsk,
-    project: chat => sidebarProject(chat, projects)?.name ?? "",
+    project: chat => {
+      const project = sidebarProject(chat, projects);
+      return project ? projectLabel(project, projects) : baseName(chat.folder ?? "");
+    },
   };
   const phoneReady = useRef<Promise<unknown>>(undefined);
   const askPhone = async () => {
