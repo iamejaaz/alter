@@ -748,6 +748,23 @@ impl ClaudeProc {
         ended + usize::from(open)
     }
 
+    async fn claude_settings(&mut self, stop: &LocalTurnCancel<'_>) -> serde_json::Value {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !stop.stopped() && std::time::Instant::now() < deadline {
+            let Ok(line) = tokio::time::timeout(std::time::Duration::from_millis(100), self.rx.recv()).await else { continue };
+            let Some(line) = line else { break };
+            if line.contains(CLAUDE_SETTINGS) {
+                if let Ok(answer) = serde_json::from_str::<serde_json::Value>(&line) {
+                    if answer["type"] == "control_response" && answer["response"]["request_id"] == CLAUDE_SETTINGS {
+                        return answer["response"]["response"].clone();
+                    }
+                }
+            }
+            self.held.push_back(line);
+        }
+        serde_json::Value::Null
+    }
+
     async fn next_line(&mut self) -> Option<String> {
         match self.held.pop_front() {
             Some(line) => Some(line),
@@ -821,6 +838,46 @@ fn resume_args(session: &str) -> Vec<String> {
 fn an_imported_session_continues_as_a_copy() {
     assert_eq!(resume_args("fork:abc"), ["--resume", "abc", "--fork-session"]);
     assert_eq!(resume_args("abc"), ["--resume", "abc"]);
+}
+
+const CLAUDE_SETTINGS: &str = "alter-settings";
+
+fn claude_default(settings: &serde_json::Value) -> Option<serde_json::Value> {
+    let effective = &settings["effective"];
+    if effective["env"]["ANTHROPIC_MODEL"].as_str().is_some_and(|model| !model.is_empty()) {
+        return None;
+    }
+    let model = effective["model"].as_str().filter(|model| !model.is_empty()).unwrap_or("default");
+    Some(serde_json::json!({ "type": "control_request", "request_id": "alter-model", "request": { "subtype": "apply_flag_settings", "settings": { "model": model } } }))
+}
+
+#[test]
+fn a_resumed_chat_on_default_gets_the_model_a_new_chat_would_use() {
+    let model = |settings| claude_default(&settings).map(|line| line["request"]["settings"]["model"].clone());
+    assert_eq!(model(serde_json::json!({ "effective": {} })).unwrap(), "default");
+    assert_eq!(model(serde_json::json!({ "effective": { "model": "claude-sonnet-5-5" } })).unwrap(), "claude-sonnet-5-5");
+    assert!(model(serde_json::json!({ "effective": { "model": "opus", "env": { "ANTHROPIC_MODEL": "claude-haiku-5-5" } } })).is_none());
+    let models = serde_json::json!([
+        { "id": "gpt-6.3-astra", "isDefault": true, "defaultReasoningEffort": "medium" },
+        { "id": "gpt-6-luna", "defaultReasoningEffort": "low" },
+    ]);
+    let codex = |config, model| codex_default(&config, &models, model);
+    let own = serde_json::json!({ "model": "gpt-6-luna", "model_reasoning_effort": "high" });
+    assert_eq!(codex(own.clone(), None), (Some("gpt-6-luna".into()), Some("high".into())));
+    assert_eq!(codex(own, Some("gpt-6.3-astra")), (Some("gpt-6.3-astra".into()), Some("high".into())));
+    assert_eq!(codex(serde_json::json!({}), None), (Some("gpt-6.3-astra".into()), Some("medium".into())));
+    assert_eq!(codex(serde_json::json!({}), Some("gpt-6-luna")), (Some("gpt-6-luna".into()), Some("low".into())));
+    assert_eq!(codex_default(&serde_json::Value::Null, &serde_json::Value::Null, None), (None, None));
+}
+
+fn codex_default(config: &serde_json::Value, models: &serde_json::Value, chosen: Option<&str>) -> (Option<String>, Option<String>) {
+    let models = models.as_array().map(Vec::as_slice).unwrap_or_default();
+    let text = |value: &serde_json::Value| value.as_str().filter(|text| !text.is_empty()).map(String::from);
+    let model = chosen.map(String::from).or_else(|| text(&config["model"]))
+        .or_else(|| models.iter().find(|m| m["isDefault"] == true).and_then(|m| text(&m["id"])));
+    let effort = text(&config["model_reasoning_effort"])
+        .or_else(|| models.iter().find(|m| text(&m["id"]) == model).and_then(|m| text(&m["defaultReasoningEffort"])));
+    (model, effort)
 }
 
 fn same_claude_session(requested: Option<&str>, running: Option<&str>) -> bool {
@@ -2565,6 +2622,7 @@ async fn run_codex<R: tauri::Runtime>(
         "max" => "max",
         _ => "high",
     });
+    let (mut turn_model, mut turn_effort) = (model.clone(), effort.map(String::from));
 
     let compact = prompt == "/compact" && session_id.as_ref().is_some_and(|id| !id.is_empty());
     let mut input = vec![serde_json::json!({ "type": "text", "text": prompt })];
@@ -2675,9 +2733,27 @@ async fn run_codex<R: tauri::Runtime>(
             codex_send(&mut stdin, serde_json::json!({ "method": "initialized" })).await?;
 
             let mut thread = serde_json::json!({ "cwd": dir, "approvalPolicy": policy });
-            if auto_reply || limits.is_some() {
+            let own_default = session_id.as_ref().is_some_and(|id| !id.is_empty()) && (model.is_none() || effort.is_none());
+            let mut setup = serde_json::Value::Null;
+            if auto_reply || limits.is_some() || own_default {
                 codex_send(&mut stdin, serde_json::json!({ "id": 6, "method": "config/read", "params": { "cwd": dir } })).await?;
-                let setup = codex_result(&mut lines, 6, &stop).await?;
+                match codex_result(&mut lines, 6, &stop).await {
+                    Ok(found) => setup = found,
+                    Err(error) if auto_reply || limits.is_some() || stop.stopped() => return Err(error),
+                    Err(_) => {}
+                }
+            }
+            if own_default {
+                let mut own = codex_default(&setup["config"], &serde_json::Value::Null, model.as_deref());
+                if own.0.is_none() || (effort.is_none() && own.1.is_none()) {
+                    codex_send(&mut stdin, codex_model_list(9)).await?;
+                    let models = codex_result(&mut lines, 9, &stop).await.unwrap_or_default();
+                    own = codex_default(&setup["config"], &models["data"], model.as_deref());
+                }
+                turn_model = own.0;
+                turn_effort = turn_effort.or(own.1);
+            }
+            if auto_reply || limits.is_some() {
                 codex_send(&mut stdin, serde_json::json!({ "id": 7, "method": "skills/list", "params": { "cwds": [dir], "forceReload": true } })).await?;
                 let skills = codex_result(&mut lines, 7, &stop).await?;
                 let servers = &setup["config"]["mcp_servers"];
@@ -2696,7 +2772,7 @@ async fn run_codex<R: tauri::Runtime>(
             if let Some(id) = identity.as_deref().filter(|i| !i.is_empty()) {
                 thread["developerInstructions"] = serde_json::Value::String(id.to_string());
             }
-            if let Some(m) = &model {
+            if let Some(m) = &turn_model {
                 thread["model"] = serde_json::Value::String(m.clone());
             }
             let mut forked = None;
@@ -2750,10 +2826,10 @@ async fn run_codex<R: tauri::Runtime>(
         }
 
         let mut turn = serde_json::json!({ "threadId": thread_id, "input": input });
-        if let Some(e) = effort {
-            turn["effort"] = serde_json::Value::String(e.to_string());
+        if let Some(e) = &turn_effort {
+            turn["effort"] = serde_json::Value::String(e.clone());
         }
-        if let Some(m) = &model {
+        if let Some(m) = &turn_model {
             turn["model"] = serde_json::Value::String(m.clone());
         }
         if let Some(tier) = &speed {
@@ -3047,6 +3123,10 @@ async fn last_errors(stderr: tokio::process::ChildStderr) -> String {
 }
 
 
+fn codex_model_list(id: u64) -> serde_json::Value {
+    serde_json::json!({ "id": id, "method": "model/list", "params": { "limit": 100, "includeHidden": false } })
+}
+
 #[tauri::command]
 async fn codex_models(alter_profile: Option<profiles::Profile>) -> Result<Vec<serde_json::Value>, String> {
     let bin = local_cli::find("codex").ok_or("Codex isn't installed.")?;
@@ -3079,7 +3159,7 @@ async fn codex_models(alter_profile: Option<profiles::Profile>) -> Result<Vec<se
         codex_send(&mut stdin, serde_json::json!({ "method": "initialized" })).await?;
         codex_send(
             &mut stdin,
-            serde_json::json!({ "id": 2, "method": "model/list", "params": { "limit": 100, "includeHidden": false } }),
+            codex_model_list(2),
         )
         .await?;
         let result = codex_result(&mut lines, 2, &stop).await?;
@@ -4133,11 +4213,16 @@ async fn run_claude<R: tauri::Runtime>(
         None => false,
     };
 
+    let mut own_default = false;
     if !reuse {
         close_claude(&mut guard).await;
         procs.evict_idle(&conv_id).await;
         let mut command = agent_cmd(crate::local_cli::claude_bin());
         local_cli::apply_profile(&mut command, alter_profile, &api_key)?;
+        let env_model = command.get_envs().find(|(name, _)| *name == "ANTHROPIC_MODEL")
+            .map_or_else(|| std::env::var_os("ANTHROPIC_MODEL"), |(_, value)| value.map(Into::into));
+        own_default = matches!(model.as_str(), "" | "claude-code") && session_id.as_ref().is_some_and(|id| !id.is_empty())
+            && env_model.is_none_or(|model| model.is_empty());
         let mut cmd = Command::from(own_group(command));
         cmd.arg("-p")
             .arg("--input-format").arg("stream-json")
@@ -4289,14 +4374,22 @@ async fn run_claude<R: tauri::Runtime>(
         })
         .to_string();
         msg.push('\n');
-        if !reuse && !perm.starts_with("review-") {
-            msg.insert_str(0, &format!("{}\n{CLAUDE_THINKING}\n", task_state::claude_hooks()));
+        earlier = p.unread_turns();
+        let mut opening = if reuse || perm.starts_with("review-") { String::new() } else { format!("{}\n{CLAUDE_THINKING}\n", task_state::claude_hooks()) };
+        if own_default {
+            let ask = serde_json::json!({ "type": "control_request", "request_id": CLAUDE_SETTINGS, "request": { "subtype": "get_settings" } });
+            opening.push_str(&format!("{ask}\n"));
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                let _ = p.stdin.write_all(opening.as_bytes()).await;
+                let _ = p.stdin.flush().await;
+            }).await;
+            opening = claude_default(&p.claude_settings(&stop).await).map(|line| format!("{line}\n")).unwrap_or_default();
         }
+        msg.insert_str(0, &opening);
         if stop.stopped() {
             close_claude(&mut guard).await;
             return Ok(true);
         }
-        earlier = p.unread_turns();
         let sent = {
             let write = async {
                 p.stdin.write_all(msg.as_bytes()).await?;
@@ -4318,7 +4411,7 @@ async fn run_claude<R: tauri::Runtime>(
                 }
             }
         };
-        if sent != Some(true) {
+        if sent != Some(true) && (sent.is_none() || p.held.is_empty()) {
             close_claude(&mut guard).await;
             return match sent {
                 None => Ok(true),

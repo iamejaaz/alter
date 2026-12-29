@@ -260,6 +260,8 @@ async function agent(name, args) {
     const m = JSON.parse(line);
     const ok = result => say({ id: m.id, result });
     if (m.method === "initialize") ok({});
+    else if (m.method === "config/read") ok({ config: {} });
+    else if (m.method === "model/list") ok({ data: [] });
     else if (m.method === "thread/start" || m.method === "thread/resume") {
       ok({ thread: { id: threadId, path: history } });
       if (existsSync(goal)) tellGoal("active");
