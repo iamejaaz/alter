@@ -255,7 +255,7 @@ To check this on a desktop, start two chats that take longer than the idle sleep
 
 On pull requests and pushes to `master`, `.github/workflows/checks.yml` runs the Node tests, TypeScript and Vite build, and locked Rust check on Linux. Pull requests do not package installers.
 
-A `v*` tag or manual run starts `.github/workflows/release.yml`. It reuses successful Checks from a push to `master` only for the exact release commit. For a simultaneous push and tag it waits up to ten minutes for Checks. If that result is unavailable or unsuccessful, the release runs Checks once before packaging. Each runner rebuilds the frontend assets with Vite and compiles the native app. The macOS messaging test and Windows startup check still run. A tag builds Windows and Linux only, because the Mac versions come from an Apple Silicon Mac. A manual run on master with the `mac` input signs and tests Mac installers without creating a release or signing updater archives. A release tag must point to a commit on `master` and match the app version. Windows SmartScreen may still warn because updater signatures are separate from Windows code signing.
+A `v*` tag or manual run starts `.github/workflows/release.yml`. It reuses successful Checks from a push to `master` only for the exact release commit. For a simultaneous push and tag it waits up to ten minutes for Checks. If that result is unavailable or unsuccessful, the release runs Checks once before packaging. Each runner rebuilds the frontend assets with Vite and compiles the native app. The idle sleep and messaging tests and the Windows startup check still run. A tag builds Windows and Linux only, because the Mac versions come from an Apple Silicon Mac, where `scripts/macos/release-local.sh build` runs the macOS idle sleep and messaging tests. A manual run on master with the `mac` input signs and tests Mac installers without creating a release or signing updater archives. A release tag must point to a commit on `master` and match the app version. Windows SmartScreen may still warn because updater signatures are separate from Windows code signing.
 
 ## macOS installer verification
 
@@ -293,22 +293,22 @@ Commit to `master` and push right away. After every fix, publish a new GitHub re
    scripts/macos/release-local.sh build vX.Y.Z
    ```
 
-   It fetches exactly the tagged commit, builds, signs ad hoc, makes both disk images and prints the SHA-256 of the four files. It needs Node, Rust, Python 3 and the macOS 15.5 SDK of the Command Line Tools, the SDK the GitHub Mac builds use. A newer SDK can change how the window looks. Run `rustup update stable` now and then, because GitHub always builds with the newest stable Rust. Compiled packages stay in `~/Library/Caches/alter-release` for the next release. The script starts that cache again when it passes 6 GB and keeps the files of the last built tag only. You can delete the folder at any time.
+   It fetches exactly the tagged commit, builds, signs ad hoc, makes both disk images, runs the macOS idle sleep and messaging tests and prints the SHA-256 of the four files. It needs Node, rustup, Python 3 and the macOS 15.5 SDK of the Command Line Tools, the SDK the GitHub Mac builds use. A newer SDK can change how the window looks. Like GitHub, it builds with the newest stable Rust, in a copy of its own, so the Rust of your other work does not change. Compiled packages stay in `~/Library/Caches/alter-release` for the next release. The first build after a new Rust version compiles everything again. The script starts that cache again when it passes 6 GB and deletes the files of other tags after two days. Only one build can run at a time. You can delete the folder when no release is under way.
 4. When Alter can close, test both versions. The script asks before it quits Alter.
 
    ```bash
    scripts/macos/release-local.sh test vX.Y.Z
    ```
 
-   It installs, starts and quits the Intel version through Rosetta and then the Apple Silicon version, with the same checks as CI (layout, signature, updater archive, launch and quit). The Apple Silicon version stays installed. The script prints where it keeps the previous copy.
+   It installs, starts and quits the Intel version through Rosetta and then the Apple Silicon version, with the same checks as CI (layout, signature, updater archive, launch and quit). The Apple Silicon version stays installed. The script prints where it keeps the previous copy. If a check fails, it puts the previous copy back.
 5. Upload the tested files and publish.
 
    ```bash
    scripts/macos/release-local.sh upload vX.Y.Z
    ```
 
-   This puts the four files in the draft prerelease `mac-vX.Y.Z`. Only people with write access see a draft, and neither the updater nor the download links look at it. If an upload stops halfway, run the command again. It prints the `gh workflow run publish.yml` command with the Build run ID and the digests. Run that once the Build run has succeeded.
-6. **Publish tested installers** checks the tag, commit and run status, accepts only Mac files with the given SHA-256 digests, signs both updater archives with the key that exists only on GitHub, verifies every updater signature, creates the release and deletes the draft. Check the public download links. For a release approved for website testing, record which Open Anyway checks were performed on a prior candidate and which remain for the public download.
+   This puts the four files in the draft prerelease `mac-vX.Y.Z-<first 12 characters of the commit>`. Publishing looks only for the draft of the commit it runs on, so files built before a tag moved are not used. Only people with write access see a draft, and neither the updater nor the download links look at it. If an upload stops halfway, run the command again. It prints the `gh workflow run publish.yml` command with the Build run ID and the digests. Run that once the Build run has succeeded.
+6. **Publish tested installers** checks the tag, commit and run status, accepts only Mac files with the given SHA-256 digests, signs both updater archives with the key that exists only on GitHub, verifies every updater signature, creates the release and deletes the draft. If you give up on a version, delete its draft with `gh release delete <draft name> --yes`. Check the public download links. For a release approved for website testing, record which Open Anyway checks were performed on a prior candidate and which remain for the public download.
 
 ### Mac builds on GitHub
 
