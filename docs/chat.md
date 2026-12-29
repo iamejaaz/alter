@@ -95,7 +95,7 @@ Press `Ctrl+Tab` and `Ctrl+Shift+Tab` for the next and previous chat in the side
 
 Press `⌥↑` and `⌥↓` (`Alt+↑` and `Alt+↓`) to go to your previous and next message in a long chat, when the message field is empty or not in use. Older messages load as you go, and after your last message it goes to the end.
 
-Use **Cmd F** to find text in the current chat. Enter moves forward, Shift Enter moves back and Escape closes search. **Cmd K** opens commands, including Export. On Windows and Linux, use Ctrl in place of Cmd.
+Use **Cmd F** to find text in the current chat. Enter moves forward, Shift Enter moves back and Escape closes search. While you edit a file in **Files**, it finds text in that file. **Cmd K** opens commands, including Export. On Windows and Linux, use Ctrl in place of Cmd.
 
 ## Modes
 

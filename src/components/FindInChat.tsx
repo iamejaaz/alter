@@ -25,6 +25,46 @@ function messageMatch(el: HTMLElement, term: string) {
   return found;
 }
 
+export function FindBar({ label, query, setQuery, count, index, empty, move, onClose }: {
+  label: string;
+  query: string;
+  setQuery: (query: string) => void;
+  count: number;
+  index: number;
+  empty: boolean;
+  move: (by: number) => void;
+  onClose: () => void;
+}) {
+  return (
+    <div role="search" className="mr-4 mb-2 flex shrink-0 self-end max-w-[calc(100%-2rem)] items-center gap-2 rounded-xl border border-[var(--bd)] bg-[var(--modal)] pl-3 pr-1 py-1 text-sm shadow-lg"
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }
+      }}>
+      <IconSearch />
+      <input aria-label={label} autoFocus type="text" placeholder={label} value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.key !== "Enter") return;
+          event.preventDefault();
+          event.stopPropagation();
+          move(event.shiftKey ? -1 : 1);
+        }}
+        className="min-w-0 flex-1 bg-transparent outline-none" />
+      <span role="status" className="shrink-0 text-[0.8125rem] tabular-nums text-[var(--txt-dim)]">{count ? `${index + 1} / ${count}` : empty && "No matches"}</span>
+      <div className="flex shrink-0 [&_button]:grid [&_button]:h-7 [&_button]:w-7 [&_button]:place-items-center [&_button]:rounded-lg [&_button:enabled:hover]:bg-[var(--panel-2)] [&_button:disabled]:opacity-40">
+        <button aria-label="Previous match" disabled={!count} onClick={() => move(-1)}><IconArrowUp /></button>
+        <button aria-label="Next match" disabled={!count} onClick={() => move(1)}><span className="rotate-180"><IconArrowUp /></span></button>
+        <button aria-label="Close search" onClick={onClose}><IconClose /></button>
+      </div>
+    </div>
+  );
+}
+
 export default function FindInChat({ container, onSearch, onClose, initial = "" }: {
   initial?: string;
   container: RefObject<HTMLDivElement>;
@@ -102,32 +142,5 @@ export default function FindInChat({ container, onSearch, onClose, initial = "" 
       hit.el.classList.remove("chat-match");
     };
   }, [container, hit?.node, hit?.offset, hit?.end, hit?.endOffset]);
-  return (
-    <div role="search" className="mr-4 mb-2 flex shrink-0 self-end max-w-[calc(100%-2rem)] items-center gap-2 rounded-xl border border-[var(--bd)] bg-[var(--modal)] pl-3 pr-1 py-1 text-sm shadow-lg"
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return;
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          onClose();
-        }
-      }}>
-      <IconSearch />
-      <input aria-label="Find in chat" autoFocus type="text" placeholder="Find in chat" value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.key !== "Enter") return;
-          event.preventDefault();
-          event.stopPropagation();
-          move(event.shiftKey ? -1 : 1);
-        }}
-        className="min-w-0 flex-1 bg-transparent outline-none" />
-      <span role="status" className="shrink-0 text-[0.8125rem] tabular-nums text-[var(--txt-dim)]">{wanted && (count ? `${index + 1} / ${count}` : wanted === term && "No matches")}</span>
-      <div className="flex shrink-0 [&_button]:grid [&_button]:h-7 [&_button]:w-7 [&_button]:place-items-center [&_button]:rounded-lg [&_button:enabled:hover]:bg-[var(--panel-2)] [&_button:disabled]:opacity-40">
-        <button aria-label="Previous match" disabled={!count} onClick={() => move(-1)}><IconArrowUp /></button>
-        <button aria-label="Next match" disabled={!count} onClick={() => move(1)}><span className="rotate-180"><IconArrowUp /></span></button>
-        <button aria-label="Close search" onClick={onClose}><IconClose /></button>
-      </div>
-    </div>
-  );
+  return <FindBar label="Find in chat" query={query} setQuery={setQuery} count={wanted ? count : 0} index={index} empty={!!wanted && wanted === term} move={move} onClose={onClose} />;
 }
