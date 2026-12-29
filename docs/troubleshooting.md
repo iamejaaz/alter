@@ -68,7 +68,7 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| Update is waiting | A chat or background task is still running | Let it finish. For automatic installation, close the window or quit Alter when your work is done |
+| Update is waiting | A chat, a background task or a program in a terminal of Alter is still running | Let it finish or stop it, or choose **Force update** in **Settings → General**, which stops it. For automatic installation, close the window or quit Alter when your work is done |
 | No **Update automatically** switch | This build uses another update method | Use **Check for updates** or **View releases** for downloaded copies. Mac builds from a local checkout use **Update** to rebuild from source |
 | Update reports a missing Git checkout or a connection error on a downloaded copy | Earlier downloaded builds expected the source checkout | Install the [latest release](https://github.com/iamejaaz/alter/releases/latest) for your platform. Use **Check for updates** in General or **View releases** on older versions |
 | `Your local branch has commits that are not on the remote` | You committed locally, so a fast forward is not possible | `git pull --rebase` by hand in the repo |

@@ -649,13 +649,12 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
     checking: "Checking…",
     building: "Building…",
     downloading: "Downloading…",
-    ready: version?.autoSupported ? "Waiting…" : "Restarting…",
     installing: "Installing…",
   };
   const updateLabel = phaseLabels[updatePhase] || (updating ? "Checking…" : "");
-  const forceReady = version?.autoSupported && updatePhase === "ready";
+  const forceReady = updatePhase === "ready";
   const forceUpdate = async () => {
-    if (!await confirmDialog("Stop all running chats and background tasks to update Alter now? Unfinished work may be lost. Cancel to keep waiting.", { confirmLabel: "Stop and update", destructive: true })) return;
+    if (!await confirmDialog("Stop all running chats, background tasks and terminal programs to update Alter now? Unfinished work may be lost. Cancel to keep waiting.", { confirmLabel: "Stop and update", destructive: true })) return;
     setUpdating(true);
     try {
       keepAllLive();
