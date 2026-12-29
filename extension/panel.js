@@ -355,7 +355,10 @@ async function live() {
         render();
         if (S.starting) await pause(1000);
         await follow();
-        if (seen()) continue;
+        if (seen()) {
+          await pause(500);
+          continue;
+        }
       }
     } else if (r.state === "closed") {
       S.link = "closed";
