@@ -32,6 +32,7 @@ import com.google.zxing.qrcode.QRCodeReader
 
 private const val WIDE = 1280
 private const val HIGH = 720
+private const val POINT = "Point the camera at the code on your Mac"
 
 private fun decode(y: ByteArray, stride: Int, w: Int, h: Int): String? = try {
     QRCodeReader().decode(BinaryBitmap(HybridBinarizer(PlanarYUVLuminanceSource(y, stride, h, 0, 0, w, h, false))), mapOf(DecodeHintType.TRY_HARDER to true)).text
@@ -81,7 +82,7 @@ class ScanScreen(app: Main, private val found: (String) -> Unit) : Screen(app), 
 
     override fun build(): View {
         preview = TextureView(app).apply { surfaceTextureListener = this@ScanScreen }
-        hint = app.label(look, 16f, Color.WHITE, content = "Point the camera at the code on your Mac").apply { gravity = Gravity.CENTER; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        hint = app.label(look, 16f, Color.WHITE, content = POINT).apply { gravity = Gravity.CENTER; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         val close = app.iconButton(look, R.drawable.ic_close, "Close", Color.WHITE) { app.pop() }
         bar = app.column(app.row(close.at(48, 48)), hint.at(l = 24, r = 24, t = 8))
         return FrameLayout(app).apply {
@@ -95,7 +96,10 @@ class ScanScreen(app: Main, private val found: (String) -> Unit) : Screen(app), 
 
     override fun edge(e: Edge) = bar.setPadding(e.left + app.dp(8), e.top + app.dp(8), e.right + app.dp(8), 0)
 
-    override fun shown() { app.darkBars(true) }
+    override fun shown() {
+        app.darkBars(true)
+        hint.postDelayed({ if (hint.isAttachedToWindow && hint.text == POINT) hint.text = "Hold the phone a little further away, so the whole code is in the frame. The code is in Alter on your Mac: Settings, Remote control." }, 10_000)
+    }
 
     override fun hidden() {
         app.darkBars(false)
@@ -114,7 +118,8 @@ class ScanScreen(app: Main, private val found: (String) -> Unit) : Screen(app), 
     private fun read(text: String) {
         if (done) return
         if (Code.of(text) == null) {
-            hint.text = "This is a different code. Use the one in Alter on your Mac: Settings, Remote control, Add phone."
+            hint.text = if ("alter/releases" in text) "This code is only for getting the app. On your Mac, click The app is on my phone. Then scan the new code."
+            else "This is a different code. Scan the one that Alter shows on your Mac."
             return
         }
         done = true
