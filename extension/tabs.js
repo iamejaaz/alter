@@ -137,7 +137,7 @@ async function askSite(ctx, origin) {
   if (!open) {
     open = await chrome.windows.create({ url: chrome.runtime.getURL("allow.html") + "#" + encodeURIComponent(origin), type: "popup", width: 440, height: 260, focused: true });
   }
-  const until = Date.now() + 25_000;
+  const until = Math.min(Date.now() + 25_000, ctx.deadline);
   asks[origin] = { window: open.id, until };
   await chrome.storage.session.set({ [SITE_ASKS]: asks });
   do {
