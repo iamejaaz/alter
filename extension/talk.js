@@ -28,11 +28,10 @@ function inline(text) {
     .replace(/!?\[([^\]\n]+)\]\((https?:\/\/[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+&quot;[^\n]*?&quot;)?\)/g, (_, name, url) => link(url, words(name)))
     .replace(/https?:\/\/(?:(?!&(?:quot|lt|gt|#39);)[^\s\u0000])+/g, (url) => {
       let at = url.length;
-      while (".,:;!?*_~])".includes(url[at - 1])) at--;
-      const end = url.slice(at);
-      const own = end.startsWith(")") && url.includes("(") ? "" : end;
-      const address = own ? url.slice(0, -own.length) : url;
-      return link(address, address) + own;
+      let extra = url.split(")").length - url.split("(").length;
+      while (".,:;!?*_~]".includes(url[at - 1]) || (url[at - 1] === ")" && extra-- > 0)) at--;
+      const address = url.slice(0, at);
+      return link(address, address) + url.slice(at);
     });
   out = words(out);
   while (/\u0000\d+\u0000/.test(out)) out = out.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[i]);

@@ -34,6 +34,14 @@ test("answers are drawn as text, never as page code", () => {
   assert.match(mini("![A picture](https://example.com/a.png)"), /<a href[^>]*>A picture<\/a>/);
 });
 
+test("the end of a sentence is not part of an address, and long lines are drawn at once", () => {
+  assert.equal(get("mini")("(see https://example.com/a_(b)).").includes('href="https://example.com/a_(b)"'), true);
+  assert.equal(get("mini")("See https://example.com/a).").includes('href="https://example.com/a"'), true);
+  const from = performance.now();
+  get("mini")(`https://example.com/${".".repeat(100_000)}b`);
+  assert.ok(performance.now() - from < 2000);
+});
+
 test("lists, tables, code and quotes", () => {
   const { mini } = pure;
   assert.equal(mini("1. One\n2. Two\n   - Inner"), "<ol><li>One</li><li>Two<ul><li>Inner</li></ul></li></ol>");
@@ -117,6 +125,26 @@ test("no body leaves after a bad proof until a good hello", async (t) => {
   assert.equal(shared.length, 1);
   app.badProof = false;
   assert.equal((await one.send({ chat: "c", browser: "b", text: "second", page: shown })).ok, true);
+});
+
+test("no page text leaves when the proof goes bad while the page is read", async (t) => {
+  const app = await fakeAlter();
+  t.after(app.close);
+  const { talk, page } = load(app);
+  const one = talk(async () => {
+    app.badProof = true;
+    await one.watch({ chat: "c", boot: "x", after: 0 });
+    return { ok: true, page };
+  });
+  assert.equal((await one.send({ chat: "c", isNew: true, browser: "b", text: "first", page: shown })).ok, false);
+  assert.equal(app.sent("send").length, 0);
+});
+
+test("a request that is too big stays in the panel", async (t) => {
+  const app = await fakeAlter();
+  t.after(app.close);
+  const r = await load(app).talk().act({ do: "answer", chat: "c", ask: "a", allow: true, answers: { Which: "\u0001".repeat(50_000) } });
+  assert.deepEqual([r.code, r.error, app.requests.length], ["too_big", "This message is too long.", 0]);
 });
 
 test("after a restart the chat is opened again and then sent", async (t) => {
@@ -207,5 +235,5 @@ test("the model menu and the first choice", () => {
   assert.equal(firstChoice({ connections: [connections[0]] }), null);
   assert.equal(pageOf({ id: 1, url: "chrome://version" }).readable, false);
   assert.equal(pageOf({ id: 1, url: "https://chromewebstore.google.com/detail/a" }).readable, false);
-  assert.deepEqual(plain(pageOf({ id: 1, url: "https://www.example.com/a?b=1#c", title: "T" })), { tabId: 1, url: "https://www.example.com/a", origin: "https://www.example.com", path: "/a", site: "example.com", title: "T", icon: "", readable: true });
+  assert.deepEqual(plain(pageOf({ id: 1, url: "https://www.example.com/a?b=1#c", title: "T" })), { tabId: 1, url: "https://www.example.com/a", full: "https://www.example.com/a?b=1", origin: "https://www.example.com", path: "/a", site: "example.com", title: "T", icon: "", readable: true });
 });
