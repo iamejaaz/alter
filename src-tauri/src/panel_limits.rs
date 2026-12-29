@@ -167,7 +167,7 @@ impl Codex {
     }
 }
 
-fn holds(bin: &Path, data: &Path) -> bool {
+fn holds(bin: &Path, data: &Path) -> std::io::Result<bool> {
     let name = format!("check-{}", uuid::Uuid::new_v4());
     let (panel, other) = (data.join("panel").join(&name), data.join(&name));
     let word = uuid::Uuid::new_v4().to_string();
@@ -178,7 +178,7 @@ fn holds(bin: &Path, data: &Path) -> bool {
         cmd.args(["sandbox", "-c", &profile, "-P", PROFILE, "-C"]).arg(&panel).args(["--", "/bin/cat"]).arg(file).current_dir(&panel);
         crate::run_within(&mut cmd, 20).map(|out| (out.status.success(), String::from_utf8_lossy(&out.stdout).contains(&word)))
     };
-    let good = written && matches!(read(&panel.join("marker")), Ok((true, true))) && matches!(read(&other.join("marker")), Ok((false, false)));
+    let good = if written { read(&panel.join("marker")).and_then(|own| Ok(own == (true, true) && read(&other.join("marker"))? == (false, false))) } else { Err(std::io::ErrorKind::Other.into()) };
     for dir in [&panel, &other] {
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -198,9 +198,9 @@ pub fn codex_off(bin: Option<PathBuf>, data: &Path) -> &'static str {
     let good = match checked.as_ref() {
         Some((file, at, good)) if *file == bin && *at == changed => *good,
         _ => {
-            let good = holds(&bin, data);
-            *checked = Some((bin, changed, good));
-            good
+            let found = holds(&bin, data);
+            *checked = found.as_ref().ok().map(|good| (bin, changed, *good));
+            found.unwrap_or(false)
         }
     };
     if good { "" } else { CANNOT_LIMIT }
@@ -308,6 +308,9 @@ mod tests {
         assert_eq!(codex_off(Some(program("open", &format!("{last}; cat \"$file\""))), data.path()), CANNOT_LIMIT);
         assert_eq!(codex_off(Some(program("old", "exit 2")), data.path()), CANNOT_LIMIT);
         assert_eq!(codex_off(None, data.path()), NOT_INSTALLED);
+        let good = program("later", &format!("{last}; case \"$file\" in */panel/*) cat \"$file\";; *) exit 1;; esac"));
+        assert_eq!(codex_off(Some(good.clone()), &good), CANNOT_LIMIT);
+        assert_eq!(codex_off(Some(good), data.path()), "");
         assert!(std::fs::read_dir(data.path().join("panel")).unwrap().next().is_none());
     }
 }
