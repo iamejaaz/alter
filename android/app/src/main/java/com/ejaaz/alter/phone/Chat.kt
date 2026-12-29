@@ -250,7 +250,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             }
             if (m.cut) out += Line.Note("m${m.i}.cut", "Open on the Mac for the rest.", false)
         }
-        if (t.running && !Link.away) out += Line.Work(if (stopping.isNotEmpty() && stopping == t.run) "Stopping" else t.step.ifBlank { "Working" })
+        if (t.running && !Link.away && t.asks.isEmpty()) out += Line.Work(if (stopping.isNotEmpty() && stopping == t.run) "Stopping" else t.step.ifBlank { "Working" })
         t.queued.forEachIndexed { n, q -> out += Line.Mine("q$n", q.text, "Waiting. Goes next.", false, true, -1) }
         Store.outs.filter { it.chat == chat }.forEach { o ->
             out += Line.Mine("o${o.id}", o.text, when (o.going) {
