@@ -10,7 +10,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { CLAUDE_CODE_URL, CODEX_URL, freeProfile, Profile, profileName, storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId, sameMemory } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
 import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, streamChat, testConnection } from "../lib/api";
-import { IconGlobe, IconBlocks, IconChevronRight, IconBookmark, IconClock, IconCommand, IconFolder, IconLifebuoy, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
+import { IconGlobe, IconBlocks, IconChevronRight, IconBookmark, IconClock, IconCommand, IconFolder, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
 import ShortcutsPage from "./ShortcutsPage";
 import SkillsPage from "./SkillsPage";
 import SelectField from "./SelectField";
@@ -20,7 +20,7 @@ import MoveKeys from "./MoveKeys";
 import AgentEnv from "./AgentEnv";
 import { agentEnvs, EnvForm, envForm, envHolders, envProblem, hasOwnKey, ownAddress, savedEnv } from "../lib/agentEnv";
 import { dropKey, dropUnused, isSystemKey } from "../lib/systemKeys";
-import { forgetPlugin, hasPluginValues, moveEarlierValues, SUPPORT_PLUGIN, type ApplySettings, type Plugin } from "../lib/pluginPages";
+import { forgetPlugin, hasPluginValues, moveEarlierValues, type ApplySettings, type Plugin } from "../lib/pluginPages";
 import PluginPage from "./PluginPage";
 import PluginsPage from "./PluginsPage";
 import MemoryImport from "./MemoryImport";
@@ -327,7 +327,7 @@ function LocalAgentCard({
 
 export type Theme = "system" | "light" | "dark";
 
-export type SettingsTab = "general" | "connections" | "projects" | "memory" | "shortcuts" | "support" | "extension" | "skills" | "routines" | "connectors" | "plugins" | `plugin:${string}`;
+export type SettingsTab = "general" | "connections" | "projects" | "memory" | "shortcuts" | "extension" | "skills" | "routines" | "connectors" | "plugins" | `plugin:${string}`;
 
 const NAV: { heading: string; items: { id: SettingsTab; label: string; icon: React.ReactNode }[] }[] = [
   {
@@ -343,7 +343,6 @@ const NAV: { heading: string; items: { id: SettingsTab; label: string; icon: Rea
   {
     heading: "Agents",
     items: [
-      { id: "support", label: "Support agent", icon: <IconLifebuoy /> },
       { id: "extension", label: "Browser extension", icon: <IconGlobe /> },
     ],
   },
@@ -367,7 +366,6 @@ function serverOrigin(value: string) {
 export type ConnectionForm = Connection & { envForm: EnvForm; systemKey?: boolean; isNew: boolean; claudeApi: boolean; local: boolean };
 
 interface Props {
-  installedSkills?: { name: string }[];
   onPluginsChange?: () => void;
   plugins: Plugin[] | null;
   unreadable: string[];
@@ -558,16 +556,11 @@ function connectionFailure(raw: string, finding: boolean, baseUrl: string) {
   return `The server rejected the request${status ? ` (HTTP ${status})` : ""}. Check the connection details.`;
 }
 
-export default function SettingsPanel({ connectorProblems, apps, installedSkills, onPluginsChange, plugins, unreadable, applyClosed, openApply, onOpenFolder,
+export default function SettingsPanel({ connectorProblems, apps, onPluginsChange, plugins, unreadable, applyClosed, openApply, onOpenFolder,
   connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, worktrees, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitial, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId, onNewChat }: Props) {
   const content = useRef<HTMLDivElement>(null);
-  const reviewOn = !!installedSkills?.some((s) => s.name === "frappe-pr-review");
-  const supportOn = !!installedSkills?.some((s) => s.name === "frappe-support-diagnosis");
   const pluginPages = (plugins ?? []).filter((p) => p.page);
   const pagePlugin = pluginPages.find((p) => tab === `plugin:${p.name}`);
-  const supportPlugin = plugins?.find((p) => p.name === SUPPORT_PLUGIN.name);
-  const [movingSupport, setMovingSupport] = useState(false);
-  const [supportError, setSupportError] = useState("");
   const [draft, setDraft] = useState<Settings>(settings);
   useEffect(() => {
     setDraft((d) => (d.connectors === settings.connectors ? d : { ...d, connectors: settings.connectors }));
@@ -693,7 +686,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
         const n = u.commits?.length ?? 0;
         const after = [
           u.backend ? "the app restarts itself in dev, or rebuild it" : "",
-          u.extension ? "reload the extension (its popup has Update too)" : "",
+          u.extension ? "reload the extension" : "",
           u.skills ? "restart Alter to install the new skills" : "",
         ].filter(Boolean);
         setUpdateNote({ ok: true, text: `Updated to ${u.head}, ${n} new commit${n === 1 ? "" : "s"}.${moved}${after.length ? ` Next: ${after.join(", ")}.` : ""}` });
@@ -975,21 +968,8 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
   useEffect(() => {
     if (plugins && tab.startsWith("plugin:") && !pagePlugin) setTab("plugins");
   }, [plugins, tab, pagePlugin]);
-  const addSupport = async () => {
-    setMovingSupport(true);
-    setSupportError("");
-    try {
-      const added = await invoke<Plugin>("plugin_install", { source: supportPlugin?.source || SUPPORT_PLUGIN.source });
-      onPluginsChange?.();
-      if (added.page) setTab("plugins");
-      else setSupportError("This version of the plugin has no settings page yet. Try again later.");
-    } catch (e) {
-      setSupportError(String(e).replace(/^Error:\s*/, ""));
-    }
-    setMovingSupport(false);
-  };
   const nav = [
-    ...NAV.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== "support" || (supportOn && plugins && !supportPlugin?.page)) })),
+    ...NAV,
     ...(pluginPages.length ? [{ heading: "Plugins", items: pluginPages.map((p) => ({ id: `plugin:${p.name}` as SettingsTab, label: p.page?.title ?? p.title, icon: <IconPuzzle /> })) }] : []),
   ];
   const moveKeys = { settings: whole, apply: applySettings };
@@ -1186,7 +1166,7 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                   title="Your browser"
                   desc={
                     <>
-                      Lets chats read and click pages in your own Brave, Chrome, Edge or other Chromium browser, where you are already signed in. They only use tabs in the "Alter" tab group: tabs they open, or a tab you share from the Alter extension button.
+                      Lets chats read and click pages in your own Brave, Chrome, Edge or other Chromium browser, where you are already signed in. They only use tabs in the "Alter" tab group: tabs they open, or a tab you share: right click a page and choose Let Alter use this tab.
                       <span className={`mt-1 block ${extension.connected ? "text-[var(--ok)]" : "text-[var(--txt-faint)]"}`}>
                         {connectedText(extension)}
                         {!extension.connected && <button onClick={() => setTab("extension")} className="ml-1 text-[var(--txt)] underline">Set up the extension</button>}
@@ -1230,30 +1210,6 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                 />
                 <BrowserFiles />
                 <Worktrees {...worktrees} />
-                {(reviewOn || supportOn) && (
-                  <Row
-                    title="Working folder for browser agents"
-                    desc="Where PR review, support and fix runs start, usually your bench. Empty falls back to the develop repro bench, then your home folder."
-                  >
-                    <div className="flex gap-2">
-                      <input
-                        value={draft.agentWorkdir ?? ""}
-                        onChange={(e) => setDraft({ ...draft, agentWorkdir: e.target.value })}
-                        placeholder="/path/to/frappe-bench"
-                        className={`${field} min-w-0 flex-1 font-mono`}
-                      />
-                      <button
-                        onClick={async () => {
-                          const picked = await open({ directory: true, title: "Select the working folder" });
-                          if (typeof picked === "string") setDraft({ ...draft, agentWorkdir: picked });
-                        }}
-                        className={action}
-                      >
-                        Choose…
-                      </button>
-                    </div>
-                  </Row>
-                )}
                 <Row
                   title="Privacy"
                   desc="No telemetry, analytics or crash reports. Alter contacts your model providers, GitHub, npm or Homebrew for agent updates, and the sites, tools and connectors that you or an agent use. The help lists them all."
@@ -1587,20 +1543,6 @@ export default function SettingsPanel({ connectorProblems, apps, installedSkills
                 </div>
               );
             })()}
-
-            {tab === "support" && (
-              <Row
-                title="Support agent"
-                desc="These settings moved to the Frappe Support plugin. Your saved values still work."
-                control={
-                  <button disabled={movingSupport} onClick={() => void addSupport()} className={action}>
-                    {movingSupport ? "Working…" : supportPlugin ? "Update the plugin" : "Install the plugin"}
-                  </button>
-                }
-              >
-                {supportError && <p role="alert" className="text-[0.8125rem] text-[var(--danger)]">{supportError}</p>}
-              </Row>
-            )}
 
             {pagePlugin && <PluginPage key={pagePlugin.name} plugin={pagePlugin} settings={draft} apply={applyAlways} unreadable={unreadable} />}
 

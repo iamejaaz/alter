@@ -417,6 +417,7 @@ import {
   Profile,
   profileName,
   profileOf,
+  type SentPage,
 } from "./lib/store";
 
 import { useBranchPr, usePrMonitor } from "./components/PrChips";
@@ -1351,10 +1352,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     storage.saveProjects(projects);
   }, [projects]);
-  // Keep the local bridge's copy of connections in sync (extension reads them, no keys leave the app).
-  useEffect(() => {
-    void invoke("bridge_sync", { connections: (settings.connections ?? []).filter(c => !c.alterProfile) }).catch(() => {});
-  }, [settings.connections]);
   useEffect(() => {
     void invoke("bridge_set_skills", { skills: skills.filter(s => !s.off) }).catch(() => {});
   }, [skills]);
@@ -1386,95 +1383,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [plugins, view]);
   useEffect(() => {
     let live = true;
-    void invoke<string[]>("bridge_set_repro_benches", {
-      benches: settings.reproBenches ?? {},
-      mariadbPassword: settings.mariadbRootPassword ?? "",
-      frappeSite: settings.frappeSite ?? "",
-      agentWorkdir: settings.agentWorkdir ?? "",
-      frappeApiKey: settings.frappeApiKey ?? "",
-      frappeApiSecret: settings.frappeApiSecret ?? "",
-      plugins: settings.pluginValues ?? {},
-    }).then((failed) => { if (live) setUnreadable(Array.isArray(failed) ? failed : []); }).catch(() => {});
+    void invoke<string[]>("plugin_values_set", { plugins: settings.pluginValues ?? {} }).then((failed) => { if (live) setUnreadable(Array.isArray(failed) ? failed : []); }).catch(() => {});
     return () => { live = false; };
-  }, [
-    settings.pluginValues,
-    plugins,
-    settings.reproBenches,
-    settings.mariadbRootPassword,
-    settings.frappeSite,
-    settings.agentWorkdir,
-    settings.frappeApiKey,
-    settings.frappeApiSecret,
-  ]);
+  }, [settings.pluginValues, plugins]);
   useEffect(() => {
     storage.saveSkills(skills);
   }, [skills]);
-  // Extension "Open in Alter" handoff: the bridge emits this event; open a new
-  // chat on a Claude Code connection and send the ticket prompt, in Ask first
-  // mode when the app is set to Auto.
-  const openSeededRef = useRef<(prompt: string, title?: string, connectionId?: string, model?: string) => void>(
-    () => {}
-  );
   const bridgeRounds = useRef(new Map<string, BridgeRound>());
-  const sendRef = useRef<(opts: { text: string; autoFixPr?: string; goal?: boolean; display?: string; retry?: boolean; quote?: string; historyOverride?: Message[]; targetConvId?: string; title?: string; hidden?: boolean; woken?: WokenClaude; attachments?: Attachment[]; mode?: "ask"; forceNew?: boolean; chatId?: string; place?: Place; routineId?: string; background?: boolean }) => unknown>(() => {});
-  openSeededRef.current = (prompt: string, title?: string, connectionId?: string, model_?: string) => {
-    const conns = (settings.connections ?? []).filter(c => !c.alterProfile);
-    // Use the connection the extension picked (its support model); fall back to a
-    // Claude Code connection so the seeded chat can still run tools.
-    const conn = conns.find(c => !!connectionId && c.id === connectionId)
-      ?? conns.find(c => isClaudeCodeUrl(c.baseUrl) && !c.apiKey) ?? conns.find(c => isClaudeCodeUrl(c.baseUrl)) ?? conns.find(c => c.id === settings.activeConnectionId);
-    if (!conn) {
-      setView("chat");
-      setError("Alter was asked to start a chat, but no connection is shared for that. Add a Claude Code, Codex or API connection in Settings, then try again.");
-      return;
-    }
-    const convId = newId();
-    setConversations((prev) => [
-      {
-        id: convId,
-        title: title || prompt.slice(0, 40),
-        messages: [],
-        createdAt: Date.now(),
-        connectionId: conn?.id ?? settings.activeConnectionId,
-        model: conn && isClaudeCodeUrl(conn.baseUrl) && model_ ? model_ : conn?.model ?? settings.model,
-        effort: usualEffort(conn?.baseUrl ?? settings.baseUrl),
-        mode: settings.mode,
-        projectId: activeProjectId ?? draftProjectId ?? undefined, folder: folder ?? undefined,
-      },
-      ...prev,
-    ]);
-    setActiveId(convId);
-    setView("chat");
-    if (conn) {
-      const model = conn && isClaudeCodeUrl(conn.baseUrl) && model_ ? model_ : conn.model;
-      const s = { ...settings, activeConnectionId: conn.id, baseUrl: conn.baseUrl, apiKey: conn.apiKey, model };
-      setSettings(s);
-      storage.saveSettings(s);
-    }
-    // Start the run itself, on the next tick so `send` sees the new chat and settings.
-    setTimeout(() => void sendRef.current({ text: prompt, targetConvId: convId, title: title || prompt.slice(0, 40), mode: "ask" }), 50);
-  };
-  useEffect(() => {
-    let un: (() => void) | undefined;
-    let gone = false;
-    let last = { key: "", at: 0 };
-    void listen<{ prompt: string; title?: string; connectionId?: string; model?: string }>("alter://open-chat", (e) => {
-      // Guard against a double-delivered event opening two chats.
-      const key = e.payload.title + "\n" + e.payload.prompt;
-      if (key === last.key && Date.now() - last.at < 3000) return;
-      last = { key, at: Date.now() };
-      openSeededRef.current(e.payload.prompt, e.payload.title, e.payload.connectionId, e.payload.model);
-    }).then((u) => {
-      // If the effect was torn down (hot reload / strict mode) before `listen`
-      // resolved, unlisten right away instead of leaking a duplicate listener.
-      if (gone) u();
-      else un = u;
-    });
-    return () => {
-      gone = true;
-      un?.();
-    };
-  }, []);
+  const sendRef = useRef<(opts: { text: string; autoFixPr?: string; goal?: boolean; display?: string; retry?: boolean; quote?: string; historyOverride?: Message[]; targetConvId?: string; title?: string; hidden?: boolean; woken?: WokenClaude; attachments?: Attachment[]; mode?: "ask"; from?: "panel"; page?: SentPage; forceNew?: boolean; chatId?: string; place?: Place; routineId?: string; background?: boolean }) => unknown>(() => {});
   // Inbound text from a paired session lands in the chat paired with it, or in
   // a new chat titled after it. Delivery receipts update the sent message's tick.
   useEffect(() => {
@@ -2439,7 +2355,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const proj = projects.find((p) => p.id === context.projectId);
     const projectInstructions = proj?.instructions?.trim();
     const systemContent =
-      buildSystemPrompt(memories, mode, skills.filter(s => !s.off), ownClaudeSkills, ownClaudeSkills.some((s) => s.name === "frappe-debugging"), canAct, side ? SIDE_RULES : undefined) +
+      buildSystemPrompt(memories, mode, skills.filter(s => !s.off), ownClaudeSkills, canAct, side ? SIDE_RULES : undefined) +
       (projectInstructions
         ? `\n\nProject "${proj!.name}" instructions (treat as authoritative):\n${projectInstructions}`
         : "") +
@@ -6510,7 +6426,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       </div>
       {view === "settings" && (
         <Suspense fallback={null}><SettingsPanel
-          installedSkills={installedSkills.filter((s) => !s.project)}
           onPluginsChange={() => setSkillsRev((n) => n + 1)}
           plugins={plugins}
           unreadable={unreadable}

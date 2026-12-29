@@ -21,6 +21,13 @@ export interface Attachment {
   comment?: string;
 }
 
+export interface SentPage {
+  title: string;
+  site: string;
+  cut: boolean;
+  selection: boolean;
+}
+
 export interface Message {
   resume?: { goal?: boolean; corrected?: boolean; source: "automatic" | "manual"; userAt: number; scheduledAt: number };
   limitMessage?: string;
@@ -251,7 +258,6 @@ export interface Settings {
   frappeApiKey?: string;
   frappeApiSecret?: string;
   pluginValues?: Record<string, Record<string, string>>;
-  agentWorkdir?: string; // where browser-triggered agents run (e.g. your bench folder)
   agentBrowser?: boolean;
   activity?: "open" | "hidden";
   userBrowser?: boolean;

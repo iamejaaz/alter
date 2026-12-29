@@ -143,14 +143,6 @@ export const IconBookmark = () => (
   </svg>
 );
 
-export const IconLifebuoy = () => (
-  <svg viewBox="0 0 24 24" className="h-4 w-4" {...s}>
-    <circle cx="12" cy="12" r="9" />
-    <circle cx="12" cy="12" r="3.5" />
-    <path d="M5.6 5.6l3.9 3.9M14.5 14.5l3.9 3.9M18.4 5.6l-3.9 3.9M9.5 14.5l-3.9 3.9" />
-  </svg>
-);
-
 export const IconBlocks = () => (
   <svg viewBox="0 0 24 24" className="h-4 w-4" {...s}>
     <rect x="3" y="3" width="7" height="7" rx="1.5" />

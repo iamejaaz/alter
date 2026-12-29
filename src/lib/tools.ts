@@ -232,7 +232,7 @@ export const TOOL_DEFINITIONS = [
         "Check whether a command-line tool is installed by locating its executable across the whole PATH and common bin directories. Use this to answer 'is X installed' / 'do I have X' — do not guess by listing a few folders.",
       parameters: {
         type: "object",
-        properties: { name: { type: "string", description: "Plain command name, e.g. 'git' or 'frappectl'" } },
+        properties: { name: { type: "string", description: "Plain command name, e.g. 'git' or 'node'" } },
         required: ["name"],
       },
     },

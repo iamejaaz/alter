@@ -28,12 +28,11 @@ export interface Plugin {
   skills: string[];
   skipped: string[];
   replaced?: string[];
+  sites?: string[];
   page?: { title: string; description: string; sections: PluginSection[] } | null;
 }
 
 export type ApplySettings = (edit: (s: Settings) => Settings) => Settings | null;
-
-export const SUPPORT_PLUGIN = { name: "alter-frappe-support", source: "https://github.com/iamejaaz/alter-frappe-support" };
 
 const bench = (version: string) => ({
   get: (s: Settings) => s.reproBenches?.[version],
