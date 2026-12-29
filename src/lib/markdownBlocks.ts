@@ -2,7 +2,7 @@ import { marked, type Token, type TokensList } from "marked";
 
 const escapeText = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const BLOCK_MATH = /^ {0,3}(?:\$\$(?:(?!\$\$|\n[ \t]*\n)[\s\S])+\$\$|\\\[(?:(?!\\\]|\n[ \t]*\n)[\s\S])+\\\])[ \t]*(?:\n+|$)/;
-const INLINE_MATH = /^(?:\$\$(?:(?!\$\$)[^`])+\$\$|\\\[(?:(?!\\\])[^`])+\\\]|\\\((?:(?!\\\))[^`])+\\\)|\$(?!\s)(?:(?!\*\*[^}])[^$\n`])*[^\s$`/:]\$(?![\w{(]))/;
+const INLINE_MATH = /^(?:\$\$(?:(?!\$\$)[^`])+\$\$|\\\[(?:(?!\\\])[^`])+\\\]|\\\((?:(?!\\\))[^`])+\\\)|\$(?![\s/,)])(?:(?!\*\*[^}])[^$\n`])*[^\s$`/:]\$(?![\w{(]))/;
 
 function math(type: string, found: RegExpExecArray | null) {
   if (!found) return;

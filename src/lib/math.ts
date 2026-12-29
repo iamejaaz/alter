@@ -7,7 +7,7 @@ export function drawMath(root: HTMLElement) {
     for (let node = textNodes.nextNode(); node; node = textNodes.nextNode()) {
       const value = node.nodeValue;
       if (!value?.includes("$") || node.parentElement?.closest("pre, code, .katex")) continue;
-      const math = value.replace(/\$\$[\s\S]*?\$\$|\$\$|\$(?!\s)([^$\n]*[^\s$/:])\$(?!\d)/g,
+      const math = value.replace(/\$\$[\s\S]*?\$\$|\$\$|\$(?![\s/,)])([^$\n]*(?![-+=.,;&@_]\$[a-z_{(])[^\s$/:])\$(?!\d)/gi,
         (match, inline) => inline ? "\\(" + inline + "\\)" : match);
       if (math !== value) node.nodeValue = math;
     }
