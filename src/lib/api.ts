@@ -382,6 +382,9 @@ const thoughtText = (text: string) => clipText(text.replace(/\*\*/g, "").trim(),
 const contentText = (content: unknown): string => typeof content === "string" ? content : Array.isArray(content)
   ? content.map((c: { type?: string; text?: string }) => c.text ?? (c.type === "image" ? "[Image]" : "")).filter(Boolean).join("\n") : "";
 
+const resultText = (content: unknown) =>
+  contentText(content).replace(/^\s*<(tool_use_error|persisted-output)>\n?([\s\S]*?)\n?<\/\1>\s*$/, "$2");
+
 const editText = (name: string, input: Record<string, unknown>): string => {
   if (name === "Write") return String(input.content ?? "");
   if (name === "NotebookEdit") return String(input.new_source ?? "");
@@ -1902,8 +1905,8 @@ export async function claudeCodeChat(
           const markFailed = failureLabels.get(item.tool_use_id);
           failureLabels.delete(item.tool_use_id);
           if (item.is_error === true) markFailed?.();
-          const text = contentText(item.content);
-          onDetail?.(item.tool_use_id, (!item.is_error && changed.get(item.tool_use_id)) || stepOutput(text));
+          const text = resultText(item.content);
+          if (!agentCalls.has(item.tool_use_id) || !text.startsWith("Async agent launched successfully")) onDetail?.(item.tool_use_id, (!item.is_error && changed.get(item.tool_use_id)) || stepOutput(text));
           changed.delete(item.tool_use_id);
           const path = edits.get(item.tool_use_id);
           edits.delete(item.tool_use_id);
