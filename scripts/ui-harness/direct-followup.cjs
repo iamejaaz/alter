@@ -98,7 +98,7 @@ const assert = require("node:assert/strict");
         await page.getByRole("combobox", {name:"Connection",exact:true}).click();
         await page.getByRole("option", {name:"Codex",exact:true}).click();
         await page.getByRole("button", { name: "Switch connection", exact: true }).click();
-        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Message Alter");
         await page.waitForFunction(() => JSON.parse(localStorage.getItem("alter.settings")).activeConnectionId === "cx");
         await button("Interrupt and send").click();
         await page.waitForFunction(() => window.interrupts.length > 0);
