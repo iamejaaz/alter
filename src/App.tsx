@@ -70,7 +70,7 @@ import ModelSwitchNotice from "./components/ModelSwitchNotice";
 import AttachmentImage from "./components/AttachmentImage";
 import { contextWindowFor } from "./lib/models";
 import { addCost, contextUse } from "./lib/context";
-import { GOAL_RESUME, goalLine, goalOf, goalProblem, goalPrompt, goalRunning, parseGoal, type Goal } from "./lib/goal";
+import { GOAL_RESUME, goalLine, goalOf, goalOver, goalProblem, goalPrompt, goalRunning, parseGoal, type Goal } from "./lib/goal";
 import { ContextPercent, ContextRows } from "./components/ContextUse";
 import { usePromptRecall } from "./lib/promptRecall";
 import { mouseMoved } from "./lib/mouse";
@@ -2089,7 +2089,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         return done(running ? "Goal paused. Send /goal resume to go on." : goalLine(openGoal, false));
       }
       if (goalAsk.action === "resume" && running) return done(goalLine(openGoal, true));
-      if (goalAsk.action === "clear" && openGoal!.status === "met") {
+      if (goalAsk.action === "clear" && goalOver(openGoal!)) {
         updateConversation(goalChat!.id, c => ({ ...c, goal: undefined }));
         return done("Goal cleared.");
       }
@@ -2715,6 +2715,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (side) return;
           updateConversation(convId!, c => ({ ...c, goal }));
           if (goal?.status === "met") setConvInfo(convId!, "Goal met.");
+          else if (goal?.status === "failed") setConvInfo(convId!, "Claude found that the goal cannot be met. Read its last answer.");
+          else if (goal?.status === "ended") setConvInfo(convId!, "Goal ended. Read Claude's last answer to see if it was met.");
           else if (goal?.status === "blocked") setConvInfo(convId!, "Codex reports that the goal is blocked. Read its last answer, then send /goal resume.");
           else if (note) setConvInfo(convId!, note);
         };
@@ -4992,7 +4994,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ...(plugins ?? []).filter((p) => p.page).map((p) => ({ id: `plugin-${p.name}`, label: `Open ${p.page!.title}`, section: "Actions", run: () => openSettings(`plugin:${p.name}`) })),
     ...(active && view === "chat"
       ? [
-          ...(shownGoal && shownGoal.status !== "met" ? [
+          ...(shownGoal && !goalOver(shownGoal) ? [
             activeStreaming && goalRunning(active) ? { id: "goal-pause", label: "Pause goal", section: "Actions", run: goalActions.onPause } : { id: "goal-resume", label: "Resume goal", section: "Actions", run: goalActions.onResume },
             { id: "goal-clear", label: "Clear goal", section: "Actions", run: goalActions.onClear },
           ] : []),

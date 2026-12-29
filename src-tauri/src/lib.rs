@@ -5937,6 +5937,7 @@ pub fn run() {
             import_frappe_credentials,
             open_external,
             account_info::account_limits,
+            rewind::claude_goal,
             account_info::claude_fast_models,
             app_signin::codex_config_servers,
             app_signin::app_signin_states,

@@ -37,6 +37,7 @@ const assert = require("node:assert/strict");
         const said = text => claude({ type: "assistant", uuid: "u-" + text.length, message: { model: "claude-opus-5-5", content: [{ type: "text", text }] } });
         const checked = why => claude({ type: "user", isSynthetic: true, message: { role: "user", content: [{ type: "text", text: "Stop hook feedback:\\n[the report is short]: " + why }] } });
         const result = (text, num_turns) => claude({ type: "result", subtype: "success", is_error: false, result: text, num_turns });
+        window.goalEnds = ["met", "open", "open", "failed", null];
         window.hold = new Promise(done => { window.letGo = done; });
         window.__HARNESS_REPLAY__ = {
           codex_chat: [
@@ -53,9 +54,12 @@ const assert = require("node:assert/strict");
             [said("Two pages are left."), checked("no"), said("Still on it."), result("Still on it.", 2)],
             [said("Reading it again."), claude({ type: "system", subtype: "notification", key: "stop-hook-error" }), result("Reading it again.", 1)],
             [synthetic("Goal cleared: the report is short"), result("Goal cleared: the report is short", 0)],
+            [synthetic("Goal set: the report is short"), said("It cannot be shorter."), result("It cannot be shorter.", 1)],
+            [synthetic("Goal set: the report is short"), said("Claude is done."), result("Claude is done.", 1)],
           ],
         };
         const CHATS =`).replace("log.push(cmd);", `log.push(cmd);
+          if (cmd === "claude_goal") return window.goalEnds.shift();
           if (["codex_chat", "claude_code", "codex_interrupt", "claude_interrupt"].includes(cmd)) window.calls.push({ cmd, prompt: args.prompt, goal: args.goal, background: args.background });`);
       await route.fulfill({ response, body });
     });
@@ -167,11 +171,26 @@ const assert = require("node:assert/strict");
     await goalBox.waitFor({ state: "hidden" });
     assert.equal((await calls())[13].prompt, "/goal clear");
 
+    for (const [answer, state, note] of [
+      ["It cannot be shorter.", "· Cannot be met", "Claude found that the goal cannot be met. Read its last answer."],
+      ["Claude is done.", "· Ended", "Goal ended. Read Claude's last answer to see if it was met."],
+    ]) {
+      await say("/goal the report is short");
+      await page.getByText(answer, { exact: true }).waitFor();
+      await page.getByText(note, { exact: true }).waitFor();
+      await goalBox.getByText(state).waitFor();
+      assert.equal(await page.getByText("Goal met.", { exact: true }).count(), 0);
+      assert.equal(await goalBox.getByRole("button", { name: "Resume" }).count(), 0);
+      await shot(`goal-${state.slice(2).toLowerCase().replaceAll(" ", "-")}`);
+      await goalBox.getByRole("button", { name: "Clear" }).click();
+      await goalBox.waitFor({ state: "hidden" });
+    }
+
     await say("/plan");
     await say("/goal write a plan");
     await page.getByText("A goal needs a mode that can work.", { exact: false }).waitFor();
     assert.equal(await box.inputValue(), "/goal write a plan");
-    assert.equal((await calls()).length, 14);
+    assert.equal((await calls()).length, 16);
 
     await page.getByText("Fix the login redirect", { exact: true }).first().click();
     await say("/goal anything");

@@ -38,11 +38,50 @@ fn reaches(transcript: &Path, at: &str) -> bool {
     found
 }
 
+fn session_files(cmd: &std::process::Command, session: uuid::Uuid) -> impl Iterator<Item = PathBuf> {
+    claude_folder(cmd).and_then(|dir| std::fs::read_dir(dir.join("projects")).ok()).into_iter().flatten().flatten()
+        .map(move |project| project.path().join(format!("{session}.jsonl")))
+}
+
+fn goal_end(transcript: &Path) -> Option<&'static str> {
+    let file = std::fs::File::open(transcript).ok()?;
+    let mut end = None;
+    for line in std::io::BufReader::new(file).split(b'\n') {
+        let line = line.ok()?;
+        let line = String::from_utf8_lossy(&line);
+        if !line.contains("goal_status") {
+            continue;
+        }
+        let Ok(entry) = serde_json::from_str::<Value>(&line) else { continue };
+        let goal = &entry["attachment"];
+        if entry["type"] == "attachment" && goal["type"] == "goal_status" && entry["isSidechain"] != true {
+            end = match (goal["met"] == true, goal["failed"] == true, goal["sentinel"] == true) {
+                (true, _, true) => None,
+                (true, ..) => Some("met"),
+                (_, true, _) => Some("failed"),
+                _ => Some("open"),
+            };
+        }
+    }
+    end
+}
+
+#[tauri::command]
+pub async fn claude_goal(session_id: String, alter_profile: crate::profiles::Profile) -> Result<Option<&'static str>, String> {
+    let session = uuid::Uuid::parse_str(&session_id).map_err(|e| e.to_string())?;
+    let mut cmd = std::process::Command::new("claude");
+    if alter_profile.own() {
+        cmd.env("CLAUDE_CONFIG_DIR", alter_profile.folder("claude"));
+    }
+    tokio::task::spawn_blocking(move || session_files(&cmd, session).find(|path| path.is_file()).and_then(|path| goal_end(&path)))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 pub async fn claude_can(cmd: std::process::Command, session: Option<&str>, at: &str) -> bool {
     let (Some(Ok(session)), Ok(at)) = (session.map(uuid::Uuid::parse_str), uuid::Uuid::parse_str(at)) else { return false };
     tokio::task::spawn_blocking(move || {
-        let Some(projects) = claude_folder(&cmd).and_then(|dir| std::fs::read_dir(dir.join("projects")).ok()) else { return false };
-        projects.flatten().any(|project| reaches(&project.path().join(format!("{session}.jsonl")), &at.to_string()))
+        session_files(&cmd, session).any(|path| reaches(&path, &at.to_string()))
     })
     .await
     .unwrap_or(false)
@@ -55,6 +94,25 @@ pub fn codex_ends_at(opened: &Value, at: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_goal_counts_as_met_only_when_claude_saved_it_as_met() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let end = |goals: &[Value]| {
+            let lines: Vec<_> = goals.iter().map(|goal| serde_json::json!({ "type": "attachment", "attachment": goal }).to_string()).collect();
+            std::fs::write(file.path(), lines.join("\n") + "\n{\"type\":\"assistant\",\"text\":\"goal_status\"}\n").unwrap();
+            goal_end(file.path())
+        };
+        let set = serde_json::json!({ "type": "goal_status", "met": false, "sentinel": true });
+        let met = serde_json::json!({ "type": "goal_status", "met": true });
+        let failed = serde_json::json!({ "type": "goal_status", "met": false, "failed": true });
+        let cleared = serde_json::json!({ "type": "goal_status", "met": true, "sentinel": true });
+        assert_eq!(end(&[set.clone(), met.clone()]), Some("met"));
+        assert_eq!(end(&[met.clone(), set.clone(), failed]), Some("failed"));
+        assert_eq!(end(&[met, set.clone()]), Some("open"));
+        assert_eq!(end(&[set, cleared]), None);
+        assert_eq!(end(&[]), None);
+    }
 
     #[tokio::test]
     async fn a_claude_session_is_rewound_only_to_a_point_it_still_reads() {

@@ -1567,6 +1567,7 @@ export async function claudeCodeChat(
   const agentCalls = new Map<string, string>();
   let goalNow = goalText;
   let goalOpen = "";
+  let goalChecked = false;
   let sideDone = false;
   const said = new Map<string, string>();
   const withdraw = (ids: unknown) => {
@@ -1938,7 +1939,7 @@ export async function claudeCodeChat(
           /^(?:you['’]ve hit your (?:usage|5-hour|session) limit|usage limit reached)\.?$/i.test(result.trim());
         limitMessage = shortLimit || limitNotice.test(result.trim()) ? result.trim() : undefined;
         turnError = limitMessage ?? "";
-        if (goalNow && ev.num_turns > 0 && !limitMessage) onGoal?.({ text: goalNow, status: goalOpen ? "open" : "met", session: sid ?? undefined }, goalOpen);
+        if (goalNow && ev.num_turns > 0 && !limitMessage) goalChecked = true;
         if (limitMessage && streamed && streamed.trim() !== result.trim()) {
           const partial = streamed.trimEnd();
           streamed = result.startsWith(partial) ? result : partial + "\n\n" + result;
@@ -1967,6 +1968,12 @@ export async function claudeCodeChat(
   } finally {
     signal.removeEventListener("abort", onAbort);
     smoother.finish();
+  }
+  if (goalNow && goalChecked) {
+    const saved = await invoke<"met" | "failed" | "open" | null>("claude_goal", { sessionId: sid, alterProfile: !apiKey && alterProfile }).catch(() => null);
+    const status = saved === "met" || saved === "failed" ? saved : saved === "open" || goalOpen ? "open" : "ended";
+    const note = status === "open" && !interrupted && !signal.aborted ? goalOpen || "Claude stopped before the goal was met. Send /goal resume to go on." : undefined;
+    onGoal?.({ text: goalNow, status, session: sid ?? undefined }, note);
   }
   if (failure && !signal.aborted && !interrupted) throw new Error(failure);
   if (!wake && prompt !== "/compact" && !interrupted && !signal.aborted && !streamed.trim() && !result.trim()) {
