@@ -9,7 +9,7 @@ updater-test = ["tauri/test"]
 
 [lib]
 name = "alter_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
