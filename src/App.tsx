@@ -3694,7 +3694,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return;
     }
     const ready = conversations.find((c) => {
-      if (c.queueHeld || recovering.includes(c.id) || !c.queue?.length || streamingIds.includes(c.id) || abortsRef.current[c.id]) return false;
+      if ((c.queueHeld && c.queue?.[0].text !== "/goal clear") || recovering.includes(c.id) || !c.queue?.length || streamingIds.includes(c.id) || abortsRef.current[c.id]) return false;
       const pr = c.queue[0].autoFixPr;
       if (pr && !prMonitor.metas.some(p => p.key === pr && p.state === "OPEN")) return false;
       if (c.connectionId && !settings.connections?.some((conn) => conn.id === c.connectionId)) return false;
