@@ -681,6 +681,7 @@ fn terminal_script(body: &str) -> Result<tempfile::NamedTempFile, String> {
     Ok(file)
 }
 
+#[cfg(unix)]
 const NO_TERMINAL: &str = "No terminal app was found.";
 
 #[cfg(unix)]
