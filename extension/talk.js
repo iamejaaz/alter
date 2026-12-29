@@ -25,7 +25,7 @@ function inline(text) {
     .replace(/(^|[^\w_])_(?=[^\s_])([^_\n]*[^\s_])_(?![\w_])/g, "$1<em>$2</em>");
   let out = text.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_, __, code) => keep(`<code>${ALTER.escapeHtml(code)}</code>`));
   out = ALTER.escapeHtml(out)
-    .replace(/!?\[([^\]\n]+)\]\((https?:\/\/[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+&quot;[^\n]*?&quot;)?\)/g, (_, name, url) => link(url, words(name)))
+    .replace(/!?\[([^\]\n]{1,1000})\]\((https?:\/\/[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+&quot;[^\n]*?&quot;)?\)/g, (_, name, url) => link(url, words(name)))
     .replace(/https?:\/\/(?:(?!&(?:quot|lt|gt|#39);)[^\s\u0000])+/g, (url) => {
       let at = url.length;
       let extra = url.split(")").length - url.split("(").length;
