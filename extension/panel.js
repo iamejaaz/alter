@@ -544,8 +544,8 @@ function cardButtons(list) {
       if (performance.now() - cardAt < 500 || row.dataset.busy) return;
       row.dataset.busy = "yes";
       const failed = await Promise.resolve(act()).then(() => "", (e) => e.message);
+      delete row.dataset.busy;
       if (failed) {
-        delete row.dataset.busy;
         row.parentElement?.querySelector(".err")?.remove();
         row.before(make("p", { className: "err", role: "alert", textContent: failed }));
       }
