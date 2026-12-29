@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 
-const LIMIT = 1150;
+const LIMIT = 1060;
 const dist = new URL("../dist/", import.meta.url);
 const files = [...readFileSync(new URL("index.html", dist), "utf8").matchAll(/(?:src|href)="\/(assets\/[^"]+\.js)"/g)].map(m => m[1]);
 if (!files.length) throw new Error("No start code found in dist/index.html. Run npm run build first.");

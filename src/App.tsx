@@ -34,12 +34,12 @@ import { agentName, outdatedAgent, updateAgent } from "./lib/agentUpdate";
 import { notify, onNotificationClick } from "./lib/notify";
 import { checkPlace, placeLabel, placeOf, routineChat, scheduleReader, type Place } from "./lib/routinePlace";
 import { continuation } from "./lib/continuation";
-import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, lazy, Suspense } from "react";
 import Sidebar from "./components/Sidebar";
 import { PutBack, UndoSwitch, useCheckpoints, type PutBackPlan } from "./components/Checkpoints";
 import AskCard, { askTitle } from "./components/AskCard";
 import { useApps } from "./lib/apps";
-import SettingsPanel, { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
+import type { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
 import { CopyIconButton, messageAction } from "./components/CopyButton";
 import { isDrawn } from "./lib/drawing";
 import LiveAnswer from "./components/LiveAnswer";
@@ -421,6 +421,9 @@ import SideAnswers from "./components/SideAnswers";
 import { forkAt, forkSession, localSession, sideOf, SIDE_NOTE, SIDE_RULES } from "./lib/forkChat";
 import UsageDialog from "./components/UsageDialog";
 
+const loadSettings = () => import("./components/SettingsPanel");
+const SettingsPanel = lazy(loadSettings);
+
 function RunCheck({ convId, runId, phase }: { convId: string; runId: string; phase: string }) {
   const [report, setReport] = useState("");
   const [manual, setManual] = useState(0);
@@ -558,6 +561,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     openSettings("projects");
   };
   const freshProjects = useRef(new Set<string>());
+  useEffect(() => {
+    const later = setTimeout(() => void loadSettings(), 1000);
+    return () => clearTimeout(later);
+  }, []);
+
   useEffect(() => {
     if (view === "settings" || !freshProjects.current.size) return;
     const fresh = freshProjects.current;
@@ -6458,7 +6466,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       )}
       </div>
       {view === "settings" && (
-        <SettingsPanel
+        <Suspense fallback={null}><SettingsPanel
           installedSkills={installedSkills.filter((s) => !s.project)}
           onPluginsChange={() => setSkillsRev((n) => n + 1)}
           plugins={plugins}
@@ -6525,7 +6533,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             freshProjects.current.delete(project.id);
             newChatIn(project.id, project.folder);
           }}
-        />
+        /></Suspense>
       )}
       </div>
       {preview && <ImagePreview src={preview} onClose={() => setPreview(null)} />}
