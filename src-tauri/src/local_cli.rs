@@ -533,6 +533,13 @@ pub fn apply_cli_profile(cmd: &mut Command, name: &str, alter_profile: crate::pr
     if name != "codex" {
         return apply_profile(cmd, alter_profile, "");
     }
+    let mut dirs = path_dirs();
+    if let Some(dir) = std::path::Path::new(cmd.get_program()).parent().filter(|dir| dir.is_absolute() && !dirs.iter().any(|d| d == dir)) {
+        dirs.push(dir.to_path_buf());
+        if let Ok(path) = std::env::join_paths(dirs) {
+            cmd.env("PATH", path);
+        }
+    }
     if alter_profile.own() {
         let dir = alter_profile.folder("codex");
         if !dir.is_absolute() {
@@ -617,7 +624,8 @@ fn read_cli_status(kind: String, alter_profile: Option<crate::profiles::Profile>
         (signed, who, "auth login")
     } else {
         let t = profile_output(name, &bin, &["login", "status"], alter_profile).map(|(_, t)| t).unwrap_or_default();
-        let signed = if t.is_empty() { None } else { Some(t.to_lowercase().contains("logged in") && !t.to_lowercase().contains("not logged in")) };
+        let lower = t.to_lowercase();
+        let signed = lower.contains("logged in").then(|| !lower.contains("not logged in"));
         let who = t.lines().find(|l| l.to_lowercase().contains("logged in")).unwrap_or("").to_string();
         (signed, who, "login")
     };
