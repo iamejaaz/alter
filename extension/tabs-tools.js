@@ -1,8 +1,10 @@
 const SCRIPT_CHARS = 20_000;
+const NOT_OPENED = "Alter only closes tabs that this chat opened. Ask the user to close this one.";
 
 async function after(ctx, note) {
   await settle(ctx);
   requireLeft(ctx);
+  if (ctx.panel) await keepArrival(ctx);
   await Promise.all(ctx.popups);
   if (ctx.inBatch) return { text: note };
   const page = await snapshot(ctx, { max: AFTER_CHARS, acted: true });
@@ -32,7 +34,7 @@ async function requireClickable(ctx, el, button) {
 async function keepMenuInPage(ctx) {
   const frames = await pageFrames(ctx);
   for (const frame of frames.values()) {
-    if (await frameAllowed(frames, frame)) {
+    if (await frameAllowed(ctx, frames, frame)) {
       await inPage(ctx, { frame }, () => {
         const stop = (event) => event.preventDefault();
         addEventListener("contextmenu", stop, { once: true });
@@ -96,6 +98,7 @@ function resultText() {
 
 const TOOLS = {
   async tabs_list(ctx) {
+    if (ctx.panel) return listPanelTabs(ctx);
     const tabs = await alterTabs();
     const { last } = chatOf(ctx);
     if (!tabs.length) return { text: "No tabs are shared with Alter. Use tab_open with a URL to open one in the user's browser." };
@@ -109,17 +112,19 @@ const TOOLS = {
     return { text: `These tabs are in ${browserName() || "the user's browser"}.\n${tabs.map(line).join("\n")}` };
   },
   async tab_site(ctx) {
+    if (ctx.panel) return { text: await siteForPanel(ctx) };
     const want = ctx.args.tab != null ? Number(ctx.args.tab) : chatOf(ctx).last;
     const tab = (await alterTabs()).find((t) => t.id === want && !othersTab(ctx, t.id));
     return { text: siteOf(tab?.url) || "" };
   },
   async tab_open(ctx) {
     const url = webAddress(ctx.args.url);
-    await requireSite(ctx, url);
+    if (!panelTarget(ctx, url)) await requireSite(ctx, url, null);
     const [group] = await alterGroups();
     const tab = await chrome.tabs.create({ url: "about:blank", active: false, ...(group ? { windowId: group.windowId } : {}) });
     ctx.tab = tab.id;
     opened[tab.id] = ctx.chat;
+    if (ctx.panel) given[tab.id] = { chat: ctx.chat, origin: panelTarget(ctx, url), by: "open" };
     chatOf(ctx).last = tab.id;
     await addToGroup(tab.id);
     await during(ctx, attach(tab.id));
@@ -135,8 +140,9 @@ const TOOLS = {
   },
   async tab_close(ctx) {
     if (ctx.args.tab == null) throw new Error("Say which tab to close.");
+    if (ctx.panel && opened[Number(ctx.args.tab)] !== ctx.chat) throw new Error(NOT_OPENED);
     const tab = await useTab(ctx, { anySite: true });
-    if (opened[tab.id] !== ctx.chat) throw new Error("Alter only closes tabs that this chat opened. Ask the user to close this one.");
+    if (opened[tab.id] !== ctx.chat) throw new Error(NOT_OPENED);
     ctx.closing = true;
     if (ctx.args.force !== true && siteOf(tab.url) && !crashed.has(tab.id)) {
       await cdp(ctx, "Page.close").catch(() => checkOpen(ctx));
@@ -149,8 +155,12 @@ const TOOLS = {
   async navigate(ctx) {
     const step = ["back", "forward", "reload"].includes(ctx.args.url);
     const url = step ? ctx.args.url : webAddress(ctx.args.url);
-    if (!step) await requireSite(ctx, url);
+    if (!step && !ctx.panel) await requireSite(ctx, url);
     const tab = await useTab(ctx, { anySite: !step || crashed.has(Number(ctx.args.tab ?? chatOf(ctx).last)), act: true });
+    if (!step && ctx.panel) {
+      if (!panelTarget(ctx, url)) await requireSite(ctx, url);
+      ctx.arriving = panelTarget(ctx, url);
+    }
     if (siteOf(tab.url) && !crashed.has(tab.id)) {
       await during(ctx, attach(tab.id));
       await answerWaitingDialog(ctx);
@@ -254,7 +264,7 @@ const TOOLS = {
       requireApproved(ctx, frames.main.url);
       if (el) done = await inPage(ctx, el, putFiles, ctx.files);
       else {
-        for (const frame of frames.values()) if (!done && (await frameAllowed(frames, frame))) done = await inPage(ctx, { frame }, putFiles, ctx.files);
+        for (const frame of frames.values()) if (!done && (await frameAllowed(ctx, frames, frame))) done = await inPage(ctx, { frame }, putFiles, ctx.files);
       }
     });
     if (!done) throw new Error("There is no file field there. Click the page's own upload button first, then call upload_file again.");
@@ -272,7 +282,7 @@ const TOOLS = {
     await startOnPage(ctx);
     if (coordinate) await requirePoint(ctx, at);
     const hit = await nodeAt(ctx, at);
-    const box = hit.node && (await frameAllowed(hit.frames, hit.frame)) ? hit : { frame: hit.frames.main };
+    const box = hit.node && (await frameAllowed(ctx, hit.frames, hit.frame)) ? hit : { frame: hit.frames.main };
     const before = await inPage(ctx, box, scrolledTo, way);
     await mouse(ctx, "mouseWheel", at, { deltaX: way[0] * by, deltaY: way[1] * by });
     await sleep(ctx, 500);

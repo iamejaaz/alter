@@ -95,6 +95,7 @@ async function pressKeys(ctx, keys, repeat = 1) {
 async function startOnPage(ctx) {
   const { main } = await pageFrames(ctx);
   await requireSite(ctx, main.url);
+  if (ctx.panel) requireApproved(ctx, main.url);
   ctx.page = { loader: main.loaderId, site: siteOf(main.url) };
 }
 
@@ -114,7 +115,7 @@ async function release(ctx, method, params) {
 
 async function requirePoint(ctx, point) {
   const { frames, frame } = await nodeAt(ctx, point);
-  if (!(await frameAllowed(frames, frame))) await requireSite(ctx, frame.url);
+  if (!(await frameAllowed(ctx, frames, frame))) await requireSite(ctx, frame.url);
 }
 
 async function requireFocus(ctx) {
