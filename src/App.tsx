@@ -732,6 +732,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return panelRef.current ??= createPanel(() => panelApp.current);
   };
   const shownInPanel = (cid: string, ask?: ToolAsk) => !!panelRef.current?.watches(cid) && (!ask || panelRef.current.fits(cid, ask));
+  const inView = (cid: string) => cid === activeIdRef.current && !settingsOpen.current && document.hasFocus();
+  const seen = (cid: string, ask?: ToolAsk) => inView(cid) || shownInPanel(cid, ask);
   const panelAnswer = async (chat: string, ask: ToolAsk, limited: boolean, folder: string | null | undefined) => {
     const { autoAnswer } = await import("./lib/panelChat");
     return autoAnswer(ask, {
@@ -940,10 +942,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const news = (c: Conversation) => asks[c.id]?.some(ask => !snoozedAsks.current.has(ask)) ||
         (convErrors[c.id] && convErrors[c.id] !== snoozedErrors.current.get(c.id));
       const ready = (c: Conversation) => c.snoozedUntil && (c.snoozedUntil <= time || news(c));
-      const due = sleeping.filter(c => c.snoozedUntil! <= time && !news(c) && !c.muted && !(c.id === activeId && document.hasFocus()));
+      const due = sleeping.filter(c => c.snoozedUntil! <= time && !news(c) && !c.muted && !inView(c.id));
       if (due.length) void notify(due.length === 1 ? due[0].title : `${due.length} chats`, "Back from snooze.", due[0].id);
       if (sleeping.some(ready)) setConversations(prev => prev.map(c => ready(c)
-        ? { ...c, snoozedUntil: undefined, wokeAt: time, unread: c.id !== activeId, lastAt: time } : c));
+        ? { ...c, snoozedUntil: undefined, wokeAt: time, unread: !inView(c.id), lastAt: time } : c));
       else timer = window.setTimeout(wake, Math.min(2147483647, Math.min(...sleeping.map(c => c.snoozedUntil!)) - time));
     };
     wake();
@@ -1525,7 +1527,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     let gone = false;
     void listen<PeerEvent>("alter://peer-message", ({ payload }) => {
       if (gone) return;
-      const focused = document.hasFocus() ? activeIdRef.current : null;
+      const focused = activeIdRef.current && inView(activeIdRef.current) ? activeIdRef.current : null;
       const streaming = new Set(Object.keys(abortsRef.current));
       const id = newId();
       setConversations((prev) => receivePeer(prev, payload, id, focused, streaming));
@@ -1771,7 +1773,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       ...c, queue: [...(c.queue ?? []), { autoFixPr: pr.key, display, text: fixCommentsPrompt(pr) }],
     }));
   }, dismissPr, (cid, pr) => {
-    if (cid === activeIdRef.current && document.hasFocus()) return;
+    if (inView(cid)) return;
     const chat = convsRef.current.find(c => c.id === cid);
     if (!chat?.muted) void notify(chat?.title || "Alter", `All checks pass on ${pr.key}.`, cid);
   });
@@ -2886,8 +2888,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         setAsks((a) => ({ ...a, [convId!]: [] }));
         const withdrawn = new Set<string>();
         const callUser = (body: string, ask?: ToolAsk) => {
-            const viewing = convId === activeIdRef.current && document.hasFocus();
-            if (viewing || shownInPanel(convId!, ask)) return;
+            if (seen(convId!, ask)) return;
             updateConversation(convId!, (c) => ({ ...c, unread: true }));
             const conv = convsRef.current.find((c) => c.id === convId);
             if (!conv?.muted) void notify(conv?.title || "Alter", body, convId);
@@ -3351,7 +3352,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             const ask = panel ? { ...asked, ...site } : await withSite(convId!, asked);
             if (streamController.signal.aborted) return;
             setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
-            if ((convId === activeIdRef.current && document.hasFocus()) || shownInPanel(convId!, ask)) return;
+            if (seen(convId!, ask)) return;
             updateConversation(convId!, (c) => ({ ...c, unread: true }));
             const conv = convsRef.current.find((c) => c.id === convId);
             if (!conv?.muted) void notify(conv?.title || "Alter", "Needs your permission to continue.", convId);
@@ -3394,7 +3395,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             const opts = Array.isArray(args.options) ? (args.options as unknown[]).map(String).filter(Boolean) : [];
             output = unattended ? "No one is here to answer. Use your best judgment and say what you assumed." : side ? "A side question cannot ask back. Answer from what you know." : await localQuestion(String(args.question ?? ""), opts, (ask) => {
               setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
-              if ((convId === activeIdRef.current && document.hasFocus()) || shownInPanel(convId!, ask)) return;
+              if (seen(convId!, ask)) return;
               updateConversation(convId!, (c) => ({ ...c, unread: true }));
               const conv = convsRef.current.find((c) => c.id === convId);
               if (!conv?.muted) void notify(conv?.title || "Alter", "Has a question for you.", convId);
@@ -4916,7 +4917,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   settingsRef.current = settings;
   const finishedTurn = (cid: string, ms: number, outcome: TurnOutcome) => {
     const side = convsRef.current.find(c => c.id === cid && !c.side?.closed)?.side;
-    const viewing = ((cid === activeIdRef.current || side?.of === activeIdRef.current) && document.hasFocus()) || shownInPanel(cid);
+    const viewing = seen(cid) || (!!side && inView(side.of));
     if (side && !viewing) updateConversation(side.of, c => ({ ...c, unread: true }));
     updateConversation(cid, (c) => ({ ...c, lastAt: Date.now(), unread: viewing || side ? c.unread : true }));
     const conv = convsRef.current.find((c) => c.id === cid);
@@ -4932,13 +4933,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   useEffect(() => {
     const clear = () => {
-      const id = activeIdRef.current;
+      const id = settingsOpen.current ? null : activeIdRef.current;
       if (id && convsRef.current.find((c) => c.id === id)?.unread) updateConversation(id, (c) => ({ ...c, unread: false }));
     };
     clear();
     window.addEventListener("focus", clear);
     return () => window.removeEventListener("focus", clear);
-  }, [activeId]);
+  }, [activeId, view]);
   useEffect(() => {
     for (const c of conversations) {
       if (!c.parentId || c.handoffDone || c.activeRun || recovering.includes(c.id) || recovering.includes(c.parentId) ||
@@ -4963,7 +4964,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const card: Message = { role: "tool", content: "", handoff: { id: c.id, title: c.title, summary, failed: !!failure } };
       updateConversation(parentId, (p) => ({
         ...p,
-        unread: !(p.id === activeIdRef.current && document.hasFocus()),
+        unread: !inView(p.id),
         messages: p.messages.some((m) => m.handoff?.id === c.id)
           ? p.messages.map((m) => m.handoff?.id === c.id ? card : m)
           : [...p.messages, card],
