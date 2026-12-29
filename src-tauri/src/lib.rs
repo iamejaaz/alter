@@ -259,7 +259,7 @@ fn reads_inside(path: String, folder: String) -> bool {
 fn edit_target(root: &std::path::Path, path: &str) -> Option<String> {
     use std::path::Component;
     let path = root.join(path);
-    if path.components().any(|part| part == Component::ParentDir) {
+    if agent_browser::on_other_computer(&path, root) || path.components().any(|part| part == Component::ParentDir) {
         return None;
     }
     let (existing, real) = path.ancestors().find_map(|p| Some((p, p.canonicalize().ok()?)))?;
