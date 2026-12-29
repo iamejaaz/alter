@@ -543,7 +543,7 @@ let chatSaved = new Map<string, Conversation>();
 let reportSave: (error: string | null) => void = () => {};
 let saveFailed = false;
 
-const storedAttachment = (a: Attachment) => a.kind === "image" && a.stored ? { ...a, dataUrl: undefined } : a;
+export const storedAttachment = (a: Attachment) => a.kind === "image" && a.stored ? { ...a, dataUrl: undefined } : a;
 const storedMessages = (list: Message[]) => list.map((m) => m.attachments ? { ...m, attachments: m.attachments.map(storedAttachment) } : m);
 const storedParts = (conv: Partial<Conversation>) => ({
   ...conv,

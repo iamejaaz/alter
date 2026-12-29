@@ -1,4 +1,4 @@
-import { newId, type Attachment } from "./store";
+import { newId, storedAttachment, type Attachment } from "./store";
 
 export interface Stashed { id: string; at: number; input: string; attachments: Attachment[]; quote: string | null; from?: string }
 
@@ -17,7 +17,7 @@ export function putAside(draft: Omit<Stashed, "id" | "at">): { id: string } | { 
   const list = stashed();
   if (list.length >= most) return { problem: `${most} messages are set aside already. Bring one back first.` };
   const id = newId();
-  const attachments = draft.attachments.map(a => a.kind === "image" && a.stored ? { ...a, dataUrl: undefined } : a);
+  const attachments = draft.attachments.map(storedAttachment);
   const noRoom = { problem: "There is no room to set this message aside, so it stays here." };
   const next = JSON.stringify([{ ...draft, attachments, id, at: Date.now() }, ...list]);
   if (next.length > mostSaved) return noRoom;

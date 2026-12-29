@@ -1566,8 +1566,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     try { localStorage.setItem(choicesKey, JSON.stringify(choices)); } catch {}
     try { localStorage.setItem(commentsKey, JSON.stringify(comments)); } catch {}
-    saveDraftFiles(all.map(([id, draft]) => [id, (draft.editAt?.original ?? draft).attachments]));
     try { localStorage.setItem(draftsKey, JSON.stringify(saved)); } catch {}
+    saveDraftFiles(all.map(([id, draft]) => [id, (draft.editAt?.original ?? draft).attachments]));
   };
   const queueDraftSave = () => {
     clearTimeout(draftSave.current);
@@ -1583,8 +1583,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       for (const id of new Set([...Object.keys(restored), ...Object.keys(comments), ...Object.keys(files)])) {
         const text = typeof restored[id] === "string" ? restored[id] : "";
         const notes: Attachment[] = Array.isArray(comments[id]) ? comments[id].filter((a: Attachment) => typeof a?.comment === "string" && typeof a.text === "string") : [];
-        const attachments = [...notes, ...files[id] ?? []];
-        if (!text && !attachments.length || !known.has(id)) continue;
+        const attachments = [...notes, ...files[id]?.files ?? []];
+        const lost = files[id]?.lost ?? [];
+        if (!known.has(id)) continue;
+        if (lost.length) {
+          const note = `${lost.join(", ")} could not be kept with your draft. Attach ${lost.length === 1 ? "it" : "them"} again before sending.`;
+          if (id.startsWith("new:")) setInfo(note);
+          else setConvInfo(id, note);
+        }
+        if (!text && !attachments.length) continue;
         if (id === draftKey) {
           setInput(text);
           setAttachments(attachments);
