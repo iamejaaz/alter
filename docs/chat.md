@@ -10,7 +10,7 @@ When Claude's safety check flags a message, Claude can move the chat to another 
 
 Wide tables keep their horizontal position as a reply streams. Tab to a table and use the left and right arrow keys to scroll. Timings and percentages stay together while longer descriptions wrap. **Copy table** copies all rows and columns as tab-separated text for spreadsheets.
 
-Prices such as $5 and $12.50 stay readable. Write inline equations like `$x^2$` with no space inside either dollar sign. Use `$$` on both sides for display math.
+Prices such as $5 and names such as $HOME stay readable, also in bold or as a link. Write inline equations like `$x^2$` with no space inside either dollar sign. Use `$$` on both sides for display math.
 
 Point at a GitHub pull request or issue link in an answer, or move to it with Tab, to see a small card with its title, state, author and age. Pull requests also show changed lines and the check result. Press Escape, scroll or move away to close it. Alter asks GitHub through your `gh` sign in only when you point at a link, and keeps each answer for five minutes. Other links show their full address when you point at them.
 
