@@ -1067,6 +1067,7 @@ export async function codexChat(
   let tokens: number | null = null;
   let capacity: number | undefined;
   let answered = false;
+  let blocked: Goal | undefined;
   const pictures: string[] = [];
   const failureLabels = new Map<string, () => void>();
   const shown = new Set<string>();
@@ -1244,10 +1245,15 @@ export async function codexChat(
       switch (ev.method) {
         case "thread/goal/updated": {
           const goal = p.goal as { objective?: string; status?: string } | undefined;
-          if (goal?.objective) onGoal?.({ text: goal.objective, status: goal.status === "complete" ? "met" : goal.status === "blocked" ? "blocked" : "open", session: thread ?? undefined, codex: true });
+          blocked = undefined;
+          if (!goal?.objective) return;
+          const now: Goal = { text: goal.objective, status: goal.status === "complete" ? "met" : goal.status === "blocked" ? "blocked" : "open", session: thread ?? undefined, codex: true };
+          if (now.status === "blocked") blocked = now;
+          else onGoal?.(now);
           return;
         }
         case "thread/goal/cleared":
+          blocked = undefined;
           onGoal?.(undefined);
           return;
         case "model/rerouted":
@@ -1272,6 +1278,8 @@ export async function codexChat(
           usageError = turn?.status === "failed" && prefix && !/usage limit/i.test(reason)
             ? `${prefix} ${reason}`.trim() : undefined;
           at = turn?.status === "completed" ? turn.id : undefined;
+          if (blocked) onGoal?.(turn?.status === "failed" ? { ...blocked, status: "open" } : blocked);
+          blocked = undefined;
           if (turn?.status === "interrupted") interrupted = true;
           if (turn?.status === "completed" || turn?.status === "interrupted") failure = "";
           else failure = turn?.error?.message || "Codex failed to complete the turn.";
