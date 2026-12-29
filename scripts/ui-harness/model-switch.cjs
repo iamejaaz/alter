@@ -49,6 +49,7 @@ const assert = require("node:assert/strict");
         scope: "session", original_model: "claude-opus-5-6", fallback_model: "claude-opus-4-8", api_refusal_category: "cyber", content: "", ...extra }), [uuid, extra]);
 
       await page.getByLabel("Chat sidebar").getByText("Weekly report draft", { exact: true }).click();
+      await model.getByText("Claude Code").waitFor();
       const before = await model.innerText();
       await send("Check the permission rules", 1);
       await page.evaluate(() => text("Half an answer that was withdrawn"));
