@@ -165,7 +165,8 @@ pub fn next_command(body: &str) -> serde_json::Value {
     loop {
         let mine = s.queue.iter().position(|id| {
             let (pinned, named) = s.jobs.get(id).and_then(|job| s.chats.get(&job.chat)).map(|chat| (chat.browser.as_str(), chat.named)).unwrap_or_default();
-            pinned.is_empty() || pinned == name || (!named && s.polls.get(pinned).is_none_or(|p| p.at.elapsed() > LEFT))
+            let here = s.polls.get(&name).map(|p| p.name.as_str()).unwrap_or_default();
+            pinned.is_empty() || pinned == name || s.polls.get(pinned).map_or(!named, |p| p.at.elapsed() > LEFT && (!named || (!here.is_empty() && p.name == here)))
         });
         if let Some(id) = mine.and_then(|at| s.queue.remove(at)) {
             if let Some(job) = s.jobs.get_mut(&id) {
@@ -676,6 +677,21 @@ mod tests {
         started(&cmd, "two");
         answer(&cmd, "brave");
         assert_eq!(out.join().unwrap().unwrap()["text"], "brave");
+        let other = ask("b", "find", LIMITS);
+        assert_eq!(chrome.join().unwrap()["chat"], "b");
+        state().jobs.clear();
+        hub().changed.notify_all();
+        let _ = other.join();
+        state().polls.get_mut("two").unwrap().at -= LEFT + Duration::from_secs(1);
+        let again = ask("a", "find", LIMITS);
+        let chrome = std::thread::spawn(|| next_command(r#"{"browser":"one","name":"Chrome"}"#));
+        std::thread::sleep(Duration::from_millis(100));
+        let cmd = poll("three", "Brave");
+        assert_eq!(cmd["chat"], "a");
+        started(&cmd, "three");
+        answer(&cmd, "brave");
+        assert!(again.join().unwrap().is_ok());
+        assert_eq!(state().chats["a"].browser, "three");
         let other = ask("b", "find", LIMITS);
         assert_eq!(chrome.join().unwrap()["chat"], "b");
         state().jobs.clear();
