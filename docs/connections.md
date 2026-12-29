@@ -83,7 +83,7 @@ Choose **Claude Code → Use a Claude API key** to use API credits instead. This
 
 **Sign in:** the button runs `claude auth login --claudeai` in the background, opens the login URL in your browser, and waits up to 5 minutes. If the browser did not open, click **Open the sign in page**. For the shared profile, **Sign in from Terminal instead** opens Terminal on the same command.
 
-**Models:** the composer offers the models that your installed Claude Code offers for this account, plus an effort level per chat. When Claude Code does not answer, it shows a short built in list.
+**Models:** the composer offers the models that your installed Claude Code offers for this account, plus an effort level per chat. When Claude Code does not answer, it shows a short built in list. When Claude Code replaces a retired model with a newer one, the chat moves to the newer one and Alter says so.
 
 **Permissions:** see [chat.md](chat.md). In Auto mode Claude Code runs with bypassed permissions. In Ask first mode every edit and every command that can change something shows a card you must answer. Claude Code runs simple commands that only read or print, such as `ls` and `echo`, without one, and commands your own Claude Code rules allow. In Accept edits, edits inside the chat folder run too.
 

@@ -2915,19 +2915,29 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           return;
         }
         let ranOn = settings.model;
-        const recordModelSwitch = ({ id, from, to, category }: { id: string; from: string; to: string; category?: string }) => {
+        const runMovedTo = (to: string, change: (c: Conversation) => Conversation, seen?: string) => {
           const chat = convsRef.current.find(c => c.id === convId);
           const changed = (chat?.connectionId ?? settings.activeConnectionId) !== settings.activeConnectionId || (chat?.model ?? ranOn) !== ranOn;
           ranOn = to;
-          if (userMsg.woke || chat?.modelSwitch?.id === id) return;
+          if (userMsg.woke || (seen && chat?.modelSwitch?.id === seen)) return false;
           const run = liveRuns.current[convId!];
           if (run) run.model = to;
           const onRun = (c: Conversation) => ({ ...c, activeRun: c.activeRun && { ...c.activeRun, model: to } });
-          if (changed) return updateConversation(convId!, onRun);
-          setChatModel(convId!, to, c => {
+          if (changed) updateConversation(convId!, onRun);
+          else setChatModel(convId!, to, c => change(onRun(c)));
+          return !changed;
+        };
+        const recordModelSwitch = ({ id, from, to, category }: { id: string; from: string; to: string; category?: string }) => {
+          runMovedTo(to, c => {
             const chained = c.modelSwitch && !c.modelSwitch.closed && c.modelSwitch.to === from ? c.modelSwitch : undefined;
-            return { ...onRun(c), modelSwitch: { id, from: chained?.from ?? from, to, back: chained?.back ?? settings.model, category } };
-          });
+            return { ...c, modelSwitch: { id, from: chained?.from ?? from, to, back: chained?.back ?? settings.model, category } };
+          }, id);
+        };
+        const recordModel = (model: string) => {
+          const plain = (id: string) => id.replace(/\[1m\]$/, "").replace(/-\d{8}$/, "");
+          const named = /^claude-[a-z]+-\d/;
+          if (ranOn !== settings.model || !named.test(ranOn) || !named.test(model) || plain(model) === plain(ranOn)) return;
+          if (runMovedTo(model, c => c)) setConvInfo(convId!, `${modelLabel(settings.model)} is no longer available. Claude Code answers with ${modelLabel(model)}.`);
         };
         const claudeGoal = goalAsk?.action === "clear" ? "/goal clear" : asGoal && `/goal ${asGoal}`;
         const { content, sessionId, costUsd, tokens, capacity, interrupted, limitMessage, at } = await claudeCodeChat(
@@ -2956,7 +2966,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           !!userMsg.woke, speed,
           alone, writeDetail, !!forked, rewind,
           asGoal ?? (goalHere?.status === "open" ? goalHere.text : undefined), asGoal && ccPrompt !== goalPrompt(asGoal) ? ccPrompt : undefined, recordGoal,
-          !!localConn?.claudeInChrome && !opts?.routineId && !priorConv?.routineId && !userMsg.autoFixPr, recordModelSwitch
+          !!localConn?.claudeInChrome && !opts?.routineId && !priorConv?.routineId && !userMsg.autoFixPr, recordModelSwitch, recordModel
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
           sessionPoint: pointAt(sessionId, at), localUsage: localUsage(sessionId, ranOn, tokens, capacity) };
