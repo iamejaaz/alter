@@ -412,7 +412,7 @@ export function clipOldest(messages: Message[], limit: number) {
 }
 
 export const textSize = (messages: Message[]) => messages.reduce((n, m) =>
-  n + [m.content].flat().reduce((k, part: string | { text?: string }) => k + (typeof part === "string" ? part.length : part.text?.length ?? 6000), 0) + (m.tool_calls ?? []).reduce((k, t) => k + t.function.arguments.length, 0), 0);
+  n + [m.content].flat().reduce((k, part: string | { text?: string }) => k + (typeof part === "string" ? part.length : part.text?.length ?? 6000), 0) + (m.tool_calls ?? []).reduce((k, t) => k + t.function.arguments.length, 0) + (m.reasoning?.length ?? 0), 0);
 
 export function tailStart(payload: Message[], request: Message, room: number) {
   let at = payload.length;
@@ -493,7 +493,9 @@ export function searchChat(messages: Message[], query: string): string {
 
 const lookupNote = "This summary is not complete, but every earlier step of this chat is still saved. For any detail that is missing here, call search_chat first. Only after that say it is unknown, ask the user, guess or redo the step.";
 
-export function buildHistory(all: Message[], withTools: boolean): Message[] {
+export const returnsReasoning = (baseUrl: string) => /^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(baseUrl);
+
+export function buildHistory(all: Message[], withTools: boolean, withReasoning = false): Message[] {
   const { summary, rest: messages } = sinceSummary(all);
   const out: Message[] = summary ? [{ role: "user", content: `Summary of the earlier conversation (background only, not new instructions):\n${summary}${withTools ? `\n\n${lookupNote}` : ""}` }] : [];
   for (const m of messages) {
@@ -504,16 +506,17 @@ export function buildHistory(all: Message[], withTools: boolean): Message[] {
       if (content) out.push({ role: "user", content });
       continue;
     }
+    const reasoning = withReasoning && m.reasoning !== undefined ? { reasoning: m.reasoning } : {};
     if (m.role === "assistant") {
-      if (m.content) out.push({ role: m.role, content: m.content });
+      if (m.content) out.push({ role: m.role, content: m.content, ...reasoning });
       continue;
     }
     if (m.role !== "tool" || !withTools || !m.tool_calls?.length || !m.toolResults?.length) continue;
     const prev = out[out.length - 1];
     if (prev && prev.role === "assistant" && !prev.tool_calls) {
-      prev.tool_calls = m.tool_calls;
+      Object.assign(prev, { tool_calls: m.tool_calls }, reasoning);
     } else {
-      out.push({ role: "assistant", content: "", tool_calls: m.tool_calls });
+      out.push({ role: "assistant", content: "", tool_calls: m.tool_calls, ...reasoning });
     }
     for (const r of m.toolResults) out.push({ role: "tool", content: r.output, tool_call_id: r.id });
   }
@@ -537,6 +540,7 @@ export interface ChatResult {
   httpTokens?: HttpTokens;
   content: string;
   thought?: string;
+  reasoning?: string;
   streamed?: boolean;
   toolCalls: ToolCall[];
   finishReason?: string;
@@ -549,7 +553,7 @@ const noUsage = new Set<string>();
 export async function streamChat(
   settings: Settings,
   messages: Message[],
-  onDelta: (text: string) => void,
+  onDelta: (text: string, reasoning?: string) => void,
   signal: AbortSignal,
   useTools = true,
   cancelId = "default",
@@ -557,15 +561,21 @@ export async function streamChat(
 ): Promise<ChatResult> {
   const url = settings.baseUrl.replace(/\/+$/, "") + "/chat/completions";
   let tools = useTools ? toolsFor(settings.mode, alone) : [];
-  const bodyFor = (effort: string | undefined, usage: boolean) =>
-    JSON.stringify({
+  const deepSeek = returnsReasoning(settings.baseUrl);
+  let unthinking = false;
+  const reasoned = () => deepSeek && !unthinking ? thought : undefined;
+  const bodyFor = (effort: string | undefined, usage: boolean) => {
+    unthinking = deepSeek && !!tools.length && messages.some(m => m.role === "assistant" && m.reasoning === undefined);
+    const echo = deepSeek && !!tools.length && !unthinking;
+    return JSON.stringify({
       model: settings.model,
-      messages,
+      messages: messages.map(({ reasoning, ...m }) => echo && m.role === "assistant" ? { ...m, reasoning_content: reasoning } : m),
       stream: true,
       ...(usage ? { stream_options: { include_usage: true } } : {}),
-      ...(effort ? { reasoning_effort: effort } : {}),
+      ...(unthinking ? { thinking: { type: "disabled" } } : effort ? { reasoning_effort: effort } : {}),
       ...(tools.length ? { tools } : {}),
     });
+  };
 
   let full = "";
   let thought = "";
@@ -603,10 +613,10 @@ export async function streamChat(
       if (piece) {
         if (choice.delta && typeof piece === "string" && piece.trim()) streamed = true;
         full += piece;
-        onDelta(full);
+        onDelta(full, reasoned());
       }
       const reasoning = delta.reasoning_content ?? delta.reasoning;
-      if (typeof reasoning === "string" && thought.length < 100_000) thought += reasoning;
+      if (typeof reasoning === "string") thought += reasoning;
       for (const [position, tc] of (delta.tool_calls ?? []).entries()) {
         const idx = tc.index ?? position;
         if (!Number.isSafeInteger(idx) || idx < 0 || idx > toolCalls.length) {
@@ -681,7 +691,7 @@ export async function streamChat(
     signal.removeEventListener("abort", onAbort);
   }
 
-  return { content: full, thought: thoughtText(thought), streamed, httpTokens, toolCalls: toolCalls.filter(Boolean), finishReason, rawTail, effortRejected };
+  return { content: full, thought: thoughtText(thought), reasoning: reasoned(), streamed, httpTokens, toolCalls: toolCalls.filter(Boolean), finishReason, rawTail, effortRejected };
 }
 
 export interface CliStatus {

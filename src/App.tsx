@@ -115,6 +115,7 @@ const MessageTime = memo(function MessageTime({ at }: { at?: number }) {
 });
 
 const assistantMessage = (content: string, createdAt = Date.now()): Message => ({ role: "assistant", content, createdAt });
+const reasonedMessage = (content: string, reasoning?: string): Message => ({ ...assistantMessage(content), ...(reasoning === undefined ? {} : { reasoning }) });
 const unreadBridgeNotice = "A bridge message is still unread.";
 
 
@@ -295,6 +296,7 @@ import {
   withSite,
   limitNotice,
   buildHistory,
+  returnsReasoning,
   buildSystemPrompt,
   AgentRun,
   listLocalRuns, acknowledgeLocalRun, type LocalRun, listWokenClaude, openCommands, type WokenClaude,
@@ -2691,7 +2693,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       await endStream();
       return;
     }
-    const history = buildHistory(priorMessages, useTools);
+    const history = buildHistory(priorMessages, useTools, returnsReasoning(settings.baseUrl));
     const payload = [
       { role: "system", content: systemContent + `\n\nToday is ${new Date().toDateString()}.` +
         (rules ? `\n\nThe project's own rules, outermost folder first. Follow them unless the user asks for something else:\n\n${rules}` : "") +
@@ -3082,9 +3084,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     liveRuns.current[convId] = run;
     let activeSettings = settings;
     let roundPartial = "";
-    const writePartial = (partial: string) => {
+    let reasoning: string | undefined;
+    const writePartial = (partial: string, thinking?: string) => {
       progress("Writing response");
       roundPartial = partial;
+      reasoning = thinking;
       writeAnswer(convId!, partial);
     };
     const streamController = new AbortController();
@@ -3185,6 +3189,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }
         progress("Thinking");
         roundPartial = "";
+        reasoning = undefined;
         let result: ChatResult;
         try {
           const target = Math.max(0.7 * windowTokens * perToken - toolsSize, 8000);
@@ -3195,6 +3200,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           sent = textSize(payload);
           result = await streamChat(activeSettings, payload, writePartial, streamController.signal, useTools, convId, alone);
           attempt = 0;
+          reasoning = result.reasoning;
           if (result.httpTokens?.input) perToken = Math.max(1, Math.min(4, (sent + toolsSize) / result.httpTokens.input));
           shrinks = 0;
           lastFinish = result.finishReason;
@@ -3221,10 +3227,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (controller.signal.aborted || streamController.signal.aborted || attempt >= tries - 1 || !(broken || isRetryable(message))) throw e;
           if (roundPartial) {
             const partial = roundPartial;
-            payload.push({ role: "assistant", content: partial });
+            const kept = reasonedMessage(partial, reasoning);
+            payload.push({ role: "assistant", content: partial, reasoning });
             updateConversation(convId, (c) => ({
               ...c,
-              messages: [...c.messages.slice(0, -1), assistantMessage(partial), { role: "assistant", content: "" }],
+              messages: [...c.messages.slice(0, -1), kept, { role: "assistant", content: "" }],
             }));
           }
           if (roundPartial || broken) payload.push({ role: "user", content: "The response stream broke before completion. No tools from that response ran. Resume at the interruption, using smaller calls. Do not repeat earlier completed work or bypass any required approval." });
@@ -3252,13 +3259,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const reason = continuation(result.content, result.finishReason, canAct, open);
           if (!controller.signal.aborted && reason && nudges < (reason === "empty" || reason === "plan" ? 1 : 3)) {
             nudges++;
-            if (result.content) payload.push({ role: "assistant", content: result.content });
+            if (result.content) payload.push({ role: "assistant", content: result.content, reasoning });
             payload.push({ role: "user", content: reason === "length"
               ? CONTINUE_PROMPT
               : "Resume the original task from the latest results. Take the next authorized step if work remains. If finished, mark the done steps with update_plan and give the verified outcome. Stop for missing permissions, decisions or blockers. Do not repeat completed actions." });
             updateConversation(convId, (c) => ({
               ...c,
-              messages: [...c.messages.slice(0, -1), ...(result.content ? [assistantMessage(result.content)] : []), { role: "assistant", content: "" } as Message],
+              messages: [...c.messages.slice(0, -1), ...(result.content ? [reasonedMessage(result.content, reasoning)] : []), { role: "assistant", content: "" } as Message],
             }));
             continue;
           }
@@ -3270,7 +3277,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }
         nudges = 0;
 
-        payload.push({ role: "assistant", content: result.content, tool_calls: result.toolCalls });
+        payload.push({ role: "assistant", content: result.content, tool_calls: result.toolCalls, reasoning });
         const activity = result.toolCalls
           .map((tc) => `▸ ${describeToolCall(tc.function.name, tc.function.arguments)}`)
           .join("\n");
@@ -3279,7 +3286,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           messages: [
             ...c.messages.slice(0, -1),
             ...(result.content ? [assistantMessage(result.content)] : []),
-            { role: "tool", content: activity } as Message,
+            { role: "tool", content: activity, ...(reasoning === undefined ? {} : { reasoning }) } as Message,
             { role: "assistant", content: "" } as Message,
           ],
         }));
@@ -3433,7 +3440,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         outcome = "stopped";
         updateConversation(convId, (c) => {
           const msgs = c.messages.slice(0, -1);
-          if (full) msgs.push({ ...assistantMessage(full), stopped: true });
+          if (full) msgs.push({ ...reasonedMessage(full, reasoning), stopped: true });
           msgs.push({ role: "tool", content: "▸ Interrupted" } as Message);
           return { ...c, messages: msgs };
         });
@@ -3463,7 +3470,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const { clean, found } = extractMemories(full);
       updateConversation(convId, (c) => {
         const msgs = c.messages.slice(0, -1);
-        if (clean || full) msgs.push({ ...assistantMessage(clean || full), ...(controller.signal.aborted ? { stopped: true } : {}), ...(deadEnd ? { needsClaudeCode: true } : {}) });
+        if (clean || full) msgs.push({ ...reasonedMessage(clean || full, reasoning), ...(controller.signal.aborted ? { stopped: true } : {}), ...(deadEnd ? { needsClaudeCode: true } : {}) });
         return { ...c, messages: msgs };
       });
       if (found.length && !controller.signal.aborted) {
@@ -3475,7 +3482,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!controller.signal.aborted && !interruptsRef.current[convId]) {
         setConvError(convId, humanizeError(msg, activeSettings));
         markFailed(convId, humanizeError(msg, activeSettings));
-      } else markStopped(convId);
+      } else markStopped(convId, reasoning);
     } finally {
       await endStream();
     }
@@ -3805,10 +3812,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
 
 
-  const markStopped = (cid: string) =>
+  const markStopped = (cid: string, reasoning?: string) =>
     updateConversation(cid, (c) => {
       const last = c.messages[c.messages.length - 1];
-      return last?.role === "assistant" && last.content ? { ...c, messages: [...c.messages.slice(0, -1), { ...last, stopped: true }] } : c;
+      return last?.role === "assistant" && last.content ? { ...c, messages: [...c.messages.slice(0, -1), { ...last, stopped: true, ...(reasoning === undefined ? {} : { reasoning }) }] } : c;
     });
   const markFailed = (cid: string, why: string) =>
     updateConversation(cid, (c) => {
@@ -4583,7 +4590,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!isLocalAgentUrl(conn.baseUrl)) {
       let tools = conv.messages.some(m => m.tool_calls?.length);
       const chat: Settings = { ...settingsFor(conv.id), mode: "auto" };
-      const request: Message[] = [...shorten(buildHistory(conv.messages, tools), 2.8 * (contextWindowFor(chat.model, false) ?? 128_000)),
+      const request: Message[] = [...shorten(buildHistory(conv.messages, tools, returnsReasoning(chat.baseUrl)), 2.8 * (contextWindowFor(chat.model, false) ?? 128_000)),
         { role: "user", content: SUMMARY_PROMPT + " Do not call tools." }];
       let text = "";
       let cut = false;

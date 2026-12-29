@@ -35,6 +35,7 @@ export interface Message {
   localStepId?: string;
   output?: string;
   thought?: boolean;
+  reasoning?: string;
   createdAt?: number;
   localReply?: "codex" | "claude";
   sessionPoint?: { session: string; at: string; folder: string | null; profile: Profile };
