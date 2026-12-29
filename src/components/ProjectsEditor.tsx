@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { homeDir } from "@tauri-apps/api/path";
 import { IconChevronRight, IconClose } from "./Icons";
 import { panelAction } from "./PanelClose";
 import { Connector, Project, ProjectCommand, Routine, newId } from "../lib/store";
+import { cleanFolder } from "../lib/chatProject";
 import { pickFolder } from "../lib/tools";
 import { confirmDialog, stopsText } from "../lib/confirm";
 import Row, { action, field } from "./SettingsRow";
@@ -15,11 +17,36 @@ interface Props {
   onNewChat: (project: Project) => void;
 }
 
+function FolderField({ folder, save }: { folder: string; save: (folder: string) => void }) {
+  const home = useRef("");
+  const clean = () => {
+    const next = cleanFolder(folder, home.current);
+    if (next !== folder) save(next);
+  };
+  const latest = useRef(clean);
+  latest.current = clean;
+  useEffect(() => {
+    void homeDir().then((dir) => { home.current = dir; }).catch(() => {});
+    return () => latest.current();
+  }, []);
+  return (
+    <input
+      value={folder}
+      onChange={(e) => save(e.target.value)}
+      onBlur={clean}
+      placeholder="/path/to/project"
+      className={`${field} min-w-0 flex-1 font-mono`}
+    />
+  );
+}
+
 export default function ProjectsEditor({ projects, routines, connectors, onChange, initialSelectedId, onNewChat }: Props) {
   const [openId, setOpenId] = useState<string | null>(initialSelectedId ?? null);
   const editing = projects.find((p) => p.id === openId) ?? null;
 
-  const upsert = (p: Project) => onChange(projects.map((x) => (x.id === p.id ? p : x)));
+  const listed = useRef(projects);
+  listed.current = projects;
+  const upsert = (p: Project) => onChange(listed.current.map((x) => (x.id === p.id ? p : x)));
   const create = () => {
     const blank = projects.find((x) => x.name === "New project" && !x.folder && !x.instructions);
     if (blank) return setOpenId(blank.id);
@@ -97,12 +124,7 @@ export default function ProjectsEditor({ projects, routines, connectors, onChang
       />
       <Row title="Working folder" desc="Chats in this project run here, and the sidebar groups them under it.">
         <div className="flex gap-2">
-          <input
-            value={editing.folder ?? ""}
-            onChange={(e) => upsert({ ...editing, folder: e.target.value || undefined })}
-            placeholder="/path/to/project"
-            className={`${field} min-w-0 flex-1 font-mono`}
-          />
+          <FolderField key={editing.id} folder={editing.folder ?? ""} save={(folder) => upsert({ ...editing, folder: folder || undefined })} />
           <button
             onClick={async () => {
               try {
