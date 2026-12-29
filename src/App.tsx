@@ -1088,7 +1088,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const seenHeight = useRef(0);
   const seenTop = useRef(0);
   const returning = useRef<ReadingPlace>();
+  const startScreen = !active || (active.messages.length === 0 && !scheduled.some((x) => x.convId === active.id));
+  const onStart = useRef(startScreen);
+  onStart.current = startScreen;
   const pinLatest = () => {
+    if (onStart.current) return;
     const el = scrollRef.current;
     if (atBottomRef.current) returning.current = undefined;
     const place = returning.current;
@@ -1778,6 +1782,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     atBottomRef.current = !place;
     const el = scrollRef.current;
     if (el) {
+      if (startScreen) el.scrollTop = 0;
       pinLatest();
       setFarFromBottom(el.scrollHeight - el.clientHeight - el.scrollTop >= 50);
     }
@@ -5696,7 +5701,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }}
           className="flex-1 overflow-y-auto overflow-x-hidden"
         >
-          {!active || (active.messages.length === 0 && !scheduled.some((x) => x.convId === active.id)) ? (
+          {startScreen ? (
             <div className="min-h-full flex flex-col items-center justify-center text-center px-8 py-4">
               <Logo size={32} />
               <h1 className="mt-5 max-w-full [overflow-wrap:anywhere] text-[1.75rem] font-semibold tracking-tight text-[var(--txt)]">{cwd ? `Work in ${baseName(cwd)}` : "What would you like to work on?"}</h1>
@@ -6097,7 +6102,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         </div>
 
         <div className="relative px-4 pt-1 pb-3">
-          {farFromBottom && view === "chat" && (
+          {farFromBottom && !startScreen && view === "chat" && (
             <button
               onClick={() => {
                 const el = scrollRef.current;
