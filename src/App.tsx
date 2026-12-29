@@ -332,6 +332,8 @@ import {
   transcriptOf,
   withoutTaskState,
   keepFacts,
+  setOwnSkills,
+  type SkillFile,
   splitFacts,
   withQuote,
   clipOldest,
@@ -1465,7 +1467,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     storage.saveProjects(projects);
   }, [projects]);
   useEffect(() => {
-    void invoke("bridge_set_skills", { skills: skills.filter(s => !s.off) }).catch(() => {});
+    void invoke<SkillFile[]>("bridge_set_skills", { skills: skills.filter(s => !s.off) }).then((list) => setOwnSkills(list ?? [])).catch(() => {});
   }, [skills]);
   useEffect(() => {
     void invoke("set_agent_env", { setups: agentEnvs(settings.connections) }).catch(() => {});

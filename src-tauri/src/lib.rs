@@ -4205,7 +4205,7 @@ async fn run_claude<R: tauri::Runtime>(
     let api_key = api_key.map(|k| k.trim().to_string()).unwrap_or_default();
     let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
     agent_env::ready(false, alter_profile, !api_key.is_empty()).await?;
-    let setup_key = skills_off::key() + &plugin_page::key() + &agent_env::key(false, alter_profile, !api_key.is_empty()) + &limits.as_ref().map(|limits| limits.key()).unwrap_or_default();
+    let setup_key = skills_off::key() + &plugin_page::key() + &agent_env::key(false, alter_profile, !api_key.is_empty()) + identity.as_deref().unwrap_or_default() + &limits.as_ref().map(|limits| limits.key()).unwrap_or_default();
     let (mut prompt, mut session_id, mut back_to) = (prompt, session_id, None);
     if let Some(back) = rewind {
         let mut command = agent_cmd(crate::local_cli::claude_bin());
@@ -4259,6 +4259,9 @@ async fn run_claude<R: tauri::Runtime>(
             cmd.args(reviewer_args(&perm));
         } else {
             cmd.arg("--permission-mode").arg(&perm);
+            if limits.is_none() {
+                cmd.arg("--allowedTools").arg(format!("Read(/{}/**)", bridge::alter_skills_dir().display()));
+            }
         }
         cmd.arg(if chrome { "--chrome" } else { "--no-chrome" });
         let mut untrusted = false;

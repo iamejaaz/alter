@@ -310,14 +310,22 @@ pub struct AlterSkill {
 }
 
 fn skill_slug(name: &str) -> String {
-    let s: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let s: String = name.to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { '-' }).collect();
     s.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-")
 }
 
+#[derive(serde::Serialize)]
+pub struct SkillFile {
+    name: String,
+    description: String,
+    file: String,
+}
+
 #[tauri::command]
-pub fn bridge_set_skills(skills: Vec<AlterSkill>) -> Result<(), String> {
+pub fn bridge_set_skills(skills: Vec<AlterSkill>) -> Result<Vec<SkillFile>, String> {
     let dir = alter_skills_dir();
     let _ = std::fs::remove_dir_all(&dir);
+    let mut written = Vec::new();
     for s in skills {
         let slug = skill_slug(&s.name);
         if slug.is_empty() || s.instructions.trim().is_empty() {
@@ -326,9 +334,11 @@ pub fn bridge_set_skills(skills: Vec<AlterSkill>) -> Result<(), String> {
         let d = dir.join(&slug);
         std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
         let desc = s.description.replace('\n', " ").replace('"', "'");
-        std::fs::write(d.join("SKILL.md"), format!("---\nname: {slug}\ndescription: \"{desc}\"\n---\n\n{}\n", s.instructions.trim())).map_err(|e| e.to_string())?;
+        let file = d.join("SKILL.md");
+        std::fs::write(&file, format!("---\nname: {slug}\ndescription: \"{desc}\"\n---\n\n{}\n", s.instructions.trim())).map_err(|e| e.to_string())?;
+        written.push(SkillFile { name: s.name, description: desc, file: file.display().to_string() });
     }
-    Ok(())
+    Ok(written)
 }
 
 #[tauri::command]
