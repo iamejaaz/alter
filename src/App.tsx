@@ -357,6 +357,10 @@ const codexSkills = (s: Settings) => isCodexUrl(s.baseUrl) && ["auto", "edits", 
 const canSteer = (q: NonNullable<Conversation["queue"]>[number]) =>
   !q.autoFixPr && !q.after && !q.expand && !q.display && !q.mode && !q.attachments?.some(a => a.kind === "image");
 
+type DraftChoice = { connection?: string; model: string; effort?: Settings["effort"]; speed?: string };
+const hasContent = (d?: { input: string; attachments: Attachment[]; quote: string | null }) =>
+  !!d && (!!d.input.trim() || !!d.attachments.length || !!d.quote);
+
 type RunChoice = { connection?: string; model?: string; effort?: string; speed?: string };
 const sameRun = (run: RunChoice, now: RunChoice) =>
   run.connection === now.connection && run.model === now.model && run.effort === now.effort && (run.speed || "") === (now.speed || "");
@@ -621,8 +625,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const startChat = () => {
     const projectId = active ? sidebarProject(active, projects)?.id ?? null : draftProjectId;
     const drafts = draftsRef.current;
-    const hasDraft = (d?: Draft) => !!d && (!!d.input.trim() || !!d.attachments.length || !!d.quote);
-    if (active && projectId && !fileReads["new:"] && !checkingSchedule.current.has("new:") && hasDraft(drafts["new:"]) && !hasDraft(drafts[`new:${projectId}`])) {
+    if (active && projectId && !fileReads["new:"] && !checkingSchedule.current.has("new:") && hasContent(drafts["new:"]) && !hasContent(drafts[`new:${projectId}`])) {
       drafts[`new:${projectId}`] = drafts["new:"];
       delete drafts["new:"];
     }
@@ -784,7 +787,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     });
   const [info, setInfo] = useState<string | null>(null);
   const undo = useUndo();
-  type Draft = { input: string; attachments: Attachment[]; quote: string | null };
+  type Draft = { input: string; attachments: Attachment[]; quote: string | null; choice?: DraftChoice };
   const [editAt, setEditAt] = useState<{ idx: number; original: Draft; undo?: PutBackPlan; putBack?: boolean } | null>(null);
   useEffect(() => {
     if (!info) return;
@@ -1189,11 +1192,20 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   // Opening a chat restores the model/connection it was last using — each chat
   // remembers its own, instead of sharing one global selection.
   const [draftSpeed, setDraftSpeed] = useState<string>();
+  const draftChoice = useRef<DraftChoice>(null!);
+  draftChoice.current = { connection: settings.activeConnectionId, model: settings.model, effort: settings.effort, speed: draftSpeed };
+  const savedChoice = useRef<DraftChoice>();
+  const openedDraft = useRef(false);
   useEffect(() => {
-    setDraftSpeed(undefined);
+    const picked = savedChoice.current;
+    savedChoice.current = undefined;
+    const choice = settings.connections?.some(c => c.id === picked?.connection) ? picked : undefined;
+    if (!activeId && openedDraft.current && !choice) return;
+    openedDraft.current = !activeId;
+    setDraftSpeed(choice?.speed);
     const conv = activeId ? conversations.find((c) => c.id === activeId) : undefined;
     if (activeId && !conv?.connectionId) return;
-    const conn = (settings.connections ?? []).find((c) => c.id === (conv ? conv.connectionId : settings.defaultConnectionId));
+    const conn = (settings.connections ?? []).find((c) => c.id === (conv ? conv.connectionId : choice?.connection ?? settings.defaultConnectionId));
     if (!conn) return;
     setSettings((s) => {
       const next = {
@@ -1201,14 +1213,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         activeConnectionId: conn.id,
         baseUrl: conn.baseUrl,
         apiKey: conn.apiKey,
-        model: conv ? conv.model ?? conn.model : conn.model,
-        effort: conv ? conv.effort : usualEffort(conn.baseUrl),
+        model: conv ? conv.model ?? conn.model : choice?.model ?? conn.model,
+        effort: conv ? conv.effort : choice ? choice.effort : usualEffort(conn.baseUrl),
       };
       storage.saveSettings(next);
       return next;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeId]);
+  }, [draftKey]);
   useEffect(() => {
     if (!active) return;
     const nextFolder = active.worktree?.source ?? active.folder;
@@ -1530,19 +1542,23 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const draftsKey = "alter.drafts";
   const commentsKey = "alter.draftComments";
+  const choicesKey = "alter.draftChoices";
   const draftSave = useRef<ReturnType<typeof setTimeout>>();
   const saveDrafts = () => {
     clearTimeout(draftSave.current);
     const saved: Record<string, string> = {};
     const comments: Record<string, Attachment[]> = {};
-    const all = Object.entries({ ...draftsRef.current, [draftKeyRef.current]: liveDraftRef.current })
+    const choices: Record<string, DraftChoice> = {};
+    const all = Object.entries<Draft & { editAt?: typeof editAt }>({ ...draftsRef.current, [draftKeyRef.current]: { ...liveDraftRef.current, choice: draftChoice.current } })
       .filter(([id]) => id.startsWith("new:") || convsRef.current.some(c => c.id === id) || storage.unreadChats().has(id));
     for (const [id, draft] of all) {
       const text = draft.editAt?.original.input ?? draft.input;
       const notes = (draft.editAt?.original ?? draft).attachments.filter(a => a.comment !== undefined);
       if (text.trim()) saved[id] = text;
       if (notes.length) comments[id] = notes;
+      if (id.startsWith("new:") && draft.choice && hasContent(draft)) choices[id] = draft.choice;
     }
+    try { localStorage.setItem(choicesKey, JSON.stringify(choices)); } catch {}
     try { localStorage.setItem(commentsKey, JSON.stringify(comments)); } catch {}
     saveDraftFiles(all.map(([id, draft]) => [id, (draft.editAt?.original ?? draft).attachments]));
     try { localStorage.setItem(draftsKey, JSON.stringify(saved)); } catch {}
@@ -1557,6 +1573,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const known = new Set([...conversations.map(c => c.id), ...storage.unreadChats().keys(), "new:", ...projects.map(p => `new:${p.id}`)]);
       const comments = JSON.parse(localStorage.getItem(commentsKey) ?? "{}");
       const files = loadDraftFiles();
+      const choices: Record<string, DraftChoice> = JSON.parse(localStorage.getItem(choicesKey) ?? "{}");
       for (const id of new Set([...Object.keys(restored), ...Object.keys(comments), ...Object.keys(files)])) {
         const text = typeof restored[id] === "string" ? restored[id] : "";
         const notes: Attachment[] = Array.isArray(comments[id]) ? comments[id].filter((a: Attachment) => typeof a?.comment === "string" && typeof a.text === "string") : [];
@@ -1565,13 +1582,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (id === draftKey) {
           setInput(text);
           setAttachments(attachments);
-        } else draftsRef.current[id] = { input: text, attachments, quote: null };
+          savedChoice.current = choices[id];
+        } else draftsRef.current[id] = { input: text, attachments, quote: null, choice: choices[id] };
       }
     } catch {}
     window.addEventListener("pagehide", saveDrafts);
     return () => window.removeEventListener("pagehide", saveDrafts);
   }, []);
-  useEffect(() => { queueDraftSave(); }, [inputRevision, attachments, draftKey, conversations.length]);
+  useEffect(() => { queueDraftSave(); }, [inputRevision, attachments, draftKey, conversations.length, settings.activeConnectionId, settings.model, settings.effort, draftSpeed]);
   const setAside = () => {
     if (editAt) return { problem: "Send or cancel the edit first." };
     if (readingFiles) return { problem: "Wait until the attachments are read." };
@@ -1650,11 +1668,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setConversations(chats => chats.filter(c => c !== leaving));
     } else {
       if (!prev.startsWith("new:")) recentChats.current = [prev, ...recentChats.current.filter((id) => id !== prev)].slice(0, 50);
-      draftsRef.current[prev] = draft;
+      draftsRef.current[prev] = prev.startsWith("new:") && hasContent(draft) ? { ...draft, choice: draftChoice.current } : draft;
     }
     const saved = draftsRef.current[next];
     delete draftsRef.current[next];
     restoreDraft(saved);
+    savedChoice.current = hasContent(saved) ? saved.choice : undefined;
     setSelMenu(null);
     const top = scrollPositions.current.get(next)?.top;
     setHistoryPage(undefined);
