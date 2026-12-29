@@ -640,7 +640,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const input = inputRef.current;
   const [inputRevision, refreshInput] = useReducer((n: number) => n + 1, 0);
   const setInput = (value: React.SetStateAction<string>) => {
-    inputRef.current = typeof value === "function" ? value(inputRef.current) : value;
+    inputRef.current = (typeof value === "function" ? value(inputRef.current) : value).replace(/\r\n?/g, "\n");
     refreshInput();
   };
   const [sidebarHidden, setSidebarHidden] = useState(() => localStorage.getItem("alter.sidebarHidden") === "1");
@@ -996,6 +996,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [conversations, jobs, streamingIds]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const [fieldRound, renewField] = useReducer((n: number) => n + 1, 0);
+  const fieldKey = `${draftKey} ${fieldRound}`;
+  const editedField = useRef<HTMLTextAreaElement>();
+  const refocusField = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const micStopRef = useRef<(() => void) | null>(null);
   const micToggleRef = useRef<(() => void) | null>(null);
@@ -1009,26 +1013,25 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const { start, end, lead, trail } = spokenPlace(typed);
     return start + lead + spoken + trail + end;
   };
-  const insertSpoken = (spoken: string) => {
+  const insertUndoable = (text: string, from?: number, to = from) => {
     const field = composerRef.current;
-    const typed = inputRef.current;
-    if (field && !settingsOpen.current) {
-      field.focus();
-      if (field.value === typed && document.activeElement === field) {
-        const { lead, trail } = spokenPlace(typed);
-        const splitUndo = () => {
-          const { selectionStart, selectionEnd } = field;
-          field.setSelectionRange(0, 0);
-          field.setSelectionRange(selectionStart, selectionEnd);
-        };
-        splitUndo();
-        if (document.execCommand("insertText", false, lead + spoken + trail)) {
-          splitUndo();
-          return;
-        }
-      }
-    }
-    setInput((cur) => addSpoken(cur, spoken));
+    if (!field || settingsOpen.current) return false;
+    field.focus();
+    if (field.value !== inputRef.current || document.activeElement !== field) return false;
+    const splitUndo = () => {
+      const { selectionStart, selectionEnd } = field;
+      field.setSelectionRange(0, 0);
+      field.setSelectionRange(selectionStart, selectionEnd);
+    };
+    if (from !== undefined) field.setSelectionRange(from, to!);
+    splitUndo();
+    if (!document.execCommand("insertText", false, text)) return false;
+    splitUndo();
+    return true;
+  };
+  const insertSpoken = (spoken: string) => {
+    const { lead, trail } = spokenPlace(inputRef.current);
+    if (!insertUndoable(lead + spoken + trail)) setInput((cur) => addSpoken(cur, spoken));
   };
   const finishDictation = () => {
     micStopRef.current?.();
@@ -1181,7 +1184,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (resizeFrame.current !== null) cancelAnimationFrame(resizeFrame.current);
       unsubscribe();
     };
-  }, [resizeComposer]);
+  }, [resizeComposer, fieldKey]);
   useEffect(() => {
     localStorage.setItem("alter.theme", theme);
     const mq = window.matchMedia("(prefers-color-scheme: light)");
@@ -4843,7 +4846,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useLayoutEffect(() => {
     if (view === "chat") composerRef.current?.focus({ preventScroll: true });
     else composerRef.current?.blur();
-  }, [activeId, view, composerFocus]);
+  }, [draftKey, view, composerFocus]);
   const AUTO_TURNS = 20;
   const autoSeenRef = useRef(new Map<string, string>());
   const autoRuns = useRef(new Map<string, AbortController>());
@@ -4922,24 +4925,40 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const nextHint = active && !input && !activeStreaming && !dictating ? nextHints[active.id] ?? "" : "";
   const place = dictating ? spokenPlace(input) : undefined;
   const [, moveSpoken] = useReducer((n: number) => n + 1, 0);
-  const syncedField = useRef<HTMLTextAreaElement | null>(null);
   useLayoutEffect(() => {
     const field = composerRef.current;
-    if (field && (field !== syncedField.current || field.value !== inputRef.current)) field.value = inputRef.current;
-    syncedField.current = field;
+    if (field && field.value !== inputRef.current) {
+      if (editedField.current === field) {
+        refocusField.current = document.activeElement === field;
+        renewField();
+      } else field.value = inputRef.current;
+    }
     resizeComposer();
   }, [resizeComposer, inputRevision, dictating, nextHint, view]);
+  useLayoutEffect(() => {
+    if (!refocusField.current) return;
+    refocusField.current = false;
+    composerRef.current?.focus({ preventScroll: true });
+    composerRef.current?.setSelectionRange(input.length, input.length);
+  }, [fieldRound]);
   const slashAt = (text: string, pos: number) => {
     if (!text.includes("/") || (pos < text.length && !/\s/.test(text[pos]))) return;
     return /(?:^|\s)(\/[\p{L}\p{N}\p{M}_.:-]*)$/u.exec(text.slice(0, pos))?.[1];
   };
   const pendingCaret = useRef<number | null>(null);
   useLayoutEffect(() => {
-    if (pendingCaret.current === null) return;
+    if (pendingCaret.current === null || composerRef.current?.value !== input) return;
     composerRef.current?.focus();
     composerRef.current?.setSelectionRange(pendingCaret.current, pendingCaret.current);
     pendingCaret.current = null;
-  }, [input]);
+  }, [input, fieldRound]);
+  const putText = (from: number, to: number, text: string) => {
+    if (!insertUndoable(text, from, to)) {
+      setInput(input.slice(0, from) + text + input.slice(to));
+      pendingCaret.current = from + text.length;
+    }
+    setSlashCaret(from + text.length);
+  };
   const caret = Math.min(slashCaret ?? input.length, input.length);
   const slash = slashAt(input, caret);
   const slashStart = caret - (slash?.length ?? 0);
@@ -4979,11 +4998,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (m.kind === "chat" && !shared) return setInfo("That chat has no text to share yet.");
     if (shared) setAttachments(prev => [...prev.filter(a => a.id !== shared.id), shared]);
     const text = m.kind === "model" ? "@" + m.model.name : m.kind === "file" ? quoted(m.path) : m.kind === "project" ? quoted(m.project.folder!) : `"${m.kind === "session" ? m.peer.name : shared!.name}"`;
-    const after = input.slice(caret);
-    const start = input.slice(0, mention.start) + text + " ";
-    setInput(start + after.replace(/^ /, ""));
-    setSlashCaret(start.length);
-    pendingCaret.current = start.length;
+    putText(mention.start, input[caret] === " " ? caret + 1 : caret, text + " ");
   };
   const sendWithEnter = (withKey: boolean) => send(!withKey ? undefined : !activeId ? { background: true, forceNew: true }
     : activeStreaming && canSendNow ? { later: settings.whileRunning !== "queue" } : undefined);
@@ -5012,14 +5027,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const runSlash = (c: (typeof slashCommands)[number]) => {
     setSlashIdx(0);
     if (c.skill) {
-      const before = input.slice(0, slashStart);
-      const after = input.slice(caret);
-      const prefix = c.cmd + " " + before;
-      const draft = prefix + (prefix.endsWith(" ") && after.startsWith(" ") ? after.slice(1) : after);
-      setInput(draft);
-      setSlashCaret(prefix.length);
-      pendingCaret.current = prefix.length;
-      return;
+      const prefix = c.cmd + " " + input.slice(0, slashStart);
+      return putText(0, prefix.endsWith(" ") && input[caret] === " " ? caret + 1 : caret, prefix);
     }
     setInput("");
     showCommandError(null);
@@ -6215,6 +6224,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   )}
                   {nextHint && <p id="composer-hint" className="sr-only">Suggested: {nextHint}. Press Tab to use it.</p>}
                   <textarea
+                  key={fieldKey}
                   ref={composerRef}
                   defaultValue={input}
                   style={dictating ? { caretColor: "transparent", color: "transparent" } : undefined}
@@ -6227,6 +6237,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   }}
                   onChange={(e) => {
                     const { value, selectionStart } = e.currentTarget;
+                    editedField.current = e.currentTarget;
                     const previous = inputRef.current;
                     const retyped = !!question && allSelected.current;
                     if (retyped) answerable.current.add(question);
@@ -6287,7 +6298,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     }
                     if (nextHint && ((e.key === "Tab" && !e.shiftKey) || e.key === "ArrowRight")) {
                       e.preventDefault();
-                      setInput(nextHint);
+                      putText(0, 0, nextHint);
                       return;
                     }
                     if (slashMatches.length > 0) {
