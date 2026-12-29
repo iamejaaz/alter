@@ -2168,14 +2168,22 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const atts = opts?.attachments ?? (opts?.text !== undefined ? [] : attachments);
     if (!typed && atts.length === 0) return;
     const titleText = (goalAsk?.action === "set" ? goalAsk.text : shown) || atts[0]?.name || "";
-    const clearDraft = () => {
+    const clearDraft = (editing = false) => {
       if (opts?.text !== undefined) return;
-      if (draftKeyRef.current !== draftKey) delete draftsRef.current[draftKey];
-      else if (inputRef.current.trim() === raw) {
-        setInput("");
-        setAttachments([]);
-        setQuote(null);
-      }
+      const shown = draftKeyRef.current === draftKey;
+      const draft = shown ? { ...liveDraftRef.current, input: inputRef.current } : draftsRef.current[draftKey];
+      if (!draft) return;
+      const original = editing ? draft.editAt?.original : undefined;
+      const typed = draft.input.trimStart();
+      const unchanged = typed.startsWith(raw);
+      if (!unchanged && !original) return;
+      const input = unchanged ? typed.slice(raw.length).trimStart() : typed;
+      const left = original ? { ...original, input: [original.input, input].filter(Boolean).join("\n") }
+        : { ...draft, input, attachments: draft.attachments.filter(a => !atts.some(sent => sent.id === a.id)), quote: draft.quote === q ? null : draft.quote };
+      if (shown) restoreDraft(left);
+      else if (hasContent(left)) draftsRef.current[draftKey] = left;
+      else delete draftsRef.current[draftKey];
+      return hasContent(left) ? left : undefined;
     };
     if (opts?.text === undefined && /^\/bridge(?:\s|$)/i.test(typed)) {
       const task = typed.slice(7).trim();
@@ -2185,7 +2193,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const context = chatContext(active ?? undefined, draftProjectId, activeProjectId, folder);
         const pair = bridgeChats(settings, task, context.folder, context.projectId);
         await invoke("bridge_connector");
-        setInput("");
+        clearDraft();
         setConversations(prev => [...pair, ...prev]);
         setActiveId(pair[0].id);
       } catch (e) {
@@ -2364,7 +2372,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setError(null);
     setInfo(null);
     if (targetId === activeIdRef.current && !opts?.hidden && !opts?.background) atBottomRef.current = true;
-    clearDraft();
+    const left = clearDraft(true);
 
     let convId = targetId;
     const parent = opts?.parentId ? conversations.find((c) => c.id === opts.parentId) : undefined;
@@ -2392,8 +2400,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         ...opts?.seed,
       };
       setConversations((prev) => [conv, ...prev]);
-      if (!opts?.background) setActiveId(convId);
-      else if (opts.text === undefined) setInfo(`Started “${conv.title}” in the background.`);
+      if (!opts?.background) {
+        if (left) {
+          draftsRef.current[convId] = left;
+          if (draftKeyRef.current === draftKey) restoreDraft();
+          else delete draftsRef.current[draftKey];
+        }
+        setActiveId(convId);
+      } else if (opts.text === undefined) setInfo(`Started “${conv.title}” in the background.`);
       if (useDraft && opts?.background && !activeId) setSettings(s => {
         const next = { ...s, effort: usualEffort(s.baseUrl) };
         storage.saveSettings(next);
@@ -2427,7 +2441,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
     const cut = opts?.text === undefined && editAt ? editAt.idx : null;
     const edited = { input: raw, attachments, quote, editAt };
-    if (cut !== null && editAt) restoreDraft(editAt.original);
     sideDrafts.current.delete(convId);
     dismissFileReminder(convId);
     const runId = opts?.reattach?.runId ?? newId();
