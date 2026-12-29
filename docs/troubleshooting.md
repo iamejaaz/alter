@@ -43,7 +43,7 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| Alter couldn’t open your chats | The index or a chat file couldn’t be read. Alter pauses startup before writing anything. | Check the file named in the error and its permissions, then choose **Try again**. Keep the original files when restoring from a backup. |
+| Alter couldn’t open your chats | The chat folder or its index couldn’t be read. Alter pauses startup before writing anything. An index with damaged text does not stop Alter: it lists the chats from their files, last used first, and keeps the old index as `_order.json.damaged`. | Check the file named in the error and its permissions, then choose **Try again**. Keep the original files when restoring from a backup. |
 | Your last changes aren’t saved. Alter’s storage is full | Settings, routines, projects, memories, skills and scheduled messages share about 5 MB with your drafts and the messages you set aside. Chats are kept in files and do not count | Remove long drafts, messages you set aside or skills you don’t use, then choose **Try again** before you quit |
 | Chat changes aren’t saved yet | A disk write failed. The latest changes are still in memory. | Keep Alter open, check available space and write access, then choose **Retry save**. Alter also retries automatically. |
 | `Folder picker is only available in the desktop app` | You are on the Vite dev page in a browser | Use the Tauri window |

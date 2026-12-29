@@ -26,7 +26,7 @@ If your computer sleeps through several scheduled times while Alter is running, 
 
 If the computer clock was more than an hour ahead when a routine ran and is then put right, Alter counts that run from the corrected time. The routine goes on with its schedule.
 
-Alter records each scheduled run before it starts. If Alter quits during the run, it does not repeat it on restart. Check the results before running the routine manually. If Alter cannot read or save the run history, it pauses scheduled requests to avoid sending duplicates. Alter keeps the 50 newest run chats of each routine. Older runs are removed unless you pinned, renamed or continued the chat, or it has a draft, a scheduled message or work in progress.
+Alter records each scheduled run before it starts. If Alter quits during the run, it does not repeat it on restart. Check the results before running the routine manually. If Alter cannot read or save the run history, it pauses scheduled requests to avoid sending duplicates. **Routines** then names the damaged file, so you can delete it and go on. Alter keeps the 50 newest run chats of each routine. Older runs are removed unless you pinned, renamed or continued the chat, or it has a draft, a scheduled message or work in progress.
 
 When clocks move forward past a scheduled time, a daily or weekly routine runs at the first available minute that day. For example, if clocks jump from 01:59 to 03:00, a 02:30 routine becomes due at 03:00. When clocks move back, the first occurrence counts.
 

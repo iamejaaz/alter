@@ -50,16 +50,35 @@ fn read_chat(dir: &Path, id: &str) -> Result<Saved, String> {
     Ok(Saved { archived: head.archived == Some(true), routine: head.routine.is_some(), size, json: format!("[{size},{data},{tail}]") })
 }
 
+fn newest_first(dir: &Path) -> Result<Vec<String>, String> {
+    let mut chats = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(|e| format!("Cannot read the chat folder: {e}"))? {
+        let entry = entry.map_err(|e| format!("Cannot read the chat folder: {e}"))?;
+        let name = entry.file_name();
+        let Some(id) = name.to_str().and_then(|name| name.strip_suffix(".json")) else { continue };
+        let Ok(file) = chat_file(dir, id) else { continue };
+        let changed = |path: PathBuf| path.metadata().and_then(|meta| meta.modified()).ok();
+        let tail = tail_file(dir, id).ok().and_then(changed);
+        chats.push((changed(file).max(tail), id.to_string()));
+    }
+    chats.sort_by(|a, b| b.cmp(a));
+    Ok(chats.into_iter().map(|(_, id)| id).collect())
+}
+
 fn index(dir: &Path, open: Option<&str>) -> Result<Option<String>, String> {
-    let order = match std::fs::read_to_string(storage_file(dir.join("_order.json"))?) {
+    let file = storage_file(dir.join("_order.json"))?;
+    let order = match std::fs::read(&file) {
         Ok(data) => data,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("Cannot read the chat index: {e}")),
     };
-    let ids: Vec<String> = serde_json::from_str(&order).map_err(|e| format!("Invalid chat index: {e}"))?;
-    if ids.iter().any(|id| id.eq_ignore_ascii_case("_order") || !storage_id(id)) {
-        return Err("bad chat id".into());
-    }
+    let ids = match serde_json::from_slice::<Vec<String>>(&order) {
+        Ok(ids) if ids.iter().all(|id| !id.eq_ignore_ascii_case("_order") && storage_id(id)) => ids,
+        _ => {
+            replace_storage_file(&storage_file(dir.join("_order.json.damaged"))?, &order)?;
+            newest_first(dir)?
+        }
+    };
     let read = |id: &String| read_chat(dir, id).ok().filter(|chat| !chat.archived);
     let first = ids.iter().find(|id| open == Some(id.as_str())).and_then(read)
         .or_else(|| ids.iter().filter_map(read).find(|chat| !chat.routine)).map(|chat| chat.json);
@@ -200,8 +219,17 @@ mod tests {
         let save = || write_chats(&dir, vec!["new".into()], vec![("new".into(), r#"{"id":"new","messages":[]}"#.into())], vec![], vec![]);
         save().unwrap();
         fs::write(dir.join("unlisted.json"), "preserved").unwrap();
-        fs::write(dir.join("_order.json"), "[").unwrap();
-        assert!(index(&dir, None).is_err());
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        fs::File::options().write(true).open(dir.join("unlisted.json")).unwrap().set_modified(hour_ago).unwrap();
+        fs::write(dir.join("unlisted.tail.json"), "{}").unwrap();
+        fs::File::options().write(true).open(dir.join("unlisted.tail.json")).unwrap().set_modified(hour_ago).unwrap();
+        for damaged in ["[", "", r#"["../new"]"#] {
+            fs::write(dir.join("_order.json"), damaged).unwrap();
+            let index: Value = serde_json::from_str(&index(&dir, None).unwrap().unwrap()).unwrap();
+            assert_eq!(index["order"], json!(["new", "unlisted"]));
+            assert_eq!(index["first"][1]["id"], "new");
+            assert_eq!(fs::read_to_string(dir.join("_order.json.damaged")).unwrap(), damaged);
+        }
         save().unwrap();
         for broken in ["{", r#"{"id":"new","messages":{}}"#, r#"{"id":"other","messages":[]}"#] {
             fs::write(dir.join("new.json"), broken).unwrap();

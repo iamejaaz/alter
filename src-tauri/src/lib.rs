@@ -5176,6 +5176,13 @@ fn routine_runs(path: &std::path::Path) -> Option<std::collections::HashMap<Stri
     }
 }
 
+#[tauri::command]
+fn unreadable_routine_runs(app: tauri::AppHandle) -> Option<String> {
+    let path = app.path().app_data_dir().ok()?.join("runs.json");
+    let readable = storage_file(path.clone()).ok().and_then(|path| routine_runs(&path)).is_some();
+    (!readable).then(|| path.to_string_lossy().into_owned())
+}
+
 fn corrected_run(id: &str) -> String {
     format!("{id} corrected")
 }
@@ -6229,6 +6236,7 @@ pub fn run() {
             web_search,
             save_routine_state,
             take_due_routines,
+            unreadable_routine_runs,
             stream_chat,
             cancel_chat,
             test_connection,
