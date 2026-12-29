@@ -1,5 +1,13 @@
 # Changelog — Alter
 
+## Next
+
+- **Chat beside any page:** the browser extension opens an Alter chat next to the page. Type what you want, with the page included or not. It is a normal chat, also in the app.
+- **Cards in the panel:** clicks, commands and changes ask first, in the panel or in Alter.
+- **Buttons of plugins** start a normal chat on the sites the plugin names. Settings, Plugins shows those sites.
+- **Removed:** grammar fixes, page summaries from the popup, review cards, ticket cards, automatic reviews and the run list of the extension. Ask for these in the panel, or use a skill, a plugin or a routine.
+- **Removed from Settings:** Support agent and Working folder for browser agents.
+
 ## 0.1.0
 
 - **Claude Code backend** — use your local `claude` subscription (agentic, Opus/Sonnet/Haiku), alongside any OpenAI-compatible endpoint.

@@ -142,7 +142,7 @@ export default function PluginsPage({ active, onChange, hasValues, onForget, onS
         <Row
           key={plugin.name}
           title={<>{plugin.title}{plugin.version && <span className="ml-2 text-[0.8125rem] font-normal text-[var(--txt-faint)]">{plugin.version}</span>}</>}
-          desc={[plugin.description, plugin.skills.length ? `Skills: ${plugin.skills.join(", ")}` : "No skills installed"].filter(Boolean).join(" · ")}
+          desc={[plugin.description, plugin.skills.length ? `Skills: ${plugin.skills.join(", ")}` : "No skills installed", plugin.sites?.length ? `Buttons on ${plugin.sites.map((site) => site.replace("https://", "")).join(", ")}` : ""].filter(Boolean).join(" · ")}
           control={
             <div className="flex gap-2">
               {plugin.page && <button onClick={() => onSettings(plugin.name)} className={action} aria-label={`Settings of ${plugin.title}`}>Settings</button>}

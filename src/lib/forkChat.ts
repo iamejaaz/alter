@@ -12,6 +12,8 @@ export function localSession(chat: Session | undefined, codex: boolean, profile:
   return (codex ? chat?.codexThreadId : chat?.claudeSessionId) ?? null;
 }
 
+const ownFolder = (chat: Conversation) => (chat.panel && !chat.folder) || undefined;
+
 const session = ({ claudeSessionId, claudeAlterProfile, codexThreadId, codexAlterProfile }: Conversation): Session =>
   ({ claudeSessionId, claudeAlterProfile, codexThreadId, codexAlterProfile });
 
@@ -22,7 +24,7 @@ function written(messages: Message[]) {
 
 export function sideOf(chat: Conversation) {
   return {
-    seed: { archived: true, speed: chat.speed, worktree: chat.worktree, side: { of: chat.id }, fork: { ...session(chat), from: chat.id } } satisfies Partial<Conversation>,
+    seed: { archived: true, speed: chat.speed, worktree: chat.worktree, side: { of: chat.id }, panel: chat.panel, fork: ownFolder(chat) ? undefined : { ...session(chat), from: chat.id } } satisfies Partial<Conversation>,
     messages: written(chat.messages).map(m => m.output || m.thought || m.undo ? { ...m, output: undefined, thought: undefined, undo: undefined } : m),
   };
 }
@@ -34,7 +36,7 @@ export function forkAt(chat: Conversation, index: number, id: string): Conversat
     connectionId: chat.connectionId, model: chat.model, effort: chat.effort, speed: chat.speed, mode: chat.mode,
     projectId: chat.projectId, folder: chat.folder, worktree: chat.worktree,
     goal: whole && chat.claudeSessionId && chat.goal?.status === "open" && !chat.goal.codex ? { ...chat.goal, session: undefined } : undefined,
-    forkedFrom: chat.id, fork: whole ? { ...session(chat), from: chat.id, count: chat.messages.length } : undefined,
+    forkedFrom: chat.id, panel: chat.panel, plugin: chat.plugin, fork: whole && !ownFolder(chat) ? { ...session(chat), from: chat.id, count: chat.messages.length } : undefined,
   };
 }
 

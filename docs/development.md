@@ -16,7 +16,8 @@ A macOS desktop chat app built with Tauri 2: a Rust backend (`src-tauri/`) and a
 | `src/lib/tools.ts` | Tool definitions and execution for API models (`run_command`, `edit_file`, `browser_*`, `use_skill` ...), and the `RISKY` command list that decides what Auto mode still asks about. |
 | `src/components/` | Panels: `SettingsPanel`, `Sidebar`, `Markdown` (all message rendering), `RoutinesPage`, `SkillsPage`, `BrowserPane`, and small shared pieces (`SelectField`, `SettingsRow`, `Switch`). |
 | `src-tauri/src/lib.rs` | Tauri commands (everything `invoke(...)` calls), the Claude Code and Codex process handling, chat file storage, tray, global shortcut, `setup` and the exit handler. Every new command must be added to `generate_handler!`. |
-| `src-tauri/src/bridge.rs` | The HTTP bridge on `127.0.0.1:8765` used by the extension, agent runs, `self_update`. Routes are listed in [bridge-and-extension.md](bridge-and-extension.md). |
+| `src-tauri/src/bridge.rs` | The HTTP bridge on `127.0.0.1:8765` used by the extension and the browser tools of agents, `self_update`. Routes are listed in [bridge-and-extension.md](bridge-and-extension.md). |
+| `src-tauri/src/panel_chat.rs` | Passes requests of the browser panel to the web page and its answers back, and keeps the list of panel chats. |
 | `src-tauri/src/extension.rs` | Copies the extension out of the app and keeps the copy current, finds the browsers, and connects an extension with a code. |
 | `src-tauri/src/local_cli.rs` | Finds and signs in the `claude` and `codex` CLIs. |
 | `src-tauri/src/notices.rs` | Desktop notifications with their chat and sound, and what happens on a click. |
@@ -32,7 +33,7 @@ A macOS desktop chat app built with Tauri 2: a Rust backend (`src-tauri/`) and a
 | `src-tauri/src/children.rs` | Tracks every long lived process Alter starts so they die with it. |
 | `src-tauri/src/main.rs` | Entry point. Handles the `--alter-run-disclaimed` relaunch so macOS privacy prompts name the tool that asked, not Alter. |
 | `src-tauri/build.rs` | Stamps the git commit into the binary (`ALTER_BUILD_COMMIT`). |
-| `extension/` | MV3 extension. `panel.js` draws every panel from the description in a plugin, `review.js` holds the GitHub review cards, `ticket.js` the Helpdesk cards and `base.js`, `shared.js` the parts they all use; put shared UX there once, never copy it. |
+| `extension/` | MV3 extension. `panel.js` is the chat beside the page, `buttons.js` the buttons of plugins, `tabs*.js` and `acting.js` the browser tools, `bridge.js` the signed calls to the app and `base.js` the parts they share. |
 | `skills/` | Skills shipped with the app. `install_bundled_skills` in `lib.rs` copies them into `~/.claude/skills` on start; a new skill file must be added to its list. |
 | `scripts/pack-extension.mjs` | Makes the zip for the Chrome Web Store from the same files the app ships. The listing text is in `extension/STORE.md`. |
 | `docs/` | User and agent docs. Update the page that covers your change in the same commit. |
@@ -43,7 +44,7 @@ A macOS desktop chat app built with Tauri 2: a Rust backend (`src-tauri/`) and a
 Every connection is one of three backends. `isClaudeCodeUrl` and `isCodexUrl` in `store.ts` tell them apart.
 
 1. **API models** (any OpenAI compatible URL: baseten, OpenRouter, Anthropic's endpoint). `App.tsx` runs the agent loop itself: it calls `streamChat`, Rust `stream_chat` streams the HTTP response back over a Tauri channel, tool calls run through `tools.ts`, results go back into the next request. Long runs have no step limit; old tool output is trimmed past 60% of the context, and there are retry, "continue" and no-progress checkpoints.
-2. **Claude Code.** Rust starts `claude -p --input-format stream-json --output-format stream-json` per chat and keeps it warm between messages (`ClaudeState` in `lib.rs`). It is restarted only when the model, folder, effort, permission mode, MCP config or API key changes. Two connections can point at it: **Claude Code** (your subscription sign in) and **Claude Code (API)** (has an `apiKey`, passed as `ANTHROPIC_API_KEY`). Background jobs (routines, extension handoffs) must pick the one without a key. An idle process can start a turn by itself, for example when a job it scheduled is due. `watch_claude` waits for its output without holding the slot lock and emits `alter://claude-woke`. The window asks `claude_woken` which chats have output nobody has read and starts a normal run there with `claude_wake`. It asks again after a reload and after every turn. If your message starts first, its run reads that output instead. A process with unread output counts as busy for updates and is never closed as idle.
+2. **Claude Code.** Rust starts `claude -p --input-format stream-json --output-format stream-json` per chat and keeps it warm between messages (`ClaudeState` in `lib.rs`). It is restarted only when the model, folder, effort, permission mode, MCP config or API key changes. Two connections can point at it: **Claude Code** (your subscription sign in) and **Claude Code (API)** (has an `apiKey`, passed as `ANTHROPIC_API_KEY`). Background jobs (routines) must pick the one without a key. An idle process can start a turn by itself, for example when a job it scheduled is due. `watch_claude` waits for its output without holding the slot lock and emits `alter://claude-woke`. The window asks `claude_woken` which chats have output nobody has read and starts a normal run there with `claude_wake`. It asks again after a reload and after every turn. If your message starts first, its run reads that output instead. A process with unread output counts as busy for updates and is never closed as idle.
 3. **Codex.** Rust runs one `codex app-server` per chat, speaks its JSON protocol and keeps it warm between messages in the same slots as Claude Code. It is restarted when the model, folder, effort, permission mode, instructions, MCP config, sign in file, Codex `config.toml`, `AGENTS.md` or Codex itself changes, or when the thread was continued outside Alter. It is closed after a stopped or failed turn, and when a turn ends with a command or worker still running or a goal still active, because Codex starts the next turn of an active goal by itself. An idle process whose thread gets a new turn is closed within 15 seconds.
 
 For a direct follow-up, Codex confirms the active turn through `turn/steer`. Claude confirms delivery by replaying the user message UUID. If a top-level shell command or agent has run for three seconds and Claude still hasn't read the follow-up, Alter asks Claude to move just that tool into the background. A negative registration reply allows up to five retries one second apart. Alter never resends the message during those retries. Pending approvals, completed tools and child commands are excluded.
@@ -181,7 +182,11 @@ Run `node scripts/ui-harness/start-and-save.cjs` to check the start: the last ch
 
 Run `node scripts/ui-harness/import-chats.cjs` to check importing Claude Code and Codex conversations. `session_import.rs` only reads their folders. An imported chat keeps its session as `fork:<id>` until the first reply, and Alter then starts Claude Code with `--fork-session` or Codex with `thread/fork`, so the original file is never written.
 
-Run `node scripts/ui-harness/runs.cjs` to check routine history, the link to the selected routine’s editor and the extension popup’s start time in Chromium.
+Run `node scripts/ui-harness/panel.cjs` in Chromium to check chats of the browser panel with a stand in for the Rust side: page text, follow ups, Stop, cards, limits, what the panel gets to see, and side questions. Name parts to run only those, for example `panel.cjs cards api`. `node --test scripts/panel-chat.test.mjs` checks the cards and answers one by one.
+
+Panel chats use the normal `send` in `src/App.tsx`. `src/lib/panelRequests.ts` handles requests and publishes what changed, `src/lib/panelChat.ts` holds the page text, the cards, the automatic answers and the view. Both load only when a panel is used. `src/lib/askText.ts` holds the titles that the app and the panel share.
+
+Run `node scripts/ui-harness/runs.cjs` to check routine history and the link to the selected routine’s editor in Chromium.
 
 Run `node scripts/ui-harness/work-pane.cjs` with Chromium to verify two chats sharing one folder, worker and preview controls, CI, file isolation and pane visibility across reloads. Set `ALTER_WORK_SHOT` to a PNG path for a sample screenshot.
 
@@ -244,7 +249,7 @@ On Windows, CLI installation, updates and shared-profile terminal sign-in open a
 
 The app data folder is `~/.local/share/com.ejaaz.alter` on Linux and `%APPDATA%\com.ejaaz.alter` on Windows (`data_dir` in `lib.rs`). On Windows, every tracked process is put in a job object that dies with Alter (`children_windows.rs`). `run_command` uses `bash` on Linux and PowerShell on Windows.
 
-Alter requests that the system stay awake during chats, scheduled completions and extension runs. The display can still turn off. The last job or chat to finish releases the request. macOS uses `caffeinate -i`, Windows uses `PowerRequestSystemRequired`, and Linux uses the logind `sleep` inhibitor over the system bus. Without logind or permission to inhibit sleep, chats still run but normal sleep policy applies. Alter retries failed requests every 15 seconds while busy.
+Alter requests that the system stay awake during chats and scheduled completions. The display can still turn off. The last job or chat to finish releases the request. macOS uses `caffeinate -i`, Windows uses `PowerRequestSystemRequired`, and Linux uses the logind `sleep` inhibitor over the system bus. Without logind or permission to inhibit sleep, chats still run but normal sleep policy applies. Alter retries failed requests every 15 seconds while busy.
 
 To check this on a desktop, start two chats that take longer than the idle sleep timeout. Check `powercfg /requests` in an elevated Windows terminal for Alter under SYSTEM or `systemd-inhibit --list` on Linux for Alter blocking sleep. Let the display turn off and verify both chats continue. Stop one chat and verify the request remains. Finish or cancel the last chat and check that the request disappears.
 
@@ -295,7 +300,7 @@ Tagged packaging enables [Tauri updater artifacts](https://v2.tauri.app/plugin/u
 
 ### Local macOS source builds
 
-- The installed app checks GitHub every 10 minutes. When `master` is ahead of `installed-commit`, it fast forwards this checkout, runs `npm run tauri build -- --bundles app` in the background (log in `update.log`), and installs the new build **only** when you quit Alter or while its window is closed and no chat or extension run is going. It never restarts under an open window. After a background install it comes back hidden in the menu bar.
+- The installed app checks GitHub every 10 minutes. When `master` is ahead of `installed-commit`, it fast forwards this checkout, runs `npm run tauri build -- --bundles app` in the background (log in `update.log`), and installs the new build **only** when you quit Alter or while its window is closed and no chat is working. It never restarts under an open window. After a background install it comes back hidden in the menu bar.
 - A push that only changes files under `skills/` is not rebuilt. The updater pulls it and copies the skills into `~/.claude/skills` from the checkout, with no restart. The app always installs skills from the checkout on disk, falling back to the copy built into it.
 - Settings, General, **Update** installs a ready build at once or checks now.
 - So every push becomes an update for the user. Group small fixes when you can.
@@ -311,7 +316,6 @@ Each of these comes from a bug that already happened.
 **Processes**
 - Every long lived process goes through `own_group(...)` and `children::track(pid)`. Without it, quitting Alter leaves it running (a hidden browser kept running for days and blocked a Brave update).
 - A one-shot command (`gh`, `git`, `npx`, a CLI check) needs a time limit. From a thread use `run_within`, which gives it its own group, tracks it and stops the whole group when the limit passes. In async code spawn it with `own_group` and `children::track`, then wait with `output_within`. A hung command must not outlive Alter or hold a bridge thread forever. All three return at most one second after the command exits, even when a process in another session still holds its output open.
-- In the extension bridge, use `spawn_browser_agent` for streaming agents, completions and final summaries. The per-run map supports Stop while Alter is open, including the final summary of a run that used up its steps. Stop goes through `children::stop`: the group gets TERM, then KILL after 800 ms if it is still there. The child tracker handles signals and next-start cleanup on Unix and assigns agents to the Windows job object. Run `node --test scripts/bridge-children.test.mjs` to check all five launch paths.
 - Use `stop_group` to shut down an Alter-owned CLI, the helpers in its process group and every command it started in another session. It also signals the group of each of those commands, and on macOS every process the CLI is responsible for, so a job whose own shell already exited stops too. On Linux a job whose shell and session leader both exited is not found. A helper can keep a chat's output pipe open after its parent exits. `close_claude` also stops the helpers of a CLI that already exited. Keep warm Claude Code and Codex sessions alive between turns and use `close_claude` when discarding a session. At most four stay warm in total. A warm session that sat idle for 30 minutes is closed, and the next message resumes it.
 - Anything started on demand must also stop on its own when idle (see `agent_browser::start_reaper`).
 - Don't start agents with the user's own browser. The agent browser is Playwright's Chromium.
@@ -333,7 +337,7 @@ Each of these comes from a bug that already happened.
 
 **Permissions**
 - Auto mode acts like Claude Code: commands, edits and writes run without asking, except what the `RISKY` list in `tools.ts` matches. "Always allow" persists in `alter.localAllowed`, never covers a `RISKY` command, and is cleared for a chat when its mode changes to Ask first. The mode lives in `Conversation.mode`; `Settings.mode` is only the default for new chats. Read it through `settingsFor`. Accept edits runs both CLIs in their asking mode. `editsInside` in `lib/acceptEdits.ts` and `edit_targets` in Rust decide which edit cards Alter answers, the same way for every backend.
-- The extension never holds API keys. It sends a connection id and the bridge looks up the key.
+- The extension never holds API keys. It sends a connection id and the app looks up the key.
 
 **UI**
 - Render every message through `components/Markdown.tsx`. Code blocks have a fixed header with Copy, wrap long lines and collapse past about 20 lines; keep it that way.

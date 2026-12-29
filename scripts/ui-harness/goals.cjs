@@ -193,6 +193,7 @@ const assert = require("node:assert/strict");
     assert.equal((await calls()).length, 16);
 
     await page.getByText("Fix the login redirect", { exact: true }).first().click();
+    await page.getByRole("button", { name: /Model and reasoning$/ }).getByText("example-model").waitFor();
     await say("/goal anything");
     await page.getByText("Goals work in Claude Code and Codex chats.", { exact: false }).waitFor();
     assert.deepEqual(errors, []);

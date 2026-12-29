@@ -59,7 +59,7 @@ const assert = require("node:assert/strict");
           send({ index: window.askBrowser ? 2 : 1, message: JSON.stringify({ type: "result", subtype: "success", result: "Done.", session_id: "s1" }) });
           return null;
         }
-        if (cmd === "tab_site") return args.input.tab === 7 ? "https://mail.example.com" : null;
+        if (cmd === "tab_site") return { site: args.input.tab === 7 ? "https://mail.example.com" : null, target: null };
         if (cmd === "local_runs" && sessionStorage.getItem("cut")) return [{ convId: window.__HARNESS_CHATS__[0].id, runId: "old", provider: "claude", status: "interrupted", canAttach: false, alterProfile: false, startedAt: Date.now() }];
         if (cmd === "agent_reply") { window.answers.push(args); window.answered?.(); return null; }
       `);

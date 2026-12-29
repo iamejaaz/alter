@@ -7,7 +7,7 @@ interface Live { text: string; open: boolean; keep: (text: string) => void; time
 
 const answers = new Map<string, Live>();
 const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => {
+export const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 };
@@ -43,6 +43,11 @@ export function closeLive(id: string) {
   live.open = false;
   return takePending(live);
 }
+
+export const liveAnswer = (id: string) => {
+  const live = answers.get(id);
+  return live?.open ? live.text : undefined;
+};
 
 export const forgetLive = (id: string) => { answers.delete(id); };
 export function keepAllLive() {

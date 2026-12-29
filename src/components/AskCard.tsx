@@ -1,59 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isShortcut, shortcutHint } from "../lib/shortcuts";
 import { ToolAsk } from "../lib/api";
+import { askTitle, describe, fileChanges, str } from "../lib/askText";
 import { deletesFiles, forcePushes } from "../lib/tools";
 import Markdown from "./Markdown";
 
 type Answer = Record<string, unknown>;
-
-const str = (v: unknown) => (typeof v === "string" ? v : "");
-const fileChanges = (ask: ToolAsk) => (Array.isArray(ask.input.changes) ? ask.input.changes as { path: string; kind: string; diff: string }[] : []);
-
-function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean; caption?: string } {
-  const i = ask.input;
-  switch (ask.tool) {
-    case "Bash":
-      return { title: "Run this command?", detail: str(i.command), mono: true };
-    case "Edit":
-    case "MultiEdit":
-    case "Write":
-    case "NotebookEdit": {
-      const changes = fileChanges(ask);
-      if (changes.length > 1) {
-        const count = (kind: string) => changes.filter((c) => c.kind === kind).length;
-        const parts = [count("add") && `${count("add")} new`, count("delete") && `${count("delete")} deleted`].filter(Boolean).join(", ");
-        return { title: `Change ${changes.length} files?${parts ? ` ${parts}` : ""}`, detail: "", mono: true };
-      }
-      const kind = changes[0]?.kind;
-      return { title: kind === "delete" ? "Delete this file?" : kind === "add" ? "Create this file?" : ask.tool === "Write" ? "Write this file?" : "Edit this file?", detail: str(i.file_path) || str(i.notebook_path), mono: true };
-    }
-    case "WebFetch":
-      return { title: "Fetch this page?", detail: str(i.url), mono: true };
-    case "WebSearch":
-      return { title: "Search the web?", detail: str(i.query), mono: false };
-    case "ExitPlanMode":
-      return { title: "Go ahead with this plan?", detail: str(i.plan), mono: false };
-    default: {
-      const input = Object.keys(i).length ? JSON.stringify(i, null, 2) : "";
-      const own = ask.tool.match(/^mcp__tabs__(.+)$/)?.[1].replace(/_/g, " ");
-      const host = ask.site?.replace(/^https?:\/\//, "");
-      const unknown = `Alter could not check which site this is for. It is ${i.tab != null ? `tab ${i.tab}` : "the tab this chat used last"}.`;
-      if (own === "run script") return { title: `Run this script ${host ? `on ${host}` : "in your browser"}?`, detail: str(i.code), mono: true, caption: `${host ? "" : `${unknown} `}It can do anything you can do on that page.` };
-      if (own === "upload file") return { title: `Upload these files to ${host ?? "a page in your browser"}?`, detail: Array.isArray(i.paths) ? i.paths.join("\n") : input, mono: true, caption: host ? undefined : unknown };
-      if (own) return { title: "Use your signed in browser?", detail: input, mono: true, caption: `Your browser: ${own}` };
-      const chrome = ask.tool.match(/^mcp__claude-in-chrome__(.+)$/)?.[1].replace(/_mcp$/, "").replace(/_/g, " ");
-      if (chrome) return { title: "Use your signed in browser?", detail: input, mono: true, caption: `Claude in Chrome: ${chrome}` };
-      return { title: `Use ${ask.tool}?`, detail: input || ask.description || "", mono: true, caption: input ? ask.description?.trim() : undefined };
-    }
-  }
-}
-
-export function askTitle(ask: ToolAsk): string {
-  const command = ask.tool === "Bash" ? str(ask.input.command) : "";
-  if (deletesFiles(command)) return "Allow a command that can delete files?";
-  if (forcePushes(command)) return "Allow a command that can overwrite pushed work?";
-  return describe(ask).title;
-}
 
 type Line = { sign: " " | "-" | "+"; text: string; file?: boolean };
 

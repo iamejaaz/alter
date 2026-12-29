@@ -21,6 +21,13 @@ export interface Attachment {
   comment?: string;
 }
 
+export interface SentPage {
+  title: string;
+  site: string;
+  cut: boolean;
+  selection: boolean;
+}
+
 export interface Message {
   resume?: { goal?: boolean; corrected?: boolean; source: "automatic" | "manual"; userAt: number; scheduledAt: number };
   limitMessage?: string;
@@ -38,6 +45,7 @@ export interface Message {
   undo?: string;
   skillText?: string;
   mode?: "ask";
+  page?: SentPage;
   autoFixPr?: string;
   goal?: boolean;
   tool_calls?: ToolCall[];
@@ -74,9 +82,11 @@ export interface Conversation {
     "claudeSessionId" | "claudeAlterProfile" | "codexThreadId" | "codexAlterProfile">;
   taskSnapshot?: { runId: string; tasks: import("./api").AgentRun[]; cleared?: [string, string][] };
   bridge?: { room: string; other: string };
-  followUps?: { id: string; runId: string; text: string; quote?: string; createdAt: number; uncertain?: boolean }[];
+  followUps?: { id: string; runId: string; text: string; quote?: string; createdAt: number; uncertain?: boolean; from?: "panel"; page?: SentPage }[];
   queueHeld?: "limit" | "stopped";
-  queue?: { autoFixPr?: string; goal?: boolean; after?: boolean; at?: number; text: string; quote?: string; expand?: boolean; display?: string; attachments?: Attachment[]; mode?: "ask" }[];
+  queue?: { autoFixPr?: string; goal?: boolean; after?: boolean; at?: number; text: string; quote?: string; expand?: boolean; display?: string; attachments?: Attachment[]; mode?: "ask"; from?: "panel"; page?: SentPage }[];
+  panel?: true;
+  plugin?: true;
   id: string;
   title: string;
   messages: Message[];
@@ -251,7 +261,6 @@ export interface Settings {
   frappeApiKey?: string;
   frappeApiSecret?: string;
   pluginValues?: Record<string, Record<string, string>>;
-  agentWorkdir?: string; // where browser-triggered agents run (e.g. your bench folder)
   agentBrowser?: boolean;
   activity?: "open" | "hidden";
   userBrowser?: boolean;

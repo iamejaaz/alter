@@ -68,7 +68,7 @@ export default function ExtensionPage({ state }: { state: ExtensionState }) {
   return (
     <div>
       <p className="pb-1 text-[0.8125rem] text-[var(--txt-dim)]">
-        The Alter extension lets chats use tabs in your own browser, where you are already signed in, and adds Alter to web pages. It works in Brave, Chrome, Edge and other Chromium browsers.
+        The Alter extension lets chats use tabs in your own browser, where you are already signed in, and opens a chat beside any page. It works in Brave, Chrome, Edge and other Chromium browsers.
       </p>
       <p role="status" className={`pt-1 text-[0.8125rem] ${linked ? "text-[var(--ok)]" : "text-[var(--txt-dim)]"}`}>
         {connectedText(state)}{!linked && " If you already added it, open that browser."}

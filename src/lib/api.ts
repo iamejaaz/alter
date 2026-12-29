@@ -89,7 +89,7 @@ const MEMORY_PROMPT = `
 
 When the user shares a lasting fact, preference, or instruction about themselves or how you should behave, append it at the very end of your reply on its own line wrapped exactly like: <memory>the fact, stated briefly</memory>. Only save genuinely lasting things, never small talk. Do not mention that you saved a memory.`;
 
-export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", skills: Skill[] = [], installed: { name: string; description: string }[] = [], frappeTools = false, tools = true, note = MODE_NOTES[mode]): string {
+export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", skills: Skill[] = [], installed: { name: string; description: string }[] = [], tools = true, note = MODE_NOTES[mode]): string {
   let prompt = BASE_PROMPT + (tools ? TOOL_PROMPT : mode === "plan" ? "" : NO_TOOLS_PROMPT) + MEMORY_PROMPT;
   if (memories.length > 0) {
     const facts = memories.map((m) => `- ${m.text}`).join("\n");
@@ -102,12 +102,9 @@ export function buildSystemPrompt(memories: MemoryItem[], mode: Mode = "auto", s
     const list = all.map((s) => `- ${s.name}: ${s.description.length > room ? s.description.slice(0, room) + "…" : s.description}`).join("\n");
     prompt += `\n\nThe user has these skills. When a request matches one, call use_skill with its exact name to load its full instructions, then follow them:\n${list}`;
   }
-  if (tools && frappeTools) prompt +=
-    "\n\nThe user is a developer on the Frappe framework (frappe, erpnext, hrms and other Frappe apps) and works on local benches. For anything on a local bench or site (logging in, reproducing, testing, recording), load the frappe-debugging skill first. Never ask the user for a site password: on a local bench, log in with `bench --site <site> browse --user Administrator --sid` and open `/app?sid=<id>`. Read site names, ports and config from the bench yourself instead of asking." +
-    " Reuse verified facts while they remain current. Recheck changing state such as running tests or CI after an appropriate wait. Never change a site's database or app fixtures by hand to reproduce something; use a throwaway record and delete it.";
   if (tools)
     prompt +=
-      "\n\nUse run_command for git, gh, bench, scripts and builds. Respect any approval decision. When only the user can supply a decision or fact, call ask_user with a short question and wait for the answer." +
+      "\n\nUse run_command for git, gh, scripts and builds. Respect any approval decision. When only the user can supply a decision or fact, call ask_user with a short question and wait for the answer." +
       " For a task with three or more real steps, call update_plan first and update it as each step starts, finishes or becomes blocked. Keep going after each update. Work through independent steps sequentially when sub-agents are unavailable. A long task is supported here. Only offer [needs-claude-code] if a required capability is missing and you cannot proceed with the available tools." +
       " Continue the requested work until complete or blocked. After a failure, inspect the cause and try a different viable approach. A status question during an unfinished task calls for a brief, factual update and continued work unless the user asks to pause or changes the goal. If you cannot continue, explain the specific blocker, what you tried, and what would unblock it.";
   return prompt + note;
@@ -1131,6 +1128,8 @@ export async function codexChat(
         ...common,
         tool: "Bash",
         input: { command: codexFullCommand({ ...item, ...p }) },
+        folder: typeof (p.cwd ?? item.cwd) === "string" ? String(p.cwd ?? item.cwd) : undefined,
+        moreRights: (typeof p.kind === "string" && p.kind !== "command") || !!p.networkApprovalContext || !!p.additionalPermissions,
         suggestions: [{ type: "addRules", decision: "acceptForSession" }],
       });
     }
@@ -1162,6 +1161,7 @@ export async function codexChat(
         input: (meta.tool_params ?? {}) as Record<string, unknown>,
         suggestions: [meta.persist].flat().includes("session") && !BROWSER_ASKS.includes(own) ? [{ type: "addRules", decision: "session" }] : [],
         elicitation: true,
+        incomplete: meta.tool_params ? undefined : true,
       });
     }
     reply({ id: ev.id, error: { code: -32601, message: "Alter does not support this request." } });
@@ -1436,14 +1436,19 @@ export interface ToolAsk {
   engine?: "codex" | "local";
   rpcId?: number | string;
   elicitation?: boolean;
+  incomplete?: boolean;
   grantRoot?: boolean;
-  site?: string;
+  moreRights?: boolean;
+  folder?: string;
+  site?: string | null;
+  target?: string | null;
 }
 
-export async function withSite(convId: string, ask: ToolAsk): Promise<ToolAsk> {
-  if (!BROWSER_ASKS.includes(ask.tool)) return ask;
-  const site = await invoke<string | null>("tab_site", { chat: convId, tool: ask.tool.replace("mcp__tabs__", ""), input: ask.input }).catch(() => null);
-  return site ? { ...ask, site } : ask;
+export async function withSite(convId: string, ask: ToolAsk, everyStep = false): Promise<ToolAsk> {
+  if (ask.site !== undefined || !(everyStep ? ask.tool.startsWith("mcp__tabs__") : BROWSER_ASKS.includes(ask.tool))) return ask;
+  const found = await invoke<{ site: string | null; target: string | null } | null>("tab_site", { chat: convId, tool: ask.tool.replace("mcp__tabs__", ""), input: ask.input }).catch(() => null);
+  if (everyStep) return { ...ask, site: found?.site ?? null, target: found?.target ?? null };
+  return found?.site ? { ...ask, site: found.site } : ask;
 }
 
 const localWaiting = new Map<string, (response: Record<string, unknown>) => void>();
@@ -1467,8 +1472,8 @@ export function forgetAllowed(convId: string) {
   keepAllowed();
 }
 
-export function localAsk(convId: string, tool: string, input: Record<string, unknown>, description: string, show: (ask: ToolAsk) => void): Promise<boolean> {
-  const risky = BROWSER_ASKS.includes(tool) || (tool === "Bash" ? riskyCommand(String(input.command ?? "")) : runsLater(String(input.file_path ?? "")));
+export function localAsk(convId: string, tool: string, input: Record<string, unknown>, description: string, show: (ask: ToolAsk) => void, once = false): Promise<boolean> {
+  const risky = once || BROWSER_ASKS.includes(tool) || (tool === "Bash" ? riskyCommand(String(input.command ?? "")) : runsLater(String(input.file_path ?? "")));
   if (!risky && localAllowed.get(convId)?.has(tool)) return Promise.resolve(true);
   const ask: ToolAsk = { id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`, tool, input, description, suggestions: risky ? [] : [{ type: "addRules" }], engine: "local" };
   return new Promise((resolve) => {
