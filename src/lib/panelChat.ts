@@ -120,6 +120,14 @@ function changeText(ask: ToolAsk): string {
 const withNames = (input: Record<string, unknown>, names: ToolAsk["names"]) => Object.fromEntries(Object.entries(input)
   .map(([key, value]) => [key, /^(?:from_|to_)?ref$/.test(key) && names?.[String(value)] ? `${value} (${names[String(value)]})` : value]));
 
+const STEP_NOTES: Record<string, string> = { clear: "Replaces the text that is there", submit: "Presses Enter after it" };
+function stepText(input: Record<string, unknown>, names: ToolAsk["names"]): string {
+  const target = names?.[String(input.ref)]?.replace(/\s+/g, " ").replace(/^(?:textbox|searchbox) /, "field ");
+  const plain = Object.keys(input).filter(key => key === "ref" ? !!target : key === "tab" ? typeof input.tab === "number" : key in STEP_NOTES && typeof input[key] === "boolean");
+  const notes = Object.keys(STEP_NOTES).filter(key => input[key] === true).map(key => STEP_NOTES[key]);
+  return [target, fields(withNames(input, names), plain), ...notes].filter(Boolean).join("\n");
+}
+
 function detailOf(ask: ToolAsk, kind: CardKind, folder?: string | null): string {
   const input = withNames(ask.input, ask.names);
   const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join("\n\n");
@@ -141,15 +149,15 @@ function detailOf(ask: ToolAsk, kind: CardKind, folder?: string | null): string 
     if (!actions.length || !actions.every(a => a && typeof a.tool === "string")) return "";
     return join(actions.map(({ tool, ...rest }, i) => {
       const { args, ...more } = rest;
-      const text = fields({ ...(args && typeof args === "object" ? withNames(args as Record<string, unknown>, ask.names) : args === undefined ? {} : { args }), ...more });
+      const text = stepText({ ...(args && typeof args === "object" ? args : args === undefined ? {} : { args }), ...more }, ask.names);
       return `${i + 1}. ${tool}${text ? `\n${text.replace(/^/gm, "   ")}` : ""}`;
-    }).join("\n"), fields(input, ["actions"]), caption);
+    }).join("\n"), stepText({ ...ask.input, actions: undefined }, ask.names), caption);
   }
   if (kind === "web") {
     const key = ["url", "query"].find(k => str(input[k]));
     return key ? main(key) : fields(input);
   }
-  return join(fields(input), caption);
+  return join(kind === "step" ? stepText(ask.input, ask.names) : fields(input), caption);
 }
 
 export function cardOf(ask: ToolAsk, id = ask.id, folder?: string | null): PanelCard {

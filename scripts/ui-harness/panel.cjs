@@ -67,7 +67,7 @@ const scenarios = {
 
     await say("p1", ask("c1", "mcp__tabs__click", { ref: 5, tab: 12 }));
     let card = (await view("p1", v => v.asks.length === 1)).asks[0];
-    assert.deepEqual([card.kind, card.title, card.detail, card.here, card.always], ["step", "Let Alter click on example.com?", "ref: 5\ntab: 12", true, true]);
+    assert.deepEqual([card.kind, card.title, card.detail, card.here, card.always], ["step", "Let Alter click on example.com?", "ref: 5", true, true]);
     assert.equal(await evaluate(() => calls.filter(c => c[0] === "panel_asks").at(-1)[1].count), 1);
     assert.equal(await evaluate(() => calls.filter(c => c[0] === "tab_yes").length), 1);
     assert.equal((await request("answer", { chat: "p1", ask: "other", allow: true })).code, "gone");
