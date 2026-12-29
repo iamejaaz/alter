@@ -47,6 +47,7 @@ function nameLink(link: HTMLAnchorElement) {
   const href = link.getAttribute("href")!;
   const file = linkedFile(href);
   if (file) return void (link.title = `Open ${refLabel(file)}`);
+  if (!/^(?:https?:\/\/|mailto:)/i.test(href)) return link.replaceWith(...link.childNodes);
   const url = /^https?:/i.test(href) ? link.href : href;
   if (githubTarget(url)) link.removeAttribute("title");
   else link.title = link.title ? `${link.title}\n${url}` : url;

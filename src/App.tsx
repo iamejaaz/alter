@@ -1265,6 +1265,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const a = (e.target as HTMLElement | null)?.closest?.("a") as HTMLAnchorElement | null;
       const code = !a && (e.target as HTMLElement | null)?.closest?.<HTMLElement>(".prose-alter .file-ref");
       if (code) return void (getSelection()?.isCollapsed && openFile.current(namedFile(code.textContent ?? "")));
+      if (a && /^mailto:/i.test(a.href)) {
+        e.preventDefault();
+        void invoke("open_external", { url: a.href }).catch(() => {});
+        return;
+      }
       if (a?.closest(".prose-alter") && !/^https?:\/\//i.test(a.getAttribute("href") ?? "")) {
         e.preventDefault();
         openFile.current(linkedFile(a.getAttribute("href") ?? ""));
