@@ -851,8 +851,20 @@ fn claude_default(settings: &serde_json::Value) -> Option<serde_json::Value> {
     Some(serde_json::json!({ "type": "control_request", "request_id": "alter-model", "request": { "subtype": "apply_flag_settings", "settings": { "model": model } } }))
 }
 
+fn claude_moved_to(line: &str) -> Option<String> {
+    if !line.contains("model_refusal_fallback") {
+        return None;
+    }
+    let event: serde_json::Value = serde_json::from_str(line).ok()?;
+    let moved = event["type"] == "system" && event["subtype"] == "model_refusal_fallback" && event["scope"] != "local";
+    event["fallback_model"].as_str().filter(|_| moved).map(String::from)
+}
+
 #[test]
 fn a_resumed_chat_on_default_gets_the_model_a_new_chat_would_use() {
+    let moved = |scope| claude_moved_to(&serde_json::json!({ "type": "system", "subtype": "model_refusal_fallback", "scope": scope, "fallback_model": "claude-opus-4-8" }).to_string());
+    assert_eq!(moved("session").as_deref(), Some("claude-opus-4-8"));
+    assert!(moved("local").is_none());
     let model = |settings| claude_default(&settings).map(|line| line["request"]["settings"]["model"].clone());
     assert_eq!(model(serde_json::json!({ "effective": {} })).unwrap(), "default");
     assert_eq!(model(serde_json::json!({ "effective": { "model": "claude-sonnet-5-5" } })).unwrap(), "claude-sonnet-5-5");
@@ -4540,6 +4552,9 @@ async fn claude_turn<R: tauri::Runtime>(
                     continue;
                 }
                 let done = turn.event(&line);
+                if let Some(model) = claude_moved_to(&line) {
+                    p.model = model;
+                }
                 if !line.trim().is_empty() {
                     on_chunk.send(line);
                 }
