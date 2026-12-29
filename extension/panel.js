@@ -489,7 +489,7 @@ function renderLog() {
   }
   const bare = !list.length && !tail.length;
   const empty = $("empty");
-  empty.hidden = !bare || (S.known && !view && !S.gone);
+  empty.hidden = !bare || S.gone || (S.known && !view);
   if (!empty.hidden) renderEmpty(empty);
 }
 
