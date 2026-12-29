@@ -9,7 +9,7 @@ import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
 import { CLAUDE_CODE_URL, CODEX_URL, freeProfile, Profile, profileName, storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId, sameMemory } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
-import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, streamChat, testConnection } from "../lib/api";
+import { cancelCliLogin, cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, streamChat, testConnection } from "../lib/api";
 import { isUnreachable, serverOrigin, unreachable } from "../lib/unreachable";
 import { IconGlobe, IconBlocks, IconChevronRight, IconBookmark, IconClock, IconCommand, IconFolder, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
 import ShortcutsPage from "./ShortcutsPage";
@@ -123,6 +123,7 @@ function LocalAgentCard({
   const signingRef = useRef(false);
   const switching = useRef(false);
   const request = useRef(0);
+  const signInButton = useRef<HTMLButtonElement>(null);
   const load = async (fresh = false) => {
     const current = ++request.current;
     setCheckFailed(false);
@@ -170,7 +171,7 @@ function LocalAgentCard({
     setLoginUrl(null);
     try {
       const before = request.current;
-      if (!reuse) await cliLogin(kind, alterProfile || change);
+      if (!reuse && await cliLogin(kind, alterProfile || change) === false) return;
       if (change) {
         const next = await checkLogin(kind, alterProfile || true, true);
         if (request.current !== before) return;
@@ -246,6 +247,7 @@ function LocalAgentCard({
         )}
         {status?.installed && !claudeApi && !signedIn && (
           <button
+            ref={signInButton}
             onClick={() => void signIn()}
             disabled={signing}
             className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
@@ -297,6 +299,10 @@ function LocalAgentCard({
               if it didn't open.
             </>
           )}
+          {" "}
+          <button onClick={() => { signInButton.current?.focus(); void cancelCliLogin(kind, alterProfile || switching.current); }} className="underline hover:text-[var(--txt)]">
+            Cancel sign in
+          </button>
         </p>
       )}
       {problem && (

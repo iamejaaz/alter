@@ -741,7 +741,8 @@ export interface CliStatus {
 export const cliStatus = (kind: "claude" | "codex", alterProfile: Profile = false, skipVersion = false) => invoke<CliStatus>("cli_status", { kind, alterProfile, skipVersion });
 export const cliInstallTerminal = (kind: "claude" | "codex", update = false) => invoke<string>("cli_install_terminal", { kind, update });
 export const cliSetPath = (kind: "claude" | "codex", path: string | null) => invoke<string>("cli_set_path", { kind, path });
-export const cliLogin = (kind: "claude" | "codex", alterProfile: Profile = false) => invoke<string>("cli_login", { kind, alterProfile });
+export const cliLogin = (kind: "claude" | "codex", alterProfile: Profile = false) => invoke<boolean>("cli_login", { kind, alterProfile });
+export const cancelCliLogin = (kind: "claude" | "codex", alterProfile: Profile = false) => invoke<void>("cli_login_cancel", { kind, alterProfile });
 export const cliLoginTerminal = (kind: "claude" | "codex") => invoke<void>("cli_login_terminal", { kind });
 export const codexCheck = (alterProfile: Profile = false) => invoke<string>("codex_check", { alterProfile });
 export const codexModels = (alterProfile: Profile = false) => invoke<CodexModel[]>("codex_models", { alterProfile });

@@ -325,6 +325,7 @@ import {
   claudeClose,
   claudeCodeChat,
   claudeInterrupt,
+  cancelCliLogin,
   cliLogin,
   cliStatus,
   codexChat,
@@ -707,7 +708,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     } catch (e) { setError(String(e)); }
   };
   const [changingTime, setChangingTime] = useState<string | null>(null);
-  const [signingIn, setSigningIn] = useState(false);
+  const [signingIn, setSigningIn] = useState<{ kind: "claude" | "codex"; profile: Profile; url?: string }>();
   const [updatingAgent, setUpdatingAgent] = useState(false);
   const work = useWorkPanels();
   const [sharing, setSharing] = useState<string>();
@@ -6169,14 +6170,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     Top up
                   </button>
                 )}
-                {usageProvider && usageConnection && activeId && convErrors[activeId] === loginError(usageConnection.baseUrl) && (
+                {usageProvider && usageConnection && activeId && convErrors[activeId] === loginError(usageConnection.baseUrl) && (<>
                   <button
-                    disabled={signingIn}
+                    disabled={!!signingIn}
                     onClick={async () => {
                       const kind = isCodexUrl(usageConnection.baseUrl) ? "codex" : "claude";
-                      setSigningIn(true);
+                      const profile = usageConnection.alterProfile || false;
+                      setSigningIn({ kind, profile });
+                      const watching = listen<{ kind: string; url: string; alterProfile?: Profile }>("alter://cli-login-url", ({ payload }) => {
+                        if (payload.kind === kind && (payload.alterProfile || false) === profile) setSigningIn({ kind, profile, url: payload.url });
+                      });
                       try {
-                        await cliLogin(kind, usageConnection.alterProfile || false);
+                        await watching;
+                        if (await cliLogin(kind, profile) === false) return;
                         const status = await checkLogin(usageConnection);
                         if (!status?.installed || status.signedIn !== true) return;
                         if (activeId) setConvError(activeId, null);
@@ -6185,14 +6191,25 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       } catch (e) {
                         if (activeId) setConvError(activeId, e instanceof Error ? e.message : String(e));
                       } finally {
-                        setSigningIn(false);
+                        setSigningIn(undefined);
+                        void watching.then(stop => stop());
                       }
                     }}
                     className="shrink-0 rounded-md border border-[var(--danger-bd)] px-2.5 py-1 text-[var(--danger)] hover:bg-[var(--danger-bg)] disabled:opacity-60"
                   >
                     {signingIn ? "Finish in your browser…" : "Sign in"}
                   </button>
-                )}
+                  {signingIn?.url && (
+                    <button onClick={() => void invoke("open_external", { url: signingIn.url })} className="shrink-0 rounded-md px-1.5 py-1 underline hover:bg-[var(--danger-bg)]">
+                      Open the sign in page
+                    </button>
+                  )}
+                  {signingIn && (
+                    <button onClick={() => { void cancelCliLogin(signingIn.kind, signingIn.profile); focusComposer(); }} className="shrink-0 rounded-md px-1.5 py-1 underline hover:bg-[var(--danger-bg)]">
+                      Cancel
+                    </button>
+                  )}
+                </>)}
                 <button
                   onClick={() => {
                     if (activeId && convErrors[activeId]) setConvError(activeId, null);

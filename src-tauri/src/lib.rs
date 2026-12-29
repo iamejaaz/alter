@@ -6232,6 +6232,7 @@ pub fn run() {
             cli_updates::cli_version,
             cli_updates::cli_update,
             local_cli::cli_login,
+            local_cli::cli_login_cancel,
             local_cli::cli_login_terminal,
             local_cli::cli_install_terminal,
             local_cli::cli_set_path,

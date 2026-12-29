@@ -855,14 +855,36 @@ fn login_terminal(kind: &str) -> Result<(), String> {
     run_in_terminal(&script)
 }
 
+type Login = (&'static str, crate::profiles::Profile, std::sync::Arc<tokio::sync::Notify>);
+static LOGINS: std::sync::Mutex<Vec<Login>> = std::sync::Mutex::new(Vec::new());
+
+fn stop_login(name: &str, alter_profile: crate::profiles::Profile, next: Option<Login>) {
+    let mut logins = LOGINS.lock().unwrap_or_else(|e| e.into_inner());
+    logins.retain(|(kind, profile, stop)| {
+        let same = *kind == name && *profile == alter_profile;
+        if same {
+            stop.notify_one();
+        }
+        !same
+    });
+    logins.extend(next);
+}
+
 #[tauri::command]
-pub async fn cli_login(app: tauri::AppHandle, kind: String, alter_profile: Option<crate::profiles::Profile>) -> Result<String, String> {
+pub fn cli_login_cancel(kind: String, alter_profile: Option<crate::profiles::Profile>) {
+    stop_login(if kind == "codex" { "codex" } else { "claude" }, alter_profile.unwrap_or_default(), None);
+}
+
+#[tauri::command]
+pub async fn cli_login<R: tauri::Runtime>(app: tauri::AppHandle<R>, kind: String, alter_profile: Option<crate::profiles::Profile>) -> Result<bool, String> {
     use tauri::Emitter;
     use tokio::io::{AsyncBufReadExt, BufReader};
     let name = if kind == "codex" { "codex" } else { "claude" };
     let alter_profile = alter_profile.unwrap_or_default();
     let bin = profile_binary(name, alter_profile).ok_or_else(|| format!("The {name} CLI isn't installed."))?;
     let args: &[&str] = if name == "claude" { &["auth", "login", "--claudeai"] } else { &["login"] };
+    let stop = std::sync::Arc::new(tokio::sync::Notify::new());
+    stop_login(name, alter_profile, Some((name, alter_profile, stop.clone())));
     let mut cmd = Command::new(&bin);
     apply_cli_profile(&mut cmd, name, alter_profile)?;
     let mut child = tokio::process::Command::from(crate::own_group(cmd))
@@ -892,7 +914,14 @@ pub async fn cli_login(app: tauri::AppHandle, kind: String, alter_profile: Optio
     let mut sent_url = false;
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(300);
     loop {
-        match tokio::time::timeout_at(deadline, rx.recv()).await {
+        let line = tokio::select! {
+            _ = stop.notified() => {
+                crate::stop_group(&mut child).await;
+                return Ok(false);
+            }
+            line = tokio::time::timeout_at(deadline, rx.recv()) => line,
+        };
+        match line {
             Err(_) => {
                 crate::stop_group(&mut child).await;
                 return Err("Sign in timed out after 5 minutes. Try again.".into());
@@ -913,7 +942,7 @@ pub async fn cli_login(app: tauri::AppHandle, kind: String, alter_profile: Optio
     }
     let status = child.wait().await.map_err(|e| e.to_string())?;
     if status.success() {
-        Ok(format!("Signed {name} in."))
+        Ok(true)
     } else {
         Err(if tail.is_empty() { "Sign in didn't finish.".into() } else { tail })
     }
