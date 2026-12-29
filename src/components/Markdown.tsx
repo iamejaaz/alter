@@ -20,13 +20,16 @@ function tableText(table: HTMLTableElement) {
   ).join("\n");
 }
 
-function linkRemoteImage(img: HTMLImageElement) {
+function linkImage(img: HTMLImageElement) {
   const src = (img.getAttribute("src") ?? "").trim().replace(/^\/\//, "https://");
-  if (!/^https?:\/\//i.test(src) || /^http:\/\/asset\.localhost\//i.test(src)) return;
-  const text = img.alt.trim() || src;
+  if (/^http:\/\/asset\.localhost\//i.test(src)) return;
+  const file = linkedFile(src);
+  const href = /^https?:\/\//i.test(src) ? src : file && fileLink(src);
+  if (!href) return;
+  const text = img.alt.trim() || (file ? refLabel(file) : src);
   if (img.closest("a")) return img.replaceWith(text);
   const link = img.ownerDocument.createElement("a");
-  link.href = src;
+  link.href = href;
   link.textContent = text;
   img.replaceWith(link);
 }
@@ -73,7 +76,7 @@ function Block({ raw, links, heading, tail, onGrow }: { raw: string; links: stri
       ALLOW_DATA_ATTR: false,
       RETURN_DOM: true,
     }) as HTMLElement;
-    body.querySelectorAll("img").forEach(linkRemoteImage);
+    body.querySelectorAll("img").forEach(linkImage);
     body.querySelectorAll<HTMLAnchorElement>("a[href]").forEach(nameLink);
     body.querySelectorAll<HTMLElement>("code").forEach(code => {
       const file = !code.closest("pre, a") && namedFile(code.textContent ?? "");
