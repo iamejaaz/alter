@@ -252,8 +252,8 @@ function LocalAgentCard({
           <button
             ref={signInButton}
             onClick={() => void signIn()}
-            disabled={signing}
-            className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            aria-disabled={signing}
+            className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 aria-disabled:pointer-events-none aria-disabled:opacity-50"
           >
             {signing ? "Waiting for your browser…" : "Sign in"}
           </button>

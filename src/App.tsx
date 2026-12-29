@@ -6181,8 +6181,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 )}
                 {usageProvider && usageConnection && activeId && convErrors[activeId] === loginError(usageConnection.baseUrl) && (<>
                   <button
-                    disabled={!!signingIn}
+                    aria-disabled={!!signingIn}
                     onClick={async () => {
+                      if (signingIn) return;
                       const kind = isCodexUrl(usageConnection.baseUrl) ? "codex" : "claude";
                       const profile = usageConnection.alterProfile || false;
                       setSigningIn({ kind, profile });
@@ -6205,7 +6206,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         void watching.then(stop => stop());
                       }
                     }}
-                    className="shrink-0 rounded-md border border-[var(--danger-bd)] px-2.5 py-1 text-[var(--danger)] hover:bg-[var(--danger-bg)] disabled:opacity-60"
+                    className="shrink-0 rounded-md border border-[var(--danger-bd)] px-2.5 py-1 text-[var(--danger)] hover:bg-[var(--danger-bg)] aria-disabled:pointer-events-none aria-disabled:opacity-60"
                   >
                     {signingIn ? "Finish in your browser…" : "Sign in"}
                   </button>
@@ -7091,7 +7092,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         />
       )}
       {showUsage && (
-        <UsageDialog providers={usageProviders} apiUsage={apiUsage} onClose={() => setShowUsage(null)} />
+        <UsageDialog providers={usageProviders} apiUsage={apiUsage} onClose={() => { setShowUsage(null); if (view === "chat" && document.activeElement === document.body) focusComposer(); }} />
       )}
       {showImport && <ImportChats settings={settings} chats={conversations} onClose={() => { setShowImport(false); if (view === "chat") focusComposer(); }} onImport={(chats) => {
         setConversations(prev => [...chats, ...prev]);

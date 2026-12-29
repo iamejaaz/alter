@@ -133,9 +133,9 @@ export function PutBack({ plan, on, onChange }: { plan: PutBackPlan; on: boolean
   );
 }
 
-const small = "rounded-lg border border-[var(--bd)] px-2 py-1 text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-50";
+const small = "rounded-lg border border-[var(--bd)] px-2 py-1 text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50";
 
-function FileReview({ chat, turn, file, disabled, undo }: { chat: string; turn: Turn; file: Turn["files"][number]; disabled: boolean; undo: () => void }) {
+function FileReview({ chat, turn, file, disabled, working, undo }: { chat: string; turn: Turn; file: Turn["files"][number]; disabled: boolean; working: boolean; undo: () => void }) {
   const [preview, setPreview] = useState<[string, string] | "none">();
   const [error, setError] = useState("");
   const review = async () => {
@@ -154,7 +154,7 @@ function FileReview({ chat, turn, file, disabled, undo }: { chat: string; turn: 
       {preview === "none" ? <p className="py-1 text-[var(--txt-dim)]">This file is binary or too large to show.</p>
         : preview && <Diff lines={diffLines(...preview).filter(line => line.text || !(line.sign === "-" ? preview[0] === "" : line.sign === "+" && preview[1] === ""))} />}
       {error && <p role="alert" className="py-1 text-[var(--danger)]">{error}</p>}
-      {preview && <button className={small + " my-1.5"} disabled={disabled} onClick={undo}>Undo this file</button>}
+      {preview && <button className={small + " my-1.5"} disabled={disabled} aria-disabled={working} onClick={undo}>Undo this file</button>}
     </details>
   );
 }
@@ -200,7 +200,7 @@ function TurnReview({ chat, turn, busy, changed }: { chat: string; turn: Turn; b
       <div className="px-2 pb-2">
         {turn.files.slice(0, shown).map((file, index, all) => <Fragment key={file.path}>
           {file.repo && all[index - 1]?.repo !== file.repo && <p className="pb-0.5 pt-1.5 text-xs text-[var(--txt-dim)] [overflow-wrap:anywhere]">{file.repo}</p>}
-          <FileReview chat={chat} turn={turn} file={file} disabled={busy || working} undo={() => void undo(file.path)} />
+          <FileReview chat={chat} turn={turn} file={file} disabled={busy} working={working} undo={() => void undo(file.path)} />
         </Fragment>)}
         {turn.files.length > shown && <button className="py-1 text-[var(--txt-dim)] hover:text-[var(--txt)]" onClick={() => setShown(turn.files.length)}>Show {turn.files.length - shown} more</button>}
         {turn.count > turn.files.length && shown >= turn.files.length && <p className="py-1 text-[var(--txt-dim)]">And {turn.count - turn.files.length} more</p>}
@@ -208,7 +208,7 @@ function TurnReview({ chat, turn, busy, changed }: { chat: string; turn: Turn; b
         {!!turn.lost?.length && <p className="py-1 text-[var(--txt-dim)] [overflow-wrap:anywhere]">Alter could not read {turn.lost.join(", ")} after this turn, so changes there cannot be undone here.</p>}
         {note && <p role="status" className="py-1 text-[var(--txt-dim)] [overflow-wrap:anywhere]">{note}</p>}
         {error && <p role="alert" className="py-1 text-[var(--danger)]">{error}</p>}
-        <button className={small + " mt-1.5"} disabled={busy || working} title={busy ? "Wait for this chat to finish" : undefined} onClick={() => void undo()}>
+        <button className={small + " mt-1.5"} disabled={busy} aria-disabled={working} title={busy ? "Wait for this chat to finish" : undefined} onClick={() => void undo()}>
           {working ? "Putting back…" : turn.restore ? "Undo this step" : "Undo this turn"}
         </button>
       </div>
