@@ -3169,7 +3169,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           interrupted = true;
           break;
         }
-        if (result.effortRejected) activeSettings = { ...activeSettings, effort: undefined };
+        if (result.effortRejected) {
+          setConvInfo(convId, `This model does not support ${EFFORTS.find(e => e.value === activeSettings.effort)?.label} reasoning, so it answered with its default.`);
+          activeSettings = { ...activeSettings, effort: undefined };
+          const chat = convsRef.current.find(c => c.id === convId);
+          if (chat?.connectionId && sameRun(run, { connection: chat.connectionId, model: chat.model ?? run.model, effort: chat.effort, speed: chat.speed })) {
+            run.effort = undefined;
+            updateConversation(convId, c => ({ ...c, effort: undefined, activeRun: c.activeRun && { ...c.activeRun, effort: undefined } }));
+            if (convId === activeIdRef.current) setSettings(s => ({ ...s, effort: undefined }));
+          }
+        }
         if (result.toolCalls.length === 0 || controller.signal.aborted) {
           const open = plan.some((p) => p.status === "pending" || p.status === "in_progress");
           const reason = continuation(result.content, result.finishReason, canAct, open);
