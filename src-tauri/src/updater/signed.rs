@@ -83,7 +83,7 @@ async fn check(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
     let builder = {
         let app = app.clone();
         builder.on_before_exit(move || {
-            crate::shutdown(&app);
+            crate::shutdown();
             app.cleanup_before_exit();
         })
     };

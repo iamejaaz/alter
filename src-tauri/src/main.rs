@@ -89,12 +89,6 @@ fn concurrent_launch_waits_for_the_previous_instance_to_exit() {
 }
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some(alter_lib::git_guard::FLAG) {
-        return alter_lib::git_guard::run();
-    }
-    if std::env::args().nth(1).as_deref() == Some(alter_lib::git_guard::GH_FLAG) {
-        return alter_lib::git_guard::run_gh();
-    }
     #[cfg(unix)]
     if std::env::args().nth(1).as_deref() == Some(alter_lib::REAP_FLAG) {
         let parent = std::env::args().nth(2).and_then(|pid| pid.parse().ok()).unwrap_or(0);

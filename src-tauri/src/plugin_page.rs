@@ -161,17 +161,9 @@ fn show(shown: &mut Shown, next: BTreeMap<String, String>) {
     CHANGES.fetch_add(1, SeqCst);
 }
 
-pub fn exports() -> String {
-    shown().now.iter().map(|(name, value)| format!("export {name}='{}'\n", value.replace('\'', "'\\''"))).collect()
-}
-
-pub fn hide(cmd: &mut std::process::Command) {
-    for name in SHARED {
-        cmd.env_remove(name);
-    }
-    for (name, _) in std::env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("PLUGIN_")) {
-        cmd.env_remove(name);
-    }
+pub fn saved(page: &Page, key: &str) -> Option<String> {
+    let field = page.sections.iter().flat_map(|section| &section.fields).find(|field| field.key == key && field.kind != "secret")?;
+    shown().now.get(&field.env).cloned()
 }
 
 pub fn key() -> String {
@@ -242,13 +234,6 @@ pub async fn ready() {
     }
 }
 
-pub fn wait() {
-    let (asked, since) = (ASKED.load(SeqCst), Instant::now());
-    while waiting(asked, since) {
-        std::thread::sleep(Duration::from_millis(40));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -290,28 +275,20 @@ mod tests {
         let env = |name: &str| std::env::var(format!("PLUGIN_PAGE_TEST_{name}")).ok();
         std::env::set_var("PLUGIN_PAGE_TEST_SITE", "earlier");
 
-        let saved = values("page-test", &[("site", "it's here"), ("token", &token), ("lost", &other)]);
+        let given = values("page-test", &[("site", "it's here"), ("token", &token), ("lost", &other)]);
         let own = BTreeMap::from([("PLUGIN_PAGE_TEST_OWN".to_string(), "own".to_string()), ("PLUGIN_PAGE_TEST_SITE".to_string(), "old".to_string())]);
         let start = key();
-        assert_eq!(run.block_on(set(turn(), pages.clone(), saved.clone(), own.clone())), ["page-test/lost"]);
+        assert_eq!(run.block_on(set(turn(), pages.clone(), given.clone(), own.clone())), ["page-test/lost"]);
         assert_eq!((env("SITE").as_deref(), env("TOKEN").as_deref(), env("LOST"), env("OWN").as_deref()), (Some("it's here"), Some("placeholder"), None, Some("own")));
-        assert!(exports().contains("export PLUGIN_PAGE_TEST_SITE='it'\\''s here'\n"));
+        assert_eq!((saved(&pages["page-test"], "site").as_deref(), saved(&pages["page-test"], "token"), saved(&pages["page-test"], "none")), (Some("it's here"), None, None));
         let changed = key();
         assert!(changed != start && !changed.contains("placeholder"));
-        run.block_on(set(turn(), pages.clone(), saved, own));
+        run.block_on(set(turn(), pages.clone(), given, own));
         assert_eq!(key(), changed);
         run.block_on(ready());
-        let mut child = std::process::Command::new("agent");
-        child.env("FRAPPE_API_KEY", "placeholder").env("ALTER_KEPT", "1");
-        hide(&mut child);
-        let given: BTreeMap<_, _> = child.get_envs().collect();
-        assert_eq!(given.get(std::ffi::OsStr::new("PLUGIN_PAGE_TEST_TOKEN")), Some(&None));
-        assert_eq!(given.get(std::ffi::OsStr::new("FRAPPE_API_KEY")), Some(&None));
-        assert!(given[std::ffi::OsStr::new("ALTER_KEPT")].is_some());
-
         run.block_on(set(turn(), BTreeMap::new(), Values::new(), BTreeMap::new()));
         assert_eq!((env("SITE").as_deref(), env("TOKEN"), env("OWN")), (Some("earlier"), None, None));
-        assert!(exports().is_empty() && key() != changed);
+        assert!(key() != changed);
         std::env::remove_var("PLUGIN_PAGE_TEST_SITE");
     }
 }

@@ -1,6 +1,6 @@
 ---
 name: alter-plugin
-description: Make or change an Alter plugin, its settings page or its browser panel. Use when the user asks for a settings page, an Alter plugin, buttons of a plugin on GitHub pages, or a place in Alter's Settings to keep a site, a key, a folder or an option for their skills.
+description: Make or change an Alter plugin, its settings page or its buttons on web pages. Use when the user asks for a settings page, an Alter plugin, buttons of a plugin on a website, or a place in Alter's Settings to keep a site, a key, a folder or an option for their skills.
 ---
 
 An Alter plugin is a folder with skills and, if wanted, its own page in Alter's Settings. Alter draws the page. A plugin never runs code inside Alter.
@@ -9,7 +9,7 @@ An Alter plugin is a folder with skills and, if wanted, its own page in Alter's 
 
 - `.claude-plugin/plugin.json`: `name`, `description`, `version` and `settings`.
 - `skills/<skill name>/SKILL.md`: at least one skill. Scripts go next to it.
-- `skills/<skill name>/panel.json` and `prompts.json`: optional buttons on GitHub pages, see Browser panel.
+- `skills/<skill name>/panel.json` and `prompts.json`: optional buttons on web pages, see Browser panel.
 
 New plugins go in `~/Alter plugins/<name>`, with lowercase letters, digits and dashes in the folder name. Look there first, the plugin may already exist.
 
@@ -50,62 +50,56 @@ Read the values inside a script. Some agents may not use `$NAME` in a command. E
 
 ## Browser panel
 
-The Alter browser extension can show buttons of a plugin on GitHub pages. The plugin describes them in two files next to `SKILL.md`. Alter reads them, no code from the plugin runs in the page.
+The Alter browser extension can show up to 3 buttons of a plugin on pages that the plugin names. A click opens the Alter panel beside the page and starts a new chat with the text that the plugin wrote for this button. The user goes on by typing. Two files next to `SKILL.md` describe the buttons. Alter reads them, no code from the plugin runs in the page.
 
-`skills/pr-summary/panel.json`:
+`skills/review-page/panel.json`:
 
 ```json
 {
   "panels": [
     {
-      "id": "summary",
-      "title": "PR summary",
-      "sites": ["https://github.com"],
-      "path": "/{owner}/{repo}/pull/{num:digits}",
-      "ref": "{owner}/{repo}#{num}",
-      "connection": "prReview",
-      "start": ["summarize"],
-      "ask": [{ "action": "question" }],
+      "id": "change",
+      "title": "Change",
+      "sites": ["https://example.com"],
+      "path": "/{team}/{project}/changes/{num:digits}",
+      "ref": "{team}/{project} {num}",
+      "start": ["review"],
       "actions": {
-        "summarize": { "label": "Summarize PR", "prompt": "summarize" },
-        "question": { "label": "Question", "prompt": "question" }
+        "review": { "label": "Review", "asked": "Review this change", "prompt": "review" }
       }
     }
   ]
 }
 ```
 
-`skills/pr-summary/prompts.json`:
+`skills/review-page/prompts.json`:
 
 ```json
 {
-  "summarize": "Read {ref} with `gh pr view {num} -R {owner}/{repo}` and `gh pr diff {num} -R {owner}/{repo}`. Say in at most five short lines what changes for a user.",
-  "question": "We are talking about pull request {ref}.{transcript}\n\nUser: {question}"
+  "review": "Load the `review-page` skill and review change {ref} at {url}. Start with the worst problem."
 }
 ```
 
-Panel fields:
+All panel fields above are needed:
 
-- `id`, `title`, `path`, `ref`, `sites`, `connection`, `start` and `actions` are needed. `sites` is `["https://github.com"]`. `connection` is `prReview`: the model chosen for reviews in the extension.
-- `path` names the parts of the address: `{name}` is one part, `{name:digits}` is a number. It needs at least one fixed part. `ref` is the short name of the page, built from those names.
-- `start` lists the buttons, at most 3. `footer` lists the buttons under an answer, at most 8. An entry `{"menu": "More", "items": ["a", "b"]}` is a menu.
-- `ask` adds a question box. The first entry with one of its `words` in the question wins. An entry without `words` takes the rest. At most 6 entries.
-- `values` adds up to 10 placeholders of your own. `keep: true` keeps the answers in the browser for 3 days. `interrupted` is text that is added to a question that stopped an action with `carry_on: true`.
+- `sites` has 1 to 5 exact names, each written as `https://` and the name. No `*`, path, port or IP address. For an address that differs for each user write `{ "value": "site" }`: Alter takes what the user saved under the key `site` on this plugin's settings page. A secret cannot be used.
+- `path` names the parts of the address: `{name}` is one part, `{name:digits}` is a number. It needs at least one fixed part. Longer addresses match too.
+- `ref` is the short name of the page, built from the names in `path`.
+- `start` lists the buttons, at most 3. Each one is an entry of `actions`.
 
-Action fields. Only `label` and `prompt` are needed:
+An action needs `label`, the text of the button, and `prompt`, the name of a text in `prompts.json`, such as `review` or `prompts.review`, or a list of such names. More fields:
 
-- `prompt`, `system`, `fresh`: a path in `prompts.json`, such as `prompts.review`, or a list of paths. `fresh` replaces `prompt` when there is no answer yet.
-- `hint`, `title`, `say`, `asked`, `run`: other texts for the button, the panel, the question shown, the name of the turn and the run list.
-- `model: "fast"` uses Sonnet on Claude Code. `resume` continues the session: `full` sends everything again, `short` sends only the prompt.
-- `output: "review"` draws a review with cards. `opens: "preview"` shows comments before they are posted. `replaces: true` puts the answer in the place of the first one.
-- `then` runs another action after a good answer, with the line `note` while it starts and the line `offer` when it did not run. `carry_on` is `true` or the action that goes on when a message stopped this one.
-- `show` lists what must hold: `answer`, `not-ready`. `confirm` asks before the run.
+- `asked`: the message that the user sees in the chat. Without it the label is shown.
+- `chat_title`: the name of the chat.
+- `system`: more text from `prompts.json`, put before the prompt.
+- `skill`: take the texts from `prompts.json` of another installed skill.
+- `values`: up to 10 placeholders of your own, also possible for the whole panel.
 
-Placeholders in a prompt: the names from `path`, `ref`, `url`, `site`, `question`, `answer`, `report` (the answer without its JSON block), `turns`, `transcript`, `last`, `author`, `checks`. `{name|text}` uses the text when the value is empty. A part in `[[ ]]` is left out when a value in it is empty.
+Placeholders in a prompt: the names from `path`, `ref`, `url`, `site`, and `skill` for the folder of the skill. `{name|text}` uses the text when the value is empty. A part in `[[ ]]` is left out when a value in it is empty.
 
-Limits: 5 panels and 20 actions in a file, `panel.json` up to 64 KB, `prompts.json` up to 256 KB, labels up to 80 letters. An id has lowercase letters, digits, `-` and `_`. Alter leaves out what is not valid. The extension settings name each part that was left out, and why.
+Write a prompt that names the skill to load and the page. Do not write the task again there, the skill holds it. The chat is a normal Alter chat with a connection of the user. It gets the text of the page with the first message. It asks before it runs a command, changes a file or acts in the browser, so a script of the skill works after a yes. On Codex a command in the panel has no network and cannot write.
 
-A run from a panel can read files in the working folder. On Claude Code it can also use `gh pr view`, `gh pr list`, `gh pr diff`, `gh pr checks`, `gh issue view` and `gh issue list` for repositories on github.com, written as `-R owner/repo`. On Codex it cannot use `gh`: when the page is a pull request or an issue, Alter adds its text, comments, checks and changes to the prompt. A run cannot use the plugin's settings, open web pages or change anything. On Claude Code it also cannot use `git` or run the plugin's scripts. On Codex commands run in a read only sandbox without network, so do not count on a script there. Put work that needs those in the skill, for an Alter chat. The fields for benches, fixes, pushes and tickets work only in the two Frappe plugins of Alter.
+Limits: 5 panels in a file, `panel.json` up to 64 KB, `prompts.json` up to 256 KB, labels up to 80 letters. An id has lowercase letters, digits, `-` and `_`. Alter leaves out what is not valid. The extension settings name each part that was left out, and why.
 
 ## When you are done
 

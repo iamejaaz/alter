@@ -493,6 +493,10 @@ impl Registry {
         }
     }
 
+    pub fn running_chats(&self) -> Vec<String> {
+        self.list().into_iter().filter(|run| run.status == Status::Running).map(|run| run.conv_id).collect()
+    }
+
     pub fn running(&self) -> bool {
         self.list().iter().any(|r| r.status == Status::Running)
     }

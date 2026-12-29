@@ -20,7 +20,8 @@
         "titleBarStyle": "Overlay",
         "dragDropEnabled": false,
         "hiddenTitle": true,
-        "visible": false
+        "visible": false,
+        "backgroundThrottling": "disabled"
       }
     ],
     "security": {

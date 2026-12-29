@@ -217,7 +217,6 @@ pub async fn cli_update(app: tauri::AppHandle, kind: String) -> Result<Outcome, 
     let done = |state, detail: String| Ok(Outcome { state, detail });
     let Some(_hold) = Hold::take(name) else { return done("busy", format!("{} is already being updated.", label(name))) };
     let working = app.state::<crate::local_runs::Registry>().provider_running(name)
-        || !app.state::<crate::bridge::BridgeState>().running.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
         || !app.state::<crate::ClaudeState>().close_idle(name == "codex").await;
     if working {
         return done("busy", format!("{} is working right now. Update it when that finishes.", label(name)));
