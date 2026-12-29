@@ -694,7 +694,7 @@ fn may(path: &str, chat: &str, home: &Path, data: &Path, skills: &[PathBuf]) -> 
 pub fn panel_path(chat: String, path: String) -> &'static str {
     let home = PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default());
     let data = crate::data_dir();
-    may(&path, &chat, &home, &data, &[crate::bridge::alter_skills_dir()])
+    may(&path, &chat, &home, &data, &crate::panel_limits::all_skill_folders())
 }
 
 #[cfg(test)]

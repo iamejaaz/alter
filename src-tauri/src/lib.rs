@@ -439,6 +439,7 @@ mod plugins;
 mod plugin_page;
 mod panels;
 mod panel_chat;
+mod panel_limits;
 #[cfg(unix)]
 mod children;
 #[cfg(windows)]
@@ -2499,6 +2500,17 @@ async fn run_codex<R: tauri::Runtime>(
     let mut follow_ups = routes.attach(&conv_id, &run_id)?;
     replies.take(&conv_id);
     let bin = local_cli::find("codex").ok_or("Codex isn't installed. Settings, Connections, Codex has an Install button.")?;
+    let limits = panel_chat::limited(&conv_id, cwd.as_deref().unwrap_or_default()).then(panel_limits::Codex::new);
+    let cwd = if limits.is_some() {
+        let program = bin.clone();
+        let off = tauri::async_runtime::spawn_blocking(move || panel_limits::codex_off(Some(program), &data_dir())).await.map_err(|e| e.to_string())?;
+        if !off.is_empty() {
+            return Err(off.into());
+        }
+        Some(panel_chat::folder(&conv_id)?.display().to_string())
+    } else {
+        cwd
+    };
     require_folder(cwd.as_deref().unwrap_or_default())?;
     let keeps_folder = cwd.as_ref().is_some_and(|d| !d.is_empty());
     let dir = cwd
@@ -2506,6 +2518,9 @@ async fn run_codex<R: tauri::Runtime>(
         .unwrap_or_else(|| std::env::var("HOME").unwrap_or_else(|_| "/".into()));
     let auto_reply = permission_mode.as_deref() == Some("reply");
     let mut mcp = if auto_reply || permission_mode.as_deref() == Some("chat") { None } else { mcp };
+    if let Some(servers) = mcp.as_mut().filter(|_| limits.is_some()).and_then(|m| m.as_object_mut()) {
+        servers.retain(|name, _| name == "tabs");
+    }
     let (policy, sandbox) = match permission_mode.as_deref() {
         Some("reply") => ("never", CODEX_REPLY_PROFILE),
         Some("auto") => ("never", "danger-full-access"),
@@ -2554,7 +2569,7 @@ async fn run_codex<R: tauri::Runtime>(
     }
     let setup = codex_setup_changes(&cmd, &bin, &dir);
     let signins = procs.signins(true, alter_profile);
-    let key = format!("{:?}", (&dir, policy, sandbox, &model, effort, &identity, &mcp, alter_profile, &token, setup, signins, skills_off::key() + &plugin_page::key() + &agent_env::key(true, alter_profile, false)));
+    let key = format!("{:?}", (&dir, policy, sandbox, &model, effort, &identity, &mcp, alter_profile, &token, setup, signins, skills_off::key() + &plugin_page::key() + &agent_env::key(true, alter_profile, false) + &limits.as_ref().map(|limits| limits.key()).unwrap_or_default()));
     let slot = procs.slot(&conv_id).await;
     let mut guard = slot.lock().await;
     let reuse = !fork && rewind.is_none() && guard.as_mut().is_some_and(|p| {
@@ -2630,13 +2645,19 @@ async fn run_codex<R: tauri::Runtime>(
             codex_send(&mut stdin, serde_json::json!({ "method": "initialized" })).await?;
 
             let mut thread = serde_json::json!({ "cwd": dir, "approvalPolicy": policy });
-            if auto_reply {
+            if auto_reply || limits.is_some() {
                 codex_send(&mut stdin, serde_json::json!({ "id": 6, "method": "config/read", "params": { "cwd": dir } })).await?;
                 let setup = codex_result(&mut lines, 6, &stop).await?;
                 codex_send(&mut stdin, serde_json::json!({ "id": 7, "method": "skills/list", "params": { "cwds": [dir], "forceReload": true } })).await?;
                 let skills = codex_result(&mut lines, 7, &stop).await?;
                 let servers = &setup["config"]["mcp_servers"];
-                thread["config"] = codex_reply_config(servers, &skills["data"], &dir);
+                if let Some(limits) = limits.as_ref().filter(|_| !auto_reply) {
+                    let mut config = agent_browser::codex_config(&mcp);
+                    skills_off::codex_config(&mut config);
+                    thread = limits.thread(&dir, policy, config, servers, &skills["data"], mcp.as_ref().is_some_and(|m| m.get("tabs").is_some()), sandbox == "danger-full-access");
+                } else {
+                    thread["config"] = codex_reply_config(servers, &skills["data"], &dir);
+                }
             } else {
                 thread["sandbox"] = sandbox.into();
                 thread["config"] = agent_browser::codex_config(&mcp);
@@ -2677,6 +2698,9 @@ async fn run_codex<R: tauri::Runtime>(
             };
             if auto_reply && opened["activePermissionProfile"]["id"] != CODEX_REPLY_PROFILE {
                 return Err("The installed Codex cannot limit this reply to the chat's folder. Update Codex and try again.".into());
+            }
+            if limits.is_some() && !auto_reply {
+                panel_limits::Codex::check(&opened)?;
             }
             codex.history = opened["thread"]["path"].as_str().map(Into::into);
             opened["thread"]["id"].as_str().ok_or("Codex didn't open a session.")?.to_string()
@@ -4017,6 +4041,12 @@ async fn run_claude<R: tauri::Runtime>(
 
     let model = model.unwrap_or_default();
     let cwd = cwd.unwrap_or_default();
+    let limits = if panel_chat::limited(&conv_id, &cwd) {
+        Some(panel_limits::Claude::new(&conv_id, alter_profile.own().then(|| alter_profile.folder("claude")))?)
+    } else {
+        None
+    };
+    let cwd = limits.as_ref().map_or(cwd, |limits| limits.folder.display().to_string());
     require_folder(&cwd)?;
     let effort = effort.unwrap_or_default();
     let fast = speed.as_deref() == Some("fast");
@@ -4043,7 +4073,7 @@ async fn run_claude<R: tauri::Runtime>(
     let api_key = api_key.map(|k| k.trim().to_string()).unwrap_or_default();
     let api_key = credentials::resolve(api_key, credentials::CLAUDE).await?;
     agent_env::ready(false, alter_profile, !api_key.is_empty()).await?;
-    let setup_key = skills_off::key() + &plugin_page::key() + &agent_env::key(false, alter_profile, !api_key.is_empty());
+    let setup_key = skills_off::key() + &plugin_page::key() + &agent_env::key(false, alter_profile, !api_key.is_empty()) + &limits.as_ref().map(|limits| limits.key()).unwrap_or_default();
     let (mut prompt, mut session_id, mut back_to) = (prompt, session_id, None);
     if let Some(back) = rewind {
         let mut command = agent_cmd(crate::local_cli::claude_bin());
@@ -4055,7 +4085,7 @@ async fn run_claude<R: tauri::Runtime>(
             session_id = None;
         }
     }
-    let chrome = may_use_chrome(own_browser, &perm, &api_key, unattended);
+    let chrome = limits.is_none() && may_use_chrome(own_browser, &perm, &api_key, unattended);
     let slot = procs.slot(&conv_id).await;
     let mut guard = slot.lock().await;
     let signins = procs.signins(false, alter_profile);
@@ -4096,7 +4126,9 @@ async fn run_claude<R: tauri::Runtime>(
         cmd.arg(if chrome { "--chrome" } else { "--no-chrome" });
         let mut untrusted = false;
         let mut config = None;
-        if !perm.starts_with("review-") && !cwd.is_empty() {
+        if let Some(limits) = limits.as_ref().filter(|_| !perm.starts_with("review-")) {
+            cmd.args(limits.args(&perm));
+        } else if !perm.starts_with("review-") && !cwd.is_empty() {
             let mut trust = tokio::spawn(folder_allowed(app.clone(), cwd.clone(), unattended));
             let trusted = loop {
                 tokio::select! {
@@ -4136,7 +4168,9 @@ async fn run_claude<R: tauri::Runtime>(
         if matches!(effort.as_str(), "low" | "medium" | "high" | "xhigh" | "max") {
             cmd.arg("--effort").arg(&effort);
         }
-        if let Some(settings) = skills_off::claude_settings(fast, &claude_asks(chrome, &perm, mcp.as_ref())) {
+        let asks = claude_asks(chrome, &perm, mcp.as_ref());
+        let asks = if limits.is_some() { panel_limits::Claude::asks(&perm, asks) } else { asks };
+        if let Some(settings) = skills_off::claude_settings(fast, &asks, limits.as_ref()) {
             cmd.arg("--settings").arg(settings);
         }
         // Resume prior context when respawning (model switch / returning to a chat).
@@ -6103,6 +6137,7 @@ pub fn run() {
             panel_chat::panel_asks,
             panel_chat::panel_folder,
             panel_chat::panel_path,
+            panel_limits::panel_codex,
             tab_control::chat_files,
             extension::extension_browsers,
             extension::extension_set_up,
