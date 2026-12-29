@@ -210,13 +210,6 @@ class Spinner(context: Context, color: Int, private val size: Int = 18) : View(c
     }
 }
 
-class Dot(context: Context, color: Int) : View(context) {
-    init {
-        background = shape(color, 999f)
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-}
-
 fun daysAgo(at: Long): Int {
     val day = Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, 0)

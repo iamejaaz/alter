@@ -520,7 +520,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         is Line.Code -> CodeView()
         is Line.Table -> HorizontalScrollView(app).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; pad(20, 8, 20, 8); clipToPadding = false }
         is Line.Rule -> FrameLayout(app).apply { addView(View(app).apply { setBackgroundColor(look.line) }.over(FILL, 1, Gravity.CENTER)); pad(20, 14, 20, 14) }
-        is Line.Note -> app.label(look, 14f, look.dim).apply { pad(20, 8, 20, 8) }
+        is Line.Note -> app.label(look, 14f, look.dim).apply { gravity = Gravity.CENTER; pad(20, 8, 20, 8) }
         is Line.Work -> app.row(Spinner(app, look.accent, 16).at(16, 16, r = 12), app.label(look, 15f, look.dim).one().apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }.at(0, WRAP, 1f)).apply { pad(20, 12, 20, 12) }
         is Line.End -> View(app).apply { minimumHeight = dp(16); layoutParams = AbsListView.LayoutParams(FILL, dp(16)); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
     }

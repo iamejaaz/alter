@@ -155,7 +155,7 @@ class ChatsScreen(app: Main) : Screen(app) {
     private inner class RowView : LinearLayout(app) {
         private val title = app.label(look, 17f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
         private val time = app.label(look, 13f, look.faint).one()
-        private val dot = Dot(app, look.accent)
+        private val dot = shape(look.accent, 999f).apply { setSize(dp(9), dp(9)) }
         private val spin = Spinner(app, look.accent, 12)
         private val state = app.label(look, 14f, medium = true).one()
         private val project = app.label(look, 14f, look.dim).one()
@@ -163,10 +163,12 @@ class ChatsScreen(app: Main) : Screen(app) {
         private var had: Entry.Chat? = null
 
         init {
-            pad(20, 16, 20, 16)
-            gravity = Gravity.TOP
-            addView(app.column(title, under).at(0, WRAP, 1f))
-            addView(app.column(time.at(WRAP, WRAP, t = 2), dot.at(9, 9, t = 9, gravity = Gravity.END)).apply { gravity = Gravity.END }.at(WRAP, WRAP, l = 14, gravity = Gravity.TOP))
+            orientation = VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+            time.compoundDrawablePadding = dp(8)
+            addView(app.row(title.at(0, WRAP, 1f), time.at(WRAP, WRAP, l = 14)).apply { gravity = Gravity.TOP })
+            addView(under)
         }
 
         fun set(e: Entry.Chat) {
@@ -176,7 +178,7 @@ class ChatsScreen(app: Main) : Screen(app) {
             title.text = r.title
             title.typeface = if (r.unread || r.state == "waiting") MEDIUM else android.graphics.Typeface.DEFAULT
             time.text = e.time
-            dot.show(r.unread)
+            time.setCompoundDrawablesRelativeWithIntrinsicBounds(if (r.unread) dot else null, null, null, null)
             val (word, color) = when (r.state) {
                 "waiting" -> "Needs you" to look.warn
                 "working" -> "Working" to look.accent
@@ -188,7 +190,9 @@ class ChatsScreen(app: Main) : Screen(app) {
             state.text = word
             if (word.isNotEmpty()) state.setTextColor(color)
             project.text = if (word.isNotEmpty() && r.project.isNotEmpty()) "  ·  ${r.project}" else r.project
-            under.show(word.isNotEmpty() || r.project.isNotEmpty())
+            val two = word.isNotEmpty() || r.project.isNotEmpty()
+            under.show(two)
+            pad(20, if (two) 14 else 12, 20, if (two) 14 else 12)
             contentDescription = listOf(r.title, word, if (r.unread) "New" else "", r.project, e.time).filter { it.isNotEmpty() }.joinToString(", ")
         }
     }
