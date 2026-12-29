@@ -4911,12 +4911,17 @@ fn routine_runs(path: &std::path::Path) -> Option<std::collections::HashMap<Stri
     }
 }
 
+fn corrected_run(id: &str) -> String {
+    format!("{id} corrected")
+}
+
 fn claim_routine(
     path: &std::path::Path,
     runs: &mut std::collections::HashMap<String, u64>,
     id: &str,
     start: u64,
 ) -> Result<(), String> {
+    runs.remove(&corrected_run(id));
     runs.insert(id.to_owned(), start);
     replace_storage_file(path, &serde_json::to_vec(runs).map_err(|e| e.to_string())?)
 }
@@ -4929,10 +4934,15 @@ fn last_routine_run(
     now: u64,
 ) -> Result<u64, String> {
     let ahead = |at: u64| at > now + 3_600_000;
-    if ahead(runs.get(id).copied().unwrap_or(set)) {
-        claim_routine(path, runs, id, now)?;
+    let mut last = runs.get(id).copied().unwrap_or(set);
+    if ahead(last) {
+        let corrected = corrected_run(id);
+        if runs.get(&corrected).copied().map_or(true, ahead) {
+            claim_routine(path, runs, &corrected, now)?;
+        }
+        last = runs[&corrected];
     }
-    Ok(runs.get(id).copied().unwrap_or(0).max(if ahead(set) { 0 } else { set }))
+    Ok(last.max(if ahead(set) { 0 } else { set }))
 }
 
 fn run_due_routines(app: &tauri::AppHandle, dir: &std::path::Path, checks: &mut RoutineChecks) {
@@ -5067,10 +5077,16 @@ fn routine_claim_survives_restart_before_provider_result() {
     let wrong = now + 30 * 86_400_000;
     runs.insert("wrong clock".into(), wrong);
     assert_eq!(last_routine_run(&path, &mut runs, "wrong clock", 0, now), Ok(now));
-    assert_eq!(routine_runs(&path).unwrap()["wrong clock"], now);
-    assert_eq!(last_routine_run(&path, &mut runs, "wrong clock", wrong, now + 60_000), Ok(now));
+    assert_eq!(last_routine_run(&path, &mut routine_runs(&path).unwrap(), "wrong clock", wrong, now + 60_000), Ok(now));
+    claim_routine(&path, &mut runs, "wrong clock", now + 60_000).unwrap();
+    assert_eq!(last_routine_run(&path, &mut routine_runs(&path).unwrap(), "wrong clock", wrong, now + 60_000), Ok(now + 60_000));
     assert_eq!(last_routine_run(&path, &mut runs, "new", wrong, now), Ok(now));
     assert_eq!(last_routine_run(&path, &mut runs, "second", now + 5_000, now), Ok(now + 5_000));
+    let behind = now - 100_000;
+    claim_routine(&path, &mut runs, "clock behind", behind + 3_700_000).unwrap();
+    assert_eq!(last_routine_run(&path, &mut runs, "clock behind", 0, behind), Ok(behind));
+    assert_eq!(last_routine_run(&path, &mut runs, "clock behind", 0, behind + 60_000), Ok(behind));
+    assert_eq!(last_routine_run(&path, &mut runs, "clock behind", 0, behind + 3_800_000), Ok(behind + 3_700_000));
     std::fs::write(&path, b"{").unwrap();
     assert!(routine_runs(&path).is_none());
     assert!(claim_routine(dir.path(), &mut runs, "third", 150_000).is_err());
