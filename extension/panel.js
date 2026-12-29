@@ -222,9 +222,8 @@ async function send({ text, fromBox, page, withPage, plugin, label }) {
 const pageToSend = () => (S.page?.readable && S.page.url !== S.off && S.page.url !== S.unreadable ? S.page : null);
 
 async function submit(withoutPage) {
-  const text = box.value.trim();
-  if (!text || S.sending || blocked()) return;
-  if (text.length > LIMITS.text) return flash(SAID.too_big);
+  if (!box.value.trim() || S.sending || blocked()) return;
+  const shown = S.page?.url;
   if (S.link !== "connected") {
     const r = await talk.hello();
     if (!r.ok) return lost(r);
@@ -233,6 +232,10 @@ async function submit(withoutPage) {
   }
   if (!choice()) return render();
   await lookAtPage();
+  if (!withoutPage && shown && S.page?.url !== shown) return flash(MOVED);
+  const text = box.value.trim();
+  if (!text) return;
+  if (text.length > LIMITS.text) return flash(SAID.too_big);
   await send({ text, fromBox: true, page: withoutPage ? null : pageToSend() });
 }
 
