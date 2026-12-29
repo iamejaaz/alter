@@ -19,12 +19,12 @@ The code works once and for a short time. Do not share a picture of it. If somet
 
 ## Use it
 
-- **Chats:** open a chat to read it. New text appears while the answer is written.
+- **Chats:** open a chat to read it. New text appears while the answer is written. The list shows your 50 newest chats and all pinned ones. To read an older chat on your phone, pin it on your Mac.
 - **Send:** write a message and confirm with your fingerprint or the PIN of your phone. While a chat works, your message waits and goes next.
 - **Stop:** ends the current answer. A message that was waiting comes back to the message box.
 - **Allow or refuse:** a card shows what the agent wants to do. **Allow once** asks for your fingerprint or PIN. **Refuse** does not. A very long step can only be allowed on your Mac.
 - **Questions:** choose an answer or write your own.
-- **Notices:** your phone tells you when a chat needs you or an answer is done. The notice only says “Alter needs you”. It shows no text of the chat.
+- **Notices:** your phone tells you when a chat needs you or an answer is done. The notice only says “Alter has news”. It shows no text of the chat.
 - **Not sent:** if the connection breaks before a message arrives, the app says **Not sent. Tap to send it again.** Sending it again never runs it twice.
 
 It works on Wi-Fi and on mobile data. You do not need to be on the same network as your Mac, and you do not need to change your router.
@@ -36,7 +36,7 @@ You cannot start a new chat, change the mode of a chat or send files from your p
 | Setting | What it does |
 | --- | --- |
 | **Remote control** | Off: no phone can open your chats. Your phones stay in the list for when you turn it on again |
-| **Your phones** | Add another phone, or **Remove** one. A removed phone is disconnected at once. A phone that sends nothing for 14 days is removed by itself, with a reminder on day 10 |
+| **Your phones** | Add another phone, or **Remove** one. The list shows when each one was added. A removed phone is disconnected at once. A phone that sends nothing for 14 days is removed by itself, with a reminder on day 10 |
 | **Ask before each step when I write from the phone** | On: a message from your phone asks before each step, also in a chat in Auto |
 | **Keep this Mac awake** | The Mac does not go to sleep by itself while remote control is on. Closing the lid still puts it to sleep |
 | **Launch at login** | Starts Alter when the Mac starts, so your phone can connect after a restart |
@@ -61,4 +61,4 @@ The phone and the Mac talk to each other directly when the network allows it, an
 
 Notices go through Google, encrypted for your phone. Google can see when a notice is sent, not what it says.
 
-Nothing starts before you set up a phone. Your Mac keeps its list of phones in `remote.json` and a short record of what phones did in `remote.log`, both in the app data folder. The record holds no text of your chats. Your phone keeps a copy of the chats you saw, locked with your screen lock. **Disconnect this phone** in the app deletes it.
+Nothing starts before you set up a phone. Your Mac keeps its list of phones in `remote.json` and a short record of what phones did in `remote.log`, both in the app data folder. The record holds no text of your chats. Your phone keeps the list and the newest messages of the last 10 chats you opened, locked with your screen lock. You can read them when your Mac is away. **Disconnect this phone** in the app deletes it.
