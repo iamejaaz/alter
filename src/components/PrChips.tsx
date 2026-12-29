@@ -177,7 +177,8 @@ export function useBranchPr(cwd: string | null, chat: string | null, working: bo
     const check = () => {
       checked.current = { at: Date.now(), place };
       void invoke<string>("git_pr", { cwd }).then(raw => {
-        if (!live || !raw) return;
+        if (!live) return;
+        if (!raw) return setBranch(undefined);
         const match = String(JSON.parse(raw).url).match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\b/);
         if (match) setBranch({ cwd, chat, key: match[1] + "#" + match[2] });
       }).catch(() => {});

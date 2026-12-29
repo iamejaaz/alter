@@ -1688,7 +1688,7 @@ fn open_default(target: &std::ffi::OsStr) -> Result<(), String> {
 }
 
 // If the working folder is a git repo with an open PR for the current branch,
-// return its {number,title,url} JSON (empty string otherwise) via `gh`.
+// return its {number,title,url} JSON via `gh`, or an empty string without a PR.
 #[tauri::command]
 async fn git_pr(cwd: String) -> Result<String, String> {
     use std::process::Command;
@@ -1703,7 +1703,12 @@ async fn git_pr(cwd: String) -> Result<String, String> {
         .current_dir(&cwd), bridge::CLI_SECS);
     match out {
         Ok(o) if o.status.success() => Ok(String::from_utf8_lossy(&o.stdout).trim().to_string()),
-        _ => Ok(String::new()), // no PR, not a repo, or gh unavailable
+        Ok(o) => {
+            let error = String::from_utf8_lossy(&o.stderr).trim().to_string();
+            let none = ["no pull requests found", "not on any branch"].iter().any(|text| error.contains(text));
+            if none { Ok(String::new()) } else { Err(error) }
+        }
+        Err(e) => Err(e.to_string()),
     }
     })
     .await
