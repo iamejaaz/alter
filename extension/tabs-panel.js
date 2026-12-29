@@ -152,7 +152,7 @@ function readShownPage(origin, path, most, selected) {
   const whole = only("main, [role=main]") || clean(document.body?.innerText);
   const article = only("article");
   const typed = [...document.querySelectorAll("textarea, input:is([type=text], [type=search], [type=email], [type=tel], [type=url], [type=number], [type=date], :not([type]))")]
-    .filter((el) => el.checkVisibility() && el.value.trim() && !/\b(cc-|one-time-code|(current|new)-password)/.test(el.autocomplete))
+    .filter((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && el.value.trim() && !/\b(cc-|one-time-code|(current|new)-password)/.test(el.autocomplete))
     .map((el) => `${clean(el.labels?.[0]?.innerText || el.getAttribute("aria-label") || el.placeholder || el.name).split("\n")[0].slice(0, 100) || "Field"}: ${clean(el.value)}`);
   const text = article.length * 2 > whole.length ? article : whole;
   const fields = typed.length ? `\n\nTyped in the fields of the page:\n${typed.join("\n")}` : "";
