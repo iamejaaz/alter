@@ -1685,7 +1685,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!conn || (!isLocalAgentUrl(conn.baseUrl) && !conn.apiKey)) return;
     const claude = isClaudeCodeUrl(conn.baseUrl);
     try {
-      const system = "You decide whether to suggest the user's next message in a chat with an AI assistant. Most of the time the answer is NONE. Suggest only when the assistant's reply asks the user a question, offers a choice or a follow-up it can do (for example 'Should I build it?'), or leaves one obvious next action. Then reply with ONLY that message: one short line, under 12 words, written as the user would type it, in the same language and tone. Otherwise reply exactly NONE.";
+      const system = "You write the next message the USER would send in a chat with an AI assistant. Most of the time the answer is NONE. Write one only when the assistant's reply asks the user a question, offers a choice or a follow-up it can do, or leaves one obvious next action. You are the user answering, so never repeat or rephrase the assistant's question and never ask it back. When the reply asks whether to do something, say yes and name it: 'Should I build it?' becomes 'yes, build it'. When it asks several things, answer the main one. When it offers a choice, pick the one it recommends. If only the user can know the answer, reply NONE. Reply with ONLY the message: one short line, under 12 words, in the user's own language and tone. Otherwise reply exactly NONE.";
       const prompt = `User said:\n${(lastUser?.content ?? "").slice(-1500)}\n\nAssistant replied:\n${last.content.slice(-2500)}`;
       const out = codex ? await askSmallCodex(conn.baseUrl, conn.alterProfile || false, system, prompt) : await invoke<string>("complete_once", {
         baseUrl: conn.baseUrl,
@@ -1704,7 +1704,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         .slice(0, 120);
       const now = convsRef.current.find((c) => c.id === cid);
       if (abortsRef.current[cid] || now?.messages.length !== conv.messages.length) return;
-      if (hint && !/^none\.?$/i.test(hint)) setNextHints((h) => ({ ...h, [cid]: hint }));
+      if (hint && !/^none\b|[?？]/i.test(hint)) setNextHints((h) => ({ ...h, [cid]: hint }));
     } catch {
       /* a suggestion is optional */
     }
