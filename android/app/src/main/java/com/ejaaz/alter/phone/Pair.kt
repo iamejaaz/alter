@@ -147,7 +147,7 @@ class PairScreen(app: Main) : Screen(app) {
     )
 
     private fun start() {
-        val steps = listOf("On your Mac, open **Alter**", "Click **Settings**, then **Remote control**", "Click **Set up my phone**, then **The app is on my phone**").map { Inline(look).of(it) }
+        val steps = listOf("On your Mac, open **Alter**", "Click **Settings**, then **Remote control**", "Click **Set up my phone** or **Add another phone**, then **The app is on my phone**").map { Inline(look).of(it) }
         val list = app.column()
         steps.forEachIndexed { i, s ->
             list.addView(app.row(
@@ -229,11 +229,9 @@ class PairScreen(app: Main) : Screen(app) {
 
     private suspend fun run(code: Code) {
         Store.message = ""
-        go(Step.Working("Getting ready", "Your phone will ask for your fingerprint or PIN two times."))
+        go(Step.Working("Finding your Mac", "Keep the code open on your Mac."))
         val signKey = Keys.make()
         val secret = withContext(Dispatchers.IO) { Wire.prepare(app); Wire.newKey() }
-        val sealed = Keys.lock(app, Touch("Protect your chats", "Step 1 of 2", "Only you can open Alter on this phone."), secret) ?: throw Stopped("touch", "")
-        go(Step.Working("Finding your Mac", "Keep the code open on your Mac."))
         val wire = withTimeoutOrNull(15_000) { withContext(Dispatchers.IO) { runCatching { Wire.open(app, code.relay, code.mac.hex(), secret, Wire.PAIR) }.getOrNull() } } ?: throw Stopped("away", "")
         var kept = false
         try {
@@ -251,6 +249,8 @@ class PairScreen(app: Main) : Screen(app) {
             val theirs = hear(15_000, "closed").getString("nM").unb64()
             if (!sha256(theirs).contentEquals(commit)) throw Stopped("closed", "")
             val hash = pairHash(Wire.PAIR.toByteArray(), code.mac, Wire.publicKey(secret), signKey, code.secret, theirs, mine)
+            go(Step.Working("Your Mac is found", "Your phone asks for your fingerprint or PIN two times."))
+            val sealed = Keys.lock(app, Touch("Protect your chats", "Step 1 of 2", "Only you can open Alter on this phone."), secret) ?: throw Stopped("touch", "")
             val sig = Keys.sign(app, Touch("Confirm this phone", "Step 2 of 2", "Next, this phone shows a number for your Mac."), hash) ?: throw Stopped("touch", "")
             tell(JSONObject().put("sig", sig.b64()))
             go(Step.Number(pairNumber(hash), System.currentTimeMillis() + 120_000))
