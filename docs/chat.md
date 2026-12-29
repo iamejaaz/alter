@@ -6,7 +6,7 @@ Open **Settings → Connections** to see whether Claude Code and Codex are insta
 
 The model name opens connection, model, reasoning and context details. After a reply from Claude Code or Codex, the percentage beside the model name shows how full the context is. It changes color from 80%. The menu shows the tokens and, for Claude Code, **Cost**: what Claude Code says this chat would cost at API prices. With a Claude plan you do not pay that amount. A chat from an older version of Alter starts to count at its next reply. Subagents are included. Open it with Enter to focus the first selector, or click and use Tab to reach it. The **+** menu contains attachments and scheduling. Type `/` for commands or `@` for files, chats, projects and Claude Code sessions.
 
-When Claude's safety check flags a message, Claude can move the chat to another model by itself. Alter then shows which model stopped and which one answers now, and the model name changes with it. You can go back to the earlier model or keep the new one. Only this chat changes, not the model for new chats.
+When Claude's safety check flags a message, Claude can move the chat to another model by itself. Alter then shows which model stopped and which one answers now, and the model name changes with it. You can go back to the earlier model or keep the new one. Only this chat changes, not the model for new chats. When Codex answers one message with another model, a notice says so and the chat keeps your model.
 
 Wide tables keep their horizontal position as a reply streams. Tab to a table and use the left and right arrow keys to scroll. Timings and percentages stay together while longer descriptions wrap. **Copy table** copies all rows and columns as tab-separated text for spreadsheets.
 

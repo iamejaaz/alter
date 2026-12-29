@@ -1046,7 +1046,8 @@ export async function codexChat(
   rewind: Rewind | null = null,
   goal?: GoalCommand,
   onGoal?: (goal: Goal | undefined) => void,
-  unattended = false
+  unattended = false,
+  onModelSwitch?: (from: string, to: string) => void
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number; at?: string; pictures: string[] }> {
   let at: string | undefined;
   let streamed = "";
@@ -1227,6 +1228,9 @@ export async function codexChat(
         }
         case "thread/goal/cleared":
           onGoal?.(undefined);
+          return;
+        case "model/rerouted":
+          onModelSwitch?.(String(p.fromModel), String(p.toModel));
           return;
         case "error":
           if (p.willRetry === true) onProgress?.("Codex is reconnecting");
