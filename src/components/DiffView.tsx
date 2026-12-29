@@ -169,7 +169,7 @@ export default function DiffView({ cwd, file, scope: edited, chat, turns = [], h
   const allFolded = !!files?.length && files.every(f => folded.has(f));
   return (
     <div className={hidden ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
-      <div className="flex items-center gap-1 px-2 pt-2">
+      <div className="flex flex-wrap items-center gap-1 px-2 pt-2">
         <SourceField chat={chat} turns={turns} value={source} base={base} onChange={next => {
           started.current = false;
           setRepo(undefined);
@@ -179,7 +179,7 @@ export default function DiffView({ cwd, file, scope: edited, chat, turns = [], h
           setFiles(undefined);
           setSource(next);
         }} />
-        <p className="min-w-0 flex-1 truncate pl-1 text-xs text-[var(--txt-faint)]">{!error && counted}</p>
+        <p className="min-w-0 flex-1 basis-16 truncate pl-1 text-xs text-[var(--txt-faint)]">{!error && counted}</p>
         {!!files?.length && <ActionMenu label="View changes as" title="Fold files, hide whitespace changes or change the columns" className={menu}
           options={[{ value: "fold", label: allFolded ? "Unfold all files" : "Fold all files" }, { value: "space", label: hideSpace ? "Show whitespace changes" : "Hide whitespace changes" },
             ...(wide ? [{ value: "columns", label: oneColumn ? "Show side by side" : "Show in one column" }] : [])]}
