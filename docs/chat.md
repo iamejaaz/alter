@@ -197,6 +197,8 @@ A chat keeps running when you switch to another chat or hide the window. Alter t
 
 A command that Claude Code runs in the background, such as a development server, does not hold the turn. The turn ends with Claude's answer, queued messages go out, and **Work** keeps the command under **Running**, where **Stop** ends it. When the command ends by itself, Claude can go on in the same chat. The command also stops when you stop or interrupt a later turn, when a later turn fails, and when Claude Code has to start again, for example after you change the model, mode or folder of the chat.
 
+Codex commands do not outlive the turn. When Codex leaves one running, such as a development server, Alter stops it as the turn ends and names it above the message box. Start the server in a terminal under **Work** to keep it running.
+
 Claude Code can also start working by itself after its turn ended, for example when a job it scheduled is due. The chat then runs like any other turn: text and steps appear as they arrive, approvals wait for you, Stop works, and the result is saved to that chat even when another chat is open. It uses the mode the chat had in its last turn. Alter closes a quiet Claude Code process after 30 minutes, or earlier when more than four are open, but not while one of its commands still runs. A job scheduled for later than that does not run.
 
 - The composer shows the current action, step count and elapsed time. It flags a minute without a visible update and distinguishes questions and approvals from active work.

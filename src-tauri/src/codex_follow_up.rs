@@ -1,5 +1,5 @@
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -37,7 +37,7 @@ impl Routes {
             return Err("This Codex turn is already running.".into());
         }
         routes.insert(key.clone(), tx);
-        Ok(Turn { routes: self, key, rx, next_id: 6, workers: HashMap::new(), commands: HashSet::new(), goal_active: false, pending: HashMap::new() })
+        Ok(Turn { routes: self, key, rx, next_id: 6, workers: HashMap::new(), commands: HashMap::new(), goal_active: false, pending: HashMap::new() })
     }
 
     async fn send(&self, key: Key, text: String, follow_up_id: String, child: Option<String>) -> Result<bool, String> {
@@ -115,7 +115,7 @@ pub struct Turn<'a> {
     rx: mpsc::Receiver<Request>,
     next_id: u64,
     workers: HashMap<String, String>,
-    commands: HashSet<String>,
+    commands: HashMap<String, Value>,
     goal_active: bool,
     pending: HashMap<u64, Pending>,
 }
@@ -131,6 +131,10 @@ impl Turn<'_> {
         self.goal_active
     }
 
+    pub fn commands(&self) -> Vec<&Value> {
+        self.commands.values().collect()
+    }
+
     pub fn start_goal(&mut self) {
         self.goal_active = true;
     }
@@ -139,7 +143,7 @@ impl Turn<'_> {
         let params = &event["params"];
         if let (Some("commandExecution"), Some(id)) = (params["item"]["type"].as_str(), params["item"]["id"].as_str()) {
             match event["method"].as_str() {
-                Some("item/started") => { self.commands.insert(id.into()); }
+                Some("item/started") => { self.commands.insert(id.into(), params["item"].clone()); }
                 Some("item/completed") => { self.commands.remove(id); }
                 _ => {}
             }

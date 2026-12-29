@@ -1055,7 +1055,8 @@ export async function codexChat(
   onGoal?: (goal: Goal | undefined) => void,
   unattended = false,
   onModelSwitch?: (from: string, to: string) => void,
-  onMessage?: (id: string, questions: { title?: string; options?: string[] }[]) => void
+  onMessage?: (id: string, questions: { title?: string; options?: string[] }[]) => void,
+  onCommandsStopped?: (commands: string[]) => void
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number; at?: string; pictures: string[] }> {
   let at: string | undefined;
   let streamed = "";
@@ -1199,6 +1200,10 @@ export async function codexChat(
       }
       if (ev.type === "alter_browser_error") {
         activity(`Agent browser is off for this message. ${ev.message}`);
+        return;
+      }
+      if (ev.type === "alter_commands_stopped") {
+        onCommandsStopped?.((ev.commands as Record<string, unknown>[]).map(item => compactCommand(codexCommand(item), cwd)));
         return;
       }
       if (ev.type === "alter_declined") {

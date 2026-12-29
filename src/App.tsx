@@ -2959,7 +2959,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               if (side || convsRef.current.find(c => c.id === convId)?.asked?.some(a => a.id === id)) return;
               updateConversation(convId!, c => ({ ...c, asked: [...(c.asked ?? []), ...(questions.length ? questions.map(q => ({ id, title: q.title, options: q.options ?? [] })) : [{ id }])] }));
               callUser(questions.length ? "Has a question for you." : "Has a message for you.");
-            }
+            },
+            commands => setConvInfo(convId!, `Stopped when this turn ended: ${commands.join(", ")}`)
           );
           const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex", pictures: r.pictures.length ? r.pictures : undefined, stopped: r.interrupted || halted() || undefined,
             sessionPoint: pointAt(r.threadId, r.at), localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };

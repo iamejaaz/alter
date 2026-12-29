@@ -67,6 +67,9 @@ impl Chat {
             if event["type"] == "alter_follow_up" {
                 note(&log, json!({ "confirmed": event["followUpId"] }));
             }
+            if event["type"] == "alter_commands_stopped" {
+                note(&log, json!({ "stopped": event["commands"] }));
+            }
             let tool = event["params"]["item"]["type"] == "commandExecution"
                 || event["message"]["content"].as_array().is_some_and(|blocks| blocks.iter().any(|b| b["type"] == "tool_use"));
             if tool {
@@ -178,6 +181,9 @@ async fn codex_stays_open_only_while_idle() {
     assert_eq!(chat.kept().await, None, "a stop that came as the turn ended");
     chat.turn("command", "leave a command".into()).await;
     assert_eq!(chat.kept().await, None, "a command that is still running");
+    let log = std::fs::read_to_string(dir.join("log.jsonl")).unwrap();
+    let stopped: Vec<Value> = log.lines().filter_map(|line| Some(serde_json::from_str::<Value>(line).ok()?["alter"].get("stopped")?.clone())).collect();
+    assert_eq!(stopped, [json!([{ "type": "commandExecution", "id": "left", "command": "sleep 60" }])], "only the open command is named");
     assert!(chat.turn("failed", "fail".into()).await.is_some());
     assert_eq!(chat.kept().await, None, "a failed turn");
     let error = chat.turn("broken", "crash".into()).await.unwrap();
