@@ -5156,7 +5156,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         activeId={activeId}
         routines={routines}
         scheduledIds={scheduled.map((x) => x.convId)}
-        jobs={jobs}
         asks={asks}
         streamingIds={streamingIds}
         projects={projects}
