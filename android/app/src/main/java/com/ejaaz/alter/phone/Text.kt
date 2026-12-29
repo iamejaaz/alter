@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.style.ClickableSpan
 import android.text.style.ForegroundColorSpan
@@ -28,6 +29,9 @@ sealed class Block {
     data class Table(val rows: List<List<String>>, val sides: List<Int>, val more: Int) : Block()
     data object Rule : Block()
 }
+
+fun rightToLeft(text: String) = TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(text, 0, text.length)
+fun View.side(right: Boolean) { layoutDirection = if (right) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR }
 
 object Blocks {
     private val head = Regex("^ {0,3}(#{1,6})\\s+(.*?)\\s*#*$")

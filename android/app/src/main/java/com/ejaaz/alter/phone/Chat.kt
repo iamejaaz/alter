@@ -486,6 +486,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         is Line.Quote -> app.row(View(app).apply { background = shape(look.line, dp(2).toFloat()) }.at(3, FILL, r = 14), Rich(app, look).apply { setTextColor(look.dim) }.at(0, WRAP, 1f)).apply { pad(20, 6, 20, 6) }
         is Line.Code -> CodeView()
         is Line.Table -> HorizontalScrollView(app).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; pad(20, 8, 20, 8); clipToPadding = false }
+                if (view is HorizontalScrollView && (view.tag as? Line)?.key != line.key) view.post { view.scrollTo(if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) view.getChildAt(0)?.width ?: 0 else 0, 0) }
         is Line.Rule -> FrameLayout(app).apply { addView(View(app).apply { setBackgroundColor(look.line) }.over(FILL, 1, Gravity.CENTER)); pad(20, 14, 20, 14) }
         is Line.Note -> app.label(look, 14f, look.dim).apply { pad(20, 8, 20, 8) }
         is Line.Work -> app.row(Spinner(app, look.accent, 16).at(16, 16, r = 12), app.label(look, 15f, look.dim).one().apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }.at(0, WRAP, 1f)).apply { pad(20, 12, 20, 12) }
@@ -522,7 +523,10 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
                 (it.getChildAt(1) as TextView).text = words(if (box != null) b.text.drop(4) else b.text)
                 it.pad(22 + b.depth * 22, 4, 20, 4)
             }
-            is Line.Quote -> ((view as LinearLayout).getChildAt(1) as TextView).text = words(line.text)
+            is Line.Quote -> (view as LinearLayout).let {
+                (it.getChildAt(1) as TextView).text = words(line.text)
+                it.side(rightToLeft(line.text))
+            }
             is Line.Code -> (view as CodeView).set(line.block)
             is Line.Table -> table(view as HorizontalScrollView, line.block)
             is Line.Note -> (view as TextView).apply {
@@ -539,6 +543,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         private val code = app.label(look, 13.5f, look.codeText).apply { typeface = Typeface.MONOSPACE; pad(16, 0, 16, 16); setLineSpacing(0f, 1.35f); textDirection = TEXT_DIRECTION_LTR }
         private var text = ""
         private val done = Runnable { copy.setImageResource(R.drawable.ic_copy) }
+                it.side(rightToLeft(b.text))
         private val copy = app.iconButton(look, R.drawable.ic_copy, "Copy code", look.dim) { copied() }
 
         init {
@@ -579,11 +584,12 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
                         maxWidth = dp(240)
                         pad(12, 10, 12, 10)
                         if (r == 0) { typeface = MEDIUM; setTextColor(look.text) }
-                        gravity = when (b.sides.getOrNull(c)) { 1 -> Gravity.CENTER_HORIZONTAL; 2 -> Gravity.END; else -> Gravity.START }
+                        textAlignment = when (b.sides.getOrNull(c)) { 1 -> View.TEXT_ALIGNMENT_CENTER; 2 -> View.TEXT_ALIGNMENT_VIEW_END; else -> View.TEXT_ALIGNMENT_VIEW_START }
                     }, TableRow.LayoutParams(WRAP, FILL))
                 }
             })
             if (r < b.rows.size - 1) grid.addView(View(app).apply { setBackgroundColor(look.soft) }, TableLayout.LayoutParams(FILL, app.dp(1)))
+        view.side(rightToLeft(b.rows.joinToString(" ") { it.joinToString(" ") }))
         }
         view.removeAllViews()
         view.addView(if (b.more == 0) grid else app.column(grid, app.label(look, 14f, look.dim, content = "${b.more} more rows. Open on the Mac for the rest.").at(t = 8)))
