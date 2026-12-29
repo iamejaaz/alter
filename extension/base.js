@@ -19,5 +19,5 @@ globalThis.ALTER = globalThis.ALTER || (() => {
       }
     });
 
-  return { escapeHtml, onAction, RELOADED, send };
+  return { escapeHtml, onAction, send };
 })();

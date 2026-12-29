@@ -384,7 +384,7 @@ chrome.alarms.onAlarm.addListener((a) => {
   if (a.name !== TABS_ALARM) return;
   pollTabs();
   releaseIdleTabs();
-  dropIdleTabs();
+  dropIdleChats();
 });
 chrome.runtime.onStartup.addListener(() => pollTabs());
 chrome.runtime.onInstalled.addListener(() => pollTabs());

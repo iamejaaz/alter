@@ -127,10 +127,10 @@ function chatEnded(chat) {
   if (!chatShown(chat)) takeBack(chat);
 }
 
-function dropIdleTabs() {
-  for (const { chat, by } of Object.values(given)) {
+function dropIdleChats() {
+  for (const chat of new Set([...Object.keys(turns), ...Object.values(given).filter((one) => one.by === "send").map((one) => one.chat)])) {
     const busy = [...running.values()].some((ctx) => ctx.chat === chat);
-    if (by === "send" && !busy && !chatShown(chat) && Date.now() - (chats[chat]?.at || 0) > CHAT_IDLE) takeBack(chat);
+    if (!busy && !chatShown(chat) && Date.now() - (chats[chat]?.at || 0) > CHAT_IDLE) chatEnded(chat);
   }
 }
 

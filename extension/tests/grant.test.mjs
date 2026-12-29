@@ -183,6 +183,18 @@ test("with no panel the agent is told where to answer and the button shows it", 
   assert.equal(run("openAsks().length"), 0);
 });
 
+test("a chat that did nothing for ten minutes and is not shown gives its tab and question back", async (t) => {
+  const { run, share, tool, ask, given } = await setup(t);
+  await share();
+  void tool("tab_open", { url: `${B}/x` }, { limit: 1500 });
+  await ask();
+  await until(() => !run("running.size"));
+  run("dropIdleChats()");
+  assert.deepEqual([Object.keys(given()).length, run("openAsks().length")], [1, 1]);
+  run("chats.c.at -= 11 * 60_000; dropIdleChats()");
+  assert.deepEqual([Object.keys(given()).length, run("openAsks().length")], [0, 0]);
+});
+
 test("a no counts for one chat", async (t) => {
   const { tool, say, port } = await setup(t);
   port({ chat: "c", running: true });
