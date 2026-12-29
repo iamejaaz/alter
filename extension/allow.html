@@ -13,12 +13,19 @@
     </style>
   </head>
   <body>
-    <h1>Let Alter use this site?</h1>
-    <p id="site"></p>
-    <p>A chat in Alter asked to open this site in your browser. It will be able to read pages, click and type there with your sign-in. You can remove the site later in the extension settings.</p>
-    <div class="row">
-      <button id="deny" class="ghost">Don't allow</button>
-      <button id="allow">Allow this site</button>
+    <div id="ask">
+      <h1>Let Alter use this site?</h1>
+      <p id="site"></p>
+      <p>A chat in Alter asked to open this site in your browser. It will be able to read pages, click and type there with your sign-in. You can remove the site later in the extension settings.</p>
+      <div class="row">
+        <button id="deny" class="ghost">Don't allow</button>
+        <button id="allow">Allow this site</button>
+      </div>
+    </div>
+    <div id="done" role="status" hidden>
+      <h1>Alter can use this site now</h1>
+      <p>Your chat has stopped waiting for this answer. Go back to it in Alter and tell it to go on.</p>
+      <div class="row"><button id="close">Close</button></div>
     </div>
     <script src="allow.js"></script>
   </body>

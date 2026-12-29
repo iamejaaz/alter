@@ -136,16 +136,17 @@ async function askSite(ctx, origin) {
   let open = ask.window != null && (await chrome.windows.get(ask.window).catch(() => null));
   if (!open) {
     open = await chrome.windows.create({ url: chrome.runtime.getURL("allow.html") + "#" + encodeURIComponent(origin), type: "popup", width: 440, height: 260, focused: true });
-    asks[origin] = { window: open.id };
-    await chrome.storage.session.set({ [SITE_ASKS]: asks });
   }
-  for (let i = 0; i < 50; i++) {
+  const until = Date.now() + 25_000;
+  asks[origin] = { window: open.id, until };
+  await chrome.storage.session.set({ [SITE_ASKS]: asks });
+  do {
     await sleep(ctx, 500);
     if ((await allowedSites()).includes(origin)) return "allow";
     const now = ((await chrome.storage.session.get(SITE_ASKS))[SITE_ASKS] || {})[origin] || {};
     if (now.denied) return "deny";
     if (!(await chrome.windows.get(open.id).catch(() => null))) return "closed";
-  }
+  } while (Date.now() < until);
   return "waiting";
 }
 
