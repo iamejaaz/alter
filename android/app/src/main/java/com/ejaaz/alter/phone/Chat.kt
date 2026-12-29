@@ -76,6 +76,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
     private var asking = false
     private var stopping = ""
     private var edge = Edge(0, 0, 0, 0, 0)
+    private var returned = 0
     private var card: Card? = null
     private var cardFor: Pair<Ask, Int>? = null
     private val formatted = HashMap<String, CharSequence>()
@@ -160,6 +161,10 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
                 override fun afterTextChanged(s: Editable) {
                     Store.drafts[chat] = s.toString()
                     if (s.length >= 20_000) app.say("A message can have at most 20,000 characters.")
+                    if (returned > 0 && s.isBlank()) {
+                        returned = 0
+                        Store.changed()
+                    }
                     buttons()
                 }
             })
@@ -270,6 +275,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
 
     override fun changed() {
         val t = talk ?: return
+        if (returned > 0) out += Line.Note("returned", if (returned == 1) "Your waiting message is back in the message box." else "Your waiting messages are back in the message box.", false)
         if (t.gone) {
             Store.closeChat()
             if (app.isTop(this)) {
@@ -397,7 +403,9 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             if (back.isNotEmpty()) {
                 field.setText((back + listOf(field.text.toString())).filter { it.isNotBlank() }.joinToString("\n\n"))
                 field.setSelection(field.length())
-                app.say("Stopped. Your waiting message is back in the message box.")
+                returned = back.size
+                stuck = true
+                changed()
             }
             if (reply.ok == null) {
                 stopping = ""
