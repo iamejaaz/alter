@@ -70,6 +70,11 @@ globalThis.attachAlterChoice = function (trigger, read, pick) {
       el.setAttribute("aria-selected", String(option.value === value));
       if (option.disabled) el.setAttribute("aria-disabled", "true");
       if (option.action) el.dataset.action = "";
+      if (option.heading) {
+        el.setAttribute("role", "presentation");
+        el.removeAttribute("aria-selected");
+        el.dataset.heading = "";
+      }
       if (option.description) {
         const text = document.createElement("span");
         const label = document.createElement("span");
@@ -80,6 +85,14 @@ globalThis.attachAlterChoice = function (trigger, read, pick) {
         el.append(text);
         el.setAttribute("aria-label", option.label);
         el.setAttribute("aria-description", option.description);
+      } else if (option.aside) {
+        const label = document.createElement("span");
+        const aside = document.createElement("small");
+        label.textContent = option.label;
+        aside.textContent = option.aside;
+        el.dataset.aside = "";
+        if (option.running) aside.dataset.running = "";
+        el.append(label, aside);
       } else el.textContent = option.label;
       el.onpointermove = () => { if (!option.disabled) highlight(i, false); };
       el.onclick = event => {

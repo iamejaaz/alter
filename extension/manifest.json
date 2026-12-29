@@ -2,17 +2,17 @@
   "manifest_version": 3,
   "name": "Alter",
   "version": "0.2.96",
-  "description": "Let chats in the Alter desktop app use tabs in your browser, and use your Alter models on any page. Needs the Alter app.",
+  "description": "Chat with Alter beside any page, and let its chats use your tabs when you allow it. Needs the Alter desktop app.",
+  "minimum_chrome_version": "140",
   "permissions": [
     "storage",
-    "activeTab",
     "scripting",
     "contextMenus",
     "alarms",
-    "notifications",
     "debugger",
     "tabs",
-    "tabGroups"
+    "tabGroups",
+    "sidePanel"
   ],
   "host_permissions": [
     "http://*/*",
@@ -20,6 +20,16 @@
   ],
   "background": {
     "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+A"
+      }
+    }
   },
   "options_ui": {
     "page": "options.html",
@@ -32,7 +42,6 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_popup": "popup.html",
     "default_title": "Alter",
     "default_icon": {
       "16": "icons/icon16.png",
@@ -51,39 +60,6 @@
         "acting.js"
       ],
       "run_at": "document_start"
-    },
-    {
-      "matches": [
-        "https://github.com/*",
-        "https://support.frappe.io/*"
-      ],
-      "js": [
-        "base.js",
-        "shared.js",
-        "choice.js",
-        "review.js",
-        "ticket.js",
-        "panel.js"
-      ],
-      "css": [
-        "choice.css",
-        "panel.css"
-      ],
-      "run_at": "document_idle"
-    },
-    {
-      "matches": [
-        "http://*/*",
-        "https://*/*"
-      ],
-      "js": [
-        "base.js",
-        "grammar.js"
-      ],
-      "css": [
-        "grammar.css"
-      ],
-      "run_at": "document_idle"
     }
   ]
 }

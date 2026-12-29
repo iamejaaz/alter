@@ -20,7 +20,7 @@ test("every file the extension names is shipped", () => {
   const files = extensionFiles();
   const pages = files.filter(name => name.endsWith(".html"));
   const named = [
-    manifest.background.service_worker, manifest.options_ui.page, manifest.action.default_popup,
+    manifest.background.service_worker, manifest.options_ui.page, manifest.side_panel.default_path, "buttons.js",
     ...Object.values(manifest.icons), ...Object.values(manifest.action.default_icon),
     ...manifest.content_scripts.flatMap(script => [...script.js, ...(script.css ?? [])]),
     ...pages.flatMap(page => [...read("extension/" + page).matchAll(/(?:src|href)="([^":]+)"/g)].map(match => match[1])),

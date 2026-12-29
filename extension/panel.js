@@ -1,977 +1,799 @@
-(() => {
-const { onAction, escapeHtml, humanizeErr, mini, nearBottom, stickBottom, pinToBottom, send, askQueue, floating, foldSteps, ago, confirmIn, copiedFlash, feedbackBox, ICON_COPY, ICON_WRONG, review, ticket } = globalThis.ALTER;
-const byId = (id) => document.getElementById(id);
-const bodyEl = () => byId("alter-panel-body");
+const $ = (id) => document.getElementById(id);
+const make = (tag, props = {}, ...children) => {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...children.filter((child) => child != null && child !== false));
+  return el;
+};
+const button = (label, act, className = "") => {
+  const el = make("button", { type: "button", className, textContent: label });
+  ALTER.onAction(el, "click", act);
+  return el;
+};
+const ICONS = {
+  x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+  site: '<svg class="site" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18"/></svg>',
+};
+const iconButton = (name, label, act) => {
+  const el = button("", act, "icon");
+  el.innerHTML = ICONS[name];
+  el.title = label;
+  el.setAttribute("aria-label", label);
+  return el;
+};
 
-byId("alter-actions")?.remove();
-byId("alter-buttons")?.remove();
-
-const COMMIT = /Commit:\s*`?[0-9a-f]{7,40}/i;
-const PR_LINK = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/;
-const MODEL_BLOCKED = /usage credits|switch to another model|not available (?:on|for) your|model .*(?:unavailable|not found|not supported)/i;
-const NEEDS_UPDATE = /claude update|or newer is required|update the claude|upgrade codex|codex .*out of date/i;
-const CLAUDE_CHOICES = [
-  ["claude-opus-5-5", "Opus 5.5"],
-  ["claude-sonnet-5-5", "Sonnet 5.5"],
-  ["claude-haiku-4-5-20251001", "Haiku 4.5"],
-];
-const CONNECTIONS = { prReview: "PR review", support: "Support agent" };
-const MAX_IMAGES = 6;
-
-let panels = [];
-let missing = [];
-let failed = "";
-const closed = new Set();
-let session = null;
-let opened = null;
-let running = false;
-let active = null;
-let askImages = [];
-const pending = new Set();
-const reconnected = new Set();
-
-const queue = askQueue({
-  list: () => byId("alter-queue"),
-  rowClass: "alter-step alter-step-say alter-queued",
-  alive: () => !!session,
-  run: ask,
-  interrupt: () => {
-    if (session?.current && session.sessionId) session.carry = session.panel.actions[session.current]?.carry_on;
-    active?.stop();
-  },
+const box = $("text");
+const log = $("chat");
+const extra = /^#window=(\d+)$/.exec(location.hash);
+const S = {
+  windowId: extra ? Number(extra[1]) : null,
+  link: "looking", home: null, saved: null, browser: "",
+  chat: null, known: false, view: null, gone: false, stopped: false, model: "",
+  sending: null, retry: null, siteAsks: [], done: new Set(), empty: null,
+  page: null, off: null, unreadable: null,
+  flash: null, updated: false, other: false, notices: [], scroll: null,
+};
+const talk = createTalk({
+  request: post,
+  share: (what) => ALTER.send({ type: "panel-share", read: true, ...what }),
 });
+let port;
+let turn = new AbortController();
+const switched = () => {
+  turn.abort();
+  turn = new AbortController();
+};
 
-function matchPath(pattern, path) {
-  const got = path.split("/").slice(1);
-  const names = {};
-  const want = pattern.split("/").slice(1);
-  for (const [i, part] of want.entries()) {
-    const name = part.match(/^\{([a-z_]+)(:digits)?\}$/);
-    if (!name) {
-      if (part !== got[i]) return null;
+const seen = () => document.visibilityState === "visible" && innerWidth > 0;
+const untilSeen = async () => {
+  while (!seen()) await pause(200);
+};
+
+const sendingHere = () => (S.sending?.chat === S.chat ? S.sending : null);
+const running = () => (sendingHere() && !S.sending.asked ? S.view?.running ?? false : S.started || S.view?.running) ?? null;
+const asks = () => (S.view?.asks || []).filter((ask) => !S.done.has(ask.id));
+
+let said = "";
+function tell(always) {
+  const state = { type: "state", windowId: S.windowId, visible: seen(), since: performance.timeOrigin, extra: !!extra, chat: S.chat, running: S.chat ? running() : false, asks: asks().length };
+  const text = JSON.stringify(state);
+  if (!port || (text === said && !always)) return;
+  said = text;
+  port.postMessage(state);
+}
+
+function connect() {
+  port = chrome.runtime.connect({ name: "panel" });
+  port.onDisconnect.addListener(() => {
+    port = null;
+    setTimeout(connect, 50);
+  });
+  port.onMessage.addListener(async (m) => {
+    if (m.type === "toggle") {
+      void save(true);
+      return window.close();
+    }
+    await loaded;
+    if (m.type === "sites") {
+      S.siteAsks = m.asks.filter((ask) => ask.chat === S.chat);
+      render();
+    } else if (m.type === "working") {
+      S.other = m.other;
+      render();
+    } else if (m.type === "updated") {
+      S.updated = true;
+      render();
+    } else if (m.type === "unsent") {
+      if (m.chat === S.chat) S.stopped = true;
+      takeUnsent(m.chat, m.text);
+    } else if (m.type === "start") starts = starts.then(() => startPlugin(m)).catch(() => {});
+  });
+  tell(true);
+}
+let starts = Promise.resolve();
+let isLoaded = false;
+let setLoaded;
+const loaded = new Promise((done) => (setLoaded = done));
+
+let saving = 0;
+let savedAt = 0;
+async function save(now) {
+  if (!isLoaded) return;
+  clearTimeout(saving);
+  if (!now && Date.now() - savedAt < 300) return void (saving = setTimeout(save, 300, true));
+  savedAt = Date.now();
+  const chat = S.known ? S.chat : null;
+  const state = { chat, draft: keptDraft(box.value, S.sending), off: S.off, scroll: nearBottom(log) ? null : log.scrollTop, sent: chat && talk.sent[chat] ? talk.sent[chat] : "", at: Date.now() };
+  await chrome.storage.local.set({ [`panel:${S.windowId}`]: state, panelLast: { chat, draft: "" } });
+}
+
+function putBack(text) {
+  if (!text.trim()) return render();
+  box.value = joined(text, box.value);
+  void save();
+  render();
+}
+
+function takeUnsent(chat, texts) {
+  if (texts.length) delete talk.sent[chat];
+  putBack(joined(...texts));
+}
+
+function flash(text, label, act) {
+  S.flash = text ? { text, label, act } : null;
+  render();
+}
+
+const openAlter = async (chat) => {
+  const r = await talk.act({ do: "show", ...(chat && { chat }) });
+  if (!r.ok) flash(r.error);
+};
+
+function setChat(chat, known) {
+  if (S.sending?.done) S.sending = null;
+  Object.assign(S, { chat, known, view: null, gone: false, stopped: false, started: false, model: "", siteAsks: [], empty: null, flash: null, scroll: null });
+  switched();
+  tell();
+  void save();
+  render();
+}
+
+function newChat() {
+  const old = S.chat;
+  if (old) void ALTER.send({ type: "panel-share", chat: old, read: false });
+  setChat(null, false);
+  box.focus();
+}
+
+async function stop() {
+  const chat = S.chat;
+  if (!chat || !running()) return;
+  void chrome.runtime.sendMessage({ type: "tabs-stop", chat }).catch(() => {});
+  const r = await talk.act({ do: "stop", chat });
+  if (!r.ok) return flash(r.error);
+  if (S.chat === chat) Object.assign(S, { stopped: true, started: false });
+  takeUnsent(chat, r.body.unsent || []);
+}
+
+const choice = () => {
+  if (S.known) return { connection: S.view?.connection || "", model: S.model || S.view?.model || "" };
+  return firstChoice(S.home, S.saved);
+};
+
+function lost(r) {
+  S.link = r.state === "old" ? "old" : "closed";
+  switched();
+  render();
+}
+
+function whyNot(r, page) {
+  if (r.why === "moved" || r.why === "closed") {
+    return void lookAtPage().then(() => flash(MOVED));
+  }
+  if (r.why === "unreadable") {
+    S.unreadable = page?.url;
+    return renderPage();
+  }
+  if (r.state !== "connected") return lost(r);
+  if (r.code === "no_connection" || r.code === "unknown_chat") return flash(r.error, "New chat", newChat);
+  if (r.code === "has_folder") return flash(r.error, "Open in Alter", () => openAlter(S.chat));
+  flash(r.error);
+}
+
+async function send({ text, fromBox, page, withPage, plugin, label }) {
+  if (S.sending) return;
+  const isNew = !S.known;
+  if (isNew && !S.chat) S.chat = uuid();
+  const chat = S.chat;
+  const id = S.retry?.chat === chat && S.retry.text === text ? S.retry.id : uuid();
+  const at = S.view?.count || 0;
+  S.sending = { chat, text, label: label || text, fromBox, page: page && { title: page.title, site: page.site }, at };
+  Object.assign(S, { flash: null, empty: null, stopped: false, gone: false });
+  if (fromBox) box.value = "";
+  tell();
+  render();
+  stickBottom(log);
+  const { connection, model } = choice() || {};
+  const r = await talk.send({ id, chat, isNew, browser: S.browser, text, page, withPage, connection, model, plugin, onBoot: loadHome });
+  const mine = S.chat === chat;
+  if (r.ok) {
+    Object.assign(S, { retry: null });
+    S.sending.done = true;
+    if (mine) {
+      S.sending.asked = true;
+      S.known = true;
+      S.started = r.body.how === "started";
+      if (isNew) switched();
+    }
+    if (!mine || S.sending.arrived) S.sending = null;
+    void loadHome();
+  } else {
+    S.sending = null;
+    S.retry = r.asked && (r.state === "closed" || r.code === "no_answer") ? { chat, text, id } : null;
+    if (mine && isNew && !S.retry) S.chat = null;
+    if (fromBox) box.value = joined(text, box.value);
+    if (r.why === "empty") S.empty = { text, fromBox };
+    else whyNot(r, page);
+  }
+  void save(true);
+  tell();
+  render();
+}
+
+const pageToSend = () => (S.page?.readable && S.page.full !== S.off && S.page.url !== S.unreadable ? S.page : null);
+
+async function submit(withoutPage) {
+  if (!box.value.trim() || S.sending || blocked()) return;
+  const shown = S.page?.url;
+  if (S.link !== "connected") {
+    const r = await talk.hello();
+    if (!r.ok) return lost(r);
+    S.link = "connected";
+    if (!S.home) await loadHome();
+  }
+  if (!choice()) return render();
+  await lookAtPage();
+  if (!withoutPage && shown && S.page?.url !== shown) return flash(MOVED);
+  const text = box.value.trim();
+  if (!text) return;
+  if (text.length > LIMITS.text) return flash(SAID.too_big);
+  await send({ text, fromBox: true, page: withoutPage ? null : pageToSend() });
+}
+
+async function again() {
+  const last = [...(S.view?.messages.values() || [])].filter((m) => m.role === "user").pop();
+  if (last) await send({ text: last.text, page: pageToSend() });
+}
+
+async function startPlugin({ key, action, tabId, origin, path }) {
+  while (S.sending) await pause(100);
+  newChat();
+  if (!S.home) await loadHome();
+  const { panels } = await chrome.storage.local.get("panels");
+  const label = panels?.panels.find((panel) => panel.key === key)?.start.find((one) => one.id === action)?.label || "Alter";
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  const page = { ...pageOf(tab), tabId, origin, path, url: origin + path };
+  await send({ text: "", label, page, withPage: "any", plugin: { key, action } });
+}
+
+async function loadHome() {
+  const r = await talk.act({ do: "home" });
+  if (r.ok) S.home = r.body;
+  S.starting = r.code === "starting";
+  render();
+  return r;
+}
+
+function chatGone() {
+  if (S.sending?.done) S.sending = null;
+  Object.assign(S, { gone: true, known: false, view: null, stopped: false });
+}
+
+async function openChat() {
+  const chat = S.chat;
+  const r = await talk.act({ do: "open", chat });
+  if (S.chat === chat && r.code === "unknown_chat") chatGone();
+  render();
+  return r;
+}
+
+function takeView(got) {
+  const before = S.view;
+  const now = mergeView(before, got);
+  if (before && now.rev === before.rev) return;
+  S.view = now;
+  S.started = false;
+  if (now.running && !before?.running) S.stopped = false;
+  if (S.model && S.model === now.model) S.model = "";
+  const sending = sendingHere();
+  if (sending) {
+    const there = [...now.messages.values()].some((m) => m.role === "user" && m.i >= sending.at && (m.text === sending.text || sending.plugin)) || now.queued?.includes(sending.text);
+    if (sending.done) S.sending = null;
+    else if (there) sending.arrived = true;
+  }
+  if (before?.running && !now.running) {
+    const last = [...now.messages.values()].sort((a, b) => a.i - b.i).pop();
+    const words = make("div", { innerHTML: mini(last?.role === "assistant" ? last.text : "") }).textContent;
+    $("live").textContent = now.error || words.slice(0, 2000) || "Stopped.";
+    void loadHome();
+  }
+}
+
+async function follow() {
+  while (S.link === "connected") {
+    await untilSeen();
+    const { signal } = turn;
+    const chat = S.known ? S.chat : null;
+    if (!chat) {
+      await Promise.race([pause(usable() ? 5000 : 2500), new Promise((done) => signal.addEventListener("abort", done))]);
+      if (signal.aborted) continue;
+      const r = await talk.hello();
+      if (!r.ok) return r;
+      if (r.moved || !usable()) await loadHome();
       continue;
     }
-    if (!(name[2] ? /^\d{1,15}$/ : /^(?!\.{1,2}$)[\w.-]{1,100}$/).test(got[i] ?? "")) return null;
-    names[name[1]] = got[i];
-  }
-  return { names, path: "/" + got.slice(0, want.length).join("/") };
-}
-
-const fill = (text, names) => String(text ?? "").replace(/\{([a-z_]+)\}/g, (all, name) => names[name] ?? all);
-
-function pageOf(panel) {
-  const at = matchPath(panel.path, location.pathname);
-  if (!at) return null;
-  const names = { ...at.names, site: location.host, url: location.origin + at.path };
-  const ref = fill(panel.ref, names);
-  const pr = location.origin === "https://github.com" && at.path.match(/^\/([^/]+)\/([^/]+)\/pull\/(\d+)$/);
-  return { ref, names: { ...names, ref }, key: panel.images ? ref : `${panel.key}:${ref}`, pr: pr ? { owner: pr[1], repo: pr[2], num: pr[3] } : null };
-}
-
-const pages = () => panels.map((panel) => ({ panel, page: pageOf(panel) })).filter((x) => x.page);
-
-function pickAsk(panel, question) {
-  const word = (words) => new RegExp(`(?<![\\p{L}\\p{N}_])(?:${words.map((w) => w.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|")})(?![\\p{L}\\p{N}_])`, "iu");
-  return panel.ask.find((x) => !x.words?.length || word(x.words).test(question))?.action ?? panel.ask.at(-1).action;
-}
-
-const buttonText = (panel, page, id) => fill(panel.actions[id].say || panel.actions[id].label, page.names);
-const askedAs = (panel, page, id) => fill(panel.actions[id].asked, page.names) || buttonText(panel, page, id);
-const footerIds = (panel) => (panel.footer || []).flatMap((x) => x.items || [x]);
-const isReview = (panel, id) => panel.actions[id]?.output === "review";
-const aside = (panel, id, question) => !question && isReview(panel, id) && footerIds(panel).includes(id);
-
-const SHOW = {
-  answer: (s) => !!s.answer,
-  prepared: (s) => !!s.prepared,
-  "not-prepared": (s) => !s.prepared,
-  "not-ready": (s) => !review.isReady(s.answer),
-  "pr-link": (s) => !!s.prLink,
-};
-const shown = (s, action) => (action.show || []).every((x) => SHOW[x]?.(s)) && (action.opens !== "preview" || !!s.page.pr);
-
-let storeChain = Promise.resolve();
-function patchStore(name, change) {
-  const next = storeChain.then(async () => {
-    const all = (await chrome.storage.local.get(name))[name] || {};
-    const out = change(all);
-    await chrome.storage.local.set({ [name]: all });
-    return out;
-  });
-  storeChain = next.catch(() => null);
-  return storeChain;
-}
-const readStore = async (name) => {
-  try {
-    return (await chrome.storage.local.get(name))[name] || {};
-  } catch (_) {
-    return {};
-  }
-};
-function trim(all, limit, days = Infinity) {
-  Object.entries(all)
-    .sort((a, b) => Date.parse(b[1].at) - Date.parse(a[1].at))
-    .filter(([, x], i) => i >= limit || Date.now() - Date.parse(x.at) >= days * 86400000)
-    .forEach(([key]) => delete all[key]);
-}
-const trimAnswers = (all) => trim(all, 20, 3);
-
-const runStore = (panel) => (panel.keep ? "sup_active_runs" : "pr_active_runs");
-const answerKey = (page, id) => `${location.host}/${page.key}/${id}`;
-
-function transcriptOf(s) {
-  return [{ q: askedAs(s.panel, s.page, s.start), a: s.answer }, ...s.turns].filter((x) => x.a);
-}
-
-function fromTranscript(panel, page, start, transcript = []) {
-  const [first, ...turns] = transcript;
-  return first && first.q === askedAs(panel, page, start) ? { answer: first.a, turns } : { answer: "", turns: transcript };
-}
-
-function save(s = session) {
-  const { panel, page, start, connectionId, model, head, answer, draft, sent } = s;
-  if (isReview(panel, start)) {
-    if (!answer) return;
-    const posted = sent?.size ? { draft, sent: [...sent] } : null;
-    return patchStore("alter_reviews", (all) => {
-      all[page.key] = { at: s.doneAt, head, review: answer, connectionId, model, posted, action: start };
-      trim(all, 30);
-    });
-  }
-  const transcript = transcriptOf(s);
-  if (!panel.keep || !transcript.length) return;
-  return patchStore("sup_answers", (all) => {
-    all[answerKey(page, start)] = { at: new Date().toISOString(), connectionId, transcript, fixPrepared: s.prepared, prUrl: s.prLink };
-    trimAnswers(all);
-  });
-}
-
-async function savedAnswer(panel, page, id) {
-  if (isReview(panel, id)) {
-    const rec = (await readStore("alter_reviews"))[page.key];
-    return rec && (rec.action || panel.start[0]) === id ? rec : null;
-  }
-  if (!panel.keep) return null;
-  return patchStore("sup_answers", (all) => {
-    trimAnswers(all);
-    return all[answerKey(page, id)];
-  });
-}
-
-const newSession = (panel, page, start, more) => ({ panel, page, start, answer: "", turns: [], prepared: false, prLink: "", draft: null, sent: null, head: "", doneAt: null, ...more });
-
-const fromSaved = (panel, page, start, rec) => ({
-  ...(rec.review ? { answer: rec.review } : fromTranscript(panel, page, start, rec.transcript)),
-  connectionId: rec.connectionId,
-  model: rec.model,
-  head: rec.head || "",
-  prepared: !!rec.fixPrepared,
-  prLink: rec.prUrl || "",
-  doneAt: rec.at,
-  draft: rec.posted?.draft ?? null,
-  sent: rec.posted ? new Map(rec.posted.sent) : null,
-});
-
-function prAuthor() {
-  const el = document.querySelector("a.author");
-  if (!el) return "";
-  const m = (el.getAttribute("href") || "").match(/^\/([^/?#]+)$/);
-  const login = m ? m[1] : el.textContent.trim();
-  return /^[a-z\d](?:[a-z\d_]|-(?=[a-z\d])){0,38}$/i.test(login) ? login : "";
-}
-
-async function headOf({ owner, repo, num }) {
-  const r = await send({ type: "pr-reviewed", repo: `${owner}/${repo}`, num });
-  return (r && r.ok && r.data && r.data.head) || "";
-}
-
-function openPanel(panel, page, id) {
-  if (opened?.panel !== panel || opened.ref !== page.ref) byId("alter-panel")?.remove();
-  session = null;
-  let el = byId("alter-panel");
-  if (!el) {
-    askImages = [];
-    el = document.createElement("div");
-    el.id = "alter-panel";
-    el.innerHTML = `
-      <div id="alter-panel-head">
-        <span id="alter-panel-title"></span>
-        <div>
-          <button id="alter-stop" title="Stop the agent" style="display:none">Stop</button>
-          <button id="alter-copy" title="Copy the newest answer, or the comments while you preview them" aria-label="Copy">${ICON_COPY}</button>
-          <button id="alter-wrong" title="Something wrong in this answer? Tell Alter" aria-label="Report a mistake">${ICON_WRONG}</button>
-          <button id="alter-min" title="Minimize">–</button>
-          <button id="alter-close" title="Close">×</button>
-        </div>
-      </div>
-      <div id="alter-panel-body"></div>
-      <div id="alter-panel-foot"></div>`;
-    document.body.appendChild(el);
-    const float = floating(el, el.querySelector("#alter-panel-head"), panel.keep ? "alter_sup_box" : "alter_panel_box");
-    const on = (button, handle) => onAction(el.querySelector(button), "click", handle);
-    on("#alter-copy", () => {
-      const text = copyText();
-      if (!text) return;
-      navigator.clipboard.writeText(text);
-      copiedFlash(el.querySelector("#alter-copy"));
-    });
-    const wrong = el.querySelector("#alter-wrong");
-    if (!panel.feedback) wrong.remove();
-    else on("#alter-wrong", () => feedbackBox(el, el.querySelector("#alter-panel-foot"), panel.feedback.area, () => fill(panel.feedback.ref, page.names)));
-    on("#alter-min", () => {
-      const min = el.classList.toggle("alter-collapsed");
-      float.collapse(min);
-      el.querySelector("#alter-min").textContent = min ? "▢" : "–";
-      el.querySelector("#alter-min").title = min ? "Expand" : "Minimize";
-    });
-    on("#alter-stop", () => active?.stop());
-    on("#alter-close", () => closePanel("stop"));
-  }
-  opened = { panel, ref: page.ref, el };
-  const title = panel.actions[id]?.title || panel.title;
-  el.querySelector("#alter-panel-title").textContent = "Alter — " + fill(title, page.names);
-  bodyEl().textContent = "";
-}
-
-function closePanel(how) {
-  queue.clear();
-  active?.[how]();
-  opened?.el.remove();
-  session = opened = null;
-}
-
-function copyText() {
-  if (!session) return "";
-  if (byId("alter-cards") && session.draft) return session.draft;
-  if (isReview(session.panel, session.start) && session.answer) return review.withoutJsonFence(session.answer);
-  return session.turns.findLast((x) => x.a)?.a || session.answer;
-}
-
-function needModel(panel) {
-  const err = document.createElement("span");
-  err.className = "alter-err";
-  err.textContent = `No model picked for ${CONNECTIONS[panel.connection]} yet. `;
-  bodyEl().append(err, linkButton("Open extension settings", () => send({ type: "open-options" })));
-  byId("alter-panel-foot").textContent = "";
-}
-
-function linkButton(label, handle) {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "alter-link";
-  b.textContent = label;
-  onAction(b, "click", handle);
-  return b;
-}
-
-function appendBlock(cls, text = "") {
-  const b = document.createElement("div");
-  b.className = "alter-msg alter-" + cls;
-  b.textContent = text;
-  bodyEl().appendChild(b);
-  return b;
-}
-
-function toast(text, isErr) {
-  const body = bodyEl();
-  if (!body) return;
-  const b = document.createElement("div");
-  b.className = isErr ? "alter-banner" : "alter-step alter-step-say";
-  b.textContent = text;
-  body.appendChild(b);
-  stickBottom(body);
-  return b;
-}
-
-function showAnswer(el, text, { panel, id, old }) {
-  if (isReview(panel, id)) el.innerHTML = review.render(text);
-  else if (!panel.helpdesk) el.innerHTML = mini(text);
-  else if (old) el.innerHTML = mini(ticket.withoutWrites(text));
-  else ticket.renderAnswer(el, text);
-}
-
-function drawTranscript() {
-  const { panel, start, answer, turns } = session;
-  if (answer) showAnswer(appendBlock("assistant"), answer, { panel, id: start, old: true });
-  turns.forEach((x) => {
-    appendBlock("user", x.q);
-    showAnswer(appendBlock("assistant"), x.a, { panel, old: true });
-  });
-}
-
-async function busy(fn) {
-  if (running) return;
-  running = true;
-  ensureButtons();
-  try {
-    await fn();
-  } finally {
-    running = false;
-    ensureButtons();
+    const same = S.view?.chat === chat && S.view.boot === talk.boot;
+    const r = await talk.watch({ chat, boot: talk.boot, after: same ? S.view.rev : 0 }, signal);
+    if (signal.aborted || S.chat !== chat) continue;
+    if (r.state !== "connected") return r;
+    if (r.code === "unknown_chat") chatGone();
+    else if (!r.ok) await pause(1000);
+    else if (r.body.gone) {
+      await talk.hello();
+      const back = await openChat();
+      if (back.state !== "connected") return back;
+      if (!back.ok) await pause(500);
+      S.view = null;
+    } else takeView(r.body);
+    tell();
+    render();
+    if (S.view?.running) await pause(60);
   }
 }
 
-async function start(panel, id, fresh) {
-  if (running) return;
-  const page = pageOf(panel);
-  if (!page || (!fresh && !active && (await reconnect(panel, id)))) return;
-  await busy(() => queue.exclusive(() => startInner(panel, page, id, fresh)));
-}
-
-async function startInner(panel, page, id, fresh) {
-  const { models, claudeModel } = await chrome.storage.local.get(["models", "claudeModel"]);
-  const saved = fresh ? null : await savedAnswer(panel, page, id);
-  if (pageOf(panel)?.ref !== page.ref) return;
-  openPanel(panel, page, id);
-  const model = claudeModel || undefined;
-  if (saved) return showSaved(panel, page, id, { ...saved, model: saved.model || model });
-  const connectionId = models && models[panel.connection];
-  if (!connectionId) return needModel(panel);
-
-  const action = panel.actions[id];
-  const s = (session = newSession(panel, page, id, { connectionId, model }));
-  if (action.say) appendBlock("user", fill(action.say, page.names));
-  renderFooter();
-  const context = panel.helpdesk && action.context ? await ticket.loadContext(bodyEl(), page.ref) : null;
-  if (session !== s) return;
-  const answer = await run(id, { first: true });
-  if (session !== s) return;
-  await finish(id, answer, { first: true });
-  await next(id, answer);
-  if (answer && context && session === s) ticket.renderSimilar(bodyEl(), context);
-}
-
-async function next(id, answer) {
-  const { then } = session.panel.actions[id];
-  if (answer && then) await act(then);
-}
-
-async function showSaved(panel, page, id, saved) {
-  const s = (session = newSession(panel, page, id, fromSaved(panel, page, id, saved)));
-  const reviewed = isReview(panel, id);
-  const note = toast(`${reviewed ? "Reviewed" : "Answered"} ${ago(saved.at)}. `);
-  note.append(linkButton("Run again", () => start(panel, id, true)));
-  drawTranscript();
-  offerNext();
-  renderFooter();
-  if (!reviewed || !page.pr || !saved.head) return;
-  const now = await headOf(page.pr);
-  if (now && now !== saved.head && session === s) note.firstChild.textContent = `Reviewed ${ago(saved.at)}, and the PR has new commits since. `;
-}
-
-function ask(question, images) {
-  if (!session || !question.trim()) return;
-  const { carry, panel } = session;
-  session.carry = null;
-  return act(typeof carry === "string" ? carry : pickAsk(panel, question), { question, images, interrupted: carry === true });
-}
-
-async function act(id, opts = {}) {
-  const s = session;
-  const action = s?.panel.actions[id];
-  if (!action || (!opts.question && footerIds(s.panel).includes(id) && !shown(s, action))) return;
-  if (action.confirm) {
-    const yes = action.pushed ? "Push" : fill(action.label, s.page.names);
-    if (!(await confirmIn(byId("alter-foot-note"), mini(fill(action.confirm, s.page.names)), yes)) || session !== s) return;
+async function pairing(type, more) {
+  const now = await ALTER.send({ type, ...more });
+  if (!LINK[now?.state]) return;
+  if (now.state === "connected") return again_();
+  if (now.state === "closed") S.link = "closed";
+  else {
+    S.link = "pair";
+    showLink(now);
   }
-  if (action.note) toast(fill(action.note, s.page.names));
-  if (action.opens && action.opens !== "preview") {
-    const r = await send(request(s, id, opts));
-    if ((!r || !r.ok) && session === s) toast(humanizeErr(r && r.error), true);
-    return;
-  }
-  const user = appendBlock("user", opts.question || buttonText(s.panel, s.page, id));
-  (opts.images || []).forEach((src) => {
-    const img = document.createElement("img");
-    img.className = "alter-user-img";
-    img.src = src;
-    user.appendChild(img);
-  });
-  if (id === s.panel.actions[s.start].then) document.querySelector(".alter-offer")?.remove();
-  if (action.prepares) {
-    s.prepared = false;
-    if (s.panel.keep) forgetFix(s.page);
-    refreshFooter();
-  }
-  const answer = await run(id, opts);
-  if (session === s) await finish(id, answer, opts);
+  render();
 }
+let again_ = () => {};
 
-const forgetFix = (page) =>
-  patchStore("sup_answers", (all) => {
-    Object.keys(all).filter((key) => key.startsWith(answerKey(page, ""))).forEach((key) => (all[key].fixPrepared = false));
-  });
-
-async function finish(id, answer, { first, question, doneAt }) {
-  const s = session;
-  const action = s.panel.actions[id];
-  if (action.opens === "preview") {
-    if (answer) showPreview(answer);
-    return;
-  }
-  if (action.prepares) s.prepared = action.prepares === "commit" ? COMMIT.test(answer) : !!answer;
-  if (action.pushed === "answer") s.prepared = !answer;
-  const link = action.pushed === "pr-link" && answer.match(PR_LINK);
-  if (link) Object.assign(s, { prLink: link[0], prepared: false });
-  if (first || action.replaces) {
-    if (answer) Object.assign(s, { answer, draft: null, sent: null, doneAt: doneAt || new Date().toISOString() });
-  } else if (!aside(s.panel, id, question)) s.turns.push({ q: question || askedAs(s.panel, s.page, id), a: answer });
-  if (answer) await save(s);
-  if (session !== s) return;
-  refreshFooter();
-  if (!answer && id === s.panel.actions[s.start].then) offerNext();
-}
-
-function offerNext() {
-  const { panel, page, start, answer, turns } = session;
-  const id = panel.actions[start].then;
-  const action = panel.actions[id];
-  document.querySelector(".alter-offer")?.remove();
-  if (!action?.offer || !answer || turns.some((x) => x.a && x.q === askedAs(panel, page, id))) return;
-  const row = appendBlock("offer");
-  const text = document.createElement("span");
-  text.textContent = fill(action.offer, page.names);
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "alter-write-run";
-  button.textContent = fill(action.label, page.names);
-  onAction(button, "click", () => {
-    row.remove();
-    queue.exclusive(() => act(id));
-  });
-  row.append(text, button);
-}
-
-function showPreview(draft) {
-  const s = session;
-  s.draft = draft;
-  review.preview(byId("alter-panel-foot"), s, { back: renderFooter, rerun: () => start(s.panel, s.start, true), keep: () => save(s) });
-}
-
-async function openPreview(id) {
-  const s = session;
-  const draft = s.draft ?? review.extractDraft(s.answer);
-  if (draft || s.draft != null) return showPreview(draft);
-  if (!review.reviewJson(s.answer)) return queue.exclusive(() => act(id));
-  appendBlock("user", buttonText(s.panel, s.page, id));
-  appendBlock("assistant", "The review has nothing to ask.");
-  showPreview("");
-}
-
-const request = (s, id, { question, images, interrupted } = {}) => ({
-  type: "panel-run",
-  key: s.panel.key,
-  action: id,
-  ref: s.page.ref,
-  connectionId: s.connectionId,
-  model: s.model,
-  start: s.start,
-  answer: s.answer,
-  turns: s.turns.slice(-50),
-  question,
-  interrupted: !!interrupted,
-  images: images || [],
-  resume: s.sessionId,
-  author: s.page.pr ? prAuthor() : "",
-  prLink: s.prLink,
-});
-
-async function run(id, opts) {
-  const s = session;
-  const runId = crypto.randomUUID();
-  s.current = id;
-  const answer = await pollRun(appendBlock("assistant"), runId, id, opts, async () => {
-    if (opts.first && s.page.pr) s.head = await headOf(s.page.pr);
-    if (active?.runId !== runId) return;
-    const { panel, page, connectionId, model, head, prepared, prLink } = s;
-    patchStore(runStore(panel), (all) => {
-      all[page.key] = { panel: panel.key, action: id, start: s.start, first: !!opts.first, question: opts.question, runId, connectionId, model, head, transcript: transcriptOf(s), fixPrepared: prepared, prUrl: prLink };
-    });
-    return send({ ...request(s, id, opts), runId });
-  });
-  s.current = null;
-  return answer;
-}
-
-function displayText(full) {
-  return full.includes("</think>") ? full.slice(full.lastIndexOf("</think>") + 8).trim() : full;
-}
-
-function updateRow(kind) {
-  const row = document.createElement("div");
-  row.className = "alter-switch";
-  row.append(
-    linkButton(`Update ${kind === "codex" ? "Codex" : "Claude Code"}`, async () => {
-      row.textContent = "Opening Terminal…";
-      const r = await send({ type: "cli-update", kind });
-      row.textContent = r && r.ok ? "Updating in Terminal. Run this again when it finishes." : (r && r.error) || "Couldn't start the update. Is Alter running?";
-    })
-  );
-  return row;
-}
-
-function modelSwitch(again) {
-  const row = document.createElement("div");
-  row.className = "alter-switch";
-  row.innerHTML = `<span>Use another Claude model:</span><button type="button" aria-label="Claude model" class="alter-choice-trigger"></button>`;
-  const trigger = row.querySelector(".alter-choice-trigger");
-  const options = CLAUDE_CHOICES.map(([value, label]) => ({ value, label }));
-  let model = options[0].value;
-  trigger.textContent = options[0].label;
-  attachAlterChoice(trigger, () => ({ options, value: model }), (value) => {
-    model = value;
-    trigger.textContent = options.find((item) => item.value === model).label;
-  });
-  row.append(
-    linkButton("Retry", async () => {
-      await chrome.storage.local.set({ claudeModel: model });
-      if (session) session.model = model;
-      row.remove();
-      again();
-    })
-  );
-  return row;
-}
-
-function retryRow(again) {
-  const row = document.createElement("div");
-  row.className = "alter-switch";
-  row.append(
-    linkButton("Retry", () => {
-      row.remove();
-      again();
-    })
-  );
-  return row;
-}
-
-function pollRun(el, runId, id, opts, begin) {
-  const { panel, page, start: startId } = session;
-  const again = opts.first ? () => start(panel, startId, true) : () => queue.exclusive(() => act(id, opts));
-  return new Promise((resolve) => {
-    const t0 = Date.now();
-    el.innerHTML =
-      '<div class="alter-steps"></div><div class="alter-working"><span class="alter-spin"></span><span class="alter-elapsed">Thinking… 0s</span></div>';
-    stickBottom(bodyEl());
-    const stepsEl = el.querySelector(".alter-steps");
-    const workEl = el.querySelector(".alter-working");
-    const elapsedEl = el.querySelector(".alter-elapsed");
-    let done = false;
-    let poll = null;
-    let shownSteps = 0;
-    let tool = false;
-
-    const tick = setInterval(() => {
-      elapsedEl.textContent = `${tool ? "Running" : "Thinking"}… ${Math.round((Date.now() - t0) / 1000)}s`;
-    }, 1000);
-    const end = (forget) => {
-      done = true;
-      clearInterval(tick);
-      clearInterval(poll);
-      active = null;
-      showStop(false);
-      if (forget) forgetRun(panel, page, runId);
-      else reconnected.delete(runId);
-    };
-
-    const renderSteps = (steps) => {
-      if (steps.length <= shownSteps) return;
-      pinToBottom(bodyEl(), () => {
-        for (const step of steps.slice(shownSteps)) {
-          const d = document.createElement("div");
-          tool = step.startsWith("▸ ");
-          d.className = "alter-step " + (tool ? "alter-step-tool" : step.startsWith("↳ ") ? "alter-step-out" : "alter-step-say");
-          d.textContent = step;
-          stepsEl.appendChild(d);
+async function live() {
+  for (;;) {
+    await untilSeen();
+    const r = await talk.hello();
+    if (r.ok) {
+      const first = await loadHome();
+      if (first.state === "connected") {
+        S.link = "connected";
+        if (S.known) await openChat();
+        render();
+        if (S.starting) await pause(1000);
+        await follow();
+        if (seen()) {
+          await pause(500);
+          continue;
         }
-        shownSteps = steps.length;
-      });
-    };
-
-    active = {
-      runId,
-      stop: () => {
-        if (done) return;
-        end(true);
-        send({ type: "cancel", runId });
-        workEl.textContent = "Stopped.";
-        resolve("");
-      },
-      detach: () => {
-        if (done) return;
-        end(false);
-        resolve("");
-      },
-    };
-    showStop(true);
-
-    const fail = (msg) => {
-      if (done) return;
-      end(true);
-      workEl.remove();
-      const b = document.createElement("div");
-      b.className = "alter-banner";
-      b.textContent = humanizeErr(msg);
-      el.appendChild(b);
-      if (NEEDS_UPDATE.test(msg || "")) el.appendChild(updateRow(/codex/i.test(msg) ? "codex" : "claude"));
-      else if (id) el.appendChild(MODEL_BLOCKED.test(msg || "") && panel.actions[id].model !== "fast" ? modelSwitch(again) : retryRow(again));
-      resolve("");
-    };
-
-    let misses = 0;
-    const doPoll = async () => {
-      if (done) return;
-      const r = await send({ type: "agent-poll", runId });
-      if (done) return;
-      if (r && r.reloaded) return fail(r.error);
-      if (!r || !r.ok || !r.data) {
-        if (++misses >= 15) fail("Lost contact with Alter. Check the app is running, then run this again.");
-        return;
       }
-      misses = 0;
-      const p = r.data;
-      if (p.sessionId && session) session.sessionId = p.sessionId;
-      renderSteps(p.steps || []);
-      if (!p.done) return;
-      if (p.error) return fail(p.error === "run not found" ? "Alter restarted and lost this run." : p.error);
-      const text = displayText(p.text || "");
-      if (!text.trim()) return fail("The model returned an empty reply. Try again.");
-      end(true);
-      workEl.remove();
-      foldSteps(stepsEl);
-      const body = bodyEl();
-      const wasAtBottom = nearBottom(body);
-      const ans = document.createElement("div");
-      ans.className = "alter-answer";
-      showAnswer(ans, text, { panel, id });
-      el.appendChild(ans);
-      if (wasAtBottom && body) {
-        if (ans.getBoundingClientRect().height > body.clientHeight) ans.scrollIntoView({ block: "start", behavior: "smooth" });
-        else stickBottom(body);
-      }
-      resolve(text);
+    } else if (r.state === "closed") {
+      S.link = "closed";
+      render();
+    } else if (S.link !== "pair" || PAIRING.includes(linkState)) await pairing("pair-state");
+    else if (r.state === "old") {
+      S.link = "pair";
+      showLink({ state: "old" });
+      render();
+    }
+    await Promise.race([pause(PAIRING.includes(linkState) && S.link === "pair" ? 1000 : 2000), new Promise((done) => (again_ = done))]);
+  }
+}
+
+const usable = () => (S.home?.connections || []).some((c) => !c.off);
+const blocked = () => !!S.view?.blocked || S.gone;
+
+async function lookAtPage() {
+  const [tab] = await chrome.tabs.query({ active: true, windowId: S.windowId }).catch(() => []);
+  const page = pageOf(tab);
+  if (page && S.off && S.off !== page.full) {
+    S.off = null;
+    void save();
+  }
+  if (S.unreadable !== page?.url) S.unreadable = null;
+  if (S.page?.url !== page?.url && S.flash?.text === MOVED) S.flash = null;
+  S.page = page;
+  renderPage();
+}
+
+function noticeNow() {
+  if (S.link === "closed") return { text: CLOSED };
+  if (S.link !== "connected") return null;
+  if (S.starting) return { text: SAID.starting };
+  if (S.gone) return { text: SAID.deleted, label: "New chat", act: newChat };
+  if (S.view?.blocked === "no_connection") return { text: SAID.no_connection, label: "New chat", act: newChat };
+  if (S.view?.blocked === "has_folder") return { text: SAID.has_folder, label: "Open in Alter", act: () => openAlter(S.chat) };
+  if (S.flash) return S.flash;
+  if (S.updated) return { text: "Alter was updated.", label: "Reload", act: () => save(true).then(() => chrome.runtime.reload()) };
+  if (S.other) return { text: "A chat is using your browser.", label: "Stop", act: () => void chrome.runtime.sendMessage({ type: "tabs-stop" }).catch(() => {}) };
+  if (S.notices.length) return { text: S.notices[0], x: dropNotice };
+  return null;
+}
+
+async function dropNotice() {
+  S.notices = S.notices.slice(1);
+  await chrome.storage.local.set({ notices: S.notices });
+  render();
+}
+
+function renderNotice() {
+  const now = noticeNow();
+  const bar = $("notice");
+  const key = now ? `${now.text} ${now.label || ""}` : "";
+  if (bar.dataset.key === key) return;
+  bar.dataset.key = key;
+  bar.hidden = !now;
+  bar.replaceChildren();
+  if (!now) return;
+  bar.append(make("span", { textContent: now.text }));
+  if (now.label) bar.append(button(now.label, now.act, "ghost"));
+  if (now.x) bar.append(iconButton("x", "Dismiss", now.x));
+}
+
+const drawn = new Map();
+function drawMessage(m) {
+  if (m.role === "assistant") return make("div", { className: "answer", innerHTML: mini(m.text) });
+  const { page } = m;
+  const notes = [
+    page && [page.title, page.site?.replace(/^www\./, "")].filter(Boolean).join(" · "),
+    page?.selection && "Selected text included",
+    page?.cut && "Only the first part of this page was sent.",
+    m.note,
+  ].filter(Boolean);
+  return make("div", { className: "user" }, make("div", { className: "bubble", textContent: m.text }), ...notes.map((note) => make("small", { textContent: note })));
+}
+
+function renderLog() {
+  const { view } = S;
+  const list = view ? [...view.messages.values()].sort((a, b) => a.i - b.i) : [];
+  const last = list.at(-1);
+  const top = $("log");
+  for (const [i, one] of drawn) {
+    if (view?.messages.get(i) === one.m) continue;
+    if (!view?.messages.has(i)) {
+      one.el.remove();
+      drawn.delete(i);
+    }
+  }
+  list.forEach((m, at) => {
+    const one = drawn.get(m.i);
+    if (one?.m !== m) {
+      const el = drawMessage(m);
+      if (one) one.el.replaceWith(el);
+      drawn.set(m.i, { m, el });
+    }
+    const { el } = drawn.get(m.i);
+    if (top.children[at] !== el) top.insertBefore(el, top.children[at] || null);
+  });
+
+  const tail = [];
+  const steps = view?.steps || [];
+  if (steps.length) {
+    const old = document.querySelector(".steps");
+    const fold = make("details", { className: "steps", open: !!old?.open }, make("summary", { textContent: `${steps.length} step${steps.length === 1 ? "" : "s"}` }), make("ol", {}, ...steps.map((step) => make("li", { textContent: step }))));
+    tail.push(fold);
+  }
+  const sending = sendingHere()?.arrived ? null : sendingHere();
+  for (const text of view?.queued || []) if (!sending || text !== sending.text) tail.push(drawMessage({ role: "user", text, note: "Waiting" }));
+  if (sending) tail.push(drawMessage({ role: "user", text: sending.label, page: sending.page }));
+  if (running() || sending) tail.push(make("div", { className: "step" }, make("span", { textContent: view?.running && view.step ? view.step : "Working" })));
+  else if (view?.error) tail.push(make("div", { className: "failed" }, make("span", { textContent: view.error }), last && button("Try again", again, "ghost")));
+  else if (view?.notice || S.stopped) tail.push(make("div", { className: "quiet-line", textContent: view?.notice || "Stopped." }));
+  const key = JSON.stringify(tail.map((el) => el.outerHTML));
+  const under = $("tail");
+  if (under.dataset.key !== key) {
+    under.dataset.key = key;
+    under.replaceChildren(...tail);
+  }
+
+  const rest = $("rest");
+  if (!!view?.earlier !== !!rest) {
+    if (rest) rest.remove();
+    else {
+      const link = button("Open in Alter for the rest.", () => openAlter(S.chat), "text");
+      top.before(Object.assign(make("div", { id: "rest", className: "quiet-line" }, link)));
+    }
+  }
+  const bare = !list.length && !tail.length;
+  const empty = $("empty");
+  empty.hidden = !bare || S.gone || (S.known && !view);
+  if (!empty.hidden) renderEmpty(empty);
+}
+
+function renderEmpty(empty) {
+  const all = S.home?.connections;
+  const none = S.link === "connected" && all && !usable();
+  const words = S.link === "looking" ? (S.slow ? "Looking for Alter…" : "") : none ? (all.length ? all[0].off : "Add a connection in Alter to start chatting.") : "Ask about this page or anything else.";
+  if (empty.dataset.key === words) return;
+  empty.dataset.key = words;
+  empty.replaceChildren(make("div", { textContent: words }));
+  if (none) empty.append(button("Open Alter", () => openAlter()));
+}
+
+function cardNow() {
+  if (S.empty) {
+    const { empty } = S;
+    return { key: "empty", title: "No text found on this page. Send without it?", buttons: [["Send without page", () => (empty.fromBox ? submit(true) : send({ text: empty.text }))], ["Cancel", () => (S.empty = null)]] };
+  }
+  const site = S.siteAsks[0];
+  if (site) {
+    const host = site.origin.replace(/^https?:\/\//, "");
+    const reply = (allow) => async () => {
+      const r = await ALTER.send({ type: "panel-site", chat: site.chat, askId: site.askId, allow });
+      S.siteAsks = S.siteAsks.filter((one) => one !== site);
+      if (!r?.ok) flash(SAID.gone);
     };
-
-    const watch = () => {
-      poll = setInterval(doPoll, 1200);
-      doPoll();
-    };
-    if (!begin) return watch();
-    begin().then((r) => {
-      if (done) return;
-      if (!r || !r.ok) return fail(r && r.error);
-      watch();
-    });
-  });
-}
-
-const forgetRun = (panel, page, runId) =>
-  patchStore(runStore(panel), (all) => {
-    if (all[page.key]?.runId === runId) delete all[page.key];
-  });
-
-function actionOf(panel, rec) {
-  if (rec.action) return panel.actions[rec.action] ? rec.action : undefined;
-  const label = (rec.label || "").toLowerCase();
-  return Object.keys(panel.actions).find((id) => [panel.actions[id].asked, panel.actions[id].label].some((x) => x?.toLowerCase() === label));
-}
-
-async function reconnect(panel, wanted) {
-  const page = pageOf(panel);
-  if (!page || (!wanted && byId("alter-panel"))) return false;
-  const checked = reconnected.has(page.key);
-  reconnected.add(page.key);
-  const rec = (await readStore(runStore(panel)))[page.key];
-  if (!rec || (rec.panel && rec.panel !== panel.key)) return false;
-  const id = actionOf(panel, rec);
-  const first = rec.first ?? (panel.start.includes(id) && !rec.question);
-  if (wanted ? id !== wanted || !first : reconnected.has(rec.runId) || (checked && !rec.auto)) return false;
-  reconnected.add(rec.runId);
-  const r = await send({ type: "agent-poll", runId: rec.runId });
-  if (!r || !r.ok || !r.data || (r.data.done && r.data.error === "run not found")) {
-    forgetRun(panel, page, rec.runId);
-    return false;
+    return { key: `site ${site.askId}`, title: site.title ? `Let Alter use your tab "${site.title}" on ${host}?` : `Let Alter use ${host} in your browser?`, note: "Until this answer ends.", buttons: [["Allow this time", reply(true)], ["Don't allow", reply(false)]] };
   }
-  if (running || (!wanted && byId("alter-panel"))) return running;
-  if (pageOf(panel)?.ref !== page.ref) return false;
-  await busy(() => rejoin(panel, page, rec, id, first, r.data.done));
-  return true;
+  const ask = asks()[0];
+  if (!ask) return null;
+  const key = JSON.stringify([ask.id, ask.kind, ask.title, ask.detail, ask.here, ask.always, ask.questions]);
+  if (ask.kind === "question" && ask.here !== false && ask.questions?.length) return { key, ask, question: true };
+  const reply = (allow, forChat) => () => answerAsk(ask, { allow, ...(forChat && { forChat }) });
+  if (ask.here === false) return { key, title: ask.title, note: ask.detail || "Alter cannot show all of this here.", buttons: [["Open in Alter", () => openAlter(S.chat)], ["Don't allow", reply(false)]] };
+  return { key, title: ask.title, detail: ask.detail, buttons: [[ask.always ? "Allow" : "Allow once", reply(true)], ...(ask.always ? [["Allow in this chat", reply(true, true)]] : []), ["Don't allow", reply(false)]] };
 }
 
-async function rejoin(panel, page, rec, id, first, wasDone) {
-  const startId = [first && id, rec.start, rec.verb].find((x) => panel.actions[x]) || panel.start[0];
-  const reviewed = isReview(panel, startId);
-  const auto = first && reviewed ? (await readStore("auto_reviews"))[page.key] : null;
-  const doneAt = auto?.runId === rec.runId ? auto.doneAt : null;
-  const kept = fromSaved(panel, page, startId, rec);
-  const saved = !first && reviewed ? await savedAnswer(panel, page, startId) : null;
-  openPanel(panel, page, startId);
-  const s = (session = newSession(panel, page, startId, kept));
-  if (saved && (!rec.transcript || saved.review === kept.answer)) {
-    const { answer, draft, sent, head, doneAt } = fromSaved(panel, page, startId, saved);
-    Object.assign(s, { answer, draft, sent, doneAt, head: s.head || head });
+async function answerAsk(ask, more) {
+  const { chat } = S;
+  const body = { do: "answer", id: uuid(), chat, ask: ask.id, ...more };
+  let r = await talk.act(body);
+  if (r.state === "closed") r = await talk.act(body);
+  if (r.ok || r.code === "gone") {
+    S.done.add(ask.id);
+    if (!r.ok) flash(r.error);
+    return;
   }
-  drawTranscript();
-  const action = panel.actions[id];
-  if (!first) appendBlock("user", rec.question || (action ? askedAs(panel, page, id) : rec.label || "Run"));
-  toast(
-    !wasDone
-      ? `Reconnected to a ${first && reviewed ? "review" : "run"} in progress…`
-      : first && reviewed
-      ? `Review finished${doneAt ? " " + ago(doneAt) : ""}.`
-      : "This run finished while you were away."
-  );
-  renderFooter();
-  const opts = { first, question: rec.question, doneAt };
-  await queue.exclusive(async () => {
-    if (session !== s) return;
-    s.current = id;
-    const answer = await pollRun(appendBlock("assistant"), rec.runId, id, opts);
-    s.current = null;
-    if (session !== s || !action) return;
-    await finish(id, answer, opts);
-    if (first && !wasDone) await next(id, answer);
-    else offerNext();
-  });
+  if (r.code === "not_here") return flash(r.error, "Open in Alter", () => openAlter(chat));
+  throw new Error(r.error);
 }
 
-function showStop(on) {
-  const b = byId("alter-stop");
-  if (b) b.style.display = on ? "" : "none";
-  const x = byId("alter-close");
-  if (x) x.title = on ? "Stop and close" : "Close";
+let cardKey = "";
+let cardAt = 0;
+function renderCard() {
+  const now = blocked() && !S.siteAsks.length ? null : cardNow();
+  const key = now?.key || "";
+  if (key === cardKey) return;
+  cardKey = key;
+  cardAt = performance.now();
+  const card = $("card");
+  const held = card.contains(document.activeElement);
+  card.hidden = !now;
+  card.replaceChildren();
+  if (held) box.focus();
+  if (!now) return;
+  if (now.question) return drawQuestion(now.ask, 0, {});
+  $("live").textContent = now.title;
+  card.append(make("h2", { id: "card-title", textContent: now.title }));
+  if (now.detail || now.note) card.append(make("div", { className: "more" }, now.note && make("p", { textContent: now.note }), now.detail && make("div", { className: "detail", textContent: now.detail })));
+  card.append(cardButtons(now.buttons));
 }
 
-function refreshFooter() {
-  if (!byId("alter-cards")) renderFooter();
-}
-
-function footerButton(id) {
-  const s = session;
-  const action = s.panel.actions[id];
-  const b = document.createElement("button");
-  b.type = "button";
-  b.dataset.act = id;
-  b.textContent = fill(action.label, s.page.names);
-  b.disabled = pending.has(id);
-  if (action.opens === "preview") b.className = "alter-primary";
-  onAction(b, "click", async () => {
-    const menu = byId("alter-menu");
-    if (menu) menu.hidden = true;
-    if (action.opens && action.opens !== "preview") return act(id);
-    pending.add(id);
-    b.disabled = true;
-    try {
-      await (action.opens ? openPreview(id) : queue.exclusive(() => act(id)));
-    } finally {
-      pending.delete(id);
-      document.querySelectorAll("#alter-foot-btns button").forEach((x) => x.dataset.act === id && (x.disabled = false));
-    }
-  });
-  return b;
-}
-
-function footerMenu({ menu, items }) {
-  const wrap = document.createElement("div");
-  wrap.className = "alter-menu-wrap";
-  const toggle = document.createElement("button");
-  toggle.type = "button";
-  toggle.textContent = `${menu} ▾`;
-  const list = document.createElement("div");
-  list.id = "alter-menu";
-  list.hidden = true;
-  items.forEach((id) => {
-    const b = footerButton(id);
-    const { hint } = session.panel.actions[id];
-    if (hint) {
-      const small = document.createElement("span");
-      small.textContent = fill(hint, session.page.names);
-      b.appendChild(small);
-    }
-    list.appendChild(b);
-  });
-  onAction(toggle, "click", (e) => {
-    e.stopPropagation();
-    list.hidden = !list.hidden;
-  });
-  wrap.append(toggle, list);
-  return wrap;
-}
-
-function renderFooter() {
-  const { panel } = session;
-  const foot = byId("alter-panel-foot");
-  const prev = byId("alter-ask");
-  const typed = prev ? prev.value : "";
-  const hadFocus = !!prev && document.activeElement === prev;
-  foot.innerHTML = `
-    <div id="alter-foot-btns"></div>
-    <div id="alter-queue"></div>
-    <div id="alter-foot-ask"><div id="alter-ask-wrap"><div id="alter-ask-images"></div><textarea id="alter-ask" rows="1" placeholder="Ask a follow-up…" title="Enter to send · Shift+Enter for a new line${panel.images ? " · paste a screenshot to attach it" : ""}"></textarea></div><button id="alter-ask-send">Send</button></div>
-    <div id="alter-foot-note"></div>`;
-  const visible = (id) => shown(session, panel.actions[id]);
-  for (const entry of panel.footer || []) {
-    if (!entry.menu) {
-      if (visible(entry)) byId("alter-foot-btns").appendChild(footerButton(entry));
-      continue;
-    }
-    const items = entry.items.filter(visible);
-    if (items.length) byId("alter-foot-btns").appendChild(footerMenu({ ...entry, items }));
-  }
-  if (!panel.ask?.length) return byId("alter-foot-ask").remove();
-  queue.render();
-  renderAsk(typed);
-  if (hadFocus) byId("alter-ask").focus();
-}
-
-function renderAsk(typed) {
-  const input = byId("alter-ask");
-  const imagesEl = byId("alter-ask-images");
-  const grow = () => {
-    input.style.height = "auto";
-    input.style.height = Math.min(input.scrollHeight, 160) + "px";
-  };
-  const renderImages = () => {
-    imagesEl.textContent = "";
-    askImages.forEach((src, i) => {
-      const chip = document.createElement("span");
-      chip.className = "alter-ask-img";
-      const img = document.createElement("img");
-      img.src = src;
-      const x = document.createElement("button");
-      x.type = "button";
-      x.textContent = "×";
-      onAction(x, "click", () => {
-        askImages.splice(i, 1);
-        renderImages();
-      });
-      chip.append(img, x);
-      imagesEl.appendChild(chip);
-    });
-    imagesEl.hidden = !askImages.length;
-  };
-  const go = () => {
-    const q = input.value.trim();
-    if (!q && !askImages.length) return;
-    const sent = askImages;
-    askImages = [];
-    input.value = "";
-    renderImages();
-    grow();
-    queue.ask(q || "See the attached screenshot.", sent);
-  };
-  input.value = typed;
-  renderImages();
-  grow();
-  onAction(byId("alter-ask-send"), "click", go);
-  input.addEventListener("input", grow);
-  onAction(input, "keydown", (e) => {
-    if (e.key !== "Enter" || e.isComposing || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    if (!e.metaKey && !e.ctrlKey) return go();
-    input.setRangeText("\n", input.selectionStart, input.selectionEnd, "end");
-    grow();
-  });
-  if (!session.panel.images) return;
-  onAction(input, "paste", (e) => {
-    const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
-    if (!files.length) return;
-    e.preventDefault();
-    files.forEach((f) => {
-      const r = new FileReader();
-      r.onload = () => {
-        if (askImages.length >= MAX_IMAGES) return;
-        askImages.push(String(r.result));
-        renderImages();
-      };
-      r.readAsDataURL(f);
-    });
-  });
-}
-
-onAction(document, "click", (e) => {
-  const menu = byId("alter-menu");
-  if (menu && !menu.hidden && !e.target.closest(".alter-menu-wrap")) menu.hidden = true;
-});
-
-function noticeText() {
-  const kind = location.pathname.match(/\/(pull|issues|tickets)\/\d+/)?.[1];
-  if (!kind) return "";
-  const text = failed || missing.find((x) => x.name === (kind === "pull" ? "Frappe" : "Frappe Support"))?.text || "";
-  return closed.has(text) ? "" : text;
-}
-
-function ensureButtons() {
-  if (!chrome.runtime?.id) return;
-  const before = byId("alter-actions");
-  if (!before || before.children.length) {
-    before?.remove();
-    const hold = document.createElement("div");
-    hold.id = "alter-actions";
-    document.body.appendChild(hold);
-  }
-  const old = byId("alter-buttons");
-  const here = pages();
-  const notice = noticeText();
-  const state = JSON.stringify([notice, here.map(({ panel, page }) => [page.key, panel.start.map((id) => panel.actions[id].label)])]);
-  if (old?.dataset.state !== state) {
-    old?.remove();
-    const wrap = document.createElement("div");
-    wrap.id = "alter-buttons";
-    wrap.dataset.state = state;
-    if (notice) wrap.append(noticeRow(notice));
-    for (const { panel, page } of here)
-      for (const id of panel.start) {
-        const b = document.createElement("button");
-        b.className = "alter-action-btn";
-        b.textContent = fill(panel.actions[id].label, page.names);
-        onAction(b, "click", () => start(panel, id));
-        wrap.appendChild(b);
+function cardButtons(list) {
+  const row = make("div", { className: "buttons" });
+  for (const [at, [label, act]] of list.entries()) {
+    row.append(button(label, async () => {
+      if (performance.now() - cardAt < 500 || row.dataset.busy) return;
+      row.dataset.busy = "yes";
+      const failed = await Promise.resolve(act()).then(() => "", (e) => e.message);
+      delete row.dataset.busy;
+      if (failed) {
+        row.parentElement?.querySelector(".err")?.remove();
+        row.before(make("p", { className: "err", role: "alert", textContent: failed }));
       }
-    document.body.appendChild(wrap);
+      tell();
+      render();
+    }, at ? "ghost" : ""));
   }
-  document.querySelectorAll(".alter-action-btn").forEach((b) => (b.disabled = running));
-}
-
-function noticeRow(text) {
-  const row = document.createElement("div");
-  row.className = "alter-notice";
-  row.textContent = text;
-  const x = linkButton("×", () => {
-    closed.add(text);
-    ensureButtons();
-  });
-  x.title = "Close";
-  row.append(x);
   return row;
 }
 
-async function loadPanels() {
-  const r = await send({ type: "panels" });
-  if (r && r.ok) {
-    panels = r.data;
-    missing = r.missing || [];
-    failed = "";
-    if (panels.some((p) => p.keep)) patchStore("sup_answers", trimAnswers);
-  } else if (r && !panels.length) failed = r.error || "";
-  watchPage();
+function drawQuestion(ask, at, answers) {
+  const card = $("card");
+  const one = ask.questions[at];
+  const many = !!one.multiSelect;
+  const other = make("input", { type: "text", placeholder: "Other answer" });
+  other.setAttribute("aria-label", "Other answer");
+  const picked = () => [...card.querySelectorAll("fieldset input:checked")].map((el) => el.value);
+  const value = () => (many ? [...picked(), other.value.trim()] : [other.value.trim() || picked()[0]]).filter(Boolean).join(", ");
+  const choices = one.options.map((option) => {
+    const input = make("input", { type: many ? "checkbox" : "radio", name: "answer", value: option.label });
+    input.addEventListener("change", () => {
+      if (!many) other.value = "";
+      check();
+    });
+    return make("label", {}, input, make("span", {}, option.label, option.description && make("small", { textContent: option.description })));
+  });
+  const next = async () => {
+    const said = { ...answers, [one.question]: value() };
+    if (at + 1 === ask.questions.length) return answerAsk(ask, { allow: true, answers: said });
+    cardAt = performance.now();
+    drawQuestion(ask, at + 1, said);
+  };
+  const buttons = cardButtons([["Send", next], ["Skip", () => answerAsk(ask, { allow: false })]]);
+  const [go] = buttons.children;
+  const check = () => (go.disabled = !value());
+  other.addEventListener("input", () => {
+    if (!many && other.value.trim()) for (const el of card.querySelectorAll("fieldset input:checked")) el.checked = false;
+    check();
+  });
+  other.addEventListener("keydown", (event) => {
+    if (sends(event) && event.isTrusted && !go.disabled) go.click();
+  });
+  check();
+  const count = ask.questions.length > 1 ? ` (${at + 1} of ${ask.questions.length})` : "";
+  const title = make("h2", { id: "card-title", textContent: one.question + count });
+  const list = make("fieldset", {}, ...choices);
+  list.setAttribute("aria-labelledby", "card-title");
+  card.replaceChildren(title, make("div", { className: "more" }, list, other), buttons);
+  $("live").textContent = one.question;
 }
 
-let seen = [];
-function watchPage() {
-  if (opened && pageOf(opened.panel)?.ref !== opened.ref) closePanel("detach");
-  if (!chrome.runtime?.id) {
-    if (!opened) timers.forEach(clearInterval);
+function renderPage() {
+  const line = $("page");
+  const { page } = S;
+  const off = page?.readable && page.full === S.off;
+  const state = !page ? "none" : !page.readable || page.url === S.unreadable ? "unreadable" : off ? "off" : "on";
+  const key = JSON.stringify([state, page?.full, page?.title, page?.icon]);
+  if (line.dataset.key === key) return;
+  line.dataset.key = key;
+  line.replaceChildren();
+  if (state === "none") return;
+  if (state === "unreadable") return line.append("Alter cannot read this page. You can still chat.");
+  if (state === "off") {
+    line.append(make("span", { textContent: "Page not included" }), button("Include", () => {
+      S.off = null;
+      void save();
+      renderPage();
+      box.focus();
+    }, "text"));
     return;
   }
-  const here = pages();
-  const now = here.map(({ page }) => page.key);
-  seen.filter((key) => !now.includes(key)).forEach((key) => reconnected.delete(key));
-  seen = now;
-  ensureButtons();
-  here.forEach(({ panel }) => reconnect(panel));
+  const blank = () => {
+    const el = document.createElement("template");
+    el.innerHTML = ICONS.site;
+    return el.content.firstChild;
+  };
+  const icon = /^(https?|data):/.test(page.icon) ? make("img", { alt: "", src: page.icon, referrerPolicy: "no-referrer" }) : blank();
+  icon.addEventListener("error", () => icon.replaceWith(blank()));
+  const name = make("span", { className: "name", title: `${page.title} ${page.url}` }, make("strong", { textContent: page.title }), make("span", { textContent: page.site }));
+  line.append(icon, name, make("span", { className: "gap" }), iconButton("x", "Do not send this page", () => {
+    S.off = page.full;
+    if (S.chat) void ALTER.send({ type: "panel-share", chat: S.chat, read: false });
+    void save();
+    renderPage();
+    box.focus();
+  }));
 }
 
-const timers = [setInterval(loadPanels, 60000), setInterval(watchPage, 1500)];
-loadPanels();
+function renderBox() {
+  const now = choice();
+  const c = S.home?.connections.find((one) => one.id === now?.connection);
+  const model = c?.models.find((one) => one.id === now.model);
+  const name = model?.label || now?.model || c?.label || "";
+  const pick = $("model");
+  if (pick.textContent !== name) pick.textContent = name;
+  pick.disabled = !name;
+  pick.title = name ? `Model: ${name}` : "";
+  const off = blocked();
+  box.disabled = off;
+  $("box").classList.toggle("off", off);
+  box.placeholder = S.view?.count || sendingHere() ? "Reply" : "Ask Alter";
+  const busy = !!running() && !off;
+  const text = !!box.value.trim();
+  $("stop").hidden = !busy;
+  $("send").hidden = busy && !text;
+  $("send").disabled = off || !text || !!S.sending || (S.link === "connected" && !!S.home && !choice());
+}
+
+let drawing = false;
+function render() {
+  if (drawing) return;
+  drawing = true;
+  queueMicrotask(() => {
+    drawing = false;
+    const linking = S.link === "pair" || S.link === "old";
+    if (S.link === "old") showLink({ state: "old" });
+    $("link").hidden = !linking;
+    for (const id of ["chat", "foot"]) $(id).hidden = linking;
+    const title = S.view?.title || "Alter";
+    $("title").textContent = title;
+    $("title").title = title;
+    $("show").hidden = !S.known;
+    $("recent").disabled = S.link !== "connected";
+    renderNotice();
+    pinToBottom(log, () => {
+      renderLog();
+      if (linking) $("card").hidden = true;
+      else renderCard();
+      renderBox();
+    });
+    if (S.scroll != null && S.view) {
+      log.scrollTop = S.scroll;
+      S.scroll = null;
+    }
+  });
+}
+
+attachLink(pairing);
+ALTER.onAction($("new"), "click", newChat);
+ALTER.onAction($("close"), "click", () => {
+  void save(true);
+  window.close();
+});
+ALTER.onAction($("show"), "click", () => openAlter(S.chat));
+ALTER.onAction($("stop"), "click", stop);
+ALTER.onAction($("send"), "click", () => submit());
+
+attachAlterChoice($("recent"), () => {
+  const recent = S.home?.recent || [];
+  return { value: S.known ? S.chat : "", options: [
+    ...(recent.length ? recent.map((one) => ({ value: one.chat, label: one.title || "Alter", aside: one.running ? "working" : ago(one.at), running: one.running })) : [{ value: "none", label: "No chats yet.", disabled: true }]),
+    { value: "settings", label: "Settings", action: true },
+  ] };
+}, (value) => {
+  if (value === "settings") return chrome.runtime.openOptionsPage();
+  setChat(value, true);
+  void openChat();
+  box.focus();
+});
+const fresh = () => S.link === "connected" && void loadHome();
+$("recent").addEventListener("pointerenter", fresh);
+$("recent").addEventListener("focus", fresh);
+
+attachAlterChoice($("model"), () => {
+  const now = choice();
+  return { value: now ? JSON.stringify([now.connection, now.model]) : "", options: modelRows(S.home?.connections || [], S.known ? S.view?.connection : "") };
+}, (value) => {
+  const [connection, model] = JSON.parse(value);
+  S.saved = { connection, model };
+  if (S.known) S.model = model;
+  void chrome.storage.local.set({ panelModel: S.saved });
+  render();
+  box.focus();
+});
+
+box.addEventListener("input", () => {
+  if (S.empty) S.empty = null;
+  void save();
+  render();
+});
+box.addEventListener("keydown", (event) => {
+  if (!sends(event) || !event.isTrusted) return;
+  event.preventDefault();
+  void submit();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !event.defaultPrevented && event.isTrusted && !event.isComposing) void stop();
+});
+log.addEventListener("scroll", () => void save(), { passive: true });
+document.addEventListener("visibilitychange", () => {
+  tell(true);
+  if (seen()) void lookAtPage();
+});
+addEventListener("resize", () => tell());
+addEventListener("pagehide", () => void save(true));
+addEventListener("focus", () => document.activeElement === document.body && box.focus());
+const look = (windowId) => (windowId == null || windowId === S.windowId) && void lookAtPage();
+chrome.tabs.onActivated.addListener((info) => look(info.windowId));
+chrome.tabs.onUpdated.addListener((id, change, tab) => tab.active && (change.url || change.title || change.favIconUrl || change.status) && look(tab.windowId));
+chrome.tabs.onReplaced.addListener(() => look());
+
+(async () => {
+  setTimeout(() => {
+    S.slow = true;
+    render();
+  }, 300);
+  S.windowId ??= (await chrome.windows.getCurrent()).id;
+  connect();
+  await untilSeen();
+  const key = `panel:${S.windowId}`;
+  const kept = await chrome.storage.local.get([key, "panelLast", "panelModel", "browserId", "notices"]);
+  const mine = kept[key] || kept.panelLast || {};
+  Object.assign(S, { saved: kept.panelModel || null, browser: kept.browserId || "", notices: kept.notices || [], off: mine.off || null, scroll: mine.scroll ?? null });
+  if (mine.chat) {
+    Object.assign(S, { chat: mine.chat, known: true });
+    if (mine.sent) talk.sent[mine.chat] = mine.sent;
+  }
+  box.value = joined(mine.draft, box.value);
+  isLoaded = true;
+  setLoaded();
+  box.focus();
+  tell();
+  await lookAtPage();
+  render();
+  void live();
 })();

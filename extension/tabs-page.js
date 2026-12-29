@@ -60,9 +60,9 @@ async function pageFrames(ctx) {
   return frames;
 }
 
-async function frameAllowed(frames, frame) {
+async function frameAllowed(ctx, frames, frame) {
   for (let f = frame; f; f = frames.get(f.parentId)) {
-    if (!/^(about|data|blob):/.test(f.url)) return siteAllowed(f.url);
+    if (!/^(about|data|blob):/.test(f.url)) return allowedFor(ctx, ctx.tab, f.url);
   }
   return true;
 }
@@ -73,7 +73,7 @@ async function elementFor(ctx, ref) {
   const frames = await pageFrames(ctx);
   const frame = frames.get(entry.frame);
   if (!frame || frame.loaderId !== entry.loader) throw new Error(`The page changed and [${ref}] is gone. Call read_page again.`);
-  if (!(await frameAllowed(frames, frame))) await requireSite(ctx, frame.url);
+  if (!(await frameAllowed(ctx, frames, frame))) await requireSite(ctx, frame.url);
   return { ref: Number(ref), node: entry.node, label: entry.label, frame, frames };
 }
 
@@ -130,7 +130,7 @@ async function closedFrames(ctx) {
   const closed = [];
   for (const frame of frames.values()) {
     const parent = frames.get(frame.parentId);
-    if (!parent || (await frameAllowed(frames, frame)) || !(await frameAllowed(frames, parent))) continue;
+    if (!parent || (await frameAllowed(ctx, frames, frame)) || !(await frameAllowed(ctx, frames, parent))) continue;
     const owner = await cdp(ctx, "DOM.getFrameOwner", { frameId: frame.id }, parent.session).catch(() => (checkOpen(ctx), null));
     if (owner) closed.push({ url: frame.url, owner: { frame: parent, node: owner.backendNodeId } });
   }
@@ -288,7 +288,7 @@ async function collect(ctx, { under } = {}) {
       if (isFrame) {
         const { node: owner } = await cdp(ctx, "DOM.describeNode", { backendNodeId: node }, frame.session);
         const child = frames.get(owner.frameId);
-        if (child && (await frameAllowed(frames, child))) await readFrame(child, next);
+        if (child && (await frameAllowed(ctx, frames, child))) await readFrame(child, next);
         else if (child) out.at(-1).name += `${out.at(-1).name ? " " : ""}on ${siteOf(child.url) || "another site"}, which the user has not allowed. Call read_page with this ref to ask them`;
         return;
       }
@@ -347,7 +347,7 @@ async function snapshot(ctx, { filter, ref, max = READ_CHARS, acted = false } = 
     const { node: owner } = await cdp(ctx, "DOM.describeNode", { backendNodeId: under.node }, under.frame.session);
     const child = under.frames.get(owner.frameId);
     if (child && /^i?frame$/i.test(owner.nodeName)) {
-      if (!(await frameAllowed(under.frames, child))) await requireSite(ctx, child.url);
+      if (!(await frameAllowed(ctx, under.frames, child))) await requireSite(ctx, child.url);
       under = { frames: under.frames, frame: child };
     }
   }

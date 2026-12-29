@@ -101,9 +101,15 @@ function matcher(pattern) {
 
 const within = (value, usual, most) => Math.min(Math.max(Math.trunc(Number(value)) || usual, 1), most);
 
-async function onAllowedSites(list) {
-  const sites = await allowedSites();
-  return list.filter((item) => sites.includes(item.site));
+async function openSites(ctx, sites) {
+  const open = new Set();
+  for (const site of new Set(sites)) if (await allowedFor(ctx, ctx.tab, site)) open.add(site);
+  return open;
+}
+
+async function onAllowedSites(ctx, list) {
+  const sites = await openSites(ctx, list.map((item) => item.site));
+  return list.filter((item) => sites.has(item.site));
 }
 
 const recordingNote = (log) => `Recorded since ${new Date(log.since).toLocaleTimeString()}. Load the page again to see what came before.`;
@@ -120,7 +126,7 @@ async function consoleMessages(ctx) {
   }
   const { pattern, only_errors, limit, clear } = ctx.args;
   const fits = matcher(pattern);
-  const all = (await onAllowedSites(log.messages)).filter((m) => (!only_errors || m.level === "error" || m.level === "assert") && fits(m.text));
+  const all = (await onAllowedSites(ctx, log.messages)).filter((m) => (!only_errors || m.level === "error" || m.level === "assert") && fits(m.text));
   const shown = all.slice(-within(limit, 50, 200));
   if (clear) log.messages.length = 0;
   if (!shown.length) return { text: `No ${only_errors ? "errors" : "messages"}${pattern ? ` that match ${pattern}` : ""} in the console. ${recordingNote(log)}` };
@@ -140,9 +146,9 @@ async function networkRequests(ctx) {
   await during(ctx, attach(ctx.tab));
   const log = recorded.get(ctx.tab);
   const { pattern, only_errors, limit, request_id, max_chars } = ctx.args;
-  const sites = await allowedSites();
-  const all = await onAllowedSites([...log.requests.values()]);
-  const open = (r) => sites.includes(siteOf(r.url));
+  const all = await onAllowedSites(ctx, [...log.requests.values()]);
+  const sites = await openSites(ctx, all.map((r) => siteOf(r.url)));
+  const open = (r) => sites.has(siteOf(r.url));
   const place = (r) => (open(r) ? redact(r.url) : `${siteOf(r.url) || r.url.slice(0, r.url.indexOf(":") + 1)} (not an allowed site)`);
   if (request_id) {
     const r = all.find((x) => x.id === String(request_id));

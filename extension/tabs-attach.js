@@ -110,7 +110,7 @@ chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
   recorded.delete(tabId);
   if (reason === "canceled_by_user") {
     viewports.delete(tabId);
-    stopChats(tabId);
+    stopChats({ tab: tabId });
   }
 });
 
