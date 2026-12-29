@@ -96,7 +96,7 @@ function LoginStatus({ kind, alterProfile = false, context = "saved" }: {
 }
 
 function LocalAgentCard({
-  kind, claudeApi, alterProfile = false, isNew, onReady, onConnected, onSwitched, onIdentityChange, existingProfile, busy,
+  kind, claudeApi, alterProfile = false, isNew, onReady, onConnected, onLeft, onSwitched, onIdentityChange, existingProfile, busy,
 }: {
   kind: "claude" | "codex";
   claudeApi: boolean;
@@ -106,6 +106,7 @@ function LocalAgentCard({
   existingProfile: boolean;
   onReady: (ready: boolean) => void;
   onConnected: () => void;
+  onLeft: () => void;
   onSwitched: () => void;
   onIdentityChange: () => void;
 }) {
@@ -183,7 +184,10 @@ function LocalAgentCard({
         void load(true);
         return;
       }
-      if (before !== request.current) return;
+      if (before !== request.current) {
+        if (isNew) onLeft();
+        return;
+      }
       const login = await load(true);
       if (!login?.installed || login.signedIn !== true) return;
       if (isNew) connected.current();
@@ -603,6 +607,9 @@ function MemoryText({ text, save }: { text: string; save: (typed: string) => boo
   );
 }
 
+const nothingSetUp = (conns: Connection[]) => conns.length === 0 || (conns.length === 1 && conns[0].name === "Default" && !conns[0].apiKey &&
+  conns[0].baseUrl === DEFAULT_SETTINGS.baseUrl);
+
 export default function SettingsPanel({ connectorProblems, apps, onPluginsChange, plugins, unreadable, applyClosed, openApply, onOpenFolder,
   connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, worktrees, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitial, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId, onNewChat }: Props) {
   const content = useRef<HTMLDivElement>(null);
@@ -874,8 +881,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
   const conns = draft.connections ?? [];
   const currentId = draft.activeConnectionId ?? conns[0]?.id;
   const activeId = draft.defaultConnectionId ?? currentId;
-  const firstSetup = conns.length === 0 || (conns.length === 1 && conns[0].name === "Default" && !conns[0].apiKey &&
-    conns[0].baseUrl === DEFAULT_SETTINGS.baseUrl);
+  const firstSetup = nothingSetUp(conns);
   const syncedConnections = () =>
     conns.map((c) =>
       c.id === currentId ? { ...c, baseUrl: draft.baseUrl, apiKey: draft.apiKey } : c
@@ -1009,6 +1015,24 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
     if (!saved && created) void discardKey(created);
     if (!saved) void dropUnused(envHolders([conn]), envHolders(conns));
     if (saved && firstSetup) setJustConnected(true);
+  };
+  const formNow = useRef(form);
+  formNow.current = form;
+  const connectLate = async (id: string) => {
+    const left = formNow.current;
+    if (!closed.current || left?.id !== id || envChanged(left)) return;
+    const status = await checkLogin(isCodexUrl(left.baseUrl) ? "codex" : "claude", left.alterProfile || false, true);
+    const reopened = openApply.current && connectionDraft.current?.id === id;
+    if (!status?.installed || status.signedIn !== true || reopened) return;
+    const { alterProfile, claudeInChrome, baseUrl, model } = left;
+    const conn: Connection = { id, alterProfile, claudeInChrome, name: left.name.trim() || model, baseUrl, apiKey: "", model };
+    applyClosed((s) => {
+      const saved = s.connections ?? [];
+      if (saved.some((c) => c.baseUrl === baseUrl && !c.apiKey && (c.alterProfile || false) === (alterProfile || false))) return s;
+      if (!nothingSetUp(saved)) return { ...s, connections: [...saved, conn] };
+      return { ...s, connections: [conn], activeConnectionId: id, defaultConnectionId: id, baseUrl, apiKey: "", model };
+    });
+    if (connectionDraft.current?.id === id) connectionDraft.current = null;
   };
   const whole = { ...draft, connections: syncedConnections() };
   const latest = useRef(whole);
@@ -1424,6 +1448,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
                         existingProfile={!!profile}
                         onReady={setAgentReady}
                         onConnected={() => void saveForm()}
+                        onLeft={() => void connectLate(editing.id)}
                         onSwitched={switchAccount}
                         onIdentityChange={() => onAccountSwitch(editing, editing)}
                       />
