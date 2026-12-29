@@ -292,6 +292,25 @@ test("local agents receive only dialogue missed across switches and restarts", (
   assert.match(context, /final finding$/);
 });
 
+test("a stopped answer is sent back to the session that did not save it", () => {
+  const api = {};
+  loadApi(api, id => id === "./tools" ? tools : {}, () => 1);
+  const part = "1. Line 1\n2. Line 2\n3";
+  const turns = [
+    { role: "user", content: "Hello" },
+    { role: "assistant", content: "Hi", localReply: "claude" },
+    { role: "user", content: "Write 100 lines" },
+    { role: "assistant", content: part, localReply: "claude", stopped: true },
+  ];
+  const context = api.localHistory(turns, "claude", true);
+  assert.match(context, /^Assistant: \[The user stopped this answer/);
+  assert.ok(context.endsWith(part));
+  assert.doesNotMatch(context, /Hello|Hi$/);
+  turns.push({ role: "user", content: "Resume" }, { role: "assistant", content: "3. Line 3", localReply: "claude", stopped: true });
+  assert.match(api.localHistory(turns, "claude", true), /Line 2[^]*3\. Line 3$/);
+  assert.equal(api.localHistory([...turns, { role: "assistant", content: "Done", localReply: "claude" }], "claude", true), "");
+});
+
 check("claude", "drains delayed result before deciding the turn failed", [claude, result], "Hello", { delayed: true });
 check("codex", "drains delayed turn completion before returning", [codex, turn("completed")], "Hello", { delayed: true });
 check("claude", "delayed provider failures remain failures", [claude, { type: "result", is_error: true, result: "quota exceeded" }], /quota exceeded/, { delayed: true });

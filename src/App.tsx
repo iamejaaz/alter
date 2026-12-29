@@ -3663,7 +3663,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (active.messages.slice(idx + 1).some((step) => !step.thought && (step.role === "tool" || step.content))) {
       const historyOverride = active.messages.map((step, i) => i === idx ? { ...step, failed: undefined } : step);
       void send({
-        text: "Resume the interrupted task from the latest results. Check the current state before retrying any action. Do not repeat completed work.",
+        text: active.messages[active.messages.length - 1].stopped
+          ? "Your last answer was stopped part way. Go on from exactly where it ends and do not repeat the part the user already has. If you were working on a task, check the current state before retrying any action and do not repeat finished work."
+          : "Resume the interrupted task from the latest results. Check the current state before retrying any action. Do not repeat completed work.",
         display: "Resume interrupted task",
         attachments: m.attachments,
         mode: m.mode,
