@@ -58,6 +58,7 @@ import RunsPanel from "./components/RunsPanel";
 import { shipLabel, shipPrompt } from "./lib/shipPrompt";
 import OpenIn from "./components/OpenIn";
 import AttachmentLabel from "./components/AttachmentLabel";
+import { loadProjectViews } from "./components/ProjectPane";
 import WorkPane, { openProjectChanges, openProjectFile, openProjectTerminal, runInProject, useWorkPanels } from "./components/WorkPane";
 import { linkedFile, namedFile, type FileRef } from "./lib/fileRef";
 import { passage } from "./lib/passage";
@@ -600,7 +601,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const freshProjects = useRef(new Set<string>());
   useEffect(() => {
-    const later = setTimeout(() => void loadSettings(), 1000);
+    const later = setTimeout(() => {
+      void loadSettings();
+      loadProjectViews();
+    }, 1000);
     return () => clearTimeout(later);
   }, []);
 

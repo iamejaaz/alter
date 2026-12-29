@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import ResizablePane from "./ResizablePane";
 import OpenIn from "./OpenIn";
-import FileView from "./FileView";
 import CommentBar, { useCommentDraft } from "./CommentBar";
 import type { FileRef } from "../lib/fileRef";
-import DiffView from "./DiffView";
+import type { default as DiffPane } from "./DiffView";
+import { late } from "../lib/late";
 import PanelClose, { panelAction } from "./PanelClose";
 import { IconChevronRight, IconClose, IconPlus } from "./Icons";
 import { busyProjectShells, closeProjectShell, openProjectShell, projectShells, showProjectShell, type ProjectShell } from "../lib/projectShell";
@@ -12,6 +12,13 @@ import { confirmDialog } from "../lib/confirm";
 import { IS_MAC, type ProjectCommand } from "../lib/store";
 import ProjectCommands from "./ProjectCommands";
 import "@xterm/xterm/css/xterm.css";
+
+const [DiffView, loadChanges] = late(() => import("./DiffView"));
+const [FileView, loadFiles] = late(() => import("./FileView"));
+export const loadProjectViews = () => {
+  loadChanges();
+  loadFiles();
+};
 
 const LONGEST = 20_000;
 const action = "rounded-md px-2 py-1 text-sm text-[var(--txt-dim)] hover:bg-[var(--panel-2)] aria-pressed:bg-[var(--panel-2)] aria-pressed:text-[var(--txt)]";
@@ -41,7 +48,7 @@ export interface ProjectView {
   find?: boolean;
 }
 
-export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, scope, view, onView, busy, hidden, focus, chat, turns, commands }: Pick<ComponentProps<typeof DiffView>, "cwd" | "scope" | "onShip" | "chat" | "turns"> & {
+export default function ProjectPane({ chatKey, cwd, onClose, onComment, onShip, scope, view, onView, busy, hidden, focus, chat, turns, commands }: Pick<ComponentProps<typeof DiffPane>, "cwd" | "scope" | "onShip" | "chat" | "turns"> & {
   commands?: ProjectCommand[];
   onComment: (comment: { name: string; text: string; comment: string; excerpt?: string }) => void; chatKey: string; view: ProjectView; onView: (view: ProjectView) => void; busy: boolean; focus: boolean; onClose: () => void; hidden: boolean;
 }) {

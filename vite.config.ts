@@ -10,7 +10,7 @@ const woff2Only = {
 
 export default defineConfig({
   plugins: [react(), woff2Only],
-  build: { assetsInlineLimit: file => (file.endsWith(".woff2") ? false : undefined) },
+  build: { modulePreload: false, assetsInlineLimit: file => (file.endsWith(".woff2") ? false : undefined) },
   clearScreen: false,
   server: {
     port: 5173,
