@@ -75,7 +75,7 @@ export interface PlanItem {
 
 export interface Conversation {
   worktree?: { source: string; branch: string };
-  activeRun?: { id: string; start: number; mode: Mode; retry: boolean; connection?: string; model: string; folder?: string; checkpointId?: string; waiting?: boolean; goal?: boolean };
+  activeRun?: { id: string; start: number; mode: Mode; retry: boolean; connection?: string; model: string; effort?: string; speed?: string; folder?: string; checkpointId?: string; waiting?: boolean; goal?: boolean };
   goal?: import("./goal").Goal;
   checkpoint?: { id: string; folder: string };
   replaced?: { start: number } & Pick<Conversation, "messages" | "folder" | "handoffDone" | "taskSnapshot" | "plan" | "lastTokens" | "httpUsage" |

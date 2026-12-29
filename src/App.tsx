@@ -357,6 +357,10 @@ const codexSkills = (s: Settings) => isCodexUrl(s.baseUrl) && ["auto", "edits", 
 const canSteer = (q: NonNullable<Conversation["queue"]>[number]) =>
   !q.autoFixPr && !q.after && !q.expand && !q.display && !q.mode && !q.attachments?.some(a => a.kind === "image");
 
+type RunChoice = { connection?: string; model?: string; effort?: string; speed?: string };
+const sameRun = (run: RunChoice, now: RunChoice) =>
+  run.connection === now.connection && run.model === now.model && run.effort === now.effort && (run.speed || "") === (now.speed || "");
+
 const topUpUrl = (baseUrl: string) =>
   /openrouter\.ai/.test(baseUrl)
     ? "https://openrouter.ai/settings/credits"
@@ -972,7 +976,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     () => (localStorage.getItem("alter.theme") as "system" | "light" | "dark") || "system"
   );
   const abortsRef = useRef<Record<string, AbortController>>({}); // one per streaming conversation
-  const liveRuns = useRef<Record<string, { id: string; provider: "codex" | "claude"; connection?: string; model: string; mode: string }>>({});
+  const liveRuns = useRef<Record<string, RunChoice & { id: string; provider: "codex" | "claude" | "api"; model: string; mode: string }>>({});
   const runningProviders = useRef<Record<string, { id: string; codex: boolean }>>({});
   const taskStates = useRef(new Map<string, string>());
   useEffect(() => {
@@ -1052,8 +1056,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const chatMode = active?.mode ?? settings.mode ?? "auto";
   const folderGone = useFolderGone(cwd, activeStreaming);
   const liveRun = activeId ? liveRuns.current[activeId] : undefined;
-  const canFollowUp = liveRun && liveRun.connection === settings.activeConnectionId &&
-    liveRun.model === settings.model && liveRun.mode === chatMode &&
+  const runUnchanged = !!liveRun && liveRun.mode === chatMode &&
+    sameRun(liveRun, { connection: settings.activeConnectionId, model: settings.model, effort: settings.effort, speed: active?.speed });
+  const canFollowUp = runUnchanged && liveRun.provider !== "api" &&
     !attachments.length && !editAt && !active?.queue?.some(q => !q.autoFixPr && !q.after) && !active?.peer;
   const canSendNow = !!canFollowUp || (activeStreaming && !isLocalAgentUrl(settings.baseUrl) && !editAt &&
     !attachments.some(a => a.kind === "image") && !active?.queue?.some(q => !q.after && !canSteer(q)));
@@ -2411,7 +2416,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       replaced: (opts?.redo || putBack) && destination ? beforeRetry(destination, priorMessages.length) : redo ? c.replaced : undefined,
       activeRun: restore || {
         id: runId, start: priorMessages.length, mode: settings.mode ?? "auto",
-        retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, folder: context.folder, goal: !!goalAsk || undefined,
+        retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, effort: settings.effort, speed, folder: context.folder, goal: !!goalAsk || undefined,
       },
       taskSnapshot: restore ? c.taskSnapshot : undefined,
       plan: opts?.hidden ? c.plan : undefined,
@@ -2668,6 +2673,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       try {
         if (!opts?.onPeerReply) liveRuns.current[convId!] = {
           id: runId, provider: onCodex ? "codex" : "claude", connection: settings.activeConnectionId, model: settings.model, mode,
+          effort: restore ? restore.effort : settings.effort, speed: restore ? restore.speed : speed,
         };
         let rebuilding: Conversation | undefined;
         let prefix = "";
@@ -4384,7 +4390,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     followUp: (id, item) => {
       const run = liveRuns.current[id];
       const chat = convsRef.current.find(c => c.id === id);
-      if (!run || !chat || run.mode !== "ask" || run.connection !== chat.connectionId || run.model !== chat.model || interruptsRef.current[id] || chat.queue?.some(q => !q.autoFixPr && !q.after)) return;
+      if (!run || !chat || run.mode !== "ask" || !sameRun(run, { ...chat, connection: chat.connectionId }) || interruptsRef.current[id] || chat.queue?.some(q => !q.autoFixPr && !q.after)) return;
       return followUp(id, item.text, item);
     },
     title: (id, text, connection) => void generateTitle(id, text, connection),
