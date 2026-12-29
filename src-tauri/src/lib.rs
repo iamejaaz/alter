@@ -4904,14 +4904,24 @@ fn read_frontmatter(path: &std::path::Path) -> (Option<String>, String) {
     let mut name = None;
     let mut desc = String::new();
     if text.starts_with("---") {
-        for line in text.lines().skip(1) {
+        let mut lines = text.lines().skip(1).peekable();
+        while let Some(line) = lines.next() {
             if line.trim() == "---" {
                 break;
             }
             if let Some(v) = line.strip_prefix("name:") {
                 name = Some(v.trim().trim_matches(['"', '\'']).to_string()).filter(|n| !n.is_empty());
             } else if let Some(v) = line.strip_prefix("description:") {
-                desc = v.trim().trim_matches('"').to_string();
+                let mut parts = vec![v.trim()];
+                if matches!(parts[0], ">" | ">-" | ">+" | "|" | "|-" | "|+") {
+                    parts.clear();
+                }
+                while let Some(more) = lines.next_if(|l| l.starts_with([' ', '\t'])) {
+                    parts.push(more.trim());
+                }
+                let whole = parts.join(" ").trim().to_string();
+                let quoted = ['"', '\''].iter().find_map(|q| whole.strip_prefix(*q)?.strip_suffix(*q));
+                desc = quoted.unwrap_or(&whole).to_string();
             }
         }
     }
@@ -4968,10 +4978,10 @@ fn listed_skills_and_commands_load_by_their_listed_name() {
     let skill = base.path().join("skills/folder-name");
     std::fs::create_dir_all(&skill).unwrap();
     std::fs::create_dir_all(base.path().join("commands")).unwrap();
-    std::fs::write(skill.join("SKILL.md"), "---\nname: \"shown-name\"\ndescription: d\n---\nskill body").unwrap();
-    std::fs::write(base.path().join("commands/ship.md"), "command body").unwrap();
-    let names: Vec<String> = claude_skill_files(base.path()).into_iter().map(|(name, _, _)| name).collect();
-    assert_eq!(names, ["shown-name", "ship"]);
+    std::fs::write(skill.join("SKILL.md"), "---\nname: \"shown-name\"\ndescription: >-\n  Reviews a change\n  before it ships\n---\nskill body").unwrap();
+    std::fs::write(base.path().join("commands/ship.md"), "---\ndescription: 'Ship: when ready'\n---\ncommand body").unwrap();
+    let listed: Vec<(String, String)> = claude_skill_files(base.path()).into_iter().map(|(name, description, _)| (name, description)).collect();
+    assert_eq!(listed, [("shown-name".into(), "Reviews a change before it ships".into()), ("ship".into(), "Ship: when ready".into())]);
     assert!(read_skill(base.path(), "shown-name").unwrap().ends_with("skill body"));
     assert!(read_skill(base.path(), "ship").unwrap().ends_with("command body"));
     assert!(read_skill(base.path(), "folder-name").is_err());
