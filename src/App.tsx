@@ -3520,6 +3520,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         connectionId: settings.activeConnectionId,
         model: settings.model,
         effort: settings.effort,
+        speed: draftSpeed,
         mode: settings.mode,
         projectId: activeProjectId ?? draftProjectId ?? undefined, folder: folder ?? undefined,
       };
@@ -3789,7 +3790,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (tree) trees.push(tree);
         chats.push({
           id: newId(), title: `${name} · ${(raw || files[0]?.name || "").slice(0, 55)}`, titled: true, createdAt: Date.now(), messages: [], projectId,
-          connectionId, model, effort: !active && connectionId === settings.activeConnectionId ? settings.effort : usualEffort(connection.baseUrl), mode: edits && !tree ? "plan" : chatMode,
+          connectionId, model, effort: !active && connectionId === settings.activeConnectionId ? settings.effort : usualEffort(connection.baseUrl),
+          speed: !active && connectionId === settings.activeConnectionId && model === settings.model ? draftSpeed : undefined, mode: edits && !tree ? "plan" : chatMode,
           folder: tree?.[0] ?? cwd ?? undefined, worktree: tree && { source: active?.worktree?.source ?? repo!, branch: tree[1] },
           queue: [{ text: raw, quote: quote ?? undefined, expand: true, attachments: files }],
         });
