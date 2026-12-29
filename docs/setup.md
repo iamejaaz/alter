@@ -23,7 +23,7 @@ Alter holds the recording in memory and pipes it to whisper-cli on this computer
 - macOS, Linux or Windows.
 - Rust stable, Node 20.19 or 22.12+. On macOS, Xcode Command Line Tools (`xcode-select --install`). On Linux, `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`.
 - For Claude Code connections: the `claude` CLI on your PATH and signed in. See [connections.md](connections.md).
-- For browser agents: `gh` signed in, `fr` (frappectl) installed, a bench checkout. See [agents.md](agents.md).
+- For the panel beside a page: the [browser extension](bridge-and-extension.md#install-the-extension). A skill may need more, such as `gh` signed in.
 
 ## Run in development
 
@@ -32,7 +32,7 @@ npm install
 npm run dev
 ```
 
-`npm run dev` starts Vite on port 5173 and the Tauri shell. The front end hot reloads. A change under `src-tauri/src` rebuilds the Rust side and restarts the app, which clears the in memory run list of the bridge.
+`npm run dev` starts Vite on port 5173 and the Tauri shell. The front end hot reloads. A change under `src-tauri/src` rebuilds the Rust side and restarts the app.
 
 ## Build
 
@@ -54,7 +54,7 @@ For **Debian and Ubuntu (.deb, amd64)**, choose **Settings → General → Check
 
 For other packages and older versions, **Settings → General → Check for updates** compares your installed version with the latest public release. If a newer version is available, select **Get installer** to open that release on GitHub. Download the installer for your system. Wait for your chats to finish, then quit Alter and install the new version. Older versions may show **View releases** or you can [open the download page directly](https://github.com/iamejaaz/alter/releases/latest).
 
-For Mac builds installed from source, **Settings → General → Update** checks the Git checkout and builds the replacement. In development the button updates the checkout and Vite or Tauri reloads changes. The extension's **Update** button updates its own source checkout.
+For Mac builds installed from source, **Settings → General → Update** checks the Git checkout and builds the replacement. In development the button updates the checkout and Vite or Tauri reloads changes. **Update** in the settings of an extension that was loaded from a checkout does the same.
 
 ## Where state lives
 
@@ -62,12 +62,12 @@ For Mac builds installed from source, **Settings → General → Update** checks
 | --- | --- |
 | Chats | One file per chat in `~/Library/Application Support/com.ejaaz.alter/chats/` |
 | Settings, memories, routines, skills, projects, scheduled messages | The app's web storage, keys prefixed `alter.` (`alter.settings`, `alter.conversations`, `alter.memories`, `alter.routines`, `alter.skills`, `alter.projects`, `alter.scheduled`, `alter.theme`, `alter.folder`, `alter.activeProject`) |
+| Files of panel chats | `~/Library/Application Support/com.ejaaz.alter/panel/<chat>`, deleted with the chat |
 | Bridge pairing token | `~/Library/Application Support/com.ejaaz.alter/bridge.token` (dev builds use the `alter` identifier) |
 | Image attachments, snapshots, routine schedules | `~/Library/Application Support/com.ejaaz.alter/attachments`, `snapshots`, `state.json`, `runs.json` |
-| Bundled skills | `plain-writing` and `alter-plugin` are installed into `~/.claude/skills` on every start, and refreshed when the bundled copy changed. The skills `frappe-pr-review` and `frappe-support-diagnosis` come from the Frappe and Frappe Support plugins in **Settings → Plugins** |
+| Bundled skills | `plain-writing` and `alter-plugin` are installed into `~/.claude/skills` on every start, and refreshed when the bundled copy changed. Other skills come from the plugins in **Settings → Plugins** |
 | Approved memories | Saved locally in Alter and included in future chats and scheduled runs |
-| Extension settings | The extension's own storage: `token`, `models`, `claudeModel`, `helpdeskSite`, `grammarEverywhere`, `autoReview`, `tabOrigins`, `panels` |
-| Panel size and position | The page's local storage on github.com and the helpdesk site: `alter_panel_box`, `alter_sup_box` |
+| Extension settings | The extension's own storage: `token`, `browserId`, `tabOrigins`, `panels` and the open chat and draft of each window |
 
 The dev build and the installed app keep web storage apart (`~/Library/WebKit/alter` and `~/Library/WebKit/com.ejaaz.alter`), so settings changed in one don't show in the other. Chats are files and are shared.
 
@@ -86,7 +86,7 @@ Alter has no telemetry, analytics or crash reports. There is no Alter server. Al
 | Apple | Only while you dictate on a Mac. macOS decides whether it recognizes speech on the Mac or on Apple's servers | Your voice |
 | Sites, search, tools and connectors | When you or an agent open or call them. Agents search the web through DuckDuckGo or their own provider | What the page, search or tool needs |
 
-Chats, memories and settings stay in the places above. New API keys and connector tokens go into the credential store of your computer. Your Frappe credentials, the MariaDB root password and older keys that you have not moved stay in Alter's settings in plain text.
+Chats, memories and settings stay in the places above. New API keys and connector tokens go into the credential store of your computer. Older keys that you have not moved stay in Alter's settings in plain text.
 
 ## Background service
 
@@ -143,6 +143,6 @@ cd ~/projects/frappe/alter && npm run tauri build -- --bundles app && ditto src-
 The installed app keeps itself current:
 
 - Every 10 minutes (first check a minute after start) it fetches `master` from iamejaaz/alter. When there is a new commit, it fast forwards this checkout and rebuilds the app in the background. The build log is `update.log` in the app data folder.
-- When the build is ready, it installs when you quit Alter, or while the window is closed and no chat or extension run is going. Then it comes back hidden in the menu bar. Automatic updates wait while the window is open.
-- **Update** in Settings checks right away and restarts into the new build when there are no active chats or extension runs.
+- When the build is ready, it installs when you quit Alter, or while the window is closed and no chat is working. Then it comes back hidden in the menu bar. Automatic updates wait while the window is open.
+- **Update** in Settings checks right away and restarts into the new build when there are no active chats.
 - Run only one Alter at a time: the installed app and `npm run dev` share the bridge port, the peer socket and the data folder.

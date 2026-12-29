@@ -28,7 +28,7 @@ To replace a protected key, enter the new value and save. To return to local set
 
 **Going back to an older version of Alter:** versions from 0.2.47 use moved API keys as before. Moved connector values are not known to 0.2.84 and older. Those versions send the reference instead of the token, so the server refuses it. Open the connector there and enter the value again, or turn off **Use system credential store** and enter the values before you go back. The entries stay in the store, so a newer version finds them again as long as you did not change the connector.
 
-The Frappe API key and secret and the MariaDB password for support work stay in Alter settings, because runs hand them to other programs without asking.
+Secrets that you save on the page of a plugin go to the credential store too.
 
 ## Separate sign-ins for Alter
 
@@ -38,7 +38,7 @@ You can add as many accounts as you need. When the first Alter profile is in use
 
 **Going back to an older version of Alter:** 0.2.84 and older know one Alter profile for each agent. Remove connections with Alter profile 2 or higher before you go back, because those versions would run them on the first Alter profile or fail to start them.
 
-Switching profiles in a chat starts a new provider session and sends earlier chat context to the selected account. Start a new chat if you want to keep those conversations separate. Each profile has its own usage readings. Terminal sign-in fallback and the browser extension are available only for the shared profiles.
+Switching profiles in a chat starts a new provider session and sends earlier chat context to the selected account. Start a new chat if you want to keep those conversations separate. Each profile has its own usage readings. Terminal sign-in fallback is available only for the shared profiles.
 
 ## Environment settings for one connection
 
@@ -48,7 +48,7 @@ Open a Claude Code or Codex connection and expand **Environment settings** to gi
 - `ANTHROPIC_BASE_URL` needs a token of its own on a connection with a Claude sign-in. Otherwise Claude Code would send your sign-in to that address.
 - Alter sets `PATH`, `HOME`, `USERPROFILE`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and names that start with `GIT_`, `DYLD_` or `LD_` itself, so it refuses them.
 - If two saved connections use the same sign in, or both use a Claude API key, Alter refuses the settings, because both would get them. Keep only one of the two.
-- The browser extension does not use these settings. Versions 0.2.84 and older ignore them.
+- Versions 0.2.84 and older ignore these settings.
 - **Switch account** keeps them. Remove a token there if you want the new account to be used.
 
 ## 1. OpenAI compatible endpoint
@@ -126,7 +126,7 @@ Settings, Connections, Delete connection. The question names the routines that w
 ## Related
 
 - Errors from sign in and connections: [troubleshooting.md](troubleshooting.md#connections-and-sign-in)
-- The extension picks a connection per action: [bridge-and-extension.md](bridge-and-extension.md)
+- The panel of the browser extension uses these connections: [bridge-and-extension.md](bridge-and-extension.md)
 
 ## Usage and limits
 

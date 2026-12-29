@@ -71,7 +71,7 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | Update reports a missing Git checkout or a connection error on a downloaded copy | Earlier downloaded builds expected the source checkout | Install the [latest release](https://github.com/iamejaaz/alter/releases/latest) for your platform. Use **Check for updates** in General or **View releases** on older versions |
 | `Your local branch has commits that are not on the remote` | You committed locally, so a fast forward is not possible | `git pull --rebase` by hand in the repo |
 | `You have local changes to files the update touches.` | Uncommitted edits clash with incoming ones | Commit or stash them, then Update |
-| Updated, but the panels still look old | The extension reloaded but open tabs keep the old script | Refresh the GitHub or helpdesk tab |
+| A page still shows an old button of the extension | The extension reloaded but open tabs keep the old script | Refresh the tab |
 
 ## Agent browser
 
@@ -108,7 +108,7 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| `Not connected to Alter. Open the Alter extension settings and click Connect.` | The extension was never connected to this app | Open the extension settings, **Connect**, then **Allow** in Alter, then **Connect** on that page |
+| `Not connected to Alter. Open the Alter extension settings and click Connect.` or the title `Connect to Alter` in the panel | The extension was never connected to this app | Click **Connect** in the panel or in the extension settings, then **Allow** in Alter, then **Connect** on that page |
 | `The Alter extension is not connected` in a chat | No browser with the extension is open, the extension is off, or it was never connected | Click **Set up the extension** in the notice above the message box, or **Use Alter’s browser**. If the extension is installed, open that browser |
 | `The Alter extension is not connected in Brave.` and names another browser | You named a browser that has no connected extension | Add it to that browser under Settings, Browser extension, or tell the chat to use the other one |
 | `You chose not to allow this browser.` | You clicked **Don’t allow** in the last 5 minutes | Settings, Browser extension, **Set up** |
@@ -116,47 +116,38 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | `Alter is already asking about another browser.` | Another connection request is open | Answer it in Alter, or wait two minutes |
 | `Alter was asked too many times.` | More than 6 connection requests in 5 minutes | Wait five minutes, then click **Connect** again |
 | The browser turned the extension off after an update | Developer mode is off in the browser. Browsers turn off extensions loaded from a folder without it | Turn on Developer mode on the extensions page and turn Alter on again |
-| `This browser is no longer connected to Alter. Open the Alter extension settings and click Connect.` | The token in the extension does not match `bridge.token`, or the answer on port 8765 was not signed with it (an app older than the extension, or another program on that port) | Click **Connect** in the extension settings. The token changes if the app data folder was reset. Update or rebuild the app when the extension is newer |
-| `Alter is older than this extension. Update Alter.` | The extension asked for something this version of the app does not have | Update or rebuild the app |
-| `Couldn't open Alter — is the app running?` or `Bridge error 0` | Nothing listening on 8765 | Start Alter. If it is running, check the port, see Start and build |
-| `Lost contact with Alter. Check the app is running, then run this again.` | The bridge stopped answering mid run, usually because the app restarted | Start the run again |
-| `Alter restarted and lost this run — run it again.` | The run list is in memory and the app restarted | Run it again |
-| `The Alter extension was updated. Refresh this page to keep using it.` | The extension was reloaded under an open tab | Refresh the tab |
-| `unknown_connection` | The connection id the extension saved no longer exists in Alter | The extension repairs stale ids to the Claude Code connection on load. Reopen the extension settings and pick again |
-| `No response — check the Alter app is running.` | Empty answer from the bridge | Start Alter, run again |
-| Popup says `Connected · 0 models` | Paired, but Alter has no connections | Add one in Alter |
-| No Review with Alter button on a PR | The Frappe plugin is not installed or is older than 0.3.0, the page is not `github.com/<owner>/<repo>/pull/<n>`, or the extension is not loaded | Install or update **Frappe** in **Settings → Plugins**. Then reload the extension, refresh the page |
-| No Fix this PR button under a review | The Frappe Support plugin is not installed. The button is also hidden when the verdict is READY or a fix is already prepared | Install **Frappe Support** in **Settings → Plugins** |
-| No Summarize and Diagnose buttons on a ticket, or no Fix with Alter button on a GitHub issue | The Frappe Support plugin is not installed or is older than 0.3.0. On a ticket also: the site is not `support.frappe.io` and no helpdesk site is set, or the URL is not `/helpdesk/tickets/<id>` | Install or update **Frappe Support** in **Settings → Plugins**. Set the helpdesk site in the extension settings and grant the site permission |
-| `This page changed. Open the panel again.` | The page moved to another ticket or pull request before the run started | Open the panel again on the page you want |
-| `This panel is not installed. Install its plugin in Alter, Settings, Plugins.` | The plugin was removed, or the action needs a second plugin | Install the plugin again and refresh the page |
-| `This conversation is too long. Start the action again.` | More than 50 turns, or one text over 100,000 letters | Close the panel and start the action again |
-| Panel cannot be moved or resized | Extension older than the grab zone fix | Reload the extension, refresh the page. Drag by the header, resize at any edge or corner, double click the header to reset |
-
-## Browser agents
-
-| Message | Cause | Fix |
-| --- | --- | --- |
-| `can't run fr: …` | `fr` (frappectl) is not installed or not in PATH for the app | Install frappectl. Alter looks in PATH and the usual bin folders |
+| `This browser is no longer connected to Alter.` | The token in the extension does not match `bridge.token`, or the answer on port 8765 was not signed with it, for example by another program on that port | Click **Connect**. The token changes if the app data folder was reset |
+| `Alter is not open. Open it on this computer.` | Nothing answers on port 8765 | Start Alter. The panel goes on by itself and keeps your text. If Alter is running, check the port, see Start and build |
+| `This Alter app is too old. Update Alter in its Settings.` | The extension is newer than the app | Update or rebuild the app |
+| `Update the Alter extension: Alter, Settings, Browser extension.` | An older extension asked for something that is gone | Set the extension up again there, then refresh open tabs |
+| `Alter is still starting. Try again in a moment.` | The window of Alter is still loading | Wait a few seconds |
+| `Alter did not answer in time. Try again.` | The window of Alter was busy | Try again. The same message is never sent twice |
+| `Alter was updated.` with **Reload** | The extension has newer files | Click **Reload** |
+| `Add a connection in Alter to start chatting.` | Alter has no connection | Add one under Settings, Connections |
+| A connection is grey in the model menu | The line under it says why | Follow that line |
+| `This Codex cannot limit what a panel chat reads. Update Codex to use it here.` | This Codex version has no working file limits | Update Codex, or pick another connection |
+| `Codex cannot be used in the panel on Windows yet.` | Codex cannot limit what a chat reads on Windows | Pick another connection, or use Codex in Alter |
+| `This chat's connection was removed. Start a new chat.` | The connection was deleted in Alter | Start a new chat |
+| `This chat now works in a folder. Go on in Alter.` | You gave the chat a folder | Go on in Alter |
+| `This chat is not in Alter any more.` or `This chat was deleted in Alter.` | The chat was deleted, or it did not start in the panel | Start a new chat |
+| `Three panel chats are already working. Wait for one to finish.` | Three is the most at the same time | Wait, or stop one |
+| `This question was already answered.` | The card was answered in Alter or in another window | Nothing to do |
+| `This is too long to show here. Open it in Alter.` | The card has more than 12,000 characters, or a part that the panel cannot show | Click **Open in Alter** and answer there |
+| `This can only be allowed once.` | **Allow in this chat** works only for single steps on a known site | Click **Allow once** |
+| `Alter cannot read this page. You can still chat.` | Browser pages and extension stores cannot be read | Send without the page |
+| `The page changed. Press Send again to send this one.` | The tab went to another page before it was read | Press **Send** again |
+| `A panel chat can read only its own folder and skills. The user can give this chat a folder in Alter.` | A chat in the panel wanted a file elsewhere | Open the chat in Alter and give it a folder |
+| `This place is private, a panel chat cannot change it.` | The file holds keys or sign ins, or belongs to Alter | Change it yourself |
+| A skill does not load in the panel on Claude Code | The skill runs a command while it loads | Ask the chat to read the skill and run the command, or use it in Alter |
+| `gh` or another command has no network in the panel | The chat runs on Codex | Use Claude Code or an API connection, or go on in Alter |
+| No button of a plugin on a page | The plugin is not installed or too old, or the page is not one it names | **Settings → Plugins** shows the sites. Update the plugin and refresh the page |
 | `can't run gh: …` | `gh` missing or not signed in | `gh auth login` |
-| `fr` prompts for a keychain password during a run, or the run hangs | Frappe credentials are empty, so `fr` uses the keychain | Settings, Frappe Support, Frappe credentials. Import from fr or fill them in |
-| `Profile '<name>' not found in frappectl config.` or `Couldn't parse frappectl config` | Import from fr could not read `~/.frappectl` | Run `fr` once by hand to create the profile, then import again |
-| `context script not installed` | `~/.claude/skills/frappe-support-diagnosis/scripts/context.py` is missing | Install or update the Frappe Support plugin in **Settings → Plugins** |
-| `Unknown JSON field` from `gh pr view` in a review step | Your `gh` is older than a field the skill asked for | Update the Frappe plugin in **Settings → Plugins**, or `brew upgrade gh` |
-| `no bench for '<version>'` from `repro.sh` | That repro bench is not configured | Settings, Frappe Support, Repro benches |
-| `The agent stopped without an answer (it may have been stopped or hit the session limit).` | The CLI exited with nothing, often the Claude cap | See the session limit row above |
-| `run not found` | Polling a run id the bridge no longer has | The app restarted. Run again |
-| `The PR changed after this review was drafted, so its comments may point at old code.` | New commits since the review | Run again before posting |
-| `fr assistant handoff is only wired for macOS right now` | Not macOS | Use Continue in Alter chat instead |
-| Push to PR refused | Pushes are blocked by the push guard in every step except the explicit push, and that step is fast forward only | Use Push to PR after Fix this PR made a commit. If the PR branch moved, run Fix this PR again |
-| Verify on bench says a command was blocked, or `bench` says it is not in a bench folder | Older builds started verify in the agent working folder and did not allow `cd`, so a repro bench elsewhere could not be reached | Update Alter. Verify now starts inside the repro bench and may `cd` between repro benches |
-| The run's result says parts are unverified | The turn budget ran out | Ask a follow up for the unverified part, it continues the same session |
 
 ## Where to look when nothing above matches
 
 - The app's log: run the dev build with `npm run dev` and watch the terminal, or `Console.app` filtered on `alter` for a release build.
-- The run's steps: open the folded steps in the panel. Each tool call and its first line of output is there.
-- The bridge directly: `curl -H "Authorization: Bearer $(cat ~/Library/Application\ Support/com.ejaaz.alter/bridge.token)" http://127.0.0.1:8765/runs`
+- The steps of a chat: open the folded steps in Alter. Each tool call and its output is there.
+- The bridge: `curl -i http://127.0.0.1:8765/connections` answers `401` when Alter runs. Requests must be signed, so more than that needs the extension.
 
 | `Claude Code 2.1.x does not support this model; version … or newer is required` | An older `claude` was used for the run | Alter now uses the newest `claude` it can find: PATH, the usual install folders, and the copy the Claude desktop app keeps in `~/Library/Application Support/Claude/claude-code`. A path set with Locate… still wins. If every copy is old, the error shows **Update Claude Code**, which runs `brew upgrade --cask claude-code` or `claude update`. The same button is there for Codex |
 | Dictation shows no text on Windows or Linux | Alter transcribes after recording stops | Check [whisper.cpp setup](setup.md#dictation), allow microphone access for desktop apps, select a connected input and click Stop dictation |

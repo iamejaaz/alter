@@ -22,6 +22,7 @@ Alter is a native desktop app built on Tauri, so it is a few MB and light on mem
 
 ## What's new
 
+- **Chat beside any page.** The browser extension opens an Alter chat next to the page you are on. Type "review this" or anything else.
 - **Live browser pane.** It reads like a browser: tabs you can close on top, then back, forward, reload and the address bar. The page is streamed at your screen's full sharpness, opens at the size of the pane, and takes real mouse, selection and keyboard input.
 - **Plugins.** Install a set of skills from a Git repository in **Settings → Plugins**. The Frappe and Frappe Support tools moved out of the app into two plugins, so a fresh install carries nothing you did not ask for.
 - **Search from the rail.** The search icon on the left rail finds chats by title and by the text of their messages.
@@ -75,10 +76,10 @@ All changes are in [Releases](https://github.com/iamejaaz/alter/releases).
 ![Scheduling a weekly project summary in Routines](docs/routines.png)
 
 **Browser extension**
-- A token-gated bridge on `127.0.0.1` lets the companion extension use your Alter connections. No keys in the browser.
-- GitHub: a maintainer-lens PR review with a plain-English verdict, verify-on-bench, and a draft comment in your own voice. Needs the Frappe plugin. Fixing an issue or a reviewed pull request on a local branch also needs the Frappe Support plugin.
-- Frappe Helpdesk: summarize, diagnose and draft replies on a ticket, then hand off to a full Alter chat or prepare a fix on a local branch for your review. Needs the Frappe Support plugin.
-- Grammar fix on any editable field, page summaries from the popup.
+- Open Alter beside any page and type what you want: "review this", "explain this", "what changed here". You see which page goes with your message and can leave it out.
+- It is a normal Alter chat on your own connections and skills, so you can go on in the app. Commands, clicks and changes ask first.
+- Chats can also read, click and type in your tabs, on sites you allow.
+- No keys in the browser. The extension talks to the app on `127.0.0.1` with signed requests.
 - Details and setup in [`extension/`](extension/README.md).
 
 ![Codex drafting release notes in Alter’s light theme](docs/screenshot-light.png)
@@ -90,7 +91,7 @@ Alter ships without anything specific to one framework. Add what you need from *
 | Plugin | What it adds |
 | --- | --- |
 | [Frappe](https://github.com/iamejaaz/alter-frappe) | Set up a bench, debug a local site, contribute, backport and review pull requests in Frappe apps, plus the `frappectl` command line. |
-| [Frappe Support](https://github.com/iamejaaz/alter-frappe-support) | Diagnose helpdesk tickets, reproduce them on a bench and draft the customer reply. Adds its own settings page and turns on the helpdesk panel. |
+| [Frappe Support](https://github.com/iamejaaz/alter-frappe-support) | Diagnose helpdesk tickets, reproduce them on a bench and draft the customer reply. Adds its own settings page and buttons on tickets and issues. |
 
 A plugin is a Git repository with a `skills` folder, the same layout as a Claude Code plugin, so your own repository works too. It can add its own page to Settings, and **Create plugin** makes a starter for you.
 
@@ -178,7 +179,7 @@ Read [docs/development.md](docs/development.md) before a bigger change. It cover
 
 ## Docs
 
-Setup, every setting, sign in, the bridge, what each browser agent may do, and a troubleshooting page keyed by error message: [docs/README.md](docs/README.md).
+Setup, every setting, sign in, the bridge, what a panel chat may do, and a troubleshooting page keyed by error message: [docs/README.md](docs/README.md).
 
 ## Settings worth knowing
 
@@ -187,9 +188,7 @@ Setup, every setting, sign in, the bridge, what each browser agent may do, and a
 | Setting | What it does |
 | --- | --- |
 | Connections | One entry per provider or Claude Code. Keys stay on your device. |
-| Agent working folder | Where browser-triggered agents run (PR review, support, prepare fix). Usually your bench or repo. Shown with the Frappe plugins. |
-| Frappe credentials | Shown with the Frappe Support plugin. Site URL and API key/secret so the support agent's `fr` reads from the environment instead of the keychain. |
-| Repro benches | Shown with the Frappe Support plugin. Per-version bench folders the support agent can reproduce bugs on. |
+| Plugins | Skills from a repository or a folder, the settings page of a plugin, and the sites where it shows buttons. |
 | Memory | Everything Alter remembers, with delete. |
 | Browser extension | Add the extension to Brave, Chrome, Edge or another Chromium browser, and see whether it is connected. |
 | Theme, launch at login | Under Settings. |
@@ -216,7 +215,7 @@ Remove it with `./scripts/uninstall-service.sh`.
 
 - OpenAI-compatible connections get file tools only: read, search and write inside the attached folder, no shell.
 - Claude Code connections are full agentic sessions and **can run commands**. Auto mode runs them without prompts. Use Ask or Plan mode when you want to approve each step.
-- Browser-triggered agents run under an allowlist: read-only `fr` and `gh`, read-only git (push, config, reset, commit and the like are denied), plus a scoped bench reproduction helper. This is a gate, not a sandbox.
+- Chats in the browser panel run in Ask first, in a folder of their own. They read only that folder and your skills, and every command and change shows a card. A command that you allow runs with your own rights. [What a panel chat may do](docs/bridge-and-extension.md#what-a-panel-chat-may-do).
 - Alter has no telemetry, analytics or crash reports. Alter contacts your model providers, GitHub, npm or Homebrew for agent updates, and the sites, tools and connectors that you or an agent use. Chats, memory, settings and attachments are stored on this device. [What Alter contacts, and when](docs/setup.md#privacy).
 
 ## Stack
