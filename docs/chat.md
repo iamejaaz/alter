@@ -356,7 +356,7 @@ When you run `bench start`, Work can show the Frappe web and Socket.IO ports sep
 
 ## Project changes, files and terminal
 
-**Work → Changed files** lists pending Git changes that match successful file edits reported by this chat. Select a file for its current diff. A file can include edits by others in the same checkout. Shell commands that do not report file edits may be missing here, but **Undo** in Work covers them.
+**Work → Changed files** lists pending Git changes that match successful file edits reported by this chat. Select a file for its current diff. The list then shows only the files from this chat, until you choose something in **Show changes from** or run **Show changes**. A file can include edits by others in the same checkout. Shell commands that do not report file edits may be missing here, but **Undo** in Work covers them.
 
 For the entire folder, choose **Work → Project changes, files and terminal**. Check the path at the top of the pane before working. **Open in** next to it opens the folder in VS Code, Cursor or Zed, whichever is installed, or in Finder or your file manager. The same menu is under the chat title as **Open folder in…**. In **Changes** and **Files**, the arrow icon opens that file, in VS Code, Cursor and Zed at the changed or linked line. **Default app** opens documents, pictures and videos in their usual app and, on macOS, text files in your text editor. Any other file is shown in its folder instead, so opening it never runs it.
 

@@ -119,7 +119,8 @@ export default function DiffView({ cwd, file, scope: edited, chat, turns = [], h
   const [most, setMost] = useState(PAGE);
   const [stamp, setStamp] = useState(0);
   const fresh = useRef(false);
-  const scope = source ? undefined : edited;
+  const [whole, setWhole] = useState(false);
+  const scope = source || whole ? undefined : edited;
   const [hideSpace, setHideSpace] = useState(() => localStorage.getItem(spaceKey) === "1");
   const [oneColumn, setOneColumn] = useState(() => localStorage.getItem(columnKey) === "1");
   const [wide, setWide] = useState(false);
@@ -165,7 +166,7 @@ export default function DiffView({ cwd, file, scope: edited, chat, turns = [], h
   const clean = !scope && !files?.length;
   const several = groups.length > 1 || repo !== undefined;
   const where = several ? { repo, repos: groups.filter(group => group.count).map(group => group.name) } : undefined;
-  const counted = !files?.length ? "" : files.length === 1 ? "1 changed file" : `${files.length} changed files`;
+  const counted = !files?.length ? "" : scope ? `${files.length} ${files.length === 1 ? "file" : "files"} from this chat` : files.length === 1 ? "1 changed file" : `${files.length} changed files`;
   const allFolded = !!files?.length && files.every(f => folded.has(f));
   return (
     <div className={hidden ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
@@ -177,6 +178,7 @@ export default function DiffView({ cwd, file, scope: edited, chat, turns = [], h
           setMost(PAGE);
           setError("");
           setFiles(undefined);
+          setWhole(true);
           setSource(next);
         }} />
         <p className="min-w-0 flex-1 basis-16 truncate pl-1 text-xs text-[var(--txt-faint)]">{!error && counted}</p>

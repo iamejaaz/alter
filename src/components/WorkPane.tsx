@@ -31,7 +31,7 @@ function openView(chatKey: string, cwd: string, change: ProjectView, shell?: Pro
 export const openProjectFile = (chatKey: string, cwd: string, target?: FileRef) =>
   openView(chatKey, cwd, { files: true, ...(target ? { target: { ...target } } : { find: true }) });
 
-export const openProjectChanges = (chatKey: string, cwd: string) => openView(chatKey, cwd, { files: false });
+export const openProjectChanges = (chatKey: string, cwd: string) => openView(chatKey, cwd, { files: false, file: undefined });
 
 export function openProjectTerminal(chatKey: string, cwd: string) {
   const open = projectShells(chatKey);
