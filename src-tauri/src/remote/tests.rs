@@ -138,6 +138,10 @@ impl Phone {
         Ok(Line { conn, send, recv, nonce: String::new(), mac })
     }
 
+    async fn refused(&self, mac: &Mac) -> u64 {
+        ended(&self.endpoint.connect(mac.address().await, wire::LINK).await.unwrap()).await
+    }
+
     async fn pair(&self, mac: &Mac, secret: &[u8]) -> Result<(Line, String), String> {
         let mut line = self.open(mac, wire::PAIR).await?;
         line.write(json!({ "v": 1, "secret": wire::b64(secret), "name": "Pixel\n 8", "signKey": wire::b64(&self.spki()) })).await;
@@ -208,10 +212,14 @@ impl Line {
     }
 
     async fn ended(&self) -> u64 {
-        match tokio::time::timeout(Duration::from_secs(12), self.conn.closed()).await.unwrap() {
-            iroh::endpoint::ConnectionError::ApplicationClosed(closed) => closed.error_code.into_inner(),
-            other => panic!("{other}"),
-        }
+        ended(&self.conn).await
+    }
+}
+
+async fn ended(conn: &iroh::endpoint::Connection) -> u64 {
+    match tokio::time::timeout(Duration::from_secs(12), conn.closed()).await.unwrap() {
+        iroh::endpoint::ConnectionError::ApplicationClosed(closed) => closed.error_code.into_inner(),
+        other => panic!("{other}"),
     }
 }
 
@@ -293,7 +301,7 @@ fn an_unknown_phone_and_a_removed_one_are_cut() {
     many().block_on(async {
         let (mac, phone, stranger) = (Mac::new(), Phone::new().await, Phone::new().await);
         mac.add(&phone);
-        assert_eq!(stranger.open(&mac, wire::LINK).await.unwrap().ended().await, 1);
+        assert_eq!(stranger.refused(&mac).await, 1);
         let line = phone.hello(&mac).await;
         assert_eq!(mac.remote.state()["phones"][0]["connected"], true);
         let other = phone.hello(&mac).await;
@@ -303,6 +311,7 @@ fn an_unknown_phone_and_a_removed_one_are_cut() {
         assert_eq!(other.ended().await, 1);
         assert!(at.elapsed() < Duration::from_secs(2));
         assert!(!mac.remote.active());
+        assert_eq!(phone.refused(&mac).await, 1);
     });
 }
 

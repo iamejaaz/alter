@@ -22,6 +22,7 @@ use tokio::sync::{watch, Semaphore};
 const HANDSHAKES: usize = 16;
 const HANDSHAKE: Duration = Duration::from_secs(5);
 const RELAY_DOWN: Duration = Duration::from_secs(30);
+const GOODBYE: Duration = Duration::from_secs(10 * 60);
 const LOG: u64 = 1024 * 1024;
 const DOWNLOAD: &str = "https://github.com/iamejaaz/alter/releases/download/android/Alter.apk";
 
@@ -53,6 +54,8 @@ pub(crate) struct Remote {
     awake: Mutex<Option<crate::awake::Job>>,
     pushed: Mutex<HashMap<String, Instant>>,
     unknown: Mutex<Option<Instant>>,
+    removed: Mutex<Option<Instant>>,
+    talks: AtomicU64,
     next: AtomicU64,
     owner: Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>,
     tell: Box<dyn Fn(Told) + Send + Sync>,
@@ -89,6 +92,8 @@ impl Remote {
             awake: Mutex::default(),
             pushed: Mutex::default(),
             unknown: Mutex::default(),
+            removed: Mutex::default(),
+            talks: AtomicU64::new(0),
             next: AtomicU64::new(1),
             owner: Box::new(owner),
             tell: Box::new(tell),
@@ -121,7 +126,9 @@ impl Remote {
 
     fn alpns(&self) -> Vec<Vec<u8>> {
         let mut out = Vec::new();
-        if self.active() {
+        let on = lock(&self.store).data.as_ref().is_ok_and(|data| data.on);
+        let goodbye = lock(&self.removed).is_some_and(|at| at.elapsed() < GOODBYE);
+        if self.active() || on && goodbye {
             out.push(wire::LINK.to_vec());
         }
         if lock(&self.pairing).as_ref().is_some_and(pair::Pairing::open) {
@@ -211,6 +218,12 @@ impl Remote {
                 self.accept(&relay, &endpoint, &mut stopped, &mut patience).await;
                 self.mark(&relay, &stopped, None, false);
             }
+            for _ in 0..80 {
+                if self.talks.load(Ordering::SeqCst) == 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
             let _ = tokio::time::timeout(Duration::from_secs(5), endpoint.close()).await;
         }
     }
@@ -262,7 +275,10 @@ impl Remote {
     async fn arrived(self: Arc<Self>, conn: iroh::endpoint::Connection) {
         let phone = wire::hex(conn.remote_id().as_bytes());
         if conn.alpn() == wire::PAIR {
-            return self.pair(conn, phone).await;
+            self.talks.fetch_add(1, Ordering::SeqCst);
+            self.clone().pair(conn, phone).await;
+            self.talks.fetch_sub(1, Ordering::SeqCst);
+            return;
         }
         let (on, listed) = match &lock(&self.store).data {
             Ok(data) => (data.on, data.phone(&phone).is_some()),
@@ -344,6 +360,7 @@ impl Remote {
                 data.phones.retain(|kept| kept.link != phone);
             }
         }
+        *lock(&self.removed) = Some(Instant::now());
         self.cut(Some(phone), link::REMOVED, b"removed");
         self.log(&name, "remove", "", why);
         self.adjust();
