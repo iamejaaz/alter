@@ -7,19 +7,34 @@ export interface Notice {
   undo?: () => void;
   wait?: boolean;
   late?: boolean;
+  before?: Notice;
 }
 
 export function useUndo() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const typed = useRef(false);
-  const show = useCallback((next: Notice) => {
-    typed.current = !!next.late;
+  const shown = useRef<Notice | null>(null);
+  const put = useCallback((next: Notice | null) => {
+    shown.current = next;
     setNotice(next);
   }, []);
-  const clear = useCallback(() => setNotice(null), []);
+  const show = useCallback((next: Notice) => {
+    typed.current = !!next.late;
+    const last = shown.current;
+    const before = last?.undo ? last : last?.before;
+    const kept: Notice = { ...next, before, undo: next.undo && (() => { put(before ? { ...before } : null); next.undo!(); }) };
+    put(kept);
+    return kept;
+  }, []);
+  const clear = useCallback(() => put(null), []);
+  const replace = useCallback((old: Notice, next?: Notice) => {
+    if (shown.current !== old) return;
+    if (next) show(next);
+    else put(old.before ?? null);
+  }, []);
   useEffect(() => {
     if (!notice || notice.wait) return;
-    const timer = setTimeout(() => setNotice(null), 8000);
+    const timer = setTimeout(clear, 8000);
     const onInput = () => { typed.current = true; };
     const onKey = (e: KeyboardEvent) => {
       if (!notice.undo || e.isComposing || e.shiftKey || e.altKey || !(IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey) || e.key.toLowerCase() !== "z") return;
@@ -28,7 +43,6 @@ export function useUndo() {
       if (inPage || (inField && typed.current) || document.querySelector('[aria-modal="true"]')) return;
       e.preventDefault();
       e.stopPropagation();
-      setNotice(null);
       notice.undo();
     };
     window.addEventListener("input", onInput, true);
@@ -39,7 +53,7 @@ export function useUndo() {
       window.removeEventListener("keydown", onKey, true);
     };
   }, [notice]);
-  return { notice, show, clear };
+  return { notice, show, clear, replace };
 }
 
 export default function UndoNotice({ notice, onClose, floating, low }: { notice: Notice | null; onClose: () => void; floating?: boolean; low?: boolean }) {
@@ -51,7 +65,7 @@ export default function UndoNotice({ notice, onClose, floating, low }: { notice:
         <div className="flex min-h-9 items-center gap-1 rounded-lg border border-[var(--bd)] bg-[var(--modal)] py-1 pl-2.5 pr-1 text-[0.8125rem] text-[var(--txt)]">
           <span title={notice.text} className="line-clamp-3 min-w-0 flex-1 [overflow-wrap:anywhere]">{notice.text}</span>
           {notice.undo && (
-            <button type="button" title={IS_MAC ? "⌘Z" : "Ctrl+Z"} onClick={() => { onClose(); notice.undo!(); }}
+            <button type="button" title={IS_MAC ? "⌘Z" : "Ctrl+Z"} onClick={notice.undo}
               className="shrink-0 rounded-md px-1.5 py-1 font-medium hover:bg-[var(--panel-2)]">Undo</button>
           )}
           {!notice.wait && (

@@ -1868,13 +1868,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const old = conversations.find(c => c.id === id);
     const asked = old?.messages.filter(m => m.role === "user" && !m.hidden && !m.peerPrompt && m.content.trim()).map(m => m.content.trim()) ?? [];
     if (!old || !asked.length) return undo.show({ text: "Send a message first, then make a title." });
-    undo.show({ text: "Making a new title…", wait: true });
+    const making = undo.show({ text: "Making a new title…", wait: true });
     const text = [asked[0].slice(0, 400), ...asked.slice(1).slice(-3).map(m => m.slice(0, 400))].join("\n---\n");
     const title = await generateTitle(id, text, undefined, true);
-    if (convsRef.current.find(c => c.id === id)?.title !== old.title) return undo.clear();
-    if (!title) return undo.show({ text: `Could not make a new title${old.connectionId ? " on the connection of this chat" : ""}. Use Rename instead.` });
+    if (convsRef.current.find(c => c.id === id)?.title !== old.title) return undo.replace(making);
+    if (!title) return undo.replace(making, { text: `Could not make a new title${old.connectionId ? " on the connection of this chat" : ""}. Use Rename instead.` });
     updateConversation(id, c => ({ ...c, title, titled: true }));
-    undo.show({ text: `New title: "${title}".`, late: true, undo: () => updateConversation(id, c => ({ ...c, title: old.title, titled: old.titled })) });
+    undo.replace(making, { text: `New title: "${title}".`, late: true, undo: () => updateConversation(id, c => ({ ...c, title: old.title, titled: old.titled })) });
   };
 
   const isRetryable = (msg: string) =>
