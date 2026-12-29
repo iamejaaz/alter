@@ -4099,6 +4099,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const pasted = files.length || folders.length || active?.peer || answersQuestion || /^\/(?:bridge|routine)\b/i.test(inputRef.current) ? undefined : pastedText(text, attachments);
     if (pasted) {
       e.preventDefault();
+      const field = composerRef.current;
+      if (field && field.selectionStart !== field.selectionEnd) document.execCommand("delete");
       setAttachments((prev) => [...prev, pasted]);
       return;
     }
