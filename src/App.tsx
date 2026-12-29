@@ -43,7 +43,7 @@ import type { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
 import { CopyIconButton, messageAction } from "./components/CopyButton";
 import { isDrawn } from "./lib/drawing";
 import LiveAnswer from "./components/LiveAnswer";
-import { closeLive, forgetLive, withAnswer, writeLive } from "./lib/liveText";
+import { closeLive, forgetLive, liveAnswer, subscribe as onLiveText, withAnswer, writeLive } from "./lib/liveText";
 import ImportChats from "./components/ImportChats";
 import LinkPreview from "./components/LinkPreview";
 import ChatPopover from "./components/ChatPopover";
@@ -370,6 +370,8 @@ const topUpUrl = (baseUrl: string) =>
 
 import { askTitle } from "./lib/askText";
 import { fenced } from "./lib/fenced";
+import type { Reach } from "./lib/panelChat";
+import type { Panel, PanelApp, PanelInbox } from "./lib/panelRequests";
 import { describeToolCall, executeTool, pickFolder, setSharedBrowser, setUserBrowser, toolsFor } from "./lib/tools";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -667,10 +669,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [sharing, setSharing] = useState<string>();
   const answered = useRef(new WeakSet<ToolAsk>());
   function respondOnce(cid: string, ask: ToolAsk, response: Record<string, unknown>) {
-    if (!asks[cid]?.includes(ask) || answered.current.has(ask)) return;
+    if (!asks[cid]?.includes(ask) || answered.current.has(ask)) return false;
     answered.current.add(ask);
     lastProgress.current.set(cid, Date.now());
-    void answerAsk(cid, ask, response);
+    void giveAnswer(cid, ask, response);
     if (ask.questions?.length) {
       const answers = response.behavior === "allow" ? (response.updatedInput as { answers?: Record<string, string> } | undefined)?.answers : undefined;
       const flat = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -686,7 +688,31 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       });
     }
     setAsks(a => ({ ...a, [cid]: (a[cid] ?? []).filter(x => x !== ask) }));
+    return true;
   }
+  const isPanel = (id: string) => !!convsRef.current.find(c => c.id === id)?.panel;
+  const passStep = async (cid: string, ask: ToolAsk) => {
+    if (!isPanel(cid) || !ask.tool.startsWith("mcp__tabs__")) return true;
+    const run = abortsRef.current[cid];
+    const passed = await invoke("tab_yes", { chat: cid, tool: ask.tool.replace("mcp__tabs__", ""), input: ask.input }).then(() => true, () => false);
+    return passed && !!run && abortsRef.current[cid] === run && !run.signal.aborted && !interruptsRef.current[cid];
+  };
+  const giveAnswer = async (cid: string, ask: ToolAsk, response: Record<string, unknown>) =>
+    answerAsk(cid, ask, response.behavior !== "allow" || await passStep(cid, ask) ? response : { behavior: "deny", message: "Alter could not pass the answer on. Try again." });
+  const panelRef = useRef<Panel | undefined>(undefined);
+  const loadPanel = async () => {
+    const { createPanel } = await import("./lib/panelRequests");
+    return panelRef.current ??= createPanel(() => panelApp.current);
+  };
+  const shownInPanel = (cid: string, ask?: ToolAsk) => !!panelRef.current?.watches(cid) && (!ask || panelRef.current.fits(cid, ask));
+  const panelAnswer = async (chat: string, ask: ToolAsk, limited: boolean, folder: string | null | undefined) => {
+    const { autoAnswer } = await import("./lib/panelChat");
+    return autoAnswer(ask, {
+      limited,
+      reach: async path => invoke<Reach>("panel_path", { chat, path: await fullPath(path || ".", folder) }).catch(() => "no"),
+      allowed: () => !!panelRef.current?.allowed(chat, ask),
+    });
+  };
   const snoozedAsks = useRef(new WeakSet<ToolAsk>());
   const snoozedErrors = useRef(new Map<string, string>());
   const [asks, setAsks] = useState<Record<string, ToolAsk[]>>({});
@@ -868,7 +894,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setBrowserPane(false);
     void invoke("agent_browser_close").catch(() => {});
   };
-  const [jobs, setJobs] = useState<Record<string, { since: number; step?: string; steps?: number }>>({});
+  const [jobs, setJobs] = useState<Record<string, { since: number; step?: string; steps?: number; thinking?: boolean }>>({});
   const lastProgress = useRef(new Map<string, number>());
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -1638,7 +1664,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   // instead of using the raw first 40 characters.
   const suggestNext = async (cid: string) => {
     const conv = convsRef.current.find((c) => c.id === cid);
-    if (!conv || conv.peer || conv.routineId || conv.side) return;
+    if (!conv || conv.peer || conv.routineId || conv.side || conv.panel) return;
     const visible = conv.messages.filter((m) => !m.hidden && (m.role === "user" || m.role === "assistant") && m.content);
     const last = visible[visible.length - 1];
     if (!last || last.role !== "assistant" || last.failed || last.stopped) return;
@@ -1919,7 +1945,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const followUp = async (chat: string, text: string, item: NonNullable<Conversation["queue"]>[number]) => {
     const run = liveRuns.current[chat];
     const followUpId = newId();
-    const message = { id: followUpId, runId: run.id, text: item.display ?? item.text, quote: item.quote, createdAt: Date.now() };
+    const message = { id: followUpId, runId: run.id, text: item.display ?? item.text, quote: item.quote, createdAt: Date.now(), from: item.from, page: item.page };
     updateConversation(chat, c => ({ ...c, followUps: [...(c.followUps ?? []), message] }));
     try {
       const sent = await invoke<boolean>(run.provider + "_follow_up", { convId: chat, runId: run.id, text, followUpId });
@@ -1927,8 +1953,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         ...c, followUps: c.followUps.filter(m => m.id !== followUpId),
         queue: [...(c.queue ?? []), item],
       } : c);
+      return sent !== false;
     } catch {
       updateConversation(chat, c => ({ ...c, followUps: c.followUps?.map(m => m.id === followUpId ? { ...m, uncertain: true } : m) }));
+      return true;
     }
   };
 
@@ -1946,6 +1974,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     hidden?: boolean;
     onPeerReply?: (reply: Message) => void;
     mode?: "ask";
+    from?: "panel";
+    page?: SentPage;
     attachments?: Attachment[];
     display?: string; // what the bubble shows when `text` carries extra context (e.g. a skill)
     forceNew?: boolean;
@@ -2046,7 +2076,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     } else if (openGoal?.status === "open" && isCodexUrl(settings.baseUrl) && (opts?.goal || opts?.resumed?.goal) && !goalProblem({ action: "resume" }, settings.mode, side)) goalAsk = { action: "resume" };
     const display = skill ? raw : opts?.display;
     const shown = display ?? typed;
-    const queued = { text: skill ? raw : typed, quote: q ?? undefined, expand: !!skill || undefined, display: opts?.display, at: Date.now() };
+    const queued = { text: skill ? raw : typed, quote: q ?? undefined, expand: !!skill || undefined, display: opts?.display, at: Date.now(), from: opts?.from, page: opts?.page };
     const atts = opts?.attachments ?? (opts?.text !== undefined ? [] : attachments);
     if (!typed && atts.length === 0) return;
     const titleText = (goalAsk?.action === "set" ? goalAsk.text : shown) || atts[0]?.name || "";
@@ -2220,7 +2250,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           liveRuns.current[targetId] === liveRun && !interruptsRef.current[targetId]) {
         clearDraft();
         atBottomRef.current = true;
-        return followUp(targetId, text, queued);
+        await followUp(targetId, text, queued);
+        return;
       }
       updateConversation(targetId, (c) => ({ ...c, queue: [...(c.queue ?? []), { ...queued, after: later || undefined, attachments: atts, mode: opts?.mode }] }));
       clearDraft();
@@ -2269,6 +2300,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         ...context,
         routineId: opts?.routineId,
         parentId: opts?.seed ? undefined : opts?.parentId,
+        panel: parent?.panel,
         ...opts?.seed,
       };
       setConversations((prev) => [conv, ...prev]);
@@ -2281,7 +2313,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       });
     }
     setChatProject(convId, sidebarProject(context, projects)?.id);
-    const workDir = context.folder ?? null;
+    let workDir = context.folder ?? null;
+    const panel = !!(destination ?? opts?.seed ?? parent)?.panel;
+    const limited = panel && !workDir;
     const recordFiles = (paths: string[]) => {
       if (!workDir) return;
       const root = workDir.replaceAll("\\", "/").replace(/\/$/, "") + "/";
@@ -2311,7 +2345,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const runId = opts?.reattach?.runId ?? newId();
     const restore = opts?.reattach && destination?.activeRun;
     const autoFixPr = opts?.autoFixPr ?? (opts?.resumed || opts?.text === RESUME_TEXT ? destination?.messages.filter(m => m.role === "user" && !m.hidden).pop()?.autoFixPr : undefined);
-    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, autoFixPr, goal: opts?.goal || opts?.resumed?.goal || undefined, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, hidden: opts?.hidden, woke: !!woken || undefined, peerPrompt: !!opts?.onPeerReply || undefined };
+    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, autoFixPr, goal: opts?.goal || opts?.resumed?.goal || undefined, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, page: opts?.page, hidden: opts?.hidden, woke: !!woken || undefined, peerPrompt: !!opts?.onPeerReply || undefined };
     const putBack = cut !== null && editAt?.putBack ? editAt.undo?.from : undefined;
     let priorMessages = opts?.historyOverride ?? (conversations.find((c) => c.id === convId)?.messages ?? []).slice(0, cut ?? undefined);
     const redo = !!opts?.redo || (!!destination?.replaced && (!!restore || opts?.text === RESUME_TEXT));
@@ -2389,7 +2423,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setJobs((all) => {
         const job = all[convId!];
         if (!job || (!count && job.step === step)) return all;
-        return { ...all, [convId!]: { ...job, step, steps: (job.steps ?? 0) + Number(count) } };
+        return { ...all, [convId!]: { ...job, step, thinking: detail === "Thinking", steps: (job.steps ?? 0) + Number(count) } };
       });
     };
     setJobs((j) => ({ ...j, [convId!]: { since: j[convId!]?.since ?? startedAt } }));
@@ -2444,7 +2478,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (draftKeyRef.current === convId) restoreDraft(back(liveDraftRef.current));
       else draftsRef.current[convId!] = back(draftsRef.current[convId!] ?? edited.editAt!.original);
     };
-    lostFolder = !!workDir && !opts?.reattach && !woken && await isFolderGone(workDir);
+    if (panel) {
+      await invoke("panel_known", { chats: [convId] }).catch(() => {});
+      const folder = limited ? await invoke<string>("panel_folder", { chat: convId }).catch(() => null) : workDir;
+      if (!folder) {
+        notStarted("Alter could not make a folder for this chat. Try again.");
+        await endStream();
+        return;
+      }
+      workDir = folder;
+    }
+    lostFolder = !!workDir && !limited && !opts?.reattach && !woken && await isFolderGone(workDir);
     if (lostFolder) {
       if (opts?.hidden || opts?.onPeerReply) setConvError(convId, FOLDER_GONE);
       notStarted(FOLDER_GONE);
@@ -2478,7 +2522,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }
       : { role: "user", content: apiText };
 
-    const rules = workDir && !isLocalAgentUrl(settings.baseUrl)
+    const rules = workDir && !limited && !isLocalAgentUrl(settings.baseUrl)
       ? await invoke<string>("project_rules", { cwd: workDir }).catch(() => "") : "";
     const priorConv = conversations.find((c) => c.id === convId);
     if (putBack && !controller.signal.aborted) {
@@ -2491,7 +2535,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         return;
       }
     }
-    if (workDir && !side && !opts?.reattach && (canAct || isLocalAgentUrl(settings.baseUrl)) && !controller.signal.aborted) {
+    if (workDir && !limited && !side && !opts?.reattach && (canAct || isLocalAgentUrl(settings.baseUrl)) && !controller.signal.aborted) {
       const started = await checkpoints.start(convId, workDir, titleText, controller.signal);
       if (started.id) {
         checkpointId = started.id;
@@ -2523,7 +2567,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const history = buildHistory(priorMessages, useTools);
     const payload = [
       { role: "system", content: systemContent + `\n\nToday is ${new Date().toDateString()}.` +
-        (rules ? `\n\nThe project's own rules, outermost folder first. Follow them unless the user asks for something else:\n\n${rules}` : "") },
+        (rules ? `\n\nThe project's own rules, outermost folder first. Follow them unless the user asks for something else:\n\n${rules}` : "") +
+        (limited && canAct ? `\n\nThis chat keeps its own files in ${workDir}. The user has not attached a folder.` : "") },
       ...history,
       apiUserMsg,
     ] as unknown as Message[];
@@ -2612,12 +2657,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           updateTranscript(c => {
             const previous = restore && destination?.messages.slice(restore.start + 1).find(m => m.followUpId === id);
             const follow = c.followUps?.find(m => m.id === id && m.runId === runId) ??
-              (previous && { text: previous.content, quote: previous.quote, createdAt: previous.createdAt! });
+              (previous && { text: previous.content, quote: previous.quote, createdAt: previous.createdAt!, page: previous.page });
             if (!follow) return c;
             lastRequest = follow.createdAt;
             const history = c.messages.slice();
             if (history[history.length - 1]?.role === "assistant" && !history[history.length - 1]?.content) history.pop();
-            history.push({ role: "user", followUpId: id, content: follow.text, quote: follow.quote, createdAt: follow.createdAt }, { role: "assistant", content: "" });
+            history.push({ role: "user", followUpId: id, content: follow.text, quote: follow.quote, createdAt: follow.createdAt, page: follow.page }, { role: "assistant", content: "" });
             return { ...c, messages: history, followUps: c.followUps?.filter(m => m.id !== id) };
           });
         };
@@ -2690,6 +2735,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             let ask = asked;
             lastProgress.current.set(convId!, Date.now());
             if (cancelledId) withdrawn.add(cancelledId);
+            if (ask && panel && (settings.mode !== "chat" || ask.questions)) {
+              ask = await withSite(convId!, { ...ask, suggestions: [] }, true);
+              const auto = await panelAnswer(convId!, ask, limited, workDir);
+              if (withdrawn.has(ask.id) || abortsRef.current[convId!] !== controller) return;
+              if (interruptsRef.current[convId!]) return void answerAsk(convId!, ask, { behavior: "deny", message: "The user interrupted the turn." });
+              if (auto) return void giveAnswer(convId!, ask, { ...auto, ...(auto.behavior === "allow" && { updatedInput: ask.input }) });
+            }
             if (ask && liveMode() === "edits") {
               const accepted = await editsInside(ask, workDir) && liveMode() === "edits";
               if (withdrawn.has(ask.id) || abortsRef.current[convId!] !== controller) return;
@@ -2709,7 +2761,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             const shown = ask;
             setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), shown] }));
             const viewing = convId === activeIdRef.current && document.hasFocus();
-            if (viewing) return;
+            if (viewing || shownInPanel(convId!, ask)) return;
             updateConversation(convId!, (c) => ({ ...c, unread: true }));
             const conv = convsRef.current.find((c) => c.id === convId);
             if (!conv?.muted)
@@ -2958,7 +3010,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (steers.length) {
           steers.forEach(q => delivered.add(q));
           wrote = Math.max(wrote, ...steers.map(q => q.at ?? 0));
-          const added = steers.map((q): Message => ({ role: "user", followUpId: newId(), createdAt: Date.now(), content: q.text, quote: q.quote, attachments: q.attachments }));
+          const added = steers.map((q): Message => ({ role: "user", followUpId: newId(), createdAt: Date.now(), content: q.text, quote: q.quote, attachments: q.attachments, page: q.page }));
           const read = buildHistory(added, useTools);
           payload.push(...read);
           asked.push(...read);
@@ -3061,6 +3113,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
         const toolResults: NonNullable<Message["toolResults"]> = [];
         const chatFolder = () => {
+          if (limited) return workDir ?? undefined;
           const here = convsRef.current.find(c => c.id === convId);
           return here ? here.folder : workDir;
         };
@@ -3071,17 +3124,24 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             return false;
           }
           const folder = chatFolder();
+          let site: Partial<ToolAsk> = {};
+          if (panel) {
+            const ask = await withSite(convId!, { id: "", tool, input, suggestions: [] }, true);
+            const auto = await panelAnswer(convId!, ask, limited, folder);
+            if (auto) return auto.behavior === "allow" && passStep(convId!, ask);
+            site = { site: ask.site, target: ask.target };
+          }
           if (readsInside(tool, input, folder) && await invoke<boolean>("reads_inside", { path: input.path, folder }).catch(() => false)) return true;
           if (liveMode() === "edits" && await editsInside({ tool, input }, folder) && liveMode() === "edits") return true;
           return localAsk(convId!, tool, input, description, async (asked) => {
-            const ask = await withSite(convId!, asked);
+            const ask = panel ? { ...asked, ...site } : await withSite(convId!, asked);
             if (streamController.signal.aborted) return;
             setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
-            if (convId === activeIdRef.current && document.hasFocus()) return;
+            if ((convId === activeIdRef.current && document.hasFocus()) || shownInPanel(convId!, ask)) return;
             updateConversation(convId!, (c) => ({ ...c, unread: true }));
             const conv = convsRef.current.find((c) => c.id === convId);
             if (!conv?.muted) void notify(conv?.title || "Alter", "Needs your permission to continue.", convId);
-          });
+          }, panel);
         };
         const saveResults = (running?: typeof result.toolCalls[number]) => {
           const results = [...toolResults, ...(running ? [{ id: running.id, name: running.function.name,
@@ -3113,11 +3173,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           progress(describeToolCall(tc.function.name, tc.function.arguments), true);
           let output: string;
           const sig = `${tc.function.name}:${JSON.stringify(args)}`;
-          if (tc.function.name === "ask_user") {
+          const auto = limited && ["read_file", "list_dir", "list_tree", "search_files", "write_file", "edit_file"].includes(tc.function.name)
+            ? await panelAnswer(convId, { id: "", tool: tc.function.name, input: args, suggestions: [] }, limited, workDir) : null;
+          if (auto?.behavior === "deny") output = `Error: ${auto.message}`;
+          else if (tc.function.name === "ask_user") {
             const opts = Array.isArray(args.options) ? (args.options as unknown[]).map(String).filter(Boolean) : [];
             output = unattended ? "No one is here to answer. Use your best judgment and say what you assumed." : side ? "A side question cannot ask back. Answer from what you know." : await localQuestion(String(args.question ?? ""), opts, (ask) => {
               setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
-              if (convId === activeIdRef.current && document.hasFocus()) return;
+              if ((convId === activeIdRef.current && document.hasFocus()) || shownInPanel(convId!, ask)) return;
               updateConversation(convId!, (c) => ({ ...c, unread: true }));
               const conv = convsRef.current.find((c) => c.id === convId);
               if (!conv?.muted) void notify(conv?.title || "Alter", "Has a question for you.", convId);
@@ -3128,12 +3191,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             output = await executeTool(tc.function.name, args, liveMode(), approveHere, {
               convId, signal: streamController.signal,
               onProgress: (bytes) => progress(`${Math.ceil(bytes / 1024)} KB received · ${label}`),
-            });
+            }, panel);
           } else if (tc.function.name === "user_browser" && alone) {
             output = "Error: Nobody is watching this run, so the user's own browser is not available. Use browser_open when that is enough, or report this plainly.";
           } else if (tc.function.name === "user_browser") {
             shareFiles();
-            output = await Promise.race([executeTool(tc.function.name, args, liveMode(), approveHere, { convId, signal: streamController.signal, onProgress: () => {}, folder: chatFolder() ?? undefined, turn: String(startedAt), wrote }), stopped]);
+            output = await Promise.race([executeTool(tc.function.name, args, liveMode(), approveHere, { convId, signal: streamController.signal, onProgress: () => {}, folder: chatFolder() ?? undefined, turn: String(startedAt), wrote }, panel), stopped]);
             if (extensionMissing(output)) setExtensionAsks(asks => ({ ...asks, [convId]: true }));
           } else if (tc.function.name === "search_chat") {
             output = searchChat(convsRef.current.find(c => c.id === convId)?.messages ?? [], String(args.query ?? ""));
@@ -3162,7 +3225,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             if (onlyWeb && liveMode() === "auto") for (const next of result.toolCalls.slice(index, index + 4)) {
               if (!started.has(next)) started.set(next, executeTool(next.function.name, JSON.parse(next.function.arguments), "auto"));
             }
-            const work = started.get(tc) ?? executeTool(tc.function.name, args, liveMode(), approveHere);
+            const work = started.get(tc) ?? executeTool(tc.function.name, args, liveMode(), approveHere, undefined, panel);
             output = await (["web_search", "fetch_url", "browser_open", "search_files", "list_tree"].includes(tc.function.name) ? Promise.race([work, stopped]) : work);
           }
           if (refused) output = "No one is here to approve this. Do not retry it. Continue with the rest and report it.";
@@ -3376,7 +3439,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const [next, ...rest] = ready.queue;
     updateConversation(ready.id, (c) => ({ ...c, queue: rest.length ? rest : undefined }));
     if (next.autoFixPr) prMonitor.setFlag(next.autoFixPr, { passes: (prMonitor.watch[next.autoFixPr]?.passes ?? 0) + 1 });
-    void send({ ...next, title: ready.bridge ? ready.title : undefined, targetConvId: ready.id });
+    void send({ ...next, mode: next.from === "panel" ? "ask" : next.mode, title: ready.bridge ? ready.title : undefined, targetConvId: ready.id });
   }, [streamingIds, conversations, settings, recovering, prMonitor.watch, prMonitor.metas]);
 
   useEffect(() => {
@@ -3550,6 +3613,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const tick = () => {
       fireDueRef.current();
       tidyChats.current();
+      void takePanel.current();
       void runDueRoutines.current();
     };
     const timer = setInterval(tick, 5000);
@@ -4241,6 +4305,61 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ...(FAMILIES.includes(settings.model) ? [{ id: settings.model, label: `${settings.model[0].toUpperCase()}${settings.model.slice(1)}` }] : []),
   ];
   const handoffList = () => handoffModels(available, labels, c => modelOptions(c, CLAUDE_MODELS, handoffCodex[String(profileOf(c))]));
+  const panelApp = useRef<PanelApp>(null!);
+  panelApp.current = {
+    chats: conversations, unread: storage.unreadChats(), connections, asks, jobs, errors: convErrors, notices: convInfos,
+    usual: connections.find(c => c.id === settings.defaultConnectionId) ?? connections.find(c => c.id === settings.activeConnectionId) ?? connections[0],
+    tabs: settings.userBrowser !== false,
+    running: id => recovering.includes(id) || streamingIds.includes(id) || !!abortsRef.current[id],
+    live: liveAnswer,
+    folder: id => conversations.find(c => c.id === id)?.folder,
+    label: c => labels.get(c.id) ?? connectionLabel(c),
+    signedOut: c => isLocalAgentUrl(c.baseUrl) && !c.apiKey && logins[c.id] === false,
+    models: async c => {
+      const key = String(profileOf(c));
+      let codex = handoffCodex[key];
+      if (isCodexUrl(c.baseUrl) && !codex) {
+        const found = codexModels(profileOf(c)).then(codexOptions).catch(() => undefined);
+        void found.then(models => { if (models) setHandoffCodex(all => ({ ...all, [key]: models })); });
+        codex = await Promise.race([found, new Promise<undefined>(done => setTimeout(done, 3000))]) ?? [];
+      }
+      return modelOptions(c, CLAUDE_MODELS, codex).map(m => ({ id: m.value, label: m.label }));
+    },
+    add: chat => flushSync(() => setConversations(prev => [chat, ...prev])),
+    update: (id, change) => flushSync(() => updateConversation(id, change)),
+    send: (id, item) => flushSync(() => void sendRef.current({ ...item, targetConvId: id })),
+    followUp: (id, item) => {
+      const run = liveRuns.current[id];
+      const chat = convsRef.current.find(c => c.id === id);
+      if (!run || !chat || run.mode !== "ask" || run.connection !== chat.connectionId || run.model !== chat.model || interruptsRef.current[id] || chat.queue?.some(q => !q.autoFixPr && !q.after)) return;
+      return followUp(id, item.text, item);
+    },
+    title: (id, text, connection) => void generateTitle(id, text, connection),
+    stop: id => flushSync(() => stopChat(id)),
+    respond: respondOnce,
+    show: id => {
+      if (!id) openSettings("connections");
+      else if (convsRef.current.some(c => c.id === id)) openChat(id);
+    },
+  };
+  const panelKnown = useRef<Promise<unknown>>(undefined);
+  const takePanel = useRef(async () => {
+    panelKnown.current ??= invoke("panel_known", { chats: convsRef.current.filter(c => c.panel).map(c => c.id) }).catch(() => { panelKnown.current = undefined; });
+    await panelKnown.current;
+    const inbox = await invoke<PanelInbox>("panel_take").catch(() => null);
+    if (!inbox?.requests?.length && !inbox?.watched?.length && !panelRef.current) return;
+    (await loadPanel()).take(inbox);
+  });
+  useEffect(() => {
+    void takePanel.current();
+    const stops: (() => void)[] = [onLiveText(() => panelRef.current?.changed())];
+    let gone = false;
+    void listen("alter://panel-chat", () => void takePanel.current()).then(stop => gone ? stop() : stops.push(stop)).catch(() => {});
+    return () => { gone = true; stops.forEach(stop => stop()); };
+  }, []);
+  useEffect(() => panelRef.current?.changed(), [conversations, asks, jobs, streamingIds, convErrors, convInfos, connections, recovering]);
+  const panelAsks = conversations.reduce((n, c) => c.panel ? n + (asks[c.id]?.length ?? 0) : n, 0);
+  useEffect(() => { void invoke("panel_asks", { count: panelAsks }).catch(() => {}); }, [panelAsks]);
 
   const claudeCodeActive = isClaudeCodeUrl(settings.baseUrl);
   const contextNow = active ? contextUse(active, settings.model, claudeCodeActive, tokenEstimate) : null;
@@ -4552,7 +4671,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   settingsRef.current = settings;
   const finishedTurn = (cid: string, ms: number, outcome: TurnOutcome) => {
     const side = convsRef.current.find(c => c.id === cid && !c.side?.closed)?.side;
-    const viewing = (cid === activeIdRef.current || side?.of === activeIdRef.current) && document.hasFocus();
+    const viewing = ((cid === activeIdRef.current || side?.of === activeIdRef.current) && document.hasFocus()) || shownInPanel(cid);
     if (side && !viewing) updateConversation(side.of, c => ({ ...c, unread: true }));
     updateConversation(cid, (c) => ({ ...c, lastAt: Date.now(), unread: viewing || side ? c.unread : true }));
     const conv = convsRef.current.find((c) => c.id === cid);
