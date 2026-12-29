@@ -685,6 +685,7 @@ struct ClaudeProc {
     rx: tokio::sync::mpsc::UnboundedReceiver<String>,
     held: std::collections::VecDeque<String>,
     open: HashSet<String>,
+    errors: Option<tokio::task::JoinHandle<String>>,
     told: bool,
     codex: Option<CodexThread>,
 }
@@ -2788,6 +2789,7 @@ async fn run_codex<R: tauri::Runtime>(
             rx: read_lines(stdout, Default::default()),
             held: Default::default(),
             open: Default::default(),
+            errors: None,
             told: false,
             codex: Some(CodexThread { key, errors: tokio::spawn(last_errors(stderr)), history: None, history_len: 0 }),
         });
@@ -3115,15 +3117,10 @@ async fn run_codex<R: tauri::Runtime>(
         Ok(true) => Ok(()),
         Err(_) if stop.stopped() => Ok(()),
         Err(msg) => {
-            let mut shown = msg;
-            if let Some(errors) = errors.filter(|_| !started) {
-                if let Ok(Ok(text)) = tokio::time::timeout(std::time::Duration::from_secs(1), errors).await {
-                    if !text.is_empty() {
-                        shown = format!("{shown}\n\nCodex error output:\n{text}");
-                    }
-                }
-            }
-            Err(shown)
+            Err(match error_output(errors.filter(|_| !started)).await {
+                Some(text) => format!("{msg}\n\nCodex error output:\n{text}"),
+                None => msg,
+            })
         }
     }?;
     Ok(true)
@@ -3186,6 +3183,26 @@ fn without_colors(line: &str) -> String {
         }
     }
     text
+}
+
+async fn error_output(errors: Option<tokio::task::JoinHandle<String>>) -> Option<String> {
+    tokio::time::timeout(std::time::Duration::from_secs(1), errors?).await.ok()?.ok().filter(|text| !text.is_empty())
+}
+
+async fn claude_ended(slot: &mut Option<ClaudeProc>, message: &str) -> String {
+    let Some(p) = slot.as_mut() else { return message.into() };
+    let errors = p.errors.take();
+    let mcp: serde_json::Value = serde_json::from_str(&p.mcp).unwrap_or_default();
+    let mut secrets = vec![p.api_key.clone()];
+    for server in mcp.as_object().into_iter().flat_map(|servers| servers.values()) {
+        for values in [&server["env"], &server["headers"]] {
+            secrets.extend(values.as_object().into_iter().flat_map(|values| values.values()).filter_map(|value| value.as_str().map(String::from)));
+        }
+    }
+    close_claude(slot).await;
+    let Some(text) = error_output(errors).await else { return message.into() };
+    let text = secrets.iter().filter(|secret| secret.len() > 5).fold(text, |text, secret| text.replace(secret, "[hidden]"));
+    format!("Claude Code could not start.\n\nClaude Code error output:\n{text}")
 }
 
 async fn last_errors(stderr: tokio::process::ChildStderr) -> String {
@@ -4231,7 +4248,7 @@ async fn run_claude<R: tauri::Runtime>(
     let cancel = app.state::<ChatCancel>();
     let procs = app.state::<ClaudeState>();
     let replies = app.state::<AskReplies>();
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::io::AsyncWriteExt;
     use tokio::process::Command;
     let stop = LocalTurnCancel::new(&cancel, &conv_id, &run_id);
     if stop.stopped() {
@@ -4415,12 +4432,6 @@ async fn run_claude<R: tauri::Runtime>(
         let (seen, output) = tokio::sync::watch::channel(());
         let rx = read_lines(stdout, seen);
         watch_claude(app.clone(), slot.clone(), child.id(), output);
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(stderr).lines();
-            while let Ok(Some(l)) = lines.next_line().await {
-                eprintln!("[claude stderr] {l}");
-            }
-        });
         *guard = Some(ClaudeProc {
             pid: child.id(),
             _previews: previews::Root::new(&conv_id, child.id(), &cwd),
@@ -4444,6 +4455,7 @@ async fn run_claude<R: tauri::Runtime>(
             rx,
             held: Default::default(),
             open: Default::default(),
+            errors: Some(tokio::spawn(last_errors(stderr))),
             told: false,
             codex: None,
         });
@@ -4509,12 +4521,12 @@ async fn run_claude<R: tauri::Runtime>(
                 }
             }
         };
-        if sent != Some(true) && (sent.is_none() || p.held.is_empty()) {
+        if sent.is_none() {
             close_claude(&mut guard).await;
-            return match sent {
-                None => Ok(true),
-                Some(_) => Err("Claude Code process closed — try again.".to_string()),
-            };
+            return Ok(true);
+        }
+        if sent != Some(true) && p.held.is_empty() {
+            return Err(claude_ended(&mut guard, "Claude Code process closed — try again.").await);
         }
     }
 
@@ -4626,6 +4638,7 @@ async fn claude_turn<R: tauri::Runtime>(
                     continue;
                 }
                 last_output = std::time::Instant::now();
+                p.errors = None;
                 if let Some(event) = task_state::claude_hook(&line) {
                     if let Some(answer) = states.claude_answer(conv_id, &event, interrupted_at.is_some() || stop.stopped()) {
                         let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
@@ -4657,16 +4670,14 @@ async fn claude_turn<R: tauri::Runtime>(
                 }
             }
             Ok(None) => {
-                close_claude(guard).await;
-                return Err(
-                    "Claude Code stopped unexpectedly. Try again. If it keeps stopping, look at this connection in Settings, Connections."
-                        .to_string(),
-                );
+                return Err(claude_ended(
+                    guard,
+                    "Claude Code stopped unexpectedly. Try again. If it keeps stopping, look at this connection in Settings, Connections.",
+                ).await);
             }
             Err(_) => {
                 if last_output.elapsed().as_secs() >= 2 && matches!(p.child.try_wait(), Ok(Some(_))) && p.rx.is_empty() {
-                    close_claude(guard).await;
-                    return Err("Claude Code exited before finishing. Check the saved steps before resuming.".into());
+                    return Err(claude_ended(guard, "Claude Code exited before finishing. Check the saved steps before resuming.").await);
                 }
                 if !turn.awaiting.is_empty() {
                     continue;
@@ -5655,6 +5666,7 @@ mod command_tests {
             signins: 0,
             held: Default::default(),
             open: Default::default(),
+            errors: None,
             told: false,
             codex: None,
         });
@@ -5698,6 +5710,7 @@ mod command_tests {
             signins: 0,
             held: Default::default(),
             open: Default::default(),
+            errors: None,
             told: false,
             codex: None,
         });

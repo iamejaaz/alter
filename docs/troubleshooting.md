@@ -26,6 +26,7 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | `Claude Code isn't signed in, or its login expired. Sign in to continue.` in a chat | The CLI refused with an auth error | The Sign in button appears next to the error. Same flow |
 | `Couldn't start Claude Code — is the claude CLI installed and on your PATH?` | The binary was found but did not start | Run `claude --version` in Terminal. Reinstall if it fails |
 | `Can't reach Claude. Trying again, 4 of 10` while a Claude Code chat works | No internet, or a network that blocks Claude | Check the connection. Claude Code tries again by itself and the text goes away when it answers. `Claude is not answering` means its servers returned an error |
+| `Claude Code could not start.` in a chat | Claude Code closed before it answered, for example because of a connector or a setting it cannot read | Read the Claude Code error output under the message. Alter hides the connection's API key and connector keys in it. Fix what it names, then send again |
 | `Claude Code process closed — try again.` | The CLI exited mid turn | Send the message again. The chat resumes its session |
 | `Sign in timed out after 5 minutes. Try again.` | The browser flow was not completed | Click Sign in again and finish in the browser |
 | `Codex isn't installed.` | Neither `codex` in PATH nor `/Applications/Codex.app` | Install the Codex app or `codex` CLI |

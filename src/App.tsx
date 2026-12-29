@@ -1878,7 +1878,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const localError = async (raw: string, target: Settings, account?: Connection) => {
     const auth = /\/login|not (signed|logged) in|isn't signed in|sign in|log in|invalid api key|oauth|access token|\b401\b|unauthor|authentication/i;
     if (!auth.test(raw)) return humanizeError(raw, target);
-    const [message] = raw.split("\n\nCodex error output:");
+    const [message] = raw.split(/\n\n(?:Codex|Claude Code) error output:/);
     if (auth.test(message)) raw = message;
     if (/\bgithub\b|\bgh auth\b/i.test(raw)) return "GitHub needs authentication. Check your GitHub sign-in and repository access, then retry.";
     if (/\bgitlab\b/i.test(raw)) return "GitLab needs authentication. Check your GitLab sign-in and project access, then retry.";
@@ -1915,7 +1915,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return "The API key was rejected. Check the key for this connection in Settings.";
     if (/\b404\b/.test(raw))
       return "This provider doesn't have that model. Check the model name in Settings.";
-    return raw.length > 240 ? raw.slice(0, 240) + "…" : raw;
+    const most = raw.includes(" error output:\n") ? 600 : 240;
+    return raw.length > most ? raw.slice(0, most) + "…" : raw;
   };
 
   // Turn a natural-language description into a routine (name + prompt + schedule)
