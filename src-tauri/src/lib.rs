@@ -4951,42 +4951,6 @@ fn listed_skills_and_commands_load_by_their_listed_name() {
 }
 
 #[tauri::command]
-fn claude_models(alter_profile: Option<profiles::Profile>) -> Vec<String> {
-    fn walk(v: &serde_json::Value, out: &mut std::collections::BTreeSet<String>) {
-        match v {
-            serde_json::Value::Object(m) => {
-                for (k, x) in m {
-                    if let (true, Some(s)) = (k == "model", x.as_str()) {
-                        if s.starts_with("claude-") && s.chars().any(|c| c.is_ascii_digit()) {
-                            out.insert(s.to_string());
-                        }
-                    }
-                    walk(x, out);
-                }
-            }
-            serde_json::Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
-            _ => {}
-        }
-    }
-    let home = std::env::var("HOME").unwrap_or_default();
-    let mut out = std::collections::BTreeSet::new();
-    let root = std::path::Path::new(&home);
-    let profile = alter_profile.unwrap_or_default();
-    let paths = if profile.own() {
-        let dir = profile.folder("claude");
-        [dir.join(".claude.json"), dir.join("settings.json")]
-    } else {
-        [root.join(".claude.json"), root.join(".claude/settings.json")]
-    };
-    for f in paths {
-        if let Ok(v) = std::fs::read_to_string(f).map(|t| serde_json::from_str::<serde_json::Value>(&t).unwrap_or_default()) {
-            walk(&v, &mut out);
-        }
-    }
-    out.into_iter().collect()
-}
-
-#[tauri::command]
 fn list_claude_skills(cwd: Option<String>) -> Vec<SkillEntry> {
     let mut roots: Vec<(std::path::PathBuf, bool)> = Vec::new();
     if let Ok(h) = std::env::var("HOME") {
@@ -6109,7 +6073,6 @@ pub fn run() {
             skills_off::set_skills_off,
             skills_off::installed_skills,
             trust_folder,
-            claude_models,
             read_claude_skill,
             delete_attachments,
             list_dir,
@@ -6142,7 +6105,7 @@ pub fn run() {
             open_external,
             account_info::account_limits,
             rewind::claude_goal,
-            account_info::claude_fast_models,
+            account_info::claude_models,
             app_signin::codex_config_servers,
             app_signin::app_signin_states,
             app_signin::app_signin_start,

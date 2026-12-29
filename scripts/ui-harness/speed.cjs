@@ -33,14 +33,14 @@ const assert = require("node:assert/strict");
         const codex = [[5, JSON.stringify({ method: "item/agentMessage/delta", params: { itemId: "m", delta: "Done." } })],
           [5, JSON.stringify({ method: "turn/completed", params: { turn: { status: "completed" } } })]];
         window.__HARNESS_REPLAY__ = { claude_code: Array(9).fill(claude), codex_chat: Array(9).fill(codex), static: {
-          claude_fast_models: ${off ? "[]" : '["claude-opus-5-5", "default"]'},
+          claude_models: { models: ["claude-opus-5-5", "claude-sonnet-5-5"], fast: ${off ? "[]" : '["claude-opus-5-5", "default"]'} },
           codex_models: [
             { id: "gpt-6.1-sol", displayName: "GPT-6.1 Sol", isDefault: true, serviceTiers: [{ id: "priority", name: "Fast", description: "2x speed, increased usage" }] },
             { id: "gpt-6.1-astra", displayName: "GPT-6.1 Astra", serviceTiers: [] },
           ],
         } };
         const CHATS =`)
-        .replace("log.push(cmd);", `log.push(cmd); if (cmd === "claude_fast_models") window.fastChecks++; if (cmd === "claude_code" || cmd === "codex_chat") window.requests.push([cmd, args.model, args.speed]);`);
+        .replace("log.push(cmd);", `log.push(cmd); if (cmd === "claude_models") window.fastChecks++; if (cmd === "claude_code" || cmd === "codex_chat") window.requests.push([cmd, args.model, args.speed]);`);
       await route.fulfill({ response, body });
     });
     const open = title => page.getByText(title, { exact: true }).first().click();

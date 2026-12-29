@@ -6,14 +6,15 @@ import type { Profile } from "../lib/store";
 export type CodexModel = { id: string; displayName?: string; isDefault?: boolean; serviceTiers?: { id: string; name: string; description?: string }[] };
 type Tier = { value: string; label: string; description?: string };
 
-const claudeFast = new Map<Profile, Promise<string[]>>();
-const readClaudeFast = (alterProfile: Profile) => {
-  const known = claudeFast.get(alterProfile);
+type ClaudeModels = { models: string[]; fast: string[] };
+const claudeModels = new Map<Profile, Promise<ClaudeModels>>();
+export const readClaudeModels = (alterProfile: Profile) => {
+  const known = claudeModels.get(alterProfile);
   if (known) return known;
-  const read = invoke<string[] | null>("claude_fast_models", { alterProfile }).then(models => models ?? []);
-  claudeFast.set(alterProfile, read);
-  const retry = () => { window.setTimeout(() => claudeFast.delete(alterProfile), 600_000); };
-  read.then(models => models.length || retry(), retry);
+  const read = invoke<ClaudeModels | null>("claude_models", { alterProfile }).then(found => found ?? { models: [], fast: [] });
+  claudeModels.set(alterProfile, read);
+  const retry = () => { window.setTimeout(() => claudeModels.delete(alterProfile), 600_000); };
+  read.then(found => found.fast.length || retry(), retry);
   return read;
 };
 
@@ -28,7 +29,7 @@ export default function SpeedField({ codex, alterProfile, model, catalog, value,
   useEffect(() => {
     if (codex) return;
     let current = true;
-    void readClaudeFast(alterProfile).then(models => { if (current) setFastModels(models); }, () => {});
+    void readClaudeModels(alterProfile).then(found => { if (current) setFastModels(found.fast); }, () => {});
     return () => { current = false; };
   }, [codex, alterProfile]);
   const tiers: Tier[] = codex ? codexTiers(catalog, model)

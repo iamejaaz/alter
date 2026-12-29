@@ -36,10 +36,22 @@ fn fast_models(answer: &Value) -> Vec<String> {
     names
 }
 
+fn offered_models(answer: &Value) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for model in answer["models"].as_array().into_iter().flatten() {
+        let name = model["resolvedModel"].as_str().unwrap_or_default().trim_end_matches("[1m]");
+        if name.starts_with("claude-") && !names.iter().any(|known| known == name) {
+            names.push(name.to_string());
+        }
+    }
+    names
+}
+
 #[tauri::command]
-pub async fn claude_fast_models(alter_profile: crate::profiles::Profile) -> Result<Vec<String>, String> {
+pub async fn claude_models(alter_profile: crate::profiles::Profile) -> Result<Value, String> {
     let login = Login { agent: Agent::Claude, alter_profile };
-    ask_once(login, "initialize", json!({})).await.map(|answer| fast_models(&answer))
+    ask_once(login, "initialize", json!({})).await
+        .map(|answer| json!({ "models": offered_models(&answer), "fast": fast_models(&answer) }))
 }
 
 #[cfg(test)]
@@ -56,6 +68,8 @@ mod tests {
         assert_eq!(fast_models(&json!({ "models": models, "fast_mode_state": "on" })), ["claude-opus-5-5", "default", "opus"]);
         assert!(fast_models(&json!({ "models": models, "fast_mode_disabled_reason": "extra_usage_disabled" })).is_empty());
         assert!(fast_models(&json!({})).is_empty());
+        assert_eq!(offered_models(&json!({ "models": models })), ["claude-opus-5-5", "claude-sonnet-5-5"]);
+        assert!(offered_models(&json!({})).is_empty());
     }
 
     #[test]

@@ -11,7 +11,7 @@ import { askSmallCodex } from "./lib/codexOnce";
 import { mayResume, offeredReset, recoveryTime } from "./lib/limitResume";
 import { FOLDER_GONE, isFolderGone, useFolderGone } from "./lib/folderGone";
 import { codexMode, editsInside, tighterMode } from "./lib/acceptEdits";
-import SpeedField, { type CodexModel } from "./components/SpeedField";
+import SpeedField, { readClaudeModels, type CodexModel } from "./components/SpeedField";
 import RunningSend from "./components/RunningSend";
 import CompactHint from "./components/CompactHint";
 import FolderGone from "./components/FolderGone";
@@ -4304,7 +4304,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setDraftSpeed(undefined);
     if (activeId) updateConversation(activeId, (c) => ({ ...c, model, speed: c.speed && "" }));
   };
-  const [seenClaudeModels, setSeenClaudeModels] = useState<string[]>([]);
+  const [foundClaudeModels, setFoundClaudeModels] = useState<string[]>([]);
   const [catalogAttempt, retryCatalog] = useState(0);
   const [catalogStatus, setCatalogStatus] = useState<"loading" | "empty" | "failed" | "ready">("loading");
   const [codexCatalog, setCodexCatalog] = useState<CodexModel[]>([]);
@@ -4313,6 +4313,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [streamingIds.length > 0]);
+  const claudeProfile = !ccConn ? undefined : profileOf(isClaudeCodeUrl(settings.baseUrl) ? connections.find(c => c.id === settings.activeConnectionId) : ccConn);
   const catalogProfile = connections.find(c => c.id === settings.activeConnectionId)?.alterProfile || false;
   useEffect(() => {
     if (!isCodexUrl(settings.baseUrl)) {
@@ -4334,15 +4335,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [settings.baseUrl, catalogProfile, catalogAttempt]);
   useEffect(() => {
     let current = true;
-    setSeenClaudeModels([]);
-    void invoke<string[]>("claude_models", { alterProfile: isClaudeCodeUrl(settings.baseUrl) && catalogProfile }).then(models => {
-      if (current) setSeenClaudeModels(models);
-    }).catch(() => {});
+    setFoundClaudeModels([]);
+    if (claudeProfile !== undefined) void readClaudeModels(claudeProfile).then(found => {
+      if (current) setFoundClaudeModels(found.models);
+    }, () => {});
     return () => { current = false; };
-  }, [settings.model, settings.baseUrl, catalogProfile]);
+  }, [claudeProfile]);
   const FAMILIES = ["fable", "opus", "sonnet", "haiku"];
   const modelLabel = (id: string) => {
-    const m = id.match(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/);
+    const m = id.match(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[1m\])?$/);
     if (!m) return id;
     return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? "." + m[3] : ""}`;
   };
@@ -4351,12 +4352,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const fam = m ? FAMILIES.indexOf(m[1]) : 99;
     return [fam < 0 ? 98 : fam, -(m ? Number(m[2]) * 100 + Number(m[3] ?? 0) : 0)];
   };
-  const KNOWN_CLAUDE_MODELS = ["claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5-20251001"];
+  const KNOWN_CLAUDE_MODELS = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
   const presetModels =
     Object.values(PROVIDER_PRESETS).find((p) => p.baseUrl.replace(/\/$/, "") === settings.baseUrl?.replace(/\/$/, ""))?.models ?? [];
   const CLAUDE_MODELS: { id: string; label: string }[] = [
     { id: "claude-code", label: "Default" },
-    ...[...new Set([...KNOWN_CLAUDE_MODELS, ...seenClaudeModels, ...(settings.model?.startsWith("claude-") && settings.model !== "claude-code" ? [settings.model] : [])])]
+    ...[...new Set([...(foundClaudeModels.length ? foundClaudeModels : KNOWN_CLAUDE_MODELS), ...(settings.model?.startsWith("claude-") && settings.model !== "claude-code" ? [settings.model] : [])])]
       .sort((a, b) => {
         const [fa, va] = versionKey(a);
         const [fb, vb] = versionKey(b);
