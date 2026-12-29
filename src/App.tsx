@@ -11,7 +11,7 @@ import { askSmallCodex } from "./lib/codexOnce";
 import { mayResume, offeredReset, recoveryTime } from "./lib/limitResume";
 import { FOLDER_GONE, isFolderGone, useFolderGone } from "./lib/folderGone";
 import { codexMode, editsInside, tighterMode } from "./lib/acceptEdits";
-import SpeedField, { readClaudeModels, type CodexModel } from "./components/SpeedField";
+import SpeedField, { codexTiers, readClaudeModels, type CodexModel } from "./components/SpeedField";
 import RunningSend from "./components/RunningSend";
 import CompactHint from "./components/CompactHint";
 import FolderGone from "./components/FolderGone";
@@ -4475,6 +4475,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       .catch(() => setClaudeSkills([]));
   }, [cwd, skillsRev]);
   const speed = active ? active.speed : draftSpeed;
+  const speedName = codexTiers(codexCatalog, settings.model).find(tier => tier.value === speed)?.label ?? "Fast";
   const effortName = settings.effort && EFFORTS.find(e => e.value === settings.effort)?.label;
   const setSpeed = (speed: string) => {
     if (activeId) updateConversation(activeId, c => ({ ...c, speed }));
@@ -6431,7 +6432,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </button>
                 ) : null}
                 {available.length > 0 && !checkingAccount && <ChatPopover label="Model and reasoning" text={[composerModel, effortName && `${effortName} reasoning`, contextShown && `${contextNow!.pct}% of context used`].filter(Boolean).join(", ")} position="right" trigger={<>
-                  <span title={composerModel} style={{ minWidth: `min(3.5rem, ${composerModel.length / 2}em)` }} className="max-w-[190px] truncate font-medium">{composerModel}</span><span className="composer-extra flex shrink-0 items-center gap-1.5 empty:hidden">{effortName && <span className="text-[var(--txt-faint)]">{effortName}</span>}{speed && <span className="text-[var(--txt-faint)]">Fast</span>}
+                  <span title={composerModel} style={{ minWidth: `min(3.5rem, ${composerModel.length / 2}em)` }} className="max-w-[190px] truncate font-medium">{composerModel}</span><span className="composer-extra flex shrink-0 items-center gap-1.5 empty:hidden">{effortName && <span className="text-[var(--txt-faint)]">{effortName}</span>}{speed && <span className="text-[var(--txt-faint)]">{speedName}</span>}
                   {contextShown && <ContextPercent use={contextNow!} />}</span>
                   <Chevron />
                 </>}>

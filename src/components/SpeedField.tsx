@@ -18,7 +18,7 @@ export const readClaudeModels = (alterProfile: Profile) => {
   return read;
 };
 
-const codexTiers = (catalog: CodexModel[], model?: string): Tier[] =>
+export const codexTiers = (catalog: CodexModel[], model?: string): Tier[] =>
   (catalog.find(m => !model || model === "codex" ? m.isDefault : m.id === model)?.serviceTiers ?? [])
     .map(tier => ({ value: tier.id, label: tier.name, description: tier.description }));
 
