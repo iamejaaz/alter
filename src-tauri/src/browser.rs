@@ -1,5 +1,5 @@
 use headless_chrome::protocol::cdp::types::Event;
-use headless_chrome::{Browser, Tab};
+use headless_chrome::{Browser, Element, Tab};
 use std::sync::{Arc, Mutex};
 use crate::browser_pane::{blocking, HeldTab};
 
@@ -154,17 +154,42 @@ pub async fn browser_click(state: tauri::State<'_, BrowserState>, text: String) 
     }).await
 }
 
+fn xpath_text(text: &str) -> String {
+    if !text.contains('\'') {
+        return format!("'{text}'");
+    }
+    if !text.contains('"') {
+        return format!("\"{text}\"");
+    }
+    format!("concat('{}')", text.replace('\'', "', \"'\", '"))
+}
+
+fn labelled<'a>(tab: &'a Tab, test: &str) -> Vec<(Element<'a>, String)> {
+    tab.find_elements_by_xpath(&format!("//a[{test}] | //button[{test}]")).unwrap_or_default().into_iter()
+        .filter_map(|el| {
+            let shown = el.call_js_fn("function() { return this.checkVisibility() ? this.textContent : '' }", vec![], false).ok()?.value?;
+            let label = shown.as_str()?.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect::<String>();
+            (!label.is_empty()).then_some((el, label))
+        })
+        .collect()
+}
+
 fn click(tab: &Tab, text: &str) -> Result<String, String> {
-    let xpath = format!(
-        "//a[contains(normalize-space(.), '{t}')] | //button[contains(normalize-space(.), '{t}')]",
-        t = text.replace('\'', "")
-    );
-    let el = tab
-        .find_element_by_xpath(&xpath)
-        .map_err(|_| format!("No clickable element containing \"{}\".", text))?;
+    let wanted = xpath_text(&text.split_whitespace().collect::<Vec<_>>().join(" "));
+    let mut found = labelled(tab, &format!("normalize-space(.) = {wanted}"));
+    if found.is_empty() {
+        found = labelled(tab, &format!("contains(normalize-space(.), {wanted})"));
+        let mut labels: Vec<String> = found.iter().map(|(_, label)| format!("\"{label}\"")).collect();
+        labels.dedup();
+        if labels.len() > 1 {
+            labels.truncate(20);
+            return Err(format!("Several links or buttons contain \"{text}\", so none was clicked: {}. Use the full text of one.", labels.join(", ")));
+        }
+    }
+    let (el, label) = found.first().ok_or_else(|| format!("No clickable element containing \"{text}\"."))?;
     el.click().map_err(|e| e.to_string())?;
     tab.wait_until_navigated().ok();
-    Ok(format!("Clicked \"{}\".\n\n{}", text, page_text(tab)?))
+    Ok(format!("Clicked \"{label}\".\n\n{}", page_text(tab)?))
 }
 
 #[tauri::command]

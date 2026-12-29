@@ -152,7 +152,7 @@ export const TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "browser_click",
-      description: "Click a link or button in the open browser by its visible text, then return the resulting page text.",
+      description: "Click a link or button in the open browser by its visible text, then return the resulting page text. When several contain the text and none has exactly this text, nothing is clicked and they are listed.",
       parameters: {
         type: "object",
         properties: { text: { type: "string", description: "Visible text of the link or button" } },
