@@ -296,7 +296,10 @@ import {
   withSite,
   limitNotice,
   buildHistory,
+  onlyText,
   returnsReasoning,
+  toolsRefused,
+  withoutTools,
   buildSystemPrompt,
   AgentRun,
   listLocalRuns, acknowledgeLocalRun, type LocalRun, listWokenClaude, openCommands, type WokenClaude,
@@ -2513,11 +2516,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     // the OpenAI tool format can't carry, so they error on multi-turn tool use.
     // Run them tool-free — they're excellent as chat + vision + coding models.
     const isGemini = /generativelanguage\.googleapis\.com/i.test(settings.baseUrl);
-    const canAct = ["auto", "edits", "ask"].includes(mode) && !isGemini;
-    const useTools = canAct || (mode === "plan" && !isGemini);
+    let canAct = ["auto", "edits", "ask"].includes(mode) && !isGemini && !withoutTools(settings);
+    let useTools = canAct || (mode === "plan" && !isGemini);
     const proj = projects.find((p) => p.id === context.projectId);
     const projectInstructions = proj?.instructions?.trim();
-    const systemContent =
+    const systemContent = () =>
       buildSystemPrompt(memories, mode, skills.filter(s => !s.off), ownClaudeSkills, canAct, side ? SIDE_RULES : undefined) +
       (projectInstructions
         ? `\n\nProject "${proj!.name}" instructions (treat as authoritative):\n${projectInstructions}`
@@ -2694,10 +2697,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return;
     }
     const history = buildHistory(priorMessages, useTools, returnsReasoning(settings.baseUrl));
-    const payload = [
-      { role: "system", content: systemContent + `\n\nToday is ${new Date().toDateString()}.` +
+    const systemMessage = () => ({ role: "system", content: systemContent() + `\n\nToday is ${new Date().toDateString()}.` +
         (rules ? `\n\nThe project's own rules, outermost folder first. Follow them unless the user asks for something else:\n\n${rules}` : "") +
-        (limited && canAct ? `\n\nThis chat keeps its own files in ${workDir}. The user has not attached a folder.` : "") },
+        (limited && canAct ? `\n\nThis chat keeps its own files in ${workDir}. The user has not attached a folder.` : "") });
+    const payload = [
+      systemMessage(),
       ...history,
       apiUserMsg,
     ] as unknown as Message[];
@@ -3109,7 +3113,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       let interrupted = false;
       let windowTokens = contextWindowFor(settings.model, false) ?? 128_000;
       let perToken = 4;
-      const toolsSize = useTools ? JSON.stringify(toolsFor(mode, alone)).length : 0;
+      let toolsSize = useTools ? JSON.stringify(toolsFor(mode, alone)).length : 0;
       let sent = 0;
       let shrinks = 0;
       const delivered = new Set<NonNullable<Conversation["queue"]>[number]>();
@@ -3220,6 +3224,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (tooLong.test(message) && !roundPartial && !streamController.signal.aborted) {
             if (shrinks++ >= 4) throw e;
             windowTokens = 0.9 * (sent + toolsSize) / perToken;
+            continue;
+          }
+          if (message === toolsRefused && useTools) {
+            canAct = useTools = false;
+            toolsSize = 0;
+            payload.splice(0, payload.length, systemMessage() as Message, ...onlyText(payload.slice(1)));
+            setConvInfo(convId, toolsRefused);
             continue;
           }
           const broken = /closed the stream|incomplete tool call|error decoding response body|connection (?:was )?(?:reset|aborted)|unexpected eof/i.test(message);

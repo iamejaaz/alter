@@ -550,6 +550,15 @@ export interface ChatResult {
 }
 
 const noUsage = new Set<string>();
+export const onlyText = (messages: Message[]) => messages.flatMap(m => {
+  if (m.role === "tool" || !m.content) return [];
+  const { tool_calls, ...rest } = m;
+  return [tool_calls ? rest : m];
+});
+const toolless = new Set<string>();
+export const withoutTools = (settings: Settings) => toolless.has(`${settings.baseUrl} ${settings.model}`);
+export const toolsRefused = "This model cannot use tools. It answers from the chat only.";
+const refusesTools = /(?:does not|doesn't|not) support (?:the use of )?(?:tools?|function.?calling)\b|support tool use|(?:tools?|(?:function|tool).?calling|tool use) (?:is|are) (?:not |un)(?:supported|enabled)/i;
 
 export function splitThinking(text: string): { thinking: string; answer: string } {
   const open = text.match(/^\s*<think>([\s\S]*?)(?:<\/think>\s*|$)/i);
@@ -691,7 +700,11 @@ export async function streamChat(
         if (settings.effort && !effortRejected && /reasoning[ _-]effort/i.test(message)) effortRejected = true;
         else if (settings.mode === "plan" && tools.length && /HTTP 4(?:00|04|22)\b/.test(message) && /\btools?\b|function.call/i.test(message) && !tooLong.test(message)) {
           tools = [];
-          messages = messages.flatMap(({ tool_calls, ...m }) => m.role === "tool" || !m.content ? [] : [m]);
+          messages = onlyText(messages);
+        }
+        else if (tools.length && settings.mode !== "plan" && /HTTP 4(?:00|04|22)\b/.test(message) && refusesTools.test(message)) {
+          toolless.add(`${settings.baseUrl} ${settings.model}`);
+          throw new Error(toolsRefused);
         }
         else if (usage && /HTTP 4(?:00|22)\b/.test(message) && !tooLong.test(message)) usage = false;
         else throw e;
