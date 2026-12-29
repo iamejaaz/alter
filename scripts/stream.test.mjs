@@ -180,7 +180,7 @@ check("codex", "interrupt fallback", [codex, { type: "alter_interrupted" }], "He
 check("claude", "paused animation frames", [claude, result], "Hello", partial);
 check("claude", "failed result", [claude, { ...result, is_error: true, result: "Max turns" }], /Max turns/, partial);
 check("claude", "error list", [{ type: "result", subtype: "error_during_execution", errors: ["limit reached"] }], /limit reached/);
-check("claude", "interrupted turn", [claude, { type: "alter_interrupted" }, { ...result, is_error: true }], "", partial);
+check("claude", "interrupted turn", [claude, { type: "alter_interrupted" }, { ...result, is_error: true }], "Hello", partial);
 
 const stoppedAgents = ["a", "b"].map(task_id => ({ type: "system", subtype: "task_notification", task_id, status: "stopped" }));
 check("claude", "stopped agents alone cannot complete a follow-up", [...stoppedAgents, { type: "result", result: "" }], /without an answer/);

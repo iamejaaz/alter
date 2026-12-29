@@ -1855,14 +1855,8 @@ export async function claudeCodeChat(
         capacity = undefined;
       }
 
-      // Soft interrupt: freeze what streamed so far as a step boundary; the
-      // session keeps it, so the next message continues from here.
       if (ev.type === "alter_interrupted") {
         interrupted = true;
-        if (streamed) onDelta(streamed);
-        onActivity("Interrupted");
-        streamed = "";
-        smoother.reset();
         return;
       }
 
