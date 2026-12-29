@@ -70,7 +70,7 @@ function setChoices(button, options, preferred, save) {
 }
 
 async function loadSettings() {
-  const stored = await chrome.storage.local.get(["token", "models", "claudeModel", "helpdeskSite", "grammarEverywhere", "autoReview"]);
+  const stored = await chrome.storage.local.get(["token", "claudeModel", "helpdeskSite", "grammarEverywhere", "autoReview"]);
   $("settings-cards").hidden = !stored.token;
   $("auto-review").checked = !!stored.autoReview;
   $("helpdesk-site").value = stored.helpdeskSite || "";
@@ -85,29 +85,23 @@ async function loadSettings() {
     return;
   }
   const conns = r.data || [];
-  const models = stored.models || {};
-  const claude = conns.find((c) => c.isClaudeCode);
+  const { models = {} } = await chrome.storage.local.get("models");
   ACTIONS.forEach((a) => {
     const sel = $("m-" + a);
     const needsAgent = a === "prReview" || a === "support";
     const eligible = needsAgent ? conns.filter((c) => c.isAgent || c.isClaudeCode) : conns;
-    const saved = eligible.some((c) => c.id === models[a]) ? models[a] : null;
-    const fallback = needsAgent && claude && (models[a] || a === "support") ? claude.id : null;
-    const unset = Object.hasOwn(models, a) && models[a] === "";
-    const preferred = unset ? "" : saved || fallback || (eligible.length === 1 ? eligible[0].id : null);
     setChoices(sel, [
       { value: "", label: "Not set" },
       ...eligible.map(c => ({ value: c.id, label: c.name })),
-    ], preferred, saveModels);
+    ], models[a], () => saveModel(a));
   });
-  await saveModels();
   await saveClaudeModel();
   drawPanels();
 }
 
-async function saveModels() {
-  const models = {};
-  ACTIONS.forEach((a) => (models[a] = $("m-" + a).value));
+async function saveModel(action) {
+  const { models = {} } = await chrome.storage.local.get("models");
+  models[action] = $("m-" + action).value;
   await chrome.storage.local.set({ models });
 }
 

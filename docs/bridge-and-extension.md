@@ -72,13 +72,13 @@ After pulling new extension code in a checkout: reload it on the extensions page
 | Field | Stored as | What it does |
 | --- | --- | --- |
 | Token | `token` | Set by **Connect**. Never sent. Every bridge call is signed with it, and the extension accepts an answer only when the app signs it with the same token |
-| Model per action (PR review, grammar, support, page summary) | `models` | Connection id per action. Stale ids are repaired to the Claude Code connection on load |
+| Model per action (PR review, grammar, support, page summary) | `models` | Connection id per action. Grammar and page summary start with Claude Code, else with your first connection. **Not set** is kept only when you pick it. A connection that is gone is replaced by the Claude Code connection. When a model or the connection to Alter is missing, the grammar button says so and opens this page |
 | Claude Code model | `claudeModel` | Opus, Sonnet or Haiku for the Claude Code actions |
-| Helpdesk site | `helpdeskSite` | Your own helpdesk origin. `support.frappe.io` is built in. A custom origin registers the support panel on it after you grant the site permission |
+| Helpdesk site | `helpdeskSite` | Your own helpdesk origin. `support.frappe.io` is built in. A custom origin registers the support panel on it |
 | Grammar everywhere | `grammarEverywhere` | Show the grammar pill on every editable field, not only GitHub and helpdesk |
 | Auto review | `autoReview` | Every minute, review PRs where you were requested as reviewer. It needs the Frappe plugin, and a notification says so when it is missing. When a review is ready you get a notification, and you post it from the PR page. A PR page that is already open shows the automatic review as it runs, and **Review with Alter** opens a review that is running or waiting instead of starting a second one |
 | Browser buttons | `panels` | Shown only when something needs your attention: a plugin to install or update to get the buttons back or to use auto review, or a part of a panel that was left out and why. The page itself also names the plugin where its buttons would be. The last list from the app is kept, so the buttons stay while Alter is closed |
-| Your browser | `tabOrigins` | Sites that Claude and Codex chats may open and use in your own browser. A site is added when you share a tab (**Let Alter use this tab**) or click **Allow this site** in the window that opens the first time a chat asks for it. Only http and https pages can be used. When a tab moves to a site that is not on the list, the chat gets no page content until you allow it. **Remove** takes a site off the list |
+| Your browser | `tabOrigins` | Sites that Claude and Codex chats may open and use in your own browser. A site is added when you share a tab (**Let Alter use this tab**) or click **Allow this site** in the window that opens the first time a chat asks for it. The chat waits up to 25 seconds for your answer. When you allow the site later, the window says so and you tell the chat to go on. Only http and https pages can be used. When a tab moves to a site that is not on the list, the chat gets no page content until you allow it. **Remove** takes a site off the list |
 
 ## Panels
 
@@ -149,7 +149,7 @@ Claude Code, Codex and API chats get these tools while **Settings â†’ General â†
 | `batch` | Several of these in one call. It stops at the first error |
 
 - `run_script` and `upload_file` show a card each time, except in Auto. There is no "always allow" for them. The card names the site, and the step is refused when the tab has moved to another site by then.
-- While a chat works in a tab, the page has a grey border and a bar that says **Alter is using this tab**. **Stop** ends the step, and the chat cannot use the browser again until you write to it. Closing the browser's own debugging bar does the same. The bar is left out of screenshots.
+- While a chat works in a tab, the page has a grey border and a bar that says **Alter is using this tab**. **Stop** ends the step, and the chat cannot use the browser again until you write to it. A message you send while it still works counts once the chat has read it, if you wrote it after **Stop**. Closing the browser's own debugging bar does the same. The bar is left out of screenshots. It also shows on pages that were open before you installed or updated the extension.
 - Two chats can work at the same time. Each has its own last tab and refs, and cannot use a tab the other one opened.
 - Every call answers within 50 seconds. When the extension has not been seen for 75 seconds, the chat is told within 5 seconds that the Alter extension is not connected.
 - A chat stays in the browser it started in. When that browser is closed, the chat moves to another connected one after about 30 seconds, unless you named the browser.

@@ -216,21 +216,21 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   // Keep the worker alive through a slow model — MV3 idles it out after ~30s.
   const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo(() => {}), 20000);
   setTimeout(() => clearInterval(keepAlive), 190_000);
-  const { models } = await chrome.storage.local.get("models");
-  const connectionId = models && models.grammar;
-  if (!connectionId) {
-    await badge(false);
-    chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => alert("Pick a grammar model in the Alter extension settings first.") });
-    return;
-  }
   const tell = (m) =>
     chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (x) => alert("Alter: " + x), args: [m] });
   let r;
   try {
+    const picked = await modelFor("grammar");
+    if (!picked.connectionId) {
+      await badge(false);
+      await tell(picked.error);
+      if (picked.setup) chrome.runtime.openOptionsPage();
+      return;
+    }
     r = await bridge("/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ connectionId, system: GRAMMAR_SYSTEM, prompt: text }),
+      body: JSON.stringify({ connectionId: picked.connectionId, system: GRAMMAR_SYSTEM, prompt: text }),
     });
   } catch {
     await badge(false);
@@ -288,7 +288,8 @@ async function permitted(msg, sender) {
   const { origin, protocol } = new URL(sender.url);
   if (!["https:", "http:"].includes(protocol) || (sender.origin && sender.origin !== origin)) return false;
   if (msg.type === "run") return !msg.agent && !msg.includeMemory && !msg.model && !msg.runId;
-  const common = ["panels", "panel-run", "agent-poll", "cancel", "open-options", "cli-update", "feedback", "feedback-remove"];
+  if (msg.type === "open-options") return true;
+  const common = ["panels", "panel-run", "agent-poll", "cancel", "cli-update", "feedback", "feedback-remove"];
   if (origin === "https://github.com") return common.includes(msg.type) || ["gh", "pr-reviewed"].includes(msg.type);
   if (!common.includes(msg.type) && !["ticket-context", "fr-write"].includes(msg.type)) return false;
   if (origin === "https://support.frappe.io") return true;
@@ -358,11 +359,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         });
         sendResponse(r.ok ? { ok: true, note: r.body.note || "" } : { ok: false, stale: !!r.body.stale, error: r.body.error || hint(r) });
       } else if (msg.type === "run") {
+        const picked = await modelFor(msg.action);
+        if (!picked.connectionId) return sendResponse({ ok: false, ...picked });
         const r = await bridge("/run", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            connectionId: msg.connectionId,
+            connectionId: picked.connectionId,
             system: msg.system,
             prompt: msg.prompt,
           }),
@@ -442,17 +445,33 @@ async function loadPanels() {
 }
 
 async function repairModels(conns) {
-  const { models } = await chrome.storage.local.get("models");
-  if (!models || !Array.isArray(conns) || !conns.length) return;
+  if (!Array.isArray(conns) || !conns.length) return;
+  const { models = {} } = await chrome.storage.local.get("models");
   const claude = conns.find((c) => c.isClaudeCode);
-  let changed = false;
-  for (const a of ["prReview", "support"]) {
-    if (models[a] && claude && !conns.some((c) => c.id === models[a])) {
-      models[a] = claude.id;
-      changed = true;
-    }
+  for (const a of ["prReview", "grammar", "support", "summarize"]) {
+    const needsAgent = a === "prReview" || a === "support";
+    const eligible = needsAgent ? conns.filter((c) => c.isAgent || c.isClaudeCode) : conns;
+    if (models[a] === "" || eligible.some((c) => c.id === models[a])) continue;
+    if (eligible.length === 1 || !needsAgent) models[a] = (claude || eligible[0]).id;
+    else if (claude && (models[a] || a === "support")) models[a] = claude.id;
+    else delete models[a];
   }
-  if (changed) await chrome.storage.local.set({ models });
+  await chrome.storage.local.set({ models });
+}
+
+async function modelFor(action) {
+  const { token, models } = await chrome.storage.local.get(["token", "models"]);
+  if (!token) return { setup: true, error: "Connect Alter first." };
+  if (models?.[action]) return { connectionId: models[action] };
+  if (models?.[action] !== "") {
+    const r = await bridge("/connections");
+    if (!r.ok) return { error: hint(r) };
+    if (!r.body.length) return { error: "Add a connection in Alter, Settings, Connections first." };
+    await repairModels(r.body);
+    const now = (await chrome.storage.local.get("models")).models;
+    if (now[action]) return { connectionId: now[action] };
+  }
+  return { setup: true, error: `Pick a ${action === "grammar" ? "grammar" : "page summary"} model first.` };
 }
 
 

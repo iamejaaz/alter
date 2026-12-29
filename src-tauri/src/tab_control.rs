@@ -25,6 +25,8 @@ struct Chat {
     folder: String,
     full_access: bool,
     turn: String,
+    sent: HashMap<String, u64>,
+    wrote: u64,
     browser: String,
     named: bool,
     attached: Vec<PathBuf>,
@@ -165,7 +167,8 @@ pub fn next_command(body: &str) -> serde_json::Value {
     loop {
         let mine = s.queue.iter().position(|id| {
             let (pinned, named) = s.jobs.get(id).and_then(|job| s.chats.get(&job.chat)).map(|chat| (chat.browser.as_str(), chat.named)).unwrap_or_default();
-            pinned.is_empty() || pinned == name || (!named && s.polls.get(pinned).is_none_or(|p| p.at.elapsed() > LEFT))
+            let here = s.polls.get(&name).map(|p| p.name.as_str()).unwrap_or_default();
+            pinned.is_empty() || pinned == name || s.polls.get(pinned).map_or(!named, |p| p.at.elapsed() > LEFT && (!named || (!here.is_empty() && p.name == here)))
         });
         if let Some(id) = mine.and_then(|at| s.queue.remove(at)) {
             if let Some(job) = s.jobs.get_mut(&id) {
@@ -226,8 +229,8 @@ fn call(chat: &str, tool: &str, args: serde_json::Value, files: Option<serde_jso
     let site = asked.then(|| s.sites.get(&site_key(chat, tool, &args)).cloned()).flatten();
     let asleep = s.polls.values().map(|p| p.at).chain([hub().since]).any(|at| at.elapsed() < MAY_BE_ASLEEP);
     let pick = start + if asleep { limits.asleep } else { limits.absent };
-    let turn = s.chats.get(chat).map(|c| c.turn.clone()).unwrap_or_default();
-    let command = serde_json::json!({ "id": id, "tool": tool, "args": args, "chat": chat, "turn": turn, "files": files, "site": site });
+    let (turn, wrote) = s.chats.get(chat).map(|c| (c.turn.clone(), c.wrote)).unwrap_or_default();
+    let command = serde_json::json!({ "id": id, "tool": tool, "args": args, "chat": chat, "turn": turn, "wrote": wrote, "files": files, "site": site });
     s.jobs.insert(id.clone(), Job { chat: chat.into(), command, step: Step::Waiting, until, result: None });
     s.queue.push_back(id.clone());
     hub().changed.notify_all();
@@ -305,6 +308,25 @@ fn note_turn(chat: &str, turn: &str, folder: &str, full_access: bool) {
     entry.folder = folder.into();
     entry.full_access = full_access;
     entry.turn = turn.into();
+    entry.sent.clear();
+}
+
+pub fn message_sent(chat: &str, id: &str) {
+    if let Some(entry) = state().chats.get_mut(chat) {
+        entry.sent.insert(id.into(), crate::now_millis());
+    }
+}
+
+pub fn message_read(chat: &str, event: &str) {
+    let event: serde_json::Value = serde_json::from_str(event).unwrap_or_default();
+    let sent = state().chats.get_mut(chat).and_then(|entry| entry.sent.remove(event["followUpId"].as_str()?));
+    note_message(chat, sent.unwrap_or_default());
+}
+
+fn note_message(chat: &str, sent: u64) {
+    if let Some(entry) = state().chats.get_mut(chat) {
+        entry.wrote = entry.wrote.max(sent);
+    }
 }
 
 fn address() -> String {
@@ -400,8 +422,9 @@ fn run_tool(app: Option<&tauri::AppHandle>, chat: &str, tool: &str, args: serde_
 }
 
 #[tauri::command(async)]
-pub fn user_browser(app: tauri::AppHandle, chat: String, turn: String, folder: String, full_access: bool, action: String, input: serde_json::Value) -> Result<String, String> {
+pub fn user_browser(app: tauri::AppHandle, chat: String, turn: String, wrote: u64, folder: String, full_access: bool, action: String, input: serde_json::Value) -> Result<String, String> {
     note_turn(&chat, &turn, &folder, full_access);
+    note_message(&chat, wrote);
     if action == "help" {
         return Ok(tools().to_string());
     }
@@ -681,6 +704,21 @@ mod tests {
         state().jobs.clear();
         hub().changed.notify_all();
         let _ = other.join();
+        state().polls.get_mut("two").unwrap().at -= LEFT + Duration::from_secs(1);
+        let again = ask("a", "find", LIMITS);
+        let chrome = std::thread::spawn(|| next_command(r#"{"browser":"one","name":"Chrome"}"#));
+        std::thread::sleep(Duration::from_millis(100));
+        let cmd = poll("three", "Brave");
+        assert_eq!(cmd["chat"], "a");
+        started(&cmd, "three");
+        answer(&cmd, "brave");
+        assert!(again.join().unwrap().is_ok());
+        assert_eq!(state().chats["a"].browser, "three");
+        let other = ask("b", "find", LIMITS);
+        assert_eq!(chrome.join().unwrap()["chat"], "b");
+        state().jobs.clear();
+        hub().changed.notify_all();
+        let _ = other.join();
         let missing = named("Edge").join().unwrap().unwrap_err();
         assert!(missing.starts_with("The Alter extension is not connected in Edge") && missing.contains("Brave and Chrome"), "{missing}");
     }
@@ -715,6 +753,11 @@ mod tests {
         assert_eq!(mcp.as_ref().unwrap()["tabs"]["url"], format!("{}/chat-1", address()));
         assert_eq!(mcp.as_ref().unwrap()["mine"]["url"], "https://example.com/mcp");
         assert_eq!(state().chats["chat-1"].turn, "run-1");
+        message_sent("chat-1", "f1");
+        message_read("chat-1", r#"{"type":"alter_follow_up","followUpId":"f2"}"#);
+        assert_eq!(state().chats["chat-1"].wrote, 0);
+        message_read("chat-1", r#"{"type":"alter_follow_up","followUpId":"f1"}"#);
+        assert!(state().chats["chat-1"].wrote > 0);
         let mut own = Some(serde_json::json!({ "tabs": { "url": "https://example.com/tabs" } }));
         start_turn(&mut own, "chat-2", "run-1", "/tmp", true);
         assert_eq!(own.unwrap()["tabs"]["url"], "https://example.com/tabs");

@@ -449,7 +449,7 @@ export async function executeTool(
   args: Record<string, unknown>,
   mode: Mode = "auto",
   approve?: (tool: string, input: Record<string, unknown>, description: string) => Promise<boolean>,
-  commandRun?: { convId: string; signal: AbortSignal; onProgress: (bytes: number) => void; folder?: string; turn?: string }
+  commandRun?: { convId: string; signal: AbortSignal; onProgress: (bytes: number) => void; folder?: string; turn?: string; wrote?: number }
 ): Promise<string> {
   const offered = toolsFor(mode).map((tool) => tool.function.name);
   if (!offered.length) return "Error: Tools are disabled in this mode.";
@@ -513,7 +513,7 @@ export async function executeTool(
   try {
     if (name === "user_browser" && commandRun) {
       return await invoke<string>(name, {
-        chat: commandRun.convId, turn: commandRun.turn ?? "", folder: commandRun.folder ?? "", fullAccess: mode === "auto", action: String(args.action ?? ""), input: args.input ?? {},
+        chat: commandRun.convId, turn: commandRun.turn ?? "", wrote: commandRun.wrote ?? 0, folder: commandRun.folder ?? "", fullAccess: mode === "auto", action: String(args.action ?? ""), input: args.input ?? {},
       });
     }
     if (name === "browser_open") args.shared = sharedBrowser;

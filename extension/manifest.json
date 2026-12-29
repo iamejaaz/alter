@@ -14,12 +14,9 @@
     "tabs",
     "tabGroups"
   ],
-  "optional_host_permissions": [
-    "https://*/*"
-  ],
   "host_permissions": [
-    "http://127.0.0.1:8765/*",
-    "https://github.com/*"
+    "http://*/*",
+    "https://*/*"
   ],
   "background": {
     "service_worker": "background.js"

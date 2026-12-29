@@ -2117,7 +2117,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     } else if (openGoal?.status === "open" && isCodexUrl(settings.baseUrl) && (opts?.goal || opts?.resumed?.goal) && !goalProblem({ action: "resume" }, settings.mode, side)) goalAsk = { action: "resume" };
     const display = skill ? raw : opts?.display;
     const shown = display ?? typed;
-    const queued = { text: skill ? raw : typed, quote: q ?? undefined, expand: !!skill || undefined, display: opts?.display };
+    const queued = { text: skill ? raw : typed, quote: q ?? undefined, expand: !!skill || undefined, display: opts?.display, at: Date.now() };
     const atts = opts?.attachments ?? (opts?.text !== undefined ? [] : attachments);
     if (!typed && atts.length === 0) return;
     const titleText = (goalAsk?.action === "set" ? goalAsk.text : shown) || atts[0]?.name || "";
@@ -2967,6 +2967,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       let plan: PlanItem[] = opts?.hidden ? priorConv?.plan ?? [] : [];
       let attempt = 0;
       let stepCount = 0;
+      let wrote = 0;
       let previousCall = "";
       let repeats = 0;
       let lastFinish: string | undefined;
@@ -3040,6 +3041,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const steers = stop < 0 ? waiting : waiting.slice(0, stop);
         if (steers.length) {
           steers.forEach(q => delivered.add(q));
+          wrote = Math.max(wrote, ...steers.map(q => q.at ?? 0));
           const added = steers.map((q): Message => ({ role: "user", followUpId: newId(), createdAt: Date.now(), content: q.text, quote: q.quote, attachments: q.attachments }));
           const read = buildHistory(added, useTools);
           payload.push(...read);
@@ -3215,7 +3217,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             output = "Error: Nobody is watching this run, so the user's own browser is not available. Use browser_open when that is enough, or report this plainly.";
           } else if (tc.function.name === "user_browser") {
             shareFiles();
-            output = await Promise.race([executeTool(tc.function.name, args, liveMode(), approveHere, { convId, signal: streamController.signal, onProgress: () => {}, folder: chatFolder() ?? undefined, turn: String(startedAt) }), stopped]);
+            output = await Promise.race([executeTool(tc.function.name, args, liveMode(), approveHere, { convId, signal: streamController.signal, onProgress: () => {}, folder: chatFolder() ?? undefined, turn: String(startedAt), wrote }), stopped]);
             if (extensionMissing(output)) setExtensionAsks(asks => ({ ...asks, [convId]: true }));
           } else if (tc.function.name === "search_chat") {
             output = searchChat(convsRef.current.find(c => c.id === convId)?.messages ?? [], String(args.query ?? ""));

@@ -71,7 +71,7 @@ function stopChats(tabId) {
 
 function requireGoing(ctx) {
   const { stopped } = chatOf(ctx);
-  if (stopped && stopped.turn === ctx.turn && (ctx.turn || Date.now() - stopped.at < TAB_IDLE)) throw new Error(STOPPED);
+  if (stopped && stopped.turn === ctx.turn && !(ctx.wrote > stopped.at) && (ctx.turn || Date.now() - stopped.at < TAB_IDLE)) throw new Error(STOPPED);
   delete chatOf(ctx).stopped;
   chatOf(ctx).turn = ctx.turn;
 }
@@ -136,16 +136,17 @@ async function askSite(ctx, origin) {
   let open = ask.window != null && (await chrome.windows.get(ask.window).catch(() => null));
   if (!open) {
     open = await chrome.windows.create({ url: chrome.runtime.getURL("allow.html") + "#" + encodeURIComponent(origin), type: "popup", width: 440, height: 260, focused: true });
-    asks[origin] = { window: open.id };
-    await chrome.storage.session.set({ [SITE_ASKS]: asks });
   }
-  for (let i = 0; i < 50; i++) {
+  const until = Math.min(Date.now() + 25_000, ctx.deadline);
+  asks[origin] = { window: open.id, until };
+  await chrome.storage.session.set({ [SITE_ASKS]: asks });
+  do {
     await sleep(ctx, 500);
     if ((await allowedSites()).includes(origin)) return "allow";
     const now = ((await chrome.storage.session.get(SITE_ASKS))[SITE_ASKS] || {})[origin] || {};
     if (now.denied) return "deny";
     if (!(await chrome.windows.get(open.id).catch(() => null))) return "closed";
-  }
+  } while (Date.now() < until);
   return "waiting";
 }
 
@@ -174,6 +175,10 @@ async function shareTab(tabId) {
   pollTabs();
 }
 
+function requireApproved(ctx, url) {
+  if (ctx.site && siteOf(url) !== ctx.site) throw new Error(`The user said yes for ${ctx.site}, but tab ${ctx.tab} is now on ${siteOf(url) || "another page"}, so nothing was done. Ask again if it is still needed.`);
+}
+
 const othersTab = (ctx, tabId) => opened[tabId] !== undefined && opened[tabId] !== ctx.chat;
 
 async function useTab(ctx, { anySite, act } = {}) {
@@ -193,7 +198,7 @@ async function useTab(ctx, { anySite, act } = {}) {
   tab = tab || mine.find((t) => t.active) || mine[0];
   if (!tab) throw new Error("No tab is shared with this chat yet. Use tab_open with a URL, or ask the user to click the Alter extension button on a tab and choose \"Let Alter use this tab\".");
   ctx.tab = tab.id;
-  if (ctx.site && act && siteOf(tab.url) !== ctx.site) throw new Error(`The user said yes for ${ctx.site}, but tab ${tab.id} is now on ${siteOf(tab.url) || "another page"}, so nothing was done. Ask again if it is still needed.`);
+  if (act) requireApproved(ctx, tab.url);
   if (!anySite) {
     if (crashed.has(tab.id)) throw new Error(`The page in tab ${tab.id} crashed. Use navigate to load it again.`);
     await requireSite(ctx, tab.url);
@@ -203,7 +208,7 @@ async function useTab(ctx, { anySite, act } = {}) {
     }
   }
   chatOf(ctx).last = tab.id;
-  showSign(tab.id);
+  await during(ctx, showSign(tab.id));
   return tab;
 }
 
@@ -235,7 +240,7 @@ function withNotes(ctx, text) {
 async function serveCommand(cmd) {
   const ack = await postBridge("/browser/result", { id: cmd.id, started: true, browser: browserId });
   if (!ack?.ok || !ack.body.ok || running.has(cmd.id)) return;
-  const ctx = { id: cmd.id, chat: String(cmd.chat || ""), turn: String(cmd.turn || ""), args: cmd.args || {}, files: cmd.files, site: cmd.site, tab: null, notes: [], popups: [], ended: null };
+  const ctx = { id: cmd.id, chat: String(cmd.chat || ""), turn: String(cmd.turn || ""), wrote: Number(cmd.wrote) || 0, args: cmd.args || {}, files: cmd.files, site: cmd.site, tab: null, notes: [], popups: [], ended: null };
   ctx.aborted = new Promise((_, fail) => (ctx.abort = fail));
   ctx.aborted.catch(() => {});
   ctx.deadline = Date.now() + Math.min(Number(cmd.limit) || 40_000, 46_000);

@@ -249,9 +249,11 @@ const TOOLS = {
     await useTab(ctx, { act: true });
     let done = null;
     await acting(ctx, async () => {
-      if (ref != null) done = await inPage(ctx, await elementFor(ctx, ref), putFiles, ctx.files);
+      const el = ref != null ? await elementFor(ctx, ref) : null;
+      const frames = el ? el.frames : await pageFrames(ctx);
+      requireApproved(ctx, frames.main.url);
+      if (el) done = await inPage(ctx, el, putFiles, ctx.files);
       else {
-        const frames = await pageFrames(ctx);
         for (const frame of frames.values()) if (!done && (await frameAllowed(frames, frame))) done = await inPage(ctx, { frame }, putFiles, ctx.files);
       }
     });
@@ -293,10 +295,11 @@ const TOOLS = {
   async run_script(ctx) {
     const { code } = ctx.args;
     if (!String(code || "").trim()) throw new Error("Give the JavaScript to run in code.");
-    await useTab(ctx, { act: true });
+    const { url } = await useTab(ctx, { act: true });
     const before = await movedAway(ctx);
     if (before) return before;
-    const { result, exceptionDetails } = await cdp(ctx, "Runtime.evaluate", { expression: String(code), awaitPromise: true, replMode: true, userGesture: true, timeout: Math.max(ctx.deadline - Date.now() - 2000, 1000) }).catch((e) => {
+    const stay = `if (location.origin !== ${JSON.stringify(ctx.site || siteOf(url))}) throw new Error("The page moved to another site, so nothing was run."); `;
+    const { result, exceptionDetails } = await cdp(ctx, "Runtime.evaluate", { expression: stay + code, awaitPromise: true, replMode: true, userGesture: true, timeout: Math.max(ctx.deadline - Date.now() - 2000, 1000) }).catch((e) => {
       checkOpen(ctx);
       throw /internal error/i.test(plainError(e)) ? new Error("The script failed: it ran too long and was stopped.") : e;
     });

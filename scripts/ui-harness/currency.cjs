@@ -17,7 +17,7 @@ const assert = require("node:assert/strict");
       browser = await engine.launch();
       const page = await browser.newPage();
       const prices = "Basic costs $5 and Plus costs $12.50. The range is $10–$20.";
-      const content = [prices, "Save $3 with $x^2$ or $2 + 2 = 4$. Pay $20.", "$$y=4$$", "`$code$`"].join("\n\n");
+      const content = [prices, "Save $3 with $x^2$ or $2 + 2 = 4$. Pay $20.", "$$y=4$$", "`$code$`", "Set $FOO, then **$BAR** and [$BAZ](https://example.com)."].join("\n\n");
       const tall = "$$y=4$$\n\n".repeat(15);
       await page.route("**/@harness/boot.js", async route => {
         const response = await route.fetch();
@@ -39,6 +39,7 @@ const assert = require("node:assert/strict");
       assert.equal(await reply.locator("p").first().textContent(), prices);
       assert.deepEqual(await reply.locator(".katex annotation").allTextContents(), ["x^2", "2 + 2 = 4", "y=4"]);
       assert.equal(await reply.locator("code").textContent(), "$code$");
+      assert.deepEqual(await reply.locator("p").last().locator("strong, a").allTextContents(), ["$BAR", "$BAZ"]);
       console.log(engine.name(), "kept prices and code literal and rendered inline and display math");
       await browser.close();
     }
