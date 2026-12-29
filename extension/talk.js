@@ -163,11 +163,14 @@ function mergeView(old, got) {
 }
 
 function createTalk({ request, share }) {
-  const talk = { boot: null, tabs: true, trusted: false, sent: {} };
+  const talk = { boot: null, trusted: false, sent: {} };
 
   async function call(path, body, limit, stop) {
     const r = await request(path, body, limit, stop).catch(() => null);
-    if (!r) return { ok: false, state: "closed", error: CLOSED };
+    if (!r) {
+      if (!stop?.aborted) talk.trusted = false;
+      return { ok: false, state: "closed", error: CLOSED };
+    }
     if (r.unpaired || !r.proof) {
       talk.trusted = false;
       return { ok: false, state: r.unpaired ? "unpaired" : "mismatch", error: CLOSED };
@@ -183,7 +186,6 @@ function createTalk({ request, share }) {
     if (!r.ok) return r;
     const moved = talk.boot !== null && talk.boot !== r.body.boot;
     talk.boot = r.body.boot;
-    talk.tabs = r.body.tabs !== false;
     return { ...r, moved };
   };
 
@@ -194,7 +196,11 @@ function createTalk({ request, share }) {
     }
     return work();
   };
-  talk.act = (body, limit = 15_000) => safely(() => call("/chat/do", { id: uuid(), ...body }, limit));
+  talk.act = async (more) => {
+    const body = { id: uuid(), ...more };
+    if (sizeOf(body) > LIMITS.body) return { ok: false, state: "connected", code: "too_big", error: SAID.too_big };
+    return safely(() => call("/chat/do", body, 15_000));
+  };
   talk.watch = (body, stop) => safely(() => call("/chat/watch", body, 30_000, stop));
 
   talk.send = async ({ id = uuid(), chat, isNew, browser, text, page, withPage, connection, model, plugin, onBoot }) => {
@@ -216,8 +222,9 @@ function createTalk({ request, share }) {
     }
     const body = fitBody({ do: "send", id, chat, browser, text, ...(sent && { page: sent }), ...(isNew && connection && { connection }), ...(model && { model }), ...(plugin && { plugin }) });
     if (sizeOf(body) > LIMITS.body) return { ok: false, state: "connected", code: "too_big", error: SAID.too_big };
-    let r = await call("/chat/do", body, 15_000);
-    if (r.state === "closed") r = await call("/chat/do", body, 15_000);
+    const ask = () => safely(() => call("/chat/do", body, 15_000));
+    let r = await ask();
+    if (r.state === "closed") r = await ask();
     if (r.ok && mark) talk.sent[chat] = mark;
     return { ...r, asked: true };
   };
