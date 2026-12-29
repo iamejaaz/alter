@@ -845,18 +845,20 @@ mod media_tests {
 }
 
 #[tauri::command]
-pub fn media_allow(app: tauri::AppHandle, path: String, base: Option<String>) -> Option<serde_json::Value> {
-    let p = local_media_path(path.trim(), base.as_deref(), media_dir(&app).ok())?;
-    let ext = p.extension()?.to_string_lossy().to_lowercase();
-    let kind = if IMAGE_EXT.contains(&ext.as_str()) {
-        "image"
-    } else if VIDEO_EXT.contains(&ext.as_str()) {
-        "video"
-    } else {
-        return None;
-    };
-    app.asset_protocol_scope().allow_file(&p).ok()?;
-    Some(serde_json::json!({ "kind": kind, "path": p.display().to_string() }))
+pub async fn media_allow(app: tauri::AppHandle, path: String, base: Option<String>) -> Option<serde_json::Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = local_media_path(path.trim(), base.as_deref(), media_dir(&app).ok())?;
+        let ext = p.extension()?.to_string_lossy().to_lowercase();
+        let kind = if IMAGE_EXT.contains(&ext.as_str()) {
+            "image"
+        } else if VIDEO_EXT.contains(&ext.as_str()) {
+            "video"
+        } else {
+            return None;
+        };
+        app.asset_protocol_scope().allow_file(&p).ok()?;
+        Some(serde_json::json!({ "kind": kind, "path": p.display().to_string() }))
+    }).await.ok().flatten()
 }
 
 #[tauri::command]
