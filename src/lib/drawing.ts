@@ -100,6 +100,11 @@ export function showDrawing(code: HTMLElement) {
   };
   toggle.onclick = () => open(box.hidden);
   open(false);
+  const large = document.createElement("button");
+  large.type = "button";
+  large.textContent = "Open large";
+  large.className = "open-large";
+  large.dataset.picture = drawing.pictures[drawing.pictures.length - 1];
   box.replaceWith(frame);
-  frame.append(...pictures, toggle, box);
+  frame.append(...pictures, toggle, large, box);
 }

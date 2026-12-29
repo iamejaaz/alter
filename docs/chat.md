@@ -59,7 +59,7 @@ Chats, sessions and projects whose name starts with what you typed come before t
 
 ## Charts and diagrams
 
-Ask for a chart, a diagram or a sketch and the answer shows it as a picture in the reply. It follows the light and dark theme. **Show code** opens its source, and **Preview svg** below the answer opens it large beside the chat. The model writes the picture as SVG in a code block. Alter draws it as an image, so nothing in it can run, open a link or load from the web. A drawing that is not finished, is longer than 200,000 characters or repeats its parts very many times stays as code. Mermaid blocks stay as code too.
+Ask for a chart, a diagram or a sketch and the answer shows it as a picture in the reply. It follows the light and dark theme. **Show code** opens its source, and **Open large** shows it over the whole window. The model writes the picture as SVG in a code block. Alter draws it as an image, so nothing in it can run, open a link or load from the web. A drawing that is not finished, is longer than 200,000 characters or repeats its parts very many times stays as code. Mermaid blocks stay as code too.
 
 ## Text size and navigation
 

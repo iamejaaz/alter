@@ -1285,6 +1285,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   // Open http(s) links in the default browser, never inside the app webview.
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
+      const large = (e.target as HTMLElement | null)?.closest?.<HTMLElement>(".drawing > .open-large");
+      if (large) return setPreview(large.dataset.picture ?? null);
       const a = (e.target as HTMLElement | null)?.closest?.("a") as HTMLAnchorElement | null;
       const code = !a && (e.target as HTMLElement | null)?.closest?.<HTMLElement>(".prose-alter .file-ref");
       if (code) return void (getSelection()?.isCollapsed && openFile.current(namedFile(code.textContent ?? "")));

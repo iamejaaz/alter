@@ -172,6 +172,9 @@ body,
   font-size: var(--type-label);
   color: var(--txt-faint);
 }
+.drawing > .open-large {
+  margin-inline-start: 0.75rem;
+}
 .drawing > button:hover {
   color: var(--txt);
 }
