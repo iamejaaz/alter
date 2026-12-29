@@ -174,7 +174,7 @@ export default function DiffView({ cwd, file, scope: edited, chat, turns = [], h
   return (
     <div className={hidden ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
       <div className="flex flex-wrap items-center gap-1 px-2 pt-2">
-        <SourceField chat={chat} turns={turns} value={source} base={base} onChange={next => {
+        <SourceField chat={chat} turns={turns} value={source} base={base} limited={!!scope} onChange={next => {
           started.current = false;
           setRepo(undefined);
           setFolded(new Set());

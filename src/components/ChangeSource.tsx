@@ -6,15 +6,17 @@ export type Source = { kind: "branch" } | { kind: "turn"; chat: string; id: stri
 
 const BRANCH = "branch";
 const SELF = ".";
+const CHAT = "chat";
 
-export function SourceField({ chat, turns, value, base, onChange }: {
-  chat?: string; turns: Turn[]; value?: Source; base?: string | null; onChange: (source?: Source) => void;
+export function SourceField({ chat, turns, value, base, limited, onChange }: {
+  limited: boolean; chat?: string; turns: Turn[]; value?: Source; base?: string | null; onChange: (source?: Source) => void;
 }) {
-  const picked = value?.kind === "turn" ? value.id : value ? BRANCH : "";
-  const gone = picked && picked !== BRANCH && !turns.some(turn => turn.id === picked);
+  const picked = value?.kind === "turn" ? value.id : value ? BRANCH : limited ? CHAT : "";
+  const gone = picked && picked !== BRANCH && picked !== CHAT && !turns.some(turn => turn.id === picked);
   return (
     <SelectField className="w-44 min-w-[8rem]" variant="compact" title="Show changes from" value={picked}
       options={[
+        ...(limited ? [{ value: CHAT, label: "Files from this chat", description: "Not committed yet" }] : []),
         { value: "", label: "Not committed", description: "Since the last commit" },
         { value: BRANCH, label: "Whole branch", description: base ? `Since ${base}` : "Since it left the main branch" },
         ...(gone ? [{ value: picked, label: "An earlier turn", disabled: true }] : []),
