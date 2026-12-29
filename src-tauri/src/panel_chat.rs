@@ -404,7 +404,7 @@ impl Relay {
         if state.boot != boot || !state.views.contains_key(chat) {
             return (200, json!({ "gone": true }));
         }
-        if state.watching >= WATCHERS {
+        if state.watching >= WATCHERS && state.views.get(chat).is_some_and(|view| view.rev <= after) {
             return fail("busy");
         }
         state.watching += 1;
@@ -906,6 +906,9 @@ mod tests {
         relay.publish(&view("a", &["one", "two"])).unwrap();
         let same = watch(rev, SHORT);
         assert_eq!((same["rev"].as_u64(), same["messages"].as_array().unwrap().len()), (Some(rev), 0));
+        relay.lock().watching = WATCHERS;
+        assert_eq!((watch(0, LONG)["rev"].as_u64(), code(&relay.watch(&json!({ "chat": "a", "boot": boot, "after": rev }), LONG))), (Some(rev), "too_many"));
+        relay.lock().watching = 0;
         let waiting = { let (relay, boot) = (relay.clone(), boot.clone()); std::thread::spawn(move || relay.watch(&json!({ "chat": "a", "boot": boot, "after": rev }), LONG).1) };
         std::thread::sleep(SHORT);
         relay.publish(&view("a", &["one", "two more", "three"])).unwrap();
