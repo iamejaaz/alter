@@ -1212,6 +1212,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [draftSpeed, setDraftSpeed] = useState<string>();
   const draftChoice = useRef<DraftChoice>(null!);
   draftChoice.current = { connection: settings.activeConnectionId, model: settings.model, effort: settings.effort, speed: draftSpeed };
+  const putSettings = (edit: (s: Settings) => Settings) => {
+    const next = edit(settingsRef.current);
+    settingsRef.current = next;
+    storage.saveSettings(next);
+    setSettings(next);
+  };
   const savedChoice = useRef<DraftChoice>();
   const openedDraft = useRef(false);
   useEffect(() => {
@@ -1225,18 +1231,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (activeId && !conv?.connectionId) return;
     const conn = (settings.connections ?? []).find((c) => c.id === (conv ? conv.connectionId : choice?.connection ?? settings.defaultConnectionId));
     if (!conn) return;
-    setSettings((s) => {
-      const next = {
-        ...s,
-        activeConnectionId: conn.id,
-        baseUrl: conn.baseUrl,
-        apiKey: conn.apiKey,
-        model: conv ? conv.model ?? conn.model : choice?.model ?? conn.model,
-        effort: conv ? conv.effort : choice ? choice.effort : usualEffort(conn.baseUrl),
-      };
-      storage.saveSettings(next);
-      return next;
-    });
+    putSettings((s) => ({
+      ...s,
+      activeConnectionId: conn.id,
+      baseUrl: conn.baseUrl,
+      apiKey: conn.apiKey,
+      model: conv ? conv.model ?? conn.model : choice?.model ?? conn.model,
+      effort: conv ? conv.effort : choice ? choice.effort : usualEffort(conn.baseUrl),
+    }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey]);
   useEffect(() => {
@@ -1403,11 +1405,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     storage.saveScheduled(scheduled);
   }, [scheduled]);
   const connectorsKey = JSON.stringify(settings.connectors ?? []);
-  const apps = useApps(settings.connectors ?? [], (edit) => setSettings((s) => {
-    const next = { ...s, connectors: edit(s.connectors ?? []) };
-    storage.saveSettings(next);
-    return next;
-  }));
+  const apps = useApps(settings.connectors ?? [], (edit) => putSettings((s) => ({ ...s, connectors: edit(s.connectors ?? []) })));
   const [connectorProblems, setConnectorProblems] = useState<Record<string, string>>({});
   const connectorProblemsRef = useRef(connectorProblems);
   connectorProblemsRef.current = connectorProblems;
@@ -2433,11 +2431,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }
         setActiveId(convId);
       } else if (opts.text === undefined) setInfo(`Started “${conv.title}” in the background.`);
-      if (useDraft && opts?.background && !activeId) setSettings(s => {
-        const next = { ...s, effort: usualEffort(s.baseUrl) };
-        storage.saveSettings(next);
-        return next;
-      });
+      if (useDraft && opts?.background && !activeId) putSettings(s => ({ ...s, effort: usualEffort(s.baseUrl) }));
     }
     setChatProject(convId, sidebarProject(context, projects)?.id);
     let workDir = context.folder ?? null;
