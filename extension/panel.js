@@ -354,7 +354,10 @@ async function live() {
         S.link = "connected";
         if (S.known) await openChat();
         render();
-        if (S.starting) await pause(1000);
+        if (S.starting) {
+          await pause(1000);
+          continue;
+        }
         await follow();
         if (seen()) {
           await pause(500);
