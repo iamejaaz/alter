@@ -508,7 +508,8 @@ export function buildHistory(all: Message[], withTools: boolean, withReasoning =
     }
     const reasoning = withReasoning && m.reasoning !== undefined ? { reasoning: m.reasoning } : {};
     if (m.role === "assistant") {
-      if (m.content) out.push({ role: m.role, content: m.content, ...reasoning });
+      const { answer } = splitThinking(m.content);
+      if (answer) out.push({ role: m.role, content: answer, ...reasoning });
       continue;
     }
     if (m.role !== "tool" || !withTools || !m.tool_calls?.length || !m.toolResults?.length) continue;
@@ -550,6 +551,14 @@ export interface ChatResult {
 
 const noUsage = new Set<string>();
 
+export function splitThinking(text: string): { thinking: string; answer: string } {
+  const open = text.match(/^\s*<think>([\s\S]*?)(?:<\/think>\s*|$)/i);
+  if (open) return { thinking: open[1], answer: text.slice(open[0].length) };
+  const close = text.match(/^[ \t]*<\/think>[ \t]*\n?/im);
+  if (!close || /<think>/i.test(text.slice(0, close.index)) || text.slice(0, close.index).split("```").length % 2 === 0) return { thinking: "", answer: text };
+  return { thinking: text.slice(0, close.index), answer: text.slice(close.index! + close[0].length).trimStart() };
+}
+
 export async function streamChat(
   settings: Settings,
   messages: Message[],
@@ -578,6 +587,7 @@ export async function streamChat(
   };
 
   let full = "";
+  let shown = "";
   let thought = "";
   let streamed = false;
   let httpTokens: HttpTokens | undefined;
@@ -613,7 +623,8 @@ export async function streamChat(
       if (piece) {
         if (choice.delta && typeof piece === "string" && piece.trim()) streamed = true;
         full += piece;
-        onDelta(full, reasoned());
+        const { answer } = splitThinking(full);
+        if (answer !== shown && !/^\s*<(?:t(?:h(?:i(?:nk?)?)?)?)?$/i.test(answer)) onDelta(shown = answer, reasoned());
       }
       const reasoning = delta.reasoning_content ?? delta.reasoning;
       if (typeof reasoning === "string") thought += reasoning;
@@ -691,7 +702,8 @@ export async function streamChat(
     signal.removeEventListener("abort", onAbort);
   }
 
-  return { content: full, thought: thoughtText(thought), reasoning: reasoned(), streamed, httpTokens, toolCalls: toolCalls.filter(Boolean), finishReason, rawTail, effortRejected };
+  const { thinking, answer } = splitThinking(full);
+  return { content: answer, thought: thoughtText(thought + thinking), reasoning: reasoned(), streamed, httpTokens, toolCalls: toolCalls.filter(Boolean), finishReason, rawTail, effortRejected };
 }
 
 export interface CliStatus {
