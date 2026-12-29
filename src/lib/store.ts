@@ -106,6 +106,7 @@ export interface Conversation {
   pinned?: boolean;
   pinOrder?: number;
   snoozedUntil?: number;
+  wokeAt?: number;
   archived?: boolean;
   keptAt?: number;
   cost?: import("./context").ChatCost;

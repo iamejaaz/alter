@@ -177,7 +177,7 @@ export default function Sidebar({
   const usedAt = new Map(conversations.map((c) => {
     let i = c.messages.length - 1;
     while (i >= 0 && (c.messages[i].role !== "user" || c.messages[i].hidden)) i--;
-    return [c.id, c.messages[i]?.createdAt ?? c.createdAt];
+    return [c.id, Math.max(c.messages[i]?.createdAt ?? c.createdAt, c.wokeAt ?? 0)];
   }));
   const recent = [...conversations].sort((a, b) => usedAt.get(b.id)! - usedAt.get(a.id)!);
   const inFilter = (c: Conversation) => !activeProjectId || sidebarProject(c, projects)?.id === activeProjectId;

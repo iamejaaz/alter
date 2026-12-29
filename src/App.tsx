@@ -936,11 +936,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const wake = () => {
       clearTimeout(timer);
       const time = Date.now();
-      const ready = (c: Conversation) => c.snoozedUntil && (c.snoozedUntil <= time ||
-        asks[c.id]?.some(ask => !snoozedAsks.current.has(ask)) ||
-        (convErrors[c.id] && convErrors[c.id] !== snoozedErrors.current.get(c.id)));
+      const news = (c: Conversation) => asks[c.id]?.some(ask => !snoozedAsks.current.has(ask)) ||
+        (convErrors[c.id] && convErrors[c.id] !== snoozedErrors.current.get(c.id));
+      const ready = (c: Conversation) => c.snoozedUntil && (c.snoozedUntil <= time || news(c));
+      const due = sleeping.filter(c => c.snoozedUntil! <= time && !news(c) && !c.muted && !(c.id === activeId && document.hasFocus()));
+      if (due.length) void notify(due.length === 1 ? due[0].title : `${due.length} chats`, "Back from snooze.", due[0].id);
       if (sleeping.some(ready)) setConversations(prev => prev.map(c => ready(c)
-        ? { ...c, snoozedUntil: undefined, unread: c.id !== activeId, lastAt: time } : c));
+        ? { ...c, snoozedUntil: undefined, wokeAt: time, unread: c.id !== activeId, lastAt: time } : c));
       else timer = window.setTimeout(wake, Math.min(2147483647, Math.min(...sleeping.map(c => c.snoozedUntil!)) - time));
     };
     wake();
