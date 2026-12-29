@@ -1043,11 +1043,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const atBottomRef = useRef(true);
   const pinnedHeight = useRef(0);
   const seenHeight = useRef(0);
+  const seenTop = useRef(0);
   const pinLatest = () => {
     const el = scrollRef.current;
     if (!el || !atBottomRef.current) return;
     el.scrollTop = el.scrollHeight;
     seenHeight.current = el.scrollHeight;
+    seenTop.current = el.scrollTop;
   };
 
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -5425,18 +5427,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           onWheel={(e) => {
             if (e.deltaY < 0) atBottomRef.current = false;
           }}
-          onTouchMove={() => {
-            const el = scrollRef.current;
-            if (el) atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-          }}
           onScroll={() => {
             const el = scrollRef.current;
             if (!el) return;
             if (selMenu) setSelMenu(null);
+            const end = el.scrollHeight - el.clientHeight;
+            if (el.scrollTop < seenTop.current && end - el.scrollTop >= 1 && el.scrollHeight >= seenHeight.current && el.clientHeight === pinnedHeight.current) atBottomRef.current = false;
+            const down = el.scrollTop > seenTop.current;
             if (atBottomRef.current && !finding && el.scrollHeight !== seenHeight.current) pinLatest();
             seenHeight.current = el.scrollHeight;
-            const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
-            atBottomRef.current = gap < 50 || (atBottomRef.current && el.clientHeight !== pinnedHeight.current);
+            seenTop.current = Math.min(el.scrollTop, end);
+            const gap = end - el.scrollTop;
+            atBottomRef.current = gap < 1 || (gap < 50 && down) || (atBottomRef.current && (gap < 50 || el.clientHeight !== pinnedHeight.current));
             if (activeId) {
               if (atBottomRef.current) {
                 scrollPositions.current.delete(activeId);
