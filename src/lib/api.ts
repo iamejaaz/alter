@@ -2007,12 +2007,12 @@ export async function claudeCodeChat(
   } finally {
     signal.removeEventListener("abort", onAbort);
     smoother.finish();
-  }
-  if (goalNow && goalChecked) {
-    const saved = await invoke<"met" | "failed" | "open" | null>("claude_goal", { sessionId: sid, alterProfile: !apiKey && alterProfile }).catch(() => null);
-    const status = saved === "met" || saved === "failed" ? saved : saved === "open" || goalOpen ? "open" : "ended";
-    const note = status === "open" && !interrupted && !signal.aborted ? goalOpen || "Claude stopped before the goal was met. Send /goal resume to go on." : undefined;
-    onGoal?.({ text: goalNow, status, session: sid ?? undefined }, note);
+    if (goalNow && goalChecked) {
+      const saved = await invoke<"met" | "failed" | "open" | null>("claude_goal", { sessionId: sid, alterProfile: !apiKey && alterProfile }).catch(() => null);
+      const status = saved === "met" || saved === "failed" ? saved : saved === "open" || goalOpen ? "open" : "ended";
+      const note = status === "open" && !interrupted && !signal.aborted ? goalOpen || "Claude stopped before the goal was met. Send /goal resume to go on." : undefined;
+      onGoal?.({ text: goalNow, status, session: sid ?? undefined }, note);
+    }
   }
   if (failure && !signal.aborted && !interrupted) throw new Error(failure);
   if (!wake && prompt !== "/compact" && !interrupted && !signal.aborted && !streamed.trim() && !result.trim()) {
