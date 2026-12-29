@@ -351,8 +351,18 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
   };
 
   const startingNow = useRef(false);
-  const start = async () => {
+  const wantsPage = useRef(false);
+  useEffect(() => {
+    const failed = state === "off" && !!actError;
+    if (!wantsPage.current || starting || !(state === "live" || failed)) return;
+    wantsPage.current = false;
+    if (document.activeElement !== document.body) return;
+    if (failed) addressRef.current?.focus();
+    else focusPage();
+  }, [state, starting, actError]);
+  const start = async (byHand = false) => {
     if (startingNow.current) return;
+    wantsPage.current = byHand;
     startingNow.current = true;
     setStarting(true);
     await act("agent_browser_open", { embedded: true });
@@ -613,7 +623,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
               } else if (e.key === "Enter" && address.trim() && state === "off") {
                 first.current = address.trim();
                 e.currentTarget.blur();
-                void start();
+                void start(true);
               } else if (e.key === "Enter" && address.trim()) {
                 void openAddress(address);
                 focusPage();
@@ -719,7 +729,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
             <p className="max-w-xs text-sm text-[var(--txt-faint)]">Start browsing here, or ask Alter to open a site in chat.</p>
             <button
               disabled={starting}
-              onClick={() => void start()}
+              onClick={() => void start(true)}
               className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40"
             >
               {starting ? "Starting…" : "Start browser"}
@@ -741,7 +751,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
             <p className="max-w-xs break-words text-[0.8125rem] text-[var(--txt-faint)]">{actError?.message ?? error}</p>
             <button
               disabled={starting}
-              onClick={() => void start()}
+              onClick={() => void start(true)}
               className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40"
             >
               {starting ? "Starting…" : "Try again"}
