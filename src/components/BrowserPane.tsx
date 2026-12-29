@@ -563,7 +563,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
         </div>
         <PanelClose onClose={onClose} label="Close browser pane" hint="Close the browser. If a chat is still running, it closes when the chat is done." />
       </div>
-      <div className="relative flex shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2 py-1.5">
+      <div className="relative flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--bd-soft)] px-2 py-1.5">
         {loadingHere && <div role="progressbar" aria-label="Loading page" className="absolute inset-x-0 -bottom-px z-10 h-0.5 bg-[var(--txt-dim)] motion-safe:animate-pulse" />}
         <button className={nav} disabled={state !== "live" || !!loadingHere || !!question} onClick={() => void act("pane_navigate", { action: "back" })} title="Back" aria-label="Back">
           <IconArrow back />
@@ -585,7 +585,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
           }} title="Show the page at phone size" aria-label="Phone size">
           <IconPhone />
         </button>
-        <div className="relative ml-1 min-w-0 flex-1">
+        <div className="relative ml-1 min-w-0 flex-[1_1_10rem]">
           <input
             ref={addressRef}
             value={address}
