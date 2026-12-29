@@ -266,6 +266,7 @@ export interface Settings {
   userBrowser?: boolean;
   notificationSound?: boolean;
   dictationWords?: string;
+  dictationLanguage?: string;
   connectors?: Connector[];
   skillsOff?: string[];
 }

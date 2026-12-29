@@ -1396,7 +1396,7 @@ impl Drop for Dictation {
 }
 
 #[cfg(target_os = "macos")]
-static RECOGNIZER: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+static RECOGNIZER: std::sync::Mutex<Option<(String, usize)>> = std::sync::Mutex::new(None);
 
 #[cfg(target_os = "macos")]
 static DICTATION: std::sync::Mutex<Option<Dictation>> = std::sync::Mutex::new(None);
@@ -1422,7 +1422,7 @@ fn speech_authorized() -> bool {
 }
 
 #[tauri::command]
-async fn dictation_start(app: tauri::AppHandle, session: u64, sample_rate: f64, words: Vec<String>) -> Result<(), String> {
+async fn dictation_start(app: tauri::AppHandle, session: u64, sample_rate: f64, words: Vec<String>, language: Option<String>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         if !tokio::task::spawn_blocking(speech_authorized).await.map_err(|e| e.to_string())? {
@@ -1443,14 +1443,20 @@ async fn dictation_start(app: tauri::AppHandle, session: u64, sample_rate: f64, 
                     let _: () = msg_send![old.task, cancel];
                 }
             }
-            if *shared == 0 {
-                let created: *mut AnyObject = msg_send![class!(SFSpeechRecognizer), new];
-                *shared = created as usize;
+            let wanted = language.clone().unwrap_or_else(dictation::system_language);
+            if shared.as_ref().is_some_and(|(kept, _)| *kept != wanted) {
+                if let Some((_, old)) = shared.take() {
+                    objc2::ffi::objc_release(old as *mut AnyObject);
+                }
             }
-            let recognizer = *shared as *mut AnyObject;
+            let recognizer = match &*shared {
+                Some((_, kept)) => *kept as *mut AnyObject,
+                None => dictation::new_recognizer(language.as_deref()),
+            };
             if recognizer.is_null() {
-                return Err("Speech recognition is not available for this Mac's language.".into());
+                return Err("Speech recognition does not support this language. Choose another one in Settings, General, Dictation language.".into());
             }
+            *shared = Some((wanted, recognizer as usize));
             let available: Bool = msg_send![recognizer, isAvailable];
             if !available.as_bool() {
                 return Err("Speech recognition is not available right now. Check the internet connection, or turn on dictation in System Settings, Keyboard.".into());
@@ -1499,7 +1505,7 @@ async fn dictation_start(app: tauri::AppHandle, session: u64, sample_rate: f64, 
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (app, session, sample_rate);
+        let _ = (app, session, sample_rate, language);
         dictation::set_words(words);
         dictation::recognizer().map(|_| ())
     }
@@ -6053,6 +6059,7 @@ pub fn run() {
             credentials::delete_api_key,
             credentials::store_connector_values,
             dictation_start,
+            dictation::dictation_languages,
             dictation::transcribe_dictation,
             dictation_feed,
             dictation_stop,

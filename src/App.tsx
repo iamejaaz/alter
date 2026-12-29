@@ -6420,6 +6420,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   stopRef={micStopRef}
                   toggleRef={micToggleRef}
                   words={settings.dictationWords}
+                  language={settings.dictationLanguage}
                   focusMessage={() => composerRef.current?.focus()}
                   onInterim={setDictating}
                   away={view !== "chat"}

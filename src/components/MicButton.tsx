@@ -20,10 +20,11 @@ interface Props {
   stopRef: MutableRefObject<(() => void) | null>;
   toggleRef: MutableRefObject<(() => void) | null>;
   words?: string;
+  language?: string;
   focusMessage: () => void;
 }
 
-export default function MicButton({ onInterim, onText, onLeave, away, stopRef, toggleRef, words, focusMessage }: Props) {
+export default function MicButton({ onInterim, onText, onLeave, away, stopRef, toggleRef, words, language, focusMessage }: Props) {
   const [state, setState] = useState<State>("idle");
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [deviceId, setDeviceId] = useState<string>(() => {
@@ -36,7 +37,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
   const [menu, setMenu] = useState(false);
   const [problem, setProblem] = useState<{ text: string; pane?: "microphone" | "speech" } | null>(null);
   const session = useRef(0);
-  const audio = useRef<{ stream: MediaStream; ctx?: AudioContext; recording?: DictationAudio; words?: string[] } | null>(null);
+  const audio = useRef<{ stream: MediaStream; ctx?: AudioContext; recording?: DictationAudio; request?: { words: string[]; language?: string } } | null>(null);
   const latest = useRef("");
   const before = useRef("");
   const began = useRef(0);
@@ -128,7 +129,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
     began.current = Date.now();
     onInterim(latest.current);
     try {
-      await invoke("dictation_start", { session: id, sampleRate: live.ctx!.sampleRate, words: live.words });
+      await invoke("dictation_start", { session: id, sampleRate: live.ctx!.sampleRate, ...live.request });
       if (session.current === id && audio.current === live) return;
       void invoke("dictation_stop", { session: id, cancel: true });
       if (session.current === id) commit();
@@ -192,7 +193,8 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
       if (ctx.state === "suspended") await ctx.resume();
       if (session.current !== id) return abandon();
       if (IS_MAC) {
-        await invoke("dictation_start", { session: id, sampleRate: ctx.sampleRate, words: (audio.current.words = dictationWords(words)) });
+        const request = (audio.current.request = { words: dictationWords(words), language });
+        await invoke("dictation_start", { session: id, sampleRate: ctx.sampleRate, ...request });
         if (session.current !== id) {
           abandon();
           void invoke("dictation_stop", { session: id, cancel: true });

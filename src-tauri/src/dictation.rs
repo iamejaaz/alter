@@ -3,15 +3,77 @@ use std::process::Stdio;
 use tokio::io::AsyncWriteExt;
 
 #[cfg(target_os = "macos")]
+pub unsafe fn ns_string(text: &str) -> *mut objc2::runtime::AnyObject {
+    let text = std::ffi::CString::new(text.replace('\0', "")).unwrap_or_default();
+    objc2::msg_send![objc2::class!(NSString), stringWithUTF8String: text.as_ptr()]
+}
+
+#[cfg(target_os = "macos")]
+pub unsafe fn new_recognizer(language: Option<&str>) -> *mut objc2::runtime::AnyObject {
+    use objc2::{class, msg_send, runtime::AnyObject};
+    let Some(language) = language else {
+        return msg_send![class!(SFSpeechRecognizer), new];
+    };
+    objc2::rc::autoreleasepool(|_| {
+        let locale: *mut AnyObject =
+            msg_send![class!(NSLocale), localeWithLocaleIdentifier: ns_string(language)];
+        let recognizer: *mut AnyObject = msg_send![class!(SFSpeechRecognizer), alloc];
+        msg_send![recognizer, initWithLocale: locale]
+    })
+}
+
+#[cfg(target_os = "macos")]
+pub fn system_language() -> String {
+    use objc2::{class, msg_send, runtime::AnyObject};
+    objc2::rc::autoreleasepool(|_| unsafe {
+        let locale: *mut AnyObject = msg_send![class!(NSLocale), currentLocale];
+        crate::speech_text(msg_send![locale, localeIdentifier])
+    })
+}
+
+#[tauri::command(async)]
+pub fn dictation_languages() -> Vec<(String, String)> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::{class, msg_send, runtime::AnyObject};
+        let mut languages = objc2::rc::autoreleasepool(|_| unsafe {
+            let english: *mut AnyObject =
+                msg_send![class!(NSLocale), localeWithLocaleIdentifier: ns_string("en_US")];
+            let supported: *mut AnyObject = msg_send![class!(SFSpeechRecognizer), supportedLocales];
+            let supported: *mut AnyObject = msg_send![supported, allObjects];
+            let count: usize = msg_send![supported, count];
+            (0..count)
+                .map(|i| {
+                    let locale: *mut AnyObject = msg_send![supported, objectAtIndex: i];
+                    let id: *mut AnyObject = msg_send![locale, localeIdentifier];
+                    let id = crate::speech_text(id);
+                    let name = |id: &str| {
+                        crate::speech_text(
+                            msg_send![english, localizedStringForLocaleIdentifier: ns_string(id)],
+                        )
+                    };
+                    let known = name(&id);
+                    match id.rsplit_once('-').filter(|_| known.is_empty()) {
+                        Some((base, kind)) => (id.clone(), format!("{}, {kind}", name(base))),
+                        None => (id, known),
+                    }
+                })
+                .collect::<Vec<_>>()
+        });
+        languages.sort_by(|a, b| a.1.cmp(&b.1));
+        languages
+    }
+    #[cfg(not(target_os = "macos"))]
+    Vec::new()
+}
+
+#[cfg(target_os = "macos")]
 pub unsafe fn expect_words(request: *mut objc2::runtime::AnyObject, words: &[String]) {
     use objc2::{class, msg_send, runtime::AnyObject};
     objc2::rc::autoreleasepool(|_| {
         let list: *mut AnyObject = msg_send![class!(NSMutableArray), array];
         for word in words {
-            let word = std::ffi::CString::new(word.replace('\0', "")).unwrap_or_default();
-            let word: *mut AnyObject =
-                msg_send![class!(NSString), stringWithUTF8String: word.as_ptr()];
-            let _: () = msg_send![list, addObject: word];
+            let _: () = msg_send![list, addObject: ns_string(word)];
         }
         let _: () = msg_send![request, setContextualStrings: list];
     });

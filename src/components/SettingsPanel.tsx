@@ -567,6 +567,10 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
   }, [settings.connectors]);
   const [newMemory, setNewMemory] = useState("");
   const [autostart, setAutostart] = useState<boolean | null>(null);
+  const [languages, setLanguages] = useState<[string, string][]>([]);
+  useEffect(() => {
+    void invoke<[string, string][]>("dictation_languages").then((list) => setLanguages(list ?? [])).catch(() => {});
+  }, []);
   const [testing, setTesting] = useState<"models" | "chat" | "stream" | null>(null);
   const [foundModels, setFoundModels] = useState<string[] | null>(null);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string; fixUrl?: string } | null>(null);
@@ -1157,6 +1161,19 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
                   desc="Play a sound when a chat finishes or needs you."
                   control={<Switch title="Notification sound" on={!!draft.notificationSound} onChange={() => setDraft({ ...draft, notificationSound: !draft.notificationSound })} />}
                 />
+                {languages.length > 0 && (
+                  <Row
+                    title="Dictation language"
+                    desc="The language you speak when you dictate."
+                    control={
+                      <SelectField
+                        title="Dictation language" value={draft.dictationLanguage ?? ""}
+                        onChange={(value) => setDraft({ ...draft, dictationLanguage: value || undefined })}
+                        options={[{ value: "", label: "System default" }, ...languages.map(([value, label]) => ({ value, label }))]}
+                      />
+                    }
+                  />
+                )}
                 <Row
                   title={<label htmlFor="dictation-words">Words for dictation</label>}
                   desc="Names and terms Alter should recognise when you speak. Separate them with commas."
