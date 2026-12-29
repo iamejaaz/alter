@@ -1060,7 +1060,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     sameRun(liveRun, { connection: settings.activeConnectionId, model: settings.model, effort: settings.effort, speed: active?.speed });
   const canFollowUp = runUnchanged && liveRun.provider !== "api" &&
     !attachments.length && !editAt && !active?.queue?.some(q => !q.autoFixPr && !q.after) && !active?.peer;
-  const canSendNow = !!canFollowUp || (activeStreaming && !isLocalAgentUrl(settings.baseUrl) && !editAt &&
+  const canSendNow = !!canFollowUp || (activeStreaming && runUnchanged && liveRun.provider === "api" && !editAt &&
     !attachments.some(a => a.kind === "image") && !active?.queue?.some(q => !q.after && !canSteer(q)));
   const renderItems = useMemo(() => active ? groupMessages(active.messages, activeStreaming) : [], [active?.messages, activeStreaming]);
   const latestStart = Math.max(0, renderItems.length - historyPageSize);
@@ -2976,6 +2976,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return;
     }
 
+    const run = { id: runId, provider: "api" as const, connection: settings.activeConnectionId, model: settings.model, mode: selected.mode ?? "auto", effort: settings.effort, speed };
+    liveRuns.current[convId] = run;
     let activeSettings = settings;
     let roundPartial = "";
     const writePartial = (partial: string) => {
@@ -3062,7 +3064,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       };
       for (;;) {
         const chat = convsRef.current.find(c => c.id === convId);
-        const waiting = stepCount && !chat?.queueHeld && !streamController.signal.aborted ? (chat?.queue ?? []).filter(q => !q.after && !delivered.has(q)) : [];
+        const unchanged = !chat?.connectionId || (chat.mode ?? run.mode) === run.mode &&
+          sameRun(run, { connection: chat.connectionId, model: chat.model ?? run.model, effort: chat.effort, speed: chat.speed });
+        const waiting = unchanged && stepCount && !chat?.queueHeld && !streamController.signal.aborted ? (chat?.queue ?? []).filter(q => !q.after && !delivered.has(q)) : [];
         const stop = waiting.findIndex(q => !canSteer(q));
         const steers = stop < 0 ? waiting : waiting.slice(0, stop);
         if (steers.length) {
@@ -5642,7 +5646,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <div key={`q${k}`} className="flex justify-end animate-fade-up">
                     <div className="max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--txt-dim)] [transform:translateZ(0)]">
                       <span className="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-[var(--txt-faint)]">
-                        {active.queueHeld ? active.queueHeld === "limit" ? "Paused at usage limit" : "Queue paused" : activeStreaming ? q.autoFixPr ? "Auto-fix will run after this turn" : !isLocalAgentUrl(settings.baseUrl) && canSteer(q) ? "Will be read after the current step" : "Queued until this turn finishes" : "Choose a connection to send this message"}
+                        {active.queueHeld ? active.queueHeld === "limit" ? "Paused at usage limit" : "Queue paused" : activeStreaming ? q.autoFixPr ? "Auto-fix will run after this turn" : runUnchanged && liveRun.provider === "api" && canSteer(q) ? "Will be read after the current step" : "Queued until this turn finishes" : "Choose a connection to send this message"}
                         <span className="ml-auto flex items-center gap-2 whitespace-nowrap">
                           {active.queueHeld && !activeStreaming && k === 0 && !scheduled.some(x => x.convId === activeId && x.resume) && (
                             <button type="button" className="min-h-6 text-[var(--txt)] underline" onClick={() => updateConversation(activeId, c => ({ ...c, queueHeld: undefined }))}>Resume queue</button>
