@@ -430,7 +430,7 @@ export function isLoopbackEndpoint(url: string): boolean {
 export const PROVIDER_PRESETS: Record<string, { baseUrl: string; models: string[]; alterProfile?: boolean }> = {
   DeepSeek: {
     baseUrl: "https://api.deepseek.com",
-    models: ["deepseek-chat", "deepseek-reasoner"],
+    models: ["deepseek-flash", "deepseek-v4-pro"],
   },
   Ollama: { baseUrl: "http://localhost:11434/v1", models: [] },
   "LM Studio": { baseUrl: "http://localhost:1234/v1", models: [] },
@@ -447,10 +447,10 @@ export const PROVIDER_PRESETS: Record<string, { baseUrl: string; models: string[
     baseUrl: "https://openrouter.ai/api/v1",
     // Free models — they share rate-limit pools, so keep a couple as fallbacks.
     models: [
-      "minimax/minimax-m2.7:free",
-      "minimax/minimax-m3:free",
+      "z-ai/glm-5.3:free",
       "google/gemma-4-31b-it:free",
-      "z-ai/glm-5.2:free",
+      "nvidia/nemotron-3.5-super-vl:free",
+      "nvidia/nemotron-3-ultra-550b-a55b:free",
     ],
   },
   "Claude Code (local)": {
@@ -480,7 +480,7 @@ export const PROVIDER_PRESETS: Record<string, { baseUrl: string; models: string[
 export const DEFAULT_SETTINGS: Settings = {
   baseUrl: PROVIDER_PRESETS.DeepSeek.baseUrl,
   apiKey: "",
-  model: "deepseek-chat",
+  model: "deepseek-flash",
   mode: "auto",
 };
 

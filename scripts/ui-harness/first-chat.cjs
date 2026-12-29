@@ -73,7 +73,7 @@ const assert = require("node:assert/strict");
         await button("Close settings").click();
         await button("Connect an account or API").waitFor();
         assert.equal(await button(/Model and reasoning$/).count(), 0);
-        assert.equal(await page.getByText("deepseek-chat").count(), 0);
+        assert.equal(await page.getByText("deepseek-flash").count(), 0);
         await button("Connect an account or API").click();
         await button(provider).click();
         await button(profile ? "Alter profile" : "Terminal account").click();

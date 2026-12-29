@@ -1914,8 +1914,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return `${connLabel(settings)}'s provider is down or overloaded right now (${raw.match(/\b5\d\d\b/)?.[0] ?? "server error"}). This is on their side. Try again later, or switch to another connection below.`;
     if (/\b401\b|invalid.?api|unauthor|no auth/i.test(raw))
       return "The API key was rejected. Check the key for this connection in Settings.";
-    if (/\b404\b/.test(raw))
-      return "This provider doesn't have that model. Check the model name in Settings.";
+    if (/\b404\b/.test(raw) || (!isLocalAgentUrl(settings.baseUrl) && /model.?not.?(?:exist|found)/i.test(raw)))
+      return "This provider doesn't have that model. Choose another one in Settings.";
     const most = raw.includes(" error output:\n") ? 600 : 240;
     return raw.length > most ? raw.slice(0, most) + "…" : raw;
   };

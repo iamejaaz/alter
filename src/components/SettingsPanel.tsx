@@ -502,6 +502,9 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
 const bareUrl = (url: string) => url.trim().replace(/\/(v1\/?)?$/, "");
 const presetModels = (baseUrl: string) => Object.values(PROVIDER_PRESETS).find(p => bareUrl(p.baseUrl) === bareUrl(baseUrl))?.models ?? [];
 
+const modelList = (ids: string[]) => [...new Set(ids.map(id => id.trim()).filter(Boolean))];
+const modelId = (id: string) => id.trim().replace(/^models\/|:(?:latest|nitro|floor|online|exacto)$|-\d{8}$/g, "");
+
 function chatEndpoint(value: string): { base?: string; problem?: string; suggestion?: string } {
   try {
     const url = new URL(value.trim());
@@ -770,7 +773,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
       const result = await testConnection(settings, form.alterProfile);
       if (version !== testVersion.current) return;
       if (Array.isArray(result)) {
-        const models = [...new Set(result.map(id => id.trim()).filter(Boolean))];
+        const models = modelList(result);
         setFoundModels(models);
         const msg = models.length
           ? `${models.length} model${models.length === 1 ? "" : "s"} found. Choose one in Model.`
@@ -825,7 +828,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
   const currentId = draft.activeConnectionId ?? conns[0]?.id;
   const activeId = draft.defaultConnectionId ?? currentId;
   const firstSetup = conns.length === 0 || (conns.length === 1 && conns[0].name === "Default" && !conns[0].apiKey &&
-    conns[0].baseUrl === DEFAULT_SETTINGS.baseUrl && conns[0].model === DEFAULT_SETTINGS.model);
+    conns[0].baseUrl === DEFAULT_SETTINGS.baseUrl);
   const syncedConnections = () =>
     conns.map((c) =>
       c.id === currentId ? { ...c, baseUrl: draft.baseUrl, apiKey: draft.apiKey } : c
@@ -883,11 +886,13 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
     const version = testVersion.current;
     const old = syncedConnections().find((c) => c.id === form.id);
     const changed = form.isNew || old?.apiKey !== conn.apiKey || old?.baseUrl !== conn.baseUrl;
+    let listed = foundModels;
     if (changed && (!form.local || (form.claudeApi && !ownAddress(form.envForm.env))) && !foundModels && !saveAnyway) {
       setCheckingKey(true);
       setTestResult(null);
       try {
-        await testConnection({ baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: "" });
+        const result = await testConnection({ baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: "" });
+        if (Array.isArray(result)) listed = modelList(result);
       } catch (e) {
         if (testVersion.current !== version) return;
         const raw = e instanceof Error ? e.message : String(e);
@@ -899,6 +904,13 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
         setCheckingKey(false);
       }
       if (testVersion.current !== version) return;
+    }
+    if (!form.local && !saveAnyway && (changed || old?.model !== conn.model) && listed?.length && !listed.some(id => modelId(id) === modelId(conn.model))) {
+      setFoundModels(listed);
+      setTestResult({ ok: false, msg: `This server does not list ${conn.model}. Choose one of its models in Model, or save anyway.` });
+      setSaveAnyway(true);
+      requestAnimationFrame(() => testMessage.current?.scrollIntoView({ block: "center" }));
+      return;
     }
     let created: string | undefined;
     if (form.systemKey && conn.apiKey && !isSystemKey(conn.apiKey)) {
