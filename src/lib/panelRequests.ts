@@ -187,7 +187,7 @@ export function createPanel(now: () => PanelApp) {
       } finally {
         starting.delete(id);
       }
-      if (!r.title) now().title(id, shown, connection.id);
+      if (!r.title) now().title(id, r.page?.title ? `${shown}\n\nThe page: ${r.page.title}` : shown, connection.id);
       await publishNow(id);
       return { chat: id, how: "started" };
     }
