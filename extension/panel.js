@@ -26,7 +26,7 @@ const log = $("chat");
 const extra = /^#window=(\d+)$/.exec(location.hash);
 const S = {
   windowId: extra ? Number(extra[1]) : null,
-  link: "looking", home: null, saved: null, browser: "", panels: [],
+  link: "looking", home: null, saved: null, browser: "",
   chat: null, known: false, view: null, gone: false, stopped: false, model: "",
   sending: null, retry: null, siteAsks: [], done: new Set(), empty: null,
   page: null, off: null, unreadable: null,
@@ -70,8 +70,10 @@ function connect() {
   port.onMessage.addListener(async (m) => {
     if (m.type === "toggle") {
       void save(true);
-      window.close();
-    } else if (m.type === "sites") {
+      return window.close();
+    }
+    await loaded;
+    if (m.type === "sites") {
       S.siteAsks = m.asks.filter((ask) => ask.chat === S.chat);
       render();
     } else if (m.type === "working") {
@@ -88,10 +90,14 @@ function connect() {
   tell(true);
 }
 let starts = Promise.resolve();
+let isLoaded = false;
+let setLoaded;
+const loaded = new Promise((done) => (setLoaded = done));
 
 let saving = 0;
 let savedAt = 0;
 async function save(now) {
+  if (!isLoaded) return;
   clearTimeout(saving);
   if (!now && Date.now() - savedAt < 300) return void (saving = setTimeout(save, 300, true));
   savedAt = Date.now();
@@ -234,7 +240,8 @@ async function startPlugin({ key, action, tabId, origin, path }) {
   while (S.sending) await pause(100);
   newChat();
   if (!S.home) await loadHome();
-  const label = S.panels.find((panel) => panel.key === key)?.start.find((one) => one.id === action)?.label || "Alter";
+  const { panels } = await chrome.storage.local.get("panels");
+  const label = panels?.panels.find((panel) => panel.key === key)?.start.find((one) => one.id === action)?.label || "Alter";
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   const page = { ...pageOf(tab), tabId, origin, path, url: origin + path };
   await send({ text: "", label, page, withPage: "any", plugin: { key, action } });
@@ -763,14 +770,16 @@ chrome.tabs.onReplaced.addListener(() => look());
   connect();
   await untilSeen();
   const key = `panel:${S.windowId}`;
-  const kept = await chrome.storage.local.get([key, "panelLast", "panelModel", "browserId", "notices", "panels"]);
+  const kept = await chrome.storage.local.get([key, "panelLast", "panelModel", "browserId", "notices"]);
   const mine = kept[key] || kept.panelLast || {};
-  Object.assign(S, { saved: kept.panelModel || null, browser: kept.browserId || "", notices: kept.notices || [], panels: kept.panels?.panels || [], off: mine.off || null, scroll: mine.scroll ?? null });
-  if (!S.chat && mine.chat) {
+  Object.assign(S, { saved: kept.panelModel || null, browser: kept.browserId || "", notices: kept.notices || [], off: mine.off || null, scroll: mine.scroll ?? null });
+  if (mine.chat) {
     Object.assign(S, { chat: mine.chat, known: true });
     if (mine.sent) talk.sent[mine.chat] = mine.sent;
   }
   box.value = joined(mine.draft, box.value);
+  isLoaded = true;
+  setLoaded();
   box.focus();
   tell();
   await lookAtPage();
