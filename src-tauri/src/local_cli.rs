@@ -564,13 +564,12 @@ fn isolated_codex_profile_is_process_local() {
     assert!(cmd.get_envs().filter(|(key, _)| *key != "CODEX_HOME").all(|(_, value)| value.is_none()));
 }
 
-fn profile_output(name: &str, bin: &PathBuf, args: &[&str], alter_profile: crate::profiles::Profile) -> Option<(bool, String)> {
+fn profile_output(name: &str, bin: &PathBuf, args: &[&str], alter_profile: crate::profiles::Profile) -> Option<(String, String)> {
     let mut cmd = crate::own_group(Command::new(bin));
     apply_cli_profile(&mut cmd, name, alter_profile).ok()?;
     let o = cmd.args(args).stdin(Stdio::null()).output().ok()?;
-    let mut text = String::from_utf8_lossy(&o.stdout).to_string();
-    text.push_str(&String::from_utf8_lossy(&o.stderr));
-    Some((o.status.success(), text.trim().to_string()))
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_string();
+    Some((text(&o.stdout), text(&o.stderr)))
 }
 
 #[derive(serde::Serialize)]
@@ -609,11 +608,11 @@ fn read_cli_status(kind: String, alter_profile: Option<crate::profiles::Profile>
     let version = if skip_version {
         String::new()
     } else {
-        profile_output(name, &bin, &["--version"], alter_profile).map(|(_, t)| t.lines().next().unwrap_or("").to_string()).unwrap_or_default()
+        profile_output(name, &bin, &["--version"], alter_profile).map(|(out, _)| out.lines().next().unwrap_or("").to_string()).unwrap_or_default()
     };
     let (signed_in, account, login) = if name == "claude" {
         let v = profile_output(name, &bin, &["auth", "status", "--json"], alter_profile)
-            .and_then(|(_, t)| serde_json::from_str::<serde_json::Value>(&t).ok());
+            .and_then(|(out, _)| serde_json::from_str::<serde_json::Value>(&out).ok());
         let signed = v.as_ref().and_then(|v| v.get("loggedIn")).and_then(|x| x.as_bool());
         let who = v
             .as_ref()
@@ -623,7 +622,7 @@ fn read_cli_status(kind: String, alter_profile: Option<crate::profiles::Profile>
             .to_string();
         (signed, who, "auth login")
     } else {
-        let t = profile_output(name, &bin, &["login", "status"], alter_profile).map(|(_, t)| t).unwrap_or_default();
+        let t = profile_output(name, &bin, &["login", "status"], alter_profile).map(|(out, err)| format!("{out}\n{err}")).unwrap_or_default();
         let lower = t.to_lowercase();
         let signed = lower.contains("logged in").then(|| !lower.contains("not logged in"));
         let who = t.lines().find(|l| l.to_lowercase().contains("logged in")).unwrap_or("").to_string();
@@ -1001,7 +1000,7 @@ pub async fn codex_check(alter_profile: Option<crate::profiles::Profile>) -> Res
             return Err(signin_hint(&msg).unwrap_or(msg));
         }
         if kind == "turn.completed" {
-            let version = profile_output("codex", &bin, &["--version"], alter_profile.unwrap_or_default()).map(|(_, t)| t).unwrap_or_default();
+            let version = profile_output("codex", &bin, &["--version"], alter_profile.unwrap_or_default()).map(|(out, _)| out).unwrap_or_default();
             return Ok(format!("Codex ready · {version} · signed in and answering"));
         }
     }
