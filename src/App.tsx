@@ -385,6 +385,7 @@ const topUpUrl = (baseUrl: string) =>
             : "";
 
 import { askTitle } from "./lib/askText";
+import { isUnreachable, unreachable } from "./lib/unreachable";
 import { fenced } from "./lib/fenced";
 import type { Reach } from "./lib/panelChat";
 import type { Panel, PanelApp, PanelInbox } from "./lib/panelRequests";
@@ -1871,8 +1872,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     /rate.?limit|temporarily|unavailable|overloaded|provider returned error|upstream|capacity|try again|no instances|timed out|timeout|no response|error sending request|connection reset/i.test(
       msg
     );
-  const triesFor = (msg: string) =>
-    !retryAfter(msg) && /incomplete tool call|\b402\b|payment|credit|\bbalance\b|quota/i.test(msg) ? 3 : 10;
+  const triesFor = (msg: string, baseUrl: string) =>
+    isUnreachable(msg) && isLoopbackEndpoint(baseUrl) ? 2 : !retryAfter(msg) && /incomplete tool call|\b402\b|payment|credit|\bbalance\b|quota/i.test(msg) ? 3 : 10;
   const connLabel = (s: Settings) => {
     const list = s.connections ?? settings.connections ?? [];
     const c = list.find((x) => x.id === s.activeConnectionId);
@@ -1911,6 +1912,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return `Claude Code session limit reached. All Claude models share it, so switch to another connection below to keep going. It ${limit?.[1]?.trim() ?? "resets on a rolling 5-hour window."}`;
     if (!isLocalAgentUrl(settings.baseUrl) && (/\b402\b/.test(raw) || /payment|insufficient.?(balance|credit|fund|quota)|credit balance is too low|out of credits/i.test(raw)))
       return `${connLabel(settings)} is out of credits. Top it up, or pick another model or connection below.`;
+    if (!isLocalAgentUrl(settings.baseUrl) && isUnreachable(raw)) return unreachable(settings.baseUrl);
     if (/thought_signature/i.test(raw))
       return "Alter can't run tools with this Gemini model. Send again to chat without tools, or switch to another connection for files and web.";
     if (/image input|support image|no endpoints.*image/i.test(raw))
@@ -3124,10 +3126,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const wait = Math.min(600_000, Math.max(retryAfter(message), [2000, 5000, 15000, 30000][tried] ?? 60_000));
         const code = message.match(/\b[45]\d\d\b/)?.[0];
         progress("Waiting to retry");
-        setConvInfo(convId!, `${connLabel(activeSettings)} didn't answer${code ? ` (${code})` : ""}. Trying again at ${new Date(Date.now() + wait).toLocaleTimeString()}, attempt ${tried + 2} of ${tries}…`);
+        const lost = isUnreachable(message);
+        setConvInfo(convId!, `${lost ? unreachable(activeSettings.baseUrl).replace(", then try again", "") : `${connLabel(activeSettings)} didn't answer${code ? ` (${code})` : ""}.`} Trying again at ${new Date(Date.now() + wait).toLocaleTimeString()}, attempt ${tried + 2} of ${tries}…`);
         await new Promise<void>(resolve => {
-          const timer = setTimeout(resolve, wait);
-          streamController.signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+          const end = () => { clearTimeout(timer); window.removeEventListener("online", end); resolve(); };
+          const timer = setTimeout(end, wait);
+          if (lost) window.addEventListener("online", end);
+          streamController.signal.addEventListener("abort", end, { once: true });
         });
         setConvInfo(convId!, "");
       };
@@ -3152,7 +3157,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               }
             } catch (e) {
               const message = e instanceof Error ? e.message : String(e);
-              if (streamController.signal.aborted || (tooLong.test(message) ? shrinks < 3 : attempt < Math.min(5, triesFor(message) - 1) && isRetryable(message))) throw e;
+              if (streamController.signal.aborted || (tooLong.test(message) ? shrinks < 3 : attempt < Math.min(5, triesFor(message, activeSettings.baseUrl) - 1) && isRetryable(message))) throw e;
             }
             return wholeLines(text, cut);
           };
@@ -3236,7 +3241,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             continue;
           }
           const broken = /closed the stream|incomplete tool call|error decoding response body|connection (?:was )?(?:reset|aborted)|unexpected eof/i.test(message);
-          const tries = triesFor(message);
+          const tries = triesFor(message, activeSettings.baseUrl);
           if (controller.signal.aborted || streamController.signal.aborted || attempt >= tries - 1 || !(broken || isRetryable(message))) throw e;
           if (roundPartial) {
             const partial = roundPartial;

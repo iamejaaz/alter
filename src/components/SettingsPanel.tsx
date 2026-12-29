@@ -10,6 +10,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { CLAUDE_CODE_URL, CODEX_URL, freeProfile, Profile, profileName, storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId, sameMemory } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
 import { cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, streamChat, testConnection } from "../lib/api";
+import { isUnreachable, serverOrigin, unreachable } from "../lib/unreachable";
 import { IconGlobe, IconBlocks, IconChevronRight, IconBookmark, IconClock, IconCommand, IconFolder, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
 import ShortcutsPage from "./ShortcutsPage";
 import SkillsPage from "./SkillsPage";
@@ -359,9 +360,6 @@ const NAV: { heading: string; items: { id: SettingsTab; label: string; icon: Rea
 
 
 const keyLocation = (value: string) => isSystemKey(value) ? "System credential store" : "Alter settings";
-function serverOrigin(value: string) {
-  try { return new URL(value).origin; } catch { return ""; }
-}
 
 export type ConnectionForm = Connection & { envForm: EnvForm; systemKey?: boolean; isNew: boolean; claudeApi: boolean; local: boolean };
 
@@ -531,13 +529,7 @@ function chatEndpoint(value: string): { base?: string; problem?: string; suggest
 const CLAUDE_API = "https://api.anthropic.com";
 
 function connectionFailure(raw: string, finding: boolean, baseUrl: string) {
-  if (/error sending request/i.test(raw)) {
-    let host = "";
-    try { host = new URL(baseUrl).host; } catch {}
-    if (!isLoopbackEndpoint(baseUrl)) return `Alter couldn't reach ${host || "the server"}. Check ${baseUrl === CLAUDE_API ? "" : "the Base URL and "}your internet connection.`;
-    const app = ["Ollama", "LM Studio"].find((name) => serverOrigin(PROVIDER_PRESETS[name].baseUrl) === serverOrigin(baseUrl));
-    return `Nothing is running at ${host}. Start ${app ?? "your local server"}, then try again.`;
-  }
+  if (isUnreachable(raw)) return unreachable(baseUrl, `${baseUrl === CLAUDE_API ? "" : "the Base URL and "}your internet connection`);
   const status = raw.match(/^HTTP (\d{3})\b/)?.[1];
   if (status === "401" && baseUrl === CLAUDE_API) return "Claude rejected this API key (HTTP 401). Check the key and try again.";
   if (status === "401") return "The server rejected the API key (HTTP 401). Check the key and Base URL.";
