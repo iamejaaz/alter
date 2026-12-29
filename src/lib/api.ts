@@ -1573,7 +1573,8 @@ export async function claudeCodeChat(
   ownBrowser = false,
   onModelSwitch?: (change: { id: string; from: string; to: string; category?: string }) => void,
   onModel?: (model: string) => void,
-  open: AgentRun[] = []
+  open: AgentRun[] = [],
+  onMode?: (mode: string) => void
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string; at?: string }> {
   let at: string | undefined;
   let streamed = ""; // text of the current segment (reset at each tool boundary)
@@ -1668,6 +1669,7 @@ export async function claudeCodeChat(
       if (ev.type === "system" && !ev.parent_tool_use_id) {
         if (ev.subtype === "init" && Array.isArray(ev.mcp_servers)) onServers?.(ev.mcp_servers);
         if (ev.subtype === "init" && ev.model) onModel?.(String(ev.model));
+        if (ev.subtype === "status" && ev.permissionMode && permissionMode === "plan") onMode?.(String(ev.permissionMode));
         if (ev.subtype === "api_retry" && ev.attempt > 2) {
           retrying = true;
           onProgress?.(`${ev.error_status == null ? "Can't reach Claude" : "Claude is not answering"}. Trying again, ${ev.attempt} of ${ev.max_retries}`);

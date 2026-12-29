@@ -981,7 +981,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     () => (localStorage.getItem("alter.theme") as "system" | "light" | "dark") || "system"
   );
   const abortsRef = useRef<Record<string, AbortController>>({}); // one per streaming conversation
-  const liveRuns = useRef<Record<string, RunChoice & { id: string; provider: "codex" | "claude" | "api"; model: string; mode: string }>>({});
+  const liveRuns = useRef<Record<string, RunChoice & { id: string; provider: "codex" | "claude" | "api"; model: string; mode: Mode }>>({});
   const runningProviders = useRef<Record<string, { id: string; codex: boolean }>>({});
   const taskStates = useRef(new Map<string, string>());
   useEffect(() => {
@@ -2725,7 +2725,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           .map(m => m.id) : undefined;
         const item: Scheduled = {
           id: newId(), convId: convId!, at, text: "Continue from where you stopped.",
-          resume: { ...context, weekly: weekly || undefined, pendingIds: pendingIds?.length ? pendingIds : undefined, corrected: retry ? true : undefined, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId, model: liveRuns.current[convId!]?.model ?? settings.model, userAt: lastRequest, mode, goal: (goalAsk ? goalAsk.action !== "clear" : !!restore?.goal && parseGoal(userMsg.content)?.action !== "clear") || undefined },
+          resume: { ...context, weekly: weekly || undefined, pendingIds: pendingIds?.length ? pendingIds : undefined, corrected: retry ? true : undefined, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId, model: liveRuns.current[convId!]?.model ?? settings.model, userAt: lastRequest, mode: liveRuns.current[convId!]?.mode ?? mode, goal: (goalAsk ? goalAsk.action !== "clear" : !!restore?.goal && parseGoal(userMsg.content)?.action !== "clear") || undefined },
         };
         setScheduled(prev => prev.some(x => x.convId === item.convId && (x.resume || (x.text === item.text && Math.abs(x.at - at) < 120000)))
           ? prev : [...prev, item].sort((a, b) => a.at - b.at));
@@ -2977,6 +2977,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (ranOn !== settings.model || !named.test(ranOn) || !named.test(model) || plain(model) === plain(ranOn)) return;
           if (runMovedTo(model, c => c)) setConvInfo(convId!, `${modelLabel(settings.model)} is no longer available. Claude Code answers with ${modelLabel(model)}.`);
         };
+        const recordMode = (now: string) => {
+          const to = ({ plan: "plan", default: "ask", acceptEdits: "edits" } as const)[now];
+          const run = liveRuns.current[convId!];
+          if (!to || !run || panel || opts?.routineId) return;
+          const from = run.mode;
+          run.mode = to;
+          updateConversation(convId!, c => ({ ...c, mode: (c.mode ?? from) === from ? to : c.mode, activeRun: c.activeRun && { ...c.activeRun, mode: to } }));
+        };
         const claudeGoal = goalAsk?.action === "clear" ? "/goal clear" : asGoal && `/goal ${asGoal}`;
         const { content, sessionId, costUsd, tokens, capacity, interrupted, limitMessage, at } = await claudeCodeChat(
           claudeGoal ?? ccPrompt,
@@ -3004,7 +3012,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           !!userMsg.woke, speed,
           alone, writeDetail, !!forked, rewind,
           asGoal ?? (goalHere?.status === "open" ? goalHere.text : undefined), asGoal && ccPrompt !== goalPrompt(asGoal) ? ccPrompt : undefined, recordGoal,
-          !!localConn?.claudeInChrome && !opts?.routineId && !priorConv?.routineId && !userMsg.autoFixPr, recordModelSwitch, recordModel, open
+          !!localConn?.claudeInChrome && !opts?.routineId && !priorConv?.routineId && !userMsg.autoFixPr, recordModelSwitch, recordModel, open, recordMode
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
           sessionPoint: pointAt(sessionId, at), localUsage: localUsage(sessionId, ranOn, tokens, capacity) };

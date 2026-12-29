@@ -111,7 +111,7 @@ The mode menu sits beside the attachment button below the message field. Each ch
 
 Accept edits still shows a card for commands, web and app tools, files outside the chat folder, deleted files on Codex, and files that can run or grant something by themselves, such as `.git`, `.claude`, `.codex`, `.vscode`, `.husky`, `.mcp.json`, `.envrc` and shell startup files. A link that leads out of the folder shows a card. A chat without a folder asks for every edit. So does a chat whose folder is your home folder, or a folder inside `.claude`, `.codex` or another one from this list, except worktrees there.
 
-The composer offers Auto, Accept edits, Ask first and Chat only. Choose Plan from the command palette or type `/plan` for a planning session. Plan stays visible while selected. Codex uses a read-only sandbox for both modes. Plan asks it to inspect relevant files and suggest steps. Chat only asks it to answer from the conversation. Both omit Alter’s browser and connector servers for Codex.
+The composer offers Auto, Accept edits, Ask first and Chat only. Choose Plan from the command palette or type `/plan` for a planning session. Plan stays visible while selected. When you select **Start** on Claude Code's plan, the chat leaves Plan and moves to Ask first, or to Accept edits once you choose **Allow all edits** on an edit card. Later turns use that mode. Codex uses a read-only sandbox for both modes. Plan asks it to inspect relevant files and suggest steps. Chat only asks it to answer from the conversation. Both omit Alter’s browser and connector servers for Codex.
 
 Slash commands `/auto`, `/edits`, `/ask`, `/plan`, `/chat` switch the mode of the open chat, or the default when no chat is open.
 

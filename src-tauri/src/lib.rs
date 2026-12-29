@@ -874,6 +874,15 @@ fn claude_moved_to(line: &str) -> Option<String> {
     event["fallback_model"].as_str().filter(|_| moved).map(String::from)
 }
 
+fn claude_mode(line: &str) -> Option<String> {
+    if !line.contains("permissionMode") {
+        return None;
+    }
+    let event: serde_json::Value = serde_json::from_str(line).ok()?;
+    let mode = event["permissionMode"].as_str()?;
+    (event["type"] == "system" && event["subtype"] == "status" && matches!(mode, "plan" | "default" | "acceptEdits")).then(|| mode.into())
+}
+
 #[test]
 fn a_resumed_chat_on_default_gets_the_model_a_new_chat_would_use() {
     let moved = |scope| claude_moved_to(&serde_json::json!({ "type": "system", "subtype": "model_refusal_fallback", "scope": scope, "fallback_model": "claude-opus-4-8" }).to_string());
@@ -4530,6 +4539,8 @@ async fn claude_turn<R: tauri::Runtime>(
         p.told = false;
         turn.open = p.open.clone();
     }
+    let planned = guard.as_ref().is_some_and(|p| p.perm == "plan");
+    let mut accepts_edits = false;
     const INTERRUPT_GRACE_SECS: u64 = 8;
     let mut last_output = std::time::Instant::now();
     let mut interrupted_at: Option<std::time::Instant> = None;
@@ -4632,6 +4643,10 @@ async fn claude_turn<R: tauri::Runtime>(
                 if let Some(model) = claude_moved_to(&line) {
                     p.model = model;
                 }
+                if let Some(mode) = claude_mode(&line).filter(|_| planned) {
+                    accepts_edits = mode == "acceptEdits";
+                    p.perm = if mode == "plan" { mode } else { "default".into() };
+                }
                 if !line.trim().is_empty() {
                     on_chunk.send(line);
                 }
@@ -4673,6 +4688,16 @@ async fn claude_turn<R: tauri::Runtime>(
     } else if let (Some(p), Some(id)) = (guard.as_mut(), turn.session_id) {
         p.session_id = Some(id);
         p.open = turn.open;
+        if accepts_edits {
+            let request = b"{\"type\":\"control_request\",\"request_id\":\"alter-mode\",\"request\":{\"subtype\":\"set_permission_mode\",\"mode\":\"default\"}}\n";
+            let sent = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                p.stdin.write_all(request).await?;
+                p.stdin.flush().await
+            }).await;
+            if !matches!(sent, Ok(Ok(()))) {
+                close_claude(guard).await;
+            }
+        }
     }
     Ok(true)
 }
