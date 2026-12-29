@@ -160,6 +160,10 @@ pub(crate) fn write_chats(
         if !order.contains(&id) {
             remove(chat_file(dir, &id)?)?;
             remove(tail_file(dir, &id)?)?;
+            crate::panel_chat::forget(&id);
+            if let Some(data) = dir.parent() {
+                crate::panel_chat::delete_folder(data, &id);
+            }
         }
     }
     Ok(())

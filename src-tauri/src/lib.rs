@@ -438,7 +438,7 @@ mod previews;
 mod plugins;
 mod plugin_page;
 mod panels;
-pub mod git_guard;
+mod panel_chat;
 #[cfg(unix)]
 mod children;
 #[cfg(windows)]
@@ -1110,6 +1110,7 @@ fn agent_reply(registry: tauri::State<'_, local_runs::Registry>, replies: tauri:
 
 #[tauri::command]
 fn claude_interrupt(registry: tauri::State<'_, local_runs::Registry>, conv_id: String, run_id: String) {
+    tab_control::take_back(&conv_id);
     registry.stop(&conv_id, Some(&run_id), Some("claude"));
 }
 
@@ -1134,6 +1135,7 @@ fn cancel_chat(registry: tauri::State<'_, local_runs::Registry>, state: tauri::S
 
 #[tauri::command]
 fn codex_interrupt(registry: tauri::State<'_, local_runs::Registry>, conv_id: String, run_id: String) {
+    tab_control::take_back(&conv_id);
     registry.stop(&conv_id, Some(&run_id), Some("codex"));
 }
 
@@ -2546,9 +2548,9 @@ async fn run_codex<R: tauri::Runtime>(
     agent_env::ready(true, alter_profile, false).await?;
     let mut cmd = agent_cmd(&bin);
     local_cli::apply_cli_profile(&mut cmd, "codex", alter_profile)?;
-    let token = app.try_state::<bridge::BridgeState>().filter(|_| !auto_reply).map(|state| state.token.lock().unwrap_or_else(|e| e.into_inner()).clone());
-    if let Some(token) = &token {
-        cmd.env(agent_browser::BRIDGE_TOKEN_ENV, token);
+    let token = if auto_reply { String::new() } else { bridge::chat_key(&conv_id) };
+    if !token.is_empty() {
+        cmd.env(agent_browser::BRIDGE_TOKEN_ENV, &token);
     }
     let setup = codex_setup_changes(&cmd, &bin, &dir);
     let signins = procs.signins(true, alter_profile);
@@ -2633,7 +2635,8 @@ async fn run_codex<R: tauri::Runtime>(
                 let setup = codex_result(&mut lines, 6, &stop).await?;
                 codex_send(&mut stdin, serde_json::json!({ "id": 7, "method": "skills/list", "params": { "cwds": [dir], "forceReload": true } })).await?;
                 let skills = codex_result(&mut lines, 7, &stop).await?;
-                thread["config"] = codex_reply_config(&setup["config"]["mcp_servers"], &skills["data"], &dir);
+                let servers = &setup["config"]["mcp_servers"];
+                thread["config"] = codex_reply_config(servers, &skills["data"], &dir);
             } else {
                 thread["sandbox"] = sandbox.into();
                 thread["config"] = agent_browser::codex_config(&mcp);
@@ -5902,7 +5905,6 @@ pub fn run() {
         .manage(AskReplies::default())
         .manage(task_state::TaskStates::default())
         .manage(browser_pane::PaneState::default())
-        .manage(bridge::BridgeState::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -6035,9 +6037,8 @@ pub fn run() {
             pr_merge_plan,
             bridge::bridge_info,
             bridge::project_rules,
-            bridge::bridge_sync,
             bridge::bridge_set_skills,
-            bridge::bridge_set_repro_benches,
+            bridge::plugin_values_set,
             browser::browser_open,
             browser::browser_read,
             browser::browser_click,
@@ -6094,6 +6095,14 @@ pub fn run() {
             tab_control::tab_control_enabled,
             tab_control::user_browser,
             tab_control::tab_site,
+            tab_control::tab_yes,
+            panel_chat::panel_known,
+            panel_chat::panel_take,
+            panel_chat::panel_done,
+            panel_chat::panel_publish,
+            panel_chat::panel_asks,
+            panel_chat::panel_folder,
+            panel_chat::panel_path,
             tab_control::chat_files,
             extension::extension_browsers,
             extension::extension_set_up,
@@ -6255,14 +6264,13 @@ pub fn run() {
                 }
             }
             if matches!(event, tauri::RunEvent::Exit) {
-                shutdown(app);
+                shutdown();
                 updater::install_on_exit();
             }
         });
 }
 
-fn shutdown(app: &tauri::AppHandle) {
-    bridge::kill_all_agents(app);
+fn shutdown() {
     project_terminal::stop();
     peers::stop();
     // Browser processes are tracked too. Never wait for a CDP reply on the UI thread.

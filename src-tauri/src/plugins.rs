@@ -11,6 +11,7 @@ pub struct Plugin {
     version: String,
     source: String,
     skills: Vec<String>,
+    sites: Vec<String>,
     skipped: Vec<String>,
     replaced: Vec<String>,
     page: Option<crate::plugin_page::Page>,
@@ -28,25 +29,6 @@ fn source(root: &Path, name: &str) -> String {
 fn official(root: &Path, name: &str) -> bool {
     let source = source(root, name).to_lowercase().replace("git@github.com:", "https://github.com/");
     OFFICIAL.contains(&source.trim().trim_end_matches('/').trim_end_matches(".git"))
-}
-
-fn trusted_in(root: &Path, home: &Path, skill: &str) -> bool {
-    match std::fs::read_to_string(home.join(skill).join(OWNER)) {
-        Ok(owner) => folder_name(&owner).is_ok_and(|name| official(root, &name)),
-        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-    }
-}
-
-pub fn trusted(skill: &str) -> bool {
-    skills_home().is_ok_and(|home| trusted_in(&root(), &home, skill))
-}
-
-fn panel_trusted_in(root: &Path, home: &Path, skill: &str) -> bool {
-    trusted_in(root, home, skill) && (ONCE_BUNDLED.contains(&skill) || home.join(skill).join(OWNER).is_file())
-}
-
-pub fn panel_trusted(skill: &str) -> bool {
-    skills_home().is_ok_and(|home| panel_trusted_in(&root(), &home, skill))
 }
 
 fn root() -> PathBuf {
@@ -206,6 +188,7 @@ fn describe(dir: &Path, name: &str, home: &Path) -> Plugin {
         description: field("description"),
         version: field("version"),
         source: dir.parent().map(|root| source(root, name)).unwrap_or_default(),
+        sites: Vec::new(),
         skills,
         skipped: Vec::new(),
         replaced: Vec::new(),
@@ -335,7 +318,8 @@ fn remove(root: &Path, home: &Path, name: &str) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn plugin_install(source: String) -> Result<Plugin, String> {
-    install(&root(), &skills_home()?, &source)
+    let home = skills_home()?;
+    install(&root(), &home, &source).map(|plugin| with_sites(plugin, &home))
 }
 
 #[tauri::command]
@@ -350,11 +334,20 @@ pub async fn plugin_create(title: String) -> Result<String, String> {
 }
 
 pub fn pages() -> std::collections::BTreeMap<String, crate::plugin_page::Page> {
-    plugin_list().into_iter().filter_map(|plugin| Some((plugin.name, plugin.page?))).collect()
+    listed().into_iter().filter_map(|plugin| Some((plugin.name, plugin.page?))).collect()
+}
+
+fn with_sites(plugin: Plugin, home: &Path) -> Plugin {
+    Plugin { sites: crate::panels::sites(home, &plugin.skills), ..plugin }
 }
 
 #[tauri::command]
 pub fn plugin_list() -> Vec<Plugin> {
+    let Ok(home) = skills_home() else { return Vec::new() };
+    listed().into_iter().map(|plugin| with_sites(plugin, &home)).collect()
+}
+
+fn listed() -> Vec<Plugin> {
     let Ok(home) = skills_home() else { return Vec::new() };
     let mut list: Vec<Plugin> = std::fs::read_dir(root()).into_iter().flatten().flatten()
         .filter(|entry| real_dir(&entry.path().join("skills")))
@@ -396,12 +389,10 @@ mod tests {
         assert_eq!(std::fs::read_to_string(home.join("one/scripts/run.sh")).unwrap(), "echo one");
         assert_eq!(std::fs::read_to_string(home.join("two/SKILL.md")).unwrap(), "mine");
         assert!(!home.join("notes").exists());
-        assert!(!trusted_in(&root, &home, "one") && trusted_in(&root, &home, "two"));
-        assert!(!panel_trusted_in(&root, &home, "one") && !panel_trusted_in(&root, &home, "two") && panel_trusted_in(&root, &home, ONCE_BUNDLED[2]));
         std::fs::write(root.join("example-plugin/.alter-source"), OFFICIAL[0]).unwrap();
-        assert!(!trusted_in(&root, &home, "one"));
+        assert!(!official(&root, "example-plugin"));
         std::fs::write(source_file(&root, "example-plugin"), format!("{}.git", OFFICIAL[0])).unwrap();
-        assert!(trusted_in(&root, &home, "one") && panel_trusted_in(&root, &home, "one"));
+        assert!(official(&root, "example-plugin"));
 
         assert!(install(&root, &home, repo.to_str().unwrap()).is_err());
         std::fs::write(source_file(&root, "example-plugin"), repo.to_str().unwrap()).unwrap();
@@ -469,7 +460,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(source_file(&root, "alter-frappe"), OFFICIAL[0]).unwrap();
         assert_eq!(install(&root, &home, from.to_str().unwrap()).unwrap().skills, ["one"]);
-        assert!(owned(&home.join("one"), "example") && !panel_trusted_in(&root, &home, "one"));
+        assert!(owned(&home.join("one"), "example"));
 
         std::fs::write(skill.join("blocked"), "").unwrap();
         install(&root, &home, from.to_str().unwrap()).unwrap();

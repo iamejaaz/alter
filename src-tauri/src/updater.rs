@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager};
 
 pub mod signed;
 
@@ -80,10 +80,6 @@ pub fn busy(app: &AppHandle) -> bool {
         || crate::cli_updates::updating("codex")
         || app.try_state::<crate::local_runs::Registry>().is_some_and(|runs| runs.running())
         || app.try_state::<crate::ClaudeState>().is_some_and(|chats| chats.waking())
-        || app
-            .try_state::<crate::bridge::BridgeState>()
-            .map(|s| !s.running.lock().unwrap_or_else(|e| e.into_inner()).is_empty())
-            .unwrap_or(false)
 }
 
 fn stage_update(built: &std::path::Path) -> std::io::Result<PathBuf> {
@@ -257,7 +253,7 @@ pub fn start(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn update_now(app: AppHandle, _s: State<'_, crate::bridge::BridgeState>) -> String {
+pub fn update_now(app: AppHandle) -> String {
     if signed::supported() {
         return signed::request();
     }
