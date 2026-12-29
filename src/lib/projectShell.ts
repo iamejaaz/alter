@@ -154,6 +154,7 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
       if (byUser) type(text);
       byUser = false;
     });
+    terminal.onBinary(text => { if (!/[^\x00-\x7f]/.test(text)) type(text); });
     const reply = (text: string) => {
       if (!closed && pending.length < 4096) pending += text;
       return true;
