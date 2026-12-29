@@ -440,6 +440,23 @@ function drawMessage(m) {
   return make("div", { className: "user" }, make("div", { className: "bubble", textContent: m.text }), ...notes.map((note) => make("small", { textContent: note })));
 }
 
+const fold = make("details", { className: "steps" }, make("summary"), make("ol"));
+function drawSteps(top, steps, list) {
+  if (!steps.length) {
+    fold.open = false;
+    return fold.remove();
+  }
+  const key = JSON.stringify(steps);
+  if (fold.dataset.key !== key) {
+    fold.dataset.key = key;
+    fold.firstChild.textContent = `${steps.length} step${steps.length === 1 ? "" : "s"}`;
+    fold.lastChild.replaceChildren(...steps.map((step) => make("li", { textContent: step })));
+  }
+  const answer = list[list.findLastIndex((m) => m.role === "user") + 1];
+  const before = answer ? drawn.get(answer.i).el : null;
+  if (fold.parentNode !== top || fold.nextSibling !== before) top.insertBefore(fold, before);
+}
+
 function renderLog() {
   const { view } = S;
   const list = view ? [...view.messages.values()].sort((a, b) => a.i - b.i) : [];
@@ -452,29 +469,30 @@ function renderLog() {
       drawn.delete(i);
     }
   }
-  list.forEach((m, at) => {
+  let next = top.firstChild;
+  list.forEach((m) => {
     const one = drawn.get(m.i);
     if (one?.m !== m) {
       const el = drawMessage(m);
+      if (next && next === one?.el) next = el;
       if (one) one.el.replaceWith(el);
       drawn.set(m.i, { m, el });
     }
     const { el } = drawn.get(m.i);
-    if (top.children[at] !== el) top.insertBefore(el, top.children[at] || null);
+    if (next === fold) next = fold.nextSibling;
+    if (next === el) next = el.nextSibling;
+    else top.insertBefore(el, next);
   });
+  drawSteps(top, view?.steps || [], list);
 
   const tail = [];
-  const steps = view?.steps || [];
-  if (steps.length) {
-    const old = document.querySelector(".steps");
-    const fold = make("details", { className: "steps", open: !!old?.open }, make("summary", { textContent: `${steps.length} step${steps.length === 1 ? "" : "s"}` }), make("ol", {}, ...steps.map((step) => make("li", { textContent: step }))));
-    tail.push(fold);
-  }
   const sending = sendingHere()?.arrived ? null : sendingHere();
   for (const text of view?.queued || []) if (!sending || text !== sending.text) tail.push(drawMessage({ role: "user", text, note: "Waiting" }));
   if (sending) tail.push(drawMessage({ role: "user", text: sending.label, page: sending.page }));
-  if (running() || sending) tail.push(make("div", { className: "step" }, make("span", { textContent: view?.running && view.step ? view.step : "Working" })));
-  else if (view?.error) tail.push(make("div", { className: "failed" }, make("span", { textContent: view.error }), last && button("Try again", again, "ghost")));
+  const waits = !blocked() && (asks().length || S.siteAsks.length);
+  if (running() || sending) {
+    if (!waits) tail.push(make("div", { className: "step" }, make("span", { textContent: view?.running && view.step ? view.step : "Working" })));
+  } else if (view?.error) tail.push(make("div", { className: "failed" }, make("span", { textContent: view.error }), last && button("Try again", again, "ghost")));
   else if (view?.notice || S.stopped) tail.push(make("div", { className: "quiet-line", textContent: view?.notice || "Stopped." }));
   const key = JSON.stringify(tail.map((el) => el.outerHTML));
   const under = $("tail");

@@ -175,6 +175,13 @@ export function mayAnswer(card: PanelCard, { allow, forChat }: { allow: boolean;
   return forChat && !card.always ? "not_for_chat" : "ok";
 }
 
+const STEP_WORDS: Record<string, string> = {
+  "read page": "Reading the page", "page text": "Reading the page", find: "Searching the page", screenshot: "Looking at the page",
+  click: "Clicking", type: "Typing", "press key": "Pressing keys", "set value": "Filling in a field", drag: "Dragging", scroll: "Scrolling", "scroll to": "Scrolling",
+  "tab open": "Opening a page", navigate: "Going to a page", "tabs list": "Looking at the tabs", wait: "Waiting for the page", batch: "Doing several steps",
+};
+const stepWords = (text: string) => text.replace(/^(Failed · )?Your browser: (.+)$/, (whole, failed = "", tool) => STEP_WORDS[tool] ? failed + STEP_WORDS[tool] : whole);
+
 const spoken = (m: Message) => (m.role === "user" || m.role === "assistant") && !!m.content && !m.hidden && !m.summary && !m.peer && !m.peerPrompt && !m.handoff;
 const withoutNotes = (text: string) => text.replace(/<memory>[\s\S]*?(?:<\/memory>|$)/g, "").trimEnd();
 function withoutJson(text: string) {
@@ -214,13 +221,13 @@ export function viewOf({ chat, cards, running, step = "", error = "", notice = "
     });
   }
   const asked = all.map(m => m.role === "user" && !m.hidden).lastIndexOf(true);
-  const steps = all.slice(asked + 1).filter(m => m.role === "tool" && !m.thought).flatMap(m => stepsOf(m, false)).map(s => s.text.slice(0, 200)).slice(-50);
+  const steps = all.slice(asked + 1).filter(m => m.role === "tool" && !m.thought).flatMap(m => stepsOf(m, false)).map(s => stepWords(s.text).slice(0, 200)).slice(-50);
   const failed = asked >= 0 && !running ? all[asked].failed ?? "" : "";
   const final = said[said.length - 1];
   const stopped = !running && !error && !failed && (final?.stopped || final?.role === "user" || steps[steps.length - 1] === "Interrupted");
   const unread = running ? [] : (chat.followUps ?? []).filter(f => f.from === "panel" && f.createdAt > (final?.createdAt ?? 0)).map(f => f.text.slice(0, 80));
   return {
-    chat: chat.id, title: chat.title, running, step: running ? step.slice(0, 200) : "", steps,
+    chat: chat.id, title: chat.title, running, step: running ? stepWords(step).slice(0, 200) : "", steps,
     notice: notice || (unread.length ? `This may not have been read: ${unread.join(", ")}` : "") || (stopped ? "Stopped." : ""), error: error || failed,
     blocked: chat.folder ? "has_folder" : connected ? "" : "no_connection",
     connection: chat.connectionId ?? "", model,
