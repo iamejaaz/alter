@@ -6,7 +6,7 @@ Download the [latest release](https://github.com/iamejaaz/alter/releases/latest)
 
 ## Dictation
 
-Click **Dictate** in the composer, or press `⇧⌘D` (`Ctrl+Shift+D` on Windows and Linux) to start and stop. You can change the keys in **Settings → Shortcuts**. Allow microphone access when prompted. Click **Stop dictation**, or press Enter or Escape in the message box, to append the words to your draft. A click on **Send** does the same first. Review the message, then send it. On macOS, allow Speech Recognition too. The Mac shows a live preview as you speak.
+Click **Dictate** in the composer, or press `⇧⌘D` (`Ctrl+Shift+D` on Windows and Linux) to start and stop. You can change the keys in **Settings → Shortcuts**. Allow microphone access when prompted. Click **Stop dictation**, or press Enter or Escape in the message box, to append the words to your draft. A click on **Send** does the same first. Review the message, then send it. On macOS, allow Speech Recognition too. The Mac shows a live preview as you speak. If you open another chat while you dictate, the words shown so far stay in the draft of the chat you left. Opening **Settings** stops dictation and adds the words to your draft.
 
 If Alter mishears a name or a term, add it in **Settings → General → Words for dictation**. Separate up to 100 of them with commas. They help recognition and are never added to the text by themselves.
 
@@ -14,7 +14,7 @@ On Windows and Linux, set up offline transcription once.
 
 1. Install [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and put the folder containing `whisper-cli.exe` or `whisper-cli` on your PATH.
 2. Put the multilingual [ggml-base.bin model](https://huggingface.co/ggerganov/whisper.cpp/tree/main) in `%APPDATA%\com.ejaaz.alter` on Windows or `~/.local/share/com.ejaaz.alter` on Linux (under `$XDG_DATA_HOME` if set). Alternatively, set `ALTER_WHISPER_MODEL` to the model’s absolute file path.
-3. Restart Alter so it sees the new environment. Try a short sentence. Text appears after you stop. Recording stops automatically at two minutes. Switching chats discards pending dictation.
+3. Restart Alter so it sees the new environment. Try a short sentence. Text appears after you stop. Recording stops automatically at two minutes. Stop before you switch chats, or the recording is discarded.
 
 Alter holds the recording in memory and pipes it to whisper-cli on this computer.
 

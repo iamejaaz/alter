@@ -1,4 +1,4 @@
-import { MutableRefObject, useEffect, useRef, useState } from "react";
+import { MutableRefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { IconCheck, IconChevronRight, IconMic } from "./Icons";
@@ -12,13 +12,15 @@ type State = "starting" | "idle" | "recording" | "working";
 interface Props {
   onInterim: (text: string) => void;
   onText: (text: string) => void;
+  onLeave: (text: string) => void;
+  away: boolean;
   stopRef: MutableRefObject<(() => void) | null>;
   toggleRef: MutableRefObject<(() => void) | null>;
   words?: string;
   onStart?: () => void;
 }
 
-export default function MicButton({ onInterim, onText, stopRef, toggleRef, words, onStart }: Props) {
+export default function MicButton({ onInterim, onText, onLeave, away, stopRef, toggleRef, words, onStart }: Props) {
   const [state, setState] = useState<State>("idle");
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [deviceId, setDeviceId] = useState<string>(() => {
@@ -219,8 +221,11 @@ export default function MicButton({ onInterim, onText, stopRef, toggleRef, words
     return () => window.removeEventListener("keydown", onKey, true);
   }, [state]);
 
-  useEffect(
+  useLayoutEffect(
     () => () => {
+      const text = latest.current.trim();
+      latest.current = "";
+      if (text) onLeave(text);
       session.current++;
       toggleRef.current = null;
       if (settle.current) window.clearTimeout(settle.current);
@@ -243,6 +248,9 @@ export default function MicButton({ onInterim, onText, stopRef, toggleRef, words
     }
   };
   toggleRef.current = toggle;
+  useEffect(() => {
+    if (away && (state === "recording" || state === "starting")) toggle();
+  }, [away, state]);
 
   const choose = (id: string) => {
     setDeviceId(id);

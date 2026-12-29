@@ -954,6 +954,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const scrollRef = useRef<HTMLDivElement>(null);
   const micStopRef = useRef<(() => void) | null>(null);
   const micToggleRef = useRef<(() => void) | null>(null);
+  const addSpoken = (typed: string, spoken: string) => typed + (typed && !/\s$/.test(typed) ? " " : "") + spoken;
   const finishDictation = () => {
     micStopRef.current?.();
     return !!micStopRef.current;
@@ -6343,9 +6344,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   words={settings.dictationWords}
                   onStart={() => composerRef.current?.focus()}
                   onInterim={setDictating}
+                  away={view !== "chat"}
                   onText={(t) => {
-                    setInput((cur) => cur + (cur && !/\s$/.test(cur) ? " " : "") + t);
-                    composerRef.current?.focus();
+                    setInput((cur) => addSpoken(cur, t));
+                    if (!settingsOpen.current) composerRef.current?.focus();
+                  }}
+                  onLeave={(t) => {
+                    const draft = liveDraftRef.current;
+                    liveDraftRef.current = { ...draft, input: addSpoken(draft.input, t) };
                   }}
                 />
                 {!compactSplit && queueButton}
