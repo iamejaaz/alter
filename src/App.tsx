@@ -2501,6 +2501,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       },
       taskSnapshot: restore ? c.taskSnapshot : open.length ? { runId, tasks: open } : undefined,
       plan: opts?.hidden ? c.plan : undefined,
+      httpUsage: cut !== null || opts?.historyOverride ? undefined : c.httpUsage,
       asked: restore ? c.asked : opts?.redo ? undefined : c.asked?.filter(a => a.options && !a.done),
       messages: restore ? c.messages : [...(opts?.historyOverride ?? (cut !== null ? c.messages.slice(0, cut) : c.messages)), userMsg, { role: "assistant", content: "" }],
     }));
@@ -4576,12 +4577,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => { void invoke("panel_asks", { count: panelAsks }).catch(() => {}); }, [panelAsks]);
 
   const claudeCodeActive = isClaudeCodeUrl(settings.baseUrl);
-  const contextNow = active ? contextUse(active, settings.model, claudeCodeActive, tokenEstimate) : null;
-  const contextShown = !!contextNow?.read && contextNow.pct != null;
   const [installedSkills, setClaudeSkills] = useState<{ name: string; description: string; project?: boolean; file?: string }[]>([]);
   const claudeSkills = installedSkills.filter((s) => !settings.skillsOff?.includes(s.name));
   const ownClaudeSkills = claudeSkills.filter((s) => !s.project);
   const apiSkills = !isLocalAgentUrl(settings.baseUrl) && !/generativelanguage\.googleapis\.com/i.test(settings.baseUrl) && ["auto", "edits", "ask"].includes(chatMode);
+  const apiChat = !isLocalAgentUrl(settings.baseUrl);
+  const apiTools = apiSkills && !withoutTools(settings);
+  const promptEstimate = useMemo(() => apiChat ? Math.round((buildSystemPrompt(memories, chatMode, skills.filter(s => !s.off), ownClaudeSkills, apiTools).length +
+    (apiTools || chatMode === "plan" ? JSON.stringify(toolsFor(chatMode)).length : 0)) / 4) : 0, [apiChat, apiTools, memories, chatMode, skills, installedSkills, settings.skillsOff]);
+  const contextNow = active ? contextUse(active, settings.model, claudeCodeActive, tokenEstimate + promptEstimate, apiChat ? { usage: apiUsage } : undefined) : null;
+  const contextShown = !apiChat && !!contextNow?.read && contextNow.pct != null;
   useEffect(() => {
     invoke<typeof installedSkills>("list_claude_skills", { cwd })
       .then(setClaudeSkills)
