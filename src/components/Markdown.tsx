@@ -157,7 +157,7 @@ function Block({ raw, links, heading, tail, onGrow }: { raw: string; links: stri
       const box = document.createElement("div");
       box.className = "code-box overflow-hidden rounded-lg bg-[var(--code-bg)]";
       const head = document.createElement("div");
-      head.className = "flex items-center justify-between px-3 pt-1.5 text-xs text-[var(--txt-faint)]";
+      head.className = "flex select-none items-center justify-between px-3 pt-1.5 text-xs text-[var(--txt-faint)]";
       const lang = document.createElement("span");
       lang.textContent = given.replace(/^plaintext$/, "");
       const btn = document.createElement("button");
@@ -172,7 +172,7 @@ function Block({ raw, links, heading, tail, onGrow }: { raw: string; links: stri
       const limit = "max-h-[15lh]";
       if (!isOpen) el.classList.add(limit);
       const more = document.createElement("button");
-      more.className = "w-full border-t border-[var(--bd)] py-1 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)]";
+      more.className = "w-full select-none border-t border-[var(--bd)] py-1 text-xs text-[var(--txt-dim)] hover:text-[var(--txt)]";
       more.setAttribute("aria-expanded", String(isOpen));
       more.textContent = isOpen ? "Show less" : "Show more";
       more.onclick = () => {

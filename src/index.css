@@ -167,6 +167,7 @@ body,
   display: none;
 }
 .drawing > button {
+  user-select: none;
   margin: 0.25rem 0;
   font-size: var(--type-label);
   color: var(--txt-faint);
@@ -687,6 +688,7 @@ textarea.composer-text {
 
 .folded-text > button {
   display: none;
+  user-select: none;
   margin-top: var(--space-2);
   font-size: var(--type-meta);
   color: var(--txt-dim);

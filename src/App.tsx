@@ -59,6 +59,7 @@ import OpenIn from "./components/OpenIn";
 import AttachmentLabel from "./components/AttachmentLabel";
 import WorkPane, { openProjectChanges, openProjectFile, openProjectTerminal, runInProject, useWorkPanels } from "./components/WorkPane";
 import { linkedFile, namedFile, type FileRef } from "./lib/fileRef";
+import { passage } from "./lib/passage";
 import { closeProjectShells } from "./lib/projectShell";
 import LinkDraftDialog from "./components/LinkDraftDialog";
 import NewRepoDialog from "./components/NewRepoDialog";
@@ -4734,7 +4735,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const onUp = () => {
       setTimeout(() => {
         const sel = window.getSelection();
-        const text = sel?.toString().trim() ?? "";
+        const text = sel ? passage(sel).text : "";
         if (!text || !sel || sel.rangeCount === 0) return setSelMenu(null);
         const node = sel.anchorNode instanceof Element ? sel.anchorNode : sel.anchorNode?.parentElement;
         if (!node?.closest('[data-role="assistant"]')) return setSelMenu(null);
@@ -4745,9 +4746,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const onDown = (e: MouseEvent) => {
       if (!(e.target as Element).closest?.("[data-sel-menu]")) setSelMenu(null);
     };
+    const onCopy = (e: ClipboardEvent) => {
+      const sel = window.getSelection();
+      const { text, html } = sel ? passage(sel) : { text: "" };
+      if (e.defaultPrevented || !html || !e.clipboardData) return;
+      e.preventDefault();
+      e.clipboardData.setData("text/plain", text);
+      e.clipboardData.setData("text/html", html);
+    };
     document.addEventListener("mouseup", onUp);
     document.addEventListener("mousedown", onDown);
+    document.addEventListener("copy", onCopy);
     return () => {
+      document.removeEventListener("copy", onCopy);
       document.removeEventListener("mouseup", onUp);
       document.removeEventListener("mousedown", onDown);
     };
