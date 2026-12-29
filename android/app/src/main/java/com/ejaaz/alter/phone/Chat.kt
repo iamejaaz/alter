@@ -442,7 +442,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         app.sheet(Sheet(app, if (m.mine) "Your message" else "Answer", if (m.at > 0) app.dayAndTime(m.at).replaceFirstChar { it.uppercase() } else "") {
             addView(View(app).at(h = 8))
             action(app, R.drawable.ic_copy, "Copy") { app.copy(m.text) }
-            action(app, R.drawable.ic_select, "Select a part") { app.push(TextScreen(app, m.text, !m.mine)) }
+            action(app, R.drawable.ic_select, "Select a part") { app.push(TextScreen(app, m.text, !m.mine, lines.getOrNull(p)?.key?.substringAfter('.', "")?.toIntOrNull() ?: 0)) }
         })
         return true
     }
@@ -607,7 +607,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
     }
 }
 
-class TextScreen(app: Main, private val text: String, private val rich: Boolean) : Screen(app) {
+class TextScreen(app: Main, private val text: String, private val rich: Boolean, private val block: Int) : Screen(app) {
     private lateinit var page: LinearLayout
 
     private fun plain(): CharSequence {
@@ -617,6 +617,7 @@ class TextScreen(app: Main, private val text: String, private val rich: Boolean)
         for (b in Blocks.of(text)) {
             if (before != null) out.append(if (b is Block.Item && before is Block.Item) "\n" else "\n\n")
             before = b
+    private var from = 0
             when (b) {
                 is Block.Para -> out.append(inline.of(b.text))
                 is Block.Quote -> out.append(inline.of(b.text))
@@ -624,6 +625,7 @@ class TextScreen(app: Main, private val text: String, private val rich: Boolean)
                 is Block.Item -> out.append("    ".repeat(b.depth)).append(b.mark).append("  ").append(inline.of(b.text))
                 is Block.Code -> out.append(b.text, TypefaceSpan("monospace"), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 is Block.Table -> b.rows.forEachIndexed { n, r ->
+            if (n == block) from = out.length
                     if (n > 0) out.append("\n")
                     r.forEachIndexed { c, cell -> if (c > 0) out.append("   "); out.append(inline.of(cell)) }
                 }
@@ -646,8 +648,10 @@ class TextScreen(app: Main, private val text: String, private val rich: Boolean)
                 app.label(look, 17f, medium = true, content = "Hold a word to select").one().at(0, WRAP, 1f),
                 app.iconButton(look, R.drawable.ic_copy, "Copy all") { app.copy(text) }.at(48, 48),
             ).apply { pad(6, 6, 6, 6) },
-            ScrollView(app).apply { addView(body) }.at(h = 0, weight = 1f),
+            scroll.at(h = 0, weight = 1f),
         )
+        val scroll = ScrollView(app).apply { addView(body) }
+        scroll.post { body.layout?.let { scroll.scrollTo(0, it.getLineTop(it.getLineForOffset(from))) } }
         page.setBackgroundColor(look.ground)
         page.isClickable = true
         return page
