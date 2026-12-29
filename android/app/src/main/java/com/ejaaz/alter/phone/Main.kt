@@ -94,9 +94,7 @@ class Main : Activity() {
         root.setBackgroundColor(look.ground)
         root.addView(pages, FILL, FILL)
         setContentView(root)
-        window.decorView.windowInsetsController?.setSystemBarsAppearance(
-            if (look.dark) 0 else LIGHT, LIGHT
-        )
+        darkBars(false)
         root.setOnApplyWindowInsetsListener { _, i ->
             if (!sliding) place(i)
             WindowInsets.CONSUMED
@@ -111,6 +109,8 @@ class Main : Activity() {
             }
         })
     }
+
+    fun darkBars(yes: Boolean) = window.decorView.windowInsetsController?.setSystemBarsAppearance(if (look.dark || yes) 0 else LIGHT, LIGHT)
 
     private fun place(i: WindowInsets) {
         val bars = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())

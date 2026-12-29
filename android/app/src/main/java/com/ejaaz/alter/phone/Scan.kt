@@ -95,7 +95,12 @@ class ScanScreen(app: Main, private val found: (String) -> Unit) : Screen(app), 
 
     override fun edge(e: Edge) = bar.setPadding(e.left + app.dp(8), e.top + app.dp(8), e.right + app.dp(8), 0)
 
-    override fun hidden() = close()
+    override fun shown() { app.darkBars(true) }
+
+    override fun hidden() {
+        app.darkBars(false)
+        close()
+    }
 
     private fun close() {
         camera?.close()
