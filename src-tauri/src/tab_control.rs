@@ -175,8 +175,8 @@ fn connected() -> Vec<String> {
     names
 }
 
-fn polled_since(name: &str, since: Instant) -> bool {
-    state().polls.values().any(|p| p.at > since && p.name == name)
+fn polled_since(browser: &str, since: Instant) -> bool {
+    !browser.is_empty() && state().polls.get(browser).is_some_and(|p| p.at > since)
 }
 
 fn same_browser(said: &str, name: &str) -> bool {
@@ -702,8 +702,10 @@ pub fn tab_control_mcp() -> Result<serde_json::Value, String> {
 #[tauri::command]
 pub fn tab_control_status() -> serde_json::Value {
     let browsers = connected();
-    let (setup, stage) = crate::extension::progress(polled_since);
-    serde_json::json!({ "connected": !browsers.is_empty(), "browsers": browsers, "setup": setup, "stage": stage })
+    let mut out = crate::extension::progress(polled_since);
+    out["connected"] = (!browsers.is_empty()).into();
+    out["browsers"] = browsers.into();
+    out
 }
 
 #[cfg(test)]

@@ -96,7 +96,7 @@
     claude_mcp_servers: () => [],
     peers_list: () => [],
     bridge_info: () => ({ token: "mock-token", port: 8765 }),
-    tab_control_status: () => ({ connected: false, browsers: [], setup: 0, stage: "" }),
+    tab_control_status: () => ({ connected: false, browsers: [], setup: 0, stage: "", code: "", asker: null }),
     extension_browsers: () => [{ id: "com.brave.browser", name: "Brave" }, { id: "com.google.chrome", name: "Chrome" }],
     extension_set_up: () => "/Users/example/Library/Application Support/com.ejaaz.alter/browser-extension/Alter",
     cli_status: (a) => ({ kind: a.kind, installed: true, path: "/usr/local/bin/" + a.kind, signedIn: true, version: "2.1.0", account: "user@example.com" }),

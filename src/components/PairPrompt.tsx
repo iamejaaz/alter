@@ -32,7 +32,7 @@ export default function PairPrompt() {
         className="w-[400px] max-w-[92vw] rounded-2xl border border-[var(--bd)] bg-[var(--modal)] p-5 shadow-2xl animate-fade-up">
         <h2 id="pair-title" className="text-sm font-semibold text-[var(--txt)]">Connect {request.browser ?? "your browser"} to Alter?</h2>
         <div id="pair-text">
-          <p className="mt-1 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">The Alter page in your browser must show this same code. After you allow it, click Connect on that page.</p>
+          <p className="mt-1 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">A page named Alter opened in {request.browser ?? "your browser"}. Move this window aside to see it. If it shows this same code, click Allow here, then Connect on that page.</p>
           <p className="my-4 rounded-lg bg-[var(--panel)] py-3 text-center font-mono text-2xl tracking-wider text-[var(--txt)]">{request.code}</p>
           <p className="text-[0.8125rem] leading-snug text-[var(--txt-dim)]">
             Chats can then use the sites you allow in that browser, signed in as you. If the code is different, or you did not start this, don’t allow it.

@@ -27,7 +27,8 @@ function browserName() {
 async function askPair() {
   const now = await pairState();
   if (["connected", "waiting", "check", "closed", "old"].includes(now.state)) return now;
-  const r = await pairPost("/pair", { browser: browserName() }).catch(() => null);
+  await tabsReady.catch(() => {});
+  const r = await pairPost("/pair", { browser: browserName(), from: browserId }).catch(() => null);
   if (!r) return linked("closed");
   if (r.status === 401) return linked("old");
   if (!r.body.id) return linked("refused", { error: r.body.error });

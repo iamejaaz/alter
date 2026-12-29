@@ -60,10 +60,10 @@ export default function ExtensionPage({ state }: { state: ExtensionState }) {
     }, () => setBrowsers([]));
     void invoke<{ token: string }>("bridge_info").then(setBridge, () => {});
   }, []);
-  const name = step > 0 ? setup.name : browsers?.find(b => b.id === browser)?.name ?? "";
   const stage = folder && state.setup === setup.setup ? state.stage : "";
+  const name = step > 0 ? (step < 5 && stage && state.asker) || setup.name : browsers?.find(b => b.id === browser)?.name ?? "";
   const done = step > 0 && (stage === "connected" || (state.browsers.includes(name) && !setup.before.includes(name)));
-  useEffect(() => { if (done) change({ step: 5 }); }, [done]);
+  useEffect(() => { if (done) change({ step: 5, name }); }, [done]);
   const at = done ? 5 : step > 0 && step < 5 && stage ? 4 : step;
   const edge = name === "Edge";
   const openPage = async () => {
@@ -143,10 +143,9 @@ export default function ExtensionPage({ state }: { state: ExtensionState }) {
             </ol>}
             actions={<><button type="button" className={shown ? action : main} onClick={showFolder}>{shown ? "Show the folder again" : "Show the folder"}</button>{back}</>}
           >
-            {shown ? <>
-              A small window with a folder named {strong("Alter")} is open. Move it so you can also see {name}. Then drag the folder onto the Extensions page and let go.
-              <p role="status" className="mt-1.5 text-[var(--txt)]">Waiting for {name}. When the folder is in, the next step comes by itself.</p>
-            </> : <>If Alter is already in the list on the Extensions page, click {strong("Remove")} on it first. Then click {strong("Show the folder")}.</>}
+            Click {strong("Show the folder")}. A small window opens on top of {name}, with a folder named {strong("Alter")}. Drag that folder onto the Extensions page and let go.
+            <p className="mt-1.5">Is Alter already in the list on that page? Click {strong("Remove")} on it first.</p>
+            {shown && <p role="status" className="mt-1.5 text-[var(--txt)]">Waiting for {name}. When the folder is in, the next step comes by itself. If nothing happens, click the puzzle button at the top right of {name}, then Alter, then Connect.</p>}
           </Step>
         )}
         {at === 4 && (
@@ -157,12 +156,13 @@ export default function ExtensionPage({ state }: { state: ExtensionState }) {
             {ended ? <>{stage === "refused" ? "Nothing was connected." : "A code works for two minutes."} To try again, click {strong(`Go to ${name}`)}. On the Alter page there, click {strong("Connect")}. You get a new code.</>
               : stage === "allowed" ? <>Go to the Alter page in {name} and click {strong("Connect")}. That is the last click.</>
                 : <>{name} and Alter each show a code. If they are the same, click {strong("Allow")} in Alter. Then click {strong("Connect")} in {name}. You have two minutes.</>}
+            {state.code && !ended && <p className="mt-3 w-fit rounded-lg bg-[var(--panel)] px-4 py-2 font-mono text-lg tracking-wider text-[var(--txt)]"><span className="sr-only">The code in Alter is </span>{state.code}</p>}
           </Step>
         )}
         {at === 5 && (
           <section aria-label="Set up steps" className="rounded-xl border border-[var(--bd)] p-5 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">
             <h2 className="text-base font-semibold text-[var(--txt)]">{name} is connected</h2>
-            <p role="status" className="mt-1.5">To open Alter beside a page, click the puzzle button at the top right of {name}, then {strong("Alter")}. Click the pin there to keep Alter in the toolbar.</p>
+            <p role="status" className="mt-1.5">Click the puzzle button at the top right of {name}. Click the pin next to {strong("Alter")} to keep it in the toolbar. Click {strong("Alter")} to open it beside a page.</p>
             <button type="button" className={`${main} mt-4`} onClick={() => change({ step: 0, folder: "" })}>Done</button>
           </section>
         )}

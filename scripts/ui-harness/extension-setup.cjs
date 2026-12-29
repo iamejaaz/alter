@@ -43,7 +43,7 @@ const assert = require("node:assert/strict");
           const CHATS =`).replace("log.push(cmd);", `
             log.push(cmd);
             if (cmd.startsWith("extension_") || cmd === "claude_code") window.calls.push([cmd, args]);
-            if (cmd === "tab_control_status") return { connected: !!window.linked, browsers: window.linked || [], setup: window.setupNumber || 0, stage: window.stage || "" };
+            if (cmd === "tab_control_status") return { connected: !!window.linked, browsers: window.linked || [], setup: window.setupNumber || 0, stage: window.stage || "", code: ["waiting", "allowed"].includes(window.stage) ? "482 917" : "", asker: window.asker || null };
             if (cmd === "extension_set_up" && window.failing) throw "The extension could not be copied: disk full";
             if (cmd === "extension_set_up") { window.stage = ""; window.setupNumber = (window.setupNumber || 0) + 1; return { folder: "/Users/example/browser-extension/Alter", setup: window.setupNumber }; }
             if (cmd === "extension_pair_pending") return window.pending ?? null;
@@ -183,6 +183,12 @@ const assert = require("node:assert/strict");
       await heading("Check that both codes match");
       await small("step4");
       await page.evaluate(() => { window.stage = "allowed"; });
+      await heading("Click Connect in Chrome");
+      await steps.getByText("482 917", { exact: false }).waitFor();
+      await shot("step4-allowed");
+      await page.evaluate(() => { window.asker = "Edge"; });
+      await heading("Click Connect in Edge");
+      await page.evaluate(() => { window.asker = "Chrome"; });
       await heading("Click Connect in Chrome");
       await page.evaluate(() => { window.linked = ["Brave", "Chrome"]; window.stage = "connected"; });
       await page.getByText("Extension connected in Brave and Chrome.", { exact: true }).waitFor();

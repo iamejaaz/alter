@@ -173,7 +173,8 @@ fn bring_forward(name: &str) {
 
 #[tauri::command(async)]
 pub fn extension_show_folder(app: AppHandle) -> Result<(), String> {
-    if let Some(name) = pairing().chosen {
+    let chosen = pairing().chosen;
+    if let Some(name) = chosen {
         bring_forward(name);
     }
     crate::agent_browser::media_reveal(folder(&app)?.to_string_lossy().into_owned())
@@ -210,7 +211,10 @@ struct Pairing {
     refused: Option<Instant>,
     asking: bool,
     given: Option<Instant>,
-    said: String,
+    denied: bool,
+    from: String,
+    code: String,
+    label: Option<&'static str>,
     setup: u32,
     chosen: Option<&'static str>,
 }
@@ -221,7 +225,7 @@ type Answer = (u16, serde_json::Value);
 
 impl Pairing {
     const fn new() -> Self {
-        Pairing { open: None, asked: VecDeque::new(), refused: None, asking: false, given: None, said: String::new(), setup: 0, chosen: None }
+        Pairing { open: None, asked: VecDeque::new(), refused: None, asking: false, given: None, denied: false, from: String::new(), code: String::new(), label: None, setup: 0, chosen: None }
     }
 
     fn expire(&mut self, now: Instant) {
@@ -230,13 +234,13 @@ impl Pairing {
         }
     }
 
-    fn ask(&mut self, origin: &str, browser: &str, now: Instant) -> Answer {
+    fn ask(&mut self, origin: &str, browser: &str, from: &str, now: Instant) -> Answer {
         self.expire(now);
         if self.open.as_ref().is_some_and(|r| r.allowed.is_none()) {
             return (409, serde_json::json!({ "error": "Alter is already asking about another browser. Answer that first, or wait two minutes." }));
         }
         if self.refused.is_some_and(|at| now.duration_since(at) < ASKS_WITHIN) {
-            return (429, serde_json::json!({ "error": "You chose not to allow this browser. To connect it now, open Settings, Browser extension in Alter and click Set up. Or wait five minutes and try again." }));
+            return (429, serde_json::json!({ "error": "You chose not to allow this browser. To connect it now, open Settings, Browser extension in Alter and click Set up, or Go to your browser if you see that button. Or wait five minutes and try again." }));
         }
         self.asked.retain(|at| now.duration_since(*at) < ASKS_WITHIN);
         if self.asked.len() >= ASKS {
@@ -245,7 +249,8 @@ impl Pairing {
         self.asked.push_back(now);
         self.asking = true;
         self.given = None;
-        self.said = browser.into();
+        self.denied = false;
+        self.from = from.into();
         let number = u32::from_str_radix(&crate::bridge::gen_token()[..8], 16).unwrap_or(0) % 1_000_000;
         let request = Request {
             id: crate::bridge::gen_token(),
@@ -256,6 +261,8 @@ impl Pairing {
             allowed: None,
         };
         let out = serde_json::json!({ "id": request.id, "code": request.code, "seconds": LIFE.as_secs() });
+        self.code = request.code.clone();
+        self.label = request.browser;
         self.open = Some(request);
         (200, out)
     }
@@ -281,12 +288,16 @@ impl Pairing {
     fn stage(&mut self, now: Instant, connected: impl Fn(&str, Instant) -> bool) -> &'static str {
         self.expire(now);
         if let Some(given) = self.given {
-            return if connected(&self.said, given) { "connected" } else if now.duration_since(given) < LIFE { "allowed" } else { "expired" };
+            if connected(&self.from, given) {
+                self.chosen = None;
+                return "connected";
+            }
+            return if now.duration_since(given) < LIFE { "allowed" } else { "expired" };
         }
         match &self.open {
             Some(r) if r.allowed.is_none() => "waiting",
             Some(r) if r.allowed == Some(true) => "allowed",
-            _ if self.refused.is_some() => "refused",
+            _ if self.denied => "refused",
             _ if self.asking => "expired",
             _ => "",
         }
@@ -303,6 +314,7 @@ impl Pairing {
         let Some(request) = self.open.as_mut().filter(|r| r.id == id && r.allowed.is_none()) else { return false };
         request.allowed = Some(allow);
         self.refused = (!allow).then_some(now);
+        self.denied = !allow;
         true
     }
 }
@@ -311,9 +323,11 @@ fn pairing() -> std::sync::MutexGuard<'static, Pairing> {
     PAIRING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn progress(connected: impl Fn(&str, Instant) -> bool) -> (u32, &'static str) {
+pub fn progress(connected: impl Fn(&str, Instant) -> bool) -> serde_json::Value {
     let mut p = pairing();
-    (p.setup, p.stage(Instant::now(), connected))
+    let stage = p.stage(Instant::now(), connected);
+    let code = if matches!(stage, "waiting" | "allowed") { p.code.as_str() } else { "" };
+    serde_json::json!({ "setup": p.setup, "stage": stage, "code": code, "asker": p.label })
 }
 
 fn from_extension(origin: &str) -> bool {
@@ -328,7 +342,7 @@ pub fn pair(app: &AppHandle, path: &str, origin: &str, body: &str, token: &str) 
     let text = |key: &str| body[key].as_str().unwrap_or_default();
     let now = Instant::now();
     let (status, out) = if path == "/pair" {
-        let out = pairing().ask(origin, text("browser"), now);
+        let out = pairing().ask(origin, text("browser"), text("from"), now);
         if out.0 == 200 {
             let _ = app.emit("alter://extension-pair", ());
             crate::bridge::show_window(app);
@@ -387,7 +401,7 @@ mod tests {
     #[test]
     fn the_token_goes_once_to_the_one_that_asked() {
         let (mut p, now) = (fresh(), Instant::now());
-        let asked = p.ask(ONE, "Brave", now);
+        let asked = p.ask(ONE, "Brave", "b1", now);
         let id = id(&asked);
         assert_eq!(asked.1["code"].as_str().unwrap().len(), 7);
         assert_eq!(p.pending(now).unwrap()["code"], asked.1["code"]);
@@ -408,17 +422,17 @@ mod tests {
     #[test]
     fn a_refusal_carries_no_token_and_a_request_runs_out() {
         let (mut p, now) = (fresh(), Instant::now());
-        let first = id(&p.ask(ONE, "made up <b>", now));
+        let first = id(&p.ask(ONE, "made up <b>", "b1", now));
         assert!(p.pending(now).unwrap()["browser"].is_null());
-        assert_eq!(p.ask(TWO, "", now).0, 409);
+        assert_eq!(p.ask(TWO, "", "b1", now).0, 409);
         assert!(p.answer(&first, false, now));
         assert_eq!(p.status(ONE, &first, "secret", now).1, serde_json::json!({ "state": "denied" }));
-        assert_eq!(p.ask(ONE, "", now).0, 429);
+        assert_eq!(p.ask(ONE, "", "b1", now).0, 429);
         p.refused = None;
-        let second = id(&p.ask(ONE, "", now));
+        let second = id(&p.ask(ONE, "", "b1", now));
         assert!(p.answer(&second, true, now));
         assert_eq!(p.status(ONE, &second, "secret", now + LIFE).1, serde_json::json!({ "state": "gone" }));
-        let third = id(&p.ask(ONE, "", now + LIFE));
+        let third = id(&p.ask(ONE, "", "b1", now + LIFE));
         assert!(!p.answer(&third, true, now + LIFE + LIFE));
     }
 
@@ -427,26 +441,28 @@ mod tests {
         let (mut p, now) = (fresh(), Instant::now());
         let (yes, no) = (|_: &str, _: Instant| true, |_: &str, _: Instant| false);
         assert_eq!(p.stage(now, yes), "");
-        let first = id(&p.ask(ONE, "Brave", now));
+        let first = id(&p.ask(ONE, "Brave", "b1", now));
         assert_eq!(p.stage(now, yes), "waiting");
         p.answer(&first, false, now);
         assert_eq!(p.stage(now, yes), "refused");
         p.status(ONE, &first, "secret", now);
         assert_eq!(p.stage(now, yes), "refused");
-        assert_eq!(p.ask(ONE, "Brave", now).0, 429);
+        assert_eq!(p.ask(ONE, "Brave", "b1", now).0, 429);
         p.again();
-        let second = id(&p.ask(ONE, "Brave", now));
+        assert_eq!(p.stage(now, yes), "refused");
+        let second = id(&p.ask(ONE, "Brave", "b1", now));
         assert_eq!(p.stage(now + LIFE, no), "expired");
         assert!(!p.answer(&second, true, now + LIFE));
-        let third = id(&p.ask(ONE, "Brave", now + LIFE));
+        let third = id(&p.ask(ONE, "Brave", "b1", now + LIFE));
         p.answer(&third, true, now + LIFE);
         assert_eq!(p.stage(now + LIFE, no), "allowed");
         p.status(ONE, &third, "secret", now + LIFE);
         assert_eq!(p.stage(now + LIFE, no), "allowed");
-        assert_eq!(p.stage(now + LIFE, |name, at| name == "Brave" && at == now + LIFE), "connected");
+        assert_eq!(p.stage(now + LIFE, |from, at| from == "b1" && at == now + LIFE), "connected");
+        assert_eq!(p.chosen, None);
         assert_eq!(p.stage(now + LIFE + LIFE, no), "expired");
         p.chosen = Some("Arc");
-        p.ask(ONE, "Chrome", now + LIFE + LIFE);
+        p.ask(ONE, "Chrome", "b1", now + LIFE + LIFE);
         assert_eq!(p.pending(now + LIFE + LIFE).unwrap()["browser"], "Arc");
     }
 
@@ -454,11 +470,11 @@ mod tests {
     fn asking_again_and_again_is_stopped() {
         let (mut p, now) = (fresh(), Instant::now());
         for _ in 0..ASKS {
-            let id = id(&p.ask(ONE, "", now));
+            let id = id(&p.ask(ONE, "", "b1", now));
             p.answer(&id, true, now);
         }
-        assert_eq!(p.ask(TWO, "", now).0, 429);
-        assert_eq!(p.ask(ONE, "", now + ASKS_WITHIN).0, 200);
+        assert_eq!(p.ask(TWO, "", "b1", now).0, 429);
+        assert_eq!(p.ask(ONE, "", "b1", now + ASKS_WITHIN).0, 200);
     }
 
     #[test]
