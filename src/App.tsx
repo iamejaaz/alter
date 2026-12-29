@@ -297,7 +297,7 @@ import {
   buildHistory,
   buildSystemPrompt,
   AgentRun,
-  listLocalRuns, acknowledgeLocalRun, type LocalRun, listWokenClaude, type WokenClaude,
+  listLocalRuns, acknowledgeLocalRun, type LocalRun, listWokenClaude, openCommands, type WokenClaude,
   type UsageReading,
   readLimits,
   ToolAsk,
@@ -1371,6 +1371,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (abortsRef.current[woken.convId]) continue;
         if (!convsRef.current.some(c => c.id === woken.convId)) claudeClose(woken.convId);
         else void sendRef.current({ text: "Claude continued this chat by itself.", targetConvId: woken.convId, hidden: true, woken });
+      }
+    });
+    void openCommands().then(open => {
+      if (!open) return;
+      for (const { id, taskSnapshot } of convsRef.current) {
+        const ids = open[id];
+        if (ids === null || abortsRef.current[id]) continue;
+        const wrong = (t: AgentRun) => t.backgroundTask && !!ids?.includes(t.id) !== (t.status === "running");
+        if (!taskSnapshot?.tasks.some(wrong)) continue;
+        updateConversation(id, c => c.taskSnapshot ? { ...c, taskSnapshot: { ...c.taskSnapshot, tasks: c.taskSnapshot.tasks.map(t =>
+          !wrong(t) ? t : t.status === "running" ? { ...t, status: "stopped" } : { ...t, status: "running", summary: undefined }) } } : c);
       }
     });
   }, [wakes, streamingIds, recovering]);
@@ -2453,6 +2464,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       !!destination.messages[destination.messages.length - 1]?.limitMessage ||
       !![...destination.messages].reverse().find(m => m.role === "user" && !m.hidden)?.failed);
     if (!restore) userMsg.undo = destination?.messages.slice(priorMessages.length).find(m => m.undo)?.undo;
+    const open = isCodexUrl(settings.baseUrl) ? [] : (destination?.taskSnapshot?.tasks ?? [])
+      .filter(t => t.backgroundTask && t.status === (restore ? "stopped" : "running")).map(t => ({ ...t, summary: undefined }));
     updateConversation(convId, (c) => ({
       ...c,
       handoffDone: redoHandoff ? undefined : c.handoffDone,
@@ -2464,7 +2477,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         id: runId, start: priorMessages.length, mode: settings.mode ?? "auto",
         retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, effort: settings.effort, speed, folder: context.folder, goal: !!goalAsk || undefined,
       },
-      taskSnapshot: restore ? c.taskSnapshot : undefined,
+      taskSnapshot: restore ? c.taskSnapshot : open.length ? { runId, tasks: open } : undefined,
       plan: opts?.hidden ? c.plan : undefined,
       messages: restore ? c.messages : [...(opts?.historyOverride ?? (cut !== null ? c.messages.slice(0, cut) : c.messages)), userMsg, { role: "assistant", content: "" }],
     }));
@@ -2552,9 +2565,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (c.queue?.length && !c.queue[0].autoFixPr && outcome === "failed" && (lostFolder || !isLocalAgentUrl(settings.baseUrl))) c = { ...c, queueHeld: "stopped" };
         if (c.queueHeld === "limit" && outcome === "finished") c = { ...c, queueHeld: undefined };
         const snapshot = c.taskSnapshot;
-        if (!snapshot?.tasks.some(t => t.status === "running")) return c;
+        const ended = (t: AgentRun) => t.status === "running" && !(t.backgroundTask && (outcome === "finished" || !isLocalAgentUrl(settings.baseUrl)));
+        if (!snapshot?.tasks.some(ended)) return c;
         return { ...c, taskSnapshot: { ...snapshot, tasks: snapshot.tasks.map(t =>
-          t.status === "running" ? { ...t, status: "stopped", summary: outcome === "limited" ? "Stopped at the usage limit" : t.summary } : t
+          ended(t) ? { ...t, status: "stopped", summary: outcome === "limited" ? "Stopped at the usage limit" : t.summary } : t
         ) } };
       });
       if (isLocalAgentUrl(settings.baseUrl)) receipts.current.set(convId!, runId);
@@ -2990,7 +3004,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           !!userMsg.woke, speed,
           alone, writeDetail, !!forked, rewind,
           asGoal ?? (goalHere?.status === "open" ? goalHere.text : undefined), asGoal && ccPrompt !== goalPrompt(asGoal) ? ccPrompt : undefined, recordGoal,
-          !!localConn?.claudeInChrome && !opts?.routineId && !priorConv?.routineId && !userMsg.autoFixPr, recordModelSwitch, recordModel
+          !!localConn?.claudeInChrome && !opts?.routineId && !priorConv?.routineId && !userMsg.autoFixPr, recordModelSwitch, recordModel, open
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
           sessionPoint: pointAt(sessionId, at), localUsage: localUsage(sessionId, ranOn, tokens, capacity) };
@@ -6645,12 +6659,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             setAttachments(list => [...list, { id: newId(), kind: "text", ...comment }]);
             composerRef.current?.focus();
           }}
-          onStop={activeId && liveRun && liveRun.id === active?.taskSnapshot?.runId ? async child => {
-            const codex = liveRun.provider === "codex";
-            const accepted = await invoke<boolean>(codex ? "stop_worker" : "claude_stop_task", { convId: activeId, runId: liveRun.id, child });
-            if (accepted && codex) updateConversation(activeId, c => {
+          onStop={activeId && active?.taskSnapshot && (!liveRun || liveRun.id === active.taskSnapshot.runId) ? async child => {
+            const { runId } = active.taskSnapshot!;
+            const accepted = await invoke<boolean>(liveRun?.provider === "codex" ? "stop_worker" : "claude_stop_task", { convId: activeId, runId, child });
+            if (accepted && liveRun?.provider !== "claude") updateConversation(activeId, c => {
               const snapshot = c.taskSnapshot;
-              if (snapshot?.runId !== liveRun.id) return c;
+              if (snapshot?.runId !== runId) return c;
               return { ...c, taskSnapshot: { ...snapshot, tasks: snapshot.tasks.map(t =>
                 t.id === child && t.status === "running" ? { ...t, status: "stopped" } : t) } };
             });

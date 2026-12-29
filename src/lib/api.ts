@@ -920,6 +920,7 @@ export interface WokenClaude {
   apiKey: boolean;
 }
 
+export const openCommands = () => invoke<Record<string, string[] | null> | null>("claude_commands").catch(() => null);
 export const listWokenClaude = () => invoke<WokenClaude[]>("claude_woken").then(chats => chats ?? []);
 
 export const listLocalRuns = () => invoke<LocalRun[]>("local_runs").then(runs => runs ?? []);
@@ -1571,7 +1572,8 @@ export async function claudeCodeChat(
   onGoal?: (goal: Goal | undefined, note?: string) => void,
   ownBrowser = false,
   onModelSwitch?: (change: { id: string; from: string; to: string; category?: string }) => void,
-  onModel?: (model: string) => void
+  onModel?: (model: string) => void,
+  open: AgentRun[] = []
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string; at?: string }> {
   let at: string | undefined;
   let streamed = ""; // text of the current segment (reset at each tool boundary)
@@ -1606,7 +1608,7 @@ export async function claudeCodeChat(
   let rejectedWindow: "5-hour" | "weekly" | undefined;
   const smoother = makeSmoother(onDelta);
   const foreground = new Map<string, { parent: string; step: string }>();
-  const agents = new Map<string, AgentRun>();
+  const agents = new Map(open.map(task => [task.id, { ...task }]));
   const agentCalls = new Map<string, string>();
   let goalNow = goalText;
   let goalOpen = "";
@@ -1638,6 +1640,11 @@ export async function claudeCodeChat(
         rejectedWindow = undefined;
         failure = "Claude Code stopped before finishing the turn.";
         onFollowUp?.(ev.followUpId);
+        return;
+      }
+      if (ev.type === "alter_new_process") {
+        for (const task of agents.values()) if (task.status === "running") task.status = "stopped";
+        if (agents.size) onAgents?.([...agents.values()].map(x => ({ ...x })));
         return;
       }
       if (ev.type === "alter_connector_error") {
