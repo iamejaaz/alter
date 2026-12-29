@@ -3809,11 +3809,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setShowSeveral(false);
   };
 
-  const chooseFolder = async () => {
+  const [summarizeFolder, setSummarizeFolder] = useState<string | null>(null);
+  useEffect(() => {
+    if (!summarizeFolder) return;
+    setSummarizeFolder(null);
+    if (cwd === summarizeFolder && !active?.messages.length) void send({ text: "Summarize this folder" });
+  }, [summarizeFolder]);
+  const chooseFolder = async (summarize = false) => {
     try {
       const dir = await pickFolder();
       if (dir) {
         setFolder(dir);
+        if (summarize) setSummarizeFolder(dir);
         localStorage.setItem("alter.folder", dir);
         if (active && convErrors[active.id] === FOLDER_GONE) setConvError(active.id, null);
         const old = folderGone.gone && active && !active.worktree ? active.folder : undefined;
@@ -5240,7 +5247,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   {suggestions.map((s) => (
                     <button
                       key={s}
-                      onClick={() => s === attachStarter ? void chooseFolder() : void send({ text: s })}
+                      onClick={() => s === attachStarter ? void chooseFolder(true) : void send({ text: s })}
                       className="rounded-full border border-[var(--bd)] bg-[var(--panel)] hover:bg-[var(--panel-2)] px-3.5 py-1.5 text-[0.8125rem] text-[var(--txt)] transition-colors"
                     >
                       {s}
