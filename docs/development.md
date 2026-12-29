@@ -64,6 +64,7 @@ The agent browser starts when the browser connector or a browser tool first conn
 | Chats | One file per chat in `~/Library/Application Support/com.ejaaz.alter/chats/<id>.json`, plus `_order.json`. Read and written by `chat_store.rs`, only the chats that changed. While a turn runs, `<id>.tail.json` holds just the messages and fields that changed since the last full save. |
 | Settings, connections, projects, routines, skills, memories | WebKit local storage, keys starting with `alter.` (`alter.settings`, ...). |
 | Working folder | Each chat's own `folder`. It is the cwd for its tools, Claude Code and Codex, and the folder button in the message box shows it. `alter.folder` is only the default for the next new chat, and follows the last chat opened. |
+| Size and place of the window | `window.json` in the app data folder. Without it the window fills the screen. |
 | Browser extension that Set up copies | `browser-extension/Alter` in the app data folder. Written again when the app ships newer files. |
 | Bridge token, update log, installed version, tracked processes | `bridge.token`, `update.log`, `installed-commit`, `children.txt` in the same app data folder. `instance.lock` and `sweep.lock` sit there too. |
 | Files attached by path | `attached-files/<id>/` in the app data folder, one copy each. `delete_attachments` keeps a copy that was changed or has new files next to it. |
