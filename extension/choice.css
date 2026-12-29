@@ -32,10 +32,24 @@
 }
 .alter-choice-menu [role="option"] > span > span { display: block; }
 .alter-choice-menu small { display: block; font-size: 12px; font-weight: 400; color: var(--txt-dim, #a1a1a3); }
+.alter-choice-menu [data-heading] { padding: 8px 10px 2px; font-size: 12px; color: var(--txt-dim, #a1a1a3); }
+.alter-choice-menu [data-aside][role]::after { content: none; }
+.alter-choice-menu [data-aside] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alter-choice-menu [data-aside] small { flex: none; }
+.alter-choice-menu [data-running]::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 6px 1px 0;
+  border-radius: 50%;
+  background: currentColor;
+}
 .alter-choice-menu .alter-choice-note { padding: 6px 10px 4px; }
 .alter-choice-menu [data-active] { background: var(--panel-2, #393942); }
 .alter-choice-menu [aria-selected="true"] { font-weight: 500; }
 .alter-choice-menu [aria-disabled="true"] { opacity: .55; cursor: default; }
+.alter-choice-menu [data-heading] { opacity: 1; }
 .alter-choice-menu [role="option"]::after {
   content: "";
   width: 6px;
@@ -72,7 +86,6 @@ button.alter-choice-trigger {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.alter-switch button.alter-choice-trigger { width: auto; padding-block: 5px; }
 button.alter-choice-trigger::after {
   content: "";
   position: absolute;
