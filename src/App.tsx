@@ -985,6 +985,27 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const micStopRef = useRef<(() => void) | null>(null);
   const micToggleRef = useRef<(() => void) | null>(null);
   const addSpoken = (typed: string, spoken: string) => typed + (typed && !/\s$/.test(typed) ? " " : "") + spoken;
+  const insertSpoken = (spoken: string) => {
+    const field = composerRef.current;
+    const typed = inputRef.current;
+    if (field && !settingsOpen.current) {
+      field.focus();
+      if (field.value === typed && document.activeElement === field) {
+        field.setSelectionRange(typed.length, typed.length);
+        const splitUndo = () => {
+          const { selectionStart, selectionEnd } = field;
+          field.setSelectionRange(0, 0);
+          field.setSelectionRange(selectionStart, selectionEnd);
+        };
+        splitUndo();
+        if (document.execCommand("insertText", false, addSpoken(typed, spoken).slice(typed.length))) {
+          splitUndo();
+          return;
+        }
+      }
+    }
+    setInput((cur) => addSpoken(cur, spoken));
+  };
   const finishDictation = () => {
     micStopRef.current?.();
     return !!micStopRef.current;
@@ -6424,10 +6445,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   focusMessage={() => composerRef.current?.focus()}
                   onInterim={setDictating}
                   away={view !== "chat"}
-                  onText={(t) => {
-                    setInput((cur) => addSpoken(cur, t));
-                    if (!settingsOpen.current) composerRef.current?.focus();
-                  }}
+                  onText={insertSpoken}
                   onLeave={(t) => {
                     const draft = liveDraftRef.current;
                     liveDraftRef.current = { ...draft, input: addSpoken(draft.input, t) };
