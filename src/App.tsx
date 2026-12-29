@@ -3635,6 +3635,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setInput("");
     setQuote(null);
     atBottomRef.current = true;
+    focusComposer();
   };
 
   const firedRef = useRef<Set<string>>(new Set());
@@ -5035,7 +5036,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     c.run?.();
   };
   const queueButton = activeStreaming && !readingFiles && (input.trim() || attachments.length > 0) && (
-    <RunningSend waiting={finishingText} answers={answersQuestion} canSend={canSendNow} queueFirst={settings.whileRunning === "queue"} onSend={later => { if (!finishDictation()) void send({ later }); }} />
+    <RunningSend waiting={finishingText} answers={answersQuestion} canSend={canSendNow} queueFirst={settings.whileRunning === "queue"} onSend={later => { composerRef.current?.focus(); if (!finishDictation()) void send({ later }); }} />
   );
   const composerModel = missingConnection ? "Choose connection"
     : settings.model === "claude-code" ? "Claude Code"
@@ -5687,16 +5688,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         restoreDraft({ input: m.text, attachments: [], quote: m.quote ?? null });
                         composerRef.current?.focus();
                       }}>Edit</button>
-                    <button className="underline" onClick={() => updateConversation(active.id, c => ({
-                      ...c, followUps: c.followUps?.filter(f => f.id !== m.id)
-                    }))}>Dismiss</button>
+                    <button className="underline" onClick={() => {
+                      updateConversation(active.id, c => ({ ...c, followUps: c.followUps?.filter(f => f.id !== m.id) }));
+                      focusComposer();
+                    }}>Dismiss</button>
                   </div>}
                 </div>;
               })}
               {active?.queueHeld === "stopped" && !active.queue?.length && watchedChats.has(active.id) && (
                 <div role="status" className="flex items-center justify-between gap-2 text-xs text-[var(--txt-dim)]">
                   PR Auto-fix paused
-                  <button className="min-h-6 text-[var(--txt)] underline" onClick={() => updateConversation(active.id, c => ({ ...c, queueHeld: undefined }))}>Resume Auto-fix</button>
+                  <button className="min-h-6 text-[var(--txt)] underline" onClick={() => { updateConversation(active.id, c => ({ ...c, queueHeld: undefined })); focusComposer(); }}>Resume Auto-fix</button>
                 </div>
               )}
               {activeId &&
@@ -5707,10 +5709,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         {active.queueHeld ? active.queueHeld === "limit" ? "Paused at usage limit" : "Queue paused" : activeStreaming ? q.autoFixPr ? "Auto-fix will run after this turn" : runUnchanged && liveRun.provider === "api" && canSteer(q) ? "Will be read after the current step" : "Queued until this turn finishes" : "Choose a connection to send this message"}
                         <span className="ml-auto flex items-center gap-2 whitespace-nowrap">
                           {active.queueHeld && !activeStreaming && k === 0 && !scheduled.some(x => x.convId === activeId && x.resume) && (
-                            <button type="button" className="min-h-6 text-[var(--txt)] underline" onClick={() => updateConversation(activeId, c => ({ ...c, queueHeld: undefined }))}>Resume queue</button>
+                            <button type="button" className="min-h-6 text-[var(--txt)] underline" onClick={() => { updateConversation(activeId, c => ({ ...c, queueHeld: undefined })); focusComposer(); }}>Resume queue</button>
                           )}
                           {activeStreaming && k === 0 && !q.autoFixPr && runningTasks === 0 && (
-                            <button type="button" className="min-h-6 text-[var(--txt)] underline" onClick={() => interrupt(activeId)} title="Interrupt the current turn and send this message">Interrupt and send</button>
+                            <button type="button" className="min-h-6 text-[var(--txt)] underline" onClick={() => { interrupt(activeId); focusComposer(); }} title="Interrupt the current turn and send this message">Interrupt and send</button>
                           )}
                           {!q.autoFixPr && <button type="button" disabled={composerBusy} className="min-h-6 enabled:hover:text-[var(--txt)] disabled:opacity-50"
                             title={composerBusy ? "Finish your current draft before editing this message" : "Edit queued message"}
@@ -5750,16 +5752,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           {item.editDraft !== undefined ? (
                             <>
                               <button type="button" disabled={!item.editDraft.trim()} className="min-h-6 disabled:opacity-50"
-                                onClick={() => editScheduled(item, { text: item.editDraft!.trim(), editDraft: undefined })}>
+                                onClick={() => { editScheduled(item, { text: item.editDraft!.trim(), editDraft: undefined }); focusComposer(); }}>
                                 {item.at <= now ? "Save and send" : "Save"}
                               </button>
-                              <button type="button" className="min-h-6" onClick={() => editScheduled(item, { editDraft: undefined })}>
+                              <button type="button" className="min-h-6" onClick={() => { editScheduled(item, { editDraft: undefined }); focusComposer(); }}>
                                 {item.at <= now ? "Send original" : "Cancel edit"}
                               </button>
                             </>
                           ) : (
                             <>
-                              <button type="button" disabled={resumePaused(item)} onClick={() => sendScheduledNow(item)} className="min-h-6 hover:text-[var(--txt)] transition-colors">
+                              <button type="button" disabled={resumePaused(item)} onClick={() => { sendScheduledNow(item); focusComposer(); }} className="min-h-6 hover:text-[var(--txt)] transition-colors">
                                 Send now
                               </button>
                               {!item.resume && <button type="button" disabled={composerBusy}
@@ -5778,7 +5780,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             type="button"
                             aria-label="Remove scheduled message"
                             title="Remove"
-                            onClick={() => removeScheduled(item)}
+                            onClick={() => { removeScheduled(item); focusComposer(); }}
                             className={compactAction}
                           >
                             <IconClose />
@@ -6123,7 +6125,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 </button>
                 <button
                   aria-label="Disconnect peer"
-                  onClick={() => { cancelAutoReply(active.id); updateConversation(active.id, (c) => ({ ...c, peer: undefined })); }}
+                  onClick={() => { cancelAutoReply(active.id); updateConversation(active.id, (c) => ({ ...c, peer: undefined })); focusComposer(); }}
                   className={compactAction}
                   title="Stop sending to this session and talk to the model again"
                 >
@@ -6140,7 +6142,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       {a.kind === "image" ? (
                         <AttachmentImage
                           a={a}
-                          onPreview={setPreview}
+                          onPreview={src => { focusComposer(); setPreview(src); }}
                           className="h-14 w-14 rounded-lg object-cover border border-[var(--bd)] cursor-zoom-in hover:opacity-90 transition-opacity"
                         />
                       ) : (
@@ -6172,6 +6174,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 onChange={(e) => {
                   void onFiles(e.target.files);
                   e.target.value = "";
+                  focusComposer();
                 }}
               />
               <div ref={pickerRef} className="relative">
@@ -6566,7 +6569,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </button>
                 ) : (
                   <button
-                    onClick={() => { if (!finishDictation()) void send(); }}
+                    onClick={() => { composerRef.current?.focus(); if (!finishDictation()) void send(); }}
                     disabled={!!readingFiles || finishing || (!input.trim() && attachments.length === 0 && !dictating)}
                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--txt)] text-[var(--bg)] hover:opacity-80 disabled:opacity-25 transition-opacity ml-0.5"
                     title={finishingText || (activeId ? "Send" : `Send. Press ${IS_MAC ? "⌘Enter" : "Ctrl+Enter"} to send and stay here for the next task`)}
