@@ -56,7 +56,7 @@ export function FindBar({ label, query, setQuery, count, index, empty, move, onC
         }}
         className="min-w-0 flex-1 bg-transparent outline-none" />
       <span role="status" className="shrink-0 text-[0.8125rem] tabular-nums text-[var(--txt-dim)]">{count ? `${index + 1} / ${count}` : empty && "No matches"}</span>
-      <div className="flex shrink-0 [&_button]:grid [&_button]:h-7 [&_button]:w-7 [&_button]:place-items-center [&_button]:rounded-lg [&_button:enabled:hover]:bg-[var(--panel-2)] [&_button:disabled]:opacity-40">
+      <div onMouseDown={event => event.preventDefault()} className="flex shrink-0 [&_button]:grid [&_button]:h-7 [&_button]:w-7 [&_button]:place-items-center [&_button]:rounded-lg [&_button:enabled:hover]:bg-[var(--panel-2)] [&_button:disabled]:opacity-40">
         <button aria-label="Previous match" disabled={!count} onClick={() => move(-1)}><IconArrowUp /></button>
         <button aria-label="Next match" disabled={!count} onClick={() => move(1)}><span className="rotate-180"><IconArrowUp /></span></button>
         <button aria-label="Close search" onClick={onClose}><IconClose /></button>
