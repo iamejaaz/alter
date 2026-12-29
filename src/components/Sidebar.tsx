@@ -21,7 +21,7 @@ interface Props {
   activeProjectId: string | null;
   onSelectProject: (id: string | null) => void;
   onNewProject: () => void;
-  onMoveToProject: (id: string, projectId: string | null) => void;
+  onMoveToProject: (ids: string[], projectId: string | null) => void;
   onSelect: (id: string) => void;
   onNewIn?: (projectId: string | null, folder?: string) => void;
   onDelete: (ids: string[]) => void;
@@ -565,7 +565,7 @@ export default function Sidebar({
                   <button
                     key={p.id ?? "none"}
                     onClick={(e) => {
-                      (bulk ? selection.ids : [c.id]).forEach((id) => onMoveToProject(id, p.id));
+                      onMoveToProject(bulk ? selection.ids : [c.id], p.id);
                       if (bulk) selection.clear();
                       closeMenu(c.id, e);
                     }}

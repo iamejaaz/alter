@@ -346,7 +346,7 @@ Each chat row has a ⋮ menu, also on right click: Pin, Rename, New title, Selec
 
 To act on several chats, hold `⌘` on Mac or `Ctrl` on Windows and Linux and click each one. Hold Shift and click to take all chats in between. **Archive** and **Delete** show at the end of the list. Right click a selected chat to snooze or move them all. Only chats you can see are included, so folding a group leaves its chats out. Escape or a normal click clears the selection.
 
-After Archive or Snooze, a message with **Undo** stays for 8 seconds. `⌘Z` or `Ctrl+Z` does the same while it shows, unless you typed something after it. A task that was stopped by Archive does not start again. Delete has no undo.
+After Archive, Snooze or Move to project, a message with **Undo** stays for 8 seconds. `⌘Z` or `Ctrl+Z` does the same while it shows, unless you typed something after it. A task that was stopped by Archive does not start again. Delete has no undo.
 
 **Archive** takes a finished chat out of the list and keeps everything in it. Archived chats sit behind one **Archived** row at the end of the list, and chat search still finds them. Choose **Unarchive** in the same menu to bring one back. A new reply, a scheduled message or a message you send brings it back too. Archiving a chat that is still working asks first and stops it. Routine runs have no Archive.
 

@@ -3589,6 +3589,16 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       for (const c of before) updateConversation(c.id, x => ({ ...x, snoozedUntil: c.snoozedUntil }));
     } });
   };
+  const moveChats = (ids: string[], projectId: string | null) => {
+    const before = conversations.filter(c => ids.includes(c.id) && c.projectId !== projectId);
+    if (!before.length) return;
+    for (const c of before) updateConversation(c.id, x => ({ ...x, projectId }));
+    const project = projects.find(p => p.id === projectId);
+    const what = before.length === 1 ? `"${before[0].title}"` : `${before.length} chats`;
+    undo.show({ text: `Moved ${what} ${project ? `to ${projectLabel(project, projects)}` : `out of ${before.length === 1 ? "its project" : "their projects"}`}.`, undo: () => {
+      for (const c of before) updateConversation(c.id, x => ({ ...x, projectId: c.projectId }));
+    } });
+  };
   const deleteActive = async () => {
     if (active && (await confirmDialog(`Delete "${active.title}"?${streamingIds.includes(active.id) ? " It is still working and will be stopped." : ""} This can't be undone.`, { destructive: true, confirmLabel: "Delete" }))) deleteConversation(active.id);
   };
@@ -5403,7 +5413,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         activeProjectId={activeProjectId}
         onSelectProject={selectProject}
         onNewProject={newProject}
-        onMoveToProject={(id, projectId) => updateConversation(id, (c) => ({ ...c, projectId }))}
+        onMoveToProject={moveChats}
         onSelect={openChat}
         onNewIn={newChatIn}
         onDelete={ids => ids.forEach(id => deleteConversation(id, ids))}
