@@ -295,10 +295,10 @@ const TOOLS = {
   async run_script(ctx) {
     const { code } = ctx.args;
     if (!String(code || "").trim()) throw new Error("Give the JavaScript to run in code.");
-    await useTab(ctx, { act: true });
+    const { url } = await useTab(ctx, { act: true });
     const before = await movedAway(ctx);
     if (before) return before;
-    const stay = ctx.site ? `if (location.origin !== ${JSON.stringify(ctx.site)}) throw new Error("The page moved to another site, so nothing was run."); ` : "";
+    const stay = `if (location.origin !== ${JSON.stringify(ctx.site || siteOf(url))}) throw new Error("The page moved to another site, so nothing was run."); `;
     const { result, exceptionDetails } = await cdp(ctx, "Runtime.evaluate", { expression: stay + code, awaitPromise: true, replMode: true, userGesture: true, timeout: Math.max(ctx.deadline - Date.now() - 2000, 1000) }).catch((e) => {
       checkOpen(ctx);
       throw /internal error/i.test(plainError(e)) ? new Error("The script failed: it ran too long and was stopped.") : e;
