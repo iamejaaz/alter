@@ -22,6 +22,8 @@ import org.json.JSONObject
 import java.io.IOException
 import java.nio.ByteBuffer
 
+class Removed : IOException("removed")
+
 class Wire private constructor(private val end: Endpoint, private val connection: Connection, stream: BiStream) {
     private val out = stream.send()
     private val into = stream.recv()
@@ -54,7 +56,7 @@ class Wire private constructor(private val end: Endpoint, private val connection
         return JSONObject(String(take(size)))
     }
 
-    fun removed() = connection.closeReason()?.let { "removed" in it } == true
+    fun removed() = removed(connection)
 
     suspend fun close() = withContext(NonCancellable) {
         withTimeoutOrNull(1500) {
@@ -77,6 +79,8 @@ class Wire private constructor(private val end: Endpoint, private val connection
             ready = true
         }
 
+        private fun removed(c: Connection) = c.closeReason()?.let { "removed" in it } == true
+
         fun newKey(): ByteArray = SecretKey.generate().toBytes()
         fun publicKey(secret: ByteArray): ByteArray = SecretKey.fromBytes(secret).public().toBytes()
 
@@ -85,10 +89,15 @@ class Wire private constructor(private val end: Endpoint, private val connection
             val end = Endpoint.bind(EndpointOptions(preset = presetMinimal(), secretKey = secret, relayMode = RelayMode.customFromUrls(listOf(relay))))
             try {
                 val connection = end.connect(EndpointAddr(EndpointId.fromString(mac), relay, emptyList()), name.toByteArray())
-                return Wire(end, connection, connection.openBi())
+                val stream = try {
+                    connection.openBi()
+                } catch (e: Throwable) {
+                    throw if (removed(connection)) Removed() else e
+                }
+                return Wire(end, connection, stream)
             } catch (e: Throwable) {
                 withContext(NonCancellable) { withTimeoutOrNull(1500) { runCatching { end.shutdown() } } }
-                throw if (e is CancellationException) e else IOException(e.toString())
+                throw if (e is CancellationException || e is Removed) e else IOException(e.toString())
             }
         }
     }

@@ -53,6 +53,7 @@ object Link {
     private var held = 0
     private var job: Job? = null
     private var wire: Wire? = null
+    private var trying: Wire? = null
     private val waiting = ConcurrentHashMap<String, CompletableDeferred<Reply>>()
     private val kick = Channel<Unit>(Channel.CONFLATED)
     private var network: Network? = null
@@ -80,7 +81,7 @@ object Link {
         scope.launch {
             if (network == next) return@launch
             network = next
-            val old = wire
+            val old = wire ?: trying
             wire = null
             if (old != null) launch(Dispatchers.IO) { old.close() }
             kick.trySend(Unit)
@@ -142,29 +143,32 @@ object Link {
         }
     }
 
+    private suspend fun <T> quiet(failed: (Throwable) -> Unit = {}, work: suspend () -> T): T? = try {
+        work()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        failed(e)
+        null
+    }
+
     private suspend fun dial(app: Context): Pair<Wire, JSONObject>? {
         val secret = Store.link ?: return null
         val wanted = network
         for (relay in Store.relays) {
             if (network != wanted) return null
-            var open: Wire? = null
-            val hello = withContext(Dispatchers.IO) {
-                withTimeoutOrNull(5000) {
-                    try {
-                        val w = Wire.open(app, relay, Store.mac, secret, Wire.TALK)
-                        open = w
-                        w.send(envelope(JSONObject().put("id", UUID.randomUUID().toString()).put("do", "hello").put("versions", JSONArray(listOf(1))).put("app", BuildConfig.VERSION_NAME).toString()))
-                        w.next()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Throwable) {
-                        null
-                    }
-                }
-            }
-            val w = open
+            var removed = false
+            val w = withContext(Dispatchers.IO) { withTimeoutOrNull(5000) { quiet({ removed = it is Removed }) { Wire.open(app, relay, Store.mac, secret, Wire.TALK) } } }
+            trying = w
+            val hello = w?.let { withContext(Dispatchers.IO) { withTimeoutOrNull(8000) { quiet {
+                w.send(envelope(JSONObject().put("id", UUID.randomUUID().toString()).put("do", "hello").put("versions", JSONArray(listOf(1))).put("app", BuildConfig.VERSION_NAME).toString()))
+                var said = w.next()
+                while (said.has("ping")) said = w.next()
+                said
+            } } } }
+            trying = null
             if (w != null && hello?.optJSONObject("ok") != null) return w to hello.getJSONObject("ok")
-            val removed = w != null && (hello?.optBoolean("removed") == true || w.removed())
+            removed = removed || w != null && (hello?.optBoolean("removed") == true || w.removed())
             if (w != null) scope.launch(Dispatchers.IO) { w.close() }
             if (removed) {
                 Store.wipe(if (leaving) GOODBYE else "Your Mac removed this phone. Scan a new code to connect it again.").also { leaving = false }
