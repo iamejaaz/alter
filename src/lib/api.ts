@@ -1530,8 +1530,8 @@ const keepAllowed = () => {
   } catch {}
 };
 
-const CODEX_EDITS = "codexEdits";
-export const codexEditsAllowed = (convId: string) => !!localAllowed.get(convId)?.has(CODEX_EDITS);
+const codexEdits = (folder: unknown) => `codexEdits:${folder}`;
+export const codexEditsAllowed = (convId: string, folder: string | null) => !!localAllowed.get(convId)?.has(codexEdits(folder));
 const allowInChat = (convId: string, tool: string) => {
   localAllowed.set(convId, new Set([...(localAllowed.get(convId) ?? []), tool]));
   keepAllowed();
@@ -1584,8 +1584,8 @@ const codexAnswer = (ask: ToolAsk, a: Record<string, unknown>): Record<string, u
 };
 
 export function answerAsk(convId: string, ask: ToolAsk, response: Record<string, unknown>) {
-  const rules = response.behavior === "allow" ? response.updatedPermissions as { type?: string }[] | undefined : undefined;
-  if (ask.engine === "codex" && rules?.[0]?.type === "setMode") allowInChat(convId, CODEX_EDITS);
+  const rules = response.behavior === "allow" ? response.updatedPermissions as { type?: string; folder?: string }[] | undefined : undefined;
+  if (ask.engine === "codex" && rules?.[0]?.type === "setMode") allowInChat(convId, codexEdits(rules[0].folder));
   if (ask.engine === "local") {
     if (rules) allowInChat(convId, ask.tool);
     localWaiting.get(ask.id)?.(response);

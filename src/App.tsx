@@ -2947,11 +2947,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             const codexEdit = ask?.engine === "codex" && ask.suggestions.some(s => s.type === "setMode");
             if (ask && (codexEdit || liveMode() === "edits")) {
               const inside = await editsInside(ask, workDir);
-              const accepted = inside && (liveMode() === "edits" || (liveMode() === "ask" && codexEdit && codexEditsAllowed(convId!)));
+              const accepted = inside && (liveMode() === "edits" || (liveMode() === "ask" && codexEdit && codexEditsAllowed(convId!, workDir)));
               if (withdrawn.has(ask.id) || abortsRef.current[convId!] !== controller) return;
               if (interruptsRef.current[convId!]) return void answerAsk(convId!, ask, { behavior: "deny", message: "The user interrupted the turn." });
               if (accepted) return void answerAsk(convId!, ask, { behavior: "allow", updatedInput: ask.input });
-              if (codexEdit && !inside) ask = { ...ask, suggestions: [{ type: "addRules", decision: "acceptForSession" }] };
+              if (codexEdit) ask = { ...ask, suggestions: [inside ? { type: "setMode", folder: workDir } : { type: "addRules", decision: "acceptForSession" }] };
             }
             if (!ask) return setAsks((a) => ({ ...a, [convId!]: (a[convId!] ?? []).filter((x) => x.id !== cancelledId) }));
             if (side || (settings.mode === "chat" && !ask.questions)) {
