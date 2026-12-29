@@ -123,12 +123,15 @@ function LocalAgentCard({
   const signingRef = useRef(false);
   const switching = useRef(false);
   const request = useRef(0);
+  const missing = useRef(false);
   const signInButton = useRef<HTMLButtonElement>(null);
   const load = async (fresh = false) => {
     const current = ++request.current;
     setCheckFailed(false);
     const s = await checkLogin(kind, alterProfile, fresh);
     if (current !== request.current) return;
+    if (missing.current && s?.installed) setProblem(null);
+    if (s) missing.current = !s.installed;
     setStatus(s);
     setCheckFailed(!s);
     return s;
