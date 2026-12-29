@@ -1,6 +1,7 @@
 import { shortcutOf } from "../lib/shortcuts";
 import ResizablePane from "./ResizablePane";
 import PageFind from "./PageFind";
+import PageDialog, { type PageQuestion } from "./PageDialog";
 import { IconExternal, IconPhone, IconPick, IconPlus, IconReload } from "./Icons";
 import PanelClose from "./PanelClose";
 import { useEffect, useRef, useState } from "react";
@@ -106,6 +107,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
   const phoneNow = useRef(phone);
   phoneNow.current = phone;
   const [finding, setFinding] = useState(0);
+  const [question, setQuestion] = useState<PageQuestion | null>(null);
 
   const showLoading = (next: typeof loading) => {
     loadingNow.current = next;
@@ -209,16 +211,21 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
       if (document.hidden) return;
       setPhoneWidth(Math.min(PHONE.width, view.clientWidth, Math.floor(view.clientHeight * PHONE.width / PHONE.height)));
       const page = phone ? PHONE : { width: view.clientWidth, height: view.clientHeight };
-      const frames = new Channel<string>();
+      const frames = new Channel<string | PageQuestion | null>();
       frames.onmessage = frame => {
         if (closed || !imgRef.current) return;
+        if (typeof frame !== "string") {
+          setQuestion(frame);
+          if (!frame) restream.current?.();
+          return;
+        }
         streaming.current = target;
         imgRef.current.src = `data:image/jpeg;base64,${frame}`;
       };
       invoke<[number, number[]]>("pane_stream", { target, ...page, phone, scale: window.devicePixelRatio, frames })
         .then(([id, page]) => {
           if (closed || document.hidden) return void invoke("pane_stream_stop", { id }).catch(() => {});
-          size.current = phone ? null : page;
+          size.current = phone || !page[0] ? null : page;
           afterInput.current?.();
         })
         .catch(() => {});
@@ -235,6 +242,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     resized.observe(view);
     const shown = () => {
       if (!document.hidden) return start();
+      setQuestion(null);
       streaming.current = "";
       void invoke("pane_stream_stop").catch(() => {});
     };
@@ -245,6 +253,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
       restream.current = null;
       streaming.current = "";
       size.current = null;
+      setQuestion(null);
       window.clearTimeout(timer);
       resized.disconnect();
       void invoke("pane_stream_stop").catch(() => {});
@@ -265,6 +274,8 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     closedTab.current = "";
     if (document.activeElement === document.body) activeTab.current?.focus();
   }, [shot]);
+
+  const focusPage = () => viewRef.current?.querySelector<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
 
   const selectTab = (id: string) => {
     selected.current = id;
@@ -347,6 +358,12 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     setStarting(false);
   };
   useEffect(() => { if (first.current) void start(); }, []);
+
+  const answer = (accept: boolean, text?: string) => {
+    void invoke("pane_answer", { target: shot?.target, accept, text }).catch(() => {});
+    setQuestion(null);
+    if (viewRef.current?.contains(document.activeElement)) focusPage();
+  };
 
   const stopLoading = () => {
     if (!loadingHere) return;
@@ -535,16 +552,16 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
       </div>
       <div className="relative flex shrink-0 items-center gap-1 border-b border-[var(--bd-soft)] px-2 py-1.5">
         {loadingHere && <div role="progressbar" aria-label="Loading page" className="absolute inset-x-0 -bottom-px z-10 h-0.5 bg-[var(--txt-dim)] motion-safe:animate-pulse" />}
-        <button className={nav} disabled={state !== "live" || !!loadingHere} onClick={() => void act("pane_navigate", { action: "back" })} title="Back" aria-label="Back">
+        <button className={nav} disabled={state !== "live" || !!loadingHere || !!question} onClick={() => void act("pane_navigate", { action: "back" })} title="Back" aria-label="Back">
           <IconArrow back />
         </button>
-        <button className={nav} disabled={state !== "live" || !!loadingHere} onClick={() => void act("pane_navigate", { action: "forward" })} title="Forward" aria-label="Forward">
+        <button className={nav} disabled={state !== "live" || !!loadingHere || !!question} onClick={() => void act("pane_navigate", { action: "forward" })} title="Forward" aria-label="Forward">
           <IconArrow />
         </button>
         <button className={nav} disabled={state !== "live"} onClick={() => loadingHere ? stopLoading() : void act("pane_navigate", { action: "reload" })} title={loadingHere ? "Stop loading" : "Reload"} aria-label={loadingHere ? "Stop loading" : "Reload"}>
           {loadingHere ? <IconX /> : <IconReload />}
         </button>
-        <button className={`${nav} aria-pressed:bg-[var(--panel-2)] aria-pressed:text-[var(--txt)]`} disabled={state !== "live" || !!loadingHere || !shot || shot.url === "about:blank"} aria-pressed={picking}
+        <button className={`${nav} aria-pressed:bg-[var(--panel-2)] aria-pressed:text-[var(--txt)]`} disabled={state !== "live" || !!loadingHere || !!question || !shot || shot.url === "about:blank"} aria-pressed={picking}
           onClick={() => { setActError(null); picker.set(!picking); }} title="Point at a part of the page and add it to your message" aria-label="Point at an element">
           <IconPick />
         </button>
@@ -586,7 +603,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
                 void start();
               } else if (e.key === "Enter" && address.trim()) {
                 void openAddress(address);
-                viewRef.current?.querySelector<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
+                focusPage();
               }
             }}
             aria-label="Browser address"
@@ -605,7 +622,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
         </div>
         {finding > 0 && target && <PageFind key={target} target={target} asked={finding} onFound={() => afterInput.current?.()} onClose={() => {
           setFinding(0);
-          viewRef.current?.querySelector<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
+          focusPage();
         }} />}
       </div>
       <div ref={viewRef} className="relative min-h-0 flex-1 overflow-auto bg-[var(--panel)]">
@@ -651,6 +668,10 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
             />
             {picking && picker.found && <Frame box={picker.found} page={size.current ?? [shot.width, shot.height]} />}
           </div>
+        )}
+        {state === "live" && question && (
+          <PageDialog key={JSON.stringify(question)} question={question} from={originOf(question.url).replace(/^https?:\/\/(www\.)?/, "")}
+            focus={document.activeElement === document.body || !!viewRef.current?.contains(document.activeElement)} onAnswer={answer} />
         )}
         {state === "live" && actError?.address && (
           <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[var(--bg)] p-8 text-center">

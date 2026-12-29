@@ -6240,6 +6240,7 @@ pub fn run() {
             plugins::plugin_create,
             browser_pane::pane_stream,
             browser_pane::pane_stream_stop,
+            browser_pane::pane_answer,
             browser_pane::pane_mouse,
             browser_pane::pane_cursor,
             browser_pane::pane_pick,

@@ -60,7 +60,7 @@ fn with_browser<T>(state: &PaneState, f: impl FnOnce(&Browser) -> Result<T, Stri
     let ws = endpoint().ok_or("not_running")?;
     crate::agent_browser::touch();
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
-    if guard.as_ref().is_none_or(|(endpoint, _, since)| endpoint != &ws || since.elapsed() > RENEW) {
+    if guard.as_ref().is_none_or(|(endpoint, _, since)| endpoint != &ws || (since.elapsed() > RENEW && !crate::pane_link::asking(None))) {
         let browser = Browser::connect_with_timeout(ws.clone(), CALL_WAIT).map_err(|e| e.to_string())?;
         *guard = Some((ws, browser, std::time::Instant::now()));
     }
@@ -165,10 +165,9 @@ fn drop_on_error<T>(state: &PaneState, r: Result<T, String>) -> Result<T, String
 }
 
 fn page_size(tab: &Tab) -> Vec<f64> {
-    tab.evaluate("JSON.stringify([innerWidth, innerHeight])", false)
+    text(tab, "JSON.stringify([innerWidth, innerHeight])")
         .ok()
-        .and_then(|o| o.value)
-        .and_then(|v| v.as_str().and_then(|s| serde_json::from_str::<Vec<f64>>(s).ok()))
+        .and_then(|s| serde_json::from_str::<Vec<f64>>(&s).ok())
         .unwrap_or_else(|| vec![0.0, 0.0])
 }
 
@@ -262,7 +261,8 @@ pub async fn pane_snapshot(
                     .ok_or("no_open_tab")?;
                 Ok((hold(browser, &target)?, tabs))
             })?;
-            let (size, img) = if image == Some(false) {
+            let asking = crate::pane_link::asking(Some(t.get_target_id()));
+            let (size, img) = if image == Some(false) || asking {
                 (page_size(&t), Vec::new())
             } else {
                 let size = fit_page(&t, width, height, scale)?;
@@ -272,7 +272,7 @@ pub async fn pane_snapshot(
                 "target": t.get_target_id(),
                 "tabs": tabs,
                 "url": t.get_url(),
-                "title": t.get_title().unwrap_or_default(),
+                "title": text(&t, "document.title").unwrap_or_default(),
                 "image": crate::bridge::base64_encode(&img),
                 "streaming": crate::pane_link::live(t.get_target_id()),
                 "failed": text(&t, "location.protocol").is_ok_and(|p| p == "chrome-error:"),
@@ -292,7 +292,7 @@ pub async fn pane_stream(
     height: f64,
     scale: Option<f64>,
     phone: Option<bool>,
-    frames: tauri::ipc::Channel<String>,
+    frames: tauri::ipc::Channel<serde_json::Value>,
 ) -> Result<(u64, Vec<f64>), String> {
     blocking(state.inner(), move |state| {
         let r = tab(state, &target).and_then(|t| stream(&t, &crate::browser_link::page_url(&target)?, width, height, scale, phone == Some(true), move |frame| {
@@ -302,7 +302,7 @@ pub async fn pane_stream(
     }).await
 }
 
-fn stream(tab: &Tab, page: &str, width: f64, height: f64, scale: Option<f64>, phone: bool, frame: impl Fn(String) + Send + 'static) -> Result<(u64, Vec<f64>), String> {
+fn stream(tab: &Tab, page: &str, width: f64, height: f64, scale: Option<f64>, phone: bool, frame: impl Fn(serde_json::Value) + Send + 'static) -> Result<(u64, Vec<f64>), String> {
     let target = tab.get_target_id();
     tab.bring_to_front().map_err(|e| e.to_string())?;
     let id = {
@@ -324,6 +324,15 @@ fn stream(tab: &Tab, page: &str, width: f64, height: f64, scale: Option<f64>, ph
         "format": "jpeg", "quality": 80, "maxWidth": (width * scale) as u32, "maxHeight": (height * scale) as u32,
     }));
     Ok((id, page_size(tab)))
+}
+
+#[tauri::command]
+pub fn pane_answer(target: String, accept: bool, text: Option<String>) {
+    let mut params = serde_json::json!({ "accept": accept });
+    if let Some(text) = text {
+        params["promptText"] = text.into();
+    }
+    crate::pane_link::send(&target, "Page.handleJavaScriptDialog", params);
 }
 
 #[tauri::command]
@@ -827,7 +836,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(page_size(&tab), vec![420., 700.]);
         let (id, size) = stream(&tab, &page, 500., 700., Some(2.), false, move |frame| {
-            assert!(!frame.is_empty());
+            assert!(frame.as_str().is_some_and(|data| !data.is_empty()));
             *seen.lock().unwrap() += 1;
         }).unwrap();
         assert!(id > first);

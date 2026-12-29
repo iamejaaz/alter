@@ -1,3 +1,4 @@
+use headless_chrome::protocol::cdp::types::Event;
 use headless_chrome::{Browser, Tab};
 use std::sync::{Arc, Mutex};
 use crate::browser_pane::{blocking, HeldTab};
@@ -93,6 +94,33 @@ fn page_text(tab: &Tab) -> Result<String, String> {
     Ok(crate::first_page(crate::html_to_text(&html, &tab.get_url())))
 }
 
+fn cancelling(tab: &Arc<Tab>, act: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    if tab.get_dialog().dismiss().is_ok() {
+        asked.lock().unwrap().push("The page had a question open, which was cancelled.".to_owned());
+    }
+    let (page, notes) = (tab.clone(), asked.clone());
+    let listener = tab.add_event_listener(Arc::new(move |event: &Event| {
+        let Event::PageJavascriptDialogOpening(event) = event else { return };
+        let kind = format!("{:?}", event.params.Type).to_lowercase();
+        let message: String = event.params.message.chars().take(300).collect();
+        let note = format!("The page showed a dialog ({kind}), which was {}: {message}", if kind == "alert" { "closed" } else { "cancelled" });
+        let mut notes = notes.lock().unwrap();
+        if notes.last() != Some(&note) {
+            notes.push(note);
+        }
+        drop(notes);
+        let _ = page.get_dialog().dismiss();
+    })).map_err(|e| e.to_string())?;
+    let result = act();
+    let _ = tab.remove_event_listener(&listener);
+    let notes = asked.lock().unwrap().join("\n");
+    if notes.is_empty() {
+        return result;
+    }
+    result.map(|text| format!("{notes}\n\n{text}")).map_err(|error| format!("{error}\n{notes}"))
+}
+
 #[tauri::command]
 pub async fn browser_open(app: tauri::AppHandle, state: tauri::State<'_, BrowserState>, url: String, shared: Option<bool>) -> Result<String, String> {
     let url = crate::external_url(&url)?;
@@ -101,33 +129,42 @@ pub async fn browser_open(app: tauri::AppHandle, state: tauri::State<'_, Browser
             crate::agent_browser::ensure(&app, false)?;
         }
         let tab = tab(state, true)?;
-        tab.navigate_to(url.as_str()).map_err(|e| e.to_string())?;
-        tab.wait_until_navigated().map_err(|e| e.to_string())?;
-        let title = tab.get_title().unwrap_or_default();
-        Ok(format!("{}\n{}\n\n{}", title, tab.get_url(), page_text(&tab)?))
+        cancelling(&tab.tab, || {
+            tab.navigate_to(url.as_str()).map_err(|e| e.to_string())?;
+            tab.wait_until_navigated().map_err(|e| e.to_string())?;
+            let title = tab.get_title().unwrap_or_default();
+            Ok(format!("{}\n{}\n\n{}", title, tab.get_url(), page_text(&tab)?))
+        })
     }).await
 }
 
 #[tauri::command]
 pub async fn browser_read(state: tauri::State<'_, BrowserState>) -> Result<String, String> {
-    blocking(state.inner(), |state| page_text(&*tab(state, false)?)).await
+    blocking(state.inner(), |state| {
+        let tab = tab(state, false)?;
+        cancelling(&tab.tab, || page_text(&tab))
+    }).await
 }
 
 #[tauri::command]
 pub async fn browser_click(state: tauri::State<'_, BrowserState>, text: String) -> Result<String, String> {
     blocking(state.inner(), move |state| {
         let tab = tab(state, false)?;
-        let xpath = format!(
-            "//a[contains(normalize-space(.), '{t}')] | //button[contains(normalize-space(.), '{t}')]",
-            t = text.replace('\'', "")
-        );
-        let el = tab
-            .find_element_by_xpath(&xpath)
-            .map_err(|_| format!("No clickable element containing \"{}\".", text))?;
-        el.click().map_err(|e| e.to_string())?;
-        tab.wait_until_navigated().ok();
-        Ok(format!("Clicked \"{}\".\n\n{}", text, page_text(&tab)?))
+        cancelling(&tab.tab, || click(&tab, &text))
     }).await
+}
+
+fn click(tab: &Tab, text: &str) -> Result<String, String> {
+    let xpath = format!(
+        "//a[contains(normalize-space(.), '{t}')] | //button[contains(normalize-space(.), '{t}')]",
+        t = text.replace('\'', "")
+    );
+    let el = tab
+        .find_element_by_xpath(&xpath)
+        .map_err(|_| format!("No clickable element containing \"{}\".", text))?;
+    el.click().map_err(|e| e.to_string())?;
+    tab.wait_until_navigated().ok();
+    Ok(format!("Clicked \"{}\".\n\n{}", text, page_text(tab)?))
 }
 
 #[tauri::command]
@@ -138,11 +175,15 @@ pub async fn browser_type(
 ) -> Result<String, String> {
     blocking(state.inner(), move |state| {
         let tab = tab(state, false)?;
-        let el = tab
-            .find_element(&selector)
-            .map_err(|_| format!("No element matches selector \"{}\".", selector))?;
-        el.click().map_err(|e| e.to_string())?;
-        tab.type_str(&text).map_err(|e| e.to_string())?;
-        Ok(format!("Typed into \"{}\".", selector))
+        cancelling(&tab.tab, || type_text(&tab, &selector, &text))
     }).await
+}
+
+fn type_text(tab: &Tab, selector: &str, text: &str) -> Result<String, String> {
+    let el = tab
+        .find_element(selector)
+        .map_err(|_| format!("No element matches selector \"{}\".", selector))?;
+    el.click().map_err(|e| e.to_string())?;
+    tab.type_str(text).map_err(|e| e.to_string())?;
+    Ok(format!("Typed into \"{}\".", selector))
 }

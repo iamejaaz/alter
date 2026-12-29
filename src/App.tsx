@@ -3382,7 +3382,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               if (!started.has(next)) started.set(next, executeTool(next.function.name, JSON.parse(next.function.arguments), "auto"));
             }
             const work = started.get(tc) ?? executeTool(tc.function.name, args, liveMode(), approveHere, undefined, panel);
-            output = await (["web_search", "fetch_url", "browser_open", "search_files", "list_tree"].includes(tc.function.name) ? Promise.race([work, stopped]) : work);
+            output = await (["web_search", "fetch_url", "browser_open", "browser_read", "browser_click", "browser_type", "search_files", "list_tree"].includes(tc.function.name) ? Promise.race([work, stopped]) : work);
           }
           if (refused) output = "No one is here to approve this. Do not retry it. Continue with the rest and report it.";
           refused = false;
