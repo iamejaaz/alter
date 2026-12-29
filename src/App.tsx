@@ -6316,7 +6316,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     const pos = field.selectionStart === field.selectionEnd ? field.selectionStart : 0;
                     if (slash || mentionHere || slashAt(field.value, pos) || mentionAt(field.value, pos)) setSlashCaret(pos);
                   }}
-                  onChange={(e) => {
+                  onInput={(e) => {
                     const { value, selectionStart } = e.currentTarget;
                     editedField.current = e.currentTarget;
                     const previous = inputRef.current;

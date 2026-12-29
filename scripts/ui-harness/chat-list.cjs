@@ -411,6 +411,7 @@ const assert = require("node:assert/strict");
       await page.reload();
       await row("t2").click();
       await page.waitForFunction(() => document.querySelector('[aria-label="Message Alter"]').value === "First long message");
+      await page.getByRole("button", { name: "Remove pic.png" }).click();
       await box.fill("");
       await box.press("Meta+s");
       await pick.getByRole("option", { name: /Second message/ }).click();
