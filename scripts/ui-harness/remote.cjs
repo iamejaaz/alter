@@ -87,6 +87,7 @@ const assert = require("node:assert/strict");
       await button("Done").click();
       await set({ phones });
       await page.getByText("Connected now").waitFor();
+      assert.equal(await page.getByText(/^Added /).count(), 2);
       await shot("7-phones");
       await page.getByRole("switch", { name: "Keep this Mac awake" }).click();
       assert.deepEqual(await last("remote_keep_awake"), { on: true });

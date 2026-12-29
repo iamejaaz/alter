@@ -71,12 +71,11 @@ function useLeft(until: number) {
   return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
 }
 
-function usedText(phone: RemotePhone) {
-  if (phone.connected) return "Connected now";
-  const at = new Date(phone.seenAt);
+function when(ms: number) {
+  const at = new Date(ms);
   const today = new Date().toDateString() === at.toDateString();
   const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return `Last used ${today ? `today at ${time}` : `on ${at.toLocaleDateString([], { day: "numeric", month: "long" })} at ${time}`}`;
+  return today ? `today at ${time}` : `on ${at.toLocaleDateString([], { day: "numeric", month: "long" })} at ${time}`;
 }
 
 export default function RemotePage({ askFirst, onAskFirst, autostart, onAutostart }: {
@@ -118,7 +117,7 @@ export default function RemotePage({ askFirst, onAskFirst, autostart, onAutostar
     if (stage) await run("remote_cancel");
   };
   const remove = async (phone: RemotePhone) => {
-    if (await confirmDialog(`Remove ${phone.name}? It is disconnected at once and cannot open your chats any more. To use it again, add it again.`, { destructive: true, confirmLabel: "Remove" }))
+    if (await confirmDialog(`Remove ${phone.name}, added ${when(phone.pairedAt)}? It is disconnected at once and cannot open your chats any more. To use it again, add it again.`, { destructive: true, confirmLabel: "Remove" }))
       await run("remote_remove", { phone: phone.id });
   };
   const newCode = <button type="button" className={main} disabled={working} onClick={() => void showCode()}>Show a new code</button>;
@@ -234,7 +233,8 @@ export default function RemotePage({ askFirst, onAskFirst, autostart, onAutostar
                 <li key={phone.id} className="flex items-center gap-3 px-3 py-2.5">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm text-[var(--txt)]">{phone.name}</p>
-                    <p className={`text-[0.8125rem] ${phone.connected ? "text-[var(--ok)]" : "text-[var(--txt-dim)]"}`}>{usedText(phone)}</p>
+                    <p className={`text-[0.8125rem] ${phone.connected ? "text-[var(--ok)]" : "text-[var(--txt-dim)]"}`}>{phone.connected ? "Connected now" : `Last used ${when(phone.seenAt)}`}</p>
+                    <p className="text-[0.8125rem] text-[var(--txt-dim)]">Added {when(phone.pairedAt)}</p>
                   </div>
                   <button type="button" aria-label={`Remove ${phone.name}`} className={action} onClick={() => void remove(phone)}>Remove</button>
                 </li>
