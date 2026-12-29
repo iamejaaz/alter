@@ -22,6 +22,7 @@ export function namedFile(text: string) {
 export function fileLink(href: string) {
   let path = href.trim();
   if (!path || /^(?:#|\/\/)/.test(path)) return;
+  path = path.replace(/#(?!L\d)[^/]*$/, "");
   try { path = decodeURIComponent(path); } catch {}
   if (/^file:/i.test(path)) path = path.replace(/^file:(?:\/\/(?:localhost)?)?/i, "").replace(/^\/(?=[a-z]:)/i, "");
   else if (/^[a-z][a-z\d+.-]*:/i.test(path) && !/^[a-z]:[\\/]/i.test(path) && !/^[^:/]+\.[^:/]+:\d/.test(path)) return;
