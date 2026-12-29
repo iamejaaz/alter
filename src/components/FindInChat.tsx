@@ -1,6 +1,13 @@
 import { RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { IconArrowUp, IconClose, IconSearch } from "./Icons";
 
+const fold = (text: string) => text.replace(/[\u00c0-\u024f\u0370-\u03ff\u1e00-\u1fff\u02bc\u2018\u2019\u201c\u201d]/g, letter => {
+  if (/[\u02bc\u2018\u2019]/.test(letter)) return "'";
+  if (/[\u201c\u201d]/.test(letter)) return '"';
+  const plain = letter.normalize("NFD").replace(/\p{M}/gu, "");
+  return plain.length === 1 ? plain : letter;
+}).toLowerCase();
+
 function messageMatch(el: HTMLElement, term: string) {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) =>
@@ -10,7 +17,7 @@ function messageMatch(el: HTMLElement, term: string) {
   let text = "";
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     nodes.push(node as Text);
-    text += (node.nodeValue ?? "").replace(/İ/g, "I").toLowerCase();
+    text += fold(node.nodeValue ?? "");
   }
   const found: { el: HTMLElement; node: Text; offset: number; end: Text; endOffset: number }[] = [];
   let at = 0;
@@ -73,7 +80,7 @@ export default function FindInChat({ container, onSearch, onClose, initial = "" 
 }) {
   const [query, setQuery] = useState(initial);
   const [term, setTerm] = useState("");
-  const wanted = query.toLowerCase().trim();
+  const wanted = fold(query.normalize()).trim();
   const search = () => {
     if (wanted) onSearch();
     setTerm(wanted);
