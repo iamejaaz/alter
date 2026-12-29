@@ -5501,7 +5501,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </button>
                 </div>
               )}
-            <div className="chat-flow mx-auto">
+            <div key={draftKey} className="chat-flow mx-auto">
               {historyStart > 0 && !filling && (
                 <button ref={earlierRef} type="button" className="mx-auto block rounded-lg px-3 py-2 text-sm text-[var(--txt-dim)] hover:bg-[var(--panel)] hover:text-[var(--txt)]" onClick={() => loadEarlier(Math.max(0, historyStart - historyPageSize))}>
                   Show earlier messages
@@ -5609,7 +5609,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       )}
                       {m.content ? (
                         <>
-                          <LiveAnswer key={activeId} id={active.id} text={m.content} saved={active.messages[i].content} live={activeStreaming && i === active.messages.length - 1} onGrow={keepLatest} />
+                          <LiveAnswer id={active.id} text={m.content} saved={active.messages[i].content} live={activeStreaming && i === active.messages.length - 1} onGrow={keepLatest} />
                           {!(activeStreaming && i === active.messages.length - 1) && (
                             <MediaStrip text={m.content} pictures={m.pictures} base={active.folder || undefined} onPreview={setPreview} />
                           )}
