@@ -528,8 +528,8 @@ async function pointFor(ctx, coordinate) {
   return { x: Math.round(x * shot.scale), y: Math.round(y * shot.scale) };
 }
 
-const showSign = (tabId) => chrome.tabs.sendMessage(tabId, { type: "tabs-acting", show: true }, { frameId: 0 }).catch(() => {});
-const hideSign = (tabId) => Promise.race([
-  chrome.tabs.sendMessage(tabId, { type: "tabs-acting", show: false }, { frameId: 0 }).catch(() => {}),
-  new Promise((r) => setTimeout(r, 300)),
-]);
+const askSign = (tabId, show) => chrome.tabs.sendMessage(tabId, { type: "tabs-acting", show }, { frameId: 0 });
+const soon = (work) => Promise.race([work.catch(() => {}), new Promise((r) => setTimeout(r, 300))]);
+const addSign = (tabId) => chrome.scripting.executeScript({ target: { tabId }, files: ["acting.js"], injectImmediately: true });
+const showSign = (tabId) => soon(askSign(tabId, true).catch(() => addSign(tabId).then(() => askSign(tabId, true))));
+const hideSign = (tabId) => soon(askSign(tabId, false));

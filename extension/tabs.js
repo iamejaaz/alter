@@ -207,7 +207,7 @@ async function useTab(ctx, { anySite, act } = {}) {
     }
   }
   chatOf(ctx).last = tab.id;
-  showSign(tab.id);
+  await during(ctx, showSign(tab.id));
   return tab;
 }
 

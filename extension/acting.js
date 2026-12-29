@@ -1,4 +1,6 @@
 (() => {
+  if (globalThis.alterSign) return;
+  globalThis.alterSign = true;
   let host;
   let sign;
   let timer;
@@ -10,6 +12,7 @@
     if (sign) sign.style.display = "none";
   };
   const build = () => {
+    for (const old of document.querySelectorAll("alter-acting")) old.style.display = "none";
     host = document.createElement("alter-acting");
     host.setAttribute("aria-hidden", "true");
     host.style.cssText = "all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647";

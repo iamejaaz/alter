@@ -44,5 +44,5 @@ test("the store file holds only the shipped files, with the manifest at the top"
 
 test("the store page gives a reason for each permission", () => {
   const store = read("extension/STORE.md");
-  for (const name of [...manifest.permissions, ...manifest.host_permissions, ...manifest.optional_host_permissions]) assert.ok(store.includes("`" + name + "`"), name);
+  for (const name of [...manifest.permissions, ...manifest.host_permissions]) assert.ok(store.includes("`" + name + "`"), name);
 });

@@ -41,18 +41,17 @@ Connect the browser to the Alter desktop app, so the user's own chats and models
 | --- | --- |
 | `storage` | Keeps the connection to the app, the sites the user allowed and the user's settings on this computer. |
 | `activeTab` | Reads the page the user is on when they click "Describe this page". |
-| `scripting` | Puts corrected text back in the field the user chose, and adds the review buttons on GitHub and on the helpdesk site the user sets. |
+| `scripting` | Puts corrected text back in the field the user chose, shows "Alter is using this tab" on a page that was open before the extension was installed, and adds the review buttons on GitHub and on the helpdesk site the user sets. |
 | `contextMenus` | Adds "Fix grammar with Alter" and "Let Alter use this tab" to the right click menu. |
 | `alarms` | Wakes the extension to look for a request from the app, and checks for review requests if the user turned that on. |
 | `notifications` | Tells the user when an automatic review starts and when it is ready. |
 | `debugger` | Reads the page as an accessibility tree, clicks, types and takes screenshots when a chat works in a tab. It is attached only to tabs in the "Alter" tab group, on sites the user allowed. The browser shows its own bar while it is attached. |
 | `tabs` | Finds, opens and checks the address of the tabs a chat works in, so a tab that moves to a site the user did not allow is not read. |
 | `tabGroups` | Keeps the tabs a chat may use together in one visible "Alter" group. |
-| `http://127.0.0.1:8765/*` | Talks to the Alter app on this computer. |
-| `https://github.com/*` | Shows the review buttons on pull requests and issues. |
-| `https://*/*` | Optional. Asked for one helpdesk site, only when the user enters its address in the settings. |
+| `http://*/*` | Talks to the Alter app on this computer, at 127.0.0.1:8765. Shows "Alter is using this tab" with a Stop button on the page a chat works in, also when the page was open before the extension was installed. |
+| `https://*/*` | The same sign with the Stop button, the review buttons on GitHub, and the ticket buttons on the helpdesk site the user enters in the settings. |
 
-**Content script on all sites:** shows the small grammar button beside a text field. Text is read only when the user clicks it. The user can limit it to GitHub and the helpdesk in the settings.
+**Content script on all sites:** shows that sign, and the small grammar button beside a text field. Text is read only when the user clicks it. The user can limit it to GitHub and the helpdesk in the settings.
 
 **Remote code:** no. All scripts are in the package.
 
