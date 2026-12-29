@@ -957,7 +957,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, []);
   const [preview, setPreview] = useState<string | null>(null);
   const [pickerDismissed, setPickerDismissed] = useState(false);
-  useLayoutEffect(() => setPickerDismissed(false), [input, draftKey]);
   const [slashIdx, setSlashIdx] = useState(0);
   const [slashCaret, setSlashCaret] = useState<number | null>(null);
   const [peers, setPeers] = useState<Peer[]>([]);
@@ -4985,10 +4984,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const caret = Math.min(slashCaret ?? input.length, input.length);
   const slash = slashAt(input, caret);
   const slashStart = caret - (slash?.length ?? 0);
+  const mentionHere = mentionAt(input, caret);
+  const pickerWord = mentionHere ? `@${mentionHere.start}` : slash ? `/${slashStart}` : peerQuery(input) ? "@0" : "";
+  useLayoutEffect(() => setPickerDismissed(false), [pickerWord, draftKey]);
   const slashMatches = !pickerDismissed && !recalled && slash
     ? matchCommands(slashCommands.filter(c => (!slashStart && caret === input.length) || c.skill), slash, !slashStart || input[slashStart - 1] === "\n")
     : [];
-  const mention = !pickerDismissed && !recalled ? mentionAt(input, caret) : undefined;
+  const mention = !pickerDismissed && !recalled ? mentionHere : undefined;
   const listingPeers = showPeers || !!mention;
   useEffect(() => {
     if (!listingPeers) return;
@@ -6258,7 +6260,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     if (dictating) moveSpoken();
                     allSelected.current = !!field.value && field.selectionStart === 0 && field.selectionEnd === field.value.length;
                     const pos = field.selectionStart === field.selectionEnd ? field.selectionStart : 0;
-                    if (slash || mention || slashAt(field.value, pos) || mentionAt(field.value, pos)) setSlashCaret(pos);
+                    if (slash || mentionHere || slashAt(field.value, pos) || mentionAt(field.value, pos)) setSlashCaret(pos);
                   }}
                   onChange={(e) => {
                     const { value, selectionStart } = e.currentTarget;
@@ -6269,7 +6271,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     allSelected.current = false;
                     const peersChanged = peerQuery(value) !== showPeers ||
                       (showPeers && (peerMatches.length > 0 || matchingPeers(value).length > 0));
-                    if (retyped || dictating || pendingSwitch || peersChanged || slash || mention || slashAt(value, selectionStart) || mentionAt(value, selectionStart) ||
+                    if (retyped || dictating || pendingSwitch || peersChanged || slash || mentionHere || slashAt(value, selectionStart) || mentionAt(value, selectionStart) ||
                         !previous !== !value || !previous.trim() !== !value.trim()) {
                       setSlashCaret(selectionStart);
                       setInput(value);
