@@ -5624,7 +5624,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             : { behavior: "deny", message: "Denied from paired device." })}
           onClose={() => setSharing(undefined)} />}
         {hideSidebar && <UndoNotice floating low={finding && view === "chat"} notice={undo.notice} onClose={undo.clear} />}
-        {finding && active && view === "chat" && <FindInChat key={findSeed.current?.text ?? ""} initial={findSeed.current?.text} container={scrollRef} onSearch={() => loadEarlier(0)} onClose={closeFind} />}
+        {finding && active && view === "chat" && <FindInChat key={findSeed.current?.text ?? ""} initial={findSeed.current?.text} container={scrollRef} onSearch={() => loadEarlier(0)} onJump={() => { const el = scrollRef.current; if (el) atBottomRef.current = el.scrollHeight - el.clientHeight - el.scrollTop < 1; }} onClose={closeFind} />}
         <div
           ref={scrollRef}
           onWheel={(e) => {

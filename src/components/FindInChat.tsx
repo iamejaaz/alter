@@ -70,10 +70,11 @@ export function FindBar({ label, query, setQuery, count, index, empty, move, onC
   );
 }
 
-export default function FindInChat({ container, onSearch, onClose, initial = "" }: {
+export default function FindInChat({ container, onSearch, onJump, onClose, initial = "" }: {
   initial?: string;
   container: RefObject<HTMLDivElement>;
   onSearch: () => void;
+  onJump: () => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState(initial);
@@ -146,7 +147,10 @@ export default function FindInChat({ container, onSearch, onClose, initial = "" 
     range.setStart(hit.node, hit.offset);
     range.setEnd(hit.end, Math.min(hit.endOffset, hit.end.length));
     const rect = range.getBoundingClientRect();
-    if (jumping) root.scrollTop += rect.top - root.getBoundingClientRect().top + (rect.height - root.clientHeight) / 2;
+    if (jumping) {
+      root.scrollTop += rect.top - root.getBoundingClientRect().top + (rect.height - root.clientHeight) / 2;
+      onJump();
+    }
     if (window.Highlight) highlights?.set("chat-find", new Highlight(range));
     hit.el.classList.add("chat-match");
     return () => {
