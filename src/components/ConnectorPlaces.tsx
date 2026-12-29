@@ -8,12 +8,13 @@ export default function ConnectorPlaces({ value, projects, onChange }: {
   onChange: (patch: Pick<Connector, "projectIds" | "codexOnly">) => void;
 }) {
   const picked = value.projectIds;
+  const none = projects.length > 0 && !projects.some((p) => picked?.includes(p.id));
   return (
     <>
       {(picked || projects.length > 0) && (
         <Row
           title="Projects"
-          desc={picked ? "Only chats in these projects can use it." : "Use it in every chat, or only in chats of some projects."}
+          desc={picked ? <>Only chats in these projects can use it.{none && <span role="status" className="block text-[var(--danger)]">Choose at least one project.</span>}</> : "Use it in every chat, or only in chats of some projects."}
           control={
             <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-[var(--bd)] p-0.5">
               <button type="button" aria-pressed={!picked} onClick={() => onChange({ projectIds: undefined })} className={segment(!picked)}>All chats</button>
