@@ -5418,6 +5418,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         switchChat={() => showCommands(true)} usage={() => setShowUsage("all")} commands={() => showCommands()} settings={openSettings} />
       <div ref={workspace} className="contents">
       <Sidebar hidden={hideSidebar}
+        covered={showPalette}
         conversations={conversations}
         activeId={activeId}
         routines={routines}

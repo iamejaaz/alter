@@ -13,6 +13,7 @@ import { IconBellOff, IconCheck, IconChevronRight, IconClock, IconFolder, IconFo
 
 interface Props {
   hidden: boolean;
+  covered: boolean;
   conversations: Conversation[];
   activeId: string | null;
   routines: Routine[];
@@ -87,6 +88,7 @@ function GroupHeader({
 
 export default function Sidebar({
   hidden,
+  covered,
   conversations,
   activeId,
   routines,
@@ -130,7 +132,7 @@ export default function Sidebar({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; up: boolean; moving: boolean; snoozing?: boolean } | null>(null);
-  useEffect(() => { if (hidden) setMenu(null); }, [hidden]);
+  useEffect(() => { if (hidden || covered) setMenu(null); }, [hidden, covered]);
   useEffect(() => {
     if (!menu) return;
     menuRef.current?.querySelector<HTMLElement>(menu.snoozing ? "input" : "button")?.focus();
