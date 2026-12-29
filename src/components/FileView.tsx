@@ -120,6 +120,8 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
     else {
       setData(undefined);
       setEditing(false);
+      setEdited(false);
+      setConflict(false);
       topLine.current = target.line ?? 1;
       void load(path, true);
     }
