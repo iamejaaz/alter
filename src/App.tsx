@@ -2838,7 +2838,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             priorConv?.bridge?.room,
             recordUsage, receiveFollowUp, !!opts?.reattach, alterProfile, replayStage, recordPr, recordFiles, speed, writeDetail, !!forked, rewind, goalAsk, recordGoal, alone
           );
-          const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex", stopped: r.interrupted || halted() || undefined,
+          const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex", pictures: r.pictures.length ? r.pictures : undefined, stopped: r.interrupted || halted() || undefined,
             sessionPoint: pointAt(r.threadId, r.at), localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
           updateConversation(convId, (c) => ({
             ...c,
@@ -5390,7 +5390,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         <>
                           <LiveAnswer key={activeId} id={active.id} text={m.content} saved={active.messages[i].content} live={activeStreaming && i === active.messages.length - 1} onGrow={keepLatest} />
                           {!(activeStreaming && i === active.messages.length - 1) && (
-                            <MediaStrip text={m.content} base={active.folder || undefined} onPreview={setPreview} />
+                            <MediaStrip text={m.content} pictures={m.pictures} base={active.folder || undefined} onPreview={setPreview} />
                           )}
                           {m.sentTo && (
                             <p className="mt-1 text-xs text-[var(--txt-faint)]">

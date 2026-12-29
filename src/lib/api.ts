@@ -887,6 +887,8 @@ const codexLabel = (item: Record<string, unknown>, cwd: string | null): string |
       const page = (item.action as { url?: string | null } | null | undefined)?.url;
       return page ? `Fetch ${clip(page)}` : item.query ? `Search "${clip(item.query, 48)}"` : "Searched the web";
     }
+    case "imageGeneration":
+      return item.failure ? "Could not make a picture" : "Made a picture";
     default:
       return null;
   }
@@ -1045,7 +1047,7 @@ export async function codexChat(
   goal?: GoalCommand,
   onGoal?: (goal: Goal | undefined) => void,
   unattended = false
-): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number; at?: string }> {
+): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number; at?: string; pictures: string[] }> {
   let at: string | undefined;
   let streamed = "";
   let base = "";
@@ -1056,6 +1058,8 @@ export async function codexChat(
   let usageError: string | undefined;
   let tokens: number | null = null;
   let capacity: number | undefined;
+  let answered = false;
+  const pictures: string[] = [];
   const failureLabels = new Map<string, () => void>();
   const shown = new Set<string>();
   const items = new Map<string, Record<string, unknown>>();
@@ -1069,6 +1073,7 @@ export async function codexChat(
       current = id;
     }
     streamed = append ? streamed + text : base + text;
+    answered ||= !!text.trim();
     smoother.push(streamed);
   };
 
@@ -1314,6 +1319,8 @@ export async function codexChat(
           if (ev.method === "item/completed" && item.type !== "fileChange") onDetail?.(id + "/0", stepOutput(codexOutput(item)));
           const atStart = item.type === "commandExecution" || item.type === "mcpToolCall";
           if (item.type === "webSearch" && ev.method === "item/started") onProgress?.("Searching the web");
+          if (item.type === "imageGeneration" && ev.method === "item/started") onProgress?.("Making a picture");
+          if (item.type === "imageGeneration" && ev.method === "item/completed" && item.savedPath && !item.failure && !shown.has(id)) pictures.push(String(item.savedPath));
           if (atStart !== (ev.method === "item/started")) return;
           if (item.status === "declined") return;
           if (id && shown.has(id)) return;
@@ -1324,6 +1331,7 @@ export async function codexChat(
           if (failed) markFailed();
           else if (id) failureLabels.set(id, markFailed);
           if (item.type === "fileChange") codexChanges(item).forEach((change, i) => onDetail?.(id + "/" + i, stepOutput(change.diff)));
+          if (item.type === "imageGeneration") onDetail?.(id + "/0", String(item.savedPath ?? ""));
           return;
         }
       }
@@ -1350,7 +1358,11 @@ export async function codexChat(
     smoother.finish();
   }
   if (failure && !signal.aborted) throw new Error(usageError ?? failure);
-  return { content: streamed, threadId: thread, tokens, capacity, interrupted, at };
+  if (!streamed.trim() && pictures.length) streamed = "Made a picture.";
+  else if (prompt !== "/compact" && !interrupted && !signal.aborted && !streamed.trim() && !answered) {
+    throw new Error("Codex ended without an answer. Check the last steps before trying again.");
+  }
+  return { content: streamed, threadId: thread, tokens, capacity, interrupted, at, pictures };
 }
 
 export interface AgentStep {

@@ -514,6 +514,8 @@ The agent opens these files and folders with its tools, under the same approval 
 
 ## Media in replies
 
+A picture made by Codex shows under its answer. When Codex saves it outside the chat's folder, Alter shows a copy from its own `media` folder.
+
 When a reply mentions the path of an image (`png jpg jpeg gif webp svg`) or a video (`mp4 mov webm m4v`) that exists on disk, it shows inline under the reply: images open full size on click, videos play in place, and **Show in Finder** reveals the file.
 
 - Paths can be absolute, start with `~/`, or be relative (`./shot.png`), which resolves against the chat's folder. Web URLs are left alone. Up to 12 per reply. Paths with spaces are not picked up.

@@ -2857,7 +2857,8 @@ async fn run_codex<R: tauri::Runtime>(
                     }
                 }
             }
-            on_chunk.send(line);
+            let picture = if method == "item/completed" { agent_browser::media_dir(&app).ok().and_then(|media| agent_browser::keep_codex_picture(&v, own_folder, media)) } else { None };
+            on_chunk.send(picture.unwrap_or(line));
             if carry_on {
                 turn_id = None;
                 goal_next = true;

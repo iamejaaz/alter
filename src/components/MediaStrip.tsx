@@ -14,9 +14,9 @@ interface Item {
   path: string;
 }
 
-export default function MediaStrip({ text, base, onPreview }: { text: string; base?: string | null; onPreview: (src: string) => void }) {
+export default function MediaStrip({ text, pictures = [], base, onPreview }: { text: string; pictures?: string[]; base?: string | null; onPreview: (src: string) => void }) {
   const [items, setItems] = useState<Item[]>([]);
-  const key = mediaPaths(text).join("\n");
+  const key = [...pictures, ...mediaPaths(text)].join("\n");
   useEffect(() => {
     let gone = false;
     const paths = key ? key.split("\n") : [];
