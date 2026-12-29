@@ -7,7 +7,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
-import { CLAUDE_CODE_URL, CODEX_URL, freeProfile, Profile, profileName, storage, Connection, DEFAULT_SETTINGS, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId, sameMemory } from "../lib/store";
+import { CLAUDE_CODE_URL, CODEX_URL, freeProfile, Profile, profileName, storage, Connection, DEFAULT_SETTINGS, IS_MAC, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId, sameMemory } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
 import { cancelCliLogin, cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, streamChat, testConnection } from "../lib/api";
 import { isUnreachable, serverOrigin, unreachable } from "../lib/unreachable";
@@ -202,7 +202,7 @@ function LocalAgentCard({
     setProblem(null);
     const picked = await open({
       title: `Choose the ${kind} program, or the app that contains it`,
-      defaultPath: "/Applications",
+      defaultPath: IS_MAC ? "/Applications" : undefined,
     }).catch(() => null);
     if (typeof picked !== "string") return;
     try {

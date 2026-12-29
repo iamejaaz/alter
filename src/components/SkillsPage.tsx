@@ -106,7 +106,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
       setFound(out);
       setPicked(out.filter((f) => !has(f.name)).map((f) => f.name));
     } catch {
-      setNote("No Claude Code skills folder was found on this Mac.");
+      setNote("No Claude Code skills folder was found on this computer.");
     }
   };
 
@@ -179,7 +179,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
         <div className="min-w-0 flex-[1_1_13rem]">
           <p className="text-sm text-[var(--txt)]">Import skills</p>
           <p className="mt-0.5 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">
-            Copy the skills Claude Code has on this Mac, or pick a SKILL.md file.
+            Copy the skills Claude Code has on this computer, or pick a SKILL.md file.
           </p>
           {note && <p className={`mt-1 text-xs ${/^(Imported|Found)/.test(note) ? "text-[var(--txt-dim)]" : "text-[var(--danger)]"}`}>{note}</p>}
         </div>
@@ -255,7 +255,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
         <div className="px-5 pt-4">
           <h2 className="text-sm font-semibold text-[var(--txt)]">Import from Claude Code</h2>
           <p className="mt-0.5 text-[0.8125rem] text-[var(--txt-dim)]">
-            {found.length ? "These are copies. The originals in Claude Code stay as they are." : "Claude Code has no skills on this Mac yet."}
+            {found.length ? "These are copies. The originals in Claude Code stay as they are." : "Claude Code has no skills on this computer yet."}
           </p>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">

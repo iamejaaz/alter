@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { linkedFile } from "../lib/fileRef";
+import { FILES } from "./OpenIn";
 
 const PATH = /(?:^|[\s`'"(<\[])((?:~\/|\/|\.\/)[^\s`'"()<>\[\]]+?\.(?:png|jpe?g|gif|webp|svg|mp4|mov|webm|m4v))(?=$|[\s`'"),.:;!?>\]])/gim;
 const IMAGE = /!\[[^\]]*\]\((?:<([^<>\n]+)>|((?:[^\s()<>]|\([^\s()]*\))+))/g;
@@ -52,7 +53,7 @@ export default function MediaStrip({ text, pictures = [], base, onPreview }: { t
                 {name}
               </span>
               <button onClick={() => void invoke("media_reveal", { path: it.path })} className="min-h-6 shrink-0 rounded-md px-1.5 hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
-                Show in Finder
+                Show in {FILES === "File manager" ? "file manager" : FILES}
               </button>
             </figcaption>
           </figure>

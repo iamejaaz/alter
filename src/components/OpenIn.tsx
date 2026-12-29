@@ -18,7 +18,7 @@ interface Editor { id: string; name: string }
 let installed: Promise<Editor[]> | undefined;
 window.addEventListener("focus", () => { installed = undefined; });
 
-const FILES = IS_MAC ? "Finder" : IS_WINDOWS ? "File Explorer" : "File manager";
+export const FILES = IS_MAC ? "Finder" : IS_WINDOWS ? "File Explorer" : "File manager";
 
 export default function OpenIn({ cwd, file, line, onError, onPick, className, children }: Props) {
   const [editors, setEditors] = useState<Editor[]>([]);
