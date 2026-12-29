@@ -68,27 +68,38 @@ fn bench_serve<'a>(mut args: impl Iterator<Item = &'a str>) -> bool {
     false
 }
 
-fn server(command: &str) -> bool {
-    let mut args = command.split_whitespace();
-    let name = |s: &str| s.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
-    let exe = name(args.next().unwrap_or(""));
+fn script(path: &str) -> String {
+    let package = path.rsplit_once("/node_modules/").map(|(_, rest)| rest).or_else(|| path.strip_prefix("node_modules/"))
+        .filter(|rest| !rest.starts_with(".bin/"));
+    let name = match package.map(|rest| rest.split('/').collect::<Vec<_>>()).as_deref() {
+        Some(["@angular", "cli", ..]) => "ng",
+        Some(["@storybook", "cli", ..]) => "storybook",
+        Some([package @ ("react-scripts" | "storybook"), ..]) => package,
+        _ => path.rsplit('/').next().unwrap_or(""),
+    };
+    name.to_ascii_lowercase()
+}
+
+fn server(command: &[String]) -> bool {
+    let mut args = command.iter().map(String::as_str);
+    let exe = script(args.next().unwrap_or(""));
     let program = if matches!(exe.as_str(), "node" | "nodejs" | "bun" | "deno") {
         let path = args.next().unwrap_or("");
         if matches!(exe.as_str(), "node" | "nodejs")
             && (path == "apps/frappe/socketio.js" || path.ends_with("/apps/frappe/socketio.js")) {
             return true;
         }
-        name(path)
+        script(path)
     } else if exe.starts_with("python") && exe[6..].chars().all(|c| c.is_ascii_digit() || c == '.') {
         match args.next() {
             Some("-m") => match args.next() {
                 Some("http.server" | "uvicorn") => return true,
                 Some("frappe.utils.bench_helper") => return bench_serve(args),
-                Some("gunicorn") => "gunicorn".to_string(),
+                Some(module @ ("gunicorn" | "flask" | "fastapi")) => module.to_string(),
                 _ => return false,
             },
-            Some(path) if name(path) == "manage.py" => return args.next() == Some("runserver"),
-            Some(path) if matches!(name(path).as_str(), "uvicorn" | "bench" | "gunicorn") => name(path),
+            Some(path) if script(path) == "manage.py" => return args.next() == Some("runserver"),
+            Some(path) if matches!(script(path).as_str(), "uvicorn" | "bench" | "gunicorn" | "flask" | "fastapi") => script(path),
             _ => return false,
         }
     } else { exe };
@@ -96,9 +107,44 @@ fn server(command: &str) -> bool {
         "bench" => bench_serve(args),
         "gunicorn" => args.any(|arg| arg == "frappe.app:application"),
         "gunicorn:" => args.next() == Some("master") && args.next() == Some("[frappe.app:application]"),
-        "vite" | "vite.js" | "next-server" | "webpack-dev-server" | "http-server" | "uvicorn" | "parcel" | "serve" => true,
+        "vite" | "vite.js" | "next-server" | "webpack-dev-server" | "http-server" | "uvicorn" | "parcel" | "serve" | "react-scripts" => true,
+        "ng" => matches!(args.next(), Some("serve" | "s" | "dev")),
+        "storybook" => args.next() == Some("dev"),
+        "flask" => args.any(|arg| arg == "run"),
+        "fastapi" => matches!(args.next(), Some("dev" | "run")),
+        "php" => args.next() == Some("-S"),
         "next" | "astro" | "nuxt" | "nuxi" | "svelte-kit" => matches!(args.next(), Some("dev" | "start" | "preview")),
         _ => false,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn raw_args(pid: u32) -> Option<Vec<u8>> {
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid as i32];
+    let mut size = 0;
+    let read = |mib: &mut [i32; 3], buffer: *mut libc::c_void, size: &mut usize| unsafe {
+        libc::sysctl(mib.as_mut_ptr(), 3, buffer, size, std::ptr::null_mut(), 0) == 0
+    };
+    if !read(&mut mib, std::ptr::null_mut(), &mut size) { return None; }
+    let mut data = vec![0u8; size];
+    if !read(&mut mib, data.as_mut_ptr().cast(), &mut size) { return None; }
+    data.truncate(size);
+    let count = i32::from_ne_bytes(data.get(..4)?.try_into().ok()?) as usize;
+    let path = data[4..].iter().position(|b| *b == 0)? + 4;
+    let start = data[path..].iter().position(|b| *b != 0)? + path;
+    Some(data[start..].split_inclusive(|b| *b == 0).take(count).flatten().copied().collect())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn raw_args(pid: u32) -> Option<Vec<u8>> {
+    std::fs::read(format!("/proc/{pid}/cmdline")).ok()
+}
+
+fn command_args(raw: &[u8]) -> Vec<String> {
+    let args: Vec<String> = raw.split(|b| *b == 0).filter(|arg| !arg.is_empty()).map(|arg| String::from_utf8_lossy(arg).into_owned()).collect();
+    match args.as_slice() {
+        [title] if !title.starts_with('/') => title.split_whitespace().map(String::from).collect(),
+        _ => args,
     }
 }
 
@@ -162,14 +208,13 @@ fn scan(chat: &str) -> Vec<(Preview, Arc<Owner>)> {
         owner_of(pid, &tree, &roots).or_else(|| left_behind(groups.get(&pid), &tree, &roots)).filter(|r| r.chat == chat).map(|r| (pid, r))
     }).collect();
     if owned.is_empty() { return Vec::new(); }
-    let list = owned.keys().map(u32::to_string).collect::<Vec<_>>().join(",");
-    let pids = output("ps", &["-ww", "-o", "pid=,args=", "-p", &list]).lines().filter_map(|line| {
-        let (pid, cmd) = line.trim().split_once(char::is_whitespace)?;
-        (owned.contains_key(&pid.parse::<u32>().ok()?) && server(cmd)).then(|| pid.to_string())
-    }).collect::<Vec<_>>().join(",");
+    let pids = owned.keys().filter(|&&pid| raw_args(pid).is_some_and(|raw| server(&command_args(&raw))))
+        .map(u32::to_string).collect::<Vec<_>>().join(",");
     if pids.is_empty() { return Vec::new(); }
     let listeners = output("lsof", &["-nP", "-a", "-p", &pids, "-iTCP", "-sTCP:LISTEN", "-Fptn"]);
-    sockets(&listeners).into_iter().filter_map(|(pid, port, host)| {
+    let found = sockets(&listeners);
+    let under_listed = |pid: u32, port: u16| tree.get(&pid).is_some_and(|(parent, _)| found.iter().any(|s| s.0 == *parent && s.1 == port));
+    found.iter().filter(|s| !under_listed(s.0, s.1)).cloned().filter_map(|(pid, port, host)| {
         let owner = owned.get(&pid)?.clone();
         let started = tree.get(&pid)?.1.clone();
         Some((Preview { pid, port, host, started, cwd: owner.cwd.clone() }, owner))
@@ -307,6 +352,10 @@ mod tests {
         assert!(owner_of(6, &tree, &roots).is_none());
     }
 
+    fn server(command: &str) -> bool {
+        super::server(&command.split(' ').map(String::from).collect::<Vec<_>>())
+    }
+
     #[test]
     fn bench_web_and_socketio_listeners_only() {
         for cmd in [
@@ -336,12 +385,23 @@ mod tests {
 
     #[test]
     fn dev_servers_only_and_local_urls_only() {
-        for cmd in ["node /project/node_modules/.bin/vite", "next-server (v16)", "/usr/bin/python3 -m http.server 8000"] {
-            assert!(server(cmd));
+        for cmd in ["node /project/node_modules/.bin/vite", "next-server (v16)", "/usr/bin/python3 -m http.server 8000",
+            "python3 -m flask --app hello run", "python /app/.venv/bin/flask run", "python /app/.venv/bin/fastapi dev", "php -S localhost:8000",
+            "ng serve --port 4200", "node /app/node_modules/@angular/cli/bin/ng.js serve", "node /app/node_modules/.bin/ng serve",
+            "node /app/node_modules/react-scripts/scripts/start.js", "node /app/node_modules/.bin/storybook dev -p 6006",
+            "node /app/node_modules/storybook/dist/bin/dispatcher.js dev"] {
+            assert!(server(cmd), "{cmd}");
         }
-        for cmd in ["bash -c node vite", "node inspector.js", "python -m debugger", "postgres"] {
-            assert!(!server(cmd));
+        for cmd in ["bash -c node vite", "node inspector.js", "python -m debugger", "postgres", "claude", "codex app-server",
+            "node server.js", "node /app/node_modules/@anthropic-ai/claude-code/cli.js", "node /app/node_modules/.bin/storybook-mcp dev",
+            "claude --append-system-prompt /app/node_modules/.bin/vite", "node mcp.js /app/node_modules/.bin/vite", "php mcp.php -S"] {
+            assert!(!server(cmd), "{cmd}");
         }
+        let listed = |raw: &[u8]| super::server(&command_args(raw));
+        assert!(listed(b"node\0/work/My Projects/app/node_modules/.bin/vite\0--port\05173\0"));
+        assert!(listed(b"/work/My Projects/app/.venv/bin/python\0-m\0flask\0run\0"));
+        assert!(listed(b"next-server (v16)\0\0\0"));
+        assert!(!listed(b"claude\0-p\0Run node /app/node_modules/.bin/vite\0"));
         assert_eq!(sockets("p8\ntIPv4\nn*:5173\nn127.0.0.1:9229\nn192.168.0.2:5678\np9\ntIPv6\nn[::1]:8090\n"),
             vec![(8, 5173, "127.0.0.1".into()), (9, 8090, "[::1]".into())]);
     }
