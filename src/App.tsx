@@ -3838,8 +3838,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const conversationMarkdown = (c: Conversation) =>
     `# ${c.title}\n\n` +
     c.messages
-      .filter((m) => !m.hidden && (m.role === "user" || m.role === "assistant"))
-      .map((m) => `**${m.role === "user" ? "You" : "Alter"}:**\n\n${m.quote ? "> " + m.quote.replace(/\n/g, "\n> ") + "\n\n" : ""}${m.content}`)
+      .filter((m) => !m.hidden && (m.role === "user" || m.role === "assistant" || m.handoff))
+      .flatMap((m) => {
+        const parts = [
+          m.attachments?.length ? `Attached: ${m.attachments.map(a => a.name).join(", ")}` : "",
+          m.quote ? "> " + m.quote.replace(/\n/g, "\n> ") : "",
+          m.handoff ? `${m.handoff.failed ? "Handoff failed" : "Handoff finished"} · ${m.handoff.title.replace(/^↳\s*/, "")}` : "",
+          m.handoff?.summary,
+          m.handoff ? "" : m.content,
+        ].filter(Boolean);
+        return parts.length ? [`**${m.role === "user" ? "You" : m.peer?.name ?? "Alter"}:**\n\n${parts.join("\n\n")}`] : [];
+      })
       .join("\n\n---\n\n");
 
   const copyConversation = async () => {
@@ -3858,7 +3867,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     let path: string | null;
     try {
       path = await save({
-        defaultPath: `${active.title}.md`,
+        defaultPath: `${active.title.replace(/[\\/:]/g, "-")}.md`,
         filters: [{ name: "Markdown", extensions: ["md"] }],
       });
     } catch {
