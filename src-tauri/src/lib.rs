@@ -1053,7 +1053,7 @@ async fn claude_wake<R: tauri::Runtime>(
     let run = started?;
     let on_chunk = run.clone();
     run.execute(async move {
-        let _awake = awake::job();
+        let _awake = awake::chat_job(&conv_id);
         let cancel = app.state::<ChatCancel>();
         let stop = LocalTurnCancel::new(&cancel, &conv_id, &run_id);
         app.state::<AskReplies>().take(&conv_id);
@@ -2335,9 +2335,9 @@ mod local_boundary_tests {
 }
 
 #[tauri::command]
-fn keep_awake(on: bool) {
-    updater::BUSY.store(on, std::sync::atomic::Ordering::SeqCst);
-    awake::refresh();
+fn keep_awake(busy: bool, working: bool, waiting: Vec<String>) {
+    updater::BUSY.store(busy, std::sync::atomic::Ordering::SeqCst);
+    awake::chats(working, waiting);
 }
 
 fn feed_prompt(child: &mut tokio::process::Child, prompt: String) {
@@ -2651,7 +2651,7 @@ async fn run_codex<R: tauri::Runtime>(
     unattended: bool,
     on_chunk: std::sync::Arc<local_runs::Run>,
 ) -> Result<bool, String> {
-    let _awake = awake::job();
+    let _awake = awake::chat_job(&conv_id);
     let cancel = app.state::<ChatCancel>();
     let routes = app.state::<codex_follow_up::Routes>();
     let procs = app.state::<ClaudeState>();
@@ -4250,7 +4250,7 @@ async fn run_claude<R: tauri::Runtime>(
     own_browser: bool,
     on_chunk: std::sync::Arc<local_runs::Run>,
 ) -> Result<bool, String> {
-    let _awake = awake::job();
+    let _awake = awake::chat_job(&conv_id);
     let cancel = app.state::<ChatCancel>();
     let procs = app.state::<ClaudeState>();
     let replies = app.state::<AskReplies>();

@@ -4918,9 +4918,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       peer.routeId ? crypto.randomUUID() : newId(), text, atts, !!abortsRef.current[convId], source
     );
   const busy = streamingIds.length > 0;
+  const waitsForUser = (id: string) => {
+    const helpers = conversations.find(c => c.id === id)?.taskSnapshot?.tasks.filter(t => t.status === "running" && !t.backgroundTask) ?? [];
+    return !!asks[id]?.length && helpers.length <= asks[id].length;
+  };
+  const waitingIds = streamingIds.filter(waitsForUser).sort().join(" ");
+  const working = streamingIds.some(id => !waitsForUser(id));
   useEffect(() => {
-    void invoke("keep_awake", { on: busy }).catch(() => {});
-  }, [busy]);
+    void invoke("keep_awake", { busy, working, waiting: waitingIds ? waitingIds.split(" ") : [] }).catch(() => {});
+  }, [busy, working, waitingIds]);
   const activeIdRef = useRef(activeId);
   activeIdRef.current = activeId;
   const convsRef = useRef(conversations);
