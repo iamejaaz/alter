@@ -187,7 +187,7 @@ class ChatsScreen(app: Main) : Screen(app) {
         val rows = Store.rows
         val next = ArrayList<Entry>()
         if (rows != null) {
-            val left = rows.sortedByDescending { it.at }.toMutableList()
+            val left = rows.map { if (Link.away && it.state == "working") it.copy(state = "") else it }.sortedByDescending { it.at }.toMutableList()
             fun part(name: String, test: (ChatRow) -> Boolean) {
                 val some = left.filter(test)
                 if (some.isEmpty()) return

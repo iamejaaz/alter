@@ -143,7 +143,7 @@ class PairScreen(app: Main) : Screen(app) {
     )
 
     private fun start() {
-        val steps = listOf("On your Mac, open Alter", "Open Settings, then Remote control", "Click Add phone. A code appears")
+        val steps = listOf("On your Mac, open **Alter**", "Click **Settings**, then **Remote control**", "Click **Set up my phone**, then **The app is on my phone**").map { Inline(look).of(it) }
         val list = app.column()
         steps.forEachIndexed { i, s ->
             list.addView(app.row(
@@ -192,7 +192,10 @@ class PairScreen(app: Main) : Screen(app) {
     fun permitted(yes: Boolean) = if (yes) scan() else go(Step.NoCamera)
 
     fun scanned(text: String) {
-        val code = Code.of(text) ?: return go(Step.Failed("This is not the right code", "Scan the code that Alter shows on your Mac."))
+        val code = Code.of(text) ?: return go(
+            if ("alter/releases" in text) Step.Failed("This code is only for getting the app", "You have the app now. On your Mac, click The app is on my phone. Then scan the new code.")
+            else Step.Failed("This is not the right code", "Scan the code that Alter shows on your Mac.")
+        )
         job?.cancel()
         job = Link.scope.launch {
             try {

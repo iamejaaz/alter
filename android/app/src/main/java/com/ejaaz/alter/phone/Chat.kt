@@ -5,7 +5,11 @@ import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextWatcher
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -51,6 +55,7 @@ private sealed class Line(val type: Int) {
 
 class ChatScreen(app: Main, val chat: String) : Screen(app) {
     private lateinit var page: LinearLayout
+    private lateinit var head: View
     private lateinit var title: TextView
     private lateinit var under: TextView
     private lateinit var strip: Strip
@@ -85,7 +90,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         formatted.clear()
         title = app.label(look, 17f, medium = true).one().apply { heading() }
         under = app.label(look, 13f, look.dim).one()
-        val head = app.row(
+        head = app.row(
             app.iconButton(look, R.drawable.ic_back, "Back to chats") { app.pop() }.at(48, 48, r = 4),
             app.column(title, under.at(t = 2)).at(0, WRAP, 1f),
         ).apply { pad(6, 6, 16, 6); minimumHeight = dp(60) }
@@ -205,6 +210,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         val inCard = card != null && typing && !field.hasFocus()
         cards.most = (room * if (low || inCard) .8f else .62f).toInt()
         field.maxLines = if (low) 2 else 6
+        head.show(!(typing && room < app.dp(230)))
         composer.show(talk?.blocked.isNullOrEmpty() && !(card != null && (low || inCard)))
         strip.show(strip.visibility == View.VISIBLE && !low)
     }
@@ -244,7 +250,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             }
             if (m.cut) out += Line.Note("m${m.i}.cut", "Open on the Mac for the rest.", false)
         }
-        if (t.running) out += Line.Work(if (stopping.isNotEmpty() && stopping == t.run) "Stopping" else t.step.ifBlank { "Working" })
+        if (t.running && !Link.away) out += Line.Work(if (stopping.isNotEmpty() && stopping == t.run) "Stopping" else t.step.ifBlank { "Working" })
         t.queued.forEachIndexed { n, q -> out += Line.Mine("q$n", q.text, "Waiting. Goes next.", false, true, -1) }
         Store.outs.filter { it.chat == chat }.forEach { o ->
             out += Line.Mine("o${o.id}", o.text, when (o.going) {
@@ -587,11 +593,34 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
 class TextScreen(app: Main, private val text: String, private val rich: Boolean) : Screen(app) {
     private lateinit var page: LinearLayout
 
+    private fun plain(): CharSequence {
+        val inline = Inline(look)
+        val out = SpannableStringBuilder()
+        var before: Block? = null
+        for (b in Blocks.of(text)) {
+            if (before != null) out.append(if (b is Block.Item && before is Block.Item) "\n" else "\n\n")
+            before = b
+            when (b) {
+                is Block.Para -> out.append(inline.of(b.text))
+                is Block.Quote -> out.append(inline.of(b.text))
+                is Block.Head -> out.append(inline.of(b.text), StyleSpan(Typeface.BOLD), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                is Block.Item -> out.append("    ".repeat(b.depth)).append(b.mark).append("  ").append(inline.of(b.text))
+                is Block.Code -> out.append(b.text, TypefaceSpan("monospace"), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                is Block.Table -> b.rows.forEachIndexed { n, r ->
+                    if (n > 0) out.append("\n")
+                    r.forEachIndexed { c, cell -> if (c > 0) out.append("   "); out.append(inline.of(cell)) }
+                }
+                is Block.Rule -> Unit
+            }
+        }
+        return out
+    }
+
     override fun build(): View {
         val body = Rich(app, look, 17f).apply {
-            text = this@TextScreen.text
+            text = if (rich) plain() else this@TextScreen.text
             setTextIsSelectable(true)
-            if (rich) setTextColor(look.body) else setTextColor(look.text)
+            setTextColor(if (rich) look.body else look.text)
             pad(20, 8, 20, 32)
         }
         page = app.column(

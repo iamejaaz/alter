@@ -81,7 +81,7 @@ class Card(private val app: Main, private val chat: String, private val ask: Ask
         inside.addView(app.label(look, 18f, medium = true, content = title).apply { heading() })
     }
 
-    private fun buttons(vararg views: View) = addView(app.row(*views).apply { pad(14, 6, 14, 14) })
+    private fun buttons(vararg views: View) = addView(app.row(*views.onEach { it.layoutParams.height = FILL }).apply { pad(14, 6, 14, 14) })
 
     private fun step() {
         head(shortened(ask.title).ifBlank { "Alter wants to do a step" })
