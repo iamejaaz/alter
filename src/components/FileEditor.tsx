@@ -72,6 +72,11 @@ export default function FileEditor({ name, text, line, onChange, onSave, onDone 
   };
   return (
     <div ref={root} className="flex min-h-0 flex-1 flex-col bg-[var(--code-bg)]" onKeyDown={event => {
+      if (event.nativeEvent.isComposing) return;
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        return onSave();
+      }
       if (!isShortcut(event.nativeEvent, "find")) return;
       event.preventDefault();
       if (query === undefined) search("");
@@ -103,10 +108,7 @@ export default function FileEditor({ name, text, line, onChange, onSave, onDone 
             }}
             onKeyDown={event => {
               if (event.nativeEvent.isComposing) return;
-              if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === "s") {
-                event.preventDefault();
-                onSave();
-              } else if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.altKey) {
+              if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.altKey) {
                 event.preventDefault();
                 document.execCommand("insertText", false, indent);
               } else if (event.key === "Escape") {
