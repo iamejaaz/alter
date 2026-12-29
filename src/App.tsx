@@ -1835,9 +1835,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const errText = (e: unknown) => humanizeError(e instanceof Error ? e.message : String(e).replace(/^Error:\s*/, ""));
   const loginError = (url: string) => `${isCodexUrl(url) ? "Codex" : "Claude Code"} isn't signed in, or its login expired. Sign in to continue.`;
   const localError = async (raw: string, target: Settings, account?: Connection) => {
-    if (!/\/login|not (signed|logged) in|isn't signed in|sign in|log in|invalid api key|oauth|access token|\b401\b|unauthor|authentication/i.test(raw))
-      return humanizeError(raw, target);
-    raw = raw.split("\n\nCodex error output:")[0];
+    const auth = /\/login|not (signed|logged) in|isn't signed in|sign in|log in|invalid api key|oauth|access token|\b401\b|unauthor|authentication/i;
+    if (!auth.test(raw)) return humanizeError(raw, target);
+    const [message] = raw.split("\n\nCodex error output:");
+    if (auth.test(message)) raw = message;
     if (/\bgithub\b|\bgh auth\b/i.test(raw)) return "GitHub needs authentication. Check your GitHub sign-in and repository access, then retry.";
     if (/\bgitlab\b/i.test(raw)) return "GitLab needs authentication. Check your GitLab sign-in and project access, then retry.";
     if (/\b(mcp|connector|tool)\b/i.test(raw)) return "A tool needs authentication. Check the tool’s connection, then retry.";
