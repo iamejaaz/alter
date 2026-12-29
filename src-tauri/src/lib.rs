@@ -1723,7 +1723,8 @@ fn external_url(raw: &str) -> Result<reqwest::Url, String> {
     }
     let url = reqwest::Url::parse(raw).map_err(|_| invalid)?;
     if url.scheme() == "mailto" && !url.has_host() && url.path().contains('@') {
-        return Ok(url);
+        let safe = url.as_str().replace('"', "%22").replace(' ', "%20").replace('<', "%3C").replace('>', "%3E");
+        return reqwest::Url::parse(&safe).map_err(|_| invalid.into());
     }
     if !matches!(url.scheme(), "http" | "https") || !url.has_host() || !raw.contains("://")
         || !url.username().is_empty() || url.password().is_some()
@@ -2164,6 +2165,7 @@ mod local_boundary_tests {
         assert_eq!(external_url(link).unwrap().as_str(), link);
         let mail = "mailto:help@example.com?subject=Hello";
         assert_eq!(external_url(mail).unwrap().as_str(), mail);
+        assert_eq!(external_url("mailto:help@example.com\" /a \"C:/Users/x/secret.txt").unwrap().as_str(), "mailto:help@example.com%22%20/a%20%22C:/Users/x/secret.txt");
     }
 
     #[test]
