@@ -344,6 +344,8 @@ Settings, Customize, Plugins adds skills on demand from a Git repository or a fo
 
 Each chat row has a ⋮ menu, also on right click: Pin, Rename, New title, Select, Snooze, Mute notifications, Move to project, Archive, Delete. Delete asks first.
 
+With a chat in the list focused, the up and down arrows, Home and End move to another one without opening it. Enter opens it and F2 renames it.
+
 To act on several chats, hold `⌘` on Mac or `Ctrl` on Windows and Linux and click each one. Hold Shift and click to take all chats in between. **Archive** and **Delete** show at the end of the list. Right click a selected chat to snooze or move them all. Only chats you can see are included, so folding a group leaves its chats out. Escape or a normal click clears the selection.
 
 After Archive, Snooze or Move to project, a message with **Undo** stays for 8 seconds. `⌘Z` or `Ctrl+Z` does the same while it shows, unless you typed something after it. A task that was stopped by Archive does not start again. Delete has no undo.

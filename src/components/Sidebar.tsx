@@ -439,6 +439,12 @@ export default function Sidebar({
               e.preventDefault();
               startRename(c);
             }
+            if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key) && !e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+              e.preventDefault();
+              const rows = Array.from(navRef.current?.querySelectorAll<HTMLElement>("[data-chat]") ?? []);
+              const at = rows.indexOf(e.currentTarget);
+              rows[e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : at + (e.key === "ArrowUp" ? -1 : 1)]?.focus();
+            }
             if (e.altKey && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && pinned.includes(c)) {
               e.preventDefault();
               const next = pinned[pinned.indexOf(c) + (e.key === "ArrowUp" ? -1 : 1)];
