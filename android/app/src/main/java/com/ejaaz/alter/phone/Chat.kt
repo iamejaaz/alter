@@ -172,7 +172,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         mode = app.label(look, 14f, look.dim, true).one().apply {
             gravity = Gravity.CENTER_VERTICAL
             minHeight = dp(48)
-            pad(12, 0, 12, 0)
+            pad(14, 0, 14, 0)
             press(look, 16)
             asButton()
             val ripple = background
@@ -563,7 +563,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         private val copy = app.iconButton(look, R.drawable.ic_copy, "Copy code", look.dim) { copied() }
 
         init {
-            pad(16, 8, 16, 8)
+            pad(20, 8, 20, 8)
             addView(app.column(
                 app.row(lang.at(0, WRAP, 1f, l = 16), copy.at(48, 44)),
                 HorizontalScrollView(app).apply { isHorizontalScrollBarEnabled = false; addView(code) },
@@ -597,7 +597,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
                 repeat(columns) { c ->
                     addView(Rich(app, look, 14.5f).apply {
                         text = words(row.getOrNull(c) ?: "")
-                        maxWidth = dp(240)
+                        maxWidth = dp(if (text.length > 100) 320 else 240)
                         pad(12, 10, 12, 10)
                         if (r == 0) { typeface = MEDIUM; setTextColor(look.text) }
                         textAlignment = when (b.sides.getOrNull(c)) { 1 -> View.TEXT_ALIGNMENT_CENTER; 2 -> View.TEXT_ALIGNMENT_VIEW_END; else -> View.TEXT_ALIGNMENT_VIEW_START }

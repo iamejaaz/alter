@@ -34,6 +34,8 @@ fun rightToLeft(text: String) = TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(te
 fun View.side(right: Boolean) { layoutDirection = if (right) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR }
 
 object Blocks {
+    private val fold = Regex("</?details[^>]*>", RegexOption.IGNORE_CASE)
+    private val summary = Regex("<summary>(.*?)</summary>", RegexOption.IGNORE_CASE)
     private val head = Regex("^ {0,3}(#{1,6})\\s+(.*?)\\s*#*$")
     private val rule = Regex("^ {0,3}(?:(?:-\\s*){3,}|(?:\\*\\s*){3,}|(?:_\\s*){3,})$")
     private val item = Regex("^(\\s*)([-*+]|\\d{1,9}[.)])\\s+(.*)$")
@@ -84,9 +86,18 @@ object Blocks {
         return of(source.substring(0, from) + part)
     }
 
+    private fun unfolded(lines: List<String>): List<String> {
+        var code = false
+        return lines.flatMap { line ->
+            if (fence.matches(line)) code = !code
+            if (code || !line.contains("<details", true) && !line.contains("</details", true) && !line.contains("<summary", true)) listOf(line)
+            else fold.replace(line, "").replace(summary, "\n\n**$1**\n\n").split('\n')
+        }
+    }
+
     fun of(source: String): List<Block> {
         val out = ArrayList<Block>()
-        val lines = source.replace("\r\n", "\n").split('\n')
+        val lines = source.replace("\r\n", "\n").split('\n').let { if (source.contains("<details", true)) unfolded(it) else it }
         val para = StringBuilder()
         val indents = ArrayList<Int>()
         fun flush() {
@@ -319,6 +330,20 @@ private val WORDS = ("abstract and as async await break case catch class const c
 fun paintCode(look: Look, text: String, lang: String): CharSequence {
     if (text.length > 20_000 || lang.lowercase() in setOf("text", "txt", "plain", "")) return text
     val out = SpannableString(text)
+    if (lang.lowercase() in setOf("diff", "patch")) {
+        var from = 0
+        for (line in text.split('\n')) {
+            val color = when {
+                line.startsWith("+") -> look.ok
+                line.startsWith("-") -> look.danger
+                line.startsWith("@@") -> look.comment
+                else -> 0
+            }
+            if (color != 0) out.setSpan(ForegroundColorSpan(color), from, from + line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            from += line.length + 1
+        }
+        return out
+    }
     val hash = lang.lowercase() in setOf("py", "python", "sh", "bash", "zsh", "shell", "yaml", "yml", "toml", "ruby", "rb", "r", "ini", "dockerfile", "makefile", "conf")
     val slash = !hash && lang.lowercase() !in setOf("sql", "html", "xml", "json", "css")
     val sql = lang.lowercase() == "sql"
