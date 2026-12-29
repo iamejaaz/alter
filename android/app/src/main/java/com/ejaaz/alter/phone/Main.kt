@@ -303,7 +303,10 @@ class Main : Activity() {
         handler.removeCallbacks(forget)
         if (Store.link != null && left > 0 && SystemClock.elapsedRealtime() - left > KEEP) forget.run()
         left = 0
-        if (Store.link != null) Link.start(this)
+        if (Store.link != null) {
+            Link.start(this)
+            Store.back()
+        }
         if (Store.paired) Push.register(this)
         Update.look(this)
         changed()
@@ -313,7 +316,7 @@ class Main : Activity() {
         super.onStop()
         left = SystemClock.elapsedRealtime()
         lastChat = Store.talk?.chat ?: lastChat
-        Store.save(true)
+        Store.leave()
         Link.stop()
         if (Store.link != null) handler.postDelayed(forget, KEEP)
     }

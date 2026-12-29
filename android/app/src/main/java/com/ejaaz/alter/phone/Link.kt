@@ -41,6 +41,7 @@ object Link {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     var state = State.OFF
         private set
+    val busy get() = held > 0
     val away get() = state == State.AWAY || state == State.NO_INTERNET || state == State.OLD
     var since = 0L
         private set

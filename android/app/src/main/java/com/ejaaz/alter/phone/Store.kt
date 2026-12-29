@@ -6,11 +6,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -34,6 +36,7 @@ data class ChatRow(val chat: String, val title: String, val at: Long, val state:
 
 class Msg(val i: Int, val mine: Boolean, val text: String, val at: Long, val req: String, val cut: Boolean) {
     var blocks: List<Block>? = null
+    fun json(): JSONObject = JSONObject().put("i", i).put("role", if (mine) "user" else "assistant").put("text", text).put("at", at).put("req", req).put("cut", cut)
     fun plus(more: String) = Msg(i, mine, text + more, at, req, cut)
 
     companion object {
@@ -49,11 +52,11 @@ data class Queued(val text: String, val req: String)
 enum class Going { SENDING, SENT, UNSURE, FAILED }
 class Out(val id: String, val chat: String, val text: String, val mode: String, var going: Going, var why: String = "")
 
+class Did(val i: Int, val block: Int, val text: String)
+
 class Talk(val chat: String) {
     var boot = ""
     var rev = 0L
-class Did(val i: Int, val block: Int, val text: String)
-
     var title = ""
     var mode = ""
     var running = false
@@ -65,14 +68,17 @@ class Did(val i: Int, val block: Int, val text: String)
     var queued: List<Queued> = emptyList()
     var asks: List<Ask> = emptyList()
     val messages = TreeMap<Int, Msg>()
+    val did = ArrayList<Did>()
     var loaded = false
+    var fresh = false
+    var asked = 0L
     var gone = false
     var older = false
-    val did = ArrayList<Did>()
     var start = false
 
     fun apply(f: JSONObject) {
         val next = f.optString("boot")
+        val had = HashMap(messages)
         if (next != boot || f.optBoolean("whole")) {
             messages.clear()
             start = false
@@ -96,10 +102,49 @@ class Did(val i: Int, val block: Int, val text: String)
             }
         }
         val first = messages.keys.firstOrNull()
-        f.optJSONArray("set").objects().forEach { o -> Msg.of(o).let { if (first == null || it.i >= first) messages[it.i] = it } }
+        f.optJSONArray("set").objects().map(Msg::of).filter { first == null || it.i >= first }.forEach { m ->
+            m.blocks = had[m.i]?.takeIf { it.text == m.text }?.blocks
+            messages[m.i] = m
+        }
         f.optJSONArray("add").objects().forEach { o -> messages[o.getInt("i")]?.let { messages[it.i] = it.plus(o.optString("text")) } }
         if (messages.keys.firstOrNull() == 0) start = true
         loaded = true
+        fresh = true
+    }
+
+    fun json(): JSONObject {
+        val last = ArrayList<Msg>()
+        var room = KEPT_TEXT
+        for (m in messages.descendingMap().values) {
+            if (last.size == KEPT_MESSAGES || m.text.length > room) break
+            room -= m.text.length
+            last += m
+        }
+        val whole = last.isNotEmpty() || messages.isEmpty()
+        if (!whole) messages.lastEntry()!!.value.let { last += Msg(it.i, it.mine, it.text.take(KEPT_TEXT), it.at, it.req, true) }
+        return JSONObject().put("chat", chat).put("boot", if (whole) boot else "").put("rev", if (whole) rev else 0).put("title", title).put("mode", mode).put("notice", notice).put("error", error).put("blocked", blocked)
+            .put("queued", JSONArray(queued.map { JSONObject().put("text", it.text).put("req", it.req) })).put("messages", JSONArray(last.reversed().map { it.json() }))
+            .put("did", JSONArray(did.map { JSONObject().put("i", it.i).put("block", it.block).put("text", it.text) }))
+    }
+
+    companion object {
+        private const val KEPT_MESSAGES = 20
+        private const val KEPT_TEXT = 100_000
+
+        fun of(o: JSONObject) = Talk(o.optString("chat")).apply {
+            boot = o.optString("boot")
+            rev = o.optLong("rev")
+            title = o.optString("title")
+            mode = o.optString("mode")
+            notice = o.optString("notice")
+            error = o.optString("error")
+            blocked = o.optString("blocked")
+            queued = o.optJSONArray("queued").objects().map { Queued(it.optString("text"), it.optString("req")) }
+            o.optJSONArray("messages").objects().map(Msg::of).forEach { messages[it.i] = it }
+            o.optJSONArray("did").objects().forEach { did += Did(it.optInt("i"), it.optInt("block"), it.optString("text")) }
+            start = messages.isNotEmpty() && messages.firstKey() == 0
+            loaded = true
+        }
     }
 
     private fun ask(o: JSONObject) = Ask(o.optString("id"), o.optString("kind"), o.word("title"), o.word("detail"), o.word("note"), o.optBoolean("here"), o.word("card"),
@@ -112,12 +157,16 @@ fun JSONObject.word(name: String): String = if (isNull(name)) "" else optString(
 fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 fun JSONArray?.words(): List<String> = if (this == null) emptyList() else (0 until length()).map { optString(it) }
 
+const val SLOW = 700L
+
 @SuppressLint("StaticFieldLeak")
 object Store {
     private const val JUST_READ = -1L
+    private const val KEPT = 10
     private lateinit var context: Context
     private lateinit var prefs: SharedPreferences
     private lateinit var saved: File
+    private lateinit var chats: File
     private val handler = Handler(Looper.getMainLooper())
     private var told = false
     private var saving: Job? = null
@@ -133,6 +182,7 @@ object Store {
     val drafts = HashMap<String, String>()
     val outs = ArrayList<Out>()
     private val read = HashMap<String, Long>()
+    private val kept = LinkedHashMap<String, Talk>()
     var message = ""
     var openWaiting = false
 
@@ -140,6 +190,7 @@ object Store {
         context = app
         prefs = app.getSharedPreferences("phone", Context.MODE_PRIVATE)
         saved = File(app.filesDir, "saved")
+        chats = File(app.filesDir, "chats")
     }
 
     val paired get() = prefs.contains("sealed")
@@ -164,6 +215,7 @@ object Store {
 
     fun pair(mac: String, sealed: ByteArray, secret: ByteArray, done: JSONObject) {
         saved.delete()
+        chats.deleteRecursively()
         prefs.edit().clear().putString("mac", mac).putString("sealed", sealed.b64()).putString("name", done.optString("mac")).putString("relays", done.getJSONArray("relays").toString())
             .putString("pushKey", done.optString("pushKey")).putString("token", UUID.randomUUID().toString()).putLong("seen", System.currentTimeMillis()).commit()
         link = secret
@@ -229,6 +281,7 @@ object Store {
         rows = null
         listRev = ""
         talk = null
+        kept.clear()
         drafts.clear()
         read.clear()
         outs.clear()
@@ -241,6 +294,7 @@ object Store {
         lock()
         prefs.edit().clear().commit()
         saved.delete()
+        chats.deleteRecursively()
         Keys.wipe()
         Push.clear(context)
         Main.now?.home()
@@ -268,11 +322,16 @@ object Store {
     private suspend fun load() {
         val reply = Link.ask("list", "after" to listRev).ok ?: return
         seenNow()
-        if (reply.optBoolean("same")) return
+        if (reply.optBoolean("same")) {
+            rows?.let(::settle)
+            return
+        }
         listRev = reply.optString("rev")
         val now = reply.optJSONArray("chats").objects().map(ChatRow::of)
-        read.keys.retainAll(now.map { it.chat }.toSet())
-        now.forEach { if (read[it.chat] == JUST_READ) read[it.chat] = it.at }
+        val names = now.map { it.chat }.toSet()
+        read.keys.retainAll(names)
+        settle(now)
+        forgetBut(names)
         rows = now.map { if (it.unread && it.at <= (read[it.chat] ?: 0)) it.copy(unread = false) else it }
         if (rows!!.none { it.state == "waiting" }) Push.clear(context)
         if (openWaiting) {
@@ -283,13 +342,48 @@ object Store {
         changed()
     }
 
+    private fun settle(now: List<ChatRow>) = now.forEach { if (read[it.chat] == JUST_READ) read[it.chat] = it.at }
+
+    private fun place(chat: String) = File(chats, sha256(chat.toByteArray()).hex())
+
+    private fun keep(t: Talk) {
+        val secret = link?.clone() ?: return
+        if (!t.loaded || t.gone) return
+        kept.remove(t.chat)
+        kept[t.chat] = t
+        while (kept.size > KEPT) kept.remove(kept.keys.first())
+        val text = t.json().toString()
+        Link.scope.launch(Dispatchers.IO) {
+            if (!paired) return@launch
+            chats.mkdirs()
+            val file = place(t.chat)
+            val part = File(file.path + ".part")
+            part.writeBytes(Keys.seal(secret, text.toByteArray()))
+            part.renameTo(file)
+            chats.listFiles()?.sortedByDescending { it.lastModified() }?.drop(KEPT)?.forEach { it.delete() }
+        }
+    }
+
+    private fun forgetBut(names: Set<String>) {
+        kept.keys.retainAll(names)
+        val files = names.map { place(it).name }.toSet()
+        Link.scope.launch(Dispatchers.IO) { chats.listFiles()?.filter { it.name.removeSuffix(".part") !in files }?.forEach { it.delete() } }
+    }
+
+    private fun keptOf(chat: String): Talk? = kept[chat] ?: link?.let { secret -> runCatching { Talk.of(JSONObject(String(Keys.open(secret, place(chat).readBytes())))) }.getOrNull() }
+
     fun openChat(chat: String) {
         if (talk?.chat == chat) return
         val row = rows?.find { it.chat == chat }
-        talk = Talk(chat).also {
-            it.title = row?.title ?: "Chat"
-            it.mode = row?.mode ?: ""
+        talk = (keptOf(chat) ?: Talk(chat)).also {
+            it.title = row?.title ?: it.title.ifEmpty { "Chat" }
+            it.mode = row?.mode ?: it.mode
             it.running = row?.state == "working"
+            it.run = ""
+            it.step = ""
+            it.asks = emptyList()
+            it.fresh = false
+            it.older = false
             if (Link.state == Link.State.UP) follow(it)
         }
         rows = rows?.map { if (it.chat == chat) it.copy(unread = false) else it }
@@ -297,14 +391,44 @@ object Store {
     }
 
     fun closeChat() {
-        if (talk?.loaded == true && Link.state == Link.State.UP) read[talk!!.chat] = JUST_READ
+        talk?.let {
+            keep(it)
+            if (it.fresh && Link.state == Link.State.UP) read[it.chat] = JUST_READ
+        }
         talk = null
         if (Link.state == Link.State.UP) Link.scope.launch { Link.ask("unfollow") }
         poll()
         save()
     }
 
+    fun leave() {
+        val t = talk
+        t?.let(::keep)
+        save(true)
+        if (t?.fresh != true || Link.state != Link.State.UP || Link.busy) return
+        read[t.chat] = JUST_READ
+        Link.hold(true)
+        Link.scope.launch {
+            try {
+                withTimeoutOrNull(4000) {
+                    Link.ask("unfollow")
+                    load()
+                }
+                save(true)
+            } finally {
+                Link.hold(false)
+            }
+        }
+    }
+
+    fun back() {
+        if (Link.state == Link.State.UP) up()
+    }
+
     private fun follow(t: Talk): Job = Link.scope.launch {
+        t.fresh = false
+        t.asked = SystemClock.elapsedRealtime()
+        handler.postDelayed(::changed, SLOW + 50)
         val reply = Link.ask("follow", "chat" to t.chat, "boot" to t.boot, "after" to t.rev)
         if (reply.code == "starting" || reply.code == "busy") {
             delay(2000)
@@ -314,7 +438,8 @@ object Store {
             changed()
         } else if (reply.ok != null) {
             delay(3000)
-            if (talk === t && t.loaded && Link.state == Link.State.UP) {
+            while (talk === t && !t.fresh && Link.state == Link.State.UP) delay(200)
+            if (talk === t && t.fresh && Link.state == Link.State.UP) {
                 check(t)
                 outs.filter { it.chat == t.chat && it.going == Going.UNSURE }.forEach { it.going = Going.FAILED }
                 changed()
@@ -335,6 +460,13 @@ object Store {
         if (mine.isEmpty()) return
         val there = t.messages.values.map { it.req } + t.queued.map { it.req }
         if (outs.removeAll(mine.filter { it.id in there }.toSet())) save()
+    }
+
+    fun did(chat: String, text: String) {
+        val t = talk?.takeIf { it.chat == chat } ?: return
+        val last = t.messages.lastEntry()?.value ?: return
+        t.did += Did(last.i, last.blocks?.size ?: 0, text)
+        changed()
     }
 
     fun loadOlder(t: Talk) {
@@ -395,10 +527,3 @@ object Store {
         changed()
     }
 }
-    fun did(chat: String, text: String) {
-        val t = talk?.takeIf { it.chat == chat } ?: return
-        val last = t.messages.lastEntry()?.value ?: return
-        t.did += Did(last.i, last.blocks?.size ?: 0, text)
-        changed()
-    }
-

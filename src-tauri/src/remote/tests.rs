@@ -371,6 +371,29 @@ fn a_message_sent_again_on_a_new_link_runs_once() {
 }
 
 #[test]
+fn a_chat_opened_again_answers_at_once_without_its_old_text() {
+    many().block_on(async {
+        let (mac, phone) = (Mac::new(), Phone::new().await);
+        mac.add(&phone);
+        let mut line = phone.hello(&mac).await;
+        let mut after = json!(0);
+        for old in [false, true] {
+            let asked = std::time::Instant::now();
+            line.write(json!({ "body": json!({ "id": uuid::Uuid::new_v4().to_string(), "do": "follow", "chat": "c1", "boot": mac.page.boot(), "after": after }).to_string() })).await;
+            let frame = loop {
+                let value = line.read().await.unwrap();
+                if value["rev"].is_u64() {
+                    break value;
+                }
+            };
+            assert!(asked.elapsed() < Duration::from_millis(1000));
+            assert_eq!(frame["set"].is_null(), old);
+            after = frame["rev"].clone();
+        }
+    });
+}
+
+#[test]
 fn a_step_is_allowed_only_with_the_card_that_waits() {
     many().block_on(async {
         let (mac, phone) = (Mac::new(), Phone::new().await);

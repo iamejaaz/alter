@@ -2,6 +2,7 @@ package com.ejaaz.alter.phone
 
 import android.annotation.SuppressLint
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
@@ -75,8 +76,8 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
     private var moving = false
     private var asking = false
     private var stopping = ""
-    private var edge = Edge(0, 0, 0, 0, 0)
     private var returned = 0
+    private var edge = Edge(0, 0, 0, 0, 0)
     private var card: Card? = null
     private var cardFor: Pair<Ask, Int>? = null
     private val formatted = HashMap<String, CharSequence>()
@@ -160,11 +161,11 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
                 override fun afterTextChanged(s: Editable) {
                     Store.drafts[chat] = s.toString()
-                    if (s.length >= 20_000) app.say("A message can have at most 20,000 characters.")
                     if (returned > 0 && s.isBlank()) {
                         returned = 0
                         Store.changed()
                     }
+                    if (s.length >= 20_000) app.say("A message can have at most 20,000 characters.")
                     buttons()
                 }
             })
@@ -174,10 +175,10 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             minHeight = dp(48)
             pad(14, 0, 14, 0)
             press(look, 16)
-            asButton()
             val ripple = background
             background = android.graphics.drawable.InsetDrawable(shape(look.bubble, dp(16).toFloat()), 0, dp(8), 0, dp(8))
             foreground = ripple
+            asButton()
             setOnClickListener { modes() }
         }
         stop = round(R.drawable.ic_stop, "Stop", look.bubble, look.text) { stop() }
@@ -245,6 +246,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             } else {
                 val blocks = m.blocks ?: (if (t.running && m === last) Blocks.live(m.text) else Blocks.of(m.text)).also { m.blocks = it }
                 blocks.forEachIndexed { n, b ->
+                    t.did.forEachIndexed { d, it -> if (it.i == m.i && it.block == n) out += Line.Note("did$d", it.text, false) }
                     val key = "m${m.i}.$n"
                     out += when (b) {
                         is Block.Item -> Line.Item(key, b, m.i)
@@ -254,31 +256,32 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
                         is Block.Rule -> Line.Rule(key)
                         else -> Line.Words(key, b, m.i)
                     }
-                    t.did.forEachIndexed { d, it -> if (it.i == m.i && it.block == n) out += Line.Note("did$d", it.text, false) }
                 }
             }
+            val shown = if (m.mine) 0 else m.blocks?.size ?: 0
+            t.did.forEachIndexed { d, it -> if (it.i == m.i && it.block >= shown) out += Line.Note("did$d", it.text, false) }
             if (m.cut) out += Line.Note("m${m.i}.cut", "Open on the Mac for the rest.", false)
         }
-        if (t.running && !Link.away && t.asks.isEmpty()) out += Line.Work(if (stopping.isNotEmpty() && stopping == t.run) "Stopping" else t.step.ifBlank { "Working" })
+        val late = !t.fresh && Link.state == Link.State.UP && SystemClock.elapsedRealtime() - t.asked > SLOW
+        if (late) out += Line.Work("Getting the newest messages")
+        else if (t.running && !Link.away && t.asks.isEmpty()) out += Line.Work(if (stopping.isNotEmpty() && stopping == t.run) "Stopping" else t.step.ifBlank { "Working" })
         t.queued.forEachIndexed { n, q -> out += Line.Mine("q$n", q.text, "Waiting. Goes next.", false, true, -1) }
         Store.outs.filter { it.chat == chat }.forEach { o ->
             out += Line.Mine("o${o.id}", o.text, when (o.going) {
                 Going.SENDING, Going.SENT -> "Sending"
                 Going.UNSURE -> "Checking if this arrived"
                 Going.FAILED -> if (o.why.isBlank()) "Not sent. Tap to send it again." else "Not sent. ${o.why}"
-            val shown = if (m.mine) 0 else m.blocks?.size ?: 0
-            t.did.forEachIndexed { d, it -> if (it.i == m.i && it.block >= shown) out += Line.Note("did$d", it.text, false) }
             }, o.going == Going.FAILED, o.going != Going.FAILED, -1)
         }
         if (!t.running && t.error.isNotBlank()) out += Line.Note("error", t.error, true)
         if (t.notice.isNotBlank()) out += Line.Note("notice", t.notice, false)
+        if (returned > 0) out += Line.Note("returned", if (returned == 1) "Your waiting message is back in the message box." else "Your waiting messages are back in the message box.", false)
         out += Line.End
         return out
     }
 
     override fun changed() {
         val t = talk ?: return
-        if (returned > 0) out += Line.Note("returned", if (returned == 1) "Your waiting message is back in the message box." else "Your waiting messages are back in the message box.", false)
         if (t.gone) {
             Store.closeChat()
             if (app.isTop(this)) {
@@ -345,7 +348,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
 
     private fun buttons() {
         val t = talk ?: return
-        val up = Link.state == Link.State.UP && t.loaded
+        val up = Link.state == Link.State.UP && t.fresh
         val words = field.text.isNotBlank()
         stop.show(t.running)
         stop.enable(up && stopping != t.run)
@@ -468,11 +471,11 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         formatted[text] = it
     }
 
+    private fun able(l: Line) = l is Line.Mine || l is Line.Words || l is Line.Item || l is Line.Quote || l is Line.End
+
     private val adapter = object : BaseAdapter() {
         override fun getCount() = lines.size
         override fun getItem(p: Int) = lines[p]
-    private fun able(l: Line) = l is Line.Mine || l is Line.Words || l is Line.Item || l is Line.Quote || l is Line.End
-
         override fun getItemId(p: Int) = p.toLong()
         override fun getViewTypeCount() = 12
         override fun getItemViewType(p: Int) = lines[p].type
@@ -483,6 +486,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             val line = lines[p]
             val view = old ?: make(line)
             if (view.tag != line) {
+                if (view is HorizontalScrollView && (view.tag as? Line)?.key != line.key) view.post { view.scrollTo(if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) view.getChildAt(0)?.width ?: 0 else 0, 0) }
                 fill(view, line)
                 view.tag = line
             }
@@ -502,7 +506,6 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         is Line.Quote -> app.row(View(app).apply { background = shape(look.line, dp(2).toFloat()) }.at(3, FILL, r = 14), Rich(app, look).apply { setTextColor(look.dim) }.at(0, WRAP, 1f)).apply { pad(20, 6, 20, 6) }
         is Line.Code -> CodeView()
         is Line.Table -> HorizontalScrollView(app).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; pad(20, 8, 20, 8); clipToPadding = false }
-                if (view is HorizontalScrollView && (view.tag as? Line)?.key != line.key) view.post { view.scrollTo(if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) view.getChildAt(0)?.width ?: 0 else 0, 0) }
         is Line.Rule -> FrameLayout(app).apply { addView(View(app).apply { setBackgroundColor(look.line) }.over(FILL, 1, Gravity.CENTER)); pad(20, 14, 20, 14) }
         is Line.Note -> app.label(look, 14f, look.dim).apply { pad(20, 8, 20, 8) }
         is Line.Work -> app.row(Spinner(app, look.accent, 16).at(16, 16, r = 12), app.label(look, 15f, look.dim).one().apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }.at(0, WRAP, 1f)).apply { pad(20, 12, 20, 12) }
@@ -537,6 +540,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
                 val box = when { b.text.startsWith("[ ] ") -> "☐"; b.text.startsWith("[x] ", true) -> "☑"; else -> null }
                 (it.getChildAt(0) as TextView).apply { text = box ?: b.mark; minWidth = dp(14); setLineSpacing(0f, 1.32f) }
                 (it.getChildAt(1) as TextView).text = words(if (box != null) b.text.drop(4) else b.text)
+                it.side(rightToLeft(b.text))
                 it.pad(22 + b.depth * 22, 4, 20, 4)
             }
             is Line.Quote -> (view as LinearLayout).let {
@@ -559,7 +563,6 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         private val code = app.label(look, 13.5f, look.codeText).apply { typeface = Typeface.MONOSPACE; pad(16, 0, 16, 16); setLineSpacing(0f, 1.35f); textDirection = TEXT_DIRECTION_LTR }
         private var text = ""
         private val done = Runnable { copy.setImageResource(R.drawable.ic_copy) }
-                it.side(rightToLeft(b.text))
         private val copy = app.iconButton(look, R.drawable.ic_copy, "Copy code", look.dim) { copied() }
 
         init {
@@ -586,6 +589,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
 
     private fun table(view: HorizontalScrollView, b: Block.Table) {
         val columns = minOf(b.rows.maxOf { it.size }, 30)
+        view.side(rightToLeft(b.rows.joinToString(" ") { it.joinToString(" ") }))
         val grid = TableLayout(app).apply {
             background = shape(0, dp(14).toFloat(), look.line, dp(1))
             clipToOutline = true
@@ -605,7 +609,6 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
                 }
             })
             if (r < b.rows.size - 1) grid.addView(View(app).apply { setBackgroundColor(look.soft) }, TableLayout.LayoutParams(FILL, app.dp(1)))
-        view.side(rightToLeft(b.rows.joinToString(" ") { it.joinToString(" ") }))
         }
         view.removeAllViews()
         view.addView(if (b.more == 0) grid else app.column(grid, app.label(look, 14f, look.dim, content = "${b.more} more rows. Open on the Mac for the rest.").at(t = 8)))
@@ -614,15 +617,16 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
 
 class TextScreen(app: Main, private val text: String, private val rich: Boolean, private val block: Int) : Screen(app) {
     private lateinit var page: LinearLayout
+    private var from = 0
 
     private fun plain(): CharSequence {
         val inline = Inline(look)
         val out = SpannableStringBuilder()
         var before: Block? = null
-        for (b in Blocks.of(text)) {
+        Blocks.of(text).forEachIndexed { n, b ->
             if (before != null) out.append(if (b is Block.Item && before is Block.Item) "\n" else "\n\n")
+            if (n == block) from = out.length
             before = b
-    private var from = 0
             when (b) {
                 is Block.Para -> out.append(inline.of(b.text))
                 is Block.Quote -> out.append(inline.of(b.text))
@@ -630,7 +634,6 @@ class TextScreen(app: Main, private val text: String, private val rich: Boolean,
                 is Block.Item -> out.append("    ".repeat(b.depth)).append(b.mark).append("  ").append(inline.of(b.text))
                 is Block.Code -> out.append(b.text, TypefaceSpan("monospace"), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 is Block.Table -> b.rows.forEachIndexed { n, r ->
-            if (n == block) from = out.length
                     if (n > 0) out.append("\n")
                     r.forEachIndexed { c, cell -> if (c > 0) out.append("   "); out.append(inline.of(cell)) }
                 }
@@ -647,6 +650,8 @@ class TextScreen(app: Main, private val text: String, private val rich: Boolean,
             setTextColor(if (rich) look.body else look.text)
             pad(20, 8, 20, 32)
         }
+        val scroll = ScrollView(app).apply { addView(body) }
+        scroll.post { body.layout?.let { scroll.scrollTo(0, it.getLineTop(it.getLineForOffset(from))) } }
         page = app.column(
             app.row(
                 app.iconButton(look, R.drawable.ic_close, "Close") { app.pop() }.at(48, 48, r = 4),
@@ -655,8 +660,6 @@ class TextScreen(app: Main, private val text: String, private val rich: Boolean,
             ).apply { pad(6, 6, 6, 6) },
             scroll.at(h = 0, weight = 1f),
         )
-        val scroll = ScrollView(app).apply { addView(body) }
-        scroll.post { body.layout?.let { scroll.scrollTo(0, it.getLineTop(it.getLineForOffset(from))) } }
         page.setBackgroundColor(look.ground)
         page.isClickable = true
         return page

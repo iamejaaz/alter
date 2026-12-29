@@ -381,7 +381,7 @@ impl Remote {
         let mut sent = Sent::default();
         let boot = self.page.boot();
         while link.follow.load(Ordering::SeqCst) == turn && !link.out.is_closed() {
-            let (status, value) = self.page.watch(&json!({ "chat": chat, "boot": boot, "after": after }), LOOK);
+            let (status, value) = self.page.watch(&json!({ "chat": chat, "boot": boot, "after": after }), if sent.rev.is_null() { Duration::ZERO } else { LOOK });
             if link.follow.load(Ordering::SeqCst) != turn {
                 return;
             }
