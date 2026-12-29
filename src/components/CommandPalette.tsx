@@ -1,4 +1,5 @@
 import { type ReactNode, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { composing } from "../lib/escape";
 import { hasWords } from "../lib/chatSearch";
 import type { Conversation } from "../lib/store";
 import { lastUsed } from "../lib/tidyChats";
@@ -109,7 +110,7 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
         data-palette
         aria-label={title}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
+          if (composing(e.nativeEvent)) return;
           if (e.key === "Escape") {
             e.preventDefault();
             onClose();
@@ -130,7 +131,7 @@ export default function CommandPalette({ commands, onClose, onAll, chatsOnly, te
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
+            if (composing(e.nativeEvent)) return;
             if (e.key === "ArrowDown") {
               e.preventDefault();
               setIdx((i) => Math.max(0, Math.min(i + 1, filtered.length - 1)));

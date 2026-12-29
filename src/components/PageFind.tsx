@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { composing } from "../lib/escape";
 import { invoke } from "@tauri-apps/api/core";
 import { IconArrowUp, IconClose, IconSearch } from "./Icons";
 
@@ -18,7 +19,7 @@ export default function PageFind({ target, asked, onFound, onClose }: { target: 
   return (
     <div role="search" className="absolute right-2 top-full z-20 mt-2 flex max-w-[calc(100%-1rem)] items-center gap-2 rounded-xl border border-[var(--bd)] bg-[var(--modal)] py-1 pl-3 pr-1 text-sm shadow-lg"
       onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing || e.key !== "Escape") return;
+        if (composing(e.nativeEvent) || e.key !== "Escape") return;
         e.preventDefault();
         e.stopPropagation();
         onClose();
@@ -30,7 +31,7 @@ export default function PageFind({ target, asked, onFound, onClose }: { target: 
           void find(e.target.value, false, true);
         }}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing || e.key !== "Enter") return;
+          if (composing(e.nativeEvent) || e.key !== "Enter") return;
           e.preventDefault();
           if (query) void find(query, e.shiftKey);
         }}

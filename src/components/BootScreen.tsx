@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { groupMessages } from "../App";
+import { composing } from "../lib/escape";
 import { IS_MAC, openChatKey, storage, type Conversation } from "../lib/store";
 import FoldedText from "./FoldedText";
 import { IconArrowUp } from "./Icons";
@@ -82,7 +83,7 @@ export default function BootScreen({ chat }: { chat?: Conversation }) {
             <div className="chat-composer relative rounded-[0.9375rem] border border-[var(--bd)] bg-[var(--composer)]">
               <textarea ref={box} rows={1} value={text} onChange={(e) => write(e.target.value)} aria-label="Message Alter" placeholder="Ask Alter anything…"
                 onKeyDown={(e) => {
-                  if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                  if (e.key !== "Enter" || e.shiftKey || composing(e.nativeEvent)) return;
                   e.preventDefault();
                   setWaiting(true);
                 }}

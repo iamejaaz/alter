@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { composing } from "../lib/escape";
 import { isShortcut, shortcutHint } from "../lib/shortcuts";
 import { ToolAsk } from "../lib/api";
 import { askTitle, describe, fileChanges, str } from "../lib/askText";
@@ -182,7 +183,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
     const ready = Date.now() + 800;
     const onKey = (e: KeyboardEvent) => {
       const allow = isShortcut(e, "allow");
-      if (e.repeat || e.isComposing || (!allow && !isShortcut(e, "deny"))) return;
+      if (e.repeat || composing(e) || (!allow && !isShortcut(e, "deny"))) return;
       if (document.querySelector('[aria-modal="true"]')) return;
       e.preventDefault();
       e.stopPropagation();
@@ -366,7 +367,7 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
             if (!q.multiSelect) setPicked((p) => ({ ...p, [q.question]: [] }));
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) advance();
+            if (e.key === "Enter" && !composing(e.nativeEvent)) advance();
           }}
           placeholder="Something else…"
           className="rounded-md border border-[var(--bd-soft)] bg-transparent px-2.5 py-1.5 text-[0.8125rem] text-[var(--txt)] placeholder:text-[var(--txt-faint)] focus:border-[var(--txt-faint)] focus:outline-none"

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { IS_MAC, type Settings } from "../lib/store";
 import { pluginValue, savePluginValue, unsaved, type ApplySettings, type Plugin, type PluginField, type PluginSection } from "../lib/pluginPages";
+import { composing } from "../lib/escape";
 import { isSystemKey } from "../lib/systemKeys";
 import { focusNear } from "../lib/focusNear";
 import { IconClose } from "./Icons";
@@ -84,7 +85,7 @@ function SecretField({ id: place, field, value, unreadable, save }: FieldProps) 
             unsaved.delete(place);
           }}
           onBlur={() => { if (!error) void commit(); }}
-          onKeyDown={(e) => { if (e.key === "Enter") void commit(); }}
+          onKeyDown={(e) => { if (e.key === "Enter" && !composing(e.nativeEvent)) void commit(); }}
           className={`${input} min-w-0 flex-1 font-mono`}
         />
         {value && !typed && <button onClick={event => void save("").then(focusNear(event.currentTarget), (e) => setError(reason(e)))} className={action} aria-label={`Clear ${field.label}`}>Clear</button>}

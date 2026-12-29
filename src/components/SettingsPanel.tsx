@@ -36,7 +36,7 @@ import { confirmDialog, stopsText } from "../lib/confirm";
 import { keepAllLive } from "../lib/liveText";
 import type { Apps } from "../lib/apps";
 import { focusNear } from "../lib/focusNear";
-import { useEscapeHold } from "../lib/escape";
+import { composing, useEscapeHold } from "../lib/escape";
 
 function accountLabel(account = "", prefix = "Connected") {
   const identity = (account ?? "").trim().replace(/^logged in(?: using| with)?(?:\s+|$)/i, "");
@@ -1342,7 +1342,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
               const canSave = !savingKey && !checkingKey && !testing && !needsLogin && !needsCli && dirty && !problem && !envIssue;
               return (
                 <div onKeyDown={(e) => {
-                  if (e.key !== "Enter" || e.nativeEvent.isComposing || !canSave || !(e.target instanceof HTMLInputElement) || !["connection-name", "connection-url", "connection-key"].includes(e.target.id)) return;
+                  if (e.key !== "Enter" || composing(e.nativeEvent) || !canSave || !(e.target instanceof HTMLInputElement) || !["connection-name", "connection-url", "connection-key"].includes(e.target.id)) return;
                   e.preventDefault();
                   void saveForm();
                 }}>
@@ -1590,7 +1590,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
                       value={newMemory}
                       onChange={(e) => setNewMemory(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.nativeEvent.isComposing && !duplicateMemory && newMemory.trim()) {
+                        if (e.key === "Enter" && !composing(e.nativeEvent) && !duplicateMemory && newMemory.trim()) {
                           onAddMemory(newMemory.trim());
                           setNewMemory("");
                         }
@@ -1644,6 +1644,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
                         }
                       }}
                       onKeyDown={(e) => {
+                        if (composing(e.nativeEvent)) return;
                         if (e.key === "Enter") {
                           e.preventDefault();
                           (e.target as HTMLTextAreaElement).blur();

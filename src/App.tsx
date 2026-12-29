@@ -29,6 +29,7 @@ import { shortcutHint, shortcutOf, useShortcuts, type ShortcutId } from "./lib/s
 import { dropStashed, putAside, stashed, stashedFiles, stashLabel } from "./lib/stash";
 import { jumpToPrompt } from "./lib/promptJump";
 import { finishedChats, lastUsed } from "./lib/tidyChats";
+import { composing } from "./lib/escape";
 import { routineOf, routineState } from "./lib/routineState";
 import { agentName, outdatedAgent, updateAgent } from "./lib/agentUpdate";
 import { notify, onNotificationClick } from "./lib/notify";
@@ -5935,7 +5936,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           className="w-full min-w-[12rem] resize-y rounded bg-[var(--panel)] p-2 text-[var(--txt)]"
                           value={item.editDraft} onChange={e => editScheduled(item, { editDraft: e.target.value })}
                           onKeyDown={e => {
-                            if (e.key !== "Escape" || e.nativeEvent.isComposing || item.at <= Date.now()) return;
+                            if (e.key !== "Escape" || composing(e.nativeEvent) || item.at <= Date.now()) return;
                             e.preventDefault();
                             editScheduled(item, { editDraft: undefined });
                           }} />

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { composing } from "../lib/escape";
 import { Conversation, IS_MAC, Project, Routine, routineLabels } from "../lib/store";
 import { projectLabel, sidebarProject } from "../lib/chatProject";
 import { routineOf as findRoutine } from "../lib/routineState";
@@ -412,7 +413,7 @@ export default function Sidebar({
           onClick={(e) => e.stopPropagation()}
           onBlur={commitRename}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
+            if (composing(e.nativeEvent)) return;
             if (e.key === "Enter") {
               commitRename();
               focusChat(c.id);

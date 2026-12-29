@@ -1,4 +1,5 @@
 import { RefObject, useEffect, useLayoutEffect, useState } from "react";
+import { composing } from "../lib/escape";
 import { IconArrowUp, IconClose, IconSearch } from "./Icons";
 
 function messageMatch(el: HTMLElement, term: string) {
@@ -38,7 +39,7 @@ export function FindBar({ label, query, setQuery, count, index, empty, move, onC
   return (
     <div role="search" className="mr-4 mb-2 flex shrink-0 self-end max-w-[calc(100%-2rem)] items-center gap-2 rounded-xl border border-[var(--bd)] bg-[var(--modal)] pl-3 pr-1 py-1 text-sm shadow-lg"
       onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return;
+        if (composing(event.nativeEvent)) return;
         if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
@@ -49,7 +50,7 @@ export function FindBar({ label, query, setQuery, count, index, empty, move, onC
       <input aria-label={label} autoFocus type="text" placeholder={label} value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.key !== "Enter") return;
+          if (composing(event.nativeEvent) || event.key !== "Enter") return;
           event.preventDefault();
           event.stopPropagation();
           move(event.shiftKey ? -1 : 1);

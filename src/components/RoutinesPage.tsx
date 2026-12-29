@@ -7,7 +7,7 @@ import { pickFolder } from "../lib/tools";
 import SelectField from "./SelectField";
 import Switch from "./Switch";
 import Row, { action, cancelAction, field, segment, SettingsBack, SettingsHeading } from "./SettingsRow";
-import { useEscapeHold } from "../lib/escape";
+import { composing, useEscapeHold } from "../lib/escape";
 import { confirmDiscard, heldForm, useHeldForm, useReturnFocus } from "../lib/settingsForm";
 
 interface Props {
@@ -275,7 +275,7 @@ export default function RoutinesPage({
             autoFocus={!draft.id}
             value={desc}
             onChange={(e) => setDesc(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && generate()}
+            onKeyDown={(e) => e.key === "Enter" && !composing(e.nativeEvent) && generate()}
             placeholder="every weekday at 9am, write a short plan for my day"
             className={`${field} min-w-0 flex-1`}
           />
