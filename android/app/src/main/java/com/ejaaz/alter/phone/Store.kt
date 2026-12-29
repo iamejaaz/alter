@@ -52,6 +52,8 @@ class Out(val id: String, val chat: String, val text: String, val mode: String, 
 class Talk(val chat: String) {
     var boot = ""
     var rev = 0L
+class Did(val i: Int, val block: Int, val text: String)
+
     var title = ""
     var mode = ""
     var running = false
@@ -66,6 +68,7 @@ class Talk(val chat: String) {
     var loaded = false
     var gone = false
     var older = false
+    val did = ArrayList<Did>()
     var start = false
 
     fun apply(f: JSONObject) {
@@ -87,7 +90,10 @@ class Talk(val chat: String) {
             blocked = b.word("blocked")
             queued = b.optJSONArray("queued").objects().map { Queued(it.optString("text"), it.word("req")) }
             asks = b.optJSONArray("asks").objects().map(::ask)
-            if (b.has("count")) messages.tailMap(b.getInt("count"), true).clear()
+            if (b.has("count")) b.getInt("count").let { count ->
+                messages.tailMap(count, true).clear()
+                did.removeAll { it.i >= count }
+            }
         }
         val first = messages.keys.firstOrNull()
         f.optJSONArray("set").objects().forEach { o -> Msg.of(o).let { if (first == null || it.i >= first) messages[it.i] = it } }
@@ -389,3 +395,10 @@ object Store {
         changed()
     }
 }
+    fun did(chat: String, text: String) {
+        val t = talk?.takeIf { it.chat == chat } ?: return
+        val last = t.messages.lastEntry()?.value ?: return
+        t.did += Did(last.i, last.blocks?.size ?: 0, text)
+        changed()
+    }
+

@@ -246,6 +246,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
                         is Block.Rule -> Line.Rule(key)
                         else -> Line.Words(key, b, m.i)
                     }
+                    t.did.forEachIndexed { d, it -> if (it.i == m.i && it.block == n) out += Line.Note("did$d", it.text, false) }
                 }
             }
             if (m.cut) out += Line.Note("m${m.i}.cut", "Open on the Mac for the rest.", false)
@@ -257,6 +258,8 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
                 Going.SENDING, Going.SENT -> "Sending"
                 Going.UNSURE -> "Checking if this arrived"
                 Going.FAILED -> if (o.why.isBlank()) "Not sent. Tap to send it again." else "Not sent. ${o.why}"
+            val shown = if (m.mine) 0 else m.blocks?.size ?: 0
+            t.did.forEachIndexed { d, it -> if (it.i == m.i && it.block >= shown) out += Line.Note("did$d", it.text, false) }
             }, o.going == Going.FAILED, o.going != Going.FAILED, -1)
         }
         if (!t.running && t.error.isNotBlank()) out += Line.Note("error", t.error, true)

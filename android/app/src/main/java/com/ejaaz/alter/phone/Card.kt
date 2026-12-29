@@ -242,6 +242,10 @@ class Card(private val app: Main, private val chat: String, private val ask: Ask
             if (reply.ok != null) {
                 performHapticFeedback(if (yes) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.REJECT)
                 Store.seenNow()
+                Store.did(chat, when {
+                    question -> if (yes) "You answered: ${answers?.keys()?.asSequence()?.map { answers.optString(it) }?.filter { it.isNotEmpty() }?.joinToString(", ")}" else "You skipped the question"
+                    else -> (if (yes) "You allowed: " else "You refused: ") + (ask.detail.lineSequence().firstOrNull { it.isNotBlank() } ?: ask.title).trim()
+                }.let { if (it.length > 200) it.take(200) + "…" else it })
                 postDelayed({ free() }, 4000)
                 return@launch
             }
