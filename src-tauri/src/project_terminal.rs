@@ -50,6 +50,10 @@ impl Terminal {
         let mut command = CommandBuilder::new("/bin/sh");
         command.cwd(cwd);
         command.env("TERM", "xterm-256color");
+        let unset = |name| std::env::var_os(name).is_none_or(|value| value.is_empty());
+        if cfg!(target_os = "macos") && ["LC_ALL", "LC_CTYPE", "LANG"].into_iter().all(unset) {
+            command.env("LANG", "en_US.UTF-8");
+        }
         if let Some(source) = crate::worktree::source_folder(cwd) {
             command.env("ALTER_SOURCE", source);
         }
