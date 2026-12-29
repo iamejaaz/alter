@@ -82,6 +82,9 @@ function FileChanges({ cwd, file, source, from, folded, onFold, hideSpace, split
     height.current = now;
   }, [lines, folded]);
   const line = rows.find(row => row.kind === "add")?.after ?? rows.find(row => row.after)?.after;
+  const chosen = picked?.view === "changes" && picked.file === file && picked.source === from ? picked : undefined;
+  const now = chosen && patchPlace(rows, chosen.range, file);
+  const marked = now && now.place === chosen.place && now.code === chosen.code ? chosen.range : undefined;
   const gone = !!patch && !added && removed > 0 && !rows.some(row => row.after);
   return (
     <section ref={root} data-changes={file} aria-label={`Changes in ${file}`} className="border-b border-[var(--bd-soft)]">
@@ -99,7 +102,7 @@ function FileChanges({ cwd, file, source, from, folded, onFold, hideSpace, split
         {patch === undefined ? <p className="h-40 px-3 py-2 text-sm text-[var(--txt-faint)]">Reading changes…</p>
           : error || !rows.length ? <p className="px-3 pb-3 pt-1 text-sm text-[var(--txt-dim)]">{error || (hideSpace ? "Only whitespace changes" : "No text changes")}</p>
           : <div className="overflow-x-auto overflow-y-hidden bg-[var(--code-bg)]">
-            <CodeView label={`Changes in ${file}`} lines={lines} picked={picked?.view === "changes" && picked.file === file && picked.source === from ? picked.range : undefined}
+            <CodeView label={`Changes in ${file}`} lines={lines} picked={marked}
               onPick={(range, focus, look) => onPick({ view: "changes", source: from, file, range, ...patchPlace(rows, range, file) }, focus, look)} />
           </div>}
         {cut && <p className="px-3 py-2 text-sm text-[var(--txt-dim)]">Preview limited to 5,000 lines.</p>}
