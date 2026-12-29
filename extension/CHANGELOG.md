@@ -1,5 +1,10 @@
 # Changelog: Alter browser extension
 
+## 0.2.99
+
+- **Setup in Alter shows one step at a time**, and says what to do when a code ran out or was not allowed.
+- **The icon is the Alter logo.**
+
 ## 0.2.98
 
 - **One panel for everything**: click the Alter button or press Alt+Shift+A on any page, and type what you want. The same click closes it.
