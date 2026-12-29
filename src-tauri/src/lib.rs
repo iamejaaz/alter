@@ -1433,17 +1433,21 @@ async fn dictation_start(app: tauri::AppHandle, session: u64, sample_rate: f64, 
         use objc2::{class, msg_send};
         use tauri::Emitter;
         unsafe {
-            if let Some(old) = DICTATION.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                let _: () = msg_send![old.task, cancel];
-            }
-            let recognizer = {
-                let mut shared = RECOGNIZER.lock().unwrap_or_else(|e| e.into_inner());
-                if *shared == 0 {
-                    let created: *mut AnyObject = msg_send![class!(SFSpeechRecognizer), new];
-                    *shared = created as usize;
+            let mut shared = RECOGNIZER.lock().unwrap_or_else(|e| e.into_inner());
+            {
+                let mut current = DICTATION.lock().unwrap_or_else(|e| e.into_inner());
+                if current.as_ref().is_some_and(|d| d.session > session) {
+                    return Ok(());
                 }
-                *shared as *mut AnyObject
-            };
+                if let Some(old) = current.take() {
+                    let _: () = msg_send![old.task, cancel];
+                }
+            }
+            if *shared == 0 {
+                let created: *mut AnyObject = msg_send![class!(SFSpeechRecognizer), new];
+                *shared = created as usize;
+            }
+            let recognizer = *shared as *mut AnyObject;
             if recognizer.is_null() {
                 return Err("Speech recognition is not available for this Mac's language.".into());
             }
@@ -1524,23 +1528,23 @@ fn dictation_feed(session: u64, samples: Vec<f32>) {
 }
 
 #[tauri::command]
-fn dictation_stop(cancel: bool) {
+fn dictation_stop(session: u64, cancel: bool) {
     #[cfg(target_os = "macos")]
     unsafe {
         use objc2::msg_send;
-        let mut session = DICTATION.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(d) = session.as_mut().filter(|d| !d.ended) {
+        let mut current = DICTATION.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(d) = current.as_mut().filter(|d| d.session == session) {
             if cancel {
                 let _: () = msg_send![d.task, cancel];
-                *session = None;
-            } else {
+                *current = None;
+            } else if !d.ended {
                 d.ended = true;
                 let _: () = msg_send![d.request, endAudio];
             }
         }
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = cancel;
+    let _ = (session, cancel);
 }
 
 #[tauri::command]

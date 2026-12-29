@@ -133,7 +133,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
       };
       void finish();
     } else {
-      void invoke("dictation_stop", { cancel: false });
+      void invoke("dictation_stop", { session: session.current, cancel: false });
       settle.current = window.setTimeout(commit, 4000);
     }
   };
@@ -167,7 +167,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
         await invoke("dictation_start", { session: id, sampleRate: ctx.sampleRate, words: dictationWords(words) });
         if (session.current !== id) {
           abandon();
-          void invoke("dictation_stop", { cancel: true });
+          void invoke("dictation_stop", { session: id, cancel: true });
           return;
         }
       } else if (ctx.sampleRate !== speechRate) {
@@ -231,14 +231,14 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
       const text = latest.current.trim();
       latest.current = "";
       if (text) onLeave(text);
-      session.current = 0;
       toggleRef.current = null;
       if (settle.current) window.clearTimeout(settle.current);
       release();
       if (IS_MAC) {
         onInterim("");
-        void invoke("dictation_stop", { cancel: true });
+        if (session.current) void invoke("dictation_stop", { session: session.current, cancel: true });
       }
+      session.current = 0;
     },
     []
   );
