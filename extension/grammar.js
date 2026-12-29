@@ -12,9 +12,10 @@ const GRAMMAR_SYSTEM = [
   "Reply with ONLY the corrected text — no quotes, no commentary, no explanation.",
 ].join(" ");
 
-const { send, RELOADED } = window.ALTER;
+const { send } = window.ALTER;
 
 let pill = null;
+let setup = null;
 let target = null; // { kind, el, start?, end?, text, rect }
 let warnedReasoning = false;
 
@@ -136,22 +137,15 @@ async function fixOnce(t) {
     held = p;
     setTimeout(() => pill === p && removePill(), ms);
   };
-  let models;
-  try {
-    ({ models } = await chrome.storage.local.get("models"));
-  } catch {
-    p.textContent = RELOADED;
-    dropAfter(4500);
-    return;
-  }
-  const connectionId = models && models.grammar;
-  if (!connectionId) {
-    p.textContent = "Pick a grammar model in the extension's settings";
-    return;
-  }
   p.textContent = "Fixing…";
   p.disabled = true;
-  const r = await send({ type: "run", connectionId, system: GRAMMAR_SYSTEM, prompt: t.text });
+  const r = await send({ type: "run", action: "grammar", system: GRAMMAR_SYSTEM, prompt: t.text });
+  if (r && r.setup) {
+    p.textContent = r.error + " Open settings";
+    p.disabled = false;
+    setup = p;
+    return;
+  }
   const raw = r && r.data && r.data.content;
   const corrected = cleanGrammar(raw, t.text);
   if (!r || !r.ok || !corrected) {
@@ -278,7 +272,11 @@ function onPillEvent(e) {
 document.addEventListener(
   "click",
   (e) => {
-    if (e.isTrusted && onPillEvent(e) && target) fix(target);
+    if (!e.isTrusted || !onPillEvent(e)) return;
+    if (pill !== setup) return void (target && fix(target));
+    send({ type: "open-options" });
+    removePill();
+    lastKey = "";
   },
   true
 );

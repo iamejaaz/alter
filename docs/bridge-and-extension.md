@@ -72,7 +72,7 @@ After pulling new extension code in a checkout: reload it on the extensions page
 | Field | Stored as | What it does |
 | --- | --- | --- |
 | Token | `token` | Set by **Connect**. Never sent. Every bridge call is signed with it, and the extension accepts an answer only when the app signs it with the same token |
-| Model per action (PR review, grammar, support, page summary) | `models` | Connection id per action. Stale ids are repaired to the Claude Code connection on load |
+| Model per action (PR review, grammar, support, page summary) | `models` | Connection id per action. Grammar and page summary start with Claude Code, else with your first connection. **Not set** is kept only when you pick it. A connection that is gone is replaced by the Claude Code connection. When a model or the connection to Alter is missing, the grammar button says so and opens this page |
 | Claude Code model | `claudeModel` | Opus, Sonnet or Haiku for the Claude Code actions |
 | Helpdesk site | `helpdeskSite` | Your own helpdesk origin. `support.frappe.io` is built in. A custom origin registers the support panel on it |
 | Grammar everywhere | `grammarEverywhere` | Show the grammar pill on every editable field, not only GitHub and helpdesk |

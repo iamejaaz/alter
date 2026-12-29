@@ -73,12 +73,6 @@ $("update").addEventListener("click", async () => {
 
 $("describe-page").addEventListener("click", async () => {
   const out = $("summary");
-  const { models } = await chrome.storage.local.get("models");
-  const connectionId = models && models.summarize;
-  if (!connectionId) {
-    out.innerHTML = '<span class="err">Pick a page-summary model in Settings first.</span>';
-    return;
-  }
   out.textContent = "Reading the page…";
   let text = "";
   try {
@@ -97,7 +91,7 @@ $("describe-page").addEventListener("click", async () => {
     return;
   }
   out.textContent = "Summarizing…";
-  const r = await send({ type: "run", connectionId, system: SUMMARY_SYSTEM, prompt: text });
+  const r = await send({ type: "run", action: "summarize", system: SUMMARY_SYSTEM, prompt: text });
   if (r && r.ok && r.data && r.data.content) {
     out.style.color = "";
     out.textContent = r.data.content;
