@@ -139,11 +139,20 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
       }
     };
     terminal.onResize(({cols,rows}) => { resize = [cols,rows]; void poll(); });
-    terminal.onKey(({ key, domEvent }) => {
-      if (closed || !domEvent.isTrusted || !root.contains(document.activeElement)) return;
+    for (const name of ["keydown", "keypress", "input", "mousedown", "wheel"])
+      root.addEventListener(name, event => { if (!event.isTrusted) event.stopImmediatePropagation(); }, true);
+    const { coreService } = (terminal as unknown as { _core: { coreService: { onUserInput: (fired: () => void) => void } } })._core;
+    let byUser = false;
+    coreService.onUserInput(() => { byUser = true; });
+    const type = (text: string) => {
+      if (closed) return;
       if (shell.message) setMessage("");
-      pending += key;
+      pending += text;
       void poll();
+    };
+    terminal.onData(text => {
+      if (byUser) type(text);
+      byUser = false;
     });
     const reply = (text: string) => {
       if (!closed && pending.length < 4096) pending += text;
