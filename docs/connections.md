@@ -99,7 +99,7 @@ A connection with base URL `codex://local`. Alter runs `codex app-server` over s
 
 On Windows, **Install** and **Sign in from Terminal instead** open Windows PowerShell. Codex installation requires Node.js with npm. Follow the prompts, then press Enter to close the console. Alter checks the CLI again when you switch back.
 
-**Status:** Settings uses `codex login status` without sending a message. Connected indicates a saved local login. If the provider rejects an expired session when you send a message, use **Account options** to sign in again.
+**Status:** Settings uses `codex login status` without sending a message. Connected indicates a saved local login. If the provider rejects an expired session when you send a message, select **Sign in** next to the error in the chat, or use **Account options** to sign in again.
 
 **Sign in:** the button runs `codex login` and waits for the browser flow, same as Claude Code.
 

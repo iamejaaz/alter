@@ -4423,7 +4423,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         delete runningProviders.current[id];
         await summarizeInto(c);
       }
-      else setConvInfo(id, `Compact failed: ${errText(e).slice(0, 200)}`);
+      else setConvInfo(id, `Compact failed: ${(await localError(reason, s, conn)).slice(0, 200)}`);
       return true;
     } finally {
       receipts.current.set(id, runId);
