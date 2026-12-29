@@ -49,6 +49,7 @@ struct State {
     boot: String,
     ready: bool,
     known: HashSet<String>,
+    deleted: HashSet<String>,
     inbox: Vec<Value>,
     entries: HashMap<String, Entry>,
     order: VecDeque<String>,
@@ -524,7 +525,9 @@ impl Relay {
 
     fn forget(&self, chat: &str) {
         let mut state = self.lock();
-        state.known.remove(chat);
+        if state.known.remove(chat) {
+            state.deleted.insert(chat.into());
+        }
         state.views.remove(chat);
         state.seen.remove(chat);
         drop(state);
@@ -597,7 +600,8 @@ pub fn watch(body: &str) -> (u16, String) {
 }
 
 pub fn is_panel(chat: &str) -> bool {
-    relay().lock().known.contains(chat)
+    let state = relay().lock();
+    state.known.contains(chat) || state.deleted.contains(chat)
 }
 
 pub fn forget(chat: &str) {
@@ -982,7 +986,7 @@ mod tests {
         assert!(is_panel(&chat) && limited(&chat, "") && limited(&chat, &own));
         assert!(!limited(&chat, "/work") && !limited("another", &own));
         forget(&chat);
-        assert!(!is_panel(&chat));
+        assert!(is_panel(&chat) && !relay().lock().known.contains(&chat));
     }
 
     #[cfg(unix)]
