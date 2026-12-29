@@ -98,8 +98,12 @@ class PairScreen(app: Main) : Screen(app) {
                 runCatching { app.startActivity(Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD)) }.onFailure { app.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
             }
             Step.Start -> start()
-            Step.NoCamera -> page(R.drawable.ic_scan, "Allow the camera", "Alter needs the camera once, to scan the code on your Mac.", "Open settings") {
-                app.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}")))
+            Step.NoCamera -> if (app.shouldShowRequestPermissionRationale(android.Manifest.permission.CAMERA)) {
+                page(R.drawable.ic_scan, "Allow the camera", "Alter needs the camera once, to scan the code on your Mac.", "Allow the camera") { scan() }
+            } else {
+                page(R.drawable.ic_scan, "Allow the camera", "Alter needs the camera once, to scan the code on your Mac. In settings, tap Permissions, then Camera, and allow it.", "Open settings") {
+                    app.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}")))
+                }
             }
             is Step.Working -> middle(app.column(
                 Spinner(app, look.accent, 40).at(40, 40, gravity = Gravity.CENTER_HORIZONTAL),
