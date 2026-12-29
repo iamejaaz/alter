@@ -266,8 +266,11 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     setChoices(null);
   }, [target, phone]);
 
+  const openTab = shot?.tabs.find(tab => tab.id === shot.target);
   useEffect(() => {
-    activeTab.current?.scrollIntoView({ inline: "nearest", block: "nearest" });
+    activeTab.current?.parentElement?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [openTab?.id, openTab?.title, openTab?.url]);
+  useEffect(() => {
     if (shot && shot.target === newTab.current) {
       newTab.current = null;
       addressRef.current?.focus();
