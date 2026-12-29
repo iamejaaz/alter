@@ -23,7 +23,7 @@ interface Props {
   onFind: () => void;
   picked?: PickedCode;
   onOpen: (ref: FileRef) => void;
-  onPick: (picked: PickedCode, focus: boolean) => void;
+  onPick: (picked: PickedCode, focus: boolean, look?: boolean) => boolean;
   onError: (message: string) => void;
 }
 
@@ -311,10 +311,10 @@ export default function FileView({ cwd, target, hidden, busy, find, onFind, pick
         {data && !editing && (
           <div ref={scroller} className="min-h-0 flex-1 overflow-auto bg-[var(--code-bg)]">
             <CodeView label={`Contents of ${data.file}`} lines={lines} shown={shown} picked={picked?.view === "file" && picked.file === data.file ? picked.range : undefined}
-              onPick={([from, to], focus) => onPick({
+              onPick={([from, to], focus, look) => onPick({
                 view: "file", file: data.file, range: [from, to], place: `${data.file}:${from + 1}${to > from ? `-${to + 1}` : ""}`,
                 code: text.split("\n").slice(from, to + 1).join("\n"),
-              }, focus)} />
+              }, focus, look)} />
           </div>
         )}
       </div>

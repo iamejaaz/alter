@@ -30,7 +30,7 @@ interface Props {
   hidden: boolean;
   busy: boolean;
   picked?: PickedCode;
-  onPick: (picked: PickedCode, focus: boolean) => void;
+  onPick: (picked: PickedCode, focus: boolean, look?: boolean) => boolean;
   onOpen: (ref: FileRef) => void;
   onShip: (action: Ship, clean: boolean, where?: ShipPlace) => void;
   onError: (message: string) => void;
@@ -100,7 +100,7 @@ function FileChanges({ cwd, file, source, from, folded, onFold, hideSpace, split
           : error || !rows.length ? <p className="px-3 pb-3 pt-1 text-sm text-[var(--txt-dim)]">{error || (hideSpace ? "Only whitespace changes" : "No text changes")}</p>
           : <div className="overflow-x-auto overflow-y-hidden bg-[var(--code-bg)]">
             <CodeView label={`Changes in ${file}`} lines={lines} picked={picked?.view === "changes" && picked.file === file && picked.source === from ? picked.range : undefined}
-              onPick={(range, focus) => onPick({ view: "changes", source: from, file, range, ...patchPlace(rows, range, file) }, focus)} />
+              onPick={(range, focus, look) => onPick({ view: "changes", source: from, file, range, ...patchPlace(rows, range, file) }, focus, look)} />
           </div>}
         {cut && <p className="px-3 py-2 text-sm text-[var(--txt-dim)]">Preview limited to 5,000 lines.</p>}
       </div>}

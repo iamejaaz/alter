@@ -32,9 +32,11 @@ export function useCommentDraft(chat: string, cwd: string) {
   };
   return {
     draft, focus, change,
-    pick: (picked: PickedCode, now: boolean) => {
-      change({ picked, text: draft.text });
+    pick: (picked: PickedCode, now: boolean, look = false) => {
+      const move = !look || !draft.text.trim();
+      if (move) change({ picked, text: draft.text });
       if (now) setFocus(n => n + 1);
+      return move;
     },
   };
 }
