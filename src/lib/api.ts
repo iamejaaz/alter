@@ -1843,11 +1843,11 @@ export async function claudeCodeChat(
         return;
       }
 
-      if (ev.type === "stream_event" && ev.event?.type === "message_start") {
-        messageId = String(ev.event.message?.id ?? "");
-        if (retrying) onProgress?.("Thinking");
+      if (retrying && (ev.type === "assistant" || (ev.type === "stream_event" && ev.event?.type === "message_start"))) {
         retrying = false;
+        onProgress?.("Thinking");
       }
+      if (ev.type === "stream_event" && ev.event?.type === "message_start") messageId = String(ev.event.message?.id ?? "");
       if (ev.type === "stream_event" && ev.event?.type === "content_block_start") {
         thinking = "";
         const cb = ev.event.content_block;
