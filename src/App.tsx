@@ -36,7 +36,7 @@ import { checkPlace, placeLabel, placeOf, routineChat, scheduleReader, type Plac
 import { continuation } from "./lib/continuation";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, lazy, Suspense } from "react";
 import Sidebar from "./components/Sidebar";
-import { PutBack, UndoSwitch, useCheckpoints, type PutBackPlan } from "./components/Checkpoints";
+import { PutBack, UndoSwitch, useCheckpoints, useGit, type PutBackPlan } from "./components/Checkpoints";
 import AskCard, { askTitle } from "./components/AskCard";
 import { useApps } from "./lib/apps";
 import type { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
@@ -4855,7 +4855,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     : settings.model === "codex" ? "Codex"
     : codexCatalog.find((m) => m.id === settings.model)?.displayName || modelLabel(settings.model?.split("/").pop() || "Choose model");
   const attachStarter = "Summarize the folder I attach";
-  const suggestions = cwd ? [
+  const folderHasGit = useGit(active?.messages.length ? null : cwd);
+  const suggestions = cwd && !folderHasGit ? [
+    "Summarize this folder",
+    "Show the newest files",
+    "Find the largest files",
+  ] : cwd ? [
     "Explain this project",
     "Review my changes",
     "Find failing tests",
