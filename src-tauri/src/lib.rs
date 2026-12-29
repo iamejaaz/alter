@@ -4429,7 +4429,7 @@ async fn claude_turn<R: tauri::Runtime>(
             Ok(None) => {
                 close_claude(guard).await;
                 return Err(
-                    "Claude Code stopped unexpectedly. Try again. If it happens again, check its sign in and limits in Settings, Connections."
+                    "Claude Code stopped unexpectedly. Try again. If it keeps stopping, look at this connection in Settings, Connections."
                         .to_string(),
                 );
             }
