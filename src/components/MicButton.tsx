@@ -204,7 +204,7 @@ export default function MicButton({ onInterim, onText, stopRef, toggleRef, words
     }
   };
 
-  stopRef.current = state === "recording" ? stop : null;
+  stopRef.current = state === "idle" ? null : state === "recording" ? stop : () => {};
   useEffect(() => {
     if (state === "idle") return;
     const onKey = (e: KeyboardEvent) => {
