@@ -244,6 +244,32 @@ const scenarios = {
     assert.equal(await evaluate(() => calls.filter(c => c[0] === "panel_folder").length), 0);
     await end("p1", "Done.");
   },
+  async order({ request, view, evaluate, end, until }) {
+    const said = await evaluate(page => Promise.all([
+      request("send", { chat: "p1", text: "one", connection: "conn-cc" }), request("send", { chat: "p1", text: "two" }), request("send", { chat: "p1", text: "three", page }),
+      request("stop", { chat: "p1" }), request("send", { chat: "p1", text: "four" }),
+    ]), page);
+    assert.deepEqual([said[0].ok.how, said[3].ok.unsent], ["started", ["two", "three"]]);
+    await until(() => runs.p1.prompt.endsWith("four"));
+    await end("p1", "Four.");
+    assert.deepEqual((await view("p1", v => !v.running)).messages.map(m => m.text), ["one", "four", "Four."]);
+    await request("send", { chat: "p4", text: "one", connection: "conn-cc" });
+    await until(() => runs.p4);
+    const later = await evaluate(page => Promise.all([request("send", { chat: "p4", text: "two", page }), request("stop", { chat: "p4" })]), page);
+    assert.deepEqual(later.map(r => r.ok.how ?? r.ok.unsent), ["followed", ["two"]]);
+    await request("send", { chat: "p2", text: "/goal all green", page: { ...page, text: "PAGE TEXT ".repeat(4000) }, connection: "conn-cc" });
+    await until(() => runs.p2);
+    const v = await view("p2", v => v.running);
+    assert.deepEqual([v.error, v.queued, v.messages.map(m => m.text)], ["", [], ["/goal all green"]]);
+    await end("p2", "Done.");
+    await evaluate(() => { window.model = n => { if (!n) throw "Error 400 bad"; return { text: "Finished." }; }; });
+    await request("send", { chat: "p3", text: "one", connection: "conn-api" });
+    await request("send", { chat: "p3", text: "two", page });
+    assert.deepEqual((await view("p3", v => !v.running && v.error)).queued, ["two"]);
+    await request("send", { chat: "p3", text: "three" });
+    const all = await view("p3", v => !v.running && v.messages.length === 5);
+    assert.deepEqual([all.messages.map(m => m.text), all.queued], [["one", "two", "Finished.", "three", "Finished."], []]);
+  },
   async plugin({ request, view, evaluate, end, until, tab }) {
     const sent = { chat: "p1", connection: "conn-cc", page: { ...page, text: "" }, plugin: { key: "demo/page", action: "check" }, prompt: "Prompt of the plugin", shown: "Check", title: "Check example.com" };
     await request("send", sent);

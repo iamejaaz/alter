@@ -2044,7 +2044,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     const goalChat = opts?.forceNew ? undefined : convsRef.current.find(c => c.id === (opts?.targetConvId ?? activeId));
     const openGoal = goalOf(goalChat, isCodexUrl(settings.baseUrl));
-    let goalAsk = skill || opts?.reattach || opts?.onPeerReply || opts?.hidden || goalChat?.peer || !isLocalAgentUrl(settings.baseUrl) ? undefined : parseGoal(typed);
+    let goalAsk = skill || opts?.from === "panel" || opts?.reattach || opts?.onPeerReply || opts?.hidden || goalChat?.peer || !isLocalAgentUrl(settings.baseUrl) ? undefined : parseGoal(typed);
     if (goalAsk) {
       const say = (text: string) => goalChat ? setConvInfo(goalChat.id, text) : setInfo(text);
       const done = (text: string) => {
@@ -4327,6 +4327,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     },
     add: chat => flushSync(() => setConversations(prev => [chat, ...prev])),
     update: (id, change) => flushSync(() => updateConversation(id, change)),
+    updateLater: updateConversation,
     send: (id, item) => flushSync(() => void sendRef.current({ ...item, targetConvId: id })),
     followUp: (id, item) => {
       const run = liveRuns.current[id];
@@ -4343,16 +4344,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     },
   };
   const panelKnown = useRef<Promise<unknown>>(undefined);
-  const takePanel = useRef(async () => {
+  const askPanel = async () => {
     panelKnown.current ??= invoke("panel_known", { chats: convsRef.current.filter(c => c.panel).map(c => c.id) }).catch(() => { panelKnown.current = undefined; });
     await panelKnown.current;
     const inbox = await invoke<PanelInbox>("panel_take").catch(() => null);
     if (!inbox?.requests?.length && !inbox?.watched?.length && !panelRef.current) return;
     (await loadPanel()).take(inbox);
-  });
+  };
+  const panelTakes = useRef<Promise<unknown>>(Promise.resolve());
+  const takePanel = useRef(() => panelTakes.current = panelTakes.current.then(askPanel).catch(() => {}));
   useEffect(() => {
     void takePanel.current();
-    const stops: (() => void)[] = [onLiveText(() => panelRef.current?.changed())];
+    const stops: (() => void)[] = [onLiveText(() => panelRef.current?.typed())];
     let gone = false;
     void listen("alter://panel-chat", () => void takePanel.current()).then(stop => gone ? stop() : stops.push(stop)).catch(() => {});
     return () => { gone = true; stops.forEach(stop => stop()); };

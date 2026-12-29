@@ -31,6 +31,7 @@ export interface PanelApp {
   models: (c: Connection) => Promise<Choice[]>;
   add: (chat: Conversation) => void;
   update: (chat: string, change: (c: Conversation) => Conversation) => void;
+  updateLater: (chat: string, change: (c: Conversation) => Conversation) => void;
   send: (chat: string, item: Queued) => void;
   followUp: (chat: string, item: Queued) => Promise<boolean> | undefined;
   title: (chat: string, text: string, connection: string) => void;
@@ -71,6 +72,7 @@ export function createPanel(now: () => PanelApp) {
   const turns = new Map<string, Promise<unknown>>();
   let passing: Promise<void> | undefined;
   let next: Promise<void> | undefined;
+  let typing: number | undefined;
 
   const chatOf = (id = "") => now().chats.find(c => c.id === id);
   const panelChat = (id = "") => {
@@ -85,7 +87,7 @@ export function createPanel(now: () => PanelApp) {
   };
   const cardFor = (chat: string, ask: ToolAsk) => cardOf(ask, askId(ask), now().folder(chat));
   const connectionOf = (chat: Conversation) => now().connections.find(c => c.id === chat.connectionId);
-  const working = (chat: Conversation) => now().running(chat.id) || (!!chat.queue?.length && !chat.queueHeld);
+  const working = (chat: Conversation) => now().running(chat.id) || (!!chat.queue?.length && !chat.queueHeld && !!connectionOf(chat));
 
   const offReason = async (c: Connection) => {
     if (isCodexUrl(c.baseUrl)) {
@@ -184,7 +186,10 @@ export function createPanel(now: () => PanelApp) {
     if (old.model !== model) now().update(id, c => ({ ...c, model }));
     const chat = panelChat(id);
     let how = "started";
-    if (!working(chat)) now().send(id, item);
+    if (!working(chat) && chat.queueHeld === "stopped" && chat.queue?.length && chat.queue.every(q => q.from === "panel")) {
+      how = "queued";
+      now().update(id, c => ({ ...c, queue: [...(c.queue ?? []), item], queueHeld: undefined }));
+    } else if (!working(chat)) now().send(id, item);
     else {
       const early = isLocalAgentUrl(connection.baseUrl) ? now().followUp(id, item) : undefined;
       if (early) how = await early ? "followed" : "queued";
@@ -198,16 +203,15 @@ export function createPanel(now: () => PanelApp) {
     return { chat: id, how };
   }
 
-  function stop(r: PanelRequest) {
+  async function stop(r: PanelRequest) {
     const id = panelChat(r.chat).id;
     now().stop(id);
-    const chat = panelChat(id);
     const mine = (item: { from?: "panel" }) => item.from === "panel";
-    const unsent = [...(chat.followUps ?? []).filter(mine).map(f => f.text), ...(chat.queue ?? []).filter(mine).map(q => q.display ?? q.text)];
-    now().update(id, c => {
+    const unsent = await new Promise<string[]>(done => now().updateLater(id, c => {
+      done([...(c.followUps ?? []).filter(mine).map(f => f.text), ...(c.queue ?? []).filter(mine).map(q => q.display ?? q.text)]);
       const queue = c.queue?.filter(q => !mine(q));
       return { ...c, followUps: c.followUps?.filter(f => !mine(f)), queue: queue?.length ? queue : undefined, queueHeld: queue?.length ? c.queueHeld : undefined };
-    });
+    }));
     return { ok: true, unsent };
   }
 
@@ -264,6 +268,12 @@ export function createPanel(now: () => PanelApp) {
     },
     changed() {
       if (watched.size) void publish();
+    },
+    typed() {
+      if (watched.size) typing ??= window.setTimeout(() => {
+        typing = undefined;
+        void publish();
+      }, 100);
     },
     watches: (chat: string) => watched.has(chat),
     fits: (chat: string, ask: ToolAsk) => cardFor(chat, ask).here,

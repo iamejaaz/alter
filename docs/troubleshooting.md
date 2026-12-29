@@ -131,6 +131,7 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | `This chat now works in a folder. Go on in Alter.` | You gave the chat a folder | Go on in Alter |
 | `This chat is not in Alter any more.` or `This chat was deleted in Alter.` | The chat was deleted, or it did not start in the panel | Start a new chat |
 | `Three panel chats are already working. Wait for one to finish.` | Three is the most at the same time | Wait, or stop one |
+| `This may not have been read:` and your message | The answer ended before Alter could tell that this message was read | Look at the answer, then send the message again if it is missing |
 | `This question was already answered.` | The card was answered in Alter or in another window | Nothing to do |
 | `This is too long to show here. Open it in Alter.` | The card has more than 12,000 characters, or a part that the panel cannot show | Click **Open in Alter** and answer there |
 | `This can only be allowed once.` | **Allow in this chat** works only for single steps on a known site | Click **Allow once** |

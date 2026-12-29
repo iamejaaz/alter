@@ -213,9 +213,10 @@ export function viewOf({ chat, cards, running, step = "", error = "", notice = "
   const failed = asked >= 0 && !running ? all[asked].failed ?? "" : "";
   const final = said[said.length - 1];
   const stopped = !running && !error && !failed && (final?.stopped || final?.role === "user" || steps[steps.length - 1] === "Interrupted");
+  const unread = running ? [] : (chat.followUps ?? []).filter(f => f.from === "panel" && f.createdAt > (final?.createdAt ?? 0)).map(f => f.text.slice(0, 80));
   return {
     chat: chat.id, title: chat.title, running, step: running ? step.slice(0, 200) : "", steps,
-    notice: notice || (stopped ? "Stopped." : ""), error: error || failed,
+    notice: notice || (unread.length ? `This may not have been read: ${unread.join(", ")}` : "") || (stopped ? "Stopped." : ""), error: error || failed,
     blocked: chat.folder ? "has_folder" : connected ? "" : "no_connection",
     connection: chat.connectionId ?? "", model,
     queued: [

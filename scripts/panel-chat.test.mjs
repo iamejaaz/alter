@@ -189,6 +189,14 @@ test("a long chat keeps its newest messages and their numbers", () => {
   assert.deepEqual([small.count, small.earlier], [2, false]);
 });
 
+test("a follow up that nobody read is not dropped in silence", () => {
+  const chat = { id: "c", title: "", messages: [{ role: "user", content: "one", createdAt: 5 }], followUps: [{ id: "f", runId: "r", text: "two", from: "panel", createdAt: 7 }] };
+  const view = (more, running = false) => viewOf({ chat: { ...chat, ...more }, cards: [], running, connected: true, model: "" });
+  assert.deepEqual([view({}, true).queued, view({}, true).notice], [["two"], ""]);
+  assert.deepEqual([view({}).queued, view({}).notice], [[], "This may not have been read: two"]);
+  assert.equal(view({ messages: [...chat.messages, { role: "assistant", content: "three", createdAt: 9 }] }).notice, "");
+});
+
 test("one last JSON block of a plugin chat is hidden, others stay", () => {
   const show = (content, plugin = true) => viewOf({ chat: { id: "c", title: "", plugin, messages: [{ role: "assistant", content }] }, cards: [], running: false, connected: true, model: "" }).messages[0].text;
   assert.equal(show("Text\n\n```json\n{\"a\":1}\n```\n"), "Text");
