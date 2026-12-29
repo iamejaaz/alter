@@ -179,12 +179,6 @@ fn check(app: &AppHandle) {
     }
 }
 
-fn window_shown(app: &AppHandle) -> bool {
-    app.get_webview_window("main")
-        .map(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
-        .unwrap_or(false)
-}
-
 pub fn install_on_exit() {
     let ready = READY.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some((head, path)) = ready {
@@ -193,7 +187,7 @@ pub fn install_on_exit() {
 }
 
 fn swap(app: &AppHandle, new_app: &std::path::Path, head: &str) {
-    let mode = if window_shown(app) { "window" } else { "background" };
+    let mode = if crate::window::closed() { "background" } else { "window" };
     if write_swap(new_app, head, mode) {
         app.exit(0);
     } else if !SWAPPING.load(Ordering::SeqCst) {
@@ -245,7 +239,7 @@ pub fn start(app: AppHandle) {
         std::thread::sleep(Duration::from_secs(20));
         let ready = READY.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some((head, path)) = ready {
-            if !busy(&app) && (!window_shown(&app) || WANTED.load(Ordering::SeqCst)) {
+            if !busy(&app) && (crate::window::closed() || WANTED.load(Ordering::SeqCst)) {
                 swap(&app, &path, &head);
             }
         }

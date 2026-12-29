@@ -50,7 +50,7 @@ Only one copy of Alter can use your data folder at a time. A replacement waits b
 
 When a newer version exists, an **Update** button appears on the left rail, above **Usage**. Click it to download and install the update once work finishes. Where Alter can't install it for you, the button opens **Settings → General** with the download. If a check or download fails, the button says **Retry update** and a click tries again. If the installation fails, it says **Update failed** and opens **Settings → General**, which shows the reason.
 
-In **Settings → General**, supported macOS, Windows and Linux AppImage builds show the installed version and an **Update automatically** switch. It starts on. Alter verifies the signature of each update before installation. Automatic installation waits until work has finished and you close the window or quit. Turn the switch off to choose when to install. You can always click **Update** to install the latest release and restart Alter once work finishes.
+In **Settings → General**, supported macOS, Windows and Linux AppImage builds show the installed version and an **Update automatically** switch. It starts on. Alter verifies the signature of each update before installation. Automatic installation waits until work has finished and you close the window or quit. A minimized window, or one hidden with Cmd H, still counts as open. Turn the switch off to choose when to install. You can always click **Update** to install the latest release and restart Alter once work finishes.
 
 For **Debian and Ubuntu (.deb, amd64)**, choose **Settings → General → Check for updates** and select **Download .deb**. Copy the APT command shown in Settings. Wait for work to finish, quit Alter and run the command in the folder containing the download. Check that the filename matches the package you downloaded from the official release. Review APT’s proposed upgrade before confirming. Reopen Alter with the same Linux account and check the version in Settings. You can also open the downloaded package with your system’s software installer. There is no need to uninstall Alter or remove your chats and preferences.
 
@@ -145,6 +145,6 @@ cd ~/projects/frappe/alter && npm run tauri build -- --bundles app && ditto src-
 The installed app keeps itself current:
 
 - Every 10 minutes (first check a minute after start) it fetches `master` from iamejaaz/alter. When there is a new commit, it fast forwards this checkout and rebuilds the app in the background. The build log is `update.log` in the app data folder.
-- When the build is ready, it installs when you quit Alter, or while the window is closed and no chat is working. Then it comes back hidden in the menu bar. Automatic updates wait while the window is open.
+- When the build is ready, it installs when you quit Alter, or while the window is closed and no chat is working. Then it comes back hidden in the menu bar. Automatic updates wait while the window is open, also when it is minimized or hidden with Cmd H.
 - **Update** in Settings checks right away and restarts into the new build when there are no active chats.
 - Run only one Alter at a time: the installed app and `npm run dev` share the bridge port, the peer socket and the data folder.

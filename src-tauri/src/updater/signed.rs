@@ -1,4 +1,4 @@
-use super::{busy, status, AppHandle, AtomicBool, Duration, Manager, Mutex, Ordering};
+use super::{busy, status, AppHandle, AtomicBool, Duration, Mutex, Ordering};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Notify;
 
@@ -137,10 +137,7 @@ pub fn force_update(app: AppHandle) -> Result<(), String> {
 }
 
 fn install(app: &AppHandle, quitting: bool, force: bool) -> bool {
-    let visible = !quitting
-        && app
-            .get_webview_window("main")
-            .is_none_or(|window| window.is_visible().unwrap_or(true));
+    let visible = !quitting && !crate::window::closed();
     let mut staged = STAGED.lock().unwrap_or_else(|e| e.into_inner());
     let Some((update, _)) = staged.as_ref() else {
         return INSTALLING.load(Ordering::SeqCst);
