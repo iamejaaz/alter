@@ -2,7 +2,9 @@ package com.ejaaz.alter.phone
 
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.FrameLayout
@@ -83,6 +85,27 @@ class Strip(private val app: Main, private val more: Boolean) : LinearLayout(app
     }
 }
 
+private class Rows(app: Main) : ListView(app) {
+    private val slop = ViewConfiguration.get(app).scaledTouchSlop * 2
+    private var x = 0f
+    private var y = 0f
+    private var sideways = false
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            x = e.x
+            y = e.y
+            sideways = false
+        } else if (!sideways && Math.abs(e.x - x) > slop && Math.abs(e.x - x) > Math.abs(e.y - y)) {
+            sideways = true
+            val stop = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
+            super.dispatchTouchEvent(stop)
+            stop.recycle()
+        }
+        return sideways || super.dispatchTouchEvent(e)
+    }
+}
+
 class ChatsScreen(app: Main) : Screen(app) {
     private sealed class Entry {
         data class Section(val name: String) : Entry()
@@ -152,7 +175,7 @@ class ChatsScreen(app: Main) : Screen(app) {
 
     override fun build(): View {
         strip = Strip(app, true)
-        list = ListView(app).apply {
+        list = Rows(app).apply {
             divider = null
             clipToPadding = false
             isVerticalScrollBarEnabled = false
