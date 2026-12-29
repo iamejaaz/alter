@@ -16,6 +16,7 @@ interface Props {
   onInterim: (text: string) => void;
   onText: (text: string) => void;
   onLeave: (text: string) => void;
+  onLate: (text: string) => void;
   away: boolean;
   stopRef: MutableRefObject<(() => void) | null>;
   toggleRef: MutableRefObject<(() => void) | null>;
@@ -24,7 +25,7 @@ interface Props {
   focusMessage: () => void;
 }
 
-export default function MicButton({ onInterim, onText, onLeave, away, stopRef, toggleRef, words, language, focusMessage }: Props) {
+export default function MicButton({ onInterim, onText, onLeave, onLate, away, stopRef, toggleRef, words, language, focusMessage }: Props) {
   const [state, setState] = useState<State>("idle");
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [deviceId, setDeviceId] = useState<string>(() => {
@@ -37,6 +38,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
   const [menu, setMenu] = useState(false);
   const [problem, setProblem] = useState<{ text: string; pane?: "microphone" | "speech" } | null>(null);
   const session = useRef(0);
+  const left = useRef(0);
   const audio = useRef<{ stream: MediaStream; ctx?: AudioContext; recording?: DictationAudio; request?: { words: string[]; language?: string } } | null>(null);
   const latest = useRef("");
   const before = useRef("");
@@ -151,7 +153,8 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
       const finish = async () => {
         try {
           const text = await invoke<string>("transcribe_dictation", recording.wav());
-          if (session.current === id && text) onText(text);
+          if (text && left.current === id) onLate(text);
+          else if (text && session.current === id) onText(text);
         } catch (e) {
           if (session.current === id) setProblem({ text: e instanceof Error ? e.message : String(e) });
         } finally {
@@ -268,6 +271,7 @@ export default function MicButton({ onInterim, onText, onLeave, away, stopRef, t
         onInterim("");
         if (session.current) void invoke("dictation_stop", { session: session.current, cancel: true });
       }
+      left.current = session.current;
       session.current = 0;
     },
     []

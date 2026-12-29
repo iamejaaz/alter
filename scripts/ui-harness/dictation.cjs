@@ -96,6 +96,7 @@ const assert = require("node:assert/strict");
       await box.fill("other chat");
       await page.evaluate(() => window.finish("late text"));
       assert.equal(await box.inputValue(), "other chat");
+      await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem("alter.drafts") ?? "{}")).includes("my edited draft\nspoken words late text"));
       await page.evaluate(() => window.mode = "ok");
       await button("Settings").click();
       await page.getByLabel("Words for dictation").fill("frappe bench, Zoë,, frappe bench");

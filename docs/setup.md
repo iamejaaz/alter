@@ -16,7 +16,7 @@ On Windows and Linux, set up offline transcription once.
 
 1. Install [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and put the folder containing `whisper-cli.exe` or `whisper-cli` on your PATH.
 2. Put the multilingual [ggml-base.bin model](https://huggingface.co/ggerganov/whisper.cpp/tree/main) in `%APPDATA%\com.ejaaz.alter` on Windows or `~/.local/share/com.ejaaz.alter` on Linux (under `$XDG_DATA_HOME` if set). Alternatively, set `ALTER_WHISPER_MODEL` to the model’s absolute file path.
-3. Restart Alter so it sees the new environment. Try a short sentence. Text appears after you stop. Recording stops automatically at two minutes. Stop before you switch chats, or the recording is discarded.
+3. Restart Alter so it sees the new environment. Try a short sentence. Text appears after you stop. Recording stops automatically at two minutes. Stop before you switch chats, or the recording is discarded. If you switch while it says **Finishing**, the words go to the draft of the chat you left.
 
 Alter holds the recording in memory and pipes it to whisper-cli on this computer.
 

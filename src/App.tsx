@@ -6450,6 +6450,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     const draft = liveDraftRef.current;
                     liveDraftRef.current = { ...draft, input: addSpoken(draft.input, t) };
                   }}
+                  onLate={(t) => {
+                    if (draftKeyRef.current === draftKey) return insertSpoken(t);
+                    const draft = draftsRef.current[draftKey] ?? { input: "", attachments: [], quote: null };
+                    draftsRef.current[draftKey] = { ...draft, input: addSpoken(draft.input, t) };
+                    queueDraftSave();
+                  }}
                 />
                 {!compactSplit && queueButton}
                 {activeStreaming ? (
