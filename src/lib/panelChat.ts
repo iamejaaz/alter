@@ -117,8 +117,11 @@ function changeText(ask: ToolAsk): string {
   return rest && `${path}\n\n${rest}`;
 }
 
+const withNames = (input: Record<string, unknown>, names: ToolAsk["names"]) => Object.fromEntries(Object.entries(input)
+  .map(([key, value]) => [key, /^(?:from_|to_)?ref$/.test(key) && names?.[String(value)] ? `${value} (${names[String(value)]})` : value]));
+
 function detailOf(ask: ToolAsk, kind: CardKind, folder?: string | null): string {
-  const { input } = ask;
+  const input = withNames(ask.input, ask.names);
   const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join("\n\n");
   const main = (key: string) => str(input[key]) && join(str(input[key]), fields(input, [key]));
   const caption = kind === "step" || kind === "script" || kind === "upload" ? describe(ask).caption : undefined;
@@ -138,7 +141,7 @@ function detailOf(ask: ToolAsk, kind: CardKind, folder?: string | null): string 
     if (!actions.length || !actions.every(a => a && typeof a.tool === "string")) return "";
     return join(actions.map(({ tool, ...rest }, i) => {
       const { args, ...more } = rest;
-      const text = fields({ ...(args && typeof args === "object" ? args : args === undefined ? {} : { args }), ...more });
+      const text = fields({ ...(args && typeof args === "object" ? withNames(args as Record<string, unknown>, ask.names) : args === undefined ? {} : { args }), ...more });
       return `${i + 1}. ${tool}${text ? `\n${text.replace(/^/gm, "   ")}` : ""}`;
     }).join("\n"), fields(input, ["actions"]), caption);
   }

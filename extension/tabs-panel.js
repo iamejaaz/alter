@@ -104,7 +104,9 @@ async function listPanelTabs(ctx) {
 async function siteForPanel(ctx) {
   const want = ctx.args.tab != null ? Number(ctx.args.tab) : chatOf(ctx).last;
   const tab = want != null && (await chrome.tabs.get(want).catch(() => null));
-  return tab && (await allowedFor(ctx, tab.id, tab.url)) ? siteOf(tab.url) : "";
+  if (!tab || !(await allowedFor(ctx, tab.id, tab.url))) return { text: "" };
+  const { nodes } = refs.get(`${tab.id}:${ctx.chat}`) || {};
+  return { text: siteOf(tab.url), names: Object.fromEntries((ctx.args.refs || []).map((ref) => [ref, nodes?.get(Number(ref))?.shown]).filter(([, name]) => name)) };
 }
 
 async function keepArrival(ctx) {
@@ -149,13 +151,13 @@ function readShownPage(origin, path, most, selected) {
   };
   const whole = only("main, [role=main]") || clean(document.body?.innerText);
   const article = only("article");
-  const text = article.length * 2 > whole.length ? article : whole;
-  const field = document.activeElement;
   const typed = [...document.querySelectorAll("textarea, input:is([type=text], [type=search], [type=email], [type=tel], [type=url], [type=number], [type=date], :not([type]))")]
     .filter((el) => el.checkVisibility() && el.value.trim() && !/\b(cc-|one-time-code|(current|new)-password)/.test(el.autocomplete))
     .map((el) => `${clean(el.labels?.[0]?.innerText || el.getAttribute("aria-label") || el.placeholder || el.name).split("\n")[0].slice(0, 100) || "Field"}: ${clean(el.value)}`);
-  const selection = field?.type === "password" ? "" : clean(getSelection());
+  const text = article.length * 2 > whole.length ? article : whole;
   const fields = typed.length ? `\n\nTyped in the fields of the page:\n${typed.join("\n")}` : "";
+  const field = document.activeElement;
+  const selection = field?.type === "password" ? "" : clean(getSelection());
   return { origin: location.origin, path: location.pathname, title: clean(document.title), selection: selection.slice(0, selected), text: (text.slice(0, Math.max(0, most - fields.length)) + fields).trim().slice(0, most), cut: text.length + fields.length > most };
 }
 

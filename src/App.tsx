@@ -3129,7 +3129,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             const ask = await withSite(convId!, { id: "", tool, input, suggestions: [] }, true);
             const auto = await panelAnswer(convId!, ask, limited, folder);
             if (auto) return auto.behavior === "allow" && passStep(convId!, ask);
-            site = { site: ask.site, target: ask.target };
+            site = { site: ask.site, target: ask.target, names: ask.names };
           }
           if (readsInside(tool, input, folder) && await invoke<boolean>("reads_inside", { path: input.path, folder }).catch(() => false)) return true;
           if (liveMode() === "edits" && await editsInside({ tool, input }, folder) && liveMode() === "edits") return true;

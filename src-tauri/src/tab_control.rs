@@ -384,6 +384,12 @@ fn web_origin(url: &Value) -> Option<String> {
 pub struct SiteAnswer {
     site: Option<String>,
     target: Option<String>,
+    names: serde_json::Value,
+}
+
+fn refs_of(input: &serde_json::Value) -> Vec<serde_json::Value> {
+    let steps = input["actions"].as_array().into_iter().flatten().map(|step| &step["args"]);
+    std::iter::once(input).chain(steps).flat_map(|args| ["ref", "from_ref", "to_ref"].map(|key| args[key].clone())).filter(|found| found.is_number()).collect()
 }
 
 #[tauri::command(async)]
@@ -392,7 +398,8 @@ pub fn tab_site(chat: String, tool: String, input: serde_json::Value) -> SiteAns
     let panel = panel_chat::is_panel(&chat);
     let key = site_key(&chat, tool, &input, panel);
     state().sites.remove(&key);
-    let found = if tool == "tab_open" { None } else { call(&chat, "tab_site", serde_json::json!({ "tab": input["tab"] }), None, SHORT).ok() };
+    let found = if tool == "tab_open" { None } else { call(&chat, "tab_site", serde_json::json!({ "tab": input["tab"], "refs": refs_of(&input) }), None, SHORT).ok() };
+    let names = found.as_ref().map(|found| found["names"].clone()).unwrap_or_default();
     let site = found.and_then(|found| found["text"].as_str().filter(|site| !site.is_empty()).map(str::to_string));
     let target = if matches!(tool, "navigate" | "tab_open") { web_origin(&input["url"]) } else { None };
     if site.is_some() || panel {
@@ -402,7 +409,7 @@ pub fn tab_site(chat: String, tool: String, input: serde_json::Value) -> SiteAns
         }
         s.sites.insert(key, Site { site: site.clone(), target: target.clone(), yes: false });
     }
-    SiteAnswer { site, target }
+    SiteAnswer { site, target, names }
 }
 
 #[tauri::command]
@@ -871,7 +878,7 @@ mod tests {
         assert_eq!((cmd["tool"].as_str(), cmd["args"]["tab"].as_u64()), (Some("tab_site"), Some(7)));
         started(&cmd, "brave");
         answer(&cmd, "https://mail.example.com");
-        assert_eq!(looked.join().unwrap(), SiteAnswer { site: Some("https://mail.example.com".into()), target: None });
+        assert_eq!(looked.join().unwrap(), SiteAnswer { site: Some("https://mail.example.com".into()), target: None, names: Value::Null });
         for (full, site) in [(false, serde_json::json!("https://mail.example.com")), (true, serde_json::Value::Null)] {
             note_turn("a", "turn-2", "/work", full);
             let input = input.clone();
@@ -924,7 +931,7 @@ mod tests {
         refused("click", click.clone());
         assert!(tab_yes("panel-1".into(), "mcp__tabs__click".into(), click.clone()).is_err());
         let found = look("panel-1", "mcp__tabs__click", click.clone(), "https://example.com");
-        assert_eq!(found, SiteAnswer { site: Some("https://example.com".into()), target: None });
+        assert_eq!(found, SiteAnswer { site: Some("https://example.com".into()), target: None, names: Value::Null });
         refused("click", click.clone());
         tab_yes("panel-1".into(), "mcp__tabs__click".into(), same.clone()).unwrap();
         refused("click", serde_json::json!({ "tab": 7, "ref": 4 }));
@@ -989,7 +996,7 @@ mod tests {
         let _one = alone();
         panel("panel-2");
         let open = serde_json::json!({ "url": "example.org/a?b", "tab": null });
-        assert_eq!(look("panel-2", "mcp__tabs__tab_open", open.clone(), ""), SiteAnswer { site: None, target: Some("https://example.org".into()) });
+        assert_eq!(look("panel-2", "mcp__tabs__tab_open", open.clone(), ""), SiteAnswer { site: None, target: Some("https://example.org".into()), names: Value::Null });
         tab_yes("panel-2".into(), "tab_open".into(), open.clone()).unwrap();
         assert_eq!(step("panel-2", "tab_open", open).unwrap()["target"], "https://example.org");
         let go = serde_json::json!({ "url": "http://example.org:8000/x", "tab": 2 });

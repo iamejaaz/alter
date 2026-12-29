@@ -27,7 +27,7 @@ function loadRefs(kept) {
 
 const nodeKey = (e) => `${e.frame}:${e.loader}:${e.node}`;
 
-function refFor(ctx, frame, node, label) {
+function refFor(ctx, frame, node, label, shown) {
   const key = refKey(ctx);
   if (!refs.has(key)) refs.set(key, { next: 1, nodes: new Map(), known: new Map() });
   const book = refs.get(key);
@@ -35,10 +35,11 @@ function refFor(ctx, frame, node, label) {
   const known = book.known.get(nodeKey(entry));
   if (known) {
     if (label !== undefined) book.nodes.get(known).label = label;
+    book.nodes.get(known).shown = shown;
     return known;
   }
   const ref = book.next++;
-  book.nodes.set(ref, { ...entry, label });
+  book.nodes.set(ref, { ...entry, label, shown });
   book.known.set(nodeKey(entry), ref);
   return ref;
 }
@@ -305,12 +306,14 @@ async function collect(ctx, { under } = {}) {
   return out;
 }
 
+const wordFor = (role) => (role === "StaticText" ? "text" : role);
+
 function labelOf(item) {
   const states = item.states.length ? ` (${item.states.join(", ")})` : "";
-  return `${item.role === "StaticText" ? "text" : item.role}${item.name ? ` ${quoted(item.name)}` : ""}${item.value ? ` value=${quoted(item.value)}` : ""}${item.url ? ` to ${item.url}` : ""}${states}`;
+  return `${wordFor(item.role)}${item.name ? ` ${quoted(item.name)}` : ""}${item.value ? ` value=${quoted(item.value)}` : ""}${item.url ? ` to ${item.url}` : ""}${states}`;
 }
 
-const refOfItem = (ctx, item) => refFor(ctx, item.frame, item.node, item.same);
+const refOfItem = (ctx, item) => refFor(ctx, item.frame, item.node, item.same, `${wordFor(item.role)}${item.name ? ` ${quoted(item.name.slice(0, 80))}` : ""}`);
 
 function lineOf(ctx, item) {
   return item.kind === "text" && item.role !== "iframe" ? labelOf(item) : `[${refOfItem(ctx, item)}] ${labelOf(item)}`;

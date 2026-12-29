@@ -72,6 +72,7 @@ test("each kind of card has its title, detail and buttons", () => {
   const rows = [
     [["AskUserQuestion", {}, { questions: [{ question: "Which?", options: [{ label: "A" }] }] }], "question", "Which?", ""],
     [["mcp__tabs__click", { ref: 5 }], "step", "Let Alter click on example.com?", "ref: 5", true],
+    [["mcp__tabs__click", { ref: 5, tab: 3 }, { names: { 5: 'button "Save"' } }], "step", "Let Alter click on example.com?", 'ref: 5 (button "Save")\ntab: 3', true],
     [["mcp__tabs__type", { text: "one\nref: 9" }], "step", "Let Alter type on example.com?", "text:\n  one\n  ref: 9", true],
     [["mcp__tabs__press_key", { key: "Enter" }], "step", "Let Alter press keys on example.com?", "key: Enter", true],
     [["mcp__tabs__click", { ref: 5 }, { site: null }], "step", "Let Alter click in your browser?", "ref: 5\n\nAlter could not check which site this is for."],

@@ -1442,12 +1442,13 @@ export interface ToolAsk {
   folder?: string;
   site?: string | null;
   target?: string | null;
+  names?: Record<string, string> | null;
 }
 
 export async function withSite(convId: string, ask: ToolAsk, everyStep = false): Promise<ToolAsk> {
   if (ask.site !== undefined || !(everyStep ? ask.tool.startsWith("mcp__tabs__") : BROWSER_ASKS.includes(ask.tool))) return ask;
-  const found = await invoke<{ site: string | null; target: string | null } | null>("tab_site", { chat: convId, tool: ask.tool.replace("mcp__tabs__", ""), input: ask.input }).catch(() => null);
-  if (everyStep) return { ...ask, site: found?.site ?? null, target: found?.target ?? null };
+  const found = await invoke<Pick<ToolAsk, "site" | "target" | "names"> | null>("tab_site", { chat: convId, tool: ask.tool.replace("mcp__tabs__", ""), input: ask.input }).catch(() => null);
+  if (everyStep) return { ...ask, site: found?.site ?? null, target: found?.target ?? null, names: found?.names };
   return found?.site ? { ...ask, site: found.site } : ask;
 }
 

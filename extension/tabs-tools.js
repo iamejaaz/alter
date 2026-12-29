@@ -112,7 +112,7 @@ const TOOLS = {
     return { text: `These tabs are in ${browserName() || "the user's browser"}.\n${tabs.map(line).join("\n")}` };
   },
   async tab_site(ctx) {
-    if (ctx.panel) return { text: await siteForPanel(ctx) };
+    if (ctx.panel) return siteForPanel(ctx);
     const want = ctx.args.tab != null ? Number(ctx.args.tab) : chatOf(ctx).last;
     const tab = (await alterTabs()).find((t) => t.id === want && !othersTab(ctx, t.id));
     return { text: siteOf(tab?.url) || "" };
