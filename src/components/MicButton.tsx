@@ -208,10 +208,12 @@ export default function MicButton({ onInterim, onText, stopRef, toggleRef, words
   useEffect(() => {
     if (state === "idle") return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Enter" || e.shiftKey || e.isComposing || !(e.target instanceof HTMLTextAreaElement)) return;
+      const escape = e.key === "Escape";
+      if ((!escape && e.key !== "Enter") || e.shiftKey || e.isComposing || !(e.target instanceof HTMLTextAreaElement) || !e.target.closest(".chat-composer")) return;
       e.preventDefault();
       e.stopPropagation();
-      stopRef.current?.();
+      if (escape) toggleRef.current?.();
+      else stopRef.current?.();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
