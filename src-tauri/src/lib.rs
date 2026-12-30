@@ -1338,8 +1338,10 @@ fn chat_event(line: &str) -> ChatEvent {
     ChatEvent::Idle
 }
 
-fn error_body(text: &str, most: usize) -> String {
-    error_text(text, most, 3)
+fn error_body(text: &str, key: &str, most: usize) -> String {
+    let key = key.trim();
+    if key.len() < 16 { return error_text(text, most, 3); }
+    error_text(&text.replace(key, "[API key]"), most, 3)
 }
 
 fn error_text(text: &str, most: usize, deep: u8) -> String {
@@ -1374,7 +1376,7 @@ fn error_text(text: &str, most: usize, deep: u8) -> String {
 #[test]
 fn a_long_provider_error_keeps_its_sentence_only() {
     let long = "payment context window 404 ".repeat(60);
-    let read = |body: serde_json::Value| error_body(&body.to_string(), 400);
+    let read = |body: serde_json::Value| error_body(&body.to_string(), "", 400);
     let echoed = read(serde_json::json!({"error": {"details": long, "message": "Your balance is too low.", "code": 402}}));
     assert_eq!(serde_json::from_str::<serde_json::Value>(&echoed).unwrap(), serde_json::json!({"error": {"message": "Your balance is too low.", "code": 402}}));
     assert!(read(serde_json::json!({"error": {"message": "Not supported.", "param": "reasoning_effort", "input": long}})).contains("reasoning_effort"));
@@ -1382,10 +1384,11 @@ fn a_long_provider_error_keeps_its_sentence_only() {
     let nested = read(serde_json::json!([{"error": {"message": "Provider returned error", "metadata": {"raw": raw}}}]));
     assert!(nested.contains("Bad model") && !nested.contains("payment"));
     assert_eq!(read(serde_json::json!({"detail": [{"input": long}]})).chars().count(), 400);
-    assert_eq!(error_body(&long, 400).chars().count(), 400);
-    assert_eq!(error_body("short", 400), "short");
+    assert_eq!(error_body(&long, "", 400).chars().count(), 400);
+    assert_eq!(error_body("short", "", 400), "short");
     let deep = (0..12).fold(long, |text, _| serde_json::json!({"message": text}).to_string().replace("\\\"", "\\u0022").replace("\\\\", "\\u005c"));
-    assert!(error_body(&deep, 400).len() < 2000);
+    assert!(error_body(&deep, "", 400).len() < 2000);
+    assert_eq!(error_body("Bad key example-key-000000", "example-key-000000", 400), "Bad key [API key]");
 }
 
 #[tauri::command]
@@ -1413,7 +1416,7 @@ async fn stream_chat(
             let wait = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()?.parse::<u32>().ok())
                 .map(|s| format!(" Retry after {s}s.")).unwrap_or_default();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("HTTP {} — {}{wait}", status.as_u16(), error_body(&text, if status.as_u16() == 429 { 2000 } else { 400 })));
+            return Err(format!("HTTP {} — {}{wait}", status.as_u16(), error_body(&text, &api_key, if status.as_u16() == 429 { 2000 } else { 400 })));
         }
         Ok(resp)
     };
@@ -4916,7 +4919,7 @@ async fn test_connection(url: String, api_key: String, model: String) -> Result<
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         if !status.is_success() {
-            return Err(format!("HTTP {} — {}", status.as_u16(), error_body(&text, 400)));
+            return Err(format!("HTTP {} — {}", status.as_u16(), error_body(&text, &api_key, 400)));
         }
         validate_chat_test(&text)?;
         return Ok(format!("Connected — \"{}\" responded.", model).into());
@@ -4937,7 +4940,7 @@ async fn test_connection(url: String, api_key: String, model: String) -> Result<
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        return Err(format!("HTTP {} — {}", status.as_u16(), error_body(&text, 300)));
+        return Err(format!("HTTP {} — {}", status.as_u16(), error_body(&text, &api_key, 300)));
     }
     let json: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::json!({}));
     let models: Vec<String> = json["data"]
