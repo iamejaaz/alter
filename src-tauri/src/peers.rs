@@ -9,7 +9,7 @@ use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 const SOCK_DIR: &str = "/tmp/cc-socks";
 
@@ -458,7 +458,7 @@ pub fn start(app: AppHandle) {
             let token = token.clone();
             let dir = sessions.clone();
             let own_addr = format!("uds:{}", encode_addr(&sock_str));
-            std::thread::spawn(move || handle_conn(conn, &token, &dir, &own_addr, |event, payload| app.emit(event, payload).is_ok()));
+            std::thread::spawn(move || handle_conn(conn, &token, &dir, &own_addr, |event, payload| crate::peer_inbox::arrived(&app, event, payload)));
         }
     });
 }

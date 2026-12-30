@@ -1655,25 +1655,35 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const sendRef = useRef<(opts: { text: string; autoFixPr?: string; goal?: boolean; display?: string; retry?: boolean; quote?: string; historyOverride?: Message[]; targetConvId?: string; title?: string; hidden?: boolean; woken?: WokenClaude; attachments?: Attachment[]; mode?: "ask"; from?: "panel" | "phone"; req?: string; page?: SentPage; forceNew?: boolean; chatId?: string; place?: Place; routineId?: string; background?: boolean }) => unknown>(() => {});
   // Inbound text from a paired session lands in the chat paired with it, or in
   // a new chat titled after it. Delivery receipts update the sent message's tick.
+  const receive = useRef((payload: PeerEvent) => {
+    const focused = activeIdRef.current && inView(activeIdRef.current) ? activeIdRef.current : null;
+    const streaming = new Set(Object.keys(abortsRef.current));
+    const id = newId();
+    setConversations((prev) => receivePeer(prev, payload, id, focused, streaming));
+    setInfo(`Message from ${payload.fromName}`);
+    for (const { id: file, kind, dataUrl } of payload.attachments ?? []) {
+      if (kind !== "image" || !dataUrl) continue;
+      void invoke("save_attachment", { id: file, dataUrl }).then(() => setConversations(prev => {
+        if (prev.some(c => chatFiles(c).some(a => a.id === file))) return storePicture(prev, file);
+        void invoke("delete_attachments", { ids: [file] }).catch(() => {});
+        return prev;
+      }), () => {});
+    }
+  });
+  const takePeers = useRef(() => {});
+  takePeers.current = () => {
+    if (recovering.length) return;
+    void invoke<PeerEvent[] | null>("take_peer_messages").then((all) => all?.forEach((message) => receive.current(message))).catch(() => {});
+  };
+  useEffect(() => takePeers.current(), [recovering]);
   useEffect(() => {
     const uns: (() => void)[] = [];
     let gone = false;
-    void listen<PeerEvent>("alter://peer-message", ({ payload }) => {
-      if (gone) return;
-      const focused = activeIdRef.current && inView(activeIdRef.current) ? activeIdRef.current : null;
-      const streaming = new Set(Object.keys(abortsRef.current));
-      const id = newId();
-      setConversations((prev) => receivePeer(prev, payload, id, focused, streaming));
-      setInfo(`Message from ${payload.fromName}`);
-      for (const { id: file, kind, dataUrl } of payload.attachments ?? []) {
-        if (kind !== "image" || !dataUrl) continue;
-        void invoke("save_attachment", { id: file, dataUrl }).then(() => setConversations(prev => {
-          if (prev.some(c => chatFiles(c).some(a => a.id === file))) return storePicture(prev, file);
-          void invoke("delete_attachments", { ids: [file] }).catch(() => {});
-          return prev;
-        }), () => {});
-      }
-    }).then((u) => (gone ? u() : uns.push(u)));
+    void listen("alter://peer-message", () => { if (!gone) takePeers.current(); }).then((u) => {
+      if (gone) return u();
+      uns.push(u);
+      takePeers.current();
+    });
     void listen<{ origMsgId: string; status: string; fromPid: number | null; routeId?: string }>("alter://peer-status", ({ payload }) => {
       if (gone || !payload.fromPid) return;
       setConversations((prev) => prev.map((c) => peerStatus(c, payload.origMsgId, payload.status, false, payload.fromPid, payload.routeId)));

@@ -4,7 +4,7 @@ use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::{
     ClientOptions, NamedPipeClient, NamedPipeServer, ServerOptions,
@@ -256,7 +256,7 @@ pub fn start(app: AppHandle) {
                 (app.clone(), dir.clone(), token.clone(), address.clone());
             tauri::async_runtime::spawn(async move {
                 let job = receive(client, &dir, &token, &address, |event, payload| {
-                    app.emit(event, payload).is_ok()
+                    crate::peer_inbox::arrived(&app, event, payload)
                 });
                 let _ = timeout(Duration::from_secs(30), job).await;
             });

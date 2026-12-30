@@ -428,6 +428,7 @@ mod pane_link;
 mod html_preview;
 mod project_terminal;
 mod open_in;
+mod peer_inbox;
 #[cfg(any(windows, test))]
 mod peer_registry;
 #[cfg(unix)]
@@ -6350,6 +6351,7 @@ pub fn run() {
             agent_inbox::bridge_unread,
             peers::peers_list,
             peers::peer_send,
+            peer_inbox::take_peer_messages,
             read_file,
             write_file,
             edit_file,
