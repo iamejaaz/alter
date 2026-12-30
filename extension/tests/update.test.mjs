@@ -87,6 +87,15 @@ test("the state of the link comes from hello", async (t) => {
   assert.equal(await state(), "unpaired");
 });
 
+test("an app that does not know the store copy yet asks for an update", async (t) => {
+  const app = await fakeAlter({ watchWait: 50 });
+  t.after(app.close);
+  app.pair = { refuse: "Add it from Settings." };
+  const asked = async (manifest) => (await startWorker({ chrome: fakeChrome({ manifest }), url: app.url }).run("askPair()")).error;
+  assert.match(await asked({ update_url: "https://example.com/crx" }), /too old\. Update Alter/);
+  assert.equal(await asked({}), "Add it from Settings.");
+});
+
 test("nothing reloads while a panel is open", async () => {
   const chrome = fakeChrome({ manifest: { version_name: "one" } });
   const { port, context } = startWorker({ chrome });

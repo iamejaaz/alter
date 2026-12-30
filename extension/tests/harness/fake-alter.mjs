@@ -179,7 +179,7 @@ export async function fakeAlter({ port = 0, token = TOKEN, watchWait = 20_000, e
   };
   const open = {
     "/pair": () => {
-      if (app.pair?.refuse) return { error: app.pair.refuse };
+      if (app.pair?.refuse) return { status: 403, body: { error: app.pair.refuse } };
       app.pair = { id: randomUUID(), state: "waiting" };
       return { id: app.pair.id, code: "123 456", seconds: 120 };
     },
@@ -203,7 +203,10 @@ export async function fakeAlter({ port = 0, token = TOKEN, watchWait = 20_000, e
       return req.socket.destroy();
     }
     if (app.delay) await new Promise((go) => setTimeout(go, app.delay));
-    if (open[pathname]) return answer(200, open[pathname](body));
+    if (open[pathname]) {
+      const out = open[pathname](body);
+      return answer(out.status || 200, out.status ? out.body : out);
+    }
     const { "x-alter-nonce": nonce = "", "x-alter-time": time = "", "x-alter-sign": mark = "", origin = "" } = req.headers;
     const good = nonce.length >= 16 && nonce.length <= 64 && !nonces.has(nonce) && Math.abs(Date.now() - Number(time)) < 60_000 && mark === sign(app.token, [req.method, req.url, nonce, time, text]);
     if (!good || (pathname.startsWith("/chat/") && !origin.startsWith("chrome-extension://"))) return answer(401, { error: "unauthorized" });

@@ -122,6 +122,7 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | `This browser is no longer connected to Alter.` | The token in the extension does not match `bridge.token`, or the answer on port 8765 was not signed with it, for example by another program on that port | Click **Connect**. The token changes if the app data folder was reset |
 | `Alter is not open. Open it on this computer.` | Nothing answers on port 8765 | Start Alter. The panel goes on by itself and keeps your text. If Alter is running, check the port, see Start and build |
 | `This Alter app is too old. Update Alter in its Settings.` | The extension is newer than the app | Update or rebuild the app |
+| `This Alter app is too old. Update Alter in its Settings, then click Connect.` | The extension came from a browser store and the app does not know that copy yet | Update the app, then click **Connect** |
 | `Update the Alter extension: Alter, Settings, Browser extension.` | An older extension asked for something that is gone | Set the extension up again there, then refresh open tabs |
 | `Alter is still starting. Try again in a moment.` | The window of Alter is still loading | Wait a few seconds |
 | `Alter did not answer in time. Try again.` | The window of Alter was busy | Try again. The same message is never sent twice |

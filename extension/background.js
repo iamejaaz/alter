@@ -31,6 +31,7 @@ async function askPair() {
   const r = await pairPost("/pair", { browser: browserName(), from: browserId }).catch(() => null);
   if (!r) return linked("closed");
   if (r.status === 401) return linked("old");
+  if (r.status === 403 && chrome.runtime.getManifest().update_url) return linked("refused", { error: "This Alter app is too old. Update Alter in its Settings, then click Connect." });
   if (!r.body.id) return linked("refused", { error: r.body.error });
   const { id, code, seconds } = r.body;
   await chrome.storage.session.set({ [PAIR]: { id, code, until: Date.now() + seconds * 1000 } });
