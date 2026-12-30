@@ -1,5 +1,9 @@
 # Changelog: Alter browser extension
 
+## 0.2.104
+
+- Same as 0.2.103. Only the Alter app changed.
+
 ## 0.2.103
 
 - **It says what it reads and who gets it before it connects.** A browser that is already connected is not asked again.
