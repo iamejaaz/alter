@@ -354,6 +354,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
     private fun cards(t: Talk) {
         val first = t.asks.firstOrNull()
         val want = first?.let { it to t.asks.size - 1 }
+        app.secret(want != null)
         if (want == cardFor) return
         cardFor = want
         cards.removeAllViews()
@@ -362,7 +363,6 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             app.closeKeyboard()
             cards.addView(it.over(FILL, WRAP, l = 12, t = 6, r = 12, b = 4))
         }
-        app.secret(card != null)
     }
 
     private fun buttons() {
