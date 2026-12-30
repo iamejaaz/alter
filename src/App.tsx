@@ -1010,7 +1010,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [finding, setFinding] = useState(false);
   const findSeed = useRef<{ chat: string; text: string }>();
   const scrollPositions = useRef(new Map<string, ReadingPlace>());
-  const [historyPage, setHistoryPage] = useState<{ chat: string; start: number; end?: number; found?: boolean }>();
+  const [historyPage, setHistoryPage] = useState<{ chat: string; start: number; end?: number; found?: number }>();
   const recentChats = useRef<string[]>([]);
   const paletteText = useRef("");
   const showCommands = (chatsOnly = false, text = "") => {
@@ -1156,7 +1156,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return () => clearTimeout(timer);
   }, [draftKey]);
   const historyPlace = historyPage?.chat === draftKey ? historyPage : scrollPositions.current.get(draftKey);
-  const historyStart = filling ? firstStart : Math.min(historyPage?.chat === draftKey && historyPage.found ? renderItems.length - 1 : latestStart, historyPlace?.start ?? latestStart);
+  const foundOf = (historyPage?.chat === draftKey && historyPage.found) || 0;
+  const historyStart = filling ? firstStart : Math.min(foundOf ? renderItems.length - 1 : latestStart, historyPlace?.start ?? latestStart);
   const historyEnd = historyPlace?.end !== undefined && historyPlace.end < renderItems.length ? historyPlace.end : undefined;
   const earlierRef = useRef<HTMLButtonElement>(null);
   const showHistory = (start: number, end: number | undefined, anchor: Element | null | undefined = earlierRef.current?.nextElementSibling) => {
@@ -1187,7 +1188,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     };
     const end = reach(1) + 1;
     if (end < renderItems.length) atBottomRef.current = false;
-    flushSync(() => setHistoryPage({ chat: draftKey, start: reach(-1), end: end < renderItems.length ? end : undefined, found: true }));
+    flushSync(() => setHistoryPage({ chat: draftKey, start: reach(-1), end: end < renderItems.length ? end : undefined, found: renderItems.length }));
   };
   const nearby = (index?: string) => {
     const at = renderItems.findIndex(item => item.kind === "msg" && String(item.i) === index);
@@ -1867,7 +1868,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, []);
   useLayoutEffect(() => {
     if (atBottomRef.current) {
-      if (historyEnd !== undefined) showLatest();
+      if (historyEnd !== undefined || foundOf > renderItems.length) showLatest();
       else if (historyPage && !finding) setHistoryPage(undefined);
     }
     pinLatest();
