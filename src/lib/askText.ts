@@ -39,6 +39,9 @@ export function stepTitle(ask: ToolAsk): string {
   return end(...STEPS[tool] ?? [`use ${tool.replace(/_/g, " ")} on`, `use ${tool.replace(/_/g, " ")} in`]);
 }
 
+export const plainText = (text: string) =>
+  text.replace(/\r\n/g, "\n").replace(/(?![\n\t ])[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu, c => `\\u{${c.codePointAt(0)!.toString(16).toUpperCase()}}`);
+
 export const placeNote = ({ places }: ToolAsk, path: string, shown: string) =>
   places?.[path] && `${path === shown ? "This path" : path} is a link. The change goes to ${places[path]}`;
 

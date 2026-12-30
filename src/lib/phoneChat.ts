@@ -1,7 +1,7 @@
 import type { ToolAsk } from "./api";
-import { askTitle, str } from "./askText";
+import { askTitle, plainText, str } from "./askText";
 import { FOLDER_GONE, FOLDER_GONE_PHONE, FOLDER_LOCKED, FOLDER_LOCKED_PHONE } from "./folderGone";
-import { cardOf, detailOf, MAX_DETAIL, plainText, spoken, stepWords, withoutNotes, type PanelCard } from "./panelChat";
+import { cardOf, detailOf, MAX_DETAIL, spoken, stepWords, withoutNotes, type PanelCard } from "./panelChat";
 import type { Attachment, Conversation, Message, Mode } from "./store";
 
 export interface PhoneCard extends Omit<PanelCard, "always"> { note: string; raw: string }

@@ -18,7 +18,7 @@ const api = load("api.ts", { ...core, "./tools": tools });
 const askText = load("askText.ts", { "./tools": tools });
 const fenced = load("fenced.ts", {});
 const steps = load("steps.ts", {});
-const { withPage, withoutPage, viewOf, cardOf, autoAnswer, mayAnswer, allowKey, plainText } = load("panelChat.ts", { "./askText": askText, "./fenced": fenced, "./steps": steps });
+const { withPage, withoutPage, viewOf, cardOf, autoAnswer, mayAnswer, allowKey } = load("panelChat.ts", { "./askText": askText, "./fenced": fenced, "./steps": steps });
 
 const site = "https://example.com";
 const ask = (tool, input = {}, more = {}) => ({ id: "a", tool, input, suggestions: [], ...(tool.startsWith("mcp__tabs__") && { site, target: null }), ...more });
@@ -124,7 +124,7 @@ test("a card that cannot show everything is only for Alter", () => {
 
 test("signs that cannot be seen are written out", () => {
   assert.equal(card("Bash", { command: "a\u202Eb\u200Bc\u0000\td\u00A0e\r\nf\rg" }).detail, "a\\u{202E}b\\u{200B}c\\u{0}\td\\u{A0}e\nf\\u{D}g");
-  assert.equal(plainText("héllo 日本 👍 naïve"), "héllo 日本 👍 naïve");
+  assert.equal(askText.plainText("héllo 日本 👍 naïve"), "héllo 日本 👍 naïve");
   assert.equal(card("mcp__no\u202Etes__add", { a: 1 }).title.includes("\u202E"), false);
 });
 

@@ -2,11 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { composing } from "../lib/escape";
 import { isShortcut, shortcutHint } from "../lib/shortcuts";
 import { ToolAsk } from "../lib/api";
-import { alsoTrue, askTitle, describe, fileChanges, placeNote, str } from "../lib/askText";
+import { alsoTrue, askTitle, describe, fileChanges, placeNote, plainText, str } from "../lib/askText";
 import { deletesFiles, forcePushes } from "../lib/tools";
 import { IconClose } from "./Icons";
 import Markdown from "./Markdown";
-import { plainText } from "../lib/panelChat";
 
 type Answer = Record<string, unknown>;
 
@@ -117,7 +116,6 @@ function editDiff(ask: ToolAsk): Line[] | null {
 }
 
 const TURNS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
-const mark = (c: string) => plainText(c);
 
 export function Diff({ lines }: { lines: Line[] }) {
   const box = useRef<HTMLPreElement>(null);
@@ -134,7 +132,7 @@ export function Diff({ lines }: { lines: Line[] }) {
           }`}
         >
           {!l.file && <span className="mr-2 select-none opacity-60">{l.sign}</span>}
-          {l.text.replace(TURNS, mark) || " "}
+          {l.text.replace(TURNS, plainText) || " "}
         </div>
       ))}
     </pre>

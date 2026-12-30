@@ -1,5 +1,5 @@
 import type { AskQuestion, ToolAsk } from "./api";
-import { askTitle, describe, fileChanges, stepSite, str } from "./askText";
+import { askTitle, describe, fileChanges, plainText, stepSite, str } from "./askText";
 import { fenced } from "./fenced";
 import type { Conversation, Message, SentPage } from "./store";
 import { stepsOf } from "./steps";
@@ -90,8 +90,6 @@ export function kindOf(ask: Pick<ToolAsk, "tool"> & Partial<ToolAsk>): CardKind 
   return ask.tool.startsWith("mcp__") || ask.elicitation ? "connector" : "other";
 }
 
-export const plainText = (text: string) =>
-  text.replace(/\r\n/g, "\n").replace(/(?![\n\t ])[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu, c => `\\u{${c.codePointAt(0)!.toString(16).toUpperCase()}}`);
 
 const valueText = (value: unknown) => typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? "";
 const fields = (input: Record<string, unknown>, shown: string[] = [], strict = false) => Object.entries(input)
