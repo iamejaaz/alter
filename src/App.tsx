@@ -3510,7 +3510,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (liveMode() === "edits" && await editsInside({ tool, input }, folder) && liveMode() === "edits") return true;
           return localAsk(convId!, tool, input, description, async (asked) => {
             const ask = panel ? { ...asked, ...site } : await withSite(convId!, asked, folder);
-            if (streamController.signal.aborted) return;
+            if (streamController.signal.aborted) return void answerAsk(convId!, asked, { behavior: "deny", message: "The user interrupted the turn." });
             setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
             tellPhone(convId!, "ask");
             if (seen(convId!, ask)) return;
