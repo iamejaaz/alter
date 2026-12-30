@@ -358,6 +358,7 @@ import {
   tailStart,
   textSize,
   tooLong,
+  overLimit,
 } from "./lib/api";
 
 const fullPath = async (path: string, folder: string | null | undefined) => {
@@ -2141,6 +2142,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return "Alter can't run tools with this Gemini model. Send again to chat without tools, or switch to another connection for files and web.";
     if (/image input|support image|no endpoints.*image/i.test(raw))
       return "This model can't read images. Switch to a model that can, then send again.";
+    if (/request too large/i.test(raw)) return `This chat is larger than ${connLabel(settings)} accepts at once. ${providerSentence(raw) ?? raw}`;
     if (/\b429\b|rate.?limit|shared_pool/i.test(raw))
       return `${connLabel(settings)} is rate-limited right now. Try again in a moment${others ? ", or switch to another connection below" : ""}.${/openrouter/i.test(settings.baseUrl) ? " Your own OpenRouter key gets higher limits." : ""}`;
     if (/\b50[234]\b|upstream|overloaded|temporarily|model unavailable/i.test(raw))
@@ -3479,7 +3481,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const message = e instanceof Error ? e.message : String(e);
           if (tooLong.test(message) && !roundPartial && !streamController.signal.aborted) {
             if (shrinks++ >= 4) throw e;
-            windowTokens = 0.9 * (sent + toolsSize) / perToken;
+            windowTokens = 0.9 * overLimit(message) * (sent + toolsSize) / perToken;
             continue;
           }
           if (message === toolsRefused && useTools) {

@@ -378,7 +378,12 @@ export function attachedText(files: Attachment[]) {
       ? `Path: ${a.path}\nThis is a copy for you to read. Open it with your tools and save any result somewhere else.` : a.text}`).join("");
 }
 
-export const tooLong = /context.?(?:length|window|size)|maximum context|(?:prompt|input|request) (?:is )?too long|input token count|exceeds? the (?:maximum|available|model)[^.]*(?:tokens|context)/i;
+export const tooLong = /request too large|context.?(?:length|window|size)|maximum context|(?:prompt|input|request) (?:is )?too long|input token count|exceeds? the (?:maximum|available|model)[^.]*(?:tokens|context)/i;
+
+export function overLimit(message: string) {
+  const [, limit, asked] = message.match(/request too large.*?\blimit:? (\d+).*?\brequested:? (\d+)/is) ?? [];
+  return Number(limit) < Number(asked) ? Number(limit) / Number(asked) : 1;
+}
 
 export function retryAfter(message: string) {
   const [, h = 0, m = 0, s = 0, ms = 0] = message.match(/(?:retry after|retry in|try again in) (?=\d+(?:\.\d+)? ?[hms])(?:(\d+) ?(?:h|hrs?|hours?)(?![a-z]) ?)?(?:(\d+) ?(?:m|mins?|minutes?)(?![a-z]) ?)?(?:(\d+(?:\.\d+)?) ?s)?(?:(\d+(?:\.\d+)?) ?ms)?/i) ?? [];
