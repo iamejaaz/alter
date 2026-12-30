@@ -21,8 +21,8 @@ function turnOver(chat) {
 
 function dropAsksOf(tabId) {
   for (const [chat, turn] of Object.entries(turns)) {
-    if (!turn.asks.some((ask) => ask.tab === tabId)) continue;
-    turn.asks = turn.asks.filter((ask) => ask.tab !== tabId);
+    if (!turn.asks.some((ask) => ask.on === tabId)) continue;
+    turn.asks = turn.asks.filter((ask) => ask.on !== tabId);
     asksChanged(chat);
   }
 }
@@ -34,7 +34,7 @@ async function askInPanel(ctx, origin, tabId, title) {
   if (turn?.turn !== ctx.turn) throw new Error("This answer is over, so nothing was done.");
   if (turn.no.some(same)) return "deny";
   if (!turn.asks.some(same)) {
-    turn.asks.push({ askId: crypto.randomUUID(), chat: ctx.chat, origin, tab, title: tab == null ? "" : flat(title || (await chrome.tabs.get(tab)).title).slice(0, 200) });
+    turn.asks.push({ askId: crypto.randomUUID(), chat: ctx.chat, origin, tab, on: tabId ?? null, title: tab == null ? "" : flat(title || (await chrome.tabs.get(tab)).title).slice(0, 200) });
     asksChanged(ctx.chat);
   }
   const until = Math.min(Date.now() + 25_000, ctx.deadline - 1000);
