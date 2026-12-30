@@ -254,6 +254,7 @@ export default function FindInChat({ container, items, last, base, start, end, o
         if (el instanceof HTMLDetailsElement) el.open = true;
       }
       parent.closest(".folded-text[data-long]:not([data-open])")?.querySelector<HTMLButtonElement>(":scope > button")?.click();
+      parent.closest(".message-quote")?.classList.remove("line-clamp-3");
       parent.closest(".drawing")?.querySelector<HTMLButtonElement>(':scope > button[aria-expanded="false"]')?.click();
       parent.closest(".code-box")?.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')?.click();
     }
@@ -262,6 +263,11 @@ export default function FindInChat({ container, items, last, base, start, end, o
     range.setEnd(hit.end, Math.min(hit.endOffset, hit.end.length));
     const rect = range.getBoundingClientRect();
     if (jumping) {
+      for (let el = parent; el !== root; el = el.parentElement!) {
+        if (el.scrollWidth <= el.clientWidth || !/auto|scroll/.test(getComputedStyle(el).overflowX)) continue;
+        const [match, box] = [range.getBoundingClientRect(), el.getBoundingClientRect()];
+        if (match.left < box.left || match.right > box.right) el.scrollLeft += match.left - box.left + (match.width - el.clientWidth) / 2;
+      }
       root.scrollTop += rect.top - root.getBoundingClientRect().top + (rect.height - root.clientHeight) / 2;
       onJump(hit.el);
     }
