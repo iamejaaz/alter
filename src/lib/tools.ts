@@ -340,6 +340,16 @@ export function runsLater(path: string): boolean {
   return RUNS_LATER.test(flat);
 }
 
+export async function landsLater(path: string): Promise<boolean> {
+  if (!path || runsLater(path)) return !!path;
+  try {
+    const [place] = await invoke<(string | null)[] | null>("link_places", { folder: null, paths: [path] }) ?? [];
+    return !!place && runsLater(place);
+  } catch {
+    return true;
+  }
+}
+
 const WRITES = /^(?:\/\S*bin\/)?(?:tee|mv|touch|truncate|dd|Set-Content|Add-Content|Out-File|New-Item|Move-Item)$/i;
 const COPIES = /^(?:\/\S*bin\/)?(?:cp|ln|install|rsync|scp|Copy-Item)$/i;
 const INTO = /^(?:-[a-zA-Z]*t|--t[a-z-]*|-[dD][eE][sS]\w*)$/;
@@ -493,7 +503,7 @@ export async function executeTool(
       existing === null
         ? `Create new file (${next.split("\n").length} lines).`
         : `Overwrite existing file: ${existing.split("\n").length} → ${next.split("\n").length} lines.`;
-    const ok = (askFirst && mode === "ask") || (mode === "auto" && !runsLater(path)) || (await ask("Write", { file_path: path, content: next }, summary));
+    const ok = (askFirst && mode === "ask") || (mode === "auto" && !(await landsLater(path))) || (await ask("Write", { file_path: path, content: next }, summary));
     if (!ok) return "User denied the write.";
   }
   if (name === "edit_file") {
@@ -515,7 +525,7 @@ export async function executeTool(
       return `Error: ${String(e)}`;
     }
     if (problem(count)) return problem(count);
-    const ok = (askFirst && mode === "ask") || (mode === "auto" && !runsLater(path)) || (await ask("Edit", input, count > 1 ? `${count} replacements` : ""));
+    const ok = (askFirst && mode === "ask") || (mode === "auto" && !(await landsLater(path))) || (await ask("Edit", input, count > 1 ? `${count} replacements` : ""));
     if (!ok) return "User denied the edit.";
     try {
       count = await edit(true);

@@ -5,7 +5,7 @@ import type { CodexModel } from "../components/SpeedField";
 import { invoke, Channel } from "@tauri-apps/api/core";
 import type { Goal, GoalCommand } from "./goal";
 import { Attachment, Conversation, isClaudeCodeUrl, isCodexUrl, MemoryItem, PlanItem, Profile, Message, Mode, Settings, Skill, slugify, ToolCall } from "./store";
-import { BROWSER_ASKS, riskyCommand, runsLater, TOOL_DEFINITIONS, toolsFor } from "./tools";
+import { BROWSER_ASKS, landsLater, riskyCommand, TOOL_DEFINITIONS, toolsFor } from "./tools";
 
 const MODE_NOTES: Record<Mode, string> = {
   auto: "",
@@ -1565,9 +1565,9 @@ export function forgetAllowed(convId: string) {
   keepAllowed();
 }
 
-export function localAsk(convId: string, tool: string, input: Record<string, unknown>, description: string, show: (ask: ToolAsk) => void, once = false): Promise<boolean> {
-  const risky = once || BROWSER_ASKS.includes(tool) || (tool === "Bash" ? riskyCommand(String(input.command ?? "")) : runsLater(String(input.file_path ?? "")));
-  if (!risky && localAllowed.get(convId)?.has(tool)) return Promise.resolve(true);
+export async function localAsk(convId: string, tool: string, input: Record<string, unknown>, description: string, show: (ask: ToolAsk) => void, once = false): Promise<boolean> {
+  const risky = once || BROWSER_ASKS.includes(tool) || (tool === "Bash" ? riskyCommand(String(input.command ?? "")) : await landsLater(String(input.file_path ?? "")));
+  if (!risky && localAllowed.get(convId)?.has(tool)) return true;
   const ask: ToolAsk = { id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`, tool, input, description, suggestions: risky ? [] : [{ type: "addRules" }], engine: "local" };
   return new Promise((resolve) => {
     localWaiting.set(ask.id, (r) => resolve(r.behavior === "allow"));
