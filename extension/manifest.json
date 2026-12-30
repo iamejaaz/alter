@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Alter",
-  "version": "0.2.101",
+  "version": "0.2.102",
   "description": "Chat with Alter beside any page, and let its chats use your tabs when you allow it. Needs the Alter desktop app.",
   "minimum_chrome_version": "140",
   "permissions": [

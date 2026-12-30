@@ -1,5 +1,9 @@
 # Changelog: Alter browser extension
 
+## 0.2.102
+
+- Same as 0.2.101. Only the Alter app changed.
+
 ## 0.2.101
 
 - **Try again asks first** when you are on a different page than before.
