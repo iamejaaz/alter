@@ -649,7 +649,12 @@ textarea.composer-text {
 }
 
 @container (max-width: 36rem) {
-  .composer-effort,
+  .composer-effort {
+    display: none;
+  }
+}
+
+@container (max-width: 30rem) {
   .composer-extra {
     display: none;
   }
@@ -659,7 +664,7 @@ textarea.composer-text {
   }
 }
 
-@container not (max-width: 36rem) {
+@container not (max-width: 30rem) {
   .composer-narrow {
     display: none;
   }
