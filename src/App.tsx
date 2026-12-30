@@ -209,6 +209,7 @@ const undoRetry = (c: Conversation): Conversation => {
 
 const historyPageSize = 80;
 const firstPaintChars = 9000;
+const foundChars = 15000;
 
 export function groupMessages(messages: Message[], streaming = false): RenderItem[] {
   const items: RenderItem[] = [];
@@ -1009,7 +1010,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [finding, setFinding] = useState(false);
   const findSeed = useRef<{ chat: string; text: string }>();
   const scrollPositions = useRef(new Map<string, ReadingPlace>());
-  const [historyPage, setHistoryPage] = useState<{ chat: string; start: number; end?: number }>();
+  const [historyPage, setHistoryPage] = useState<{ chat: string; start: number; end?: number; found?: boolean }>();
   const recentChats = useRef<string[]>([]);
   const paletteText = useRef("");
   const showCommands = (chatsOnly = false, text = "") => {
@@ -1151,7 +1152,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return () => clearTimeout(timer);
   }, [draftKey]);
   const historyPlace = historyPage?.chat === draftKey ? historyPage : scrollPositions.current.get(draftKey);
-  const historyStart = filling ? firstStart : Math.min(latestStart, historyPlace?.start ?? latestStart);
+  const historyStart = filling ? firstStart : Math.min(historyPage?.chat === draftKey && historyPage.found ? renderItems.length - 1 : latestStart, historyPlace?.start ?? latestStart);
   const historyEnd = historyPlace?.end !== undefined && historyPlace.end < renderItems.length ? historyPlace.end : undefined;
   const earlierRef = useRef<HTMLButtonElement>(null);
   const showHistory = (start: number, end: number | undefined, anchor: Element | null | undefined = earlierRef.current?.nextElementSibling) => {
@@ -1172,15 +1173,22 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setHistoryPage({ chat: draftKey, start: latestStart });
   };
   const showFound = (at: number) => {
-    const around = historyPageSize / 2;
-    const end = at + around;
+    const reach = (by: 1 | -1) => {
+      let i = at;
+      for (let size = 0, n = historyPageSize / 2; n && size < foundChars && renderItems[i + by]; n--) {
+        const item = renderItems[i += by];
+        size += item.kind === "msg" ? item.m.content.length : 400;
+      }
+      return i;
+    };
+    const end = reach(1) + 1;
     if (end < renderItems.length) atBottomRef.current = false;
-    flushSync(() => setHistoryPage({ chat: draftKey, start: Math.max(0, at - around), end: end < renderItems.length ? end : undefined }));
+    flushSync(() => setHistoryPage({ chat: draftKey, start: reach(-1), end: end < renderItems.length ? end : undefined, found: true }));
   };
   const nearby = (index?: string) => {
     const at = renderItems.findIndex(item => item.kind === "msg" && String(item.i) === index);
     if (at < 0) return { start: historyStart, end: historyEnd };
-    const end = at + historyPageSize;
+    const end = Math.min(historyEnd ?? renderItems.length, at + historyPageSize);
     return { start: Math.max(historyStart, at - historyPageSize), end: end < renderItems.length ? end : undefined };
   };
   const holdFound = (row: HTMLElement) => {
