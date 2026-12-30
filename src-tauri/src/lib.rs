@@ -1345,11 +1345,11 @@ fn error_body(text: &str, most: usize) -> String {
 fn error_text(text: &str, most: usize, deep: u8) -> String {
     if deep == 0 || text.chars().nth(most).is_none() { return text.chars().take(most).collect(); }
     let short = |value: &serde_json::Value| match value {
-        serde_json::Value::String(text) => Some(error_text(text, most, deep - 1).into()),
+        serde_json::Value::String(text) if !text.is_empty() => Some(error_text(text, most, deep - 1).into()),
         serde_json::Value::Number(_) => Some(value.clone()),
         _ => None,
     };
-    let pick = |from: &serde_json::Value| ["message", "detail", "type", "code", "status"].into_iter()
+    let pick = |from: &serde_json::Value| ["message", "detail", "title", "error_description", "reason", "param", "type", "code", "status"].into_iter()
         .filter_map(|key| Some((key.to_owned(), short(from.get(key)?)?))).collect::<serde_json::Map<_, _>>();
     let said = |map: &serde_json::Map<String, serde_json::Value>| map.contains_key("message") || map.contains_key("detail");
     let body: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
@@ -1376,6 +1376,7 @@ fn a_long_provider_error_keeps_its_sentence_only() {
     let read = |body: serde_json::Value| error_body(&body.to_string(), 400);
     let echoed = read(serde_json::json!({"error": {"details": long, "message": "Your balance is too low.", "code": 402}}));
     assert_eq!(serde_json::from_str::<serde_json::Value>(&echoed).unwrap(), serde_json::json!({"error": {"message": "Your balance is too low.", "code": 402}}));
+    assert!(read(serde_json::json!({"error": {"message": "Not supported.", "param": "reasoning_effort", "input": long}})).contains("reasoning_effort"));
     let raw = serde_json::json!({"error": {"message": "Bad model", "input": long}}).to_string();
     let nested = read(serde_json::json!([{"error": {"message": "Provider returned error", "metadata": {"raw": raw}}}]));
     assert!(nested.contains("Bad model") && !nested.contains("payment"));
