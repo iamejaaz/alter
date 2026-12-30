@@ -3692,7 +3692,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }
           if (refused) output = side ? "A side question can only read inside the folder of its chat. Answer from what you know." : "No one is here to approve this. Do not retry it. Continue with the rest and report it.";
           refused = false;
-          output = clipText(output, 30_000);
+          if (tc.function.name !== "use_skill") output = clipText(output, 30_000);
           if (["edit_file", "write_file"].includes(tc.function.name) && !/^(Error:|User denied)/.test(output)) {
             recordFiles([String(args.path ?? "")]);
           }
