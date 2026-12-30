@@ -412,7 +412,7 @@ function noticeNow() {
   if (S.view?.blocked === "no_connection") return { text: SAID.no_connection, label: "New chat", act: newChat };
   if (S.view?.blocked === "has_folder") return { text: SAID.has_folder, label: "Open in Alter", act: () => openAlter(S.chat) };
   if (S.flash) return S.flash;
-  if (S.updated) return { text: "Alter was updated.", label: "Reload", act: () => save(true).then(() => chrome.runtime.reload()) };
+  if (S.updated && !S.other && !running()) return { text: "Alter was updated.", label: "Reload", act: () => save(true).then(() => chrome.runtime.reload()) };
   if (S.other) return { text: "A chat is using your browser.", label: "Stop", act: () => void chrome.runtime.sendMessage({ type: "tabs-stop" }).catch(() => {}) };
   if (S.notices.length) return { text: S.notices[0], x: dropNotice };
   return null;

@@ -6,6 +6,7 @@
 - **Stop on the page works while the page shows a dialog.**
 - **The page you send includes the text inside its frames and web components**, and the text you selected there. A page without text, such as a PDF, can be sent too, and the chat looks at it itself.
 - **A new tab opens beside the panel of its chat**, never in a private window of another chat, and also when all browser windows are closed.
+- **Reload after an update waits** until the chat has answered.
 
 ## 0.2.105
 
