@@ -128,7 +128,7 @@ export default function FindInChat({ container, items, last, base, start, end, o
   const show = () => {
     const { rows, start, end, onShow } = latest.current;
     const at = rows[place.current.row]?.at;
-    if (at !== undefined && jumped.current !== jump.current && (at < start || (at === start && at > 0) || at >= (end ?? Infinity))) onShow(at);
+    if (at !== undefined && jumped.current !== jump.current && (at < start || (at === start && at > 0) || at >= (end ?? Infinity) - 1)) onShow(at);
   };
   const go = () => {
     while (steps.current) {
