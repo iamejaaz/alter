@@ -3,11 +3,17 @@ import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+export function signedFor(signature) {
+  const comment = Buffer.from(signature, "base64").toString().split("\n")[2] ?? "";
+  return comment.replace(/^trusted comment: /, "").split("\t").find(field => field.startsWith("file:"))?.slice(5);
+}
+
 function verifySignature(file, signature, publicKey) {
   const key = Buffer.from(publicKey, "base64").toString().trim().split("\n").at(-1);
   const path = file + ".minisig";
   writeFileSync(path, Buffer.from(signature, "base64"));
   execFileSync("minisign", ["-Vm", file, "-P", key, "-x", path]);
+  if (signedFor(signature) !== basename(file)) throw new Error(`Signed under another name, so Alter would refuse it: ${file}`);
 }
 
 export function prepareRelease(directory, repository, config, verify = verifySignature) {

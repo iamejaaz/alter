@@ -89,10 +89,8 @@ jobs:
           sha256sum dmg/* macos/* | LC_ALL=C sort > ../actual.sha256
           diff -u ../expected.sha256 ../actual.sha256
       - name: Install the update signer
-        if: steps.mac.outputs.source == 'local'
         run: npm ci --ignore-scripts
       - name: Sign the tested Mac updater archives
-        if: steps.mac.outputs.source == 'local'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}

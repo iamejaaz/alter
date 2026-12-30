@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
-import { prepareRelease } from "./update-manifest.mjs";
+import { prepareRelease, signedFor } from "./update-manifest.mjs";
 
 const config = { version: "1.0.1", plugins: { updater: { pubkey: "test" } } };
 function fixture(t) {
@@ -55,4 +55,11 @@ test("release fails for missing installers, invalid signatures or incomplete upd
   rmSync(join(dir, "dmg/Alter_1.0.1_aarch64.dmg"));
   assert.throws(() => prepare(), /ENOENT/);
   assert.throws(() => readFileSync(join(dir, "latest.json")), /ENOENT/);
+});
+
+test("a signature names the file it was made for", () => {
+  const signature = name => Buffer.from(`untrusted comment: file:other\nkey\ntrusted comment: timestamp:1\tfile:${name}\nglobal\n`).toString("base64");
+  assert.equal(signedFor(signature("Alter_1.0.1_x64-setup.exe")), "Alter_1.0.1_x64-setup.exe");
+  assert.equal(signedFor(signature("Alter.app.tar.gz")), "Alter.app.tar.gz");
+  assert.equal(signedFor("no"), undefined);
 });
