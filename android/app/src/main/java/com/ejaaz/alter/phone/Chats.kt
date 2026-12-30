@@ -133,6 +133,7 @@ class ChatsScreen(app: Main) : Screen(app) {
     private lateinit var start: View
     private lateinit var field: EditText
     private lateinit var clear: View
+    private lateinit var note: TextView
     private var edge = Edge(0, 0, 0, 0, 0)
     private var searched = ""
 
@@ -255,7 +256,13 @@ class ChatsScreen(app: Main) : Screen(app) {
             background = shape(look.panel, dp(24).toFloat())
             isFocusableInTouchMode = true
         }.at(l = 16, r = 16, t = 2, b = 8)
-        page = app.column(head, strip, search, FrameLayout(app).apply { addView(list, FILL, FILL); addView(empty, FILL, FILL); addView(start) }.at(h = 0, weight = 1f))
+        note = app.label(look, 14f, look.dim, content = "Your Mac is not reachable. Only the chats kept on this phone are searched.").apply {
+            gravity = Gravity.CENTER
+            pad(36, 6, 36, 10)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            show(false)
+        }
+        page = app.column(head, strip, search, note, FrameLayout(app).apply { addView(list, FILL, FILL); addView(empty, FILL, FILL); addView(start) }.at(h = 0, weight = 1f))
         page.setBackgroundColor(look.ground)
         entries = emptyList()
         searched = Store.find
@@ -301,6 +308,8 @@ class ChatsScreen(app: Main) : Screen(app) {
         val find = Store.find
         val found = Store.found?.takeIf { it.find == find }
         val next = ArrayList<Entry>()
+        val more = found == null || found.next.isNotEmpty()
+        note.show(find.isNotEmpty() && Link.away && more)
         clear.visibility = if (field.length() > 0) View.VISIBLE else View.INVISIBLE
         if (rows != null) {
             val there = found?.rows.orEmpty().map { it.chat }.toSet()
@@ -314,9 +323,8 @@ class ChatsScreen(app: Main) : Screen(app) {
                 some.forEach { next += Entry.Chat(it, app.shortTime(it.at)) }
             }
             if (find.isNotEmpty()) {
-                if (Link.away && (found == null || found.next.isNotEmpty())) next += Entry.Words("Your Mac is not reachable. Only the chats kept on this phone are searched.")
                 left.forEach { next += Entry.Chat(it, app.shortTime(it.at)) }
-                if (!Link.away && (found == null || found.next.isNotEmpty())) next += Entry.Wait
+                if (!Link.away && more) next += Entry.Wait
                 else if (left.isEmpty()) next += Entry.Words("No chat has this in its title.")
             } else {
                 part("Needs you") { it.state == "waiting" }
