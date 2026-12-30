@@ -110,7 +110,7 @@ class Card(private val app: Main, private val chat: String, private val ask: Ask
     }
 
     private fun waits() {
-        waits?.text = if (more == 1) "1 more waits after this" else "$more more wait after this"
+        waits?.text = if (more == 1) "1 more step waits after this" else "$more more steps wait after this"
         waits?.show(more > 0)
     }
 
