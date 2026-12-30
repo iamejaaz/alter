@@ -40,6 +40,10 @@ pub fn close_idle(state: &BrowserState) {
 const NO_PAGE: &str = "No page is open. Open it again with browser_open.";
 
 fn tab(state: &BrowserState, open: bool) -> Result<HeldTab, String> {
+    held_tab(state, open).inspect_err(|_| *DRIVEN.lock().unwrap_or_else(|e| e.into_inner()) = None)
+}
+
+fn held_tab(state: &BrowserState, open: bool) -> Result<HeldTab, String> {
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
     let shared = crate::agent_browser::ws_url();
     let mut keep = None;

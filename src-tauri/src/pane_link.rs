@@ -172,10 +172,6 @@ fn run(
             let open = json!({"kind": asked["type"], "message": short(&asked["message"]), "text": short(&asked["defaultPrompt"]), "url": short(&asked["url"])});
             waiting.clear();
             if crate::browser::driven(target) {
-                next += 1;
-                if socket.send(Message::text(json!({"id": next, "method": "Page.handleJavaScriptDialog", "params": {"accept": false}}).to_string())).is_err() {
-                    return;
-                }
                 continue;
             }
             question.lock().unwrap_or_else(|e| e.into_inner()).open = Some(open.clone());
