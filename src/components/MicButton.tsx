@@ -344,7 +344,7 @@ export default function MicButton({ onInterim, onText, onLeave, onLate, away, st
             e.stopPropagation();
             setMenu((v) => !v);
           }}
-          className="flex h-8 w-6 items-center justify-center rounded-md text-xs text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
+          className="composer-microphones flex h-8 w-6 items-center justify-center rounded-md text-xs text-[var(--txt-faint)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
           title="Choose microphone"
           aria-label="Choose microphone"
           aria-expanded={menu}

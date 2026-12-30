@@ -648,13 +648,8 @@ textarea.composer-text {
   container-type: inline-size;
 }
 
-@container (max-width: 500px) {
-  .composer-effort {
-    display: none;
-  }
-}
-
-@container (max-width: 440px) {
+@container (max-width: 36rem) {
+  .composer-effort,
   .composer-extra {
     display: none;
   }
@@ -664,7 +659,7 @@ textarea.composer-text {
   }
 }
 
-@container not (max-width: 440px) {
+@container not (max-width: 36rem) {
   .composer-narrow {
     display: none;
   }
@@ -683,6 +678,18 @@ textarea.composer-text {
   }
   .composer-model {
     min-width: 2.75rem;
+  }
+  .composer-controls:has(.composer-send) .composer-microphones {
+    display: none;
+  }
+}
+
+@container (max-width: 19rem) {
+  .composer-controls:has(.composer-send) .composer-folder {
+    display: none;
+  }
+  .composer-send {
+    padding-inline: 0.25rem;
   }
 }
 
