@@ -105,7 +105,7 @@ Claude Code, Codex and API chats get these tools while **Settings â†’ General â†
 | `upload_file` | Put files into a file field. Only files in the chat folder or attached to a chat, up to 20 MB. In Auto also other files, never ones that hold keys or passwords, hidden files in your home folder, or files that apps keep in `Library` |
 | `screenshot`, `resize`, `wait` | A picture of the page, a part of it or all of it, another page size, and a pause |
 | `console_messages`, `network_requests` | What the page logged and requested since the chat began to use the tab. Keys, cookies, tokens and passwords in forms are hidden where Alter recognises them. For a site you did not allow, only the method, status, type and site are shown |
-| `run_script` | Run JavaScript in the page. Only with the copy of the extension that Alter sets up from a folder. The copy for the Chrome Web Store does not have it, so a chat in such a browser is not offered it, and a call is refused without a card |
+| `run_script` | Run JavaScript in the page. Only with a copy of the extension that was added from a folder, by Alter or by hand. The copy for the Chrome Web Store does not have it, so a chat in such a browser is not offered it, and a call is refused without a card |
 | `batch` | Several of these in one call. It stops at the first error |
 
 - `run_script` and `upload_file` show a card each time, except in Auto. There is no "always allow" for them. The card names the site, and the step is refused when the tab has moved to another site by then.
