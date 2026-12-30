@@ -87,7 +87,7 @@ test("each kind of card has its title, detail and buttons", () => {
     [["WebSearch", { query: "a b" }], "web", "Search the web?", "a b"],
     [["web_search", { query: "a b" }], "web", "Search the web?", "a b"],
     [["mcp__browser__browser_open", { url: site }], "web", null, site],
-    [["Bash", { command: "npm test", description: "Runs tests" }], "command", "Run this command?", "npm test\n\nIn folder /own\n\ndescription: Runs tests"],
+    [["Bash", { command: "npm test", description: "Runs tests" }], "command", "Run this command?", "npm test\n\nIn folder /own\n\nRuns tests"],
     [["Bash", { command: "npm test" }, { folder: "/work" }], "command", "Run this command?", "npm test\n\nIn folder /work"],
     [["Bash", { command: "rm -rf build" }], "command", "Allow a command that can delete files?", "rm -rf build\n\nIn folder /own"],
     [["Edit", { file_path: "/a", old_string: "x", new_string: "", replace_all: true }], "change", "Edit this file?", "/a\n\nOld text:\nx\n\nNew text:\n\n\nreplace_all: true"],

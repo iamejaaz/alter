@@ -136,7 +136,8 @@ function detailOf(ask: ToolAsk, kind: CardKind, folder?: string | null): string 
   if (kind === "command") {
     const command = str(input.command);
     const where = ask.folder || str(input.cwd) || (ask.engine === "local" && ask.description?.replace(/^in /, "")) || folder;
-    return command && join(command, where ? `In folder ${where}` : undefined, fields(input, ["command", "cwd"]));
+    const purpose = str(input.description).replace(/\s+/g, " ").trim();
+    return command && join(command, where ? `In folder ${where}` : undefined, purpose, fields(input, ["command", "cwd", ...(purpose ? ["description"] : [])]));
   }
   if (kind === "change") return changeText(ask);
   if (kind === "script") return str(input.code) && join(main("code"), caption);
