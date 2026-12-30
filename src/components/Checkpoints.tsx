@@ -176,7 +176,7 @@ function TurnReview({ chat, turn, busy, changed }: { chat: string; turn: Turn; b
     const late = turn.late ? " Alter was closed during this turn, so this can include edits you made before it opened again." : "";
     if (!await confirmDialog([
       `Put ${file ?? fileCount(turn.count)} back to how ${one ? "it was" : "they were"} before this turn?`,
-      `Edits you made during the turn go back too. ${one ? "If the file changed after the turn, it stays" : "Files that changed after the turn stay"} as ${one ? "it is" : "they are"}. Commits stay.${late}`,
+      `Edits you made during the turn go back too. ${one ? "If the file changed after the turn, it stays" : "Files that changed after the turn stay"} as ${one ? "it is" : "they are"}. ${file ? "If another chat changed this file at the same time, its edits go back too. " : ""}Commits stay.${late}`,
       "You can undo this step as well.",
     ].join("\n\n"), { confirmLabel: one ? "Put file back" : "Put files back", destructive: false })) return;
     setWorking(true);

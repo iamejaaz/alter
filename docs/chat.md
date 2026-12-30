@@ -379,7 +379,7 @@ In a folder that uses Git, Alter remembers the files before each turn. Open **Wo
 
 - It covers every change in the attached folder during the turn: edits, new files, deleted files, moved files and binary files, also when a command made the change. Edits you made yourself during the turn are part of it.
 - Your work from before the turn stays, also when you had not committed it.
-- A file that changed again after the turn stays as it is, and Alter tells you which one and why. The same applies to a file that another chat changed at the same time. While another chat works in the same folder, undo waits for it. Use separate worktrees for parallel tasks.
+- A file that changed again after the turn stays as it is, and Alter tells you which one and why. The same applies to a file that another chat changed at the same time. **Undo this file** puts that one back too, with the edits of both chats. While another chat works in the same folder, **Undo this turn** waits for it. Use separate worktrees for parallel tasks.
 - In a folder with several repositories, undo covers all of them in one step. If one could not be read after the turn, Alter names it.
 - Putting files back is a step of its own in the list, so you can undo it too.
 - Your commits, branches and staged changes are never touched. If the turn made a commit, the commit stays and the files go back as uncommitted changes.
