@@ -2855,9 +2855,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         return next;
       });
       updateConversation(convId!, c => {
-        if ((c.queue?.length || watchedRef.current.has(c.id)) && outcome === "limited") c = { ...c, queueHeld: "limit", limitEnds };
+        if ((c.queue?.length || watchedRef.current.has(c.id)) && outcome === "limited") c = { ...c, queueHeld: "limit",
+          limitEnds: limitEnds ?? (c.limitEnds && c.limitEnds > Date.now() ? c.limitEnds : Date.now() + 5 * 3600000) };
         if (c.queue?.length && !c.queue[0].autoFixPr && outcome === "failed") c = { ...c, queueHeld: "stopped" };
-        if (c.queueHeld === "limit" && outcome === "finished") c = { ...c, queueHeld: undefined, limitEnds: undefined };
+        if (outcome === "finished" && (c.queueHeld === "limit" || c.limitEnds)) c = { ...c, queueHeld: c.queueHeld === "limit" ? undefined : c.queueHeld, limitEnds: undefined };
         const snapshot = c.taskSnapshot;
         const ended = (t: AgentRun) => t.status === "running" && !(t.backgroundTask && (outcome === "finished" || !isLocalAgentUrl(settings.baseUrl)));
         if (!snapshot?.tasks.some(ended)) return c;
@@ -3006,13 +3007,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       };
       let lastRequest = userMsg.createdAt!;
       const scheduleRecovery = (notice: string, providerError: boolean) => {
-        if (side || localConn?.apiKey || restore?.retry || opts?.resumed?.source === "manual" || opts?.text === RESUME_TEXT || redo || opts?.onPeerReply || opts?.hidden || opts?.routineId || room || destination?.peer || destination?.routineId ||
-            controller.signal.aborted || interruptsRef.current[convId!] || !settings.activeConnectionId) return;
         const now = Date.now();
-        if (/out of credits/i.test(notice)) return;
         const { weekly, confirmed, known, at } = recoveryTime(reading, notice,
           text => limitNotice.test(text) && /5-hour|session limit/i.test(text) ? limitResetAt(text, now) : null, now);
         limitEnds = at ?? undefined;
+        if (side || localConn?.apiKey || restore?.retry || opts?.resumed?.source === "manual" || opts?.text === RESUME_TEXT || redo || opts?.onPeerReply || opts?.hidden || opts?.routineId || room || destination?.peer || destination?.routineId ||
+            controller.signal.aborted || interruptsRef.current[convId!] || !settings.activeConnectionId) return;
+        if (/out of credits/i.test(notice)) return;
         if (!at || (!confirmed && !providerError) || !mayResume(settingsRef.current.resumeAfterLimit, weekly)) return;
         const retry = opts?.resumed;
         if (retry && (retry.corrected || !known ||
