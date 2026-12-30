@@ -622,7 +622,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
   const pagePlugin = pluginPages.find((p) => tab === `plugin:${p.name}`);
   const [draft, setDraft] = useState<Settings>(settings);
   const seen = useRef(settings);
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     const before = seen.current;
     seen.current = settings;
     const changed = (Object.keys({ ...before, ...settings }) as (keyof Settings)[]).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(settings[k]));
@@ -1106,7 +1106,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
   // Every change lands as it is made: there is no Save to forget and nothing
   // is lost to Esc or a tab switch.
   const mounted = useRef(false);
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     if (!mounted.current) {
       mounted.current = true;
       return;
