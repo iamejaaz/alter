@@ -3,7 +3,7 @@ use tauri::http::{header, Request, Response, StatusCode};
 
 pub const SCHEME: &str = "alter-preview";
 const POLICY: &str = "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'";
-const START: &str = "<!doctype html><script>Object.defineProperty(window, 'chrome', { value: undefined })</script>";
+const START: &str = "<!doctype html><script>Object.defineProperty(window, 'chrome', { value: undefined }); for (const kind of ['localStorage', 'sessionStorage']) try { window[kind] } catch { Object.defineProperty(window, kind, { value: Object.create({ getItem(k) { return Object.hasOwn(this, k) ? this[k] : null }, setItem(k, v) { this[k] = String(v) }, removeItem(k) { delete this[k] }, clear() { for (const k of Object.keys(this)) delete this[k] }, key(i) { return Object.keys(this)[i] ?? null }, get length() { return Object.keys(this).length } }) }) }</script>";
 
 static PAGE: Mutex<Option<(String, String)>> = Mutex::new(None);
 
