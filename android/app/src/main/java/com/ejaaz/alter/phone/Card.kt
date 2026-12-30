@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import kotlinx.coroutines.launch
+import java.text.Bidi
 import java.util.UUID
 
 private val BLANKS = Regex("\\n(?:[ \\t]*\\n){4,}")
@@ -24,6 +25,26 @@ private val SPACES = Regex("[ \\t]{21,}")
 fun shortened(text: String) = text
     .replace(BLANKS) { m -> "\n[${"%,d".format(java.util.Locale.US, m.value.count { it == '\n' } - 1)} blank lines]\n" }
     .replace(SPACES) { m -> "[${"%,d".format(java.util.Locale.US, m.value.length)} spaces]" }
+
+fun ordered(text: String): String {
+    if (!Bidi.requiresBidi(text.toCharArray(), 0, text.length)) return text
+    val out = StringBuilder()
+    var inside = false
+    var i = 0
+    while (i < text.length) {
+        val c = text.codePointAt(i)
+        val right = when (Character.getDirectionality(c)) {
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC, Character.DIRECTIONALITY_ARABIC_NUMBER -> true
+            Character.DIRECTIONALITY_NONSPACING_MARK -> inside
+            else -> false
+        }
+        if (right != inside) out.append(if (right) '\u2067' else '\u2069')
+        inside = right
+        out.appendCodePoint(c)
+        i += Character.charCount(c)
+    }
+    return if (inside) out.append('\u2069').toString() else out.toString()
+}
 
 fun shownHash(ask: Ask) = sha256("${ask.title}\n${ask.detail}\n${ask.note}".toByteArray()).hex()
 
@@ -96,8 +117,8 @@ class Card(private val app: Main, private val chat: String, private val ask: Ask
     private fun buttons(vararg views: View) = addView(app.row(*views.onEach { it.layoutParams.height = FILL }).apply { pad(14, 6, 14, 14) })
 
     private fun step() {
-        head(shortened(ask.title).ifBlank { "Alter wants to do a step" })
-        val detail = shortened(ask.detail)
+        head(ordered(shortened(ask.title)).ifBlank { "Alter wants to do a step" })
+        val detail = ordered(shortened(ask.detail))
         val possible = ask.here && ask.kind != "question" && ask.detail.isNotBlank() && ask.detail.length <= 12_000 && ask.card.isNotEmpty()
         if (detail.isNotBlank() && ask.detail.length <= 12_000) inside.addView(app.label(look, 14f, look.codeText, content = detail).apply {
             typeface = Typeface.MONOSPACE
