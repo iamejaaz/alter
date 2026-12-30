@@ -59,6 +59,8 @@ fn claim_instance(dir: &std::path::Path, retries: u8) -> std::io::Result<Option<
     use std::fs::{OpenOptions, TryLockError};
 
     std::fs::create_dir_all(dir)?;
+    #[cfg(target_os = "linux")]
+    let _ = std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700));
     let file = OpenOptions::new().write(true).create(true).truncate(false).open(dir.join("instance.lock"))?;
     for attempt in 0..=retries {
         match file.try_lock() {
@@ -76,6 +78,8 @@ fn claim_instance(dir: &std::path::Path, retries: u8) -> std::io::Result<Option<
 fn concurrent_launch_waits_for_the_previous_instance_to_exit() {
     let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     let first = claim_instance(&dir, 0).unwrap().unwrap();
+    #[cfg(target_os = "linux")]
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&dir.metadata().unwrap().permissions()) & 0o777, 0o700);
     assert!(claim_instance(&dir, 0).unwrap().is_none());
     let restart = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(75));
