@@ -44,6 +44,7 @@ object Link {
         private set
     val busy get() = held > 0
     val away get() = state == State.AWAY || state == State.NO_INTERNET || state == State.OLD
+    val unreachable get() = if (state == State.NO_INTERNET) "There is no internet on this phone." else "Your Mac is not reachable."
     var since = 0L
         private set
     var nonce = ""

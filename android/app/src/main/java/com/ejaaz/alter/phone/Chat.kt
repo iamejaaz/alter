@@ -449,7 +449,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
 
     private fun send(text: String = field.text.toString().trim(), mode: String = talk?.mode ?: "", again: Out? = null) {
         if (asking || text.isBlank()) return
-        if (Link.state != Link.State.UP) return app.say("Your Mac is not reachable. Nothing was sent.")
+        if (Link.state != Link.State.UP) return app.say("${Link.unreachable} Nothing was sent.")
         asking = true
         buttons()
         Link.scope.launch {
@@ -458,7 +458,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
                 stuck = true
             }, refused = { r ->
                 if (r.code == "mode") changedMode(text, r.more?.optString("mode") ?: "")
-                else app.say(if (r.lost) "Your Mac is not reachable. Nothing was sent." else r.error)
+                else app.say(if (r.lost) "${Link.unreachable} Nothing was sent." else r.error)
             }).join()
             asking = false
             buttons()

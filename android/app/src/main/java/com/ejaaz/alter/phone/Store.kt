@@ -674,7 +674,7 @@ object Store {
         if (fresh.id != f.id || reply.code == Reply.CANCELLED) return@launch
         when {
             reply.ok != null -> started()
-            fresh.going != Going.SENDING -> app.say(if (reply.lost) "Your Mac is not reachable. Nothing was sent." else reply.error)
+            fresh.going != Going.SENDING -> app.say(if (reply.lost) "${Link.unreachable} Nothing was sent." else reply.error)
             reply.lost -> {
                 fresh = fresh.copy(going = Going.UNSURE)
                 if (Link.state == Link.State.UP) checkFresh()

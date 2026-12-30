@@ -111,7 +111,7 @@ class NewScreen(app: Main) : Screen(app) {
 
     private fun send() {
         if (asking || Store.fresh.text.isBlank()) return
-        if (Link.state != Link.State.UP) return app.say("Your Mac is not reachable. Nothing was sent.")
+        if (Link.state != Link.State.UP) return app.say("${Link.unreachable} Nothing was sent.")
         asking = true
         changed()
         Link.scope.launch {
@@ -122,7 +122,7 @@ class NewScreen(app: Main) : Screen(app) {
     }
 
     private fun pick() {
-        val all = projects?.all ?: return app.say(if (Link.state == Link.State.UP) "Alter is still getting your projects. Try again in a moment." else "Your Mac is not reachable.")
+        val all = projects?.all ?: return app.say(if (Link.state == Link.State.UP) "Alter is still getting your projects. Try again in a moment." else Link.unreachable)
         app.sheet { Sheet(app, "Choose a project", if (all.isEmpty()) "You have no projects yet. You can add them in Alter on your Mac." else "") {
             addView(View(app).at(h = 8))
             (listOf("" to "No project") + all).forEach { (id, name) ->

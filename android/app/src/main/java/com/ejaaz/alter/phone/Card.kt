@@ -261,7 +261,7 @@ class Card(private val app: Main, private val chat: String, private val ask: Ask
 
     private fun answer(yes: Boolean, answers: org.json.JSONObject?) {
         if (busy) return
-        if (Link.state != Link.State.UP) return app.say("Your Mac is not reachable. Nothing was sent.")
+        if (Link.state != Link.State.UP) return app.say("${Link.unreachable} Nothing was sent.")
         busy = true
         listOf(allow, refuse, send).forEach { it?.enable(false) }
         Link.scope.launch {
