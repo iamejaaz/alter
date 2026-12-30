@@ -4062,8 +4062,9 @@ const CODEX_FILES: &[&str] = &[".codex"];
 
 fn folder_runs_code(cwd: &std::path::Path, files: &[&str]) -> bool {
     let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let real_home = home.canonicalize().unwrap_or_else(|_| home.clone());
     let main = main_checkout(cwd);
-    cwd.ancestors().chain(main.iter().flat_map(|dir| dir.ancestors())).filter(|dir| *dir != home).any(|dir| files.iter().any(|file| dir.join(file).exists()))
+    cwd.ancestors().chain(main.iter().flat_map(|dir| dir.ancestors())).filter(|dir| *dir != home && *dir != real_home).any(|dir| files.iter().any(|file| dir.join(file).exists()))
 }
 
 fn main_checkout(cwd: &std::path::Path) -> Option<std::path::PathBuf> {
