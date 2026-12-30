@@ -8,14 +8,17 @@ import { mathAsSource } from "../lib/passage";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 
-const DRAWN_TAGS = new Set("a abbr b bdi bdo blockquote br caption center cite code col colgroup dd del details dfn div dl dt em figcaption figure h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p picture pre q rp rt ruby s samp small source span strike strong sub summary sup table tbody td tfoot th thead tr tt u ul var wbr".split(" "));
-const showOtherTags = (html: string) => html.replace(/<(?!!--)(?=[/?!a-z])(?:\/?([a-z][^\s/>]*))?/gi, (tag, name) => DRAWN_TAGS.has(name) ? tag : "&lt;" + tag.slice(1));
+const DRAWN_TAGS = new Set("a abbr b bdi bdo big blockquote br caption center cite code col colgroup dd del details dfn div dl dt em figcaption figure font h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p picture pre q rp rt ruby s samp small source span strike strong sub summary sup table tbody td tfoot th thead tr tt u ul var wbr".split(" "));
+const PAIRED_TAGS = new Set("address article aside footer header label main meter nav progress section".split(" "));
+const inPair = (name: string, block: string) => (DRAWN_TAGS.has(name) || PAIRED_TAGS.has(name))
+  && (/^(?:br|hr|img)$/.test(name) || new RegExp(`</${name}\\s*>|^\\s*<${name}(?:\\s[^>]*)?>\\s*$`, "im").test(block));
+const showOtherTags = (html: string, block: string) => html.replace(/<(?!!--)(?=[/?!a-z])(?:\/?([a-z][^\s/>]*))?/gi, (tag, name = "") =>
+  DRAWN_TAGS.has(name) || inPair(name.toLowerCase(), block) ? tag : "&lt;" + tag.slice(1));
 
 marked.use({
   breaks: true,
   gfm: true,
   renderer: {
-    html: ({ text }) => showOtherTags(text),
     checkbox: ({ checked }) => `<span role="img" aria-label="${checked ? "Done" : "Open"}">${checked ? "☑" : "☐"}\uFE0E</span> `,
   },
 });
@@ -80,7 +83,10 @@ function blockHtml(raw: string, links: string, tail: boolean) {
   const lexer = new marked.Lexer();
   Object.assign(lexer.tokens.links, JSON.parse(links));
   const tokens = lexer.lex(raw);
-  marked.walkTokens(tokens, token => { if (token.type === "link") token.href = /^localhost:\d/i.test(token.href) ? `http://${token.href}` : fileLink(token.href) ?? token.href; });
+  marked.walkTokens(tokens, token => {
+    if (token.type === "html") token.text = showOtherTags(token.text, raw);
+    if (token.type === "link") token.href = /^localhost:\d/i.test(token.href) ? `http://${token.href}` : fileLink(token.href) ?? token.href;
+  });
   const body = DOMPurify.sanitize(marked.parser(tokens), {
     USE_PROFILES: { html: true },
     FORBID_TAGS: ["style", "form", "button", "input", "select", "textarea", "dialog", "base", "link", "meta", "map", "area", "video", "audio"],
