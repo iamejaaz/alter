@@ -53,8 +53,8 @@ private sealed class Line(val type: Int) {
     data class Words(override val key: String, val block: Block, val i: Int) : Line(3)
     data class Item(override val key: String, val block: Block.Item, val i: Int) : Line(4)
     data class Quote(override val key: String, val text: String, val i: Int) : Line(5)
-    data class Code(override val key: String, val block: Block.Code) : Line(6)
-    data class Table(override val key: String, val block: Block.Table) : Line(7)
+    data class Code(override val key: String, val block: Block.Code, val i: Int) : Line(6)
+    data class Table(override val key: String, val block: Block.Table, val i: Int) : Line(7)
     data class Rule(override val key: String) : Line(8)
     data class Note(override val key: String, val text: String, val bad: Boolean) : Line(9)
     data class Work(val step: String) : Line(10) { override val key get() = "work" }
@@ -295,8 +295,8 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
                     out += when (b) {
                         is Block.Item -> Line.Item(key, b, m.i)
                         is Block.Quote -> Line.Quote(key, b.text, m.i)
-                        is Block.Code -> Line.Code(key, b)
-                        is Block.Table -> Line.Table(key, b)
+                        is Block.Code -> Line.Code(key, b, m.i)
+                        is Block.Table -> Line.Table(key, b, m.i)
                         is Block.Rule -> Line.Rule(key)
                         else -> Line.Words(key, b, m.i)
                     }
@@ -496,12 +496,16 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             is Line.Words -> l.i
             is Line.Item -> l.i
             is Line.Quote -> l.i
+            is Line.Code -> l.i
+            is Line.Table -> l.i
             else -> -1
         }
         return talk?.messages?.get(i)
     }
 
     private fun out(p: Int) = (lines.getOrNull(p) as? Line.Mine)?.let { l -> Store.outs.find { "o${it.id}" == l.key } }
+
+    private fun <T : View> T.holds() = apply { setOnLongClickListener { hold(list.getPositionForView(it)) } }
 
     private fun hold(p: Int): Boolean {
         if (out(p) != null) { tap(p); return true }
@@ -630,7 +634,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             pad(20, 8, 20, 8)
             addView(app.column(
                 app.row(lang.at(0, WRAP, 1f, l = 16), copy.at(48, 44)),
-                HorizontalScrollView(app).apply { isHorizontalScrollBarEnabled = false; addView(code) },
+                HorizontalScrollView(app).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(code.holds()) },
             ).apply { background = shape(look.code, dp(16).toFloat(), look.soft, dp(1)); clipToOutline = true })
         }
 
@@ -655,7 +659,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             background = shape(0, dp(14).toFloat(), look.line, dp(1))
             clipToOutline = true
             isStretchAllColumns = true
-        }
+        }.holds()
         b.rows.forEachIndexed { r, row ->
             grid.addView(TableRow(app).apply {
                 if (r == 0) setBackgroundColor(look.panel)
