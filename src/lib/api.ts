@@ -622,6 +622,7 @@ export async function streamChat(
   let finishReason: string | undefined;
   let rawTail = "";
   const toolCalls: ToolCall[] = [];
+  const places: number[] = [];
   let complete = false;
   let failure = "";
 
@@ -659,16 +660,18 @@ export async function streamChat(
       if (typeof reasoning === "string") thought += reasoning;
       for (const [position, tc] of (delta.tool_calls ?? []).entries()) {
         const idx = tc.index ?? position;
-        if (!Number.isSafeInteger(idx) || idx < 0 || idx > toolCalls.length) {
+        if (!Number.isSafeInteger(idx) || idx < 0 || idx > places.length) {
           failure = "The provider sent an invalid tool call index.";
           return;
         }
-        if (!toolCalls[idx]) {
-          toolCalls[idx] = { id: tc.id ?? "", type: "function", function: { name: "", arguments: "" } };
+        let call = toolCalls[places[idx]];
+        if (!call || (tc.id && call.id && tc.id !== call.id && tc.function?.name)) {
+          places[idx] = toolCalls.length;
+          toolCalls.push(call = { id: "", type: "function", function: { name: "", arguments: "" } });
         }
-        if (tc.id) toolCalls[idx].id = tc.id;
-        if (tc.function?.name) toolCalls[idx].function.name += tc.function.name;
-        if (tc.function?.arguments) toolCalls[idx].function.arguments += tc.function.arguments;
+        if (tc.id) call.id = tc.id;
+        if (tc.function?.name) call.function.name += tc.function.name;
+        if (tc.function?.arguments) call.function.arguments += tc.function.arguments;
       }
     } catch {
       if (/^\s*(?:data:|[\[{])/.test(line)) failure = "The provider sent an unreadable response. Try again.";
@@ -689,11 +692,12 @@ export async function streamChat(
     if (!complete && !finishReason) throw new Error("The provider closed the stream before finishing. Try again.");
     if (toolCalls.length && !tools.length) throw new Error("The provider requested tools while tools were disabled. No tools were run.");
     for (const call of toolCalls) {
+      call.id ||= `call_${crypto.randomUUID()}`;
       const known = TOOL_DEFINITIONS.find((tool) => tool.function.name === call.function.name)?.function.parameters as { required?: string[] } | undefined;
       if (!call.function.arguments && known && !known.required?.length) call.function.arguments = "{}";
       try {
         const args = JSON.parse(call.function.arguments);
-        if (!call.id || !call.function.name || !args || typeof args !== "object" || Array.isArray(args) || finishReason === "length") {
+        if (!call.function.name || !args || typeof args !== "object" || Array.isArray(args) || finishReason === "length") {
           throw new Error();
         }
       } catch {
