@@ -1856,10 +1856,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const live = draftKeyRef.current;
     const draft = live === key ? { ...liveDraftRef.current, input: inputRef.current, choice: draftChoice.current } : draftsRef.current[key];
     if (draft && hasContent(draft)) {
-      if (hasContent(live === "new:" ? liveDraftRef.current : draftsRef.current["new:"])) {
+      const other = live === "new:" ? { ...liveDraftRef.current, input: inputRef.current } : draftsRef.current["new:"];
+      if (hasContent(other)) {
         const kept = putAside({ input: draft.input, attachments: draft.attachments, quote: draft.quote, from: project.name });
-        if ("problem" in kept) return;
-        undo.show({ text: `Your unsent message in ${project.name} is set aside now.` });
+        if ("problem" in kept) {
+          const both = { ...other, input: [other.input, withQuote(draft.quote, draft.input)].filter(Boolean).join("\n\n"), attachments: [...other.attachments, ...draft.attachments] };
+          if (live === "new:") restoreDraft(both);
+          else draftsRef.current["new:"] = both;
+        }
+        undo.show({ text: `Your unsent message in ${project.name} is ${"problem" in kept ? "in New chat, below the one you had there" : "set aside now"}.` });
       } else if (live === "new:") restoreDraft(draft);
       else draftsRef.current["new:"] = draft;
     }
