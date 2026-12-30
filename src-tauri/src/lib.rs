@@ -328,7 +328,12 @@ fn accepted_edits_stay_inside_the_folder() {
 }
 
 fn folder_problem(path: &str) -> Option<std::io::ErrorKind> {
-    if path.is_empty() { None } else { std::fs::metadata(std::path::Path::new(path).join(".")).err().map(|e| e.kind()) }
+    if path.is_empty() { return None; }
+    match std::fs::metadata(std::path::Path::new(path).join(".")) {
+        Ok(found) if found.is_dir() => None,
+        Ok(_) => Some(std::io::ErrorKind::NotADirectory),
+        Err(e) => Some(e.kind()),
+    }
 }
 
 fn missing_folder(path: &str) -> bool {
