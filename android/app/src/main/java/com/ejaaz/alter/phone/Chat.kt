@@ -138,6 +138,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
     private lateinit var inline: Inline
     private var lines: List<Line> = emptyList()
     private var stuck = true
+    private var stay: Pair<Int, Float>? = null
     private var moving = false
     private var asking = false
     private var stopping = ""
@@ -152,6 +153,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
 
     override fun build(): View {
         inline = Inline(look)
+        stay = if (stuck || lines.isEmpty()) stay else spot(lines)?.let { (p, row) -> p to minOf(0f, row.top.toFloat() / maxOf(1, row.height)) }
         lines = emptyList()
         card = null
         cardFor = null
@@ -186,7 +188,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         down = app.iconButton(look, R.drawable.ic_down, "Go to the newest message") { stuck = true; bottom() }.apply {
             press(look, 22, shape(look.raised, dp(22).toFloat(), look.line, dp(1)))
             elevation = dp(4).toFloat()
-            show(false)
+            show(!stuck)
         }
         blank = FrameLayout(app)
         cards = Capped(app)
@@ -325,6 +327,17 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             lines = next
             adapter.notifyDataSetChanged()
             if (stuck) bottom() else spot?.let { (p, row) -> list.setSelectionFromTop(p, row.top - list.paddingTop) }
+            stay?.let { (p, part) ->
+                stay = null
+                list.setSelectionFromTop(p, 0)
+                list.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                    override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                        val row = list.getChildAt(p - list.firstVisiblePosition) ?: return
+                        list.removeOnLayoutChangeListener(this)
+                        list.post { list.setSelectionFromTop(p, (part * row.height).toInt()) }
+                    }
+                })
+            }
         }
         val empty = when {
             lines.size > 1 -> ""

@@ -136,6 +136,7 @@ class ChatsScreen(app: Main) : Screen(app) {
     private lateinit var note: TextView
     private var edge = Edge(0, 0, 0, 0, 0)
     private var searched = ""
+    private var stay: Pair<Int, Int>? = null
 
     private val adapter = object : BaseAdapter() {
         override fun getCount() = entries.size
@@ -200,6 +201,7 @@ class ChatsScreen(app: Main) : Screen(app) {
 
     override fun build(): View {
         strip = Strip(app, true)
+        if (entries.isNotEmpty()) stay = list.firstVisiblePosition to (list.getChildAt(0)?.top ?: 0)
         list = Rows(app).apply {
             divider = null
             clipToPadding = false
@@ -339,6 +341,8 @@ class ChatsScreen(app: Main) : Screen(app) {
         if (next != entries) {
             entries = next
             adapter.notifyDataSetChanged()
+            stay?.let { (p, top) -> list.setSelectionFromTop(p, top) }
+            stay = null
         }
         if (find != searched) {
             searched = find
