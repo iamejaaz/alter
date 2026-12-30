@@ -650,7 +650,7 @@ fn address(raw: &str) -> Result<String, String> {
     let has_port = !host.is_empty() && port.is_some_and(|port| port.parse::<u16>().is_ok());
     let target = if raw.contains(char::is_whitespace) {
         None
-    } else if raw.contains("://") {
+    } else if raw.split_once("://").is_some_and(|(scheme, _)| !scheme.contains(['/', '?', '#', '.'])) {
         Some(raw.to_owned())
     } else if local_host(host) || (has_port && !host.contains('.') && bracketed.is_none()) {
         Some(format!("http://{raw}"))
@@ -717,6 +717,9 @@ mod tests {
         }
         assert_eq!(address("example.com").unwrap(), "https://example.com/");
         assert_eq!(address("example.com:8443/a").unwrap(), "https://example.com:8443/a");
+        assert_eq!(address("web.archive.org/web/2020/https://example.com").unwrap(), "https://web.archive.org/web/2020/https://example.com");
+        assert_eq!(address("localhost:5173/login?back=http://localhost:5173/").unwrap(), "http://localhost:5173/login?back=http://localhost:5173/");
+        assert!(address("file:///etc/hosts").is_err() && address("chrome://settings").is_err());
         assert_eq!(address("8.8.8.8").unwrap(), "https://8.8.8.8/");
         assert_eq!(address("error:foo").unwrap(), "https://www.google.com/search?q=error%3Afoo");
         assert_eq!(address("devbox").unwrap(), "https://www.google.com/search?q=devbox");
