@@ -40,6 +40,7 @@ const LOAD_ERRORS: [RegExp, string][] = [
   [/CONNECTION_REFUSED|ADDRESS_UNREACHABLE/, "Nothing answered at this address. If it is a local site, check that its server is running."],
   [/TIMED_OUT/, "The site took too long to answer"],
   [/CERT_|SSL_/, "The secure connection to this site failed. If it is a local site, try the address with http://."],
+  [/INVALID_AUTH_CREDENTIALS/, "This site asks for a user name and password, which this browser cannot ask for. Open it in your default browser."],
   [/ERR_ABORTED/, "This address did not open a page"],
 ];
 const loadError = (raw: string) => LOAD_ERRORS.find(([code]) => code.test(raw))?.[1]
