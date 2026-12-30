@@ -329,7 +329,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         val late = !t.fresh && Link.state == Link.State.UP && SystemClock.elapsedRealtime() - t.asked > SLOW
         if (late) out += Line.Work("Getting the newest messages")
         else if (t.running && !Link.away && t.asks.isEmpty()) out += Line.Work(if (stopping.isNotEmpty() && stopping == t.run) "Stopping" else t.step.ifBlank { "Working" })
-        t.queued.forEachIndexed { n, q -> out += Line.Mine("q$n", q.text, "Waiting. Goes next.", false, true, -1) }
+        t.queued.forEachIndexed { n, q -> out += Line.Mine("q$n", q.text, if (t.running) "Waiting. Goes next." else "Waiting", false, true, -1) }
         Store.outs.filter { it.chat == chat }.forEach { o ->
             out += Line.Mine("o${o.id}", o.text, when (o.going) {
                 Going.SENDING, Going.SENT -> "Sending"
