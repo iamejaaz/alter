@@ -975,7 +975,17 @@ pub async fn cli_login<R: tauri::Runtime>(app: tauri::AppHandle<R>, kind: String
     if status.success() {
         Ok(true)
     } else {
-        Err(if tail.is_empty() { "Sign in didn't finish.".into() } else { tail })
+        Err(login_failure(name, tail))
+    }
+}
+
+fn login_failure(name: &str, tail: String) -> String {
+    if name == "claude" && (tail.contains("unknown option") || tail.contains("unknown command")) {
+        "This version of Claude Code is too old for Alter. Run claude update in Terminal, then try again.".into()
+    } else if tail.is_empty() {
+        "Sign in didn't finish.".into()
+    } else {
+        tail
     }
 }
 
