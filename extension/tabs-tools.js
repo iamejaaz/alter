@@ -77,6 +77,9 @@ function putFiles(files) {
   return [...input.files].map((f) => `${f.name} (${f.size} bytes)`);
 }
 
+const hasFileField = () => !!document.querySelector("input[type=file]");
+const CHOOSE_THERE = "Ask the user to choose the file there in the browser.";
+
 const TOOLS = {
   ...SCRIPT_TOOLS,
   async tabs_list(ctx) {
@@ -240,18 +243,24 @@ const TOOLS = {
     if (!ctx.files?.length) throw new Error("Alter did not get the files to upload.");
     await useTab(ctx, { act: true });
     let done = null;
+    let other = "";
     await acting(ctx, async () => {
       const el = ref != null ? await elementFor(ctx, ref) : null;
       const frames = el ? el.frames : await pageFrames(ctx);
       requireApproved(ctx, frames.main.url);
       const siteIn = (f) => { while (f && /^(about|data|blob):/.test(f.url)) f = frames.get(f.parentId); return siteOf(f?.url); };
       const approved = (frame) => !ctx.site || siteIn(frame) === ctx.site;
-      if (el && !approved(el.frame)) throw new Error(`The user said yes for ${ctx.site}, but this file field belongs to ${siteIn(el.frame) || "another site"}, so nothing was uploaded.`);
+      if (el && !approved(el.frame)) throw new Error(`The user said yes for ${ctx.site}, but this file field belongs to ${siteIn(el.frame) || "another site"}, so nothing was uploaded. ${CHOOSE_THERE}`);
       if (el) done = await inPage(ctx, el, putFiles, ctx.files);
       else {
-        for (const frame of frames.values()) if (!done && approved(frame) && (await frameAllowed(ctx, frames, frame))) done = await inPage(ctx, { frame }, putFiles, ctx.files);
+        for (const frame of frames.values()) {
+          if (done || !(await frameAllowed(ctx, frames, frame))) continue;
+          if (approved(frame)) done = await inPage(ctx, { frame }, putFiles, ctx.files);
+          else if (!other && (await inPage(ctx, { frame }, hasFileField))) other = siteIn(frame) || "another site";
+        }
       }
     });
+    if (!done && other) throw new Error(`The user said yes for ${ctx.site}, but the file field belongs to ${other}, so nothing was uploaded. ${CHOOSE_THERE}`);
     if (!done) throw new Error("There is no file field there. Click the page's own upload button first, then call upload_file again.");
     return after(ctx, `Added ${done.join(", ")}.`);
   },
