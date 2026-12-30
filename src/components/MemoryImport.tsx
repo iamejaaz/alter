@@ -24,15 +24,19 @@ const MAX_LEN = 400;
 
 const newBlock = /^\s*(?:[-*•+]\s|[-*_=]{3,}$|\d+[.)]\s|#+\s|[>|]|```|~~~|\[[^\]]*\]\s*[-:])|^[^\s:][^:]{0,39}:$/;
 
+const innerHeading = /^[^\s:\p{Ll}][^:]{0,39}:$/u;
+
 function joinWrapped(lines: string[], bullet: RegExp) {
   const width = Math.max(40, ...lines.map((line) => line.trimEnd().length));
   const out: string[] = [];
   let last = "";
   let inset = 0;
-  for (const line of lines.map((l) => l.trimEnd())) {
+  const rows = lines.map((l) => l.trimEnd());
+  for (const [i, line] of rows.entries()) {
     const text = line.trimStart();
     const deeper = line.length - text.length > inset;
-    const wrapped = last && line && !newBlock.test(deeper ? line : text)
+    const heading = deeper && innerHeading.test(text) && bullet.test(rows.slice(i + 1).find(Boolean) ?? "");
+    const wrapped = last && line && !heading && !newBlock.test(deeper ? line : text)
       && (deeper || (/^\p{Ll}/u.test(text) && !/[.!?:]$/.test(last) && last.length + 1 + text.split(/\s/)[0].length > width));
     if (wrapped) out[out.length - 1] += ` ${text}`;
     else {
