@@ -171,6 +171,12 @@ test("all chats and search give every chat of the phone once and no other", asyn
   assert.equal((await ask({ do: "chats", find: "", after: "x" })).code, "bad_request");
 });
 
+test("a chat that waits or works has the time of its newest message", async () => {
+  const messages = [{ role: "user", content: "a", createdAt: 5 }, { role: "assistant", content: "b", createdAt: 6 }, { role: "user", content: "c", createdAt: 900 }];
+  const { ask } = app([chat({ id: "old", lastAt: 500 }), chat({ id: "asked", lastAt: 6, messages })]);
+  assert.deepEqual((await ask({ do: "list" })).ok.chats.map(c => [c.chat, c.at]), [["asked", 900], ["old", 500]]);
+});
+
 test("a pinned chat stays in the list when it is older than the newest fifty", async () => {
   const chats = Array.from({ length: 60 }, (_, i) => chat({ id: `n${i}`, lastAt: 1000 - i, pinned: i === 59 || undefined }));
   const listed = (await app(chats).ask({ do: "list" })).ok.chats.map(c => c.chat);

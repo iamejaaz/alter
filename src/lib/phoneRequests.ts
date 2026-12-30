@@ -59,7 +59,11 @@ export function createPhone(now: () => PhoneApp) {
     return app.errors[chat.id] || chat.messages.filter(m => m.role === "user" && !m.hidden).pop()?.failed ? "failed" : "idle";
   };
 
-  const at = (c: Conversation) => c.lastAt ?? c.createdAt;
+  const at = (c: Conversation) => {
+    let i = c.messages.length - 1;
+    while (i >= 0 && (c.messages[i].role !== "user" || c.messages[i].hidden)) i--;
+    return Math.max(c.lastAt ?? c.createdAt, c.messages[i]?.createdAt ?? 0);
+  };
   const ordered = () => now().chats.filter(onPhone).sort((a, b) => at(b) - at(a) || (a.id < b.id ? 1 : -1));
   const rows = async (chats: Conversation[], last?: Conversation) => {
     await known(chats.map(c => c.id));
