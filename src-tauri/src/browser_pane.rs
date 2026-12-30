@@ -69,6 +69,11 @@ fn with_browser<T>(state: &PaneState, f: impl FnOnce(&Browser) -> Result<T, Stri
     f(&browser)
 }
 
+fn user_acts(target: &str) {
+    crate::agent_browser::user_acts();
+    crate::browser::user_acts(target);
+}
+
 static ENDPOINT: Mutex<Option<(std::time::Instant, String)>> = Mutex::new(None);
 
 fn endpoint() -> Option<String> {
@@ -405,7 +410,7 @@ fn choices(tab: &Tab, at: Option<(f64, f64)>) -> Option<serde_json::Value> {
 
 #[tauri::command]
 pub async fn pane_choose(state: tauri::State<'_, PaneState>, target: String, index: u32, label: String) -> Result<(), String> {
-    crate::browser::user_acts(&target);
+    user_acts(&target);
     blocking(state.inner(), move |state| {
         let done = tab(state, &target).and_then(|t| select(&t, None, Some((index, &label))))?;
         if done.is_empty() { Err("This list changed. Open it again.".into()) } else { Ok(()) }
@@ -415,7 +420,7 @@ pub async fn pane_choose(state: tauri::State<'_, PaneState>, target: String, ind
 #[tauri::command]
 pub async fn pane_mouse(state: tauri::State<'_, PaneState>, target: String, kind: String, x: f64, y: f64, buttons: u32, clicks: u32) -> Result<Option<serde_json::Value>, String> {
     if kind == "down" {
-        crate::browser::user_acts(&target);
+        user_acts(&target);
     }
     blocking(state.inner(), move |state| {
         let r = tab(state, &target).and_then(|t| {
@@ -494,7 +499,7 @@ pub async fn pane_type(state: tauri::State<'_, PaneState>, target: String, text:
     if text.chars().count() > 200_000 {
         return Err("You can paste up to 200,000 characters into the page at once.".into());
     }
-    crate::browser::user_acts(&target);
+    user_acts(&target);
     blocking(state.inner(), move |state| {
         let r = tab(state, &target).and_then(|t| {
             if text == " " {
@@ -591,7 +596,7 @@ pub async fn pane_key(state: tauri::State<'_, PaneState>, target: String, key: S
     if key_code(&key).is_none() {
         return Err("unsupported key".into());
     }
-    crate::browser::user_acts(&target);
+    user_acts(&target);
     blocking(state.inner(), move |state| {
         let r = tab(state, &target).and_then(|t| {
             if cfg!(target_os = "macos") && ["ArrowUp", "ArrowDown"].contains(&key.as_str()) {
@@ -665,7 +670,7 @@ fn address(raw: &str) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn pane_navigate(state: tauri::State<'_, PaneState>, target: String, action: String, url: Option<String>) -> Result<(), String> {
-    crate::browser::user_acts(&target);
+    user_acts(&target);
     blocking(state.inner(), move |state| {
         let r = tab(state, &target).and_then(|t| {
             let res = match action.as_str() {

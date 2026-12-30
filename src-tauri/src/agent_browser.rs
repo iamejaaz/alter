@@ -8,10 +8,12 @@ use crate::browser_link::Link;
 
 const PLAYWRIGHT_MCP: &str = "@playwright/mcp@0.0.83";
 const IDLE_SECS: u64 = 120;
+const USER_IDLE_SECS: u64 = 1800;
 type Starter = Box<dyn Fn() -> Result<(), String> + Send + Sync>;
 static STARTER: std::sync::OnceLock<Starter> = std::sync::OnceLock::new();
 const NO_BROWSER: &str = "No Chromium based browser found (Brave, Chrome, Edge, Chromium, Vivaldi, Opera or Arc). Safari and Firefox can't be driven. Install one of those to use the agent browser.";
 static LAST_USE: AtomicU64 = AtomicU64::new(0);
+static USER_USE: AtomicU64 = AtomicU64::new(0);
 
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
@@ -360,6 +362,7 @@ fn start_lock() -> std::sync::MutexGuard<'static, ()> {
 #[tauri::command(async)]
 pub fn agent_browser_close(app: tauri::AppHandle) {
     let _lock = start_lock();
+    USER_USE.store(0, Ordering::SeqCst);
     if !crate::updater::busy(&app) {
         stop_headless();
     }
@@ -371,7 +374,7 @@ pub fn start_reaper(app: tauri::AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(60));
         crate::browser::close_idle(&app.state::<crate::browser::BrowserState>());
-        if now().saturating_sub(LAST_USE.load(Ordering::SeqCst)) >= IDLE_SECS && !crate::updater::busy(&app) {
+        if idle(now(), LAST_USE.load(Ordering::SeqCst), USER_USE.load(Ordering::SeqCst)) && !crate::updater::busy(&app) {
             stop_headless();
         }
     });
@@ -388,6 +391,14 @@ fn raise(pid: u32) {
             let _: Bool = msg_send![app, activateWithOptions: ALL_WINDOWS_OVER_OTHER_APPS];
         }
     });
+}
+
+fn idle(now: u64, used: u64, by_user: u64) -> bool {
+    now.saturating_sub(used) >= IDLE_SECS && now.saturating_sub(by_user) >= USER_IDLE_SECS
+}
+
+pub fn user_acts() {
+    USER_USE.store(now(), Ordering::SeqCst);
 }
 
 pub fn touch() {
@@ -793,6 +804,14 @@ pub fn keep_codex_picture(event: &serde_json::Value, folder: &str, media: PathBu
 #[cfg(test)]
 mod media_tests {
     use super::*;
+
+    #[test]
+    fn a_page_the_user_worked_on_stays_open_longer() {
+        assert!(idle(10_000, 9_880, 0));
+        assert!(!idle(10_000, 9_881, 0));
+        assert!(!idle(10_000, 9_000, 9_000));
+        assert!(idle(10_000, 9_000, 8_200));
+    }
 
     #[test]
     fn codex_gets_each_connector_its_own_headers_outside_the_command_line() {
