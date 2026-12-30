@@ -660,7 +660,8 @@ fn install_command(name: &str) -> Result<String, String> {
         return Ok(CLAUDE_INSTALL.into());
     }
     if let Some(npm) = find("npm") {
-        return Ok(format!("{} install -g @openai/codex", shell_path_arg(&npm)));
+        let npm = shell_path_arg(&npm);
+        return Ok(format!("{npm} install -g @openai/codex || {npm} install -g --prefix \"$HOME/.npm-global\" @openai/codex"));
     }
     if let Some(brew) = find("brew") {
         return Ok(format!("{} install codex", shell_path_arg(&brew)));
