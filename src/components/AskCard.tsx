@@ -6,6 +6,7 @@ import { askTitle, describe, fileChanges, placeNote, str } from "../lib/askText"
 import { deletesFiles, forcePushes } from "../lib/tools";
 import { IconClose } from "./Icons";
 import Markdown from "./Markdown";
+import { plainText } from "../lib/panelChat";
 
 type Answer = Record<string, unknown>;
 
@@ -114,6 +115,9 @@ function editDiff(ask: ToolAsk): Line[] | null {
   return null;
 }
 
+const TURNS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+const mark = (c: string) => plainText(c);
+
 export function Diff({ lines }: { lines: Line[] }) {
   return (
     <pre className="mt-1.5 max-h-72 overflow-auto rounded-md bg-[var(--bg)] py-1.5 font-mono text-[0.8125rem] leading-[1.45]">
@@ -125,7 +129,7 @@ export function Diff({ lines }: { lines: Line[] }) {
           }`}
         >
           {!l.file && <span className="mr-2 select-none opacity-60">{l.sign}</span>}
-          {l.text || " "}
+          {l.text.replace(TURNS, mark) || " "}
         </div>
       ))}
     </pre>
@@ -227,9 +231,9 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
   const rules = forced ? [] : ask.suggestions.filter((s) => RULE_LABEL[str(s.type)] && (edits || s.type !== "setMode")).slice(0, 2);
   return (
     <>
-      <p className="text-sm text-[var(--txt)]">{askTitle(ask)}</p>
+      <p className="text-sm text-[var(--txt)]">{plainText(askTitle(ask))}</p>
       {command && purpose && !command.startsWith(purpose.replace(/…$/, "")) && (
-        <p className="mt-1 break-words text-sm text-[var(--txt-dim)]">{purpose}</p>
+        <p className="mt-1 break-words text-sm text-[var(--txt-dim)]">{plainText(purpose)}</p>
       )}
       {deletes && (
         <p className="mt-1 text-sm text-[var(--txt-dim)]">
@@ -239,7 +243,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
       )}
       {forced && <p className="mt-1 text-sm text-[var(--txt-dim)]">This is a force push. It can replace commits that are already on the remote.</p>}
       {plan && d.detail && <div className="mt-1.5 rounded-md bg-[var(--bg)] px-3 py-2 text-sm"><Markdown text={d.detail} /></div>}
-      {d.caption && <p className="mt-1 break-words text-sm text-[var(--txt-dim)]">{d.caption}</p>}
+      {d.caption && <p className="mt-1 break-words text-sm text-[var(--txt-dim)]">{plainText(d.caption)}</p>}
       {!plan && d.detail && (
         <pre
           ref={detail}
@@ -247,7 +251,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
             d.mono ? "font-mono" : "font-sans"
           }`}
         >
-          {d.detail}
+          {plainText(d.detail)}
         </pre>
       )}
       {!plan && cut && !allDetail && (
@@ -256,7 +260,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
           <button className="underline hover:text-[var(--txt)]" onClick={() => setAllDetail(true)}>Show all</button>
         </p>
       )}
-      {linked && <p className="mt-1 shrink-0 break-words text-sm text-[var(--txt)]">{linked}</p>}
+      {linked && <p className="mt-1 shrink-0 break-words text-sm text-[var(--txt)]">{plainText(linked)}</p>}
       {diff && diff.length > 0 && <Diff lines={long && !allLines ? diff.slice(0, 400) : diff} />}
       {long && !allLines && (
         <p className="mt-1 flex items-center gap-2 text-xs text-[var(--txt-dim)]">
@@ -272,7 +276,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
       )}
       {changes === undefined && rules.map((s, k) => {
         const scope = ruleScope(ask, s);
-        return scope && <p key={k} title={scope} className="mt-1.5 line-clamp-2 shrink-0 break-words text-xs text-[var(--txt-dim)]">{s.type === "addDirectories" ? "Allow this folder" : "Always allow"} covers {scope}.</p>;
+        return scope && <p key={k} title={scope} className="mt-1.5 line-clamp-2 shrink-0 break-words text-xs text-[var(--txt-dim)]">{s.type === "addDirectories" ? "Allow this folder" : "Always allow"} covers {plainText(scope)}.</p>;
       })}
       <div className="sticky -bottom-2.5 -mb-2.5 flex flex-wrap items-center gap-1.5 bg-[var(--bg)] bg-[linear-gradient(var(--panel),var(--panel))] pb-2.5 pt-2">
         {changes !== undefined ? (
