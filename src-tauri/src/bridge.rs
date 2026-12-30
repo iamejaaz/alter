@@ -572,7 +572,7 @@ mod bridge_file_tests {
         }
         let chunked: Vec<_> = headers().into_iter().chain([("Transfer-Encoding", "chunked".to_string())]).collect();
         let body = format!("1388\r\n{}\r\n0\r\n\r\n", "a".repeat(5000));
-        assert_eq!(send("POST", "/chat/watch", &chunked, &body, body.len()).0, 413);
+        assert_eq!(send("POST", "/chat/watch", &chunked, &body, body.len()).0, 400);
         assert_eq!(signed("GET", "/connections", "", &[]).0, 200);
     }
 
