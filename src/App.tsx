@@ -3106,6 +3106,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             (id, questions) => {
               if (side || convsRef.current.find(c => c.id === convId)?.asked?.some(a => a.id === id)) return;
               updateConversation(convId!, c => ({ ...c, asked: [...(c.asked ?? []), ...(questions.length ? questions.map(q => ({ id, title: q.title, options: q.options ?? [] })) : [{ id }])] }));
+              tellPhone(convId!, "ask");
               callUser(questions.length ? "Has a question for you." : "Has a message for you.");
             },
             commands => setConvInfo(convId!, `Stopped when this turn ended: ${commands.join(", ")}`)

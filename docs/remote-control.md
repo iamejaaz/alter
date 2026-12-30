@@ -31,7 +31,7 @@ The code works once and for a short time. Do not share a picture of it. If somet
 
 It works on Wi-Fi and on mobile data. You do not need to be on the same network as your Mac, and you do not need to change your router.
 
-You cannot change the mode of a chat or send files from your phone yet. A message with a picture or a file says so, and you can see it on your Mac. Projects and connections are added on your Mac.
+You cannot change the mode of a chat or send files from your phone yet. A message with a picture or a file says so, and you can see it on your Mac. When Codex asks something and goes on working, your phone tells you, but only your Mac shows the choices. Projects and connections are added on your Mac.
 
 ## Settings on your Mac
 
