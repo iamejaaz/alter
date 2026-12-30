@@ -20,7 +20,7 @@ export function providerSentence(raw: string): string | undefined {
     const data = JSON.parse(body);
     const first = Array.isArray(data) ? data[0] : data;
     const cause = first?.error?.metadata?.raw;
-    const inner = typeof cause === "string" && (providerSentence(cause) ?? cause.trim());
+    const inner = typeof cause === "string" && (providerSentence(cause) ?? (/^\s*[{[<]/.test(cause) ? "" : cause.trim()));
     const text = inner || (first?.error?.message ?? first?.message ?? first?.detail ?? first?.error);
     if (typeof text === "string" && text.trim()) return text.trim() + (http ?? api ? ` (HTTP ${http ?? api})` : "");
   } catch {}
