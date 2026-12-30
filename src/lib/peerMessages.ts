@@ -39,6 +39,8 @@ export const storePicture = (chats: Conversation[], id: string): Conversation[] 
       ? { ...m, attachments: m.attachments.map((a) => a.id === id ? storedAttachment({ ...a, stored: true }) : a) } : m),
   });
 
+export const withFileNames = (m: Message) => m.content + (m.attachments ?? []).map((a) => `\n\n[Attached: ${a.name}. Only the name is given here.]`).join("");
+
 export function peerStatus(c: Conversation, id: string, status: string, pendingOnly = false, fromPid?: number | null, routeId?: string): Conversation {
   if (!id || !status) return c;
   const at = c.messages.findIndex((m) => (m.peer?.dir === "out" && m.peer.msgId === id) || m.sentTo?.msgId === id);
