@@ -4138,7 +4138,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const conv = conversations.find((c) => c.id === item.convId);
       if (!conv) continue;
       const peer = item.peer ?? conv.peer;
-      if (peer) void sendToPeer(conv.id, peer, withQuote(item.quote, item.text));
+      if (peer) void sendToPeer(conv.id, peer, withQuote(item.quote, item.text)).then(sent => { if (!sent) finishedTurn(conv.id, 0, "failed", false, true); });
       else void send({ text: item.text, quote: item.quote, expand: true, due: true, targetConvId: item.convId, resumed: item.resume ? { source: "automatic", goal: item.resume.goal, corrected: item.resume.corrected, userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
     }
   };
