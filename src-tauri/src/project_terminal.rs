@@ -3,13 +3,13 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::{
-    mpsc::{sync_channel, Receiver, SyncSender, TryRecvError},
+    mpsc::{channel, sync_channel, Receiver, Sender, TryRecvError},
     Mutex,
 };
 
 struct Terminal {
     output: Receiver<Vec<u8>>,
-    input: SyncSender<String>,
+    input: Sender<String>,
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
     cwd: String,
@@ -67,7 +67,7 @@ impl Terminal {
             crate::children::track(pid);
         }
         let (send, output) = sync_channel(32);
-        let (input, recv) = sync_channel::<String>(128);
+        let (input, recv) = channel::<String>();
         std::thread::spawn(move || {
             let mut buf = [0; 8192];
             while let Ok(n) = reader.read(&mut buf) {
@@ -166,8 +166,8 @@ pub async fn terminal_io(
         }
         shell
             .input
-            .try_send(text)
-            .map_err(|_| "Terminal input is full or closed.")?;
+            .send(text)
+            .map_err(|_| "Terminal closed.")?;
     }
     if let Some((cols, rows)) = resize {
         shell
@@ -239,6 +239,20 @@ mod tests {
             }
         }
         panic!("Terminal did not show the project file.");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn keys_that_no_program_reads_keep_the_terminal_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut shell = Terminal::open(dir.path(), 80, 24).unwrap();
+        shell.input.send("sleep 60\r".into()).unwrap();
+        for _ in 0..5000 {
+            shell.input.send("\r".into()).unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert!(shell.read().is_some());
+        shell.input.send("\r".into()).unwrap();
     }
 
     #[tokio::test]
