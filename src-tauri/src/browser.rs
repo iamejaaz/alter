@@ -98,6 +98,7 @@ fn page_text(tab: &Tab) -> Result<String, String> {
 struct Driven {
     target: String,
     busy: bool,
+    acted: bool,
     notes: Vec<String>,
 }
 
@@ -112,7 +113,10 @@ pub(crate) fn driven(target: &str) -> bool {
 }
 
 pub(crate) fn user_acts(target: &str) {
-    DRIVEN.lock().unwrap_or_else(|e| e.into_inner()).take_if(|driven| driven.target == target && !driven.busy);
+    DRIVEN.lock().unwrap_or_else(|e| e.into_inner()).take_if(|driven| {
+        driven.acted |= driven.target == target;
+        driven.acted && !driven.busy
+    });
 }
 
 fn cancel_questions(tab: &Arc<Tab>) -> Result<(), String> {
@@ -139,12 +143,13 @@ fn cancelling(tab: &Arc<Tab>, act: impl FnOnce() -> Result<String, String>) -> R
     if tab.get_dialog().dismiss().is_ok() {
         notes.push("The page had a question open, which was cancelled.".to_owned());
     }
-    *DRIVEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Driven { target: target.clone(), busy: true, notes });
+    *DRIVEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Driven { target: target.clone(), busy: true, acted: false, notes });
     let result = act();
     let notes = drive(target, |driven| {
         driven.busy = false;
         std::mem::take(&mut driven.notes)
     }).unwrap_or_default().join("\n");
+    DRIVEN.lock().unwrap_or_else(|e| e.into_inner()).take_if(|driven| driven.target == *target && driven.acted);
     if notes.is_empty() {
         return result;
     }
