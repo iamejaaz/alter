@@ -29,7 +29,7 @@ const S = {
   link: "looking", home: null, saved: null, browser: "",
   chat: null, known: false, view: null, gone: false, stopped: false, model: "",
   sending: null, retry: null, siteAsks: [], done: new Set(), empty: null,
-  page: null, off: null, unreadable: null,
+  page: null, off: null, unreadable: null, agreed: false,
   flash: null, updated: false, other: false, notices: [], scroll: null,
 };
 const talk = createTalk({
@@ -266,7 +266,10 @@ async function startPlugin({ key, action, tabId, origin, path }) {
 
 async function loadHome() {
   const r = await talk.act({ do: "home" });
-  if (r.ok) S.home = r.body;
+  if (r.ok) {
+    Object.assign(S, { home: r.body, agreed: true });
+    renderPage();
+  }
   S.starting = r.code === "starting";
   render();
   return r;
@@ -654,6 +657,7 @@ function drawQuestion(ask, at, answers) {
 }
 
 function renderPage() {
+  if (!S.agreed) return;
   const line = $("page");
   const { page } = S;
   const off = page?.readable && page.full === S.off;
@@ -812,9 +816,9 @@ chrome.tabs.onReplaced.addListener(() => look());
   connect();
   await untilSeen();
   const key = `panel:${S.windowId}`;
-  const kept = await chrome.storage.local.get([key, "panelLast", "panelModel", "browserId", "notices"]);
+  const kept = await chrome.storage.local.get([key, "panelLast", "panelModel", "browserId", "notices", "token"]);
   const mine = kept[key] || kept.panelLast || {};
-  Object.assign(S, { saved: kept.panelModel || null, browser: kept.browserId || "", notices: kept.notices || [], off: mine.off || null, scroll: mine.scroll ?? null });
+  Object.assign(S, { agreed: !!kept.token, saved: kept.panelModel || null, browser: kept.browserId || "", notices: kept.notices || [], off: mine.off || null, scroll: mine.scroll ?? null });
   if (mine.chat) {
     Object.assign(S, { chat: mine.chat, known: true });
     if (mine.sent) talk.sent[mine.chat] = mine.sent;
