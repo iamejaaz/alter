@@ -176,7 +176,7 @@ export default function CommandPalette({ commands, onClose, onRun, onAll, chatsO
         )}
         <div ref={listRef} onScroll={({ currentTarget: box }) => { if (drawn < filtered.length && box.scrollTop + box.clientHeight * 2 > box.scrollHeight) setMost(drawn + PAGE); }} className={`min-h-0 overflow-y-auto overscroll-contain border-t border-[var(--bd-soft)] py-1.5 ${chatsOnly ? "h-[26rem]" : "max-h-80"}`}>
           <div role="status">
-            {filtered.length === 0 && (
+            {(filtered.length === 0 || filtered[0].id === "all") && (
               <p className="px-4 py-6 text-center text-sm text-[var(--txt-faint)]">{searching ? "Searching messages…" : "No matches."}</p>
             )}
           </div>
