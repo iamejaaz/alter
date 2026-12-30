@@ -6466,6 +6466,7 @@ pub fn run() {
             let _ = std::fs::remove_dir_all(browser::own_profile());
             let _ = std::fs::remove_dir_all(agent_browser::config_dir());
             remove_old_outputs(&command_outputs(), 7);
+            plugins::tidy();
             #[cfg(unix)]
             if let Ok(exe) = std::env::current_exe() {
                 let _ = own_group(std::process::Command::new(exe))

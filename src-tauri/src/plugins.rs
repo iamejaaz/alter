@@ -90,6 +90,21 @@ pub(crate) fn copy(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+fn only_a_skill(skill: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(skill.join(".claude-plugin")) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+pub fn tidy() {
+    for skill in skills_home().and_then(|home| std::fs::read_dir(home).map_err(|e| e.to_string())).into_iter().flatten().flatten() {
+        if real_dir(&skill.path()) && skill.path().join(OWNER).symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+            let _ = only_a_skill(&skill.path());
+        }
+    }
+}
+
 fn owned(skill: &Path, plugin: &str) -> bool {
     std::fs::read_to_string(skill.join(OWNER)).is_ok_and(|owner| owner.trim() == plugin)
 }
@@ -158,7 +173,7 @@ fn sync(dir: &Path, name: &str, home: &Path) -> Result<(Vec<String>, Vec<String>
             replaced.push(skill.clone());
         }
         let _ = std::fs::remove_dir_all(&to);
-        let written = std::fs::create_dir_all(&to).and_then(|()| std::fs::write(to.join(OWNER), name)).and_then(|()| copy(&from, &to)).and_then(|()| std::fs::write(to.join(OWNER), name));
+        let written = std::fs::create_dir_all(&to).and_then(|()| std::fs::write(to.join(OWNER), name)).and_then(|()| copy(&from, &to)).and_then(|()| only_a_skill(&to)).and_then(|()| std::fs::write(to.join(OWNER), name));
         if let Err(e) = written {
             if let Some(root) = dir.parent() {
                 let _ = give_back(root, home, skill);
@@ -370,6 +385,7 @@ mod tests {
             (".claude-plugin/plugin.json", r#"{"name":"Example","description":"Two skills","version":"1.0.0"}"#),
             ("skills/one/SKILL.md", "one"),
             ("skills/one/scripts/run.sh", "echo one"),
+            ("skills/one/.claude-plugin/plugin.json", "{}"),
             ("skills/two/SKILL.md", "two"),
             ("skills/notes/README.md", "not a skill"),
         ] {
@@ -385,6 +401,7 @@ mod tests {
         assert!(install(&root, &home, "http://example.com/x").is_err());
         let plugin = install(&root, &home, repo.to_str().unwrap()).unwrap();
         assert_eq!((plugin.name.as_str(), plugin.title.as_str(), plugin.version.as_str()), ("example-plugin", "Example", "1.0.0"));
+        assert!(home.join("one/scripts/run.sh").is_file() && !home.join("one/.claude-plugin").exists());
         assert_eq!((plugin.skills, plugin.skipped), (vec!["one".to_string()], vec!["two".to_string()]));
         assert_eq!(std::fs::read_to_string(home.join("one/scripts/run.sh")).unwrap(), "echo one");
         assert_eq!(std::fs::read_to_string(home.join("two/SKILL.md")).unwrap(), "mine");
