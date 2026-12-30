@@ -115,7 +115,7 @@ function editDiff(ask: ToolAsk): Line[] | null {
   return null;
 }
 
-const TURNS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+const UNSEEN = /[\u061C\u115F\u1160\u200B\u200E\u200F\u202A-\u202E\u2060-\u2069\u2800\u3164\uFEFF\uFFA0\u{E0000}-\u{E007F}]/gu;
 
 export function Diff({ lines }: { lines: Line[] }) {
   const box = useRef<HTMLPreElement>(null);
@@ -136,7 +136,7 @@ export function Diff({ lines }: { lines: Line[] }) {
           }`}
         >
           {!l.file && <span className="mr-2 select-none opacity-60">{l.sign}</span>}
-          {l.text.replace(TURNS, plainText) || " "}
+          {(l.file ? cardText(l.text) : l.text.replace(UNSEEN, plainText)) || " "}
         </div>
       ))}
     </pre>
