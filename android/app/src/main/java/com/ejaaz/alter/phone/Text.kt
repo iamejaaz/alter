@@ -312,7 +312,7 @@ class Inline(private val look: Look) {
         if (c == '~' && !two || depth >= DEPTH) return 0
         val sign = if (two) "$c$c" else "$c"
         val from = i + sign.length
-        if (from >= end || s[from].isWhitespace() || i > 0 && s[i - 1] == '/' || c == '_' && i > 0 && s[i - 1].isLetterOrDigit()) { out.append(sign); return from }
+        if (from >= end || s[from].isWhitespace() || i > 0 && s[i - 1] == '/' || s.startsWith("/*", from) || c == '_' && i > 0 && s[i - 1].isLetterOrDigit()) { out.append(sign); return from }
         var close = find(s, sign, from, end, missing)
         var tries = 0
         while (close > 0 && tries++ < 20 && (s[close - 1].isWhitespace() || !two && s[close - 1] == '/' || close == from || c == '_' && close + sign.length < end && s[close + sign.length].isLetterOrDigit() || !two && close + 1 < end && s[close + 1] == c)) {
