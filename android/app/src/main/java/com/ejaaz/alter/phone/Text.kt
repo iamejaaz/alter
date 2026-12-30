@@ -136,6 +136,16 @@ object Blocks {
                 i++
                 continue
             }
+            val sum = line.trim().let { if (it.startsWith("$$")) "$$" else if (it.startsWith("\\[")) "\\]" else null }
+            if (sum != null && line.indexOf(sum, line.indexOfFirst { !it.isWhitespace() } + 2) < 0) {
+                val to = (i + 1..minOf(i + 60, lines.size - 1)).firstOrNull { sum in lines[it] }
+                if (to != null) {
+                    flush()
+                    out += Block.Para(lines.subList(i, to + 1).joinToString("\n") { it.trim() })
+                    i = to + 1
+                    continue
+                }
+            }
             if (line.isBlank()) {
                 flush()
                 i++
@@ -215,7 +225,7 @@ fun webAddress(text: String): String? {
 
 class Inline(private val look: Look) {
     private companion object {
-        const val MARKS = "\\`*_~[!<hw&"
+        const val MARKS = "\\`*_~[!<hw&\$"
         const val DEPTH = 8
         const val LIMIT = 40_000
         val NAMES = mapOf("&amp;" to "&", "&lt;" to "<", "&gt;" to ">", "&quot;" to "\"", "&#39;" to "'", "&nbsp;" to "\u00a0")
@@ -245,7 +255,7 @@ class Inline(private val look: Look) {
         while (i < end) {
             val c = s[i]
             if (c !in MARKS) { out.append(c); i++; continue }
-            val next = when (c) {
+            val next = math(out, s, i, end, missing).takeIf { it > 0 } ?: when (c) {
                 '\\' -> if (i + 1 < end && !s[i + 1].isLetterOrDigit() && !s[i + 1].isWhitespace()) { out.append(s[i + 1]); i + 2 } else 0
                 '`' -> code(out, s, i, end, missing)
                 '*', '_', '~' -> strong(out, s, i, end, depth, missing)
@@ -257,6 +267,31 @@ class Inline(private val look: Look) {
             }
             if (next > 0) i = next else { out.append(c); i++ }
         }
+    }
+
+    private fun math(out: SpannableStringBuilder, s: String, i: Int, end: Int, missing: HashMap<String, Int>): Int {
+        val after = s.getOrNull(i + 1)
+        val to = when {
+            s[i] == '\\' && (after == '(' || after == '[') -> find(s, if (after == '(') "\\)" else "\\]", i + 2, end, missing) + 2
+            s[i] == '$' && after == '$' -> find(s, "$$", i + 2, end, missing) + 2
+            s[i] == '$' -> single(s, i, end) + 1
+            else -> 0
+        }
+        if (to <= i + 2) return 0
+        val from = out.length
+        out.append(s, i, to)
+        mark(out, from, Mono(.9f))
+        return to
+    }
+
+    private fun single(s: String, i: Int, end: Int): Int {
+        var to = i + 1
+        while (to < end && s[to] != '$' && s[to] != '\n') to++
+        if (to >= end || s[to] != '$' || s[i + 1].isWhitespace() || s[i + 1] in "/,)") return -1
+        val last = s[to - 1]
+        val next = s.getOrNull(to + 1)
+        val joined = last in "-+=.,;&@_" && next != null && (next in 'a'..'z' || next in 'A'..'Z' || next in "_{(")
+        return if (last.isWhitespace() || last in "/:" || joined || next?.isDigit() == true) -1 else to
     }
 
     private fun code(out: SpannableStringBuilder, s: String, i: Int, end: Int, missing: HashMap<String, Int>): Int {
