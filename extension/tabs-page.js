@@ -214,7 +214,7 @@ async function clickableNodes(ctx, session) {
 
 const GROUPS = new Set(["row", "listitem", "article", "treeitem"]);
 const FIELDS = /^(textbox|searchbox|combobox|spinbutton|slider|listbox|Date|DateTime|InputTime|ColorWell|PopUpButton|MenuListPopup)$/;
-const SECRET = /\b(cc-|one-time-code|(current|new)-password)/;
+const SECRET = /\b(cc-|one-time-code|(current|new)-password)/i;
 const quoted = (text) => `"${text.replace(/["\\]/g, "\\$&")}"`;
 
 function linkOf(address, page) {
