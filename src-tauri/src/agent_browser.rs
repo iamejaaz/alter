@@ -286,6 +286,10 @@ fn headless() -> bool {
     owned().as_ref().is_some_and(|o| o.headless)
 }
 
+pub(crate) fn visible() -> bool {
+    owned().as_ref().is_some_and(|o| !o.headless)
+}
+
 #[cfg(unix)]
 fn signal_running(profile: &std::path::Path, signal: &str) -> bool {
     let folder: String = profile.display().to_string().chars().flat_map(|c| (!c.is_alphanumeric() && c.is_ascii()).then_some('\\').into_iter().chain([c])).collect();

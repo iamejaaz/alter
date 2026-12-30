@@ -145,11 +145,12 @@ fn cancelling(tab: &Arc<Tab>, act: impl FnOnce() -> Result<String, String>) -> R
     }
     *DRIVEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Driven { target: target.clone(), busy: true, acted: false, notes });
     let result = act();
+    let visible = crate::agent_browser::visible();
     let notes = drive(target, |driven| {
         driven.busy = false;
         std::mem::take(&mut driven.notes)
     }).unwrap_or_default().join("\n");
-    DRIVEN.lock().unwrap_or_else(|e| e.into_inner()).take_if(|driven| driven.target == *target && driven.acted);
+    DRIVEN.lock().unwrap_or_else(|e| e.into_inner()).take_if(|driven| driven.target == *target && (driven.acted || visible));
     if notes.is_empty() {
         return result;
     }
