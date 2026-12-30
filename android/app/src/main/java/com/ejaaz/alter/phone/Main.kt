@@ -156,6 +156,7 @@ class Main : Activity() {
 
     fun push(s: Screen) {
         val under = stack.last()
+        Store.openWaiting = false
         closeKeyboard()
         add(s)
         under.hidden()

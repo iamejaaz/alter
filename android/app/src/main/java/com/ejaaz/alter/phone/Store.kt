@@ -375,6 +375,7 @@ object Store {
         if (reply.optBoolean("same")) {
             rows?.let(::settle)
             if (older.isNotEmpty() && olderFrom != next) loadMore()
+            showWaiting()
             return
         }
         listRev = reply.optString("rev")
@@ -388,12 +389,15 @@ object Store {
         if (next.isEmpty()) older = emptyList()
         else if (older.isNotEmpty() && olderFrom != next) loadMore()
         if (rows!!.none { it.state == "waiting" }) Push.clear(context)
-        if (openWaiting) {
-            openWaiting = false
-            rows!!.singleOrNull { it.state == "waiting" }?.let { Main.now?.open(it.chat) }
-        }
+        showWaiting()
         save()
         changed()
+    }
+
+    private fun showWaiting() {
+        if (!openWaiting) return
+        openWaiting = false
+        rows?.singleOrNull { it.state == "waiting" }?.let { Main.now?.open(it.chat) }
     }
 
     private fun seen(r: ChatRow) = if (r.unread && (r.chat == talk?.chat || r.at <= (read[r.chat] ?: 0))) r.copy(unread = false) else r
