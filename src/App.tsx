@@ -3139,7 +3139,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               tellPhone(convId!, "ask");
               callUser(questions.length ? "Has a question for you." : "Has a message for you.");
             },
-            commands => setConvInfo(convId!, `Stopped when this turn ended: ${commands.join(", ")}`)
+            commands => setConvInfo(convId!, `Stopped when this turn ended: ${commands.join(", ")}`),
+            () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); }
           );
           const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex", pictures: r.pictures.length ? r.pictures : undefined, stopped: r.interrupted || halted() || undefined,
             sessionPoint: pointAt(r.threadId, r.at), localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
@@ -6070,7 +6071,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   onBack={() => setChatModel(active.id, active.modelSwitch!.back, c => ({ ...c, modelSwitch: { ...c.modelSwitch!, closed: true } }))}
                   onKeep={() => updateConversation(active.id, c => ({ ...c, modelSwitch: { ...c.modelSwitch!, closed: true } }))} />
               )}
-              {claudeCodeActive && cwd && untrustedFolders.includes(cwd) && (
+              {(claudeCodeActive || isCodexUrl(settings.baseUrl)) && cwd && untrustedFolders.includes(cwd) && (
                 <p className="flex items-center gap-2 text-[0.8125rem] text-[var(--txt-dim)]">
                   This folder's settings are off.
                   <button type="button" className="underline hover:text-[var(--txt)]" onClick={() => void trustFolder(cwd)}>Trust folder</button>

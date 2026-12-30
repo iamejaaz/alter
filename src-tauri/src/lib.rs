@@ -2748,6 +2748,13 @@ async fn run_codex<R: tauri::Runtime>(
         overrides.push("-c".into());
         overrides.push(o);
     }
+    if keeps_folder && limits.is_none() {
+        let Some(trusted) = trust_answer(&app, &dir, CODEX_FILES, unattended || auto_reply, &stop).await else { return Ok(true) };
+        if !trusted {
+            overrides.extend(["-c".into(), codex_untrusted(std::path::Path::new(&dir))]);
+            on_chunk.send(serde_json::json!({ "type": "alter_untrusted" }).to_string());
+        }
+    }
     let alter_profile = alter_profile.unwrap_or_default();
     agent_env::ready(true, alter_profile, false).await?;
     let mut cmd = agent_cmd(&bin);
@@ -2758,7 +2765,7 @@ async fn run_codex<R: tauri::Runtime>(
     }
     let setup = codex_setup_changes(&cmd, &bin, &dir);
     let signins = procs.signins(true, alter_profile);
-    let key = format!("{:?}", (&dir, policy, sandbox, &model, effort, &identity, &mcp, alter_profile, &token, setup, signins, skills_off::key() + &plugin_page::key() + &agent_env::key(true, alter_profile, false) + &limits.as_ref().map(|limits| limits.key()).unwrap_or_default()));
+    let key = format!("{:?}", ((&dir, &overrides), policy, sandbox, &model, effort, &identity, &mcp, alter_profile, &token, setup, signins, skills_off::key() + &plugin_page::key() + &agent_env::key(true, alter_profile, false) + &limits.as_ref().map(|limits| limits.key()).unwrap_or_default()));
     let slot = procs.slot(&conv_id).await;
     let mut guard = slot.lock().await;
     let reuse = !fork && rewind.is_none() && guard.as_mut().is_some_and(|p| {
@@ -4048,11 +4055,22 @@ mod local_turn_tests {
     }
 }
 
-fn folder_runs_code(cwd: &std::path::Path) -> bool {
+const CLAUDE_CODE_FILES: &[&str] = &[".mcp.json", ".claude/settings.json", ".claude/settings.local.json", ".claude/skills", ".claude/commands", ".claude/agents"];
+const CODEX_FILES: &[&str] = &[".codex"];
+
+fn folder_runs_code(cwd: &std::path::Path, files: &[&str]) -> bool {
     let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
-    cwd.ancestors().filter(|dir| *dir != home).any(|dir| {
-        [".mcp.json", ".claude/settings.json", ".claude/settings.local.json", ".claude/skills", ".claude/commands", ".claude/agents"].iter().any(|file| dir.join(file).exists())
-    })
+    cwd.ancestors().filter(|dir| *dir != home).any(|dir| files.iter().any(|file| dir.join(file).exists()))
+}
+
+fn codex_untrusted(cwd: &std::path::Path) -> String {
+    let real = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+    let mut folders: Vec<String> = cwd.ancestors().chain(real.ancestors()).map(panel_limits::plain)
+        .flat_map(|dir| if cfg!(windows) { vec![dir.to_lowercase(), dir] } else { vec![dir] }).collect();
+    folders.sort();
+    folders.dedup();
+    let entries: Vec<String> = folders.iter().map(|dir| format!("{}={{trust_level=\"untrusted\"}}", serde_json::json!(dir))).collect();
+    format!("projects={{{}}}", entries.join(","))
 }
 
 fn trust_root(cwd: &std::path::Path, worktrees: &std::path::Path) -> std::path::PathBuf {
@@ -4084,7 +4102,7 @@ static DECLINED: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::n
 async fn trust_folder(app: tauri::AppHandle, cwd: String) -> bool {
     let root = trust_root(std::path::Path::new(&cwd), &data_dir().join("worktrees"));
     DECLINED.lock().unwrap().retain(|folder| !root.starts_with(folder));
-    folder_trusted(app, cwd).await
+    folder_trusted(app, cwd, &[CLAUDE_CODE_FILES, CODEX_FILES].concat()).await
 }
 
 fn trusted_now(cwd: &str) -> bool {
@@ -4097,7 +4115,7 @@ async fn ask_to_trust<R: tauri::Runtime>(app: tauri::AppHandle<R>, root: &std::p
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
     let dialog = app.dialog()
         .message(format!(
-            "{} has its own Claude Code settings, skills, commands or agents. They can run commands on this computer.\n\nTrust this folder to use them? Without trust, chats here use only your own settings and leave out this folder's instructions, such as CLAUDE.md.",
+            "{} has its own settings, skills, commands or agents for Claude Code or Codex. They can run commands on this computer.\n\nTrust this folder to use them? Without trust, chats here use only your own settings and leave out this folder's instructions, such as CLAUDE.md or AGENTS.md.",
             root.display()
         ))
         .title("Trust this folder?")
@@ -4110,21 +4128,35 @@ async fn ask_to_trust<R: tauri::Runtime>(_: tauri::AppHandle<R>, _: &std::path::
     false
 }
 
-fn trust_settled(cwd: &str) -> bool {
-    !folder_runs_code(std::path::Path::new(cwd)) || trusted_now(cwd)
+fn trust_settled(cwd: &str, files: &[&str]) -> bool {
+    !folder_runs_code(std::path::Path::new(cwd), files) || trusted_now(cwd)
 }
 
-async fn folder_allowed<R: tauri::Runtime>(app: tauri::AppHandle<R>, cwd: String, unattended: bool) -> bool {
+async fn folder_allowed<R: tauri::Runtime>(app: tauri::AppHandle<R>, cwd: String, files: &[&str], unattended: bool) -> bool {
     if unattended {
-        return trust_settled(&cwd);
+        return trust_settled(&cwd, files);
     }
-    folder_trusted(app, cwd).await
+    folder_trusted(app, cwd, files).await
 }
 
-async fn folder_trusted<R: tauri::Runtime>(app: tauri::AppHandle<R>, cwd: String) -> bool {
+async fn trust_answer<R: tauri::Runtime>(app: &tauri::AppHandle<R>, cwd: &str, files: &'static [&'static str], unattended: bool, stop: &LocalTurnCancel<'_>) -> Option<bool> {
+    let mut trust = tokio::spawn(folder_allowed(app.clone(), cwd.to_string(), files, unattended));
+    loop {
+        tokio::select! {
+            answer = &mut trust => return Some(answer.unwrap_or(false)),
+            _ = tokio::time::sleep(std::time::Duration::from_millis(100)) => {
+                if stop.stopped() {
+                    return None;
+                }
+            }
+        }
+    }
+}
+
+async fn folder_trusted<R: tauri::Runtime>(app: tauri::AppHandle<R>, cwd: String, files: &[&str]) -> bool {
     static ASKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let cwd = std::path::Path::new(&cwd);
-    if !folder_runs_code(cwd) {
+    if !folder_runs_code(cwd, files) {
         return true;
     }
     let root = trust_root(cwd, &data_dir().join("worktrees"));
@@ -4164,16 +4196,19 @@ fn project_settings_need_trust_once_per_folder() {
     let tree = worktrees.join("task");
     std::fs::create_dir_all(repo.join("src")).unwrap();
     std::fs::create_dir_all(&tree).unwrap();
-    assert!(!folder_runs_code(&repo.join("src")));
-    assert!(trust_settled(repo.to_str().unwrap()));
+    assert!(!folder_runs_code(&repo.join("src"), CLAUDE_CODE_FILES));
+    assert!(trust_settled(repo.to_str().unwrap(), CLAUDE_CODE_FILES));
     for folder in [".claude/skills", ".claude/commands", ".claude/agents"] {
         std::fs::create_dir_all(repo.join(folder)).unwrap();
-        assert!(folder_runs_code(&repo.join("src")));
+        assert!(folder_runs_code(&repo.join("src"), CLAUDE_CODE_FILES));
         std::fs::remove_dir(repo.join(folder)).unwrap();
     }
+    std::fs::create_dir_all(repo.join(".codex")).unwrap();
+    assert!(!folder_runs_code(&repo.join("src"), CLAUDE_CODE_FILES));
+    assert!(folder_runs_code(&repo.join("src"), CODEX_FILES));
     std::fs::write(repo.join(".mcp.json"), "{}").unwrap();
-    assert!(folder_runs_code(&repo.join("src")));
-    assert!(!trust_settled(repo.to_str().unwrap()));
+    assert!(folder_runs_code(&repo.join("src"), CLAUDE_CODE_FILES));
+    assert!(!trust_settled(repo.to_str().unwrap(), CLAUDE_CODE_FILES));
     assert_eq!(trust_root(&repo.join("src"), &worktrees), repo.join("src"));
     std::fs::write(tree.join(".git"), format!("gitdir: {}\n", repo.join(".git/worktrees/task").display())).unwrap();
     assert_eq!(trust_root(&tree, &worktrees), repo);
@@ -4351,7 +4386,7 @@ async fn run_claude<R: tauri::Runtime>(
                 && p.model == model && p.cwd == cwd && p.effort == effort && p.fast == fast && p.perm == perm && p.chrome == chrome && p.mcp == mcp_key && p.setup == setup_key && p.api_key == api_key && p.alter_profile == alter_profile
                 && p.signins == signins
                 && !(p.untrusted && trusted_now(&cwd))
-                && (p.untrusted || limits.is_some() || perm.starts_with("review-") || cwd.is_empty() || trust_settled(&cwd))
+                && (p.untrusted || limits.is_some() || perm.starts_with("review-") || cwd.is_empty() || trust_settled(&cwd, CLAUDE_CODE_FILES))
         }
         None => false,
     };
@@ -4391,17 +4426,7 @@ async fn run_claude<R: tauri::Runtime>(
         if let Some(limits) = limits.as_ref().filter(|_| !perm.starts_with("review-")) {
             cmd.args(limits.args(&perm));
         } else if !perm.starts_with("review-") && !cwd.is_empty() {
-            let mut trust = tokio::spawn(folder_allowed(app.clone(), cwd.clone(), unattended));
-            let trusted = loop {
-                tokio::select! {
-                    answer = &mut trust => break answer.unwrap_or(false),
-                    _ = tokio::time::sleep(std::time::Duration::from_millis(100)) => {
-                        if stop.stopped() {
-                            return Ok(true);
-                        }
-                    }
-                }
-            };
+            let Some(trusted) = trust_answer(&app, &cwd, CLAUDE_CODE_FILES, unattended, &stop).await else { return Ok(true) };
             if !trusted {
                 untrusted = true;
                 cmd.args(["--setting-sources", "user"]);

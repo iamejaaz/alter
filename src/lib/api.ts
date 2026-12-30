@@ -1104,7 +1104,8 @@ export async function codexChat(
   unattended = false,
   onModelSwitch?: (from: string, to: string) => void,
   onMessage?: (id: string, questions: { title?: string; options?: string[] }[]) => void,
-  onCommandsStopped?: (commands: string[]) => void
+  onCommandsStopped?: (commands: string[]) => void,
+  onUntrusted?: () => void
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number; at?: string; pictures: string[] }> {
   let at: string | undefined;
   let streamed = "";
@@ -1245,6 +1246,10 @@ export async function codexChat(
       }
       if (ev.type === "alter_connector_error") {
         activity(ev.message);
+        return;
+      }
+      if (ev.type === "alter_untrusted") {
+        onUntrusted?.();
         return;
       }
       if (ev.type === "alter_browser_error") {
