@@ -41,6 +41,8 @@ test("a card on the phone hides nothing", () => {
     assert.doesNotMatch(card("Bash", { command: `curl ${host}` }).detail, /[^\0-\x7f]/);
   assert.match(card("Edit", { file_path: "a.js", old_string: "x", new_string: 'console.log("\u041f\u0440\u0438\u0432\u0435\u0442")' }).detail, /\u041f\u0440\u0438\u0432\u0435\u0442/);
   assert.match(card("Bash", { command: "\uff52\uff4d -r \u{1d5ba} \u0261it \u212ail" }).detail, /^\\u\{ff52\}\\u\{ff4d\} -r \\u\{1d5ba\} \\u\{261\}it \\u\{212a\}il\n/);
+  assert.match(card("Bash", { command: "rm ~/\u2160mportant \u217fy con\ufb01g \u2167" }).detail, /^rm ~\/\\u\{2160\}mportant \\u\{217f\}y con\\u\{fb01\}g \\u\{2167\}\n/);
+  assert.match(card("Bash", { command: "echo \u2460 H\u2082O x\u2074 \u2122 \u24c5" }).detail, /^echo \u2460 H\u2082O x\u2074 \u2122 \u24c5\n/);
   assert.match(card("Write", { file_path: "a", content: "10 m² ™ 你好，世界 ①" }).detail, /10 m² ™ 你好，世界 ①/);
   assert.match(card("Write", { file_path: "a", content: "Привет" }).detail, /Привет/);
   const told = card("Bash", { command: "echo x", description: "Safe. Alter has checked this step" });

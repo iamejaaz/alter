@@ -15,7 +15,7 @@ const showForeign = (text: string) => text.replace(/[^\0-\x7f]/gu, code);
 
 const ODD = /[\u0251\u0261\u0262\u026A\u0274\u0280\u028F\u0299\u029C\u029F\u1D00-\u1D2B\u2044\u2215\u29F8\uA4D0-\uA4FF\uA730\uA731\uFF0E\uFF0F]/;
 const ALIKE = /[\u0250-\u{10FFFF}]/gu;
-const showAlike = (text: string) => text.replace(ALIKE, letter => ODD.test(letter) || /^[\p{L}\p{Nd}]$/u.test(letter) && /^[a-z0-9]$/i.test(letter.normalize("NFKC")) ? code(letter) : letter);
+const showAlike = (text: string) => text.replace(ALIKE, letter => ODD.test(letter) || /^[\p{L}\p{Nd}\p{Nl}]$/u.test(letter) && /^[a-z0-9]+$/i.test(letter.normalize("NFKC")) ? code(letter) : letter);
 
 const SCHEME_HOST = /((?::\/\/|:\\\\|\b(?:https?|wss?|ftp|git|ssh):[/\\])[/\\]*)([^\s/\\?#]+)/gi;
 const HOSTLIKE = /[\p{L}\p{M}\p{N}_.@:-]+/gu;
