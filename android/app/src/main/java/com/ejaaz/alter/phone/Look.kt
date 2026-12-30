@@ -52,7 +52,7 @@ class Look(context: Context) {
     val code = of(0xfff6f8fa, 0xff131313)
     val codeText = of(0xff24292f, 0xffe6edf3)
     val inline = of(0xffeeeef1, 0xff333335)
-    val comment = of(0xff6e7781, 0xff8b949e)
+    val comment = of(0xff57606a, 0xff8b949e)
     val keyword = of(0xffcf222e, 0xffff7b72)
     val string = of(0xff0a3069, 0xffa5d6ff)
     val number = of(0xff0550ae, 0xff79c0ff)

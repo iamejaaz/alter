@@ -186,7 +186,7 @@ class ChatsScreen(app: Main) : Screen(app) {
             time.setCompoundDrawablesRelativeWithIntrinsicBounds(if (r.unread) dot else null, null, null, null)
             val (word, color) = when (r.state) {
                 "waiting" -> "Needs you" to look.warn
-                "working" -> "Working" to look.accent
+                "working" -> "Working" to look.link
                 "failed" -> "Stopped with a problem" to look.danger
                 else -> "" to 0
             }

@@ -584,7 +584,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             is Line.Mine -> (view as LinearLayout).let {
                 val text = it.getChildAt(0) as TextView
                 text.text = line.text
-                text.alpha = if (line.faded) .6f else 1f
+                text.alpha = if (line.faded) .7f else 1f
                 (it.getChildAt(1) as TextView).apply {
                     this.text = line.note
                     setTextColor(if (line.bad) look.danger else look.dim)
