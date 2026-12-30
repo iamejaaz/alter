@@ -10,7 +10,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { CLAUDE_CODE_URL, CODEX_URL, freeProfile, Profile, profileName, storage, Connection, DEFAULT_SETTINGS, IS_MAC, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId, sameMemory } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
 import { cancelCliLogin, cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, streamChat, testConnection } from "../lib/api";
-import { isUnreachable, serverOrigin, unreachable } from "../lib/unreachable";
+import { isUnreachable, providerSentence, serverOrigin, unreachable } from "../lib/unreachable";
 import { IconGlobe, IconPhone, IconBlocks, IconChevronRight, IconBookmark, IconClock, IconCommand, IconFolder, IconPlug, IconPuzzle, IconSettings, IconSparkles } from "./Icons";
 import ShortcutsPage from "./ShortcutsPage";
 import SkillsPage from "./SkillsPage";
@@ -556,13 +556,9 @@ function connectionFailure(raw: string, finding: boolean, baseUrl: string) {
     : "The server couldn't find the model or endpoint (HTTP 404). Check the model ID and Base URL.";
   if (status === "429") return "The provider's request limit was reached (HTTP 429). Check your quota or try again later.";
   if (status?.startsWith("5")) return `The server couldn't complete the request (HTTP ${status}). Try again later.`;
-  const body = raw.replace(/^HTTP \d{3}\s*—\s*/, "").trim();
-  if (!body.startsWith("{")) return raw;
-  try {
-    const data = JSON.parse(body);
-    const detail = data.error?.message ?? data.message ?? data.error;
-    if (typeof detail === "string" && detail.trim()) return status ? `${detail} (HTTP ${status})` : detail;
-  } catch {}
+  const sentence = providerSentence(raw);
+  if (sentence) return sentence;
+  if (!/^(?:HTTP \d{3}\s*—\s*)?\s*\{/.test(raw)) return raw;
   return `The server rejected the request${status ? ` (HTTP ${status})` : ""}. Check the connection details.`;
 }
 

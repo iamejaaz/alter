@@ -398,7 +398,7 @@ const topUpUrl = (baseUrl: string) =>
             : "";
 
 import { askTitle } from "./lib/askText";
-import { isUnreachable, unreachable } from "./lib/unreachable";
+import { isUnreachable, providerSentence, unreachable } from "./lib/unreachable";
 import { fenced } from "./lib/fenced";
 import type { Reach } from "./lib/panelChat";
 import type { Panel, PanelApp, PanelInbox } from "./lib/panelRequests";
@@ -2084,11 +2084,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return `${connLabel(settings)} is rate-limited right now. Try again in a moment, or switch to another connection below.${/openrouter/i.test(settings.baseUrl) ? " Your own OpenRouter key gets higher limits." : ""}`;
     if (/\b50[234]\b|upstream|overloaded|temporarily|model unavailable/i.test(raw))
       return `${connLabel(settings)}'s provider is down or overloaded right now (${raw.match(/\b5\d\d\b/)?.[0] ?? "server error"}). This is on their side. Try again later, or switch to another connection below.`;
-    if (/\b401\b|invalid.?api|unauthor|no auth/i.test(raw))
+    if (/\b401\b|invalid.?api|valid api key|unauthor|no auth/i.test(raw))
       return "The API key was rejected. Check the key for this connection in Settings.";
     if (/\b404\b/.test(raw) || (!isLocalAgentUrl(settings.baseUrl) && /model.?not.?(?:exist|found)/i.test(raw)))
       return "This provider doesn't have that model. Choose another one in Settings.";
     const most = raw.includes(" error output:\n") ? 600 : 240;
+    raw = providerSentence(raw) ?? raw;
     return raw.length > most ? raw.slice(0, most) + "…" : raw;
   };
 

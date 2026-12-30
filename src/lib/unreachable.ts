@@ -13,3 +13,13 @@ export function unreachable(baseUrl: string, check = "your internet connection")
   const app = ["Ollama", "LM Studio"].find((name) => serverOrigin(PROVIDER_PRESETS[name].baseUrl) === serverOrigin(baseUrl));
   return `Nothing is running at ${host}. Start ${app ?? "your local server"}, then try again.`;
 }
+
+export function providerSentence(raw: string) {
+  const [, http, api, body] = raw.match(/^\s*(?:HTTP (\d{3})\s*—|(?:[^{[]* )?API Error: (\d{3}))?\s*([{[][\s\S]*)$/) ?? [];
+  try {
+    const data = JSON.parse(body);
+    const first = Array.isArray(data) ? data[0] : data;
+    const text = first?.error?.message ?? first?.message ?? first?.detail ?? first?.error;
+    if (typeof text === "string" && text.trim()) return text.trim() + (http ?? api ? ` (HTTP ${http ?? api})` : "");
+  } catch {}
+}
