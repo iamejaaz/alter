@@ -4370,7 +4370,7 @@ async fn run_claude<R: tauri::Runtime>(
         } else {
             cmd.arg("--permission-mode").arg(&perm);
             if limits.is_none() {
-                cmd.arg("--allowedTools").arg(format!("Read(/{}/**)", bridge::alter_skills_dir().display()));
+                cmd.arg("--allowedTools").arg(format!("Read(/{}/**)", bridge::rule_path(&bridge::alter_skills_dir())));
             }
         }
         cmd.arg(if chrome { "--chrome" } else { "--no-chrome" });

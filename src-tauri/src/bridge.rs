@@ -115,7 +115,7 @@ pub fn private_file(path: &std::path::Path, home: &std::path::Path) -> bool {
     })
 }
 
-fn rule_path(path: &std::path::Path) -> String {
+pub(crate) fn rule_path(path: &std::path::Path) -> String {
     let path = path.to_string_lossy().replace('\\', "/");
     match path.split_once(":/") {
         Some((drive, rest)) if drive.len() == 1 => format!("/{}/{rest}", drive.to_lowercase()),
@@ -601,6 +601,7 @@ mod bridge_file_tests {
             assert!(denies.contains(&format!("Read(/{}{place})", home.display())), "{place} {denies:?}");
         }
         assert!(denies.contains(&"Read(//**/bridge.token)".to_string()));
+        assert_eq!(rule_path(std::path::Path::new(r"C:\Users\example\alter\skills")), "/c/Users/example/alter/skills");
         assert!(!denies.iter().any(|rule| rule.contains("alter/skills") || rule.contains("alter/panel") || rule.contains("claude-profile/skills")), "{denies:?}");
     }
 }
