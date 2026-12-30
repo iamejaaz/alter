@@ -327,12 +327,19 @@ fn accepted_edits_stay_inside_the_folder() {
     assert!(!holds_home(&root.join("src"), root.to_str().unwrap()));
 }
 
+fn folder_problem(path: &str) -> Option<std::io::ErrorKind> {
+    if path.is_empty() { None } else { std::fs::metadata(std::path::Path::new(path).join(".")).err().map(|e| e.kind()) }
+}
+
 fn missing_folder(path: &str) -> bool {
-    !path.is_empty() && !std::path::Path::new(path).is_dir()
+    folder_problem(path).is_some_and(|kind| kind != std::io::ErrorKind::PermissionDenied)
 }
 
 fn require_folder(path: &str) -> Result<(), String> {
-    if missing_folder(path) {
+    if let Some(kind) = folder_problem(path) {
+        if kind == std::io::ErrorKind::PermissionDenied {
+            return Err(format!("Alter is not allowed to open this folder: {path}. Choose another folder or change its permissions."));
+        }
         return Err(format!("This chat's folder was moved or deleted: {path}. Choose another folder for this chat, then try again."));
     }
     Ok(())
