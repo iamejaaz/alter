@@ -152,11 +152,19 @@ function readShownPage(origin, path, most, selected) {
   const whole = only("main, [role=main]") || clean(document.body?.innerText);
   const article = only("article");
   const visible = (el) => el.checkVisibility() || getComputedStyle(el).display === "contents";
+  const seen = (frame) => {
+    let { right, bottom } = frame.getBoundingClientRect();
+    for (let at = frame; at; at = at.parentElement || at.getRootNode().host) {
+      right += at.scrollLeft;
+      bottom += at.scrollTop;
+    }
+    return frame.clientWidth > 4 && frame.clientHeight > 4 && right > 0 && bottom > 0 && frame.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  };
   const inner = [];
   const dig = (root) => {
     for (const el of root.querySelectorAll("*")) {
       const deep = el.shadowRoot || (/^I?FRAME$/.test(el.tagName) && el.contentDocument);
-      if (!deep || inner.length === 200 || !visible(el)) continue;
+      if (!deep || inner.length === 200 || !(el.shadowRoot ? visible(el) : seen(el))) continue;
       inner.push(deep);
       dig(deep);
     }
