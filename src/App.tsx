@@ -2019,12 +2019,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     undo.replace(making, { text: `New title: "${title}".`, late: true, undo: () => updateConversation(id, c => ({ ...c, title: old.title, titled: old.titled })) });
   };
 
-  const isRetryable = (msg: string) =>
+  const isRetryable = (msg: string) => !/system credential store/i.test(msg) && (
     /\b(402|408|429|500|502|503|504|529)\b/.test(msg) ||
     /payment|insufficient.?(balance|credit|fund)|out of credits|quota/i.test(msg) ||
     /rate.?limit|temporarily|unavailable|overloaded|provider returned error|upstream|capacity|try again|no instances|timed out|timeout|no response|error sending request|connection reset/i.test(
       msg
-    );
+    ));
   const triesFor = (msg: string, baseUrl: string) =>
     isUnreachable(msg) && isLoopbackEndpoint(baseUrl) ? 2 : !retryAfter(msg) && /incomplete tool call|\b402\b|payment|credit|\bbalance\b|quota/i.test(msg) ? 3 : 10;
   const connLabel = (s: Settings) => {
