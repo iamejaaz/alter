@@ -262,6 +262,7 @@ impl Remote {
             };
             self.save(|data| data.add(phone)).map_err(|_| "failed")?;
             added = true;
+            self.adjust();
             let answer = lock(&self.store).data.as_ref().map(|data| json!({ "ok": true, "v": 1, "relays": data.relays, "pushKey": data.push_public() })).map_err(|_| "failed")?;
             let answer = with(answer, "mac", super::mac_name().into());
             wire::write(&mut send, &answer).await.map_err(|_| "lost")?;
