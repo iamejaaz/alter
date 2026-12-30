@@ -41,8 +41,9 @@ fn link_place(folder: &Path, path: &str) -> Option<String> {
     if !path.ancestors().take_while(|part| *part != above).any(Path::is_symlink) {
         return None;
     }
-    let place = shown(&write_place(&path)?);
-    (place != shown(&named)).then_some(place)
+    let (place, named) = (shown(&write_place(&path)?), shown(&named));
+    let system_link = cfg!(target_os = "macos") && place.strip_prefix("/private") == Some(named.as_str());
+    (place != named && !system_link).then_some(place)
 }
 
 #[tauri::command]
