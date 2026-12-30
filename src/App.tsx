@@ -1247,13 +1247,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const overlayRef = useRef<HTMLDivElement>(null);
-  const spokenTop = useRef<number>();
+  const spokenTop = useRef<{ field: HTMLElement; top: number }>();
   const nativeSizing = CSS.supports("field-sizing", "content");
   const resizeComposer = useCallback(() => {
     const el = composerRef.current;
     if (!el) return;
     const keepTop = () => {
-      if (spokenTop.current !== undefined) el.scrollTop = spokenTop.current;
+      if (spokenTop.current?.field === el) el.scrollTop = spokenTop.current.top;
       spokenTop.current = undefined;
     };
     if (nativeSizing && !overlayRef.current) {
@@ -1272,7 +1272,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     if (overlay.scrollHeight > height) el.style.height = overlay.scrollHeight + "px";
     view.scrollTop = end.offsetTop + end.offsetHeight + 10 - view.clientHeight;
-    spokenTop.current = view.scrollTop;
+    spokenTop.current = { field: el, top: view.scrollTop };
   }, [nativeSizing]);
   const resizeFrame = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -6616,7 +6616,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     ))}
                   </div>
                 )}
-                <div data-composer-view onScroll={(e) => { if (dictating && e.target === e.currentTarget) spokenTop.current = e.currentTarget.scrollTop; }} className={`min-w-0 ${dictating ? "max-h-[200px] overflow-y-auto" : ""}`}>
+                <div data-composer-view onScroll={(e) => { if (dictating && spokenTop.current && e.target === e.currentTarget) spokenTop.current.top = e.currentTarget.scrollTop; }} className={`min-w-0 ${dictating ? "max-h-[200px] overflow-y-auto" : ""}`}>
                 <div className="relative">
                   {(dictating || nextHint) && (
                     <div
