@@ -4390,11 +4390,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   const allDrafts = () => Object.entries({ ...draftsRef.current, [draftKeyRef.current]: liveDraftRef.current });
   const draftFiles = (d: Draft & { editAt?: typeof editAt }) => [...d.attachments, ...d.editAt?.original.attachments ?? []];
+  const [unusedFiles, setUnusedFiles] = useState<string[]>([]);
   const freeFiles = (files: Attachment[], chats: Conversation[], drafts = allDrafts().map(([, d]) => d)) => {
     const used = new Set([...chats.flatMap(chatFiles), ...drafts.flatMap(draftFiles), ...stashedFiles()].map(a => a.id));
     const ids = new Set(files.filter(a => a.stored && !used.has(a.id)).map(a => a.id));
-    if (ids.size && !storage.unreadChats().size) void invoke("delete_attachments", { ids: [...ids] }).catch(() => {});
+    if (ids.size && !storage.unreadChats().size) setUnusedFiles(prev => [...prev, ...ids]);
   };
+  useEffect(() => {
+    if (!unusedFiles.length) return;
+    void storage.saveBeforeRestart().then(() => {
+      setUnusedFiles(prev => prev.filter(id => !unusedFiles.includes(id)));
+      return invoke("delete_attachments", { ids: unusedFiles });
+    }).catch(() => {});
+  }, [conversations, unusedFiles]);
   const removeAttachment = (id: string) => {
     const left = attachments.filter((a) => a.id !== id);
     setAttachments((prev) => prev.filter((a) => a.id !== id));
