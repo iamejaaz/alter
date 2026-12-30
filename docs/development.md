@@ -120,7 +120,7 @@ cd android
 ./gradlew assembleRelease   # signed when a key folder exists, otherwise unsigned
 ```
 
-The release build reads `keystore.properties` from the folder in `ALTER_ANDROID_KEYS`, or from `~/.alter-android-release`. Never commit the key or put it in CI. CI builds the app unsigned and fails above 7 MB. Every library is checked against `gradle/verification-metadata.xml`. After a version change, run `./gradlew --write-verification-metadata sha256 assembleRelease` and add the Linux hash of `aapt2`.
+The release build reads `keystore.properties` from the folder in `ALTER_ANDROID_KEYS`, or from `~/.alter-android-release`. Never commit the key or put it in CI. When `android/` changes, `.github/workflows/android.yml` builds the app unsigned and fails above 7 MB. Every library is checked against `gradle/verification-metadata.xml`. After a version change, run `./gradlew --write-verification-metadata sha256 assembleRelease` and add the Linux hash of `aapt2`.
 
 To try both sides, build Alter with `--features remote-test`, an own identifier in `TAURI_CONFIG` and an own home folder. That feature replaces Touch ID by a stand in and does not compile in a release build. `node scripts/ui-harness/remote.cjs` checks the Remote control page.
 
