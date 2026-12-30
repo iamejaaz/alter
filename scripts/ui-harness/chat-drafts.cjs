@@ -48,6 +48,8 @@ const assert = require("node:assert/strict");
         const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
           if (cmd === "save_attachment" && window.blockAttachment) await new Promise(r => window.resume = r);
+          if (cmd === "save_attachment") return void ((window.pictures ??= {})[args.id] = args.dataUrl);
+          if (cmd === "load_attachment") return window.pictures[args.id];
           if (cmd === "save_conversations") {
             for (const [, raw] of args.changed) {
               const chat = JSON.parse(raw);
