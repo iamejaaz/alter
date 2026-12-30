@@ -43,7 +43,7 @@ struct Routes {
     closed: bool,
     waiting: HashMap<i64, Caller>,
     clients: HashMap<u64, Client>,
-    sessions: HashMap<String, u64>,
+    sessions: HashMap<String, (u64, String)>,
     targets: Vec<String>,
 }
 
@@ -195,7 +195,7 @@ impl Link {
         let Ok(mut wire) = serde_json::from_str::<Wire>(text) else { return };
         let detail = |wire: &Wire| wire.params.and_then(|p| serde_json::from_str::<Value>(p.get()).ok()).unwrap_or_default();
         let mut routes = self.routes();
-        let mut to = wire.session.as_ref().and_then(|session| routes.sessions.get(session)).copied();
+        let mut to = wire.session.as_ref().and_then(|session| routes.sessions.get(session)).map(|(client, _)| *client);
         if let Some(id) = wire.id {
             match routes.waiting.remove(&id) {
                 Some(Caller::Client(client, own)) => {
@@ -215,15 +215,16 @@ impl Link {
         }
         match (wire.method.as_deref(), to) {
             (Some("Target.attachedToTarget"), Some(client)) => {
-                if let Some(session) = detail(&wire)["sessionId"].as_str() {
-                    routes.sessions.insert(session.into(), client);
+                let detail = detail(&wire);
+                if let Some(session) = detail["sessionId"].as_str() {
+                    routes.sessions.insert(session.into(), (client, detail["targetInfo"]["targetId"].as_str().unwrap_or_default().into()));
                 }
             }
             (Some("Target.detachedFromTarget"), _) => {
                 let detail = detail(&wire);
                 let session = detail["sessionId"].as_str().unwrap_or_default();
                 let owner = routes.sessions.remove(session);
-                if let Some(client) = owner.filter(|client| routes.clients.get(client).is_some_and(|c| c.root == session)) {
+                if let Some((client, _)) = owner.filter(|(client, _)| routes.clients.get(client).is_some_and(|c| c.root == session)) {
                     routes.clients.remove(&client);
                 }
             }
@@ -241,7 +242,7 @@ impl Link {
         }
     }
 
-    fn serve(&self, stream: TcpStream, target: Option<&str>) -> Option<()> {
+    fn serve(&self, stream: TcpStream, target: Option<&str>, connector: bool) -> Option<()> {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let root = self.attach(target).ok()?;
         let client = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -252,7 +253,7 @@ impl Link {
             if routes.closed {
                 return None;
             }
-            routes.sessions.insert(root.clone(), client);
+            routes.sessions.insert(root.clone(), (client, String::new()));
             routes.clients.insert(client, Client { root: root.clone(), out });
         }
         std::thread::spawn(move || write_socket(writing, queue));
@@ -261,6 +262,10 @@ impl Link {
             match message {
                 Message::Text(text) => {
                     if let Ok(wire) = serde_json::from_str::<Wire>(text.as_str()) {
+                        let acts = wire.method.as_deref().is_some_and(|method| ["Input.", "Runtime.callFunctionOn", "Page.navigate"].iter().any(|own| method.starts_with(own)));
+                        if let Some(page) = wire.session.as_ref().filter(|_| connector && acts).and_then(|session| self.routes().sessions.get(session).map(|(_, page)| page.clone())) {
+                            crate::browser::user_acts(&page);
+                        }
                         if self.send(Caller::Client(client, wire.id.unwrap_or_default()), wire).is_none() {
                             break;
                         }
@@ -278,7 +283,7 @@ impl Link {
         {
             let mut routes = self.routes();
             routes.clients.remove(&client);
-            routes.sessions.retain(|_, owner| *owner != client);
+            routes.sessions.retain(|_, (owner, _)| *owner != client);
             routes.waiting.retain(|_, caller| !matches!(caller, Caller::Client(owner, _) if *owner == client));
         }
         self.detach(&root);
@@ -354,6 +359,7 @@ fn accept(stream: TcpStream) -> Option<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
     let mut target = None;
     let mut link = None;
+    let mut connector = false;
     let check = |request: &Request, response: Response| -> Result<Response, ErrorResponse> {
         let signed = request.headers().get("authorization").is_some_and(|v| v.as_bytes() == format!("Bearer {}", server.token).as_bytes());
         let path = request.uri().path().strip_prefix(&format!("/{}/", server.token));
@@ -362,6 +368,7 @@ fn accept(stream: TcpStream) -> Option<()> {
         let (status, problem) = match found {
             Ok(open) if signed || target.is_some() || path == Some(open.key.as_str()) => {
                 link = Some(open);
+                connector = signed;
                 return Ok(response);
             }
             Err(problem) if signed => (tungstenite::http::StatusCode::SERVICE_UNAVAILABLE, Some(problem)),
@@ -373,7 +380,7 @@ fn accept(stream: TcpStream) -> Option<()> {
     };
     let stream = tungstenite::accept_hdr_with_config(stream, check, Some(limits())).ok()?.into_inner();
     stream.set_read_timeout(None).ok()?;
-    link?.serve(stream, target.as_deref())
+    link?.serve(stream, target.as_deref(), connector)
 }
 
 pub fn browser_url(link: &Link) -> Option<String> {
