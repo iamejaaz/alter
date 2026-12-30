@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { attachedText } from "./api";
-import type { Attachment, Conversation, Message } from "./store";
+import { storedAttachment, type Attachment, type Conversation, type Message } from "./store";
 
 export interface PeerEvent {
   fromPid: number | null;
@@ -57,7 +57,7 @@ export async function deliverPeer(
     peer: c.peer?.pid === peer.pid && c.peer.routeId === peer.routeId ? { ...c.peer, sentAt: Date.now() } : c.peer,
     messages: source
       ? c.messages.map((m) => m === source ? { ...m, sentTo: tag } : m)
-      : appendPeer(c.messages, { role: "user", createdAt: Date.now(), content: text, attachments: attachments.length ? attachments : undefined, peer: { ...tag, dir: "out" } }, streaming),
+      : appendPeer(c.messages, { role: "user", createdAt: Date.now(), content: text, attachments: attachments.length ? attachments.map(storedAttachment) : undefined, peer: { ...tag, dir: "out" } }, streaming),
   }));
   try {
     if (!peer.pid) throw new Error("Choose a running session with @ before replying.");

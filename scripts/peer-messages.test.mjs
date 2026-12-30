@@ -8,6 +8,7 @@ const compile = (file) => ts.transpileModule(file, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
 }).outputText;
 const loadPeers = new Function("exports", "require", compile(read("lib/peerMessages.ts")));
+const storedAttachment = new Function(compile(read("lib/store.ts").match(/export const storedAttachment = .*/)[0].replace("export const storedAttachment =", "return")))();
 const app = ts.createSourceFile("App.tsx", read("App.tsx"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const auto = app.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "App")
   .body.statements.find((node) => ts.isVariableStatement(node) && node.declarationList.declarations[0].name.getText() === "autoReply");
@@ -23,7 +24,7 @@ const event = { fromPid: peer.pid, fromName: peer.name, msgId: "in-1", content: 
 
 function setup(invoke = () => assert.fail("Unexpected IPC")) {
   const lib = {};
-  loadPeers(lib, () => ({ invoke }));
+  loadPeers(lib, () => ({ invoke, storedAttachment }));
   return lib;
 }
 
