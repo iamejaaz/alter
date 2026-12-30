@@ -324,6 +324,9 @@ fn stream(tab: &Tab, page: &str, width: f64, height: f64, scale: Option<f64>, ph
         }
         id
     };
+    if crate::agent_browser::headless() {
+        ask_for_files(target);
+    }
     let scale = scale.unwrap_or(1.0).clamp(1.0, 2.0);
     crate::pane_link::send(target, "Page.startScreencast", serde_json::json!({
         "format": "jpeg", "quality": 80, "maxWidth": (width * scale) as u32, "maxHeight": (height * scale) as u32,
@@ -406,6 +409,21 @@ fn select(tab: &Tab, at: Option<(f64, f64)>, chosen: Option<(u32, &str)>) -> Res
 
 fn choices(tab: &Tab, at: Option<(f64, f64)>) -> Option<serde_json::Value> {
     serde_json::from_str(&select(tab, at, None).ok()?).ok()
+}
+
+fn ask_for_files(target: &str) {
+    crate::pane_link::send(target, "Page.setInterceptFileChooserDialog", serde_json::json!({"enabled": true}));
+}
+
+fn give_files(target: &str, node: i64, paths: &[String]) -> Result<(), String> {
+    crate::pane_link::call(target, "DOM.setFileInputFiles", serde_json::json!({"files": paths, "backendNodeId": node}))
+        .ok_or("This page changed. Choose the files again.")?.map(|_| ())
+}
+
+#[tauri::command]
+pub async fn pane_files(target: String, node: i64, paths: Vec<String>) -> Result<(), String> {
+    user_acts(&target);
+    blocking(&(), move |_| give_files(&target, node, &paths)).await
 }
 
 #[tauri::command]
@@ -935,6 +953,36 @@ mod tests {
         let shown = |state: &str| serde_json::json!({"download": "report.txt", "state": state});
         assert_eq!(*frames.lock().unwrap(), [shown("inProgress"), shown("completed")]);
         assert!(folder.path().join("report.txt").exists());
+        crate::pane_link::stop(Some(id));
+    }
+
+    #[test]
+    #[ignore = "requires a local Chromium executable in ALTER_TEST_CHROME"]
+    fn a_page_gets_the_files_the_user_chose() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("notes.txt");
+        std::fs::write(&file, "notes").unwrap();
+        let options = headless_chrome::LaunchOptions::default_builder()
+            .path(Some(std::env::var_os("ALTER_TEST_CHROME").unwrap().into()))
+            .build().unwrap();
+        let browser = Browser::new(options).unwrap();
+        let tab = browser.new_tab().unwrap();
+        let page = browser.get_ws_url().split("browser/").next().unwrap().to_owned() + "page/" + tab.get_target_id();
+        let asked = Arc::new(Mutex::new(None));
+        let seen = asked.clone();
+        let (id, _) = stream(&tab, &page, 500., 700., None, false, move |frame| if frame.is_object() { *seen.lock().unwrap() = Some(frame) }).unwrap();
+        ask_for_files(tab.get_target_id());
+        text(&tab, "document.body.innerHTML = '<input type=file style=\"position:absolute;left:0;top:0;width:200px;height:40px\">'; ''").unwrap();
+        mouse(&tab, "down", 20., 20., 1, 1).unwrap();
+        mouse(&tab, "up", 20., 20., 0, 1).unwrap();
+        assert!((0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(30));
+            asked.lock().unwrap().is_some()
+        }));
+        let asked = asked.lock().unwrap().take().unwrap();
+        assert_eq!(asked["many"], false);
+        give_files(tab.get_target_id(), asked["files"].as_i64().unwrap(), &[file.to_string_lossy().into_owned()]).unwrap();
+        assert_eq!(text(&tab, "document.querySelector('input').files[0].name").unwrap(), "notes.txt");
         crate::pane_link::stop(Some(id));
     }
 }

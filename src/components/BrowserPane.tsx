@@ -7,6 +7,7 @@ import { IconExternal, IconPhone, IconPick, IconPlus, IconReload } from "./Icons
 import PanelClose from "./PanelClose";
 import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import { useEscapeHold } from "../lib/escape";
 import { usePickElement } from "../lib/pickElement";
 
@@ -65,6 +66,8 @@ const originOf = (url: string) => {
 
 type Download = { download: string; state: "inProgress" | "completed" | "canceled" };
 
+type FilesAsked = { files: number; many: boolean };
+
 export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { onClose: () => void; onAttach: (files: File[]) => void; first: { current?: string }; agentUsed: { current: number } }) {
   const [shot, setShot] = useState<Shot | null>(null);
   const [icons, setIcons] = useState<Record<string, string>>({});
@@ -86,6 +89,21 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
   const [error, setError] = useState("");
   const [download, setDownload] = useState<Download | null>(null);
   const downloadAt = useRef(0);
+  const actedAt = useRef(0);
+  const choosing = useRef(false);
+  const chooseFiles = async (target: string, { files, many }: FilesAsked) => {
+    if (choosing.current || Date.now() - actedAt.current > 5000) return;
+    choosing.current = true;
+    try {
+      const paths = [await open({ multiple: many }) ?? []].flat();
+      if (paths.length) await invoke("pane_files", { target, node: files, paths });
+      setActError(null);
+    } catch (e) {
+      setActError({ message: String(e) });
+    }
+    choosing.current = false;
+    afterInput.current?.();
+  };
   useEffect(() => {
     if (!download || download.state === "inProgress") return;
     const timer = window.setTimeout(() => setDownload(null), 10000);
@@ -224,13 +242,14 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
       if (document.hidden) return;
       setPhoneWidth(Math.min(PHONE.width, view.clientWidth, Math.floor(view.clientHeight * PHONE.width / PHONE.height)));
       const page = phone ? PHONE : { width: view.clientWidth, height: view.clientHeight };
-      const frames = new Channel<string | PageQuestion | Download | null>();
+      const frames = new Channel<string | PageQuestion | Download | FilesAsked | null>();
       frames.onmessage = frame => {
         if (closed || !imgRef.current) return;
         if (frame && typeof frame === "object" && "download" in frame) {
           if (frame.state === "inProgress") downloadAt.current = Date.now();
           return setDownload(frame);
         }
+        if (frame && typeof frame === "object" && "files" in frame) return void chooseFiles(target, frame);
         if (typeof frame !== "string") {
           setQuestion(frame);
           if (!frame) restream.current?.();
@@ -477,6 +496,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
   const press = (kind: "down" | "up", e: React.PointerEvent) => {
     const p = point(e);
     if (!p || e.button !== 0) return;
+    actedAt.current = Date.now();
     if (kind === "down") {
       const last = lastPress.current;
       const again = e.timeStamp - last.at < 500 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 5;
@@ -517,6 +537,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
   };
 
   const onKey = async (e: React.KeyboardEvent) => {
+    actedAt.current = Date.now();
     if ((e.key === "Tab" && (e.metaKey || e.ctrlKey)) || ["next", "previous"].includes(shortcutOf(e.nativeEvent)?.id ?? "")) return;
     if (loadingNow.current && loadingNow.current.target === shot?.target) {
       if (e.key === "Tab" || e.metaKey || e.ctrlKey) return;

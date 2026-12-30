@@ -284,7 +284,7 @@ pub fn is_up() -> bool {
     ws_url().is_some()
 }
 
-fn headless() -> bool {
+pub(crate) fn headless() -> bool {
     owned().as_ref().is_some_and(|o| o.headless)
 }
 

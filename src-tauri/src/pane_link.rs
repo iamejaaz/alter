@@ -192,6 +192,9 @@ fn run(
             }
             drop(question);
             (frame.lock().unwrap_or_else(|e| e.into_inner()))(Value::Null);
+        } else if message["method"] == "Page.fileChooserOpened" {
+            let asked = &message["params"];
+            (frame.lock().unwrap_or_else(|e| e.into_inner()))(json!({"files": asked["backendNodeId"], "many": asked["mode"] == "selectMultiple"}));
         } else if message["method"] == "Page.downloadWillBegin" {
             let name = message["params"]["suggestedFilename"].take();
             downloads.insert(message["params"]["guid"].as_str().unwrap_or_default().to_owned(), name.clone());
