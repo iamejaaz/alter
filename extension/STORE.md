@@ -1,6 +1,6 @@
 # Chrome Web Store listing
 
-Make the file to upload with `node scripts/pack-extension.mjs`. It writes `dist/alter-extension-<version>.zip`. The store gives the extension its own id at the first upload, already as a draft. Add that id to `OWN` in `src-tauri/src/extension.rs` and release the app before you send the extension for review, or the store copy cannot ask to connect. A later file needs a higher version than the one in the store. Uploading and submitting are steps for the owner of the store account.
+Make the file to upload with `node scripts/pack-extension.mjs --store`. It writes `dist/alter-extension-<version>-store.zip`. This copy does not have `run_script`, the tool that runs a script a chat wrote. Never upload the ZIP without `-store` in its name. The store gives the extension its own id at the first upload, already as a draft. Add that id to `OWN` in `src-tauri/src/extension.rs` and release the app before you send the extension for review, or the store copy cannot ask to connect. A later file needs a higher version than the one in the store. Uploading and submitting are steps for the owner of the store account.
 
 Change this page, the [privacy policy](../docs/extension-privacy.md) and the store fields together. They must say the same.
 
@@ -55,16 +55,14 @@ A reason can have 1,000 characters.
 | `scripting` | Reads the text of the page when the user presses Send or clicks a plugin button. Shows the sign "Alter is using this tab" with a Stop button while a chat works in that page. Adds a plugin's buttons on the sites that plugin names. Every script it injects is a file or function in the package. |
 | `contextMenus` | Adds one item to the right click menu of a page: "Let Alter use this tab". With it the user gives a tab to chats in the desktop app. This also allows that site for these chats, until the user removes it in the settings of the extension. |
 | `alarms` | Wakes the service worker every 30 seconds to ask the Alter app on this computer whether a chat needs the browser, to refresh the plugin buttons, to let go of tabs that were idle for five minutes and to check whether an update waits. |
-| `debugger` | Used only when a chat the user started works in a tab. It reads the page as an accessibility tree with frames, clicks, types, adds files to a file field, runs a script, takes screenshots, and shows console messages and network requests, with what was sent and what came back, when the chat asks for them. Content scripts cannot send trusted input or read frames of other sites this way. It is attached only to the page the user sent, to tabs the user shared, and to tabs the chat opened on a site the user allowed. The browser shows its own bar while it is attached. Closing that bar stops the chat. It is let go after five idle minutes. |
+| `debugger` | Used only when a chat the user started works in a tab. It reads the page as an accessibility tree with frames, clicks, types, adds files to a file field, takes screenshots, and shows console messages and network requests, with what was sent and what came back, when the chat asks for them. Content scripts cannot send trusted input or read frames of other sites this way. It is attached only to the page the user sent, to tabs the user shared, and to tabs the chat opened on a site the user allowed. The browser shows its own bar while it is attached. Closing that bar stops the chat. It is let go after five idle minutes. |
 | `tabGroups` | Puts the tabs that chats in the desktop app may use into one visible tab group named "Alter", so the user sees which tabs are shared and can take one out. |
 | `sidePanel` | Shows the chat beside the page. This is the main screen of the extension. |
 | Host permissions, `http://*/*` and `https://*/*` | The user can open the chat on any website and ask about it, and the chat can continue in other tabs, so the sites are not known in advance. Access is used only for: the title, site and icon of the page that goes with a message, the page the user sends, tabs on sites the user allowed, the sign "Alter is using this tab" with its Stop button, and plugin buttons on the sites a plugin names. No script runs on other pages. The address of a tab is checked before each step, so a tab that moves to a site the user did not allow is not read. activeTab is not enough, because a chat goes on in tabs that are not in front and after the page changes. http is also needed to reach the Alter app on this computer at http://127.0.0.1:8765 and to use local development sites. |
 
 ### Remote code
 
-**Yes**, because of `run_script`. Reason:
-
-> All code of the extension is in the package. It loads no external scripts and does not use eval. One tool, run_script, runs JavaScript that the user's own chat in the Alter desktop app wrote, for example to read a table from the page. It runs only through the Debugger API (Runtime.evaluate), in a tab the user let the chat use, never in the extension itself. In a chat in the side panel the user sees the script and is asked before each run. In a chat in the desktop app the user picks the mode: Ask first shows each script, Auto runs it without asking. The Debugger API is one of the two APIs that the Manifest V3 requirements allow for this. All other messages from the desktop app are data: the name of a tool in the package and its values.
+**No.** Choose "No, I am not using remote code". All code of the store copy is in the package. The app sends only the name of a tool in the package and its values. The field for a justification stays empty.
 
 ### Data use
 
@@ -72,8 +70,8 @@ A reason can have 1,000 characters.
 | --- | --- | --- |
 | Personally identifiable information | Yes | A page can show a name, address or email. What is typed in ordinary fields goes with the page. |
 | Health information | No | The extension has no feature for it. It could only be part of the text of a page the user sends. |
-| Financial and payment information | Yes | Fields that a page marks as card details are left out when the page is read. Payment details can still be in the text or a picture of a page, in what the page sent or got, or in the result of a script. |
-| Authentication information | Yes | Password fields and fields that a page marks as a one time code are left out when the page is read. A script the chat runs can read anything on the page, also a password. |
+| Financial and payment information | Yes | Fields that a page marks as card details are left out when the page is read. Payment details can still be in the text or a picture of a page, or in what the page sent or got. |
+| Authentication information | Yes | Password fields and fields that a page marks as a one time code are left out when the page is read. A password or code can still be in the text or a picture of a page, or in what the page sent or got. |
 | Personal communications | Yes | The messages the user writes in the panel, and mail or chats on a page the user sends. |
 | Location | No | The extension does not ask for it and has no feature for it. |
 | Web history | Yes | The address and title of the pages the user sends and of the tabs a chat may use. Not the browser history. |

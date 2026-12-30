@@ -35,7 +35,7 @@ A macOS desktop chat app built with Tauri 2: a Rust backend (`src-tauri/`) and a
 | `src-tauri/build.rs` | Stamps the git commit into the binary (`ALTER_BUILD_COMMIT`). |
 | `extension/` | MV3 extension. `panel.js` is the chat beside the page, `buttons.js` the buttons of plugins, `tabs*.js` and `acting.js` the browser tools, `bridge.js` the signed calls to the app and `base.js` the parts they share. |
 | `skills/` | Skills shipped with the app. `install_bundled_skills` in `lib.rs` copies them into `~/.claude/skills` on start; a new skill file must be added to its list. |
-| `scripts/pack-extension.mjs` | Makes the zip for the Chrome Web Store from the same files the app ships. The listing text is in `extension/STORE.md`. |
+| `scripts/pack-extension.mjs` | Makes a zip of the extension from the same files the app ships. With `--store` it makes the one for the Chrome Web Store, without `run_script`. The listing text is in `extension/STORE.md`. |
 | `docs/` | User and agent docs. Update the page that covers your change in the same commit. |
 | `scripts/` | Build cache guard (`trim-build-cache.sh`, runs before `npm run dev`) and the optional background service. |
 

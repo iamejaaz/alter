@@ -20,7 +20,7 @@ The line above the message box shows which page goes with your message. Click ×
 - pictures of the page, with everything you can see on it
 - the title and full address of the tabs the chat may use, also the part after `?` and `#`. Keys and tokens in it are hidden where the extension recognises them
 - console messages and network requests of that tab, with what was sent and what came back, when the chat asks for them. Keys, cookies, tokens and passwords are hidden where the extension recognises them, but it cannot recognise all of them
-- the result of a script the chat runs in the page. A script can read anything on the page, also a password. A chat in the panel asks you before each script. For a chat in the app window it depends on its mode: **Ask first** asks each time, **Auto** does not ask. New chats in the app start in Auto
+- the result of a script the chat runs in the page. Only the copy of the extension that Alter sets up from a folder can run a script a chat wrote. The copy from the Chrome Web Store cannot. A script can read anything on the page, also a password. A chat in the panel asks you before each script. For a chat in the app window it depends on its mode: **Ask first** asks each time, **Auto** does not ask. New chats in the app start in Auto
 
 A chat can use a page you sent, a tab you shared with **Let Alter use this tab**, and tabs on sites you allowed. When you share a tab, chats in the app window may also open other pages of that site, until you remove it in the settings of the extension. A chat can read a page you sent again until you start a new chat, leave the page out, send another page or close the tab. It also ends when you close the panel after the answer is done.
 
@@ -36,7 +36,7 @@ Only to answer what you ask and to do what you ask for in your tabs.
 
 ## Who gets it
 
-- **The Alter app on your computer.** The extension talks to it at `127.0.0.1:8765`, an address that does not leave your computer. When you connect, it also sends the name of your browser, a random id for it and the id of the extension.
+- **The Alter app on your computer.** The extension talks to it at `127.0.0.1:8765`, an address that does not leave your computer. When you connect, it also sends the name of your browser, a random id for it, the id of the extension and the names of the tools it has.
 - **The AI provider you chose in the app.** The app sends it your messages, the page and what the chat read. The privacy policy of that provider applies. With a model that runs on your computer, this step stays there.
 - **Tools you let a chat use**, such as a web search or a connector, get what the chat gives them.
 - **The websites themselves** get what a chat types or clicks there, and the files a chat puts in a file field. Alter asks before each upload, except when a chat in the app window is in **Auto**. The panel loads the icon of the page from the address the site gives.

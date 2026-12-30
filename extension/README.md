@@ -41,6 +41,7 @@ A plugin can add its own buttons on the sites it names, with a `panel.json` in i
 | `panel.html`, `panel.js`, `panel.css` | The panel |
 | `talk.js` | Talks to the app and turns answers into text on the page |
 | `tabs*.js` | Tabs a chat may use, reading, clicking and typing |
+| `tabs-script.js` | Runs a script a chat wrote. Empty in the store copy |
 | `buttons.js`, `plugins.js` | Buttons from plugins |
 | `options.html`, `link.js` | Settings and connecting |
 
@@ -50,6 +51,6 @@ A plugin can add its own buttons on the sites it names, with a `panel.json` in i
 
 ## Store file
 
-`node scripts/pack-extension.mjs` writes `dist/alter-extension-<version>.zip`. The text for the Chrome Web Store is in [STORE.md](STORE.md).
+`node scripts/pack-extension.mjs` writes `dist/alter-extension-<version>.zip`, to install by hand. With `--store` it writes `dist/alter-extension-<version>-store.zip` for the Chrome Web Store, where `tabs-script.js` is empty, so a chat cannot run a script. The text for the Chrome Web Store is in [STORE.md](STORE.md).
 
 More in [Bridge and extension](../docs/bridge-and-extension.md).
