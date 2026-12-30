@@ -45,7 +45,7 @@ class Msg(val i: Int, val mine: Boolean, val text: String, val at: Long, val req
     fun plus(more: String) = Msg(i, mine, text + more, at, req, cut, files)
 
     companion object {
-        fun of(o: JSONObject) = Msg(o.getInt("i"), o.optString("role") == "user", o.optString("text"), o.optLong("at"), o.word("req"), o.optBoolean("cut"), o.word("files"))
+        fun of(o: JSONObject) = Msg(o.optInt("i", -1), o.optString("role") == "user", o.optString("text"), o.optLong("at"), o.word("req"), o.optBoolean("cut"), o.word("files"))
     }
 }
 
@@ -114,17 +114,17 @@ class Talk(val chat: String) {
             queued = b.optJSONArray("queued").objects().map { Queued(it.optString("text"), it.word("req")) }
             asks = b.optJSONArray("asks").objects().map(::ask)
             answering.keys.retainAll(asks.toSet())
-            if (b.has("count")) b.getInt("count").let { count ->
+            b.optInt("count", -1).takeIf { it >= 0 }?.let { count ->
                 messages.tailMap(count, true).clear()
                 did.removeAll { it.i >= count }
             }
         }
         val first = messages.keys.firstOrNull()
-        f.optJSONArray("set").objects().map(Msg::of).filter { first == null || it.i >= first }.forEach { m ->
+        f.optJSONArray("set").objects().map(Msg::of).filter { it.i >= maxOf(0, first ?: 0) }.forEach { m ->
             m.blocks = had[m.i]?.takeIf { it.text == m.text }?.blocks
             messages[m.i] = m
         }
-        f.optJSONArray("add").objects().forEach { o -> messages[o.getInt("i")]?.let { messages[it.i] = it.plus(o.optString("text")) } }
+        f.optJSONArray("add").objects().forEach { o -> messages[o.optInt("i", -1)]?.let { messages[it.i] = it.plus(o.optString("text")) } }
         if (messages.keys.firstOrNull() == 0) start = true
         loaded = true
         fresh = true
@@ -610,7 +610,7 @@ object Store {
             t.older = false
             reply.ok?.let { ok ->
                 val more = ok.optJSONArray("messages").objects().map(Msg::of)
-                if (t.messages.keys.firstOrNull() == first) more.filter { it.i < first }.forEach { t.messages[it.i] = it }
+                if (t.messages.keys.firstOrNull() == first) more.filter { it.i in 0 until first }.forEach { t.messages[it.i] = it }
                 if (more.isEmpty() || t.messages.keys.firstOrNull() == 0) t.start = true
             }
             changed()
@@ -668,7 +668,7 @@ object Store {
         if (fresh.id != f.id || reply.code == Reply.CANCELLED) return@launch
         when {
             reply.ok != null -> started()
-            fresh.going != Going.SENDING -> app.say("Your Mac is not reachable. Nothing was sent.")
+            fresh.going != Going.SENDING -> app.say(if (reply.lost) "Your Mac is not reachable. Nothing was sent." else reply.error)
             reply.lost -> {
                 fresh = fresh.copy(going = Going.UNSURE)
                 if (Link.state == Link.State.UP) checkFresh()

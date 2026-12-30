@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,7 +39,7 @@ class Reply(val ok: JSONObject?, val code: String = "", val error: String = "", 
 object Link {
     enum class State { OFF, CONNECTING, UP, AWAY, NO_INTERNET, OLD }
 
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, _ -> Main.now?.let { it.runOnUiThread { it.say(FAILED) } } })
     var state = State.OFF
         private set
     val busy get() = held > 0
@@ -280,6 +281,10 @@ object Link {
             } catch (e: KeysGone) {
                 Store.wipe(SCREEN_LOCK)
                 return Reply.cancelled
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return Reply(null, "failed", FAILED)
             } ?: return Reply.cancelled
             withTimeoutOrNull(6000) { while (nonce.isEmpty()) delay(100) }
             if (nonce == now) {
@@ -298,5 +303,6 @@ object Link {
     }
 }
 
+const val FAILED = "That did not work. Try again."
 const val GOODBYE = "This phone is disconnected. Scan a code to connect it again."
 const val SCREEN_LOCK = "Your screen lock was changed. Connect this phone again."

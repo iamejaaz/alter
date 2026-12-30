@@ -450,7 +450,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
                 stuck = true
             }, refused = { r ->
                 if (r.code == "mode") changedMode(text, r.more?.optString("mode") ?: "")
-                else if (r.lost) app.say("Your Mac is not reachable. Nothing was sent.")
+                else app.say(if (r.lost) "Your Mac is not reachable. Nothing was sent." else r.error)
             }).join()
             asking = false
             buttons()
