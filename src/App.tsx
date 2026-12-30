@@ -1849,6 +1849,23 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     showCommands();
     setPickAside(true);
   };
+  const keepProjectDraft = (project: Project) => {
+    const key = `new:${project.id}`;
+    const live = draftKeyRef.current;
+    const draft = live === key ? { ...liveDraftRef.current, input: inputRef.current, choice: draftChoice.current } : draftsRef.current[key];
+    if (draft && hasContent(draft)) {
+      if (hasContent(live === "new:" ? liveDraftRef.current : draftsRef.current["new:"])) {
+        const kept = putAside({ input: draft.input, attachments: draft.attachments, quote: draft.quote, from: project.name });
+        if ("problem" in kept) return;
+        undo.show({ text: `Your unsent message in ${project.name} is set aside now.` });
+      } else if (live === "new:") restoreDraft(draft);
+      else draftsRef.current["new:"] = draft;
+    }
+    if (live === key) restoreDraft();
+    delete draftsRef.current[key];
+    if (draftProjectId === project.id) setDraftProjectId(null);
+    queueDraftSave();
+  };
   const takeLinkDraft = (text: string) => {
     const draft = draftKeyRef.current === "new:" ? { ...liveDraftRef.current, input: inputRef.current } : draftsRef.current["new:"];
     if (draftKeyRef.current === "new:" ? readingFiles : fileReads["new:"]) return "Wait until the attachments of your new chat are read.";
@@ -7277,6 +7294,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           projects={projects}
           onProjectsChange={(p) => {
             for (const x of p) if (!projects.some((old) => old.id === x.id)) freshProjects.current.add(x.id);
+            for (const x of projects) if (!p.some((left) => left.id === x.id)) keepProjectDraft(x);
             setProjects(p);
             if (activeProjectId && !p.some((x) => x.id === activeProjectId)) selectProject(null);
           }}
