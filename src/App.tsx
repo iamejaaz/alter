@@ -2091,6 +2091,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return "Authentication failed. Check the service used in the last step and its connection, then retry.";
   };
   const humanizeError = (raw: string, settings: Settings = settingsFor(activeId ?? undefined)): string => {
+    const others = available.length > 1;
     if (limitNotice.test(raw.trim())) return raw.trim();
     if (/^API Error: .*(?:\((?:ECONNREFUSED|ConnectionRefused|ENOTFOUND|EAI_AGAIN|FailedToOpenSocket|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EHOSTDOWN)\)|Check your internet connection)/.test(raw))
       return "Alter couldn't reach Claude. Check your internet connection, VPN or proxy, then try again.";
@@ -2099,9 +2100,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!isClaudeCodeUrl(settings.baseUrl) && /(?:session|usage|weekly) limit|limit reached/i.test(raw)) return raw.length > 420 ? raw.slice(0, 420) + "…" : raw;
     const limit = raw.match(/(?:session|usage)\s+limit[^\n.]*?(resets?[^\n.]*)/i);
     if (/weekly (?:usage )?limit/i.test(raw))
-      return "Claude Code weekly limit reached. All Claude models share it, so switch to another connection below to keep going, or continue after the reset.";
+      return `Claude Code weekly limit reached. All Claude models share it${others ? ", so switch to another connection below to keep going, or" : ". You can"} continue after the reset.`;
     if (limit || /hit your (?:session|usage|weekly) limit|limit reached/i.test(raw))
-      return `Claude Code session limit reached. All Claude models share it, so switch to another connection below to keep going. It ${limit?.[1]?.trim() ?? "resets on a rolling 5-hour window."}`;
+      return `Claude Code session limit reached. All Claude models share it${others ? ", so switch to another connection below to keep going" : ""}. It ${limit?.[1]?.trim() ?? "resets on a rolling 5-hour window."}`;
     if (!isLocalAgentUrl(settings.baseUrl) && (/\b402\b/.test(raw) || /payment|insufficient.?(balance|credit|fund|quota)|credit balance is too low|out of credits/i.test(raw)))
       return `${connLabel(settings)} is out of credits. Top it up, or pick another model or connection below.`;
     if (!isLocalAgentUrl(settings.baseUrl) && isUnreachable(raw)) return unreachable(settings.baseUrl);
@@ -2111,9 +2112,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (/image input|support image|no endpoints.*image/i.test(raw))
       return "This model can't read images. Switch to a model that can, then send again.";
     if (/\b429\b|rate.?limit|shared_pool/i.test(raw))
-      return `${connLabel(settings)} is rate-limited right now. Try again in a moment, or switch to another connection below.${/openrouter/i.test(settings.baseUrl) ? " Your own OpenRouter key gets higher limits." : ""}`;
+      return `${connLabel(settings)} is rate-limited right now. Try again in a moment${others ? ", or switch to another connection below" : ""}.${/openrouter/i.test(settings.baseUrl) ? " Your own OpenRouter key gets higher limits." : ""}`;
     if (/\b50[234]\b|upstream|overloaded|temporarily|model unavailable/i.test(raw))
-      return `${connLabel(settings)}'s provider is down or overloaded right now (${raw.match(/\b5\d\d\b/)?.[0] ?? "server error"}). This is on their side. Try again later, or switch to another connection below.`;
+      return `${connLabel(settings)}'s provider is down or overloaded right now (${raw.match(/\b5\d\d\b/)?.[0] ?? "server error"}). This is on their side. Try again later${others ? ", or switch to another connection below" : ""}.`;
     if (/\b401\b|invalid.?api|valid api key|unauthor|no auth/i.test(raw))
       return "The API key was rejected. Check the key for this connection in Settings.";
     if (/\b404\b/.test(raw) || (!isLocalAgentUrl(settings.baseUrl) && /model.?not.?(?:exist|found)/i.test(raw)))
