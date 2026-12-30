@@ -6923,8 +6923,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
                 {!cwd && !active ? (
                   <button type="button" title="Choose the folder Alter works in" onClick={() => void chooseFolder()}
-                    className="flex h-8 min-w-0 shrink-[99999] items-center gap-1.5 rounded-lg px-2 font-medium [&>svg]:shrink-0 text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
-                    <IconFolder /><span className="truncate">Choose folder</span>
+                    className="flex h-8 shrink-0 items-center rounded-lg px-2 font-medium text-[var(--txt-dim)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
+                    <span className="composer-extra flex items-center gap-1.5"><IconFolder />Choose folder</span><span className="composer-narrow">Folder</span>
                   </button>
                 ) : <ChatPopover key={`folder-${activeId}`} label="Chat folder and project" text={folderName} position="left" trigger={<>
                   <IconFolder /><span title={cwd ?? undefined} className={`max-w-[180px] truncate font-medium ${queueButton && !compactSplit ? "composer-extra" : "composer-name"}`}>{folderName}</span><Chevron />

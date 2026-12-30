@@ -49,7 +49,7 @@ export default function ChatPopover({ label, text, trigger, position, children }
     };
   }, [open]);
   return (
-    <div ref={root} className={position === "left" && !text ? "shrink-0" : position === "left" ? "composer-folder min-w-11 shrink-[99999]" : "composer-model min-w-[4.5rem] shrink-[100]"} onKeyDown={(event) => {
+    <div ref={root} className={position === "left" && !text ? "shrink-0" : position === "left" ? "composer-folder min-w-11 shrink-[9999999]" : "composer-model min-w-[4.5rem] shrink-[9999]"} onKeyDown={(event) => {
       if (event.key !== "Escape" || !open) return;
       event.preventDefault();
       event.stopPropagation();
