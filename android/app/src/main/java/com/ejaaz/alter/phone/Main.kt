@@ -47,15 +47,11 @@ class Main : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var pages: FrameLayout
     private val stack = ArrayList<Screen>()
-    private val handler = Handler(Looper.getMainLooper())
     private var edge = Edge(0, 0, 0, 0, 0)
     private var sheet: Sheet? = null
     private var entered = false
-    private var left = 0L
-    private var lastChat: String? = null
     private var backing: Any? = null
     private var sliding = false
-    private val forget = Runnable { Store.lock(); home() }
 
     override fun onCreate(old: Bundle?) {
         super.onCreate(old)
@@ -305,8 +301,9 @@ class Main : Activity() {
         super.onStart()
         now = this
         handler.removeCallbacks(forget)
-        if (Store.link != null && left > 0 && SystemClock.elapsedRealtime() - left > KEEP) forget.run()
+        if (Store.link != null && left > 0 && SystemClock.elapsedRealtime() - left > KEEP) Store.lock()
         left = 0
+        if (Store.paired && Store.link == null && stack.first() !is LockScreen) home()
         if (Store.link != null) {
             Link.start(this)
             Store.back()
@@ -318,6 +315,7 @@ class Main : Activity() {
 
     override fun onStop() {
         super.onStop()
+        if (now !== this) return
         left = SystemClock.elapsedRealtime()
         lastChat = Store.talk?.chat ?: lastChat
         Store.leave()
@@ -352,6 +350,10 @@ class Main : Activity() {
         @android.annotation.SuppressLint("StaticFieldLeak")
         var now: Main? = null
             private set
+        private val handler = Handler(Looper.getMainLooper())
+        private val forget = Runnable { Store.lock(); now?.home() }
+        private var left = 0L
+        private var lastChat: String? = null
         private const val LIGHT = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
     }
 }
