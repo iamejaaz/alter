@@ -28,11 +28,17 @@ function joinWrapped(lines: string[], bullet: RegExp) {
   const width = Math.max(40, ...lines.map((line) => line.trimEnd().length));
   const out: string[] = [];
   let last = "";
+  let inset = 0;
   for (const line of lines.map((l) => l.trimEnd())) {
-    const wrapped = last && line && !newBlock.test(line)
-      && (/^\s/.test(line) || (!/[.!?:]$/.test(last) && last.length + 1 + line.split(/\s/)[0].length > width));
-    if (wrapped) out[out.length - 1] += ` ${line.trim()}`;
-    else out.push(line);
+    const text = line.trimStart();
+    const deeper = line.length - text.length > inset;
+    const wrapped = last && line && !newBlock.test(deeper ? line : text)
+      && (deeper || (/^\p{Ll}/u.test(text) && !/[.!?:]$/.test(last) && last.length + 1 + text.split(/\s/)[0].length > width));
+    if (wrapped) out[out.length - 1] += ` ${text}`;
+    else {
+      out.push(line);
+      inset = line.length - text.length;
+    }
     last = wrapped || bullet.test(line) ? line : "";
   }
   return out;
