@@ -688,6 +688,7 @@ struct ClaudeProc {
     session_id: Option<String>,
     model: String,
     cwd: String,
+    made: Option<std::time::SystemTime>,
     effort: String,
     fast: bool,
     chrome: bool,
@@ -2869,6 +2870,7 @@ async fn run_codex<R: tauri::Runtime>(
             session_id: None,
             model: model.clone().unwrap_or_default(),
             cwd: dir.clone(),
+            made: None,
             effort: effort.unwrap_or_default().into(),
             fast: false,
             chrome: false,
@@ -4491,6 +4493,7 @@ async fn run_claude<R: tauri::Runtime>(
     let slot = procs.slot(&conv_id).await;
     let mut guard = slot.lock().await;
     let signins = procs.signins(false, alter_profile);
+    let made = std::fs::metadata(&cwd).and_then(|folder| folder.created()).ok();
 
     // Reuse this conversation's warm process only if model, folder, effort and permission
     // mode all match and it hasn't died — otherwise spawn a fresh one.
@@ -4498,7 +4501,7 @@ async fn run_claude<R: tauri::Runtime>(
         Some(p) => {
             let alive = matches!(p.child.try_wait(), Ok(None));
             !fork && back_to.is_none() && alive && (prompt != "/compact" || !p.woke()) && same_claude_session(session_id.as_deref(), p.session_id.as_deref())
-                && p.model == model && p.cwd == cwd && p.effort == effort && p.fast == fast && p.perm == perm && p.chrome == chrome && p.mcp == mcp_key && p.setup == setup_key && p.api_key == api_key && p.alter_profile == alter_profile
+                && p.model == model && p.cwd == cwd && p.made == made && p.effort == effort && p.fast == fast && p.perm == perm && p.chrome == chrome && p.mcp == mcp_key && p.setup == setup_key && p.api_key == api_key && p.alter_profile == alter_profile
                 && p.signins == signins
                 && !(p.untrusted && trusted_now(&cwd))
                 && (p.untrusted || limits.is_some() || perm.starts_with("review-") || cwd.is_empty() || trust_settled(&cwd, CLAUDE_CODE_FILES))
@@ -4612,6 +4615,7 @@ async fn run_claude<R: tauri::Runtime>(
             session_id: session_id.clone().filter(|_| !fork && back_to.is_none()),
             model: model.clone(),
             cwd: cwd.clone(),
+            made,
             effort: effort.clone(),
             fast,
             chrome,
@@ -5844,6 +5848,7 @@ mod command_tests {
             last_used: std::time::Instant::now(),
             model: String::new(),
             cwd: String::new(),
+            made: None,
             effort: String::new(),
             fast: false,
             chrome: false,
@@ -5888,6 +5893,7 @@ mod command_tests {
             last_used: std::time::Instant::now(),
             model: String::new(),
             cwd: String::new(),
+            made: None,
             effort: String::new(),
             fast: false,
             chrome: false,
