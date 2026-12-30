@@ -85,8 +85,14 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === "alter-share-tab" && tab?.id != null) void shareTab(tab.id);
 });
 
+let updateWaits = false;
+chrome.runtime.onUpdateAvailable.addListener(() => {
+  updateWaits = true;
+});
+
 async function stale() {
-  const loaded = chrome.runtime.getManifest().version_name;
+  const { version_name: loaded, update_url: store } = chrome.runtime.getManifest();
+  if (store) return updateWaits;
   if (loaded) {
     const now = await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" }).then((r) => r.json()).catch(() => null);
     return !!now && now.version_name !== loaded;

@@ -68,6 +68,8 @@ The extension sends `POST /pair` with the name of the browser. Alter answers wit
 
 Alter ships the extension inside the app. On every start it compares its files with the copy and, when they differ, writes the new files beside the copy and swaps the folders. It never writes in a browser's own profile. The copy has a `version_name` with a mark of its files. The extension reads it from the folder every 30 seconds and reloads itself when it changed, no browser command runs and no connection request is open.
 
+A copy from a browser store gets its updates from that store. The browser installs one only while the extension rests, and it never rests while Alter is open. So the extension reloads itself when an update waits, no browser command runs, no panel is open and no connection request is open. It takes no notice of the version of the app.
+
 An extension loaded from a checkout is the exception: **Update** in its settings runs `git pull --ff-only` in Alter's own repo (`POST /update`) and reloads the extension when files under `extension/` changed. It also asks the bridge for the last commit that touched `extension/` (`GET /ext-version`) and reloads itself when that differs. Then refresh open tabs.
 
 A copy of Alter that is older than the extension cannot show the panel. Update Alter then. An older extension keeps its connection and its tabs, and its old buttons say that the extension must be updated.

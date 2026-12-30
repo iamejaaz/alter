@@ -102,6 +102,23 @@ test("nothing reloads while a panel is open", async () => {
   await until(() => chrome.names().includes("reload"));
 });
 
+test("a store copy reloads for a new store version, not for a new app", async (t) => {
+  const app = await fakeAlter({ watchWait: 50 });
+  t.after(app.close);
+  const chrome = fakeChrome({ local: { token: app.token }, session: { loadedVersion: "0" }, manifest: { update_url: "https://example.com/crx" } });
+  const { port, run } = startWorker({ chrome, url: app.url });
+  const alarm = () => chrome.alarms.onAlarm.fire({ name: "alter-tabs" });
+  assert.equal(await run("stale()"), false);
+  chrome.runtime.onUpdateAvailable.fire({ version: "2.0.0" });
+  const panel = port();
+  alarm();
+  await until(() => panel.got.some((m) => m.type === "updated"));
+  assert.equal(chrome.names().includes("reload"), false);
+  panel.disconnect();
+  alarm();
+  await until(() => chrome.names().includes("reload"));
+});
+
 test("a browser start keeps the newest draft and forgets old windows", async () => {
   const local = { "panel:1": { chat: "a", draft: "older", at: 1 }, "panel:2": { chat: "b", draft: "newer", at: 2 }, "panel:3": { chat: "c", draft: "", at: 3 }, panelLast: { chat: "c" } };
   const { chrome } = startWorker({ chrome: fakeChrome({ local }) });

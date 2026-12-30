@@ -75,7 +75,7 @@ export function fakeChrome({ local = {}, session = {}, manifest = {} } = {}) {
       getPlatformInfo() {},
       reload: note("reload"),
       openOptionsPage: note("options"),
-      ...names(["onMessage", "onConnect", "onInstalled", "onStartup"]),
+      ...names(["onMessage", "onConnect", "onInstalled", "onStartup", "onUpdateAvailable"]),
     },
     storage: { onChanged: event(), session: area(session) },
     tabs: {
