@@ -1170,8 +1170,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const searchHistory = (term: string) => {
     const at = renderItems.findIndex(item => item.kind === "msg" && mayShow(item.m, term));
-    if (at < 0) return;
-    showHistory(Math.min(historyStart, at), undefined);
+    showHistory(at < 0 || at > historyStart ? historyStart : Math.max(0, at - historyPageSize), undefined);
     setHistoryPage(page => page ?? { chat: draftKey, start: historyStart });
   };
   const closeFind = () => {
@@ -1822,9 +1821,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     requestAnimationFrame(pinLatest);
   }, []);
   useLayoutEffect(() => {
-    if (atBottomRef.current && !finding) {
+    if (atBottomRef.current) {
       if (historyEnd !== undefined) showLatest();
-      else if (historyPage) setHistoryPage(undefined);
+      else if (historyPage && !finding) setHistoryPage(undefined);
     }
     pinLatest();
     keepLatest();
@@ -4442,11 +4441,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const bannerText = (activeId && convErrors[activeId]) || error || "";
   const bannerAction = !!activeId && !!offeredReset(bannerText, usageProvider?.reading) && !scheduled.some(x => x.convId === activeId && x.resume) || !!outdatedAgent(bannerText) ||
     (/is out of credits\b/.test(bannerText) && !!topUpUrl(settings.baseUrl)) ||
+    (!!usageProvider && !!usageConnection && bannerText === loginError(usageConnection.baseUrl));
   const signInKind = usageConnection && isCodexUrl(usageConnection.baseUrl) ? "codex" : "claude";
   const signInProfile = usageConnection?.alterProfile || false;
   const signInKey = `${signInKind} ${signInProfile}`;
   const waitingSignIn = signingIn[signInKey];
-    (!!usageProvider && !!usageConnection && bannerText === loginError(usageConnection.baseUrl));
   const signInNote = !!usageConnection && bannerText === loginError(usageConnection.baseUrl) && signInFailed?.chat === activeId ? signInFailed?.text : undefined;
   const lastAsked = active?.messages.filter(m => m.role === "user" && !m.hidden).pop();
   const [spoken, setSpoken] = useState("");
@@ -4480,7 +4479,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       )}
     </p>
   );
-  const showBanner = !!bannerText && (bannerAction || lastAsked?.failed !== bannerText);
+  const showBanner = !!bannerText && (bannerAction || historyEnd !== undefined || lastAsked?.failed !== bannerText);
   const usageProviders = showUsage === "all" ? available.flatMap(conn => {
     const provider = providerReading(conn);
     if (!provider) return [];
