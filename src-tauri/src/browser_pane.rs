@@ -758,7 +758,7 @@ mod tests {
         let browser = Browser::new(options).unwrap();
         let tab = browser.new_tab().unwrap();
         set_size(&tab, 500.0, 600.0, Some(2.0), false).unwrap();
-        tab.evaluate(r#"document.body.innerHTML = '<main style="height:3000px;position:relative"><form id="login"><button class="save wide big" style="position:absolute;left:100px;top:1200px;width:200px;height:50px;background:rgb(255,0,0);border:0">Save<input type="password" value="hidden"></button></form></main>'; document.body.style.margin = 0; scrollTo(0, 1000)"#, false).unwrap();
+        tab.evaluate(r#"document.body.innerHTML = '<main style="height:3000px;position:relative"><form id="login"><button class="save wide big" style="position:absolute;left:100px;top:1200px;width:200px;height:50px;background:rgb(255,0,0);border:0">Save<input type="password" value="hidden"></button></form></main>'; document.body.style.cssText = 'margin:0;background:white'; scrollTo(0, 1000)"#, false).unwrap();
         let small = pick(&tab, 150.0, 210.0, false).unwrap().unwrap();
         assert_eq!((small.name.as_str(), small.x, small.y, small.width), ("button.save.wide", 100.0, 200.0, 200.0));
         assert!(small.html.is_empty() && small.image.is_empty());
