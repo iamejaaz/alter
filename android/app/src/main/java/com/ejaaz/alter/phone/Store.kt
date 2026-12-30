@@ -580,7 +580,11 @@ object Store {
         if (f.optBoolean("gone")) {
             t.gone = true
             drop(t.chat)
-        } else t.apply(f)
+        } else {
+            val waited = t.asks.isNotEmpty()
+            t.apply(f)
+            if (waited && t.asks.isEmpty()) poll()
+        }
         seenNow()
         check(t)
         changed()
