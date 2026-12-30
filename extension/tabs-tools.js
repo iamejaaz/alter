@@ -80,6 +80,18 @@ function putFiles(files) {
 const hasFileField = () => !!document.querySelector("input[type=file]");
 const CHOOSE_THERE = "Ask the user to choose the file there in the browser.";
 
+async function newTab(ctx) {
+  const windows = await chrome.windows.getAll({ windowTypes: ["normal"] });
+  if (!windows.length) return (await chrome.windows.create({ url: "about:blank", focused: false })).tabs[0];
+  const { last } = chatOf(ctx);
+  const used = last > 0 ? await chrome.tabs.get(last).catch(() => null) : null;
+  const shared = (await alterGroups()).map((group) => group.windowId);
+  const front = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
+  const open = windows.filter((one) => !one.incognito);
+  const home = windows.find((one) => ctx.panel && one.id === windowOf(ctx.chat)) || windows.find((one) => one.id === used?.windowId) || open.find((one) => shared.includes(one.id)) || open.find((one) => one.id === front?.id) || open[0];
+  return chrome.tabs.create({ url: "about:blank", active: false, ...(home && { windowId: home.id }) });
+}
+
 const TOOLS = {
   ...SCRIPT_TOOLS,
   async tabs_list(ctx) {
@@ -105,8 +117,7 @@ const TOOLS = {
   async tab_open(ctx) {
     const url = webAddress(ctx.args.url);
     if (!panelTarget(ctx, url)) await requireSite(ctx, url, null);
-    const [group] = await alterGroups();
-    const tab = await chrome.tabs.create({ url: "about:blank", active: false, ...(group ? { windowId: group.windowId } : {}) });
+    const tab = await newTab(ctx);
     ctx.tab = tab.id;
     opened[tab.id] = ctx.chat;
     if (ctx.panel) given[tab.id] = { chat: ctx.chat, origin: panelTarget(ctx, url), by: "open" };

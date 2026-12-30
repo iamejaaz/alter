@@ -117,6 +117,8 @@ export function fakeChrome({ local = {}, session = {}, manifest = {} } = {}) {
         return one;
       },
       get: async (windowId) => has(opened, windowId),
+      getAll: async () => [{ id: 1, incognito: false }],
+      getLastFocused: async () => ({ id: 1 }),
       update: note("windows.update"),
       remove: async (windowId) => {
         log.push(["windows.remove", windowId]);
