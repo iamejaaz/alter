@@ -125,7 +125,7 @@ function LocalAgentCard({
   const switching = useRef(false);
   const request = useRef(0);
   const missing = useRef(false);
-  const signInButton = useRef<HTMLButtonElement>(null);
+  const startedBy = useRef<HTMLButtonElement | null>(null);
   const load = async (fresh = false) => {
     const current = ++request.current;
     setCheckFailed(false);
@@ -155,8 +155,9 @@ function LocalAgentCard({
       un?.();
     };
   }, [kind, alterProfile]);
-  const signIn = async (change = false) => {
+  const signIn = async (button: HTMLButtonElement, change = false) => {
     if (signingRef.current) return;
+    startedBy.current = button;
     const reuse = change && !alterProfile && existingProfile;
     if (change) {
       const prompt = reuse ? "Use the connected Alter profile instead of this terminal connection?"
@@ -254,8 +255,7 @@ function LocalAgentCard({
         )}
         {status?.installed && !claudeApi && !signedIn && (
           <button
-            ref={signInButton}
-            onClick={() => void signIn()}
+            onClick={(e) => void signIn(e.currentTarget)}
             aria-disabled={signing}
             className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 aria-disabled:pointer-events-none aria-disabled:opacity-50"
           >
@@ -307,7 +307,7 @@ function LocalAgentCard({
             </>
           )}
           {" "}
-          <button onClick={() => { signInButton.current?.focus(); void cancelCliLogin(kind, alterProfile || switching.current); }} className="underline hover:text-[var(--txt)]">
+          <button onClick={() => { startedBy.current?.focus(); void cancelCliLogin(kind, alterProfile || switching.current); }} className="underline hover:text-[var(--txt)]">
             Cancel sign in
           </button>
         </p>
@@ -326,11 +326,11 @@ function LocalAgentCard({
       {!isNew && status?.installed && !claudeApi && (
         busy ? <p className="mt-2 text-xs text-[var(--txt-dim)]">Finish active chats before switching accounts.</p>
           : <>
-            <button disabled={signing} className={action + " mt-2 disabled:opacity-50"} onClick={() => void signIn(true)}>Switch account</button>
+            <button aria-disabled={signing} className={action + " mt-2 aria-disabled:pointer-events-none aria-disabled:opacity-50"} onClick={(e) => void signIn(e.currentTarget, true)}>Switch account</button>
             {signedIn && (
               <details className="pt-2 text-[0.8125rem] text-[var(--txt-dim)]">
                 <summary className="cursor-pointer">Account options</summary>
-                <button disabled={signing} className={action + " mt-2 disabled:opacity-50"} onClick={() => void signIn()}>Sign in again</button>
+                <button aria-disabled={signing} className={action + " mt-2 aria-disabled:pointer-events-none aria-disabled:opacity-50"} onClick={(e) => void signIn(e.currentTarget)}>Sign in again</button>
               </details>
             )}
           </>

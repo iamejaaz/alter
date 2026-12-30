@@ -6235,8 +6235,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 {usageProvider && usageConnection && activeId && convErrors[activeId] === loginError(usageConnection.baseUrl) && (<>
                   <button
                     aria-disabled={!!waitingSignIn}
-                    onClick={async () => {
+                    onClick={async event => {
                       if (waitingSignIn) return;
+                      const line = event.currentTarget.parentElement;
                       const [kind, profile] = [signInKind, signInProfile] as const;
                       const mark = (state?: { url?: string }) => setSigningIn(all => ({ ...all, [signInKey]: state }));
                       mark({});
@@ -6252,6 +6253,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         setConvError(activeId, null);
                         setError(null);
                         setInfo(`${kind === "codex" ? "Codex" : "Claude Code"} is signed in. Send your message again.`);
+                        const focused = document.activeElement;
+                        if (activeIdRef.current === activeId && (focused === document.body || line?.contains(focused))) focusComposer();
                       } catch (e) {
                         setSignInFailed({ chat: activeId, text: e instanceof Error ? e.message : String(e) });
                       } finally {
