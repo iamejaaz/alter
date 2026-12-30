@@ -27,6 +27,10 @@ const math = /\$\$[^$]+\$\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\$(?![\s/,)])[^$\n
 const drawsOtherLetters = (text: string) =>
   /&(?!(?:amp|lt|gt|quot|apos|nbsp|#39);)#?\w+;/.test(text) || (/\$|\\[([]/.test(text) && math.test(text.replace(/```[\s\S]*?```|`[^`\n]*`/g, "")));
 
+const decoded = (text: string) => text.replace(/(?:%[\da-f]{2})+/gi, part => {
+  try { return decodeURIComponent(part); } catch { return part; }
+});
+
 export function mayShow(m: Msg, term: string): boolean {
   const wanted = letters(term);
   const has = (text: string) => letters(text).includes(wanted);
@@ -41,7 +45,13 @@ export function mayShow(m: Msg, term: string): boolean {
   ].filter(Boolean).join(" ");
   if (around !== text && has(around)) return true;
   if (m.role === "user") return false;
-  return drawsOtherLetters(text) || has(text.replace(/\]\((?:[^()]|\([^()]*\))*\)|\]\[[^\]]*\]|<[^>]*>|&\w+;|&#39;/g, " "));
+  const shown = decoded(text);
+  if (drawsOtherLetters(text) || has(shown)) return true;
+  if (/\]\(|\]\[|<|&/.test(shown)) {
+    const all = letters(shown);
+    if (term.split(/[^\p{L}\p{N}\p{M}]+/u).every(word => all.includes(letters(word)))) return true;
+  }
+  return has(shown.replace(/\]\((?:[^()]|\([^()]*\))*\)|\]\[[^\]]*\]|<[^>]*>|&\w+;|&#39;/g, " "));
 }
 
 const words = (q: string) => fold(q).split(/\s+/);
