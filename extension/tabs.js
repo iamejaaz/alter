@@ -7,7 +7,7 @@ const TAB_IDLE = 5 * 60_000;
 const WORK_SHOWN = 20_000;
 const STOPPED = "The user pressed Stop in their browser. Do not use the browser again until they write to you. Say what you did and what is left.";
 
-importScripts("tabs-attach.js", "tabs-page.js", "tabs-input.js", "tabs-watch.js", "tabs-tools.js", "tabs-panel.js");
+importScripts("tabs-attach.js", "tabs-page.js", "tabs-input.js", "tabs-watch.js", "tabs-script.js", "tabs-tools.js", "tabs-panel.js");
 
 let chats = {};
 let opened = {};
@@ -314,7 +314,7 @@ async function pollTabs() {
   try {
     await tabsReady;
     for (;;) {
-      const r = await postBridge("/browser/next", { browser: browserId, name: browserName(), copy: chrome.runtime.id, asks: askCount });
+      const r = await postBridge("/browser/next", { browser: browserId, name: browserName(), copy: chrome.runtime.id, tools: Object.keys(TOOLS), asks: askCount });
       askCount = r?.ok ? r.body?.asks ?? askCount : 0;
       showBadge();
       if (!r || !r.ok) break;

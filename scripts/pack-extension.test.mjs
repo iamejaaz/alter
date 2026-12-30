@@ -28,7 +28,7 @@ test("every file the extension names is shipped", () => {
   for (const name of named) assert.ok(files.includes(name), name);
 });
 
-test("the store file holds only the shipped files, with the manifest at the top", () => {
+test("the file holds only the shipped files, with the manifest at the top", () => {
   const folder = mkdtempSync(join(tmpdir(), "alter-pack-"));
   try {
     const out = packExtension(folder);
@@ -36,6 +36,21 @@ test("the store file holds only the shipped files, with the manifest at the top"
     const inside = execFileSync("unzip", ["-Z1", out], { encoding: "utf8" }).trim().split("\n").sort();
     assert.deepEqual(inside, extensionFiles());
     assert.ok(inside.includes("manifest.json"));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("the store file has no way to run a script that a chat wrote", () => {
+  const folder = mkdtempSync(join(tmpdir(), "alter-pack-"));
+  try {
+    const text = file => execFileSync("unzip", ["-p", file, "*.js", "*.html", "*.json"], { encoding: "utf8" });
+    const script = /run_script|Runtime\.evaluate|\beval\(|new Function/;
+    const out = packExtension(folder, true);
+    assert.ok(out.endsWith(`alter-extension-${manifest.version}-store.zip`));
+    assert.deepEqual(execFileSync("unzip", ["-Z1", out], { encoding: "utf8" }).trim().split("\n").sort(), extensionFiles());
+    assert.doesNotMatch(text(out), script);
+    assert.match(text(packExtension(folder)), script);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
