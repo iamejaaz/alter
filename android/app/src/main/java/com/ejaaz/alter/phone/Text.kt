@@ -13,8 +13,11 @@ import android.text.TextPaint
 import android.text.style.ClickableSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.MetricAffectingSpan
+import android.text.style.RelativeSizeSpan
 import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
+import android.text.style.SubscriptSpan
+import android.text.style.SuperscriptSpan
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
@@ -157,6 +160,7 @@ object Blocks {
             val q = if (line.trimStart().startsWith('>')) quote.matchEntire(line) else null
             when {
                 h != null -> { flush(); out += Block.Head(h.groupValues[1].length, h.groupValues[2].trimEnd().trimEnd('#').trimEnd()) }
+                para.isNotBlank() && line.trim().let { it.length > 1 && it.all { c -> c == '=' } } -> { val title = para.trim().toString(); para.clear(); out += Block.Head(1, title) }
                 short && rule.matches(line) -> { flush(); out += Block.Rule }
                 li != null -> {
                     flush()
@@ -211,7 +215,7 @@ fun webAddress(text: String): String? {
 
 class Inline(private val look: Look) {
     private companion object {
-        const val MARKS = "\\`*_~[!<h&"
+        const val MARKS = "\\`*_~[!<hw&"
         const val DEPTH = 8
         const val LIMIT = 40_000
         val NAMES = mapOf("&amp;" to "&", "&lt;" to "<", "&gt;" to ">", "&quot;" to "\"", "&#39;" to "'", "&nbsp;" to "\u00a0")
@@ -247,8 +251,8 @@ class Inline(private val look: Look) {
                 '*', '_', '~' -> strong(out, s, i, end, depth, missing)
                 '[' -> link(out, s, i, end, depth, missing)
                 '!' -> if (i + 1 < end && s[i + 1] == '[') link(out, s, i + 1, end, depth, missing) else 0
-                '<' -> angle(out, s, i, end, missing)
-                'h' -> bare(out, s, i, end)
+                '<' -> angle(out, s, i, end, depth, missing)
+                'h', 'w' -> bare(out, s, i, end)
                 else -> NAMES.entries.firstOrNull { s.startsWith(it.key, i) && i + it.key.length <= end }?.let { out.append(it.value); i + it.key.length } ?: 0
             }
             if (next > 0) i = next else { out.append(c); i++ }
@@ -273,10 +277,10 @@ class Inline(private val look: Look) {
         if (c == '~' && !two || depth >= DEPTH) return 0
         val sign = if (two) "$c$c" else "$c"
         val from = i + sign.length
-        if (from >= end || s[from].isWhitespace() || c == '_' && i > 0 && s[i - 1].isLetterOrDigit()) { out.append(sign); return from }
+        if (from >= end || s[from].isWhitespace() || i > 0 && s[i - 1] == '/' || c == '_' && i > 0 && s[i - 1].isLetterOrDigit()) { out.append(sign); return from }
         var close = find(s, sign, from, end, missing)
         var tries = 0
-        while (close > 0 && tries++ < 20 && (s[close - 1].isWhitespace() || close == from || c == '_' && close + sign.length < end && s[close + sign.length].isLetterOrDigit() || !two && close + 1 < end && s[close + 1] == c)) {
+        while (close > 0 && tries++ < 20 && (s[close - 1].isWhitespace() || !two && s[close - 1] == '/' || close == from || c == '_' && close + sign.length < end && s[close + sign.length].isLetterOrDigit() || !two && close + 1 < end && s[close + 1] == c)) {
             close = find(s, sign, if (!two && close + 1 < end && s[close + 1] == c) close + 2 else close + 1, end, missing)
         }
         if (close < 0 || tries > 20) { out.append(sign); return from }
@@ -312,27 +316,38 @@ class Inline(private val look: Look) {
         return at + 1
     }
 
-    private fun angle(out: SpannableStringBuilder, s: String, i: Int, end: Int, missing: HashMap<String, Int>): Int {
+    private fun angle(out: SpannableStringBuilder, s: String, i: Int, end: Int, depth: Int, missing: HashMap<String, Int>): Int {
         val close = find(s, ">", i, end, missing)
         if (close < 0 || close - i > 4000) return 0
         val inside = s.substring(i + 1, close)
         if (inside.lowercase() in setOf("br", "br/", "br /")) { out.append('\n'); return close + 1 }
-        val url = webAddress(inside) ?: return 0
         val from = out.length
+        val tag = inside.lowercase()
+        if (tag in setOf("kbd", "sub", "sup") && depth < DEPTH) {
+            val to = find(s, "</$inside>", close + 1, end, missing)
+            if (to < 0) return 0
+            run(out, s, close + 1, to, depth + 1, missing)
+            if (tag == "kbd") mark(out, from, Mono(.9f)) else mark(out, from, if (tag == "sub") SubscriptSpan() else SuperscriptSpan(), RelativeSizeSpan(.75f))
+            return to + inside.length + 3
+        }
+        val url = webAddress(inside) ?: return 0
         out.append(inside)
         mark(out, from, Web(url, look.link))
         return close + 1
     }
 
     private fun bare(out: SpannableStringBuilder, s: String, i: Int, end: Int): Int {
-        if (!s.startsWith("http://", i) && !s.startsWith("https://", i) || i > 0 && s[i - 1].isLetterOrDigit()) return 0
+        val short = s.startsWith("www.", i)
+        if (!short && !s.startsWith("http://", i) && !s.startsWith("https://", i) || i > 0 && (s[i - 1].isLetterOrDigit() || short && s[i - 1] in "/.@-_")) return 0
         var at = i
         while (at < end && !s[at].isWhitespace() && s[at] !in "<>\"`|") at++
         while (at > i && s[at - 1] in ".,;:!?'*_~") at--
         if (s[at - 1] == ')' && s.substring(i, at).let { u -> u.count { it == ')' } > u.count { it == '(' } }) at--
-        val url = webAddress(s.substring(i, at)) ?: return 0
+        val shown = s.substring(i, at)
+        if (short && shown.indexOf('.', 4) < 0) return 0
+        val url = webAddress(if (short) "https://$shown" else shown) ?: return 0
         val from = out.length
-        out.append(url)
+        out.append(shown)
         mark(out, from, Web(url, look.link))
         return at
     }
