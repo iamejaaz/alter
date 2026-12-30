@@ -1,5 +1,11 @@
 # Changelog: Alter browser extension
 
+## 0.2.105
+
+- **A file goes only to the site named on the card.** When the file field belongs to another site, the message says so.
+- **A picture of a page is taken after the page has stopped changing.**
+- **The bar that says Alter is using a tab looks the same on every page.**
+
 ## 0.2.104
 
 - Same as 0.2.103. Only the Alter app changed.
