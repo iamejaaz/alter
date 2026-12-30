@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 export const FOLDER_GONE = "This chat’s folder was moved or deleted. Choose a folder, then send again.";
 export const FOLDER_GONE_PHONE = "This chat’s folder was moved or deleted. Open this chat in Alter on your Mac and choose a folder there. Then send again.";
-export const FOLDER_LOCKED = "Alter is not allowed to open this folder";
+export const FOLDER_LOCKED = /^Alter is not allowed to open this folder/;
 export const FOLDER_LOCKED_PHONE = "Alter is not allowed to open the folder of this chat. Open this chat in Alter on your Mac and choose another folder there. Then send again.";
 
 export const isFolderGone = (path: string) =>

@@ -4573,7 +4573,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       {m === lastAsked && /in Settings/.test(m.failed!) && (
         <button onClick={() => openSettings("connections")} className="shrink-0 underline hover:opacity-80">Open connections</button>
       )}
-      {!activeStreaming && m === lastAsked && m.failed!.startsWith(FOLDER_LOCKED) && (
+      {!activeStreaming && m === lastAsked && FOLDER_LOCKED.test(m.failed!) && (
         <button onClick={() => void chooseFolder()} className="shrink-0 underline hover:opacity-80">Choose folder</button>
       )}
       {!activeStreaming && m === lastAsked && (
