@@ -2075,6 +2075,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!isLocalAgentUrl(settings.baseUrl) && (/\b402\b/.test(raw) || /payment|insufficient.?(balance|credit|fund|quota)|credit balance is too low|out of credits/i.test(raw)))
       return `${connLabel(settings)} is out of credits. Top it up, or pick another model or connection below.`;
     if (!isLocalAgentUrl(settings.baseUrl) && isUnreachable(raw)) return unreachable(settings.baseUrl);
+    if (isCodexUrl(settings.baseUrl) && isUnreachable(raw)) return "Alter couldn't reach Codex. Check your internet connection, VPN or proxy, then try again.";
     if (/thought_signature/i.test(raw))
       return "Alter can't run tools with this Gemini model. Send again to chat without tools, or switch to another connection for files and web.";
     if (/image input|support image|no endpoints.*image/i.test(raw))
