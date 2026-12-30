@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 static TRACKED: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
+static ALONE: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
 
 fn file() -> Option<PathBuf> {
     (!cfg!(test)).then(|| crate::data_dir().join("children.txt"))
@@ -34,7 +35,8 @@ fn same_boot(body: &str) -> bool {
 
 fn save(list: &[(u32, String)]) {
     if let Some(f) = file() {
-        let body: String = std::iter::once(format!("boot\t{}\n", boot())).chain(list.iter().map(|(p, s)| format!("{p}\t{s}\n"))).collect();
+        let body: String = std::iter::once(format!("boot\t{}\n", boot())).chain(list.iter().map(|(p, s)| format!("{p}\t{s}\n")))
+            .chain(ALONE.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(p, s)| format!("alone\t{p}\t{s}\n"))).collect();
         let _ = std::fs::write(f, body);
     }
 }
@@ -107,9 +109,16 @@ pub fn track(pid: u32) {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn forget(pid: u32) {
-    let mut list = TRACKED.lock().unwrap_or_else(|e| e.into_inner());
-    list.retain(|(p, _)| *p != pid);
+pub(crate) fn track_alone(pid: u32) {
+    let list = TRACKED.lock().unwrap_or_else(|e| e.into_inner());
+    ALONE.lock().unwrap_or_else(|e| e.into_inner()).extend(start_times(&[pid]));
+    save(&list);
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn forget_alone(pid: u32) {
+    let list = TRACKED.lock().unwrap_or_else(|e| e.into_inner());
+    ALONE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(p, _)| *p != pid);
     save(&list);
 }
 
@@ -147,6 +156,22 @@ fn kill_list(list: &[(u32, String)]) {
     signal("-KILL", &started);
 }
 
+fn kill_alone(list: &[(u32, String)]) {
+    for step in 0..=20 {
+        let now = start_times(&list.iter().map(|(pid, _)| *pid).collect::<Vec<_>>());
+        let left: Vec<String> = list.iter().filter(|entry| now.contains(entry)).map(|(pid, _)| pid.to_string()).collect();
+        if left.is_empty() {
+            return;
+        }
+        match step {
+            0 => signal("-TERM", &left),
+            20 => signal("-KILL", &left),
+            _ => {}
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+}
+
 pub fn stop(pid: u32) {
     let entry: Vec<(u32, String)> = TRACKED.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|(p, _)| *p == pid).cloned().collect();
     kill_list(&entry);
@@ -154,6 +179,8 @@ pub fn stop(pid: u32) {
 
 pub fn kill_all() {
     let mut list = TRACKED.lock().unwrap_or_else(|e| e.into_inner());
+    let alone = std::mem::take(&mut *ALONE.lock().unwrap_or_else(|e| e.into_inner()));
+    kill_alone(&alone);
     kill_list(&list);
     list.clear();
     save(&list);
@@ -173,14 +200,14 @@ pub fn sweep_when(free: impl FnOnce() -> bool) {
         return;
     }
     let Ok(body) = std::fs::read_to_string(&f) else { return };
-    let old: Vec<(u32, String)> = body
-        .lines()
-        .filter_map(|l| {
-            let (p, s) = l.split_once('\t')?;
-            Some((p.parse().ok()?, s.to_string()))
-        })
-        .collect();
+    let entry = |l: &str| {
+        let (p, s) = l.split_once('\t')?;
+        Some((p.parse().ok()?, s.to_string()))
+    };
+    let old: Vec<(u32, String)> = body.lines().filter_map(entry).collect();
+    let alone: Vec<(u32, String)> = body.lines().filter_map(|l| entry(l.strip_prefix("alone\t")?)).collect();
     if same_boot(&body) {
+        kill_alone(&alone);
         kill_list(&old);
     }
     let _ = std::fs::remove_file(f);

@@ -896,7 +896,7 @@ async fn end_login(child: &mut tokio::process::Child) {
     if tokio::time::timeout(std::time::Duration::from_secs(2), child.wait()).await.is_err() {
         let _ = child.kill().await;
     }
-    crate::children::forget(pid);
+    crate::children::forget_alone(pid);
 }
 
 #[tauri::command]
@@ -919,6 +919,9 @@ pub async fn cli_login<R: tauri::Runtime>(app: tauri::AppHandle<R>, kind: String
         .kill_on_drop(true)
         .spawn()
         .map_err(|e| format!("Couldn't start the {name} login ({e})"))?;
+    #[cfg(target_os = "linux")]
+    if let Some(pid) = child.id() { crate::children::track_alone(pid); }
+    #[cfg(not(target_os = "linux"))]
     if let Some(pid) = child.id() { crate::children::track(pid); }
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     let mut out = BufReader::new(child.stdout.take().ok_or("no output")?).lines();
@@ -968,7 +971,7 @@ pub async fn cli_login<R: tauri::Runtime>(app: tauri::AppHandle<R>, kind: String
     let pid = child.id();
     let status = child.wait().await.map_err(|e| e.to_string())?;
     #[cfg(target_os = "linux")]
-    if let Some(pid) = pid { crate::children::forget(pid); }
+    if let Some(pid) = pid { crate::children::forget_alone(pid); }
     if status.success() {
         Ok(true)
     } else {
